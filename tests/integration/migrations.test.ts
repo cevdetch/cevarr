@@ -59,14 +59,14 @@ describe("runMigrations", () => {
 
     expect(
       migrations.map((migration) => `${migration.scope}:${migration.version}:${migration.name}`),
-    ).toEqual(["core:1:init"]);
+    ).toEqual(["core:1:init", "core:2:users"]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(1);
+    expect(firstRun).toHaveLength(2);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(1);
+    expect(migrationCount(db)).toBe(2);
     expect(tableExists(db, "settings")).toBe(true);
   });
 

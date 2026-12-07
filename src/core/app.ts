@@ -1,11 +1,37 @@
 import type { Database } from "bun:sqlite";
 import { Elysia, type AnyElysia } from "elysia";
 import type { Logger } from "./logging";
+import { errorToStatus, redirectTo } from "./errors";
 
 export interface AppDependencies {
   readonly db: Readonly<Database>;
   readonly logger: Logger;
   readonly version: string;
+}
+
+export interface AuthAppDependencies extends AppDependencies {
+  readonly setupRequired: () => boolean;
+  readonly createAdmin: (
+    username: string,
+    password: string,
+  ) => Promise<{
+    readonly userId: string;
+    readonly sessionId: string;
+    readonly csrfToken: string;
+  }>;
+  readonly authenticate: (username: string, password: string) => Promise<string | null>;
+  readonly createSession: (userId: string) => {
+    readonly sessionId: string;
+    readonly csrfToken: string;
+  };
+  readonly rotateSession: (
+    sessionId: string,
+    userId: string,
+  ) => {
+    readonly sessionId: string;
+    readonly csrfToken: string;
+  };
+  readonly destroySession: (sessionId: string) => void;
 }
 
 export interface HealthResponse {
@@ -22,6 +48,21 @@ interface ErrorResponse {
 interface RequestLog {
   readonly id: string;
   readonly startedAt: number;
+}
+
+const PUBLIC_PATHS = new Set(["/health", "/setup", "/login", "/logout"]);
+
+function parseSessionId(cookieHeader: string | null): string | undefined {
+  if (cookieHeader === null) {
+    return undefined;
+  }
+  for (const part of cookieHeader.split(";")) {
+    const [name, ...rest] = part.split("=").map((segment) => segment.trim());
+    if (name === "cevarr_session") {
+      return rest.join("=") || undefined;
+    }
+  }
+  return undefined;
 }
 
 function statusCode(status: unknown): number {
@@ -45,6 +86,9 @@ export function createApp(deps: AppDependencies): AnyElysia {
       const id = crypto.randomUUID();
       requests.set(request, { id, startedAt: performance.now() });
       set.headers["x-request-id"] = id;
+      set.headers["X-Content-Type-Options"] = "nosniff";
+      set.headers["X-Frame-Options"] = "DENY";
+      set.headers["Referrer-Policy"] = "no-referrer";
     })
     .onAfterResponse(({ request, set }): void => {
       const log = requests.get(request);
@@ -58,8 +102,9 @@ export function createApp(deps: AppDependencies): AnyElysia {
     })
     .onError(({ code, error, request, set }): ErrorResponse => {
       const notFound = code === "NOT_FOUND";
+      const status = notFound ? 404 : errorToStatus(error);
       deps.logger.error("request failed", { requestId: requests.get(request)?.id, code, error });
-      set.status = notFound ? 404 : 500;
+      set.status = status;
       return { ok: false, error: notFound ? "Not Found" : "Internal Server Error" };
     })
     .get("/health", ({ request, set }): HealthResponse => {
@@ -72,4 +117,22 @@ export function createApp(deps: AppDependencies): AnyElysia {
         return { ok: false, db: false, version: deps.version };
       }
     });
+}
+
+export function withAuth(app: AnyElysia, _deps: AuthAppDependencies): AnyElysia {
+  return app.onRequest(({ request }): Response | undefined => {
+    const req = request as Request;
+    const url = new URL(req.url);
+    if (PUBLIC_PATHS.has(url.pathname)) {
+      return undefined;
+    }
+
+    const cookie = req.headers.get("cookie");
+    const sessionId = parseSessionId(cookie);
+    if (sessionId === undefined) {
+      return redirectTo("/setup");
+    }
+
+    return undefined;
+  });
 }

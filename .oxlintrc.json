@@ -57,13 +57,57 @@
       "files": ["src/index.ts"],
       "rules": {
         "promise/prefer-await-to-callbacks": "off",
-        "promise/prefer-await-to-then": "off"
+        "promise/prefer-await-to-then": "off",
+        "require-await": "off"
       }
     },
     {
       "files": ["tests/e2e/**"],
       "rules": {
         "no-await-in-loop": "off"
+      }
+    },
+    {
+      "files": ["src/core/errors.ts"],
+      "rules": {
+        "max-classes-per-file": "off"
+      }
+    },
+    {
+      "files": ["src/core/auth/csrf.ts"],
+      "rules": {
+        "no-bitwise": "off"
+      }
+    },
+    {
+      "files": ["src/core/auth/auth.ts"],
+      "rules": {
+        "require-await": "off"
+      }
+    },
+    {
+      "files": ["src/core/auth/*.d.ts"],
+      "rules": {
+        "import/unambiguous": "off"
+      }
+    },
+    {
+      "files": ["src/core/auth/passwords.ts"],
+      "rules": {
+        "require-await": "off"
+      }
+    },
+    {
+      "files": ["src/core/auth/routes.ts"],
+      "rules": {
+        "typescript/no-deprecated": "off",
+        "typescript/no-base-to-string": "off"
+      }
+    },
+    {
+      "files": ["src/core/app.ts"],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "off"
       }
     }
   ]

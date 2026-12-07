@@ -1,11 +1,13 @@
 import type { Database } from "bun:sqlite";
 import path from "node:path";
 import pkg from "../package.json";
-import { createApp } from "./core/app";
+import { createApp, withAuth } from "./core/app";
 import { ensureDataDir, loadConfig, type AppConfig } from "./core/config";
 import { openDatabase } from "./core/db";
 import { createLogger, type Logger, type LogFields } from "./core/logging";
 import { loadMigrations, migrationKey, runMigrations } from "./core/migrations";
+import { createAuthService } from "./core/auth/auth";
+import { withAuthRoutes } from "./core/auth/routes";
 
 const CORE_MIGRATIONS_DIR = path.join(import.meta.dir, "../migrations/core");
 
@@ -55,7 +57,42 @@ function run(): void {
     return;
   }
 
+  const auth = createAuthService();
+
   const app = createApp({ db, logger, version: pkg.version });
+
+  try {
+    app.use(
+      withAuthRoutes(app, {
+        db,
+        logger,
+        setupRequired: () => auth.setupRequired(db),
+        createAdmin: async (username, password) => auth.createAdmin(db, username, password),
+        authenticate: async (username, password) => auth.authenticate(db, username, password),
+        createSession: (userId) => auth.createSession(db, userId),
+      }),
+    );
+  } catch (error) {
+    db.close();
+    fatal(logger, "failed to mount auth routes", { error });
+    return;
+  }
+
+  app.use(
+    withAuth(app, {
+      db,
+      logger,
+      version: pkg.version,
+      setupRequired: () => auth.setupRequired(db),
+      createAdmin: async (username, password) => auth.createAdmin(db, username, password),
+      authenticate: async (username, password) => auth.authenticate(db, username, password),
+      createSession: (userId) => auth.createSession(db, userId),
+      rotateSession: (sessionId, userId) => auth.rotateSession(db, sessionId, userId),
+      destroySession: (sessionId) => {
+        auth.destroySession(db, sessionId);
+      },
+    }),
+  );
 
   try {
     app.listen({ hostname: config.host, port: config.port });

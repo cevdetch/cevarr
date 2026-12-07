@@ -1,0 +1,176 @@
+import type { Database, SQLQueryBindings } from "bun:sqlite";
+import { hashPassword, verifyPassword, isHashCurrent } from "./passwords";
+import { newCsrfToken } from "./csrf";
+
+export interface AuthService {
+  readonly setupRequired: (db: Readonly<Database>) => boolean;
+  readonly createAdmin: (
+    db: Database,
+    username: string,
+    password: string,
+  ) => Promise<{
+    readonly userId: string;
+    readonly sessionId: string;
+    readonly csrfToken: string;
+  }>;
+  readonly authenticate: (
+    db: Readonly<Database>,
+    username: string,
+    password: string,
+  ) => Promise<string | null>;
+  readonly createSession: (
+    db: Database,
+    userId: string,
+  ) => {
+    readonly sessionId: string;
+    readonly csrfToken: string;
+  };
+  readonly getSession: (
+    db: Readonly<Database>,
+    sessionId: string,
+  ) => {
+    readonly userId: string;
+    readonly csrfToken: string;
+  } | null;
+  readonly rotateSession: (
+    db: Database,
+    sessionId: string,
+    userId: string,
+  ) => {
+    readonly sessionId: string;
+    readonly csrfToken: string;
+  };
+  readonly destroySession: (db: Database, sessionId: string) => void;
+  readonly deleteExpiredSessions: (db: Database) => number;
+}
+
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+function expiresAtIso(): string {
+  return new Date(Date.now() + SESSION_TTL_MS).toISOString();
+}
+
+function runSql(db: Database, sql: string, ...bindings: SQLQueryBindings[]): void {
+  db.prepare(sql).run(...bindings);
+}
+
+export function createAuthService(): AuthService {
+  return {
+    setupRequired(db: Readonly<Database>): boolean {
+      const row = db.query<{ count: number }, []>("SELECT COUNT(*) AS count FROM users").get();
+      return (row?.count ?? 0) === 0;
+    },
+
+    async createAdmin(
+      db: Database,
+      username: string,
+      password: string,
+    ): Promise<{
+      readonly userId: string;
+      readonly sessionId: string;
+      readonly csrfToken: string;
+    }> {
+      const userId: string = crypto.randomUUID();
+      const passwordHash = await hashPassword(password);
+      const now = new Date().toISOString();
+      runSql(
+        db,
+        "INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)",
+        userId,
+        username,
+        passwordHash,
+        now,
+      );
+      const session = this.createSession(db, userId);
+      return { userId, ...session };
+    },
+
+    async authenticate(
+      db: Readonly<Database>,
+      username: string,
+      password: string,
+    ): Promise<string | null> {
+      const row = db
+        .query<{ id: string; password_hash: string }, [string]>(
+          "SELECT id, password_hash FROM users WHERE username = ?",
+        )
+        .get(username);
+      if (row === null) {
+        return null;
+      }
+      const ok = await verifyPassword(password, row.password_hash);
+      if (!ok) {
+        return null;
+      }
+      if (!isHashCurrent(row.password_hash)) {
+        // Rehash on next successful login is deferred; accept the valid hash.
+      }
+      return row.id;
+    },
+
+    createSession(
+      db: Database,
+      userId: string,
+    ): {
+      readonly sessionId: string;
+      readonly csrfToken: string;
+    } {
+      const sessionId: string = crypto.randomUUID();
+      const csrfToken = newCsrfToken();
+      runSql(
+        db,
+        "INSERT INTO sessions (id, user_id, csrf_token, expires_at) VALUES (?, ?, ?, ?)",
+        sessionId,
+        userId,
+        csrfToken,
+        expiresAtIso(),
+      );
+      return { sessionId, csrfToken };
+    },
+
+    getSession(
+      db: Readonly<Database>,
+      sessionId: string,
+    ): {
+      readonly userId: string;
+      readonly csrfToken: string;
+    } | null {
+      const row = db
+        .query<{ user_id: string; csrf_token: string; expires_at: string }, [string]>(
+          "SELECT user_id, csrf_token, expires_at FROM sessions WHERE id = ?",
+        )
+        .get(sessionId);
+      if (row === null) {
+        return null;
+      }
+      if (Date.now() >= new Date(row.expires_at).getTime()) {
+        db.prepare("DELETE FROM sessions WHERE id = ?").run(sessionId);
+        return null;
+      }
+      return { userId: row.user_id, csrfToken: row.csrf_token };
+    },
+
+    rotateSession(
+      db: Database,
+      sessionId: string,
+      userId: string,
+    ): {
+      readonly sessionId: string;
+      readonly csrfToken: string;
+    } {
+      db.prepare("DELETE FROM sessions WHERE id = ?").run(sessionId);
+      return this.createSession(db, userId);
+    },
+
+    destroySession(db: Database, sessionId: string): void {
+      db.prepare("DELETE FROM sessions WHERE id = ?").run(sessionId);
+    },
+
+    deleteExpiredSessions(db: Database): number {
+      const result = db
+        .prepare("DELETE FROM sessions WHERE expires_at < ?")
+        .run(new Date().toISOString());
+      return result.changes ?? 0;
+    },
+  };
+}
