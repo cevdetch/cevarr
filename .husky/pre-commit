@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+# Pre-commit hook: run the repo gate on every commit.
+# cevarr's AGENTS.md: Gate is `bun run verify`.
+set -eu
+
+echo "pre-commit: running bun run verify"
+bun run verify
