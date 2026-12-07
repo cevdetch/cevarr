@@ -15,7 +15,7 @@ const NAV = [
   { href: "/settings", label: "Settings" },
 ] as const;
 
-function escapeHtml(value: unknown): string {
+export function escapeHtml(value: unknown): string {
   if (value === null || value === undefined) {
     return "";
   }
