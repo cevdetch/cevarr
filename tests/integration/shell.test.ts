@@ -1,0 +1,103 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import { createApp } from "../../src/core/app";
+import { createLogger, type Logger } from "../../src/core/logging";
+import { createSettingsService } from "../../src/core/settings";
+import { runMigrations } from "../../src/core/migrations";
+import { createTestDatabase } from "../fixtures/database";
+import { loadCoreMigrations } from "../fixtures/migrations";
+import { discardLogLine } from "../fixtures/logs";
+import { withShellRoutes } from "../../src/ui/routes";
+
+const databases: Database[] = [];
+
+afterEach(() => {
+  for (const db of databases.splice(0)) {
+    db.close();
+  }
+});
+
+function quietLogger(): Logger {
+  return createLogger({ level: "error", sink: discardLogLine });
+}
+
+function shellApp(): { app: ReturnType<typeof createApp>; db: Database } {
+  const { db } = createTestDatabase("cevarr-shell-");
+  databases.push(db);
+  runMigrations(db, loadCoreMigrations());
+  const settings = createSettingsService(db, [
+    { key: "app.name", default: "Cevarr" },
+    { key: "general.timezone", default: "UTC" },
+    { key: "metadata.tmdbApiKey", default: "", secret: true },
+  ]);
+  const app = createApp({ db, logger: quietLogger(), version: "0.1.0" });
+  app.use(withShellRoutes(app, { db, logger: quietLogger(), settings }));
+  return { app, db };
+}
+
+describe("shell routes", () => {
+  test("GET / renders dashboard in the shell", async () => {
+    const { app } = shellApp();
+    const response = await app.handle(new Request("http://localhost/"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("Welcome to Cevarr");
+    expect(html).toContain("Dashboard");
+    expect(html).toContain("Skip to content");
+    expect(html).toContain("/css/app.css");
+  });
+
+  test("GET /settings renders general settings", async () => {
+    const { app } = shellApp();
+    const response = await app.handle(new Request("http://localhost/settings"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("App name");
+    expect(html).toContain("Timezone");
+    expect(html).toContain("General");
+    expect(html).toContain("About / credits");
+  });
+
+  test("GET /settings?section=metadata renders TMDB masked key", async () => {
+    const { app } = shellApp();
+    const response = await app.handle(new Request("http://localhost/settings?section=metadata"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("TMDB API key");
+    expect(html).toContain("readonly");
+  });
+
+  test("POST /settings saves and redirects with flash", async () => {
+    const { app, db } = shellApp();
+    const settings = createSettingsService(db, [
+      { key: "app.name", default: "Cevarr" },
+      { key: "general.timezone", default: "UTC" },
+      { key: "metadata.tmdbApiKey", default: "", secret: true },
+    ]);
+    settings.set("app.name", "Original");
+
+    const response = await app.handle(
+      new Request("http://localhost/settings", {
+        method: "POST",
+        body: "key=app.name&value=Renamed",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+      }),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/");
+
+    expect(settings.get("app.name")).toBe("Renamed");
+
+    const flashCookie = response.headers.get("set-cookie");
+    expect(flashCookie).toContain("cevarr_flash");
+    expect(decodeURIComponent(flashCookie ?? "")).toContain("Settings saved.");
+  });
+
+  test("GET /unknown returns 404 HTML", async () => {
+    const { app } = shellApp();
+    const response = await app.handle(new Request("http://localhost/unknown"));
+    expect(response.status).toBe(404);
+    const html = await response.text();
+    expect(html).toContain("Not Found");
+  });
+});
