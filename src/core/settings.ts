@@ -6,6 +6,12 @@ export interface SettingDefinition {
   readonly secret?: boolean;
 }
 
+export const APP_SETTINGS: readonly SettingDefinition[] = [
+  { key: "app.name", default: "Cevarr" },
+  { key: "general.timezone", default: "UTC" },
+  { key: "metadata.tmdbApiKey", default: "", secret: true },
+];
+
 export interface SettingsService {
   readonly get: (key: string) => string | undefined;
   readonly set: (key: string, value: string) => void;
