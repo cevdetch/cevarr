@@ -1,0 +1,109 @@
+import type { Database } from "bun:sqlite";
+import path from "node:path";
+import pkg from "../package.json";
+import { createApp } from "./core/app";
+import { ensureDataDir, loadConfig, type AppConfig } from "./core/config";
+import { openDatabase } from "./core/db";
+import { createLogger, type Logger, type LogFields } from "./core/logging";
+import { loadMigrations, migrationKey, runMigrations } from "./core/migrations";
+
+const CORE_MIGRATIONS_DIR = path.join(import.meta.dir, "../migrations/core");
+
+type ShutdownSignal = "SIGINT" | "SIGTERM";
+
+function fatal(logger: Logger, message: string, fields: LogFields): void {
+  logger.error(message, fields);
+  process.exitCode = 1;
+}
+
+function run(): void {
+  let config: AppConfig;
+  try {
+    config = loadConfig();
+  } catch (error) {
+    fatal(createLogger({ level: "error" }), "invalid configuration", { error });
+    return;
+  }
+
+  const logger = createLogger({ level: config.logLevel });
+
+  try {
+    ensureDataDir(config);
+  } catch (error) {
+    fatal(logger, "failed to prepare the data directory", { error, dataDir: config.dataDir });
+    return;
+  }
+
+  let db: Database;
+  try {
+    db = openDatabase(config.databasePath);
+  } catch (error) {
+    fatal(logger, "failed to open the database", { error, path: config.databasePath });
+    return;
+  }
+
+  try {
+    const applied = runMigrations(db, loadMigrations("core", CORE_MIGRATIONS_DIR));
+    if (applied.length > 0) {
+      logger.info("migrations applied", {
+        migrations: applied.map((migration) => migrationKey(migration)),
+      });
+    }
+  } catch (error) {
+    db.close();
+    fatal(logger, "failed to run migrations", { error });
+    return;
+  }
+
+  const app = createApp({ db, logger, version: pkg.version });
+
+  try {
+    app.listen({ hostname: config.host, port: config.port });
+  } catch (error) {
+    db.close();
+    fatal(logger, "failed to start the server", { error, host: config.host, port: config.port });
+    return;
+  }
+
+  logger.info("server listening", {
+    host: config.host,
+    port: app.server?.port ?? config.port,
+    dataDir: config.dataDir,
+    version: pkg.version,
+  });
+
+  let shuttingDown = false;
+
+  const shutdown = async (signal: ShutdownSignal): Promise<void> => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
+    logger.info("shutting down", { signal });
+
+    try {
+      await app.stop();
+      db.close();
+      logger.info("shutdown complete", { signal });
+    } catch (error) {
+      logger.error("shutdown failed", { error, signal });
+      process.exitCode = 1;
+    }
+  };
+
+  process.on("SIGINT", (): void => {
+    shutdown("SIGINT").catch((error: unknown) => {
+      logger.error("shutdown failed", { error, signal: "SIGINT" });
+      process.exitCode = 1;
+    });
+  });
+
+  process.on("SIGTERM", (): void => {
+    shutdown("SIGTERM").catch((error: unknown) => {
+      logger.error("shutdown failed", { error, signal: "SIGTERM" });
+      process.exitCode = 1;
+    });
+  });
+}
+
+run();

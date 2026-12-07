@@ -1,0 +1,70 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "import", "oxc", "promise", "node", "jsdoc"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "pedantic": "error",
+    "perf": "error",
+    "style": "error",
+    "restriction": "error",
+    "nursery": "off"
+  },
+  "rules": {
+    "oxc/no-async-await": "off",
+    "import/no-named-export": "off",
+    "import/prefer-default-export": "off",
+    "import/no-default-export": "off",
+    "capitalized-comments": "off",
+    "complexity": "off",
+    "curly": "off",
+    "dot-notation": "off",
+    "import/consistent-type-specifier-style": "off",
+    "oxc/no-rest-spread-properties": "off",
+    "func-style": "off",
+    "id-length": "off",
+    "init-declarations": "off",
+    "max-depth": "off",
+    "max-lines": "off",
+    "max-lines-per-function": "off",
+    "max-statements": "off",
+    "no-continue": "off",
+    "no-control-regex": "off",
+    "no-magic-numbers": "off",
+    "no-plusplus": "off",
+    "no-process-env": "off",
+    "no-ternary": "off",
+    "no-undefined": "off",
+    "one-var": "off",
+    "sort-keys": "off",
+    "sort-vars": "off",
+    "sort-imports": "off",
+    "import/exports-last": "off",
+    "import/group-exports": "off",
+    "import/no-nodejs-modules": "off",
+    "import/no-relative-parent-imports": "off",
+    "jsdoc/require-param": "off",
+    "jsdoc/require-returns": "off",
+    "node/no-sync": "off",
+    "oxc/no-optional-chaining": "off",
+    "unicorn/no-hex-escape": "off",
+    "unicorn/no-null": "off",
+    "unicorn/prefer-string-raw": "off",
+    "typescript/prefer-readonly-parameter-types": "off"
+  },
+  "overrides": [
+    {
+      "files": ["src/index.ts"],
+      "rules": {
+        "promise/prefer-await-to-callbacks": "off",
+        "promise/prefer-await-to-then": "off"
+      }
+    },
+    {
+      "files": ["tests/e2e/**"],
+      "rules": {
+        "no-await-in-loop": "off"
+      }
+    }
+  ]
+}
