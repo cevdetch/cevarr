@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { Elysia, type AnyElysia } from "elysia";
+import { Elysia, type AnyElysia, NotFound } from "elysia";
 import type { Logger } from "./logging";
 import { errorToStatus, redirectTo } from "./errors";
 
@@ -100,10 +100,10 @@ export function createApp(deps: AppDependencies): AnyElysia {
         durationMs: Math.round(performance.now() - (log?.startedAt ?? performance.now())),
       });
     })
-    .onError(({ code, error, request, set }): ErrorResponse => {
-      const notFound = code === "NOT_FOUND";
+    .onError(({ error, request, set }): ErrorResponse => {
+      const notFound = error instanceof NotFound;
       const status = notFound ? 404 : errorToStatus(error);
-      deps.logger.error("request failed", { requestId: requests.get(request)?.id, code, error });
+      deps.logger.error("request failed", { requestId: requests.get(request)?.id, error });
       set.status = status;
       return { ok: false, error: notFound ? "Not Found" : "Internal Server Error" };
     })
