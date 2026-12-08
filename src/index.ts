@@ -8,16 +8,20 @@ import {
   loadConfig,
   openDatabase,
   createLogger,
+  createModuleRegistry,
   loadMigrations,
   migrationKey,
   runMigrations,
   type AppConfig,
   type Logger,
   type LogFields,
+  type ModuleContext,
+  type ModuleRegistry,
 } from "./core";
 import { createAuthService } from "./core/auth/auth";
 import { withAuthRoutes } from "./core/auth/routes";
 import { createSettingsService } from "./core/settings";
+import { ALL_MODULES } from "./modules";
 import { withShellRoutes } from "./ui/routes";
 
 const CORE_MIGRATIONS_DIR = path.join(import.meta.dir, "../migrations/core");
@@ -40,6 +44,14 @@ function run(): void {
 
   const logger = createLogger({ level: config.logLevel });
 
+  let registry: ModuleRegistry;
+  try {
+    registry = createModuleRegistry({ manifests: ALL_MODULES, activeIds: config.modules });
+  } catch (error) {
+    fatal(logger, "invalid module configuration", { error, configPath: config.configPath });
+    return;
+  }
+
   try {
     ensureDataDir(config);
   } catch (error) {
@@ -56,7 +68,10 @@ function run(): void {
   }
 
   try {
-    const applied = runMigrations(db, loadMigrations("core", CORE_MIGRATIONS_DIR));
+    const applied = runMigrations(db, [
+      ...loadMigrations("core", CORE_MIGRATIONS_DIR),
+      ...registry.migrations,
+    ]);
     if (applied.length > 0) {
       logger.info("migrations applied", {
         migrations: applied.map((migration) => migrationKey(migration)),
@@ -111,11 +126,30 @@ function run(): void {
   );
 
   try {
-    app.use(withShellRoutes(app, { db, logger, settings }));
+    app.use(
+      withShellRoutes(app, {
+        db,
+        logger,
+        settings,
+        nav: registry.nav,
+        modules: registry.modules,
+      }),
+    );
   } catch (error) {
     db.close();
     fatal(logger, "failed to mount shell routes", { error });
     return;
+  }
+
+  const moduleContext: ModuleContext = { db, config, logger, settings };
+  for (const manifest of registry.modules) {
+    try {
+      app.use(manifest.routes(moduleContext));
+    } catch (error) {
+      db.close();
+      fatal(logger, "failed to mount module", { error, module: manifest.id });
+      return;
+    }
   }
 
   try {
