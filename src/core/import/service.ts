@@ -1,11 +1,12 @@
 import type { Database } from "bun:sqlite";
-import type { ItemRow } from "../library/repository";
+import type { LibraryRepository, ItemRow } from "../library/repository";
 import type { ParsedRelease } from "../releases/types";
 import { parseRelease } from "../releases/parser";
 import { createMediaFilesRepository } from "./repository";
 import { buildDestinationPath, renderName } from "./naming";
 import type { DownloadRepository } from "../downloads/types";
 import type { ImportMode, MediaFileRow } from "./types";
+import type { SettingsService } from "../settings";
 import {
   readdirSync,
   statSync,
@@ -59,33 +60,6 @@ export interface ImportPipeline {
       readonly template?: string | null;
     },
   ) => ImportResult;
-}
-
-export interface LibraryFacade {
-  readonly findItemById: (itemId: number) => ItemRow | null;
-  readonly findRootFolders: (module: string) => readonly {
-    readonly id: number;
-    readonly path: string;
-  }[];
-  readonly upsertItem: (input: {
-    readonly module: string;
-    readonly type: string;
-    readonly title: string;
-    readonly sortTitle: string;
-    readonly year: number | null;
-    readonly overview: string;
-    readonly posterPath: string;
-    readonly provider: string;
-    readonly providerId: string;
-    readonly monitor: boolean;
-    readonly rootFolderId: number | null;
-    readonly folderPath: string;
-    readonly status: string;
-  }) => ItemRow;
-}
-
-export interface SettingsFacade {
-  readonly get: (key: string) => string | undefined;
 }
 
 const VIDEO_EXTENSIONS = [".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts", ".mpg", ".mpeg"];
@@ -173,7 +147,7 @@ function extensionOf(name: string): string {
   return dot === -1 ? "" : name.slice(dot + 1);
 }
 
-function getSetting(settings: SettingsFacade, key: string, fallback: string): string {
+function getSetting(settings: SettingsService, key: string, fallback: string): string {
   const value = settings.get(key);
   return value === undefined || value === "" ? fallback : value;
 }
@@ -193,7 +167,7 @@ function parseModule(module: string): "movies" | "tv" {
 }
 
 function resolveImportSettings(
-  settings: SettingsFacade,
+  settings: SettingsService,
   requestedMode?: ImportMode | null,
 ): ImportSettings {
   const requested =
@@ -467,8 +441,8 @@ function placeFiles(options: PlaceFilesOptions): ImportMode {
 interface ImportPipelineOptions {
   readonly db: Database;
   readonly downloads: DownloadRepository;
-  readonly library: LibraryFacade;
-  readonly settings: SettingsFacade;
+  readonly library: LibraryRepository;
+  readonly settings: SettingsService;
 }
 
 export function createImportPipeline(options: ImportPipelineOptions): ImportPipeline {
