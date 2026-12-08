@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../logging";
-import type { SettingDefinition, SettingsService } from "../settings";
+import type { SettingsService } from "../settings";
 import {
   type FindResult,
   type MovieDetails,
@@ -298,11 +298,3 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
     },
   };
 }
-
-export const TMDB_SETTINGS: readonly SettingDefinition[] = [
-  {
-    key: "metadata.tmdbApiKey",
-    default: "",
-    secret: true,
-  },
-];

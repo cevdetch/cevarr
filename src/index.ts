@@ -23,7 +23,7 @@ import {
 } from "./core";
 import { createAuthService } from "./core/auth/auth";
 import { withAuthRoutes } from "./core/auth/routes";
-import { createSettingsService } from "./core/settings";
+import { APP_SETTINGS, createSettingsService } from "./core/settings";
 import { ALL_MODULES } from "./modules";
 import { withShellRoutes } from "./ui/routes";
 
@@ -88,9 +88,7 @@ function run(): void {
 
   const auth = createAuthService();
   const settings = createSettingsService(db, [
-    { key: "app.name", default: "Cevarr" },
-    { key: "general.timezone", default: "UTC" },
-    { key: "metadata.tmdbApiKey", default: "", secret: true },
+    ...APP_SETTINGS,
     { key: "indexers.maxConcurrentSearches", default: "3" },
     { key: "indexers.searchTimeoutMs", default: "15000" },
     { key: "indexers.disableAfterFailures", default: "3" },

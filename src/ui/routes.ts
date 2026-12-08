@@ -4,7 +4,7 @@ import type { Logger } from "../core/logging";
 import type { ModuleManifest, NavEntry } from "../core/modules";
 import type { SettingsService } from "../core/settings";
 import { createLibraryRepository } from "../core/library/repository";
-import { registerModuleNavigation, shellPage } from "./layout";
+import { escapeHtml, registerModuleNavigation, shellPage } from "./layout";
 import { redirectTo } from "../core/errors";
 
 export interface ShellRoutesDeps {
@@ -25,21 +25,6 @@ const SECTIONS = [
   { id: "modules", label: "Modules" },
   { id: "about", label: "About / credits" },
 ] as const;
-
-function escapeHtml(value: unknown): string {
-  if (value === null || value === undefined) {
-    return "";
-  }
-  if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
-    return "";
-  }
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
-}
 
 function htmlResponse(body: string, status = 200): Response {
   return new Response(body, {
