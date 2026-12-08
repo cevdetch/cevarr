@@ -19,6 +19,7 @@ import {
   type ModuleRegistry,
   createTmdbClient,
   createLibraryRepository,
+  createIndexerRegistry,
 } from "./core";
 import { createAuthService } from "./core/auth/auth";
 import { withAuthRoutes } from "./core/auth/routes";
@@ -90,10 +91,15 @@ function run(): void {
     { key: "app.name", default: "Cevarr" },
     { key: "general.timezone", default: "UTC" },
     { key: "metadata.tmdbApiKey", default: "", secret: true },
+    { key: "indexers.maxConcurrentSearches", default: "3" },
+    { key: "indexers.searchTimeoutMs", default: "15000" },
+    { key: "indexers.disableAfterFailures", default: "3" },
+    { key: "indexers.resultCacheMs", default: "60000" },
   ]);
 
   const metadata = createTmdbClient({ db, settings, logger });
   const library = createLibraryRepository(db);
+  const indexers = createIndexerRegistry(db, logger, settings);
 
   const app = createApp({ db, logger, version: pkg.version });
 
@@ -153,6 +159,7 @@ function run(): void {
     settings,
     metadata,
     library,
+    indexers,
   };
   for (const manifest of registry.modules) {
     try {

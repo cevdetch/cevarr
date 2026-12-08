@@ -32,3 +32,6 @@ export type {
   RootFolderRow,
 } from "./library/repository";
 export { createLibraryRepository } from "./library/repository";
+export type { IndexerRow, CreateIndexerInput, IndexerAdapter } from "./indexers/types";
+export type { IndexerRegistry } from "./indexers/registry";
+export { createIndexerRegistry } from "./indexers/registry";
