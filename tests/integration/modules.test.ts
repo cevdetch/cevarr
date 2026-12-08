@@ -48,7 +48,15 @@ function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof cre
   runMigrations(database.db, loadCoreMigrations());
 
   const app = createApp({ db: database.db, logger, version: "0.1.0" });
-  app.use(withShellRoutes(app, { db: database.db, logger, settings, nav: registry.nav }));
+  app.use(
+    withShellRoutes(app, {
+      db: database.db,
+      logger,
+      settings,
+      nav: registry.nav,
+      modules: registry.modules,
+    }),
+  );
   for (const manifest of registry.modules) {
     app.use(manifest.routes({ db: database.db, config, logger, settings }));
   }
@@ -114,5 +122,27 @@ describe("module activation", () => {
     expect(tv.status).toBe(404);
     const movies = await getHtml(app, "/movies");
     expect(movies.status).toBe(404);
+  });
+
+  test("settings lists active modules and the restart requirement", async () => {
+    const { app } = bootModules(["tv", "movies"]);
+
+    const response = await getHtml(app, "/settings?section=modules");
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('data-module-id="tv"');
+    expect(html).toContain('data-module-id="movies"');
+    expect(html).toContain("cevarr.config.json");
+    expect(html).toMatch(/restart/iu);
+  });
+
+  test("settings lists only active modules", async () => {
+    const { app } = bootModules(["movies"]);
+
+    const response = await getHtml(app, "/settings?section=modules");
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('data-module-id="movies"');
+    expect(html).not.toContain('data-module-id="tv"');
   });
 });

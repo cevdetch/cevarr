@@ -1,7 +1,7 @@
 import type { Elysia, AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../core/logging";
-import type { NavEntry } from "../core/modules";
+import type { ModuleManifest, NavEntry } from "../core/modules";
 import type { SettingsService } from "../core/settings";
 import { registerModuleNavigation, shellPage } from "./layout";
 import { redirectTo } from "../core/errors";
@@ -11,6 +11,7 @@ export interface ShellRoutesDeps {
   readonly logger: Logger;
   readonly settings: SettingsService;
   readonly nav?: readonly NavEntry[];
+  readonly modules?: readonly ModuleManifest[];
 }
 
 const SECTIONS = [
@@ -20,6 +21,7 @@ const SECTIONS = [
   { id: "download-clients", label: "Download clients" },
   { id: "quality-profiles", label: "Quality profiles" },
   { id: "root-folders", label: "Root folders" },
+  { id: "modules", label: "Modules" },
   { id: "about", label: "About / credits" },
 ] as const;
 
@@ -204,7 +206,53 @@ function aboutPlaceholder(nav: string): string {
   `;
 }
 
-function settingsPage(section: (typeof SECTIONS)[number]["id"], settings: SettingsService): string {
+function modulesSettings(nav: string, modules: readonly ModuleManifest[]): string {
+  const items =
+    modules.length === 0
+      ? `<p class="text-muted">No modules are active.</p>`
+      : `<ul>
+          ${modules
+            .map((manifest) => {
+              const requires =
+                manifest.requires === undefined || manifest.requires.length === 0
+                  ? ""
+                  : `<p class="form__hint">
+                      Requires: ${manifest.requires.map((id) => escapeHtml(id)).join(", ")}
+                    </p>`;
+              return `
+                <li data-module-id="${escapeHtml(manifest.id)}">
+                  <strong>${escapeHtml(manifest.name)}</strong>
+                  <span class="text-muted">${escapeHtml(manifest.id)}</span>
+                  ${requires}
+                </li>
+              `;
+            })
+            .join("")}
+        </ul>`;
+
+  return `
+    <nav class="flex gap-2 mb-4" aria-label="Settings sections">${nav}</nav>
+    <article class="card">
+      <h2 class="card__title">Modules</h2>
+      <p>
+        Modules are chosen when Cevarr is installed. Activation is applied at boot, so
+        changing it requires a config edit and a restart.
+      </p>
+      <p>
+        To activate or deactivate a module, edit <code>cevarr.config.json</code> and restart
+        Cevarr.
+      </p>
+      <h3>Active modules</h3>
+      ${items}
+    </article>
+  `;
+}
+
+function settingsPage(
+  section: (typeof SECTIONS)[number]["id"],
+  settings: SettingsService,
+  modules: readonly ModuleManifest[],
+): string {
   const nav = SECTIONS.map(
     (item) => `
       <a
@@ -222,6 +270,9 @@ function settingsPage(section: (typeof SECTIONS)[number]["id"], settings: Settin
     }
     case "metadata": {
       return metadataSettings(settings, nav);
+    }
+    case "modules": {
+      return modulesSettings(nav, modules);
     }
     case "about": {
       return aboutPlaceholder(nav);
@@ -256,7 +307,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
       const url = new URL(request.url);
       const section = SECTIONS.find((s) => s.id === url.searchParams.get("section")) ?? SECTIONS[0];
       return htmlResponse(
-        shellPage(settingsPage(section.id, deps.settings), {
+        shellPage(settingsPage(section.id, deps.settings, deps.modules ?? []), {
           title: "Settings",
           active: "/settings",
           settings: deps.settings,
