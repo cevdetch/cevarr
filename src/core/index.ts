@@ -7,3 +7,15 @@ export { createLogger } from "./logging";
 export type { Logger, LogFields, CreateLoggerOptions } from "./logging";
 export { loadMigrations, migrationKey, runMigrations } from "./migrations";
 export type { Migration, RunMigrationsOptions } from "./migrations";
+export { createModuleRegistry, ModuleRegistryError } from "./module-registry";
+export type { ModuleRegistry, ModuleRegistryOptions } from "./module-registry";
+export type {
+  AppEventName,
+  EventSubscription,
+  JobDefinition,
+  ModuleContext,
+  ModuleManifest,
+  ModuleService,
+  NavEntry,
+  SettingsSchema,
+} from "./modules";
