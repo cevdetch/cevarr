@@ -64,6 +64,42 @@ export interface RootFolderRow {
   readonly createdAt: string;
 }
 
+export interface ItemSummary {
+  readonly id: number;
+  readonly module: string;
+  readonly type: string;
+  readonly title: string;
+  readonly sortTitle: string;
+  readonly year: number | null;
+  readonly overview: string;
+  readonly posterPath: string;
+  readonly provider: string;
+  readonly providerId: string;
+  readonly monitor: boolean;
+  readonly rootFolderId: number | null;
+  readonly folderPath: string;
+  readonly status: string;
+  readonly quality: string | null;
+  readonly mediaFileId: number | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface FindItemsOptions {
+  module: string;
+  type?: string;
+  status?: string;
+  monitor?: boolean;
+  query?: string | null;
+  limit: number;
+  offset: number;
+}
+
+export interface FindItemsResult {
+  readonly items: readonly ItemSummary[];
+  readonly total: number;
+}
+
 export interface CreateItemInput {
   readonly module: string;
   readonly type: string;
@@ -114,6 +150,8 @@ export interface LibraryRepository {
     itemId: number,
     series: SeriesRow & { readonly seasons: readonly SeriesSeasonInput[] },
   ) => void;
+  readonly findItems: (options: FindItemsOptions) => FindItemsResult;
+  readonly deleteItem: (itemId: number) => boolean;
   readonly findRootFolders: (module: string) => readonly RootFolderRow[];
   readonly addRootFolder: (module: string, path: string) => RootFolderRow;
   readonly deleteRootFolder: (id: number) => void;
@@ -147,7 +185,10 @@ export function createLibraryRepository(db: Database): LibraryRepository {
            FROM items WHERE id = ?`,
         )
         .get(itemId);
-      return row ?? null;
+      if (row === null || row === undefined) {
+        return null;
+      }
+      return { ...row, monitor: Number(row.monitor) !== 0 };
     },
 
     upsertItem(input: CreateItemInput): ItemRow {
@@ -319,6 +360,88 @@ export function createLibraryRepository(db: Database): LibraryRepository {
 
     deleteRootFolder(id: number): void {
       db.prepare("DELETE FROM root_folders WHERE id = ?").run(id);
+    },
+
+    findItems(options: FindItemsOptions): FindItemsResult {
+      const { module, type, status, monitor, query, limit, offset } = options;
+
+      const conditions: string[] = ["i.module = ?"];
+      const values: (string | number | boolean)[] = [module];
+
+      if (type !== undefined && type !== null) {
+        conditions.push("i.type = ?");
+        values.push(type);
+      }
+      if (status !== undefined && status !== null && status !== "") {
+        conditions.push("i.status = ?");
+        values.push(status);
+      }
+      if (monitor !== undefined && monitor !== null) {
+        conditions.push("i.monitor = ?");
+        values.push(monitor ? 1 : 0);
+      }
+      if (query !== undefined && query !== null && query.trim() !== "") {
+        conditions.push("(i.title LIKE ? OR i.sort_title LIKE ?)");
+        const like = `%${query.trim()}%`;
+        values.push(like, like);
+      }
+
+      const where = conditions.join(" AND ");
+
+      const countRow = db
+        .prepare<{ total: number }, typeof values>(
+          `SELECT COUNT(*) AS total FROM items i WHERE ${where}`,
+        )
+        .get(...values);
+      const total = countRow === null || countRow === undefined ? 0 : countRow.total;
+
+      const rows: ItemSummary[] = db
+        .query<ItemSummary, typeof values>(
+          `SELECT i.id, i.module, i.type, i.title, i.sort_title AS sortTitle, i.year,
+                  i.overview, i.poster_path AS posterPath, i.provider, i.provider_id AS providerId,
+                  i.monitor AS monitor, i.root_folder_id AS rootFolderId, i.folder_path AS folderPath,
+                  i.status, i.created_at AS createdAt, i.updated_at AS updatedAt,
+                  mf.quality AS quality, mf.id AS mediaFileId
+           FROM items i
+           LEFT JOIN media_files mf ON mf.item_id = i.id AND mf.path = (
+             SELECT path FROM media_files WHERE item_id = i.id ORDER BY imported_at DESC LIMIT 1
+           )
+           WHERE ${where}
+           ORDER BY i.title COLLATE NOCASE, i.id
+           LIMIT ? OFFSET ?`,
+        )
+        .all(...values, limit, offset);
+
+      return {
+        items: rows.map((row): ItemSummary => ({
+          id: row.id,
+          module: row.module,
+          type: row.type,
+          title: row.title,
+          sortTitle: row.sortTitle,
+          year: row.year,
+          overview: row.overview,
+          posterPath: row.posterPath,
+          provider: row.provider,
+          providerId: row.providerId,
+          monitor: Number(row.monitor) !== 0,
+          rootFolderId: row.rootFolderId,
+          folderPath: row.folderPath,
+          status: row.status,
+          quality: row.quality ?? null,
+          mediaFileId: row.mediaFileId ?? null,
+          createdAt: row.createdAt,
+          updatedAt: row.updatedAt,
+        })),
+        total,
+      };
+    },
+
+    deleteItem(itemId: number): boolean {
+      db.prepare("DELETE FROM movies WHERE item_id = ?").run(itemId);
+      db.prepare("DELETE FROM series WHERE item_id = ?").run(itemId);
+      const result = db.prepare("DELETE FROM items WHERE id = ?").run(itemId);
+      return (result.changes ?? 0) > 0;
     },
   };
 }

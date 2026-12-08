@@ -115,7 +115,7 @@ describe("module activation", () => {
     const movies = await getHtml(app, "/movies");
     expect(movies.status).toBe(200);
     const moviesHtml = await movies.text();
-    expect(moviesHtml).toContain("Movies library");
+    expect(moviesHtml).toContain("Movies");
 
     const home = await getHtml(app, "/");
     const homeHtml = await home.text();

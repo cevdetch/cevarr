@@ -5,15 +5,27 @@ import { htmlPage, escapeHtml } from "../../ui/layout";
 import { Elysia, type AnyElysia } from "elysia";
 import { redirectTo } from "../../core/errors";
 import { defaultMovieProfile, rankReleases } from "../../core/releases";
+import { createMovieService } from "./service";
 
-const MOVIES_PAGE = `
-  <article class="card">
-    <h2 class="card__title">Movies library</h2>
-    <p class="text-muted">
-      Placeholder — the movie library arrives in a later ticket.
-    </p>
-  </article>
-`;
+const PAGE_SIZE = 25;
+
+const FILTER_LABELS: Record<string, string> = {
+  all: "All",
+  monitored: "Monitored",
+  missing: "Missing",
+  downloading: "Downloading",
+  available: "Available",
+};
+
+function badgeClass(status: string): string {
+  if (status === "available") {
+    return "success";
+  }
+  if (status === "downloading") {
+    return "info";
+  }
+  return "warning";
+}
 
 function movieAddPage(tmdbApiKeyMasked: string): string {
   return `
@@ -88,7 +100,7 @@ function importFormPage(options: ImportFormPageOptions): string {
         ? `<h3 class="card__title mt-4">Completed downloads</h3><table class="table mt-4">` +
           `<thead><tr><th>Release</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
         : `<p class="text-muted mt-4">No completed downloads for this item.</p>`
-    }<p class="text-muted mt-4"><a href="/${module}">Back to library</a></p>` +
+    }<p class="text-muted mt-4"><a href="/movies">Back to library</a></p>` +
     `</article>`
   );
 }
@@ -159,9 +171,7 @@ function manualSearchPage(options: ManualSearchPageOptions): string {
       ? '<p class="text-muted">No quality profile assigned to this item.</p>'
       : `<h3 class="card__title">Quality profile: ${escapeHtml(
           profile.name,
-        )}</h3><p class="text-muted">Cutoff: rank ${String(
-          profile.cutoff + 1,
-        )}</p><table class="table"><thead><tr><th>#</th><th>Resolution</th><th>Source</th></tr></thead><tbody>${profile.qualities
+        )}</h3><p class="text-muted">Cutoff: rank ${String(profile.cutoff + 1)}</p><table class="table"><thead><tr><th>#</th><th>Resolution</th><th>Source</th></tr></thead><tbody>${profile.qualities
           .map(
             (quality, index) =>
               `<tr>` +
@@ -197,15 +207,373 @@ function manualSearchPage(options: ManualSearchPageOptions): string {
   );
 }
 
-export function moviesRoutes(context: ModuleContext): AnyElysia {
-  return new Elysia()
-    .get("/movies", (): Response =>
-      htmlPage(MOVIES_PAGE, {
-        title: "Movies",
-        active: "/movies",
-        settings: context.settings,
-      }),
+function movieListPage(options: {
+  readonly title: string;
+  readonly filter: string;
+  readonly query: string | null;
+  readonly items: readonly {
+    readonly id: number;
+    readonly title: string;
+    readonly year: number | null;
+    readonly status: string;
+    readonly monitor: boolean;
+    readonly quality: string | null;
+    readonly mediaFileId: number | null;
+  }[];
+  readonly total: number;
+  readonly limit: number;
+  readonly offset: number;
+  readonly error: string | null;
+}): string {
+  const { title, filter, query, items, total, limit, offset, error } = options;
+  const pages = Math.ceil(total / limit);
+  const currentPage = Math.floor(offset / limit) + 1;
+
+  const filterButtons = Object.entries(FILTER_LABELS)
+    .map(
+      ([value, label]) => `
+      <a
+        href="/movies?filter=${escapeHtml(value)}${query === null || query === "" ? "" : `&query=${escapeHtml(query)}`}"
+        class="button${value === filter ? " button--primary" : ""}"
+      >
+        ${escapeHtml(label)}
+      </a>
+    `,
     )
+    .join("");
+
+  const queryField =
+    query === null || query === ""
+      ? ""
+      : `<div class="form__field">
+          <label class="form__label" for="query">Search</label>
+          <input id="query" name="query" class="form__control" value="${escapeHtml(query)}" />
+          <input name="filter" value="${escapeHtml(filter)}" type="hidden" />
+        </div>`;
+
+  const pagination =
+    pages > 1
+      ? `
+      <div class="text-muted mt-4">
+        Showing ${String(offset + 1)}–${String(Math.min(offset + limit, total))} of ${String(total)}
+        ${currentPage > 1 ? `<a href="/movies?filter=${escapeHtml(filter)}${query === null || query === "" ? "" : `&query=${escapeHtml(query)}`}&offset=${String(Math.max(0, offset - limit))}" class="button">Previous</a>` : ""}
+        ${currentPage < pages ? `<a href="/movies?filter=${escapeHtml(filter)}${query === null || query === "" ? "" : `&query=${escapeHtml(query)}`}&offset=${String(offset + limit)}" class="button">Next</a>` : ""}
+      </div>`
+      : "";
+
+  const rows = items
+    .map(
+      (item) => `
+      <tr>
+        <td>
+          <a href="/movies/${String(item.id)}">${escapeHtml(item.title)}${item.year === null ? "" : ` (${String(item.year)})`}</a>
+        </td>
+        <td>
+          <span class="badge badge--${badgeClass(item.status)}">${escapeHtml(item.status)}</span>
+        </td>
+        <td>${item.monitor ? "Yes" : "No"}</td>
+        <td>${escapeHtml(item.quality ?? "—")}</td>
+        <td>
+          <a href="/movies/${String(item.id)}" class="button">Detail</a>
+        </td>
+      </tr>
+    `,
+    )
+    .join("");
+
+  return (
+    `<article class="card">` +
+    `<h2 class="card__title">${escapeHtml(title)}</h2>${
+      error === null ? "" : `<p class="form__error">${escapeHtml(error)}</p>`
+    }` +
+    `<form method="get" action="/movies" class="form mt-4" role="search">${
+      queryField
+    }<button type="submit" class="button button--primary">Search</button>` +
+    `</form>` +
+    `<div class="mt-4">${filterButtons}</div>` +
+    `<table class="table mt-4">` +
+    `<thead><tr><th>Title</th><th>Status</th><th>Monitored</th><th>Quality</th><th></th></tr></thead>` +
+    `<tbody>${rows}</tbody>` +
+    `</table>${pagination}` +
+    `<p class="text-muted mt-3"><a href="/movies/add">Add a movie</a></p>` +
+    `</article>`
+  );
+}
+
+function movieDetailPage(options: {
+  readonly detail: {
+    readonly item: {
+      readonly id: number;
+      readonly title: string;
+      readonly year: number | null;
+      readonly overview: string;
+      readonly posterPath: string;
+      readonly monitor: boolean;
+      readonly rootFolderId: number | null;
+      readonly folderPath: string;
+      readonly status: string;
+      readonly provider: string;
+      readonly providerId: string;
+      readonly qualityProfileId: number | null;
+    };
+    readonly movie: {
+      readonly runtime: number | null;
+      readonly releaseDate: string | null;
+      readonly studio: string;
+      readonly certification: string;
+    } | null;
+    readonly qualityProfile: {
+      readonly id: number;
+      readonly name: string;
+      readonly qualities: readonly { readonly resolution: string; readonly source: string }[];
+      readonly cutoff: number;
+    } | null;
+    readonly mediaFiles: readonly {
+      readonly id: number;
+      readonly path: string;
+      readonly relativePath: string;
+      readonly size: number;
+      readonly quality: string | null;
+      readonly importedAt: string;
+    }[];
+    readonly history: readonly {
+      readonly id: number;
+      readonly eventType: string;
+      readonly data: Record<string, unknown>;
+      readonly createdAt: string;
+    }[];
+  };
+  readonly error: string | null;
+}): string {
+  const { detail, error } = options;
+  const { item, movie, qualityProfile, mediaFiles, history } = detail;
+
+  const fileRows = mediaFiles
+    .map(
+      (file) => `
+      <tr>
+        <td>${escapeHtml(file.relativePath)}</td>
+        <td>${escapeHtml(file.quality ?? "unknown")}</td>
+        <td>${escapeHtml(String(file.size))} bytes</td>
+        <td>${escapeHtml(file.importedAt)}</td>
+      </tr>
+    `,
+    )
+    .join("");
+
+  const historyRows = history
+    .map(
+      (event) => `
+      <tr>
+        <td>${escapeHtml(event.createdAt)}</td>
+        <td>${escapeHtml(event.eventType)}</td>
+        <td>${escapeHtml(JSON.stringify(event.data))}</td>
+      </tr>
+    `,
+    )
+    .join("");
+
+  return (
+    `<article class="card">` +
+    `<h2 class="card__title">${escapeHtml(item.title)}${item.year === null ? "" : ` (${String(item.year)})`}</h2>${
+      error === null ? "" : `<p class="form__error">${escapeHtml(error)}</p>`
+    }` +
+    `<p class="text-muted">${escapeHtml(item.overview)}</p>` +
+    `<table class="table mt-4">` +
+    `<tbody>` +
+    `<tr><th>Status</th><td>${escapeHtml(item.status)}</td></tr>` +
+    `<tr><th>Monitored</th><td>${item.monitor ? "Yes" : "No"}</td></tr>` +
+    `<tr><th>Provider</th><td>${escapeHtml(item.provider)} / ${escapeHtml(item.providerId)}</td></tr>` +
+    `<tr><th>Quality profile</th><td>${qualityProfile === null ? "None" : escapeHtml(qualityProfile.name)}</td></tr>` +
+    `<tr><th>Runtime</th><td>${movie === null || movie.runtime === null ? "—" : String(movie.runtime)} min</td></tr>` +
+    `<tr><th>Release date</th><td>${movie === null || movie.releaseDate === null ? "—" : movie.releaseDate}</td></tr>` +
+    `<tr><th>Studio</th><td>${movie === null ? "—" : escapeHtml(movie.studio)}</td></tr>` +
+    `<tr><th>Certification</th><td>${movie === null ? "—" : escapeHtml(movie.certification)}</td></tr>` +
+    `</tbody>` +
+    `</table>` +
+    `<h3 class="card__title mt-4">Media files</h3>` +
+    `<table class="table">` +
+    `<thead><tr><th>Path</th><th>Quality</th><th>Size</th><th>Imported</th></tr></thead>` +
+    `<tbody>${fileRows.length === 0 ? `<tr><td colspan="4" class="text-muted">No media files.</td></tr>` : fileRows}</tbody>` +
+    `</table>` +
+    `<h3 class="card__title mt-4">History</h3>` +
+    `<table class="table mt-4">` +
+    `<thead><tr><th>Date</th><th>Event</th><th>Data</th></tr></thead>` +
+    `<tbody>${historyRows.length === 0 ? `<tr><td colspan="3" class="text-muted">No history.</td></tr>` : historyRows}</tbody>` +
+    `</table>` +
+    `<div class="mt-4">` +
+    `<a href="/movies/${String(item.id)}/edit" class="button">Edit</a> ` +
+    `<a href="/movies/${String(item.id)}/search" class="button">Search</a> ` +
+    `<a href="/movies/${String(item.id)}/import" class="button">Import</a> ` +
+    `<a href="/movies/${String(item.id)}/delete" class="button button--danger">Delete</a>` +
+    `</div>` +
+    `<p class="text-muted mt-3"><a href="/movies">Back to library</a></p>` +
+    `</article>`
+  );
+}
+
+function movieEditPage(options: {
+  readonly itemId: number;
+  readonly itemTitle: string;
+  readonly monitor: boolean;
+  readonly rootFolders: readonly { readonly id: number; readonly path: string }[];
+  readonly qualityProfiles: readonly { readonly id: number; readonly name: string }[];
+  readonly selectedProfileId: number | null;
+  readonly rootFolderId: number | null;
+  readonly error: string | null;
+}): string {
+  const {
+    itemId,
+    itemTitle,
+    monitor,
+    rootFolders,
+    qualityProfiles,
+    selectedProfileId,
+    rootFolderId,
+    error,
+  } = options;
+
+  const folderOptions = rootFolders
+    .map(
+      (folder) => `
+      <option value="${String(folder.id)}"${folder.id === rootFolderId ? " selected" : ""}>${escapeHtml(folder.path)}</option>
+    `,
+    )
+    .join("");
+
+  const profileOptions = qualityProfiles
+    .map(
+      (profile) => `
+      <option value="${String(profile.id)}"${profile.id === selectedProfileId ? " selected" : ""}>${escapeHtml(profile.name)}</option>
+    `,
+    )
+    .join("");
+
+  return (
+    `<article class="card">` +
+    `<h2 class="card__title">Edit movie — ${escapeHtml(itemTitle)}</h2>${
+      error === null ? "" : `<p class="form__error">${escapeHtml(error)}</p>`
+    }` +
+    `<form method="post" action="/movies/${String(itemId)}/edit" class="form mt-4">` +
+    `<div class="form__field">` +
+    `<label class="form__label" for="monitor">Monitor</label>` +
+    `<select id="monitor" name="monitor" class="form__control">` +
+    `<option value="true"${monitor ? " selected" : ""}>Yes</option>` +
+    `<option value="false"${monitor ? "" : " selected"}>No</option>` +
+    `</select>` +
+    `</div>` +
+    `<div class="form__field">` +
+    `<label class="form__label" for="rootFolderId">Root folder</label>` +
+    `<select id="rootFolderId" name="rootFolderId" class="form__control">` +
+    `<option value="">None</option>${folderOptions}</select>` +
+    `</div>` +
+    `<div class="form__field">` +
+    `<label class="form__label" for="qualityProfileId">Quality profile</label>` +
+    `<select id="qualityProfileId" name="qualityProfileId" class="form__control">` +
+    `<option value="">None</option>${profileOptions}</select>` +
+    `</div>` +
+    `<button type="submit" class="button button--primary">Save</button> ` +
+    `<a href="/movies/${String(itemId)}" class="button">Cancel</a>` +
+    `</form>` +
+    `</article>`
+  );
+}
+
+function movieDeletePage(options: {
+  readonly itemId: number;
+  readonly itemTitle: string;
+  readonly error: string | null;
+}): string {
+  const { itemId, itemTitle, error } = options;
+  return (
+    `<article class="card">` +
+    `<h2 class="card__title">Delete movie — ${escapeHtml(itemTitle)}</h2>${
+      error === null ? "" : `<p class="form__error">${escapeHtml(error)}</p>`
+    }` +
+    `<p class="text-muted">Deleting removes the database rows for this movie. Files on disk are kept unless you check "Delete files".</p>` +
+    `<form method="post" action="/movies/${String(itemId)}/delete" class="form mt-4">` +
+    `<div class="form__field">` +
+    `<label class="form__label">` +
+    `<input name="deleteFiles" type="checkbox" /> Delete files on disk` +
+    `</label>` +
+    `</div>` +
+    `<button type="submit" class="button button--danger">Delete</button> ` +
+    `<a href="/movies/${String(itemId)}" class="button">Cancel</a>` +
+    `</form>` +
+    `</article>`
+  );
+}
+
+export function moviesRoutes(context: ModuleContext): AnyElysia {
+  const service = createMovieService(context);
+
+  return new Elysia()
+    .get("/movies", ({ request }): Response => {
+      const url = new URL(request.url);
+      const filterRaw = url.searchParams.get("filter") ?? "all";
+      const filter =
+        filterRaw === "all" ||
+        filterRaw === "monitored" ||
+        filterRaw === "missing" ||
+        filterRaw === "downloading" ||
+        filterRaw === "available"
+          ? filterRaw
+          : "all";
+      const query = url.searchParams.get("query") ?? null;
+      const offsetRaw = url.searchParams.get("offset");
+      const offset = offsetRaw === null ? 0 : Math.max(0, Number(offsetRaw) || 0);
+
+      try {
+        const result = service.listMovies({
+          filter,
+          query,
+          limit: PAGE_SIZE,
+          offset,
+        });
+        const body = movieListPage({
+          title: "Movies",
+          filter,
+          query,
+          items: result.items.map((item) => ({
+            id: item.id,
+            title: item.title,
+            year: item.year,
+            status: item.status,
+            monitor: item.monitor,
+            quality: item.quality,
+            mediaFileId: item.mediaFileId,
+          })),
+          total: result.total,
+          limit: PAGE_SIZE,
+          offset,
+          error: null,
+        });
+        return htmlPage(body, {
+          title: "Movies",
+          active: "/movies",
+          settings: context.settings,
+        });
+      } catch (error) {
+        const body = movieListPage({
+          title: "Movies",
+          filter,
+          query,
+          items: [],
+          total: 0,
+          limit: PAGE_SIZE,
+          offset,
+          error:
+            error instanceof Error
+              ? `Failed to load library: ${error.message}`
+              : "Failed to load library.",
+        });
+        return htmlPage(body, {
+          title: "Movies",
+          active: "/movies",
+          settings: context.settings,
+        });
+      }
+    })
     .get("/movies/add", async ({ request }): Promise<Response> => {
       const url = new URL(request.url);
       const query = url.searchParams.get("query");
@@ -271,6 +639,7 @@ export function moviesRoutes(context: ModuleContext): AnyElysia {
         const existing = repository.findItemByProvider("tmdb", providerId);
         let itemId: number;
         if (existing === null) {
+          const rootFolders = repository.findRootFolders("movies");
           const created = repository.upsertItem({
             module: "movies",
             type: "movie",
@@ -282,7 +651,7 @@ export function moviesRoutes(context: ModuleContext): AnyElysia {
             provider: "tmdb",
             providerId: movie.id,
             monitor: true,
-            rootFolderId: null,
+            rootFolderId: rootFolders.at(0)?.id ?? null,
             folderPath: "",
             status: "wanted",
           });
@@ -315,6 +684,148 @@ export function moviesRoutes(context: ModuleContext): AnyElysia {
           { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
         );
       }
+    })
+    .get("/movies/:id", ({ params }): Response => {
+      const itemId = Number(params.id);
+      const detail = service.getMovieDetail(itemId);
+      if (detail === null) {
+        return htmlPage(
+          `<article class="card"><h2 class="card__title">Movie not found</h2><p class="form__error">Item ${itemId} does not exist.</p><a href="/movies" class="button">Back</a></article>`,
+          { title: "Movies", active: "/movies", settings: context.settings },
+        );
+      }
+      const body = movieDetailPage({
+        detail,
+        error: null,
+      });
+      return htmlPage(body, {
+        title: detail.item.title,
+        active: "/movies",
+        settings: context.settings,
+      });
+    })
+    .get("/movies/:id/edit", ({ params }): Response => {
+      const itemId = Number(params.id);
+      const detail = service.getMovieDetail(itemId);
+      if (detail === null) {
+        return htmlPage(
+          `<article class="card"><h2 class="card__title">Movie not found</h2><p class="form__error">Item ${itemId} does not exist.</p><a href="/movies" class="button">Back</a></article>`,
+          { title: "Movies", active: "/movies", settings: context.settings },
+        );
+      }
+      const rootFolders = context.library.findRootFolders("movies");
+      const profiles = context.releases.listQualityProfilesByMediaType("movies");
+      const body = movieEditPage({
+        itemId,
+        itemTitle: detail.item.title,
+        monitor: detail.item.monitor,
+        rootFolders: rootFolders.map((folder) => ({
+          id: folder.id,
+          path: folder.path,
+        })),
+        qualityProfiles: profiles.map((profile) => ({
+          id: profile.id,
+          name: profile.name,
+        })),
+        selectedProfileId: detail.item.qualityProfileId,
+        rootFolderId: detail.item.rootFolderId,
+        error: null,
+      });
+      return htmlPage(body, {
+        title: "Edit movie",
+        active: "/movies",
+        settings: context.settings,
+      });
+    })
+    .post("/movies/:id/edit", async ({ request, params }): Promise<Response> => {
+      const itemId = Number(params.id);
+      const form = await request.formData();
+      const monitorRaw = form.get("monitor");
+      const rootFolderIdRaw = form.get("rootFolderId");
+      const qualityProfileIdRaw = form.get("qualityProfileId");
+
+      if (typeof monitorRaw !== "string") {
+        return new Response("Invalid request.", { status: 400 });
+      }
+
+      const monitor = monitorRaw === "true";
+      const rootFolderId =
+        rootFolderIdRaw === "" || rootFolderIdRaw === null ? null : Number(rootFolderIdRaw);
+      const qualityProfileId =
+        qualityProfileIdRaw === "" || qualityProfileIdRaw === null
+          ? null
+          : Number(qualityProfileIdRaw);
+
+      const detail = service.getMovieDetail(itemId);
+      if (detail === null) {
+        return htmlPage(
+          `<article class="card"><h2 class="card__title">Movie not found</h2><p class="form__error">Item ${itemId} does not exist.</p><a href="/movies" class="button">Back</a></article>`,
+          { title: "Movies", active: "/movies", settings: context.settings },
+        );
+      }
+
+      service.updateMovie({
+        itemId,
+        monitor,
+        rootFolderId: Number.isNaN(rootFolderId) ? null : rootFolderId,
+        qualityProfileId: Number.isNaN(qualityProfileId) ? null : qualityProfileId,
+      });
+
+      const response = redirectTo(`/movies/${itemId}`);
+      response.headers.append(
+        "Set-Cookie",
+        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Updated "${escapeHtml(detail.item.title)}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+      );
+      return response;
+    })
+    .get("/movies/:id/delete", ({ params }): Response => {
+      const itemId = Number(params.id);
+      const detail = service.getMovieDetail(itemId);
+      if (detail === null) {
+        return htmlPage(
+          `<article class="card"><h2 class="card__title">Movie not found</h2><p class="form__error">Item ${itemId} does not exist.</p><a href="/movies" class="button">Back</a></article>`,
+          { title: "Movies", active: "/movies", settings: context.settings },
+        );
+      }
+      const body = movieDeletePage({
+        itemId,
+        itemTitle: detail.item.title,
+        error: null,
+      });
+      return htmlPage(body, {
+        title: "Delete movie",
+        active: "/movies",
+        settings: context.settings,
+      });
+    })
+    .post("/movies/:id/delete", async ({ request, params }): Promise<Response> => {
+      const itemId = Number(params.id);
+      const form = await request.formData();
+      const deleteFilesRaw = form.get("deleteFiles");
+      const deleteFiles = deleteFilesRaw === "on";
+
+      const detail = service.getMovieDetail(itemId);
+      if (detail === null) {
+        return htmlPage(
+          `<article class="card"><h2 class="card__title">Movie not found</h2><p class="form__error">Item ${itemId} does not exist.</p><a href="/movies" class="button">Back</a></article>`,
+          { title: "Movies", active: "/movies", settings: context.settings },
+        );
+      }
+
+      const removed = service.deleteMovie({ itemId, deleteFiles });
+      if (!removed) {
+        return htmlPage(
+          `<article class="card"><h2 class="card__title">Delete movie</h2><p class="form__error">Item ${itemId} could not be deleted.</p><a href="/movies" class="button">Back</a></article>`,
+          { title: "Movies", active: "/movies", settings: context.settings },
+        );
+      }
+
+      const response = redirectTo("/movies");
+      response.headers.append(
+        "Set-Cookie",
+        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Deleted "${escapeHtml(detail.item.title)}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+      );
+      return response;
     })
     .get("/movies/:id/search", async ({ request, params }): Promise<Response> => {
       const itemId = Number(params.id);
