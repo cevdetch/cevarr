@@ -1,6 +1,5 @@
 import type { ModuleContext } from "../../core/modules";
 import type { Release } from "../../core/indexers/types";
-import { createQbittorrentAdapter } from "../../core/downloads/qbittorrent";
 import { htmlPage, escapeHtml } from "../../ui/layout";
 import { Elysia, type AnyElysia } from "elysia";
 import { redirectTo } from "../../core/errors";
@@ -209,13 +208,10 @@ export function tvRoutes(context: ModuleContext): AnyElysia {
 
       let searched: readonly Release[] = [];
       try {
-        searched = await context.indexers.search(
-          {
-            query: query.trim(),
-            mediaType: "tv",
-          },
-          (): undefined => undefined,
-        );
+        searched = await context.indexers.search({
+          query: query.trim(),
+          mediaType: "tv",
+        });
       } catch (searchError) {
         return htmlPage(
           manualSearchPage({
@@ -303,59 +299,21 @@ export function tvRoutes(context: ModuleContext): AnyElysia {
         return new Response(`Item ${itemId} not found.`, { status: 404 });
       }
 
-      const clientIdRaw = context.settings.get("downloads.defaultClient");
-      if (clientIdRaw === undefined) {
-        return new Response("No default download client configured.", { status: 400 });
-      }
-      const clientId = Number(clientIdRaw);
-      const clientRow = context.downloads.findDownloadClient(clientId);
-      if (clientRow === null) {
-        return new Response(`Download client "${clientId}" not found.`, { status: 400 });
-      }
-
-      const adapter = createQbittorrentAdapter({
-        baseUrl: clientRow.baseUrl,
-        username: clientRow.username,
-        password: clientRow.password,
-      });
-
-      let clientHash: string;
       try {
-        clientHash = await adapter.addTorrent({
-          urls: link,
-          category: "cevarr",
-          savePath: null,
-        });
+        await context.downloadsService.grab({ itemId, releaseTitle: title, link });
       } catch (error) {
-        return new Response(
-          `Failed to send to download client: ${error instanceof Error ? error.message : "unknown error"}.`,
-          { status: 502 },
-        );
+        const message = error instanceof Error ? error.message : "Failed to grab.";
+        if (message === "Release already grabbed.") {
+          return new Response("Release already grabbed.", { status: 409 });
+        }
+        if (message === "No default download client configured.") {
+          return new Response("No default download client configured.", { status: 400 });
+        }
+        if (message.startsWith("Download client")) {
+          return new Response(message, { status: 400 });
+        }
+        return new Response(`Failed to send to download client: ${message}.`, { status: 502 });
       }
-
-      const existing = context.downloads.findDownloadByClientId(clientHash);
-      if (existing !== null) {
-        return new Response("Release already grabbed.", { status: 409 });
-      }
-
-      context.downloads.createDownload({
-        itemId,
-        episodeId: null,
-        indexerId: null,
-        downloadClientId: clientRow.id,
-        releaseTitle: title,
-        clientId: clientHash,
-        category: "cevarr",
-        status: "grabbed",
-        size: 0,
-      });
-
-      context.downloads.createHistory({
-        itemId,
-        episodeId: null,
-        eventType: "grab",
-        data: { clientId: clientHash, title },
-      });
 
       set.status = 200;
       return new Response(
