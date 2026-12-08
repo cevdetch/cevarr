@@ -6,6 +6,7 @@ import {
   createReleasesRepository,
   createSettingsService,
   createDownloadRepository,
+  createDownloadService,
   createImportPipeline,
   loadConfig,
   runMigrations,
@@ -109,6 +110,8 @@ function bootMovies(): {
   settings: ReturnType<typeof createSettingsService>;
   config: AppConfig;
   releases: ReturnType<typeof createReleasesRepository>;
+  downloads: ReturnType<typeof createDownloadRepository>;
+  downloadsService: ReturnType<typeof createDownloadService>;
 } {
   const database = createTestDatabase("cevarr-movies-loop-");
   databases.push(database);
@@ -141,6 +144,13 @@ function bootMovies(): {
   const indexers = createIndexerRegistry(database.db, logger, settings);
   const releases = createReleasesRepository(database.db);
   const downloads = createDownloadRepository(database.db);
+  const downloadsService = createDownloadService({
+    db: database.db,
+    downloads,
+    library,
+    settings,
+    logger,
+  });
   const importPipeline = createImportPipeline({
     db: database.db,
     downloads,
@@ -192,12 +202,23 @@ function bootMovies(): {
         indexers,
         releases,
         downloads,
+        downloadsService,
         importPipeline,
       }),
     );
   }
 
-  return { app, db: database.db, library, logger, settings, config, releases };
+  return {
+    app,
+    db: database.db,
+    library,
+    logger,
+    settings,
+    config,
+    releases,
+    downloads,
+    downloadsService,
+  };
 }
 
 async function getHtml(app: ReturnType<typeof createApp>, path: string): Promise<Response> {
@@ -218,7 +239,8 @@ async function postForm(
 
 describe("movies full loop", () => {
   test("add → search → grab → complete → import → available", async () => {
-    const { app, db, library, logger, settings, config, releases } = bootMovies();
+    const { app, db, library, logger, settings, config, releases, downloads, downloadsService } =
+      bootMovies();
 
     // 1. Add movie: search results → configure → add.
     const addPage = await getHtml(app, "/movies/add?query=Matrix");
@@ -267,7 +289,8 @@ describe("movies full loop", () => {
       library,
       indexers: createIndexerRegistry(db, logger, settings),
       releases,
-      downloads: createDownloadRepository(db),
+      downloads,
+      downloadsService,
       importPipeline: createImportPipeline({
         db,
         downloads: createDownloadRepository(db),

@@ -47,6 +47,8 @@ export type {
 } from "./releases/types";
 export type { ReleasesRepository } from "./releases/repository";
 export { createReleasesRepository } from "./releases/repository";
+export { createDownloadService } from "./downloads/service";
+export type { DownloadService } from "./downloads/service";
 export type { DownloadRepository } from "./downloads/types";
 export type { DownloadClient, DownloadRegistry, TorrentInfo } from "./downloads/types";
 export { createDownloadRepository } from "./downloads/repository";

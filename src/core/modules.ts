@@ -3,6 +3,7 @@ import type { AnyElysia } from "elysia";
 import type {
   AppConfig,
   DownloadRepository,
+  DownloadService,
   IndexerRegistry,
   ImportPipeline,
   LibraryRepository,
@@ -53,6 +54,7 @@ export interface ModuleContext {
   readonly indexers: IndexerRegistry;
   readonly releases: ReleasesRepository;
   readonly downloads: DownloadRepository;
+  readonly downloadsService: DownloadService;
   readonly importPipeline: ImportPipeline;
 }
 

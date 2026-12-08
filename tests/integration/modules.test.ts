@@ -6,6 +6,7 @@ import {
   createReleasesRepository,
   createSettingsService,
   createDownloadRepository,
+  createDownloadService,
   createImportPipeline,
   loadConfig,
   runMigrations,
@@ -62,6 +63,13 @@ function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof cre
   const indexers = createIndexerRegistry(database.db, logger, settings);
   const releases = createReleasesRepository(database.db);
   const downloads = createDownloadRepository(database.db);
+  const downloadsService = createDownloadService({
+    db: database.db,
+    downloads,
+    library,
+    settings,
+    logger,
+  });
   const importPipeline = createImportPipeline({
     db: database.db,
     downloads,
@@ -90,6 +98,7 @@ function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof cre
         indexers,
         releases,
         downloads,
+        downloadsService,
         importPipeline,
       }),
     );

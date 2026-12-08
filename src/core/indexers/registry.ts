@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
+import { createTorznabAdapter } from "./torznab";
 import type {
   IndexerRow,
   CreateIndexerInput,
@@ -17,16 +18,11 @@ export interface IndexerRegistry {
   readonly findById: (id: number) => IndexerRow | null;
   readonly list: () => readonly IndexerRow[];
   readonly enabled: () => readonly IndexerRow[];
+  readonly adapterFor: (id: number) => IndexerAdapter | undefined;
   readonly setHealth: (id: number, consecutiveFailures: number, lastTestOk: boolean) => void;
   readonly test: (id: number, adapter: IndexerAdapter) => Promise<boolean>;
-  readonly select: (
-    mediaType: "movies" | "tv",
-    adapterById: (id: number) => IndexerAdapter | undefined,
-  ) => readonly IndexerRow[];
-  readonly search: (
-    options: SearchOptions,
-    adapterById: (id: number) => IndexerAdapter | undefined,
-  ) => Promise<Release[]>;
+  readonly select: (mediaType: "movies" | "tv") => readonly IndexerRow[];
+  readonly search: (options: SearchOptions) => Promise<Release[]>;
 }
 
 interface IndexerDbRow {
@@ -198,23 +194,33 @@ export function createIndexerRegistry(
       return ok;
     },
 
-    select(
-      mediaType: "movies" | "tv",
-      adapterById: (id: number) => IndexerAdapter | undefined,
-    ): readonly IndexerRow[] {
+    adapterFor(id: number): IndexerAdapter | undefined {
+      const row = this.findById(id);
+      if (row === null) {
+        return undefined;
+      }
+      return createTorznabAdapter({
+        id: String(row.id),
+        adapterName: row.name,
+        url: row.url,
+        apiKey: row.apiKey,
+        mediaScope: row.mediaScope,
+        logger,
+        settings,
+      });
+    },
+
+    select(mediaType: "movies" | "tv"): readonly IndexerRow[] {
       return this.enabled().filter((row) => {
-        const adapter = adapterById(row.id);
+        const adapter = this.adapterFor(row.id);
         return adapter !== undefined && adapter.supports(mediaType);
       });
     },
 
-    async search(
-      options: SearchOptions,
-      adapterById: (id: number) => IndexerAdapter | undefined,
-    ): Promise<Release[]> {
+    async search(options: SearchOptions): Promise<Release[]> {
       const maxConcurrent = Number(settings.get("indexers.maxConcurrentSearches") ?? "3");
       const timeoutMs = Number(settings.get("indexers.searchTimeoutMs") ?? "15000");
-      const candidates = this.select(options.mediaType, adapterById);
+      const candidates = this.select(options.mediaType);
       if (candidates.length === 0) {
         return [];
       }
@@ -232,7 +238,7 @@ export function createIndexerRegistry(
       const queue = [...filtered];
       let index = 0;
 
-      async function runWorker(): Promise<void> {
+      const runWorker = async (): Promise<void> => {
         if (index >= queue.length) {
           return;
         }
@@ -242,7 +248,7 @@ export function createIndexerRegistry(
         }
         index += 1;
 
-        const adapter = adapterById(row.id);
+        const adapter = this.adapterFor(row.id);
         if (adapter === undefined || !adapter.supports(options.mediaType)) {
           await runWorker();
           return;
@@ -277,7 +283,7 @@ export function createIndexerRegistry(
           });
         }
         await runWorker();
-      }
+      };
 
       const workers: Promise<void>[] = [];
       for (let i = 0; i < concurrency; i += 1) {

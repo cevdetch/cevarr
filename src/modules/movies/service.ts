@@ -1,7 +1,6 @@
 import type { ModuleContext } from "../../core/modules";
 import type { FindItemsOptions, FindItemsResult } from "../../core/library/repository";
 import { createMediaFilesRepository } from "../../core/import/repository";
-import { createQbittorrentAdapter } from "../../core/downloads/qbittorrent";
 import { unlinkSync } from "node:fs";
 
 export interface MovieDetail {
@@ -76,7 +75,7 @@ export interface MovieService {
 }
 
 export function createMovieService(context: ModuleContext): MovieService {
-  const { db, library, releases, downloads, metadata, settings } = context;
+  const { db, library, releases, downloads, metadata } = context;
   const mediaFiles = createMediaFilesRepository(db);
 
   function listMovies(options: {
@@ -281,67 +280,7 @@ export function createMovieService(context: ModuleContext): MovieService {
     readonly releaseTitle: string;
     readonly link: string;
   }): Promise<void> {
-    const { itemId, releaseTitle, link } = options;
-    const item = library.findItemById(itemId);
-    if (item === null || item.module !== "movies" || item.type !== "movie") {
-      return;
-    }
-
-    const clientIdRaw = settings.get("downloads.defaultClient");
-    if (clientIdRaw === undefined) {
-      throw new Error("No default download client configured.");
-    }
-    const clientId = Number(clientIdRaw);
-    const clientRow = downloads.findDownloadClient(clientId);
-    if (clientRow === null) {
-      throw new Error(`Download client "${clientId}" not found.`);
-    }
-
-    const adapter = createQbittorrentAdapter({
-      baseUrl: clientRow.baseUrl,
-      username: clientRow.username,
-      password: clientRow.password,
-    });
-
-    let clientHash: string;
-    try {
-      clientHash = await adapter.addTorrent({
-        urls: link,
-        category: "cevarr",
-        savePath: null,
-      });
-    } catch (error) {
-      throw new Error(
-        `Failed to send to download client: ${error instanceof Error ? error.message : "unknown error"}.`,
-        { cause: error },
-      );
-    }
-
-    const existing = downloads.findDownloadByClientId(clientHash);
-    if (existing !== null) {
-      throw new Error("Release already grabbed.");
-    }
-
-    downloads.createDownload({
-      itemId,
-      episodeId: null,
-      indexerId: null,
-      downloadClientId: clientRow.id,
-      releaseTitle,
-      clientId: clientHash,
-      category: "cevarr",
-      status: "grabbed",
-      size: 0,
-    });
-
-    downloads.createHistory({
-      itemId,
-      episodeId: null,
-      eventType: "grab",
-      data: { clientId: clientHash, title: releaseTitle },
-    });
-
-    library.updateItemStatus(itemId, "downloading");
+    await context.downloadsService.grab(options);
   }
 
   function deriveItemStatus(itemId: number): string {

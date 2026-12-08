@@ -22,6 +22,7 @@ import {
   createIndexerRegistry,
   createReleasesRepository,
   createDownloadRepository,
+  createDownloadService,
   createImportPipeline,
 } from "./core";
 import { createAuthService } from "./core/auth/auth";
@@ -103,6 +104,13 @@ function run(): void {
   const indexers = createIndexerRegistry(db, logger, settings);
   const releases = createReleasesRepository(db);
   const downloads = createDownloadRepository(db);
+  const downloadsService = createDownloadService({
+    db,
+    downloads,
+    library,
+    settings,
+    logger,
+  });
   const importPipeline = createImportPipeline({
     db,
     downloads,
@@ -171,6 +179,7 @@ function run(): void {
     indexers,
     releases,
     downloads,
+    downloadsService,
     importPipeline,
   };
   for (const manifest of registry.modules) {
