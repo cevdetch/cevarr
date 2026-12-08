@@ -22,7 +22,7 @@ export type {
   SettingsSchema,
 } from "./modules";
 export type { MetadataProvider } from "./metadata/types";
-export { createTmdbClient, TMDB_SETTINGS } from "./metadata/tmdb";
+export { createTmdbClient } from "./metadata/tmdb";
 export type {
   ItemRow,
   MovieRow,
