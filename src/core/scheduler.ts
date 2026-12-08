@@ -1,6 +1,6 @@
-import type { Database } from "bun:sqlite";
+import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { Logger } from "./logging";
-import type { ModuleContext } from "./modules";
+import type { JobDefinition, ModuleContext } from "./modules";
 
 export interface JobRun {
   readonly id: number | null;
@@ -13,23 +13,16 @@ export interface JobRun {
 }
 
 export interface JobRegistry {
-  readonly register: (job: {
-    readonly name: string;
-    readonly intervalMs?: number;
-    readonly timeoutMs?: number;
-    readonly handler: (
-      context: ModuleContext,
-    ) => Record<string, unknown> | Promise<Record<string, unknown>>;
-  }) => void;
-  readonly list: () => readonly {
-    readonly name: string;
-    readonly intervalMs?: number;
-    readonly timeoutMs?: number;
-  }[];
+  readonly register: (job: JobDefinition) => void;
+  readonly list: () => readonly JobDefinition[];
   readonly run: (jobName: string, context: ModuleContext) => Promise<void>;
   readonly start: (context: ModuleContext) => void;
   readonly stop: () => void;
   readonly isRunning: (jobName: string) => boolean;
+  readonly listRuns: (options?: {
+    readonly jobName?: string;
+    readonly limit?: number;
+  }) => readonly JobRun[];
 }
 
 export interface SchedulerOptions {
@@ -37,30 +30,25 @@ export interface SchedulerOptions {
   readonly logger: Logger;
 }
 
+function safeJsonObject(value: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Ignore malformed JSON and fall back to an empty object.
+  }
+  return {};
+}
+
 export function createScheduler(options: SchedulerOptions): JobRegistry {
   const { db, logger } = options;
-  const jobs = new Map<
-    string,
-    {
-      readonly name: string;
-      readonly intervalMs?: number;
-      readonly timeoutMs?: number;
-      readonly handler: (
-        context: ModuleContext,
-      ) => Record<string, unknown> | Promise<Record<string, unknown>>;
-    }
-  >();
+  const jobs = new Map<string, JobDefinition>();
   const running = new Set<string>();
   const timers = new Set<ReturnType<typeof setInterval>>();
 
-  function register(job: {
-    readonly name: string;
-    readonly intervalMs?: number;
-    readonly timeoutMs?: number;
-    readonly handler: (
-      context: ModuleContext,
-    ) => Record<string, unknown> | Promise<Record<string, unknown>>;
-  }): void {
+  function register(job: JobDefinition): void {
     if (jobs.has(job.name)) {
       logger.warn("duplicate job registration", { job: job.name });
       return;
@@ -68,16 +56,8 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
     jobs.set(job.name, job);
   }
 
-  function list(): readonly {
-    readonly name: string;
-    readonly intervalMs?: number;
-    readonly timeoutMs?: number;
-  }[] {
-    return [...jobs.values()].map(({ name, intervalMs, timeoutMs }) => ({
-      name,
-      intervalMs,
-      timeoutMs,
-    }));
+  function list(): readonly JobDefinition[] {
+    return [...jobs.values()];
   }
 
   function isRunning(jobName: string): boolean {
@@ -108,12 +88,10 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
     let finishedAt: string | null = null;
     let status = "success";
     let error: string | null = null;
-    let stats: Record<string, unknown> = {};
 
     try {
-      const result = await job.handler(context);
+      await job.handler(context);
       finishedAt = new Date().toISOString();
-      stats = result ?? {};
     } catch (error_) {
       finishedAt = new Date().toISOString();
       status = "failed";
@@ -125,7 +103,7 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
 
     db.prepare(
       `UPDATE job_runs SET finished_at = ?, status = ?, error = ?, stats = ? WHERE id = ?`,
-    ).run(finishedAt, status, error, JSON.stringify(stats), runId);
+    ).run(finishedAt, status, error, JSON.stringify({}), runId);
   }
 
   function start(context: ModuleContext): void {
@@ -151,5 +129,49 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
     timers.clear();
   }
 
-  return { register, list, run, start, stop, isRunning };
+  function listRuns(opts?: {
+    readonly jobName?: string;
+    readonly limit?: number;
+  }): readonly JobRun[] {
+    let sql = "SELECT id, job_name, started_at, finished_at, status, error, stats FROM job_runs";
+    const conditions: string[] = [];
+    const values: SQLQueryBindings[] = [];
+
+    if (opts?.jobName !== undefined) {
+      conditions.push("job_name = ?");
+      values.push(opts.jobName);
+    }
+
+    if (conditions.length > 0) {
+      sql += ` WHERE ${conditions.join(" AND ")}`;
+    }
+
+    sql += " ORDER BY started_at DESC";
+
+    if (opts?.limit !== undefined) {
+      sql += ` LIMIT ${Math.trunc(opts.limit)}`;
+    }
+
+    const rows = db.prepare(sql).all(...values) as {
+      readonly id: number;
+      readonly job_name: string;
+      readonly started_at: string;
+      readonly finished_at: string | null;
+      readonly status: string;
+      readonly error: string | null;
+      readonly stats: string;
+    }[];
+
+    return rows.map((row) => ({
+      id: row.id,
+      jobName: row.job_name,
+      startedAt: row.started_at,
+      finishedAt: row.finished_at,
+      status: row.status,
+      error: row.error,
+      stats: safeJsonObject(row.stats),
+    }));
+  }
+
+  return { register, list, run, start, stop, isRunning, listRuns };
 }

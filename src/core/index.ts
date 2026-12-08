@@ -67,6 +67,10 @@ export type { ImportPipeline, ImportSettings } from "./import/service";
 export { createMediaFilesRepository } from "./import/repository";
 export type { MediaFilesRepository } from "./import/repository";
 export { parseRelease, qualityOf, qualityKey, parseQuality } from "./releases/parser";
+export { createSeenReleases } from "./seen-releases";
+export type { SeenReleases } from "./seen-releases";
+export { createScheduler } from "./scheduler";
+export type { JobRegistry, JobRun } from "./scheduler";
 export {
   resolutionRank,
   sourceRank,

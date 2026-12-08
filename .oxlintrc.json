@@ -92,7 +92,14 @@
         "promise/prefer-await-to-callbacks": "off",
         "promise/prefer-await-to-then": "off",
         "typescript/no-misused-promises": "off",
-        "typescript/strict-void-return": "off"
+        "typescript/strict-void-return": "off",
+        "typescript/no-unsafe-type-assertion": "off"
+      }
+    },
+    {
+      "files": ["src/core/job-handlers.ts"],
+      "rules": {
+        "eslint/no-await-in-loop": "off"
       }
     },
     {

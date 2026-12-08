@@ -15,6 +15,21 @@ export interface ShellRoutesDeps {
   readonly settings: SettingsService;
   readonly nav?: readonly NavEntry[];
   readonly modules?: readonly ModuleManifest[];
+  readonly jobs?: {
+    readonly list: () => readonly { readonly name: string; readonly intervalMs?: number }[];
+    readonly isRunning: (jobName: string) => boolean;
+    readonly run: (jobName: string) => Promise<void>;
+    readonly listRuns: (options?: {
+      readonly jobName?: string;
+      readonly limit?: number;
+    }) => readonly {
+      readonly jobName: string;
+      readonly startedAt: string;
+      readonly finishedAt: string | null;
+      readonly status: string;
+      readonly error: string | null;
+    }[];
+  };
 }
 
 const SECTIONS = [
@@ -24,6 +39,7 @@ const SECTIONS = [
   { id: "download-clients", label: "Download clients" },
   { id: "quality-profiles", label: "Quality profiles" },
   { id: "root-folders", label: "Root folders" },
+  { id: "jobs", label: "Jobs" },
   { id: "modules", label: "Modules" },
   { id: "about", label: "About / credits" },
 ] as const;
@@ -253,6 +269,69 @@ function aboutPlaceholder(nav: string): string {
   `;
 }
 
+function jobsSettings(nav: string, jobs: ShellRoutesDeps["jobs"]): string {
+  const jobDefinitions = jobs?.list() ?? [];
+  const rows = jobDefinitions
+    .map(
+      (job) => `
+      <tr>
+        <td>${escapeHtml(job.name)}</td>
+        <td>${job.intervalMs === undefined ? "Manual only" : `${String(Math.trunc(job.intervalMs / 1000 / 60))} min`}</td>
+        <td>${jobs?.isRunning(job.name) === true ? "Running" : "Idle"}</td>
+        <td>
+          <form method="post" action="/settings/jobs/${escapeHtml(job.name)}/run" style="display:inline">
+            <button type="submit" class="button button--primary" ${jobs?.isRunning(job.name) === true ? "disabled" : ""}>
+              Run now
+            </button>
+          </form>
+        </td>
+      </tr>
+    `,
+    )
+    .join("");
+
+  const runs = jobs?.listRuns?.({ limit: 20 }) ?? [];
+  const runRows = runs
+    .map(
+      (run) => `
+      <tr>
+        <td>${escapeHtml(run.jobName)}</td>
+        <td>${escapeHtml(run.startedAt)}</td>
+        <td>${run.finishedAt === null ? "—" : escapeHtml(run.finishedAt)}</td>
+        <td>${escapeHtml(run.status)}</td>
+        <td>${run.error === null ? "—" : escapeHtml(run.error)}</td>
+      </tr>
+    `,
+    )
+    .join("");
+
+  return `
+    <nav class="flex gap-2 mb-4" aria-label="Settings sections">${nav}</nav>
+    <article class="card">
+      <h2 class="card__title">Jobs</h2>
+      <p class="text-muted">
+        Scheduled and manual jobs. Use "Run now" to trigger a job immediately. The table below
+        shows the most recent job runs with their status and any errors.
+      </p>
+      <table class="table mt-4">
+        <thead>
+          <tr><th>Job</th><th>Schedule</th><th>Status</th><th></th></tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <article class="card mt-4">
+        <h2 class="card__title">Recent runs</h2>
+        <table class="table mt-2">
+          <thead>
+            <tr><th>Job</th><th>Started at</th><th>Finished at</th><th>Status</th><th>Error</th></tr>
+          </thead>
+          <tbody>${runRows}</tbody>
+        </table>
+      </article>
+    </article>
+  `;
+}
+
 function rootFoldersSettings(nav: string, db: Database): string {
   const repository = createLibraryRepository(db);
   const folders = [...repository.findRootFolders("movies"), ...repository.findRootFolders("tv")];
@@ -410,8 +489,9 @@ function settingsPage(options: {
   readonly settings: SettingsService;
   readonly modules: readonly ModuleManifest[];
   readonly db: Database;
+  readonly jobs?: ShellRoutesDeps["jobs"];
 }): string {
-  const { section, settings, modules, db } = options;
+  const { section, settings, modules, db, jobs } = options;
   const nav = SECTIONS.map(
     (item) => `
       <a
@@ -446,6 +526,9 @@ function settingsPage(options: {
     case "root-folders": {
       return rootFoldersSettings(nav, db);
     }
+    case "jobs": {
+      return jobsSettings(nav, jobs);
+    }
     default: {
       throw new Error(`Unknown settings section "${section as string}"`);
     }
@@ -476,6 +559,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
             settings: deps.settings,
             modules: deps.modules ?? [],
             db: deps.db,
+            jobs: deps.jobs,
           }),
           {
             title: "Settings",
@@ -698,6 +782,42 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
       deps.logger.info("quality profile deleted", { id });
       const flash = { type: "success" as const, message: "Quality profile deleted." };
       return redirectWithFlash("/settings?section=quality-profiles", flash);
+    })
+    .post("/settings/jobs/:name/run", async ({ params }): Promise<Response> => {
+      const { name } = params;
+      if (typeof name !== "string" || name.length === 0) {
+        return htmlResponse(
+          shellPage("Invalid job name.", {
+            title: "Settings",
+            active: "/settings",
+            settings: deps.settings,
+          }),
+          400,
+        );
+      }
+      if (deps.jobs === undefined) {
+        return htmlResponse(
+          shellPage("Jobs are not configured.", {
+            title: "Settings",
+            active: "/settings",
+            settings: deps.settings,
+          }),
+          500,
+        );
+      }
+      try {
+        await deps.jobs.run(name);
+      } catch (error) {
+        deps.logger.error("manual job run failed", { job: name, error });
+        const flash = {
+          type: "error" as const,
+          message: `Failed to run job "${escapeHtml(name)}": ${error instanceof Error ? error.message : "unknown error"}`,
+        };
+        return redirectWithFlash("/settings?section=jobs", flash);
+      }
+      deps.logger.info("manual job run triggered", { job: name });
+      const flash = { type: "success" as const, message: `Job "${escapeHtml(name)}" started.` };
+      return redirectWithFlash("/settings?section=jobs", flash);
     })
     .get("/settings/about", (): Response => {
       const body = `
