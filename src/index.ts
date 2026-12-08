@@ -17,6 +17,8 @@ import {
   type LogFields,
   type ModuleContext,
   type ModuleRegistry,
+  createTmdbClient,
+  createLibraryRepository,
 } from "./core";
 import { createAuthService } from "./core/auth/auth";
 import { withAuthRoutes } from "./core/auth/routes";
@@ -90,6 +92,9 @@ function run(): void {
     { key: "metadata.tmdbApiKey", default: "", secret: true },
   ]);
 
+  const metadata = createTmdbClient({ db, settings, logger });
+  const library = createLibraryRepository(db);
+
   const app = createApp({ db, logger, version: pkg.version });
 
   try {
@@ -141,7 +146,14 @@ function run(): void {
     return;
   }
 
-  const moduleContext: ModuleContext = { db, config, logger, settings };
+  const moduleContext: ModuleContext = {
+    db,
+    config,
+    logger,
+    settings,
+    metadata,
+    library,
+  };
   for (const manifest of registry.modules) {
     try {
       app.use(manifest.routes(moduleContext));

@@ -3,6 +3,8 @@ import type { AnyElysia } from "elysia";
 import type { AppConfig } from "./config";
 import type { Logger } from "./logging";
 import type { Migration } from "./migrations";
+import type { MetadataProvider } from "./metadata/types";
+import type { LibraryRepository } from "./library/repository";
 import type { SettingDefinition, SettingsService } from "./settings";
 
 export interface NavEntry {
@@ -38,6 +40,8 @@ export interface ModuleContext {
   readonly config: AppConfig;
   readonly logger: Logger;
   readonly settings: SettingsService;
+  readonly metadata: MetadataProvider;
+  readonly library: LibraryRepository;
 }
 
 export interface ModuleManifest {
