@@ -1,0 +1,308 @@
+import type { Database } from "bun:sqlite";
+import type { Logger } from "../logging";
+import type { SettingDefinition, SettingsService } from "../settings";
+import {
+  type FindResult,
+  type MovieDetails,
+  type MovieSearchResult,
+  type SeasonDetails,
+  type SeriesDetails,
+  type SeriesSearchResult,
+  TmdbError,
+  type MetadataProvider,
+} from "./types";
+
+const BASE_URL = "https://api.themoviedb.org/3";
+const REQUEST_TIMEOUT_MS = 10_000;
+
+async function sleep(ms: number): Promise<void> {
+  return Bun.sleep(ms);
+}
+
+function cacheKey(endpoint: string, params: readonly [string, string][]): string {
+  const encoded = params.map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join("&");
+  return `tmdb:${endpoint}?${encoded}`;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function stringValue(value: unknown): string {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (value === null || value === undefined) {
+    return "";
+  }
+  return JSON.stringify(value);
+}
+
+function optionalString(value: unknown): string | null {
+  if (typeof value === "string") {
+    return value;
+  }
+  return null;
+}
+
+function optionalNumber(value: unknown): number | null {
+  if (typeof value === "number") {
+    return value;
+  }
+  return null;
+}
+
+interface CacheOptions {
+  readonly db: Database;
+  readonly endpoint: string;
+  readonly params: readonly [string, string][];
+  readonly now: () => number;
+}
+
+function getCached(options: CacheOptions): unknown {
+  const key = cacheKey(options.endpoint, options.params);
+  const row = options.db
+    .query<{ payload: string; fetched_at: string }, [string]>(
+      "SELECT payload, fetched_at FROM metadata_cache WHERE key = ?",
+    )
+    .get(key);
+  if (row === null) {
+    return null;
+  }
+  const fetchedAt = new Date(row.fetched_at).getTime();
+  if (Number.isNaN(fetchedAt) || options.now() - fetchedAt > 30 * 24 * 60 * 60 * 1000) {
+    return null;
+  }
+  try {
+    return JSON.parse(row.payload);
+  } catch {
+    return null;
+  }
+}
+
+function setCached(options: {
+  readonly db: Database;
+  readonly endpoint: string;
+  readonly params: readonly [string, string][];
+  readonly payload: unknown;
+}): void {
+  const key = cacheKey(options.endpoint, options.params);
+  const fetchedAt = new Date().toISOString();
+  options.db
+    .prepare(
+      "INSERT INTO metadata_cache (key, payload, fetched_at) VALUES (?, ?, ?) " +
+        "ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, fetched_at = excluded.fetched_at",
+    )
+    .run(key, JSON.stringify(options.payload), fetchedAt);
+}
+
+function mapMovieSearchResult(result: unknown): MovieSearchResult {
+  const item = isObject(result) ? result : {};
+  const releaseDate = optionalString(item.release_date);
+  return {
+    id: stringValue(item.id),
+    title: stringValue(item.title ?? item.name),
+    year: releaseDate === null ? null : new Date(releaseDate).getFullYear(),
+    overview: stringValue(item.overview),
+    posterPath: optionalString(item.poster_path),
+  };
+}
+
+function mapSeriesSearchResult(result: unknown): SeriesSearchResult {
+  const item = isObject(result) ? result : {};
+  return {
+    id: stringValue(item.id),
+    name: stringValue(item.name ?? item.title),
+    firstAirDate: optionalString(item.first_air_date),
+    overview: stringValue(item.overview),
+    posterPath: optionalString(item.poster_path),
+  };
+}
+
+function mapSeason(season: unknown): SeasonDetails {
+  const item = isObject(season) ? season : {};
+  return {
+    seasonNumber: optionalNumber(item.season_number) ?? 0,
+    title: stringValue(item.name),
+    overview: stringValue(item.overview),
+    posterPath: optionalString(item.poster_path),
+  };
+}
+
+function findResultFromPayload(payload: unknown, kind: "movie" | "series"): FindResult {
+  const item = isObject(payload) ? payload : {};
+  const releaseDate = optionalString(item.release_date ?? item.first_air_date);
+  return {
+    id: stringValue(item.id),
+    title: stringValue(item.title ?? item.name),
+    year: releaseDate === null ? null : new Date(releaseDate).getFullYear(),
+    type: kind,
+    posterPath: optionalString(item.poster_path),
+  };
+}
+
+function mapMovieDetails(payload: unknown): MovieDetails {
+  const item = isObject(payload) ? payload : {};
+  const credits = isObject(item.credits) ? item.credits : {};
+  const productionCompanies = Array.isArray(credits.production_companies)
+    ? credits.production_companies
+    : [];
+  const studio =
+    productionCompanies.length > 0 && isObject(productionCompanies[0])
+      ? stringValue(productionCompanies[0].name)
+      : "";
+  const releaseDate = optionalString(item.release_date);
+  return {
+    id: stringValue(item.id),
+    title: stringValue(item.title ?? item.name),
+    year: releaseDate === null ? null : new Date(releaseDate).getFullYear(),
+    overview: stringValue(item.overview),
+    posterPath: optionalString(item.poster_path),
+    runtime: optionalNumber(item.runtime),
+    releaseDate,
+    studio,
+    certification: "",
+  };
+}
+
+function mapSeriesDetails(payload: unknown): SeriesDetails {
+  const item = isObject(payload) ? payload : {};
+  const seasons = Array.isArray(item.seasons) ? item.seasons : [];
+  return {
+    id: stringValue(item.id),
+    name: stringValue(item.name ?? item.title),
+    firstAirDate: optionalString(item.first_air_date),
+    overview: stringValue(item.overview),
+    posterPath: optionalString(item.poster_path),
+    seasons: seasons.map((season) => mapSeason(season)),
+  };
+}
+
+export interface TmdbClientOptions {
+  readonly db: Database;
+  readonly settings: SettingsService;
+  readonly logger: Logger;
+  readonly fetch?: typeof globalThis.fetch;
+  readonly now?: () => number;
+}
+
+export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
+  const { db, settings, logger: _logger, fetch: providedFetch, now: providedNow } = options;
+  const fetch = providedFetch ?? globalThis.fetch;
+  const now = providedNow ?? Date.now;
+
+  async function tmdbGet(path: string, params: readonly [string, string][]): Promise<unknown> {
+    const apiKey = settings.getSecret("metadata.tmdbApiKey") ?? "";
+    const searchParams = new URLSearchParams();
+    searchParams.set("language", settings.get("general.timezone") ?? "en-US");
+    for (const [key, value] of params) {
+      searchParams.set(key, value);
+    }
+    if (apiKey !== "") {
+      searchParams.set("api_key", apiKey);
+    }
+
+    const url = `${BASE_URL}${path}?${searchParams.toString()}`;
+    const cached = getCached({ db, endpoint: path, params, now });
+    if (cached !== null) {
+      return cached;
+    }
+
+    let attempts = 0;
+    let lastError: Error | null = null;
+    while (attempts < 3) {
+      attempts += 1;
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => {
+          controller.abort();
+        }, REQUEST_TIMEOUT_MS);
+        const response = await fetch(url, {
+          headers: { Accept: "application/json", "Accept-Language": "en-US" },
+          signal: controller.signal,
+        });
+        clearTimeout(timeoutId);
+
+        if (response.status === 401 || response.status === 403) {
+          throw new TmdbError("TMDB API key is invalid or missing", response.status, true);
+        }
+        if (response.status === 429) {
+          const retryAfter = response.headers.get("retry-after");
+          const waitMs = retryAfter ? Number(retryAfter) * 1000 : 1000 * 2 ** attempts;
+          lastError = new TmdbError(`TMDB rate limited, retrying in ${waitMs}ms`, response.status);
+          await sleep(waitMs);
+          continue;
+        }
+        if (!response.ok) {
+          throw new TmdbError(`TMDB request failed: ${response.status}`, response.status);
+        }
+
+        const payload = await response.json();
+        setCached({ db, endpoint: path, params, payload });
+        return payload;
+      } catch (error) {
+        lastError = error instanceof Error ? error : new Error(String(error));
+        if (error instanceof TmdbError && error.isInvalidKey) {
+          throw error;
+        }
+        if (error instanceof Error && error.name === "AbortError") {
+          await sleep(500 * attempts);
+          continue;
+        }
+        throw error;
+      }
+    }
+    throw lastError ?? new TmdbError("TMDB request failed after retries", 502);
+  }
+
+  return {
+    searchMovies: async (query: string, year?: number): Promise<MovieSearchResult[]> => {
+      const params: [string, string][] = [["query", query]];
+      if (year !== undefined) {
+        params.push(["year", String(year)]);
+      }
+      const payload = await tmdbGet("/search/movie", params);
+      const results = isObject(payload) && Array.isArray(payload.results) ? payload.results : [];
+      return results.map((result) => mapMovieSearchResult(result));
+    },
+
+    getMovie: async (id: string): Promise<MovieDetails> => {
+      const payload = await tmdbGet(`/movie/${id}`, [["append_to_response", "credits"]]);
+      return mapMovieDetails(payload);
+    },
+
+    searchSeries: async (query: string): Promise<SeriesSearchResult[]> => {
+      const payload = await tmdbGet("/search/tv", [["query", query]]);
+      const results = isObject(payload) && Array.isArray(payload.results) ? payload.results : [];
+      return results.map((result) => mapSeriesSearchResult(result));
+    },
+
+    getSeries: async (id: string): Promise<SeriesDetails> => {
+      const payload = await tmdbGet(`/tv/${id}`, [["append_to_response", "aggregate_credits"]]);
+      return mapSeriesDetails(payload);
+    },
+
+    findById: async (provider: "tvdb" | "imdb", id: string): Promise<FindResult> => {
+      const source = provider === "tvdb" ? "tvdb_id" : "imdb_id";
+      const payload = await tmdbGet(`/find/${id}`, [["external_source", source]]);
+      const item = isObject(payload) ? payload : {};
+      const movieResults = Array.isArray(item.movie_results) ? item.movie_results : [];
+      const tvResults = Array.isArray(item.tv_results) ? item.tv_results : [];
+      if (movieResults.length > 0) {
+        return findResultFromPayload(movieResults[0], "movie");
+      }
+      if (tvResults.length > 0) {
+        return findResultFromPayload(tvResults[0], "series");
+      }
+      throw new TmdbError(`No TMDB match for ${provider} id ${id}`, 404);
+    },
+  };
+}
+
+export const TMDB_SETTINGS: readonly SettingDefinition[] = [
+  {
+    key: "metadata.tmdbApiKey",
+    default: "",
+    secret: true,
+  },
+];
