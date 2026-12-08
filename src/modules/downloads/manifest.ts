@@ -28,11 +28,34 @@ export const downloadsModule: ModuleManifest = {
               if (download === null) {
                 continue;
               }
+              if (download.status === "imported") {
+                continue;
+              }
+              if (
+                torrent.state === "error" ||
+                torrent.state === "stalledEU" ||
+                torrent.state === "stalledDL"
+              ) {
+                if (download.status !== "failed") {
+                  context.downloads.updateDownload(download.id, {
+                    status: "failed",
+                    error: `qBittorrent state: ${torrent.state}`,
+                  });
+                }
+                continue;
+              }
               if (torrent.state === "uploading" || torrent.state === "completed") {
                 context.downloads.updateDownload(download.id, {
                   status: "completed",
                   progress: 1,
                   completedAt: new Date().toISOString(),
+                });
+                continue;
+              }
+              if (torrent.state === "downloading" || torrent.state === "metaDL") {
+                context.downloads.updateDownload(download.id, {
+                  status: "downloading",
+                  progress: Math.round(torrent.progress * 100) / 100,
                 });
               }
             }
