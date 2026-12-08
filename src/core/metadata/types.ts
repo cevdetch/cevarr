@@ -1,0 +1,81 @@
+export interface MovieSearchResult {
+  readonly id: string;
+  readonly title: string;
+  readonly year: number | null;
+  readonly overview: string;
+  readonly posterPath: string | null;
+}
+
+export interface SeriesSearchResult {
+  readonly id: string;
+  readonly name: string;
+  readonly firstAirDate: string | null;
+  readonly overview: string;
+  readonly posterPath: string | null;
+}
+
+export interface SeasonDetails {
+  readonly seasonNumber: number;
+  readonly title: string;
+  readonly overview: string;
+  readonly posterPath: string | null;
+}
+
+export interface EpisodeDetails {
+  readonly seasonNumber: number;
+  readonly episodeNumber: number;
+  readonly absoluteNumber: number | null;
+  readonly title: string;
+  readonly airDate: string | null;
+  readonly overview: string;
+  readonly stillPath: string | null;
+}
+
+export interface MovieDetails {
+  readonly id: string;
+  readonly title: string;
+  readonly year: number | null;
+  readonly overview: string;
+  readonly posterPath: string | null;
+  readonly runtime: number | null;
+  readonly releaseDate: string | null;
+  readonly studio: string;
+  readonly certification: string;
+}
+
+export interface SeriesDetails {
+  readonly id: string;
+  readonly name: string;
+  readonly firstAirDate: string | null;
+  readonly overview: string;
+  readonly posterPath: string | null;
+  readonly seasons: readonly SeasonDetails[];
+}
+
+export interface FindResult {
+  readonly id: string;
+  readonly title: string;
+  readonly year: number | null;
+  readonly type: "movie" | "series";
+  readonly posterPath: string | null;
+}
+
+export interface MetadataProvider {
+  readonly searchMovies: (query: string, year?: number) => Promise<MovieSearchResult[]>;
+  readonly getMovie: (id: string) => Promise<MovieDetails>;
+  readonly searchSeries: (query: string) => Promise<SeriesSearchResult[]>;
+  readonly getSeries: (id: string) => Promise<SeriesDetails>;
+  readonly findById: (provider: "tvdb" | "imdb", id: string) => Promise<FindResult>;
+}
+
+export class TmdbError extends Error {
+  public readonly status: number;
+  public readonly isInvalidKey: boolean;
+
+  public constructor(message: string, status: number, isInvalidKey = false) {
+    super(message);
+    this.name = "TmdbError";
+    this.status = status;
+    this.isInvalidKey = isInvalidKey;
+  }
+}

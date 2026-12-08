@@ -3,7 +3,10 @@ import type { Database } from "bun:sqlite";
 import type { Logger } from "../core/logging";
 import type { ModuleManifest, NavEntry } from "../core/modules";
 import type { SettingsService } from "../core/settings";
-import { registerModuleNavigation, shellPage } from "./layout";
+import { createLibraryRepository } from "../core/library/repository";
+import { createDownloadRepository } from "../core/downloads/repository";
+import { createReleasesRepository, defaultMovieProfile, defaultTvProfile } from "../core/releases";
+import { escapeHtml, registerModuleNavigation, shellPage } from "./layout";
 import { redirectTo } from "../core/errors";
 
 export interface ShellRoutesDeps {
@@ -24,21 +27,6 @@ const SECTIONS = [
   { id: "modules", label: "Modules" },
   { id: "about", label: "About / credits" },
 ] as const;
-
-function escapeHtml(value: unknown): string {
-  if (value === null || value === undefined) {
-    return "";
-  }
-  if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
-    return "";
-  }
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
-}
 
 function htmlResponse(body: string, status = 200): Response {
   return new Response(body, {
@@ -180,18 +168,77 @@ function metadataSettings(settings: SettingsService, nav: string): string {
   `;
 }
 
-function placeholderSettings(section: string, nav: string): string {
-  const labels: Record<string, string> = {
-    indexers: "Indexers",
-    "download-clients": "Download clients",
-    "quality-profiles": "Quality profiles",
-    "root-folders": "Root folders",
-  };
+function downloadClientsSettings(nav: string, db: Database): string {
+  const repository = createDownloadRepository(db);
+  const clients = repository.listDownloadClients();
+  const rows = clients
+    .map(
+      (client) => `
+      <tr>
+        <td>${escapeHtml(client.name)}</td>
+        <td>${escapeHtml(client.type)}</td>
+        <td>${escapeHtml(client.baseUrl)}</td>
+        <td>${escapeHtml(String(client.categoryMap.length))}</td>
+        <td>${client.enabled ? "Enabled" : "Disabled"}</td>
+        <td>
+          <form method="post" action="/settings/download-clients/${client.id}/delete" style="display:inline">
+            <button type="submit" class="button button--danger">Delete</button>
+          </form>
+        </td>
+      </tr>
+    `,
+    )
+    .join("");
+
   return `
     <nav class="flex gap-2 mb-4" aria-label="Settings sections">${nav}</nav>
     <article class="card">
-      <h2 class="card__title">${escapeHtml(labels[section] ?? section)}</h2>
-      <p class="text-muted">Placeholder — configured in a later ticket.</p>
+      <h2 class="card__title">Download clients</h2>
+      <p class="text-muted">
+        Add a qBittorrent client so Cevarr can send grabs to it. Path mapping lets you rewrite
+        remote paths from your client to local paths on this machine.
+      </p>
+      <form method="post" action="/settings/download-clients" class="form mt-4">
+        <div class="form__field">
+          <label class="form__label" for="download-client-name">Name</label>
+          <input
+            id="download-client-name"
+            name="name"
+            class="form__control"
+            required
+            placeholder="e.g. qBittorrent"
+          />
+        </div>
+        <div class="form__field">
+          <label class="form__label" for="download-client-base-url">Base URL</label>
+          <input
+            id="download-client-base-url"
+            name="baseUrl"
+            class="form__control"
+            required
+            placeholder="http://localhost:8080"
+          />
+        </div>
+        <div class="form__field">
+          <label class="form__label" for="download-client-username">Username</label>
+          <input id="download-client-username" name="username" class="form__control" />
+        </div>
+        <div class="form__field">
+          <label class="form__label" for="download-client-password">Password</label>
+          <input id="download-client-password" name="password" class="form__control" type="password" />
+        </div>
+        <div class="form__field">
+          <label class="form__label" for="download-client-category">Category</label>
+          <input id="download-client-category" name="category" class="form__control" placeholder="cevarr" />
+        </div>
+        <button type="submit" class="button button--primary">Add client</button>
+      </form>
+      <table class="table mt-4">
+        <thead>
+          <tr><th>Name</th><th>Type</th><th>Base URL</th><th>Category</th><th>Enabled</th><th></th></tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
     </article>
   `;
 }
@@ -202,6 +249,116 @@ function aboutPlaceholder(nav: string): string {
     <article class="card">
       <h2 class="card__title">About / credits</h2>
       <p class="text-muted">See the About / credits tab.</p>
+    </article>
+  `;
+}
+
+function rootFoldersSettings(nav: string, db: Database): string {
+  const repository = createLibraryRepository(db);
+  const folders = [...repository.findRootFolders("movies"), ...repository.findRootFolders("tv")];
+  const rows = folders
+    .map(
+      (folder) => `
+      <tr>
+        <td>${escapeHtml(folder.module)}</td>
+        <td>${escapeHtml(folder.path)}</td>
+        <td>
+          <form method="post" action="/settings/root-folders/${folder.id}/delete" style="display:inline">
+            <button type="submit" class="button button--danger">Delete</button>
+          </form>
+        </td>
+      </tr>
+    `,
+    )
+    .join("");
+
+  return `
+    <nav class="flex gap-2 mb-4" aria-label="Settings sections">${nav}</nav>
+    <article class="card">
+      <h2 class="card__title">Root folders</h2>
+      <form method="post" action="/settings/root-folders" class="form">
+        <div class="form__field">
+          <label class="form__label" for="root-folder-module">Module</label>
+          <select id="root-folder-module" name="module" class="form__control" required>
+            <option value="movies">Movies</option>
+            <option value="tv">TV</option>
+          </select>
+        </div>
+        <div class="form__field">
+          <label class="form__label" for="root-folder-path">Path</label>
+          <input id="root-folder-path" name="path" class="form__control" required placeholder="/data/media/movies" />
+        </div>
+        <button type="submit" class="button button--primary">Add</button>
+      </form>
+      <table class="table">
+        <thead>
+          <tr><th>Module</th><th>Path</th><th></th></tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </article>
+  `;
+}
+
+function qualityProfilesSettings(nav: string, db: Database): string {
+  const repository = createReleasesRepository(db);
+  const profiles = repository.listQualityProfiles();
+  const rows = profiles
+    .map(
+      (profile) => `
+      <tr>
+        <td>${escapeHtml(profile.name)}</td>
+        <td>${escapeHtml(profile.mediaType)}</td>
+        <td>${escapeHtml(String(profile.qualities.length))}</td>
+        <td>${escapeHtml(String(profile.cutoff + 1))}</td>
+        <td>
+          <form method="get" action="/settings/quality-profiles/${profile.id}" style="display:inline">
+            <button type="submit" class="button">Edit</button>
+          </form>
+          <form method="post" action="/settings/quality-profiles/${profile.id}/delete" style="display:inline">
+            <button type="submit" class="button button--danger">Delete</button>
+          </form>
+        </td>
+      </tr>
+    `,
+    )
+    .join("");
+
+  return `
+    <nav class="flex gap-2 mb-4" aria-label="Settings sections">${nav}</nav>
+    <article class="card">
+      <h2 class="card__title">Quality profiles</h2>
+      <p class="text-muted">
+        A profile is an ordered ladder of qualities (resolution + source) plus codec,
+        HDR, and language preferences and a cutoff. Items are assigned a profile so
+        search results can be ranked and accepted/rejected against it.
+      </p>
+      <form method="post" action="/settings/quality-profiles" class="form mt-4">
+        <div class="form__field">
+          <label class="form__label" for="quality-profile-name">Name</label>
+          <input
+            id="quality-profile-name"
+            name="name"
+            class="form__control"
+            required
+            placeholder="e.g. TV Standard"
+          />
+        </div>
+        <div class="form__field">
+          <label class="form__label" for="quality-profile-media-type">Media type</label>
+          <select id="quality-profile-media-type" name="mediaType" class="form__control" required>
+            <option value="movies">Movies</option>
+            <option value="tv">TV</option>
+          </select>
+        </div>
+        <button type="submit" class="button button--primary">Create profile</button>
+      </form>
+      <table class="table mt-4">
+        <thead>
+          <tr><th>Name</th><th>Media type</th><th>Qualities</th><th>Cutoff</th><th></th></tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
     </article>
   `;
 }
@@ -248,11 +405,13 @@ function modulesSettings(nav: string, modules: readonly ModuleManifest[]): strin
   `;
 }
 
-function settingsPage(
-  section: (typeof SECTIONS)[number]["id"],
-  settings: SettingsService,
-  modules: readonly ModuleManifest[],
-): string {
+function settingsPage(options: {
+  readonly section: (typeof SECTIONS)[number]["id"];
+  readonly settings: SettingsService;
+  readonly modules: readonly ModuleManifest[];
+  readonly db: Database;
+}): string {
+  const { section, settings, modules, db } = options;
   const nav = SECTIONS.map(
     (item) => `
       <a
@@ -278,10 +437,14 @@ function settingsPage(
       return aboutPlaceholder(nav);
     }
     case "indexers":
-    case "download-clients":
-    case "quality-profiles":
+    case "download-clients": {
+      return downloadClientsSettings(nav, db);
+    }
+    case "quality-profiles": {
+      return qualityProfilesSettings(nav, db);
+    }
     case "root-folders": {
-      return placeholderSettings(section, nav);
+      return rootFoldersSettings(nav, db);
     }
     default: {
       throw new Error(`Unknown settings section "${section as string}"`);
@@ -307,11 +470,19 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
       const url = new URL(request.url);
       const section = SECTIONS.find((s) => s.id === url.searchParams.get("section")) ?? SECTIONS[0];
       return htmlResponse(
-        shellPage(settingsPage(section.id, deps.settings, deps.modules ?? []), {
-          title: "Settings",
-          active: "/settings",
-          settings: deps.settings,
-        }),
+        shellPage(
+          settingsPage({
+            section: section.id,
+            settings: deps.settings,
+            modules: deps.modules ?? [],
+            db: deps.db,
+          }),
+          {
+            title: "Settings",
+            active: "/settings",
+            settings: deps.settings,
+          },
+        ),
       );
     })
     .post("/settings", async ({ request }): Promise<Response> => {
@@ -335,6 +506,198 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
 
       const flash = { type: "success" as const, message: "Settings saved." };
       return redirectWithFlash("/", flash);
+    })
+    .post("/settings/download-clients", async ({ request }): Promise<Response> => {
+      const form = await request.formData();
+      const name = form.get("name");
+      const baseUrl = form.get("baseUrl");
+      const username = form.get("username");
+      const password = form.get("password");
+      const category = form.get("category");
+
+      if (
+        typeof name !== "string" ||
+        typeof baseUrl !== "string" ||
+        typeof username !== "string" ||
+        typeof password !== "string" ||
+        typeof category !== "string"
+      ) {
+        return htmlResponse(
+          shellPage("Invalid request.", {
+            title: "Settings",
+            active: "/settings",
+            settings: deps.settings,
+          }),
+          400,
+        );
+      }
+
+      const repository = createDownloadRepository(deps.db);
+      try {
+        repository.createDownloadClient({
+          name: name.trim(),
+          type: "qbittorrent",
+          baseUrl: baseUrl.trim(),
+          username,
+          password,
+          categoryMap: [],
+          pathMapping: [],
+          enabled: true,
+        });
+      } catch (error) {
+        return htmlResponse(
+          shellPage(
+            `Failed to add download client: ${error instanceof Error ? error.message : "unknown error"}.`,
+            { title: "Settings", active: "/settings", settings: deps.settings },
+          ),
+          200,
+        );
+      }
+
+      deps.logger.info("download client created", { name });
+      const flash = { type: "success" as const, message: "Download client added." };
+      return redirectWithFlash("/settings?section=download-clients", flash);
+    })
+    .post("/settings/download-clients/:id/delete", ({ params }): Response => {
+      const id = Number(params.id);
+      const repository = createDownloadRepository(deps.db);
+      const removed = repository.deleteDownloadClient(id);
+      if (!removed) {
+        return htmlResponse(
+          shellPage("Download client not found.", {
+            title: "Settings",
+            active: "/settings",
+            settings: deps.settings,
+          }),
+          404,
+        );
+      }
+      deps.logger.info("download client deleted", { id });
+      const flash = { type: "success" as const, message: "Download client deleted." };
+      return redirectWithFlash("/settings?section=download-clients", flash);
+    })
+    .post("/settings/quality-profiles", async ({ request }): Promise<Response> => {
+      const form = await request.formData();
+      const name = form.get("name");
+      const mediaType = form.get("mediaType");
+
+      if (typeof name !== "string" || typeof mediaType !== "string") {
+        return htmlResponse(
+          shellPage("Invalid request.", {
+            title: "Settings",
+            active: "/settings",
+            settings: deps.settings,
+          }),
+          400,
+        );
+      }
+
+      if (mediaType !== "movies" && mediaType !== "tv") {
+        return htmlResponse(
+          shellPage("Invalid media type.", {
+            title: "Settings",
+            active: "/settings",
+            settings: deps.settings,
+          }),
+          400,
+        );
+      }
+
+      const repository = createReleasesRepository(deps.db);
+      const template = mediaType === "movies" ? defaultMovieProfile() : defaultTvProfile();
+      repository.createQualityProfile({
+        name: name.trim(),
+        mediaType,
+        qualities: template.qualities,
+        codecPreference: template.codecPreference,
+        hdrPreference: template.hdrPreference,
+        languages: template.languages,
+        cutoff: template.cutoff,
+      });
+
+      deps.logger.info("quality profile created", { name });
+      const flash = { type: "success" as const, message: "Quality profile created." };
+      return redirectWithFlash("/settings?section=quality-profiles", flash);
+    })
+    .get("/settings/quality-profiles/:id", ({ params }): Response => {
+      const id = Number(params.id);
+      const repository = createReleasesRepository(deps.db);
+      const profile = repository.findQualityProfile(id);
+      if (profile === null) {
+        return htmlResponse(
+          shellPage("Quality profile not found.", {
+            title: "Settings",
+            active: "/settings",
+            settings: deps.settings,
+          }),
+          404,
+        );
+      }
+
+      const qualityRows = profile.qualities
+        .map(
+          (quality) =>
+            `<tr><td>${escapeHtml(quality.resolution)}</td><td>${escapeHtml(quality.source)}</td></tr>`,
+        )
+        .join("");
+      const body = `
+        <nav class="flex gap-2 mb-4" aria-label="Settings sections">${SECTIONS.map(
+          (item) => `
+            <a
+              href="/settings?section=${escapeHtml(item.id)}"
+              class="button${item.id === "quality-profiles" ? " button--primary" : ""}"
+            >
+              ${escapeHtml(item.label)}
+            </a>
+          `,
+        ).join("")}
+        <article class="card">
+          <h2 class="card__title">Edit quality profile</h2>
+          <form method="post" action="/settings/quality-profiles/${escapeHtml(String(profile.id))}" class="form">
+            <div class="form__field">
+              <label class="form__label" for="profile-name">Name</label>
+              <input id="profile-name" name="name" class="form__control" required value="${escapeHtml(profile.name)}" />
+            </div>
+            <div class="form__field">
+              <label class="form__label" for="profile-cutoff">Cutoff (quality rank)</label>
+              <input id="profile-cutoff" name="cutoff" type="number" class="form__control" value="${escapeHtml(String(profile.cutoff))}" required />
+              <p class="form__hint">Stops upgrading once a file reaches this quality.</p>
+            </div>
+            <h3 class="card__title mt-4">Qualities</h3>
+            <table class="table">
+              <thead><tr><th>Resolution</th><th>Source</th></tr></thead>
+              <tbody>${qualityRows}</tbody>
+            </table>
+            <p class="text-muted mt-3">Codec, HDR, and language preferences are configured by editing the profile directly.</p>
+            <a href="/settings?section=quality-profiles" class="button">Back to profiles</a>
+          </form>
+        </article>
+      `;
+      return htmlResponse(
+        shellPage(body, {
+          title: "Edit quality profile",
+          active: "/settings",
+          settings: deps.settings,
+        }),
+      );
+    })
+    .post("/settings/quality-profiles/:id/delete", ({ params }): Response => {
+      const id = Number(params.id);
+      const repository = createReleasesRepository(deps.db);
+      const removed = repository.deleteQualityProfile(id);
+      if (!removed) {
+        return htmlResponse(
+          shellPage("Quality profile not found.", {
+            title: "Settings",
+            active: "/settings",
+            settings: deps.settings,
+          }),
+          404,
+        );
+      }
+      deps.logger.info("quality profile deleted", { id });
+      const flash = { type: "success" as const, message: "Quality profile deleted." };
+      return redirectWithFlash("/settings?section=quality-profiles", flash);
     })
     .get("/settings/about", (): Response => {
       const body = `

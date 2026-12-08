@@ -1,0 +1,400 @@
+import type { Database, SQLQueryBindings } from "bun:sqlite";
+import type {
+  CreateDownloadClientInput,
+  CreateDownloadInput,
+  CreateHistoryInput,
+  DownloadClientRow,
+  DownloadRepository,
+  DownloadRow,
+  HistoryRow,
+  UpdateDownloadClientInput,
+} from "./types";
+
+function parseJsonArray(value: string): unknown[] {
+  const parsed: unknown = JSON.parse(value);
+  if (!Array.isArray(parsed)) {
+    return [];
+  }
+  return parsed;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function asStringMap(value: unknown): { readonly module: string; readonly category: string } {
+  if (!isRecord(value)) {
+    return { module: "", category: "" };
+  }
+  return {
+    module: typeof value.module === "string" ? value.module : "",
+    category: typeof value.category === "string" ? value.category : "",
+  };
+}
+
+function asRemoteLocalMap(value: unknown): { readonly remote: string; readonly local: string } {
+  if (!isRecord(value)) {
+    return { remote: "", local: "" };
+  }
+  return {
+    remote: typeof value.remote === "string" ? value.remote : "",
+    local: typeof value.local === "string" ? value.local : "",
+  };
+}
+
+function safeJsonObject(value: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (isRecord(parsed)) {
+      return parsed;
+    }
+  } catch {
+    // Ignore malformed JSON and fall back to an empty object.
+  }
+  return {};
+}
+
+function mapDownloadClientRow(row: DownloadClientDbRow): DownloadClientRow {
+  return {
+    id: row.id,
+    name: row.name,
+    type: row.type,
+    baseUrl: row.base_url,
+    username: row.username,
+    password: row.password,
+    categoryMap: parseJsonArray(row.category_map).map((item) => asStringMap(item)),
+    pathMapping: parseJsonArray(row.path_mapping).map((item) => asRemoteLocalMap(item)),
+    enabled: row.enabled !== 0,
+    createdAt: row.created_at,
+  };
+}
+
+interface DownloadClientDbRow {
+  readonly id: number;
+  readonly name: string;
+  readonly type: string;
+  readonly base_url: string;
+  readonly username: string;
+  readonly password: string;
+  readonly category_map: string;
+  readonly path_mapping: string;
+  readonly enabled: number;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+function mapDownloadRow(row: DownloadDbRow): DownloadRow {
+  return {
+    id: row.id,
+    itemId: row.item_id ?? null,
+    episodeId: row.episode_id ?? null,
+    indexerId: row.indexer_id ?? null,
+    downloadClientId: row.download_client_id,
+    releaseTitle: row.release_title,
+    clientId: row.client_id,
+    category: row.category,
+    status: row.status,
+    size: row.size,
+    progress: row.progress,
+    error: row.error,
+    grabbedAt: row.grabbed_at,
+    completedAt: row.completed_at ?? null,
+    importedAt: row.imported_at ?? null,
+  };
+}
+
+interface DownloadDbRow {
+  readonly id: number;
+  readonly item_id: number | null;
+  readonly episode_id: number | null;
+  readonly indexer_id: number | null;
+  readonly download_client_id: number;
+  readonly release_title: string;
+  readonly client_id: string;
+  readonly category: string;
+  readonly status: string;
+  readonly size: number;
+  readonly progress: number;
+  readonly error: string;
+  readonly grabbed_at: string;
+  readonly completed_at: string | null;
+  readonly imported_at: string | null;
+  readonly updated_at: string;
+}
+
+function mapHistoryRow(row: HistoryDbRow): HistoryRow {
+  return {
+    id: row.id,
+    itemId: row.item_id ?? null,
+    episodeId: row.episode_id ?? null,
+    eventType: row.event_type,
+    data: safeJsonObject(row.data),
+    createdAt: row.created_at,
+  };
+}
+
+interface HistoryDbRow {
+  readonly id: number;
+  readonly item_id: number | null;
+  readonly episode_id: number | null;
+  readonly event_type: string;
+  readonly data: string;
+  readonly created_at: string;
+}
+
+export function createDownloadRepository(db: Database): DownloadRepository {
+  return {
+    listDownloadClients(): readonly DownloadClientRow[] {
+      const rows: DownloadClientDbRow[] = db
+        .prepare("SELECT * FROM download_clients ORDER BY name")
+        .all() as DownloadClientDbRow[];
+      return rows.map((row) => mapDownloadClientRow(row));
+    },
+
+    findDownloadClient(id: number): DownloadClientRow | null {
+      const row: DownloadClientDbRow | null = db
+        .prepare("SELECT * FROM download_clients WHERE id = ?")
+        .get(id) as DownloadClientDbRow | null;
+      if (row === null || row === undefined) {
+        return null;
+      }
+      return mapDownloadClientRow(row);
+    },
+
+    createDownloadClient(input: CreateDownloadClientInput): DownloadClientRow {
+      const now = new Date().toISOString();
+      const result = db
+        .prepare(
+          `INSERT INTO download_clients (name, type, base_url, username, password, category_map, path_mapping, enabled, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.name,
+          input.type,
+          input.baseUrl,
+          input.username,
+          input.password,
+          JSON.stringify(input.categoryMap),
+          JSON.stringify(input.pathMapping),
+          input.enabled ? 1 : 0,
+          now,
+          now,
+        );
+      const row = this.findDownloadClient(Number(result.lastInsertRowid));
+      if (row === null) {
+        throw new Error(`Failed to insert download client "${input.name}"`);
+      }
+      return row;
+    },
+
+    updateDownloadClient(id: number, input: UpdateDownloadClientInput): DownloadClientRow | null {
+      const existing = this.findDownloadClient(id);
+      if (existing === null) {
+        return null;
+      }
+      const now = new Date().toISOString();
+      db.prepare(
+        `UPDATE download_clients SET
+          name = ?, type = ?, base_url = ?, username = ?, password = ?,
+          category_map = ?, path_mapping = ?, enabled = ?, updated_at = ?
+         WHERE id = ?`,
+      ).run(
+        input.name ?? existing.name,
+        input.type ?? existing.type,
+        input.baseUrl ?? existing.baseUrl,
+        input.username ?? existing.username,
+        input.password ?? existing.password,
+        JSON.stringify(input.categoryMap ?? existing.categoryMap),
+        JSON.stringify(input.pathMapping ?? existing.pathMapping),
+        (input.enabled ?? existing.enabled) ? 1 : 0,
+        now,
+        id,
+      );
+      return this.findDownloadClient(id);
+    },
+
+    deleteDownloadClient(id: number): boolean {
+      const result = db.prepare("DELETE FROM download_clients WHERE id = ?").run(id);
+      return (result.changes ?? 0) > 0;
+    },
+
+    createDownload(input: CreateDownloadInput): DownloadRow {
+      const now = new Date().toISOString();
+      const result = db
+        .prepare(
+          `INSERT INTO downloads (item_id, episode_id, indexer_id, download_client_id, release_title, client_id, category, status, size, progress, error, grabbed_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?)`,
+        )
+        .run(
+          input.itemId ?? null,
+          input.episodeId ?? null,
+          input.indexerId ?? null,
+          input.downloadClientId,
+          input.releaseTitle,
+          input.clientId,
+          input.category,
+          input.status,
+          input.size,
+          now,
+          now,
+        );
+      const row = this.findDownload(Number(result.lastInsertRowid));
+      if (row === null) {
+        throw new Error(`Failed to insert download "${input.releaseTitle}"`);
+      }
+      return row;
+    },
+
+    findDownload(id: number): DownloadRow | null {
+      const row: DownloadDbRow | null = db
+        .prepare("SELECT * FROM downloads WHERE id = ?")
+        .get(id) as DownloadDbRow | null;
+      if (row === null || row === undefined) {
+        return null;
+      }
+      return mapDownloadRow(row);
+    },
+
+    findDownloadByClientId(clientId: string): DownloadRow | null {
+      const row: DownloadDbRow | null = db
+        .prepare("SELECT * FROM downloads WHERE client_id = ? LIMIT 1")
+        .get(clientId) as DownloadDbRow | null;
+      if (row === null || row === undefined) {
+        return null;
+      }
+      return mapDownloadRow(row);
+    },
+
+    listDownloads(options?: {
+      readonly status?: string;
+      readonly itemId?: number;
+    }): readonly DownloadRow[] {
+      const rows: DownloadDbRow[] = db
+        .prepare("SELECT * FROM downloads ORDER BY grabbed_at DESC")
+        .all() as DownloadDbRow[];
+      return rows
+        .map((row) => mapDownloadRow(row))
+        .filter((download) => {
+          if (options?.status !== undefined && download.status !== options.status) {
+            return false;
+          }
+          if (options?.itemId !== undefined && download.itemId !== options.itemId) {
+            return false;
+          }
+          return true;
+        });
+    },
+
+    updateDownload(
+      id: number,
+      input: {
+        readonly status?: string;
+        readonly progress?: number;
+        readonly size?: number;
+        readonly error?: string;
+        readonly completedAt?: string | null;
+        readonly importedAt?: string | null;
+      },
+    ): DownloadRow | null {
+      const existing = this.findDownload(id);
+      if (existing === null) {
+        return null;
+      }
+      const fields: string[] = [];
+      const values: SQLQueryBindings[] = [];
+
+      if (input.status !== undefined) {
+        fields.push("status = ?");
+        values.push(input.status);
+      }
+      if (input.progress !== undefined) {
+        fields.push("progress = ?");
+        values.push(input.progress);
+      }
+      if (input.size !== undefined) {
+        fields.push("size = ?");
+        values.push(input.size);
+      }
+      if (input.error !== undefined) {
+        fields.push("error = ?");
+        values.push(input.error);
+      }
+      if (input.completedAt !== undefined) {
+        fields.push("completed_at = ?");
+        values.push(input.completedAt);
+      }
+      if (input.importedAt !== undefined) {
+        fields.push("imported_at = ?");
+        values.push(input.importedAt);
+      }
+
+      if (fields.length > 0) {
+        fields.push("updated_at = ?");
+        values.push(new Date().toISOString());
+        const statement = db.prepare(`UPDATE downloads SET ${fields.join(", ")} WHERE id = ?`);
+        statement.run(...values, id);
+      }
+      return this.findDownload(id);
+    },
+
+    markImported(id: number): DownloadRow | null {
+      return this.updateDownload(id, {
+        status: "imported",
+        importedAt: new Date().toISOString(),
+      });
+    },
+
+    createHistory(input: CreateHistoryInput): HistoryRow {
+      const now = new Date().toISOString();
+      const result = db
+        .prepare(
+          `INSERT INTO history (item_id, episode_id, event_type, data, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.itemId ?? null,
+          input.episodeId ?? null,
+          input.eventType,
+          JSON.stringify(input.data ?? {}),
+          now,
+        );
+      const row: HistoryDbRow | null = db
+        .prepare("SELECT * FROM history WHERE id = ?")
+        .get(Number(result.lastInsertRowid)) as HistoryDbRow | null;
+      if (row === null || row === undefined) {
+        throw new Error(`Failed to insert history event "${input.eventType}"`);
+      }
+      return mapHistoryRow(row);
+    },
+
+    listHistory(options?: {
+      readonly itemId?: number;
+      readonly limit?: number;
+      readonly offset?: number;
+    }): readonly HistoryRow[] {
+      let sql = "SELECT * FROM history";
+      const conditions: string[] = [];
+      const values: SQLQueryBindings[] = [];
+
+      if (options?.itemId !== undefined) {
+        conditions.push("item_id = ?");
+        values.push(options.itemId);
+      }
+
+      if (conditions.length > 0) {
+        sql += ` WHERE ${conditions.join(" AND ")}`;
+      }
+      sql += " ORDER BY created_at DESC";
+
+      if (options?.limit !== undefined) {
+        sql += ` LIMIT ${Math.trunc(options.limit)}`;
+      }
+      if (options?.offset !== undefined) {
+        sql += ` OFFSET ${Math.trunc(options.offset)}`;
+      }
+
+      const rows: HistoryDbRow[] = db.prepare(sql).all(...values) as HistoryDbRow[];
+      return rows.map((row) => mapHistoryRow(row));
+    },
+  };
+}

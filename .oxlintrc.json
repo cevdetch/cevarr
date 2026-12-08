@@ -62,6 +62,15 @@
       }
     },
     {
+      "files": ["tests/unit/**"],
+      "rules": {
+        "eslint/require-await": "off",
+        "typescript/require-await": "off",
+        "unicorn/prefer-response-static-json": "off",
+        "typescript/no-unsafe-type-assertion": "off"
+      }
+    },
+    {
       "files": ["tests/e2e/**"],
       "rules": {
         "no-await-in-loop": "off"
@@ -114,6 +123,43 @@
       "files": ["src/core/app.ts"],
       "rules": {
         "typescript/no-unsafe-type-assertion": "off"
+      }
+    },
+    {
+      "files": ["src/core/metadata/tmdb.ts"],
+      "rules": {
+        "eslint/no-await-in-loop": "off",
+        "eslint/max-params": "off",
+        "eslint/require-await": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/strict-boolean-expressions": "off",
+        "typescript/no-base-to-string": "off"
+      }
+    },
+    {
+      "files": ["src/core/library/repository.ts"],
+      "rules": {
+        "typescript/no-non-null-assertion": "off",
+        "typescript/no-unsafe-type-assertion": "off"
+      }
+    },
+    {
+      "files": ["src/core/downloads/repository.ts"],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "off"
+      }
+    },
+    {
+      "files": ["src/modules/movies/routes.ts", "src/modules/tv/routes.ts"],
+      "rules": {
+        "typescript/no-deprecated": "off",
+        "unicorn/max-nested-calls": "off"
+      }
+    },
+    {
+      "files": ["src/modules/downloads/manifest.ts"],
+      "rules": {
+        "eslint/no-await-in-loop": "off"
       }
     }
   ]

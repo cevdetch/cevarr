@@ -21,3 +21,61 @@ export type {
   NavEntry,
   SettingsSchema,
 } from "./modules";
+export type { MetadataProvider } from "./metadata/types";
+export { createTmdbClient } from "./metadata/tmdb";
+export type {
+  ItemRow,
+  MovieRow,
+  SeriesRow,
+  SeasonRow,
+  EpisodeRow,
+  RootFolderRow,
+} from "./library/repository";
+export { createLibraryRepository } from "./library/repository";
+export type { LibraryRepository } from "./library/repository";
+export type { IndexerRow, CreateIndexerInput, IndexerAdapter } from "./indexers/types";
+export type { IndexerRegistry } from "./indexers/registry";
+export { createIndexerRegistry } from "./indexers/registry";
+export type {
+  Quality,
+  ParsedRelease,
+  QualityProfile,
+  CreateQualityProfileInput,
+  UpdateQualityProfileInput,
+  RankedRelease,
+  RankingOptions,
+} from "./releases/types";
+export type { ReleasesRepository } from "./releases/repository";
+export { createReleasesRepository } from "./releases/repository";
+export type { DownloadRepository } from "./downloads/types";
+export type { DownloadClient, DownloadRegistry, TorrentInfo } from "./downloads/types";
+export { createDownloadRepository } from "./downloads/repository";
+export { createDownloadRegistry } from "./downloads/registry";
+export type { QbittorrentAdapterOptions } from "./downloads/qbittorrent";
+export { createQbittorrentAdapter } from "./downloads/qbittorrent";
+export type {
+  ImportMode,
+  ImportResult,
+  ImportFileCandidate,
+  ImportedFile,
+  MediaFileRow,
+} from "./import/types";
+export { createImportPipeline } from "./import/service";
+export type { ImportPipeline, ImportSettings } from "./import/service";
+export { createMediaFilesRepository } from "./import/repository";
+export type { MediaFilesRepository } from "./import/repository";
+export { parseRelease, qualityOf, qualityKey, parseQuality } from "./releases/parser";
+export {
+  resolutionRank,
+  sourceRank,
+  qualityRank,
+  compareQuality,
+  findQuality,
+  meetsCutoff,
+  codecPreferenceRank,
+  hdrPreferenceRank,
+  languageMatches,
+  defaultTvProfile,
+  defaultMovieProfile,
+} from "./releases/quality";
+export { rankRelease, rankReleases } from "./releases/ranking";

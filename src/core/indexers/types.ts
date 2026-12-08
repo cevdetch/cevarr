@@ -1,0 +1,95 @@
+export interface IndexerRow {
+  readonly id: number;
+  readonly name: string;
+  readonly url: string;
+  readonly apiKey: string | null;
+  readonly enabled: boolean;
+  readonly priority: number;
+  readonly mediaScope: "movies" | "tv" | "both";
+  readonly rateLimitMs: number;
+  readonly consecutiveFailures: number;
+  readonly lastTestedAt: string | null;
+  readonly lastTestOk: boolean | null;
+  readonly categories: readonly string[];
+  readonly searchModes: readonly string[];
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface CreateIndexerInput {
+  readonly name: string;
+  readonly url: string;
+  readonly apiKey: string | null;
+  readonly enabled: boolean;
+  readonly priority: number;
+  readonly mediaScope: "movies" | "tv" | "both";
+  readonly rateLimitMs: number;
+}
+
+export interface UpdateIndexerInput {
+  readonly name?: string;
+  readonly url?: string;
+  readonly apiKey?: string | null;
+  readonly enabled?: boolean;
+  readonly priority?: number;
+  readonly mediaScope?: "movies" | "tv" | "both";
+  readonly rateLimitMs?: number;
+}
+
+export interface IndexerCaps {
+  readonly searchModes: readonly string[];
+  readonly categories: readonly string[];
+}
+
+export interface Release {
+  readonly title: string;
+  readonly size: number;
+  readonly seeders: number;
+  readonly leechers: number;
+  readonly infohash: string | null;
+  readonly guid: string | null;
+  readonly indexer: string;
+  readonly category: string | null;
+  readonly publishDate: string | null;
+  readonly link: string | null;
+}
+
+export interface SearchOptions {
+  readonly query: string;
+  readonly mediaType: "movies" | "tv";
+  readonly indexerIds?: readonly number[];
+}
+
+export interface IndexerHealth {
+  readonly id: number;
+  readonly name: string;
+  readonly enabled: boolean;
+  readonly consecutiveFailures: number;
+  readonly lastTestedAt: string | null;
+  readonly lastTestOk: boolean | null;
+  readonly healthy: boolean;
+}
+
+export interface IndexerAdapter {
+  readonly id: string;
+  readonly name: string;
+  readonly url: string;
+  readonly mediaScope: "movies" | "tv" | "both";
+  readonly supports: (mediaType: "movies" | "tv") => boolean;
+  readonly fetchCaps: () => Promise<IndexerCaps>;
+  readonly search: (options: SearchOptions) => Promise<Release[]>;
+}
+
+export interface IndexerSettings {
+  readonly maxConcurrentSearches: number;
+  readonly searchTimeoutMs: number;
+  readonly disableAfterFailures: number;
+  readonly resultCacheMs: number;
+}
+
+export const INDEXER_SETTINGS: readonly { readonly key: string; readonly default: string }[] = [
+  { key: "indexers.maxConcurrentSearches", default: "3" },
+  { key: "indexers.searchTimeoutMs", default: "15000" },
+  { key: "indexers.disableAfterFailures", default: "3" },
+  { key: "indexers.resultCacheMs", default: "60000" },
+] as const;

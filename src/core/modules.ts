@@ -1,9 +1,19 @@
 import type { Database } from "bun:sqlite";
 import type { AnyElysia } from "elysia";
-import type { AppConfig } from "./config";
-import type { Logger } from "./logging";
-import type { Migration } from "./migrations";
-import type { SettingDefinition, SettingsService } from "./settings";
+import type {
+  AppConfig,
+  DownloadRepository,
+  IndexerRegistry,
+  ImportPipeline,
+  LibraryRepository,
+  Logger,
+  MetadataProvider,
+  Migration,
+  ModuleContext as ModuleContextType,
+  ReleasesRepository,
+  SettingDefinition,
+  SettingsService,
+} from "./index";
 
 export interface NavEntry {
   readonly href: string;
@@ -23,7 +33,7 @@ export interface JobDefinition {
   readonly intervalMs?: number;
   readonly cron?: string;
   readonly timeoutMs?: number;
-  readonly handler: (context: ModuleContext) => void | Promise<void>;
+  readonly handler: (context: ModuleContextType) => void | Promise<void>;
 }
 
 export type AppEventName = "item.updated" | "download.completed" | "import.finished" | "job.failed";
@@ -38,6 +48,12 @@ export interface ModuleContext {
   readonly config: AppConfig;
   readonly logger: Logger;
   readonly settings: SettingsService;
+  readonly metadata: MetadataProvider;
+  readonly library: LibraryRepository;
+  readonly indexers: IndexerRegistry;
+  readonly releases: ReleasesRepository;
+  readonly downloads: DownloadRepository;
+  readonly importPipeline: ImportPipeline;
 }
 
 export interface ModuleManifest {

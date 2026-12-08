@@ -1,0 +1,147 @@
+import { describe, expect, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import { createTestDatabase } from "../fixtures/database";
+import { runMigrations } from "../../src/core/migrations";
+import { loadCoreMigrations } from "../fixtures/migrations";
+import { createIndexerRegistry } from "../../src/core/indexers/registry";
+import type { IndexerAdapter } from "../../src/core/indexers/types";
+
+function freshDb(): Database {
+  const { db } = createTestDatabase("cevarr-indexers-");
+  runMigrations(db, loadCoreMigrations());
+  return db;
+}
+
+function testLogger(): {
+  readonly debug: (message: string) => void;
+  readonly info: (message: string) => void;
+  readonly warn: (message: string) => void;
+  readonly error: (message: string) => void;
+} {
+  return {
+    debug: (): void => undefined,
+    info: (): void => undefined,
+    warn: (): void => undefined,
+    error: (): void => undefined,
+  };
+}
+
+function testSettings(): {
+  get: (key: string) => string | undefined;
+  set: (key: string, value: string) => void;
+  getSecret: (key: string) => string | undefined;
+  mask: (key: string) => string | undefined;
+} {
+  return {
+    get: (): string | undefined => undefined,
+    set: (): void => undefined,
+    getSecret: (): string | undefined => undefined,
+    mask: (): string | undefined => undefined,
+  };
+}
+
+function makeAdapter(ok = true): IndexerAdapter {
+  return {
+    id: "test",
+    name: "Test",
+    url: "http://example.com",
+    mediaScope: "both",
+    supports: () => true,
+    fetchCaps: async (): Promise<{
+      readonly searchModes: readonly string[];
+      readonly categories: readonly string[];
+    }> => {
+      if (!ok) {
+        throw new Error("caps failed");
+      }
+      return { searchModes: ["tvsearch"], categories: ["movies"] };
+    },
+    search: async () => (ok ? [] : Promise.reject(new Error("boom"))),
+  };
+}
+
+describe("IndexerRegistry", () => {
+  test("add, list, findById, update, remove", () => {
+    const db = freshDb();
+    const registry = createIndexerRegistry(db, testLogger(), testSettings());
+
+    const created = registry.add({
+      name: "Test Indexer",
+      url: "http://example.com",
+      apiKey: null,
+      enabled: true,
+      priority: 5,
+      mediaScope: "both",
+      rateLimitMs: 1000,
+    });
+    expect(created.id).toBeGreaterThan(0);
+    expect(created.name).toBe("Test Indexer");
+    expect(created.enabled).toBe(true);
+
+    const byId = registry.findById(created.id);
+    expect(byId?.name).toBe("Test Indexer");
+
+    const list = registry.list();
+    expect(list.length).toBe(1);
+
+    const updated = registry.update(created.id, { priority: 9 });
+    expect(updated?.priority).toBe(9);
+
+    const removed = registry.remove(created.id);
+    expect(removed).toBe(true);
+    expect(registry.findById(created.id)).toBeNull();
+  });
+
+  test("enabled only returns enabled indexers", () => {
+    const db = freshDb();
+    const registry = createIndexerRegistry(db, testLogger(), testSettings());
+
+    registry.add({
+      name: "A",
+      url: "http://a.com",
+      apiKey: null,
+      enabled: true,
+      priority: 1,
+      mediaScope: "both",
+      rateLimitMs: 1000,
+    });
+    registry.add({
+      name: "B",
+      url: "http://b.com",
+      apiKey: null,
+      enabled: false,
+      priority: 2,
+      mediaScope: "both",
+      rateLimitMs: 1000,
+    });
+
+    const enabled = registry.enabled();
+    expect(enabled.length).toBe(1);
+    expect(enabled[0]?.name).toBe("A");
+  });
+
+  test("test marks failures and restores on success", async () => {
+    const db = freshDb();
+    const registry = createIndexerRegistry(db, testLogger(), testSettings());
+
+    const created = registry.add({
+      name: "A",
+      url: "http://a.com",
+      apiKey: null,
+      enabled: true,
+      priority: 1,
+      mediaScope: "both",
+      rateLimitMs: 1000,
+    });
+
+    const failing = makeAdapter(false);
+    const failed = await registry.test(created.id, failing);
+    expect(failed).toBe(false);
+    expect(registry.findById(created.id)?.consecutiveFailures).toBe(1);
+
+    const passing = makeAdapter(true);
+    const restored = await registry.test(created.id, passing);
+    expect(restored).toBe(true);
+    expect(registry.findById(created.id)?.consecutiveFailures).toBe(0);
+  });
+});

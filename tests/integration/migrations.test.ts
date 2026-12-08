@@ -59,15 +59,28 @@ describe("runMigrations", () => {
 
     expect(
       migrations.map((migration) => `${migration.scope}:${migration.version}:${migration.name}`),
-    ).toEqual(["core:1:init", "core:2:users"]);
+    ).toEqual([
+      "core:1:init",
+      "core:2:users",
+      "core:3:metadata_library",
+      "core:4:indexers",
+      "core:5:quality_profiles",
+      "core:6:downloads",
+      "core:7:media_files",
+    ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(2);
+    expect(firstRun).toHaveLength(7);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(2);
+    expect(migrationCount(db)).toBe(7);
     expect(tableExists(db, "settings")).toBe(true);
+    expect(tableExists(db, "quality_profiles")).toBe(true);
+    expect(tableExists(db, "blocklist")).toBe(true);
+    expect(tableExists(db, "download_clients")).toBe(true);
+    expect(tableExists(db, "downloads")).toBe(true);
+    expect(tableExists(db, "history")).toBe(true);
   });
 
   test("runs core before modules and orders each scope by version", () => {

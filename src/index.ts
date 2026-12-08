@@ -17,10 +17,16 @@ import {
   type LogFields,
   type ModuleContext,
   type ModuleRegistry,
+  createTmdbClient,
+  createLibraryRepository,
+  createIndexerRegistry,
+  createReleasesRepository,
+  createDownloadRepository,
+  createImportPipeline,
 } from "./core";
 import { createAuthService } from "./core/auth/auth";
 import { withAuthRoutes } from "./core/auth/routes";
-import { createSettingsService } from "./core/settings";
+import { APP_SETTINGS, createSettingsService } from "./core/settings";
 import { ALL_MODULES } from "./modules";
 import { withShellRoutes } from "./ui/routes";
 
@@ -85,10 +91,24 @@ function run(): void {
 
   const auth = createAuthService();
   const settings = createSettingsService(db, [
-    { key: "app.name", default: "Cevarr" },
-    { key: "general.timezone", default: "UTC" },
-    { key: "metadata.tmdbApiKey", default: "", secret: true },
+    ...APP_SETTINGS,
+    { key: "indexers.maxConcurrentSearches", default: "3" },
+    { key: "indexers.searchTimeoutMs", default: "15000" },
+    { key: "indexers.disableAfterFailures", default: "3" },
+    { key: "indexers.resultCacheMs", default: "60000" },
   ]);
+
+  const metadata = createTmdbClient({ db, settings, logger });
+  const library = createLibraryRepository(db);
+  const indexers = createIndexerRegistry(db, logger, settings);
+  const releases = createReleasesRepository(db);
+  const downloads = createDownloadRepository(db);
+  const importPipeline = createImportPipeline({
+    db,
+    downloads,
+    library,
+    settings,
+  });
 
   const app = createApp({ db, logger, version: pkg.version });
 
@@ -141,7 +161,18 @@ function run(): void {
     return;
   }
 
-  const moduleContext: ModuleContext = { db, config, logger, settings };
+  const moduleContext: ModuleContext = {
+    db,
+    config,
+    logger,
+    settings,
+    metadata,
+    library,
+    indexers,
+    releases,
+    downloads,
+    importPipeline,
+  };
   for (const manifest of registry.modules) {
     try {
       app.use(manifest.routes(moduleContext));
@@ -158,6 +189,19 @@ function run(): void {
     db.close();
     fatal(logger, "failed to start the server", { error, host: config.host, port: config.port });
     return;
+  }
+
+  const jobTimers = new Set<ReturnType<typeof setInterval>>();
+  for (const job of registry.jobs) {
+    if (job.intervalMs === undefined) {
+      continue;
+    }
+    const timer = setInterval(() => {
+      Promise.resolve(job.handler(moduleContext)).catch((error: unknown) => {
+        logger.error("job failed", { job: job.name, error });
+      });
+    }, job.intervalMs);
+    jobTimers.add(timer);
   }
 
   logger.info("server listening", {

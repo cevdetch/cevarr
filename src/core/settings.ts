@@ -10,6 +10,8 @@ export const APP_SETTINGS: readonly SettingDefinition[] = [
   { key: "app.name", default: "Cevarr" },
   { key: "general.timezone", default: "UTC" },
   { key: "metadata.tmdbApiKey", default: "", secret: true },
+  { key: "imports.mode", default: "hardlink" },
+  { key: "imports.template", default: "" },
 ];
 
 export interface SettingsService {
