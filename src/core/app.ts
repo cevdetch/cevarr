@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { Elysia, type AnyElysia, NotFound } from "elysia";
 import type { Logger } from "./logging";
 import { errorToStatus, redirectTo } from "./errors";
+import { errorPage } from "../ui/error";
 
 export interface AppDependencies {
   readonly db: Readonly<Database>;
@@ -100,10 +101,24 @@ export function createApp(deps: AppDependencies): AnyElysia {
         durationMs: Math.round(performance.now() - (log?.startedAt ?? performance.now())),
       });
     })
-    .onError(({ error, request, set }): ErrorResponse => {
+    .onError(({ error, request, set }): Response | ErrorResponse => {
       const notFound = error instanceof NotFound;
       const status = notFound ? 404 : errorToStatus(error);
       deps.logger.error("request failed", { requestId: requests.get(request)?.id, error });
+
+      const acceptsHtml = request.headers.get("accept")?.includes("text/html") ?? false;
+      if (acceptsHtml) {
+        set.status = status;
+        const title = notFound ? "Not Found" : "Internal Server Error";
+        const message = notFound
+          ? "The page you're looking for doesn't exist."
+          : "Something went wrong. Please try again later.";
+        return new Response(errorPage(title, message), {
+          status,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      }
+
       set.status = status;
       return { ok: false, error: notFound ? "Not Found" : "Internal Server Error" };
     })

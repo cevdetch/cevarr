@@ -26,8 +26,28 @@ function formPage(body: string): string {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Cevarr</title>
+  <link rel="stylesheet" href="/css/app.css" />
 </head>
-<body>${body}</body>
+<body>
+  <a href="#content" class="shell__skip-link">Skip to content</a>
+
+  <div class="shell">
+    <header class="shell__topbar">
+      <div class="shell__topbar__brand">Cevarr</div>
+    </header>
+
+    <aside class="shell__sidebar">
+      <nav class="shell__sidebar__nav" aria-label="Main navigation">
+        <a href="/setup" class="shell__sidebar__nav-link">Setup</a>
+        <a href="/login" class="shell__sidebar__nav-link">Log in</a>
+      </nav>
+    </aside>
+
+    <main class="shell__content" id="content" style="padding: var(--space-4);">
+      ${body}
+    </main>
+  </div>
+</body>
 </html>`;
 }
 
@@ -49,7 +69,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
       }
       return new Response(
         formPage(
-          `<h1>Setup</h1><form method="post"><label>Username <input name="username" required /></label><label>Password <input name="password" type="password" required /></label><button type="submit">Create admin</button></form>`,
+          `<h1 class="shell__content__title">Setup</h1><form method="post" class="form"><div class="form__field"><label class="form__label" for="username">Username</label><input id="username" name="username" class="form__control" required /></div><div class="form__field"><label class="form__label" for="password">Password</label><input id="password" name="password" type="password" class="form__control" required /></div><button type="submit" class="button button--primary">Create admin</button></form>`,
         ),
         {
           status: 200,
@@ -79,7 +99,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
         const limited = loginRateLimiter.isLimited("unknown");
         return new Response(
           formPage(
-            `<h1>Login</h1><form method="post"><label>Username <input name="username" required /></label><label>Password <input name="password" type="password" required /></label><button type="submit">Log in</button></form>`,
+            `<h1 class="shell__content__title">Log in</h1><form method="post" class="form"><div class="form__field"><label class="form__label" for="username">Username</label><input id="username" name="username" class="form__control" required /></div><div class="form__field"><label class="form__label" for="password">Password</label><input id="password" name="password" type="password" class="form__control" required /></div>${limited ? `<p class="form__error">Too many login attempts. Try again later.</p>` : ""}<button type="submit" class="button button--primary">Log in</button></form>`,
           ),
           {
             status: limited ? 429 : 200,

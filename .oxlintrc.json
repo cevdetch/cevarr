@@ -105,6 +105,12 @@
       }
     },
     {
+      "files": ["src/ui/routes.ts"],
+      "rules": {
+        "typescript/no-deprecated": "off"
+      }
+    },
+    {
       "files": ["src/core/app.ts"],
       "rules": {
         "typescript/no-unsafe-type-assertion": "off"

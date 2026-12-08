@@ -1,13 +1,24 @@
 import type { Database } from "bun:sqlite";
 import path from "node:path";
 import pkg from "../package.json";
-import { createApp, withAuth } from "./core/app";
-import { ensureDataDir, loadConfig, type AppConfig } from "./core/config";
-import { openDatabase } from "./core/db";
-import { createLogger, type Logger, type LogFields } from "./core/logging";
-import { loadMigrations, migrationKey, runMigrations } from "./core/migrations";
+import {
+  createApp,
+  withAuth,
+  ensureDataDir,
+  loadConfig,
+  openDatabase,
+  createLogger,
+  loadMigrations,
+  migrationKey,
+  runMigrations,
+  type AppConfig,
+  type Logger,
+  type LogFields,
+} from "./core";
 import { createAuthService } from "./core/auth/auth";
 import { withAuthRoutes } from "./core/auth/routes";
+import { createSettingsService } from "./core/settings";
+import { withShellRoutes } from "./ui/routes";
 
 const CORE_MIGRATIONS_DIR = path.join(import.meta.dir, "../migrations/core");
 
@@ -58,6 +69,11 @@ function run(): void {
   }
 
   const auth = createAuthService();
+  const settings = createSettingsService(db, [
+    { key: "app.name", default: "Cevarr" },
+    { key: "general.timezone", default: "UTC" },
+    { key: "metadata.tmdbApiKey", default: "", secret: true },
+  ]);
 
   const app = createApp({ db, logger, version: pkg.version });
 
@@ -93,6 +109,14 @@ function run(): void {
       },
     }),
   );
+
+  try {
+    app.use(withShellRoutes(app, { db, logger, settings }));
+  } catch (error) {
+    db.close();
+    fatal(logger, "failed to mount shell routes", { error });
+    return;
+  }
 
   try {
     app.listen({ hostname: config.host, port: config.port });
