@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import pkg from "../../package.json";
@@ -55,6 +55,28 @@ function tempDir(): string {
   const dir = mkdtempSync(path.join(tmpdir(), "cevarr-boot-"));
   tempDirs.push(dir);
   return dir;
+}
+
+function writeConfig(dataDir: string, value: unknown): void {
+  mkdirSync(dataDir, { recursive: true });
+  writeFileSync(path.join(dataDir, "cevarr.config.json"), JSON.stringify(value));
+}
+
+async function fatalOutput(
+  dataDir: string,
+  port: number,
+): Promise<{ readonly code: number | null; readonly output: string }> {
+  const proc = startServer(dataDir, port);
+  try {
+    const code = await proc.exited;
+    const stdout = await new Response(proc.stdout).text();
+    const stderr = await new Response(proc.stderr).text();
+    return { code, output: `${stdout}${stderr}` };
+  } finally {
+    if (proc.exitCode === null) {
+      proc.kill("SIGKILL");
+    }
+  }
 }
 
 afterEach(() => {
@@ -114,4 +136,50 @@ describe("bun run start", () => {
       }
     }
   }, 30_000);
+
+  test("boots with configured modules", async () => {
+    const dir = tempDir();
+    const dataDir = path.join(dir, "data");
+    writeConfig(dataDir, { modules: ["tv", "movies"] });
+    const port = randomPort();
+    const proc = startServer(dataDir, port);
+
+    try {
+      const response = await waitForHealth(port);
+      expect(await response.json()).toEqual({ ok: true, db: true, version: pkg.version });
+
+      const output = await stopServer(proc);
+      expect(output).toContain('"msg":"server listening"');
+    } finally {
+      if (proc.exitCode === null) {
+        proc.kill("SIGKILL");
+      }
+    }
+  }, 20_000);
+
+  test("fails to boot when the config file is invalid", async () => {
+    const dir = tempDir();
+    const dataDir = path.join(dir, "data");
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(path.join(dataDir, "cevarr.config.json"), "{ not json");
+
+    const { code, output } = await fatalOutput(dataDir, randomPort());
+
+    expect(code).toBe(1);
+    expect(output).toContain('"msg":"invalid configuration"');
+    expect(output).toContain("cevarr.config.json");
+  }, 10_000);
+
+  test("fails to boot when a configured module is unknown", async () => {
+    const dir = tempDir();
+    const dataDir = path.join(dir, "data");
+    writeConfig(dataDir, { modules: ["nope"] });
+
+    const { code, output } = await fatalOutput(dataDir, randomPort());
+
+    expect(code).toBe(1);
+    expect(output).toContain('"msg":"invalid module configuration"');
+    expect(output).toContain("Unknown module id");
+    expect(output).toContain("nope");
+  }, 10_000);
 });
