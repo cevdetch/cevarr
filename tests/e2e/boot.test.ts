@@ -137,6 +137,26 @@ describe("bun run start", () => {
     }
   }, 30_000);
 
+  test("boots with configured modules", async () => {
+    const dir = tempDir();
+    const dataDir = path.join(dir, "data");
+    writeConfig(dataDir, { modules: ["tv", "movies"] });
+    const port = randomPort();
+    const proc = startServer(dataDir, port);
+
+    try {
+      const response = await waitForHealth(port);
+      expect(await response.json()).toEqual({ ok: true, db: true, version: pkg.version });
+
+      const output = await stopServer(proc);
+      expect(output).toContain('"msg":"server listening"');
+    } finally {
+      if (proc.exitCode === null) {
+        proc.kill("SIGKILL");
+      }
+    }
+  }, 20_000);
+
   test("fails to boot when the config file is invalid", async () => {
     const dir = tempDir();
     const dataDir = path.join(dir, "data");
