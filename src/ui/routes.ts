@@ -3,6 +3,7 @@ import type { Database } from "bun:sqlite";
 import type { Logger } from "../core/logging";
 import type { ModuleManifest, NavEntry } from "../core/modules";
 import type { SettingsService } from "../core/settings";
+import { createLibraryRepository } from "../core/library/repository";
 import { registerModuleNavigation, shellPage } from "./layout";
 import { redirectTo } from "../core/errors";
 
@@ -206,6 +207,53 @@ function aboutPlaceholder(nav: string): string {
   `;
 }
 
+function rootFoldersSettings(nav: string, db: Database): string {
+  const repository = createLibraryRepository(db);
+  const folders = [...repository.findRootFolders("movies"), ...repository.findRootFolders("tv")];
+  const rows = folders
+    .map(
+      (folder) => `
+      <tr>
+        <td>${escapeHtml(folder.module)}</td>
+        <td>${escapeHtml(folder.path)}</td>
+        <td>
+          <form method="post" action="/settings/root-folders/${folder.id}/delete" style="display:inline">
+            <button type="submit" class="button button--danger">Delete</button>
+          </form>
+        </td>
+      </tr>
+    `,
+    )
+    .join("");
+
+  return `
+    <nav class="flex gap-2 mb-4" aria-label="Settings sections">${nav}</nav>
+    <article class="card">
+      <h2 class="card__title">Root folders</h2>
+      <form method="post" action="/settings/root-folders" class="form">
+        <div class="form__field">
+          <label class="form__label" for="root-folder-module">Module</label>
+          <select id="root-folder-module" name="module" class="form__control" required>
+            <option value="movies">Movies</option>
+            <option value="tv">TV</option>
+          </select>
+        </div>
+        <div class="form__field">
+          <label class="form__label" for="root-folder-path">Path</label>
+          <input id="root-folder-path" name="path" class="form__control" required placeholder="/data/media/movies" />
+        </div>
+        <button type="submit" class="button button--primary">Add</button>
+      </form>
+      <table class="table">
+        <thead>
+          <tr><th>Module</th><th>Path</th><th></th></tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </article>
+  `;
+}
+
 function modulesSettings(nav: string, modules: readonly ModuleManifest[]): string {
   const items =
     modules.length === 0
@@ -248,11 +296,13 @@ function modulesSettings(nav: string, modules: readonly ModuleManifest[]): strin
   `;
 }
 
-function settingsPage(
-  section: (typeof SECTIONS)[number]["id"],
-  settings: SettingsService,
-  modules: readonly ModuleManifest[],
-): string {
+function settingsPage(options: {
+  readonly section: (typeof SECTIONS)[number]["id"];
+  readonly settings: SettingsService;
+  readonly modules: readonly ModuleManifest[];
+  readonly db: Database;
+}): string {
+  const { section, settings, modules, db } = options;
   const nav = SECTIONS.map(
     (item) => `
       <a
@@ -279,9 +329,11 @@ function settingsPage(
     }
     case "indexers":
     case "download-clients":
-    case "quality-profiles":
-    case "root-folders": {
+    case "quality-profiles": {
       return placeholderSettings(section, nav);
+    }
+    case "root-folders": {
+      return rootFoldersSettings(nav, db);
     }
     default: {
       throw new Error(`Unknown settings section "${section as string}"`);
@@ -307,11 +359,19 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
       const url = new URL(request.url);
       const section = SECTIONS.find((s) => s.id === url.searchParams.get("section")) ?? SECTIONS[0];
       return htmlResponse(
-        shellPage(settingsPage(section.id, deps.settings, deps.modules ?? []), {
-          title: "Settings",
-          active: "/settings",
-          settings: deps.settings,
-        }),
+        shellPage(
+          settingsPage({
+            section: section.id,
+            settings: deps.settings,
+            modules: deps.modules ?? [],
+            db: deps.db,
+          }),
+          {
+            title: "Settings",
+            active: "/settings",
+            settings: deps.settings,
+          },
+        ),
       );
     })
     .post("/settings", async ({ request }): Promise<Response> => {

@@ -9,6 +9,8 @@ import {
   type AppConfig,
   type Logger,
 } from "../../src/core";
+import { createLibraryRepository } from "../../src/core/library/repository";
+import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { ALL_MODULES } from "../../src/modules";
 import { withShellRoutes } from "../../src/ui/routes";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
@@ -47,6 +49,8 @@ function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof cre
 
   runMigrations(database.db, loadCoreMigrations());
 
+  const metadata = createTmdbClient({ db: database.db, settings, logger });
+  const library = createLibraryRepository(database.db);
   const app = createApp({ db: database.db, logger, version: "0.1.0" });
   app.use(
     withShellRoutes(app, {
@@ -58,7 +62,16 @@ function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof cre
     }),
   );
   for (const manifest of registry.modules) {
-    app.use(manifest.routes({ db: database.db, config, logger, settings }));
+    app.use(
+      manifest.routes({
+        db: database.db,
+        config,
+        logger,
+        settings,
+        metadata,
+        library,
+      }),
+    );
   }
 
   return { app };
