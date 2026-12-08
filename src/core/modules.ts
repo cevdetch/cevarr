@@ -4,6 +4,7 @@ import type {
   AppConfig,
   DownloadRepository,
   IndexerRegistry,
+  ImportPipeline,
   LibraryRepository,
   Logger,
   MetadataProvider,
@@ -52,6 +53,7 @@ export interface ModuleContext {
   readonly indexers: IndexerRegistry;
   readonly releases: ReleasesRepository;
   readonly downloads: DownloadRepository;
+  readonly importPipeline: ImportPipeline;
 }
 
 export interface ModuleManifest {

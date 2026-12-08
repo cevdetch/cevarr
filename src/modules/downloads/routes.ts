@@ -1,5 +1,6 @@
 import type { ModuleContext } from "../../core/modules";
 import { createQbittorrentAdapter } from "../../core/downloads/qbittorrent";
+import type { DownloadRow } from "../../core/downloads/types";
 import { Elysia, type AnyElysia } from "elysia";
 import { escapeHtml } from "../../ui/layout";
 
@@ -10,6 +11,21 @@ interface QueueRow {
   readonly status: string;
   readonly progress: number;
   readonly error: string | null;
+  readonly itemId: number | null;
+  readonly module: string | null;
+}
+
+function toQueueRow(download: DownloadRow): QueueRow {
+  return {
+    id: download.id,
+    releaseTitle: download.releaseTitle,
+    clientId: download.clientId,
+    status: download.status,
+    progress: download.progress,
+    error: download.error,
+    itemId: download.itemId,
+    module: download.itemId === null ? null : "movies",
+  };
 }
 
 function queuePage(downloads: readonly QueueRow[]): string {
@@ -40,6 +56,15 @@ function queuePage(downloads: readonly QueueRow[]): string {
           <form method="post" action="/queue/${download.id}/delete" style="display:inline">
             <button type="submit" class="button button--danger">Delete</button>
           </form>
+          ${
+            download.status === "completed"
+              ? `<form method="get" action="/${
+                  download.module ?? "movies"
+                }/${download.itemId ?? 0}/import" style="display:inline">
+              <button type="submit" class="button">Import</button>
+            </form>`
+              : ""
+          }
         </td>
       </tr>
     `,
@@ -64,7 +89,7 @@ function downloadRow(download: QueueRow | null): QueueRow[] {
 export function downloadsRoutes(context: ModuleContext): AnyElysia {
   return new Elysia()
     .get("/queue", (): Response => {
-      const downloads = context.downloads.listDownloads();
+      const downloads = context.downloads.listDownloads().map((row) => toQueueRow(row));
       return new Response(queuePage(downloads), {
         status: 200,
         headers: { "content-type": "text/html; charset=utf-8" },
@@ -92,7 +117,8 @@ export function downloadsRoutes(context: ModuleContext): AnyElysia {
       }
       context.downloads.updateDownload(id, { status: "paused" });
       const row = context.downloads.findDownload(id);
-      return new Response(queuePage(downloadRow(row)), {
+      const queueRow = row === null ? null : toQueueRow(row);
+      return new Response(queuePage(downloadRow(queueRow)), {
         status: 200,
         headers: { "content-type": "text/html; charset=utf-8" },
       });
@@ -119,7 +145,8 @@ export function downloadsRoutes(context: ModuleContext): AnyElysia {
       }
       context.downloads.updateDownload(id, { status: "downloading" });
       const row = context.downloads.findDownload(id);
-      return new Response(queuePage(downloadRow(row)), {
+      const queueRow = row === null ? null : toQueueRow(row);
+      return new Response(queuePage(downloadRow(queueRow)), {
         status: 200,
         headers: { "content-type": "text/html; charset=utf-8" },
       });
@@ -132,7 +159,8 @@ export function downloadsRoutes(context: ModuleContext): AnyElysia {
       }
       context.downloads.updateDownload(id, { status: "deleted" });
       const row = context.downloads.findDownload(id);
-      return new Response(queuePage(downloadRow(row)), {
+      const queueRow = row === null ? null : toQueueRow(row);
+      return new Response(queuePage(downloadRow(queueRow)), {
         status: 200,
         headers: { "content-type": "text/html; charset=utf-8" },
       });

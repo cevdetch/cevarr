@@ -66,14 +66,15 @@ describe("runMigrations", () => {
       "core:4:indexers",
       "core:5:quality_profiles",
       "core:6:downloads",
+      "core:7:media_files",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(6);
+    expect(firstRun).toHaveLength(7);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(6);
+    expect(migrationCount(db)).toBe(7);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);

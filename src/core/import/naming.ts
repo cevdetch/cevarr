@@ -1,0 +1,115 @@
+import type { ItemRow } from "../library/repository";
+
+const ILLEGAL_WINDOWS_CHARS = /[<>:"|?*]/gu;
+const ILLEGAL_RESERVED_NAMES =
+  /^(?<reserved>CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.(?<ext>.*))?$/iu;
+const TRAILING_DOTS_OR_SPACES = /[. ]+/gu;
+const MULTI_SPACE = /\s+/gu;
+
+const DEFAULT_MOVIE_TEMPLATE = "{{title}} ({{year}})/{{title}} ({{year}}) - {{quality}}.{{ext}}";
+const DEFAULT_TV_TEMPLATE =
+  "{{series}}/Season {{seasonNumber}}/{{series}} - S{{seasonNumber:2}}E{{episodeNumber:2}} - {{episodeTitle}}.{{ext}}";
+
+interface NamingOptions {
+  readonly item: ItemRow;
+  readonly module: "movies" | "tv";
+  readonly season?: { readonly seasonNumber: number } | null;
+  readonly episode?: { readonly episodeNumber: number; readonly title: string } | null;
+  readonly quality: string | null;
+  readonly extension: string;
+  readonly template?: string | null;
+}
+
+function sanitizeComponent(component: string): string {
+  let sanitized = component
+    .replaceAll(ILLEGAL_WINDOWS_CHARS, "")
+    .replaceAll(MULTI_SPACE, " ")
+    .trim();
+
+  while (TRAILING_DOTS_OR_SPACES.test(sanitized)) {
+    sanitized = sanitized.replaceAll(TRAILING_DOTS_OR_SPACES, "");
+  }
+
+  if (ILLEGAL_RESERVED_NAMES.test(sanitized)) {
+    sanitized = `_${sanitized}`;
+  }
+
+  if (sanitized === "" || sanitized === "." || sanitized === "..") {
+    sanitized = "untitled";
+  }
+
+  return sanitized;
+}
+
+function defaultTemplate(module: "movies" | "tv"): string {
+  return module === "movies" ? DEFAULT_MOVIE_TEMPLATE : DEFAULT_TV_TEMPLATE;
+}
+
+function formatToken(
+  name: string,
+  context: Record<string, string | number | null | undefined>,
+): string {
+  const value = context[name];
+  if (value === null || value === undefined) {
+    return "";
+  }
+
+  // Support padding via name:width such as seasonNumber:2.
+  const [, widthRaw] = name.split(":");
+  const width = widthRaw === undefined ? undefined : Number(widthRaw);
+
+  let text = String(value);
+  if (width !== undefined && Number.isInteger(width) && width > 0) {
+    text = text.padStart(width, "0");
+  }
+
+  return sanitizeComponent(text);
+}
+
+export function renderName(options: NamingOptions): string {
+  const { item, module, season, episode, quality, extension, template: customTemplate } = options;
+  const template: string =
+    customTemplate === null || customTemplate === undefined || customTemplate === ""
+      ? defaultTemplate(module)
+      : customTemplate;
+
+  const title = sanitizeComponent(item.title);
+  const year = item.year === null ? "" : String(item.year);
+  const qualityText = quality === null || quality === "" ? "unknown" : quality;
+
+  let seasonNumber = 0;
+  let episodeNumber = 0;
+  let episodeTitle = "";
+
+  if (season !== undefined && season !== null) {
+    ({ seasonNumber } = season);
+  }
+  if (episode !== undefined && episode !== null) {
+    const { episodeNumber: num, title: epTitle } = episode;
+    episodeNumber = num;
+    episodeTitle = sanitizeComponent(epTitle);
+  }
+
+  const context: Record<string, string | number | null | undefined> = {
+    title,
+    year,
+    quality: qualityText,
+    ext: extension,
+    series: title,
+    seasonNumber,
+    episodeNumber,
+    episodeTitle,
+  };
+
+  return template.replaceAll(/\{\{(?<token>[^{}]+)\}\}/gu, (_match, token: string) =>
+    formatToken(token.trim(), context),
+  );
+}
+
+export function buildDestinationPath(rootFolder: string, relativeName: string): string {
+  return rootFolder.endsWith("/")
+    ? `${rootFolder}${relativeName}`
+    : `${rootFolder}/${relativeName}`;
+}
+
+export { DEFAULT_MOVIE_TEMPLATE, DEFAULT_TV_TEMPLATE, sanitizeComponent };

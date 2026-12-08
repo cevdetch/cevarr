@@ -53,6 +53,17 @@ export { createDownloadRepository } from "./downloads/repository";
 export { createDownloadRegistry } from "./downloads/registry";
 export type { QbittorrentAdapterOptions } from "./downloads/qbittorrent";
 export { createQbittorrentAdapter } from "./downloads/qbittorrent";
+export type {
+  ImportMode,
+  ImportResult,
+  ImportFileCandidate,
+  ImportedFile,
+  MediaFileRow,
+} from "./import/types";
+export { createImportPipeline } from "./import/service";
+export type { ImportPipeline, ImportSettings } from "./import/service";
+export { createMediaFilesRepository } from "./import/repository";
+export type { MediaFilesRepository } from "./import/repository";
 export { parseRelease, qualityOf, qualityKey, parseQuality } from "./releases/parser";
 export {
   resolutionRank,

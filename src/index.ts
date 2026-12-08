@@ -22,6 +22,7 @@ import {
   createIndexerRegistry,
   createReleasesRepository,
   createDownloadRepository,
+  createImportPipeline,
 } from "./core";
 import { createAuthService } from "./core/auth/auth";
 import { withAuthRoutes } from "./core/auth/routes";
@@ -102,6 +103,12 @@ function run(): void {
   const indexers = createIndexerRegistry(db, logger, settings);
   const releases = createReleasesRepository(db);
   const downloads = createDownloadRepository(db);
+  const importPipeline = createImportPipeline({
+    db,
+    downloads,
+    library,
+    settings,
+  });
 
   const app = createApp({ db, logger, version: pkg.version });
 
@@ -164,6 +171,7 @@ function run(): void {
     indexers,
     releases,
     downloads,
+    importPipeline,
   };
   for (const manifest of registry.modules) {
     try {

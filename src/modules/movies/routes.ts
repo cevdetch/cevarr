@@ -38,6 +38,61 @@ function addErrorPage(message: string): Response {
   );
 }
 
+interface ImportFormPageOptions {
+  readonly itemId: number;
+  readonly itemTitle: string;
+  readonly module: "movies" | "tv";
+  readonly downloads: readonly {
+    readonly id: number;
+    readonly releaseTitle: string;
+    readonly status: string;
+  }[];
+  readonly error: string | null;
+}
+
+function importFormPage(options: ImportFormPageOptions): string {
+  const { itemId, itemTitle, module, downloads, error } = options;
+  const rows = downloads
+    .map(
+      (download) => `
+      <tr>
+        <td>${escapeHtml(download.releaseTitle)}</td>
+        <td>${escapeHtml(download.status)}</td>
+        <td>
+          <form method="post" action="/${module}/${itemId}/import" style="display:inline">
+            <input name="downloadId" value="${String(download.id)}" type="hidden" />
+            <input name="sourcePath" value="" type="hidden" />
+            <button type="submit" class="button">Import</button>
+          </form>
+        </td>
+      </tr>
+    `,
+    )
+    .join("");
+
+  return (
+    `<article class="card">` +
+    `<h2 class="card__title">Manual import — ${escapeHtml(itemTitle)}</h2>${
+      error === null ? "" : `<p class="form__error">${escapeHtml(error)}</p>`
+    }` +
+    `<p class="text-muted">Enter the completed download's source path and import it into the library.</p>` +
+    `<form method="post" action="/${module}/${itemId}/import" class="form mt-4">` +
+    `<div class="form__field">` +
+    `<label class="form__label" for="sourcePath">Source path</label>` +
+    `<input id="sourcePath" name="sourcePath" class="form__control" required placeholder="e.g. /downloads/The Matrix (1999)/The.Matrix.1999.1080p.mkv" />` +
+    `</div>` +
+    `<input name="downloadId" value="" type="hidden" />` +
+    `<button type="submit" class="button button--primary">Import</button>` +
+    `</form>${
+      downloads.length > 0
+        ? `<h3 class="card__title mt-4">Completed downloads</h3><table class="table mt-4">` +
+          `<thead><tr><th>Release</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+        : `<p class="text-muted mt-4">No completed downloads for this item.</p>`
+    }<p class="text-muted mt-4"><a href="/${module}">Back to library</a></p>` +
+    `</article>`
+  );
+}
+
 interface ManualSearchPageOptions {
   readonly itemId: number;
   readonly itemTitle: string;
@@ -451,5 +506,64 @@ export function moviesRoutes(context: ModuleContext): AnyElysia {
         `<article class="card"><h2 class="card__title">Grabbed</h2><p class="text-muted">Sent "${escapeHtml(title)}" to the download client.</p><a href="/movies/${itemId}/search" class="button">Back</a></article>`,
         { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
       );
+    })
+    .get("/movies/:id/import", ({ params }): Response => {
+      const itemId = Number(params.id);
+      const item = context.library.findItemById(itemId);
+      if (item === null) {
+        return htmlPage(
+          `<article class="card"><h2 class="card__title">Movie not found</h2><p class="form__error">Item ${itemId} does not exist.</p><a href="/movies" class="button">Back</a></article>`,
+          { title: "Movies", active: "/movies", settings: context.settings },
+        );
+      }
+      const downloads = context.downloads.listDownloads({ itemId, status: "completed" });
+      const body = importFormPage({
+        itemId,
+        itemTitle: item.title,
+        module: "movies",
+        downloads,
+        error: null,
+      });
+      return htmlPage(body, { title: "Import", active: "/movies", settings: context.settings });
+    })
+    .post("/movies/:id/import", async ({ request, params }): Promise<Response> => {
+      const itemId = Number(params.id);
+      const item = context.library.findItemById(itemId);
+      if (item === null) {
+        return new Response(`Item ${itemId} not found.`, { status: 404 });
+      }
+
+      const form = await request.formData();
+      const downloadIdRaw = form.get("downloadId");
+      const sourcePath = form.get("sourcePath");
+      if (typeof downloadIdRaw !== "string" || typeof sourcePath !== "string") {
+        return new Response("Invalid request.", { status: 400 });
+      }
+
+      const downloadId = Number(downloadIdRaw);
+      const download = context.downloads.findDownload(downloadId);
+      if (download === null || download.itemId !== itemId) {
+        return new Response("Download not found for this item.", { status: 404 });
+      }
+
+      try {
+        context.importPipeline.importDownload(downloadId, { sourcePath });
+        const response = redirectTo(`/movies/${itemId}`);
+        response.headers.append(
+          "Set-Cookie",
+          `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Imported "${escapeHtml(item.title)}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+        );
+        return response;
+      } catch (error) {
+        const downloads = context.downloads.listDownloads({ itemId, status: "completed" });
+        const body = `${importFormPage({
+          itemId,
+          itemTitle: item.title,
+          module: "movies",
+          downloads,
+          error: `Import failed: ${escapeHtml(error instanceof Error ? error.message : "unknown error")}`,
+        })}<a href="/movies/${itemId}/import" class="button">Try again</a>`;
+        return htmlPage(body, { title: "Import", active: "/movies", settings: context.settings });
+      }
     });
 }

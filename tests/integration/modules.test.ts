@@ -6,6 +6,7 @@ import {
   createReleasesRepository,
   createSettingsService,
   createDownloadRepository,
+  createImportPipeline,
   loadConfig,
   runMigrations,
   type AppConfig,
@@ -61,6 +62,12 @@ function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof cre
   const indexers = createIndexerRegistry(database.db, logger, settings);
   const releases = createReleasesRepository(database.db);
   const downloads = createDownloadRepository(database.db);
+  const importPipeline = createImportPipeline({
+    db: database.db,
+    downloads,
+    library,
+    settings,
+  });
   const app = createApp({ db: database.db, logger, version: "0.1.0" });
   app.use(
     withShellRoutes(app, {
@@ -83,6 +90,7 @@ function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof cre
         indexers,
         releases,
         downloads,
+        importPipeline,
       }),
     );
   }
