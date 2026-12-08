@@ -1,0 +1,292 @@
+import type { Database } from "bun:sqlite";
+import type { Logger } from "../logging";
+import type { SettingsService } from "../settings";
+import type {
+  IndexerRow,
+  CreateIndexerInput,
+  UpdateIndexerInput,
+  Release,
+  SearchOptions,
+  IndexerAdapter,
+} from "./types";
+
+export interface IndexerRegistry {
+  readonly add: (input: CreateIndexerInput) => IndexerRow;
+  readonly update: (id: number, input: UpdateIndexerInput) => IndexerRow | null;
+  readonly remove: (id: number) => boolean;
+  readonly findById: (id: number) => IndexerRow | null;
+  readonly list: () => readonly IndexerRow[];
+  readonly enabled: () => readonly IndexerRow[];
+  readonly setHealth: (id: number, consecutiveFailures: number, lastTestOk: boolean) => void;
+  readonly test: (id: number, adapter: IndexerAdapter) => Promise<boolean>;
+  readonly select: (
+    mediaType: "movies" | "tv",
+    adapterById: (id: number) => IndexerAdapter | undefined,
+  ) => readonly IndexerRow[];
+  readonly search: (
+    options: SearchOptions,
+    adapterById: (id: number) => IndexerAdapter | undefined,
+  ) => Promise<Release[]>;
+}
+
+interface IndexerDbRow {
+  readonly id: number;
+  readonly name: string;
+  readonly url: string;
+  readonly api_key: string | null;
+  readonly enabled: number;
+  readonly priority: number;
+  readonly media_scope: string;
+  readonly rate_limit_ms: number;
+  readonly consecutive_failures: number;
+  readonly last_tested_at: string | null;
+  readonly last_test_ok: number | null;
+  readonly categories: string;
+  readonly search_modes: string;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+function parseMediaScope(value: string): IndexerRow["mediaScope"] {
+  if (value === "movies" || value === "tv" || value === "both") {
+    return value;
+  }
+  return "both";
+}
+
+function parseJsonArray(value: string): readonly string[] {
+  const parsed: unknown = JSON.parse(value);
+  if (!Array.isArray(parsed)) {
+    return [];
+  }
+  return parsed.filter((item): item is string => typeof item === "string");
+}
+
+function mapRow(row: IndexerDbRow): IndexerRow {
+  return {
+    id: row.id,
+    name: row.name,
+    url: row.url,
+    apiKey: row.api_key,
+    enabled: row.enabled !== 0,
+    priority: row.priority,
+    mediaScope: parseMediaScope(row.media_scope),
+    rateLimitMs: row.rate_limit_ms,
+    consecutiveFailures: row.consecutive_failures,
+    lastTestedAt: row.last_tested_at,
+    lastTestOk: row.last_test_ok === null ? null : row.last_test_ok !== 0,
+    categories: parseJsonArray(row.categories),
+    searchModes: parseJsonArray(row.search_modes),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function createIndexerRegistry(
+  db: Database,
+  logger: Logger,
+  settings: SettingsService,
+): IndexerRegistry {
+  return {
+    add(input: CreateIndexerInput): IndexerRow {
+      const now = new Date().toISOString();
+      const result = db
+        .prepare(
+          `INSERT INTO indexers (name, url, api_key, enabled, priority, media_scope, rate_limit_ms, consecutive_failures, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.name,
+          input.url,
+          input.apiKey ?? null,
+          input.enabled ? 1 : 0,
+          input.priority,
+          input.mediaScope,
+          input.rateLimitMs,
+          0,
+          now,
+          now,
+        );
+      const row = db
+        .prepare<IndexerDbRow, [number]>("SELECT * FROM indexers WHERE id = ?")
+        .get(Number(result.lastInsertRowid));
+      if (row === null || row === undefined) {
+        throw new Error(`Failed to insert indexer "${input.name}"`);
+      }
+      return mapRow(row);
+    },
+
+    update(id: number, input: UpdateIndexerInput): IndexerRow | null {
+      const existing = db
+        .prepare<IndexerDbRow, [number]>("SELECT * FROM indexers WHERE id = ?")
+        .get(id);
+      if (existing === null || existing === undefined) {
+        return null;
+      }
+      const now = new Date().toISOString();
+      const enabled = input.enabled ?? existing.enabled !== 0;
+      db.prepare(
+        `UPDATE indexers SET
+          name = ?, url = ?, api_key = ?, enabled = ?, priority = ?,
+          media_scope = ?, rate_limit_ms = ?, updated_at = ?
+         WHERE id = ?`,
+      ).run(
+        input.name ?? existing.name,
+        input.url ?? existing.url,
+        input.apiKey ?? null,
+        enabled ? 1 : 0,
+        input.priority ?? existing.priority,
+        input.mediaScope ?? existing.media_scope,
+        input.rateLimitMs ?? existing.rate_limit_ms,
+        now,
+        id,
+      );
+      return this.findById(id);
+    },
+
+    remove(id: number): boolean {
+      const result = db.prepare("DELETE FROM indexers WHERE id = ?").run(id);
+      return (result.changes ?? 0) > 0;
+    },
+
+    findById(id: number): IndexerRow | null {
+      const row = db.prepare<IndexerDbRow, [number]>("SELECT * FROM indexers WHERE id = ?").get(id);
+      return row === null || row === undefined ? null : mapRow(row);
+    },
+
+    list(): readonly IndexerRow[] {
+      const rows = db
+        .prepare<IndexerDbRow, []>("SELECT * FROM indexers ORDER BY priority DESC, name ASC")
+        .all();
+      return rows.map((row) => mapRow(row));
+    },
+
+    enabled(): readonly IndexerRow[] {
+      const rows = db
+        .prepare<IndexerDbRow, []>(
+          "SELECT * FROM indexers WHERE enabled = 1 ORDER BY priority DESC, name ASC",
+        )
+        .all();
+      return rows.map((row) => mapRow(row));
+    },
+
+    setHealth(id: number, consecutiveFailures: number, lastTestOk: boolean): void {
+      const now = new Date().toISOString();
+      db.prepare(
+        "UPDATE indexers SET consecutive_failures = ?, last_test_ok = ?, last_tested_at = ?, updated_at = ? WHERE id = ?",
+      ).run(consecutiveFailures, lastTestOk ? 1 : 0, now, now, id);
+    },
+
+    async test(id: number, adapter: IndexerAdapter): Promise<boolean> {
+      const row = this.findById(id);
+      if (row === null) {
+        return false;
+      }
+      let ok = false;
+      try {
+        await adapter.fetchCaps();
+        ok = true;
+      } catch (error) {
+        logger.error("indexer test failed", { id, name: row.name, error });
+      }
+      const current = this.findById(id);
+      if (current === null) {
+        return ok;
+      }
+      const failures = ok ? 0 : current.consecutiveFailures + 1;
+      this.setHealth(id, failures, ok);
+      return ok;
+    },
+
+    select(
+      mediaType: "movies" | "tv",
+      adapterById: (id: number) => IndexerAdapter | undefined,
+    ): readonly IndexerRow[] {
+      return this.enabled().filter((row) => {
+        const adapter = adapterById(row.id);
+        return adapter !== undefined && adapter.supports(mediaType);
+      });
+    },
+
+    async search(
+      options: SearchOptions,
+      adapterById: (id: number) => IndexerAdapter | undefined,
+    ): Promise<Release[]> {
+      const maxConcurrent = Number(settings.get("indexers.maxConcurrentSearches") ?? "3");
+      const timeoutMs = Number(settings.get("indexers.searchTimeoutMs") ?? "15000");
+      const candidates = this.select(options.mediaType, adapterById);
+      if (candidates.length === 0) {
+        return [];
+      }
+
+      const indexerIds = new Set(options.indexerIds);
+      const filtered =
+        options.indexerIds === undefined
+          ? candidates
+          : candidates.filter((row) => indexerIds.has(row.id));
+
+      const releases: Release[] = [];
+      const seenKeys = new Set<string>();
+
+      const concurrency = Math.max(1, maxConcurrent);
+      const queue = [...filtered];
+      let index = 0;
+
+      async function runWorker(): Promise<void> {
+        if (index >= queue.length) {
+          return;
+        }
+        const row = queue[index];
+        if (row === undefined) {
+          return;
+        }
+        index += 1;
+
+        const adapter = adapterById(row.id);
+        if (adapter === undefined || !adapter.supports(options.mediaType)) {
+          await runWorker();
+          return;
+        }
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => {
+          controller.abort();
+        }, timeoutMs);
+        try {
+          const results = await adapter.search({
+            query: options.query,
+            mediaType: options.mediaType,
+          });
+          clearTimeout(timeoutId);
+          for (const release of results) {
+            const key = release.infohash ?? release.guid;
+            if (key !== null && seenKeys.has(key)) {
+              continue;
+            }
+            if (key !== null) {
+              seenKeys.add(key);
+            }
+            releases.push(release);
+          }
+        } catch (error) {
+          clearTimeout(timeoutId);
+          logger.error("indexer search failed", {
+            id: row.id,
+            name: row.name,
+            error,
+          });
+        }
+        await runWorker();
+      }
+
+      const workers: Promise<void>[] = [];
+      for (let i = 0; i < concurrency; i += 1) {
+        workers.push(runWorker());
+      }
+      await Promise.all(workers);
+
+      releases.sort((a, b) => b.seeders - a.seeders);
+      return releases;
+    },
+  };
+}

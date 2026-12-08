@@ -11,6 +11,7 @@ import {
 } from "../../src/core";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
+import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { ALL_MODULES } from "../../src/modules";
 import { withShellRoutes } from "../../src/ui/routes";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
@@ -43,6 +44,10 @@ function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof cre
     { key: "app.name", default: "Cevarr" },
     { key: "general.timezone", default: "UTC" },
     { key: "metadata.tmdbApiKey", default: "", secret: true },
+    { key: "indexers.maxConcurrentSearches", default: "3" },
+    { key: "indexers.searchTimeoutMs", default: "15000" },
+    { key: "indexers.disableAfterFailures", default: "3" },
+    { key: "indexers.resultCacheMs", default: "60000" },
   ]);
   const registry = createModuleRegistry({ manifests: ALL_MODULES, activeIds });
   const config = testConfig(database.directory, activeIds);
@@ -51,6 +56,7 @@ function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof cre
 
   const metadata = createTmdbClient({ db: database.db, settings, logger });
   const library = createLibraryRepository(database.db);
+  const indexers = createIndexerRegistry(database.db, logger, settings);
   const app = createApp({ db: database.db, logger, version: "0.1.0" });
   app.use(
     withShellRoutes(app, {
@@ -70,6 +76,7 @@ function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof cre
         settings,
         metadata,
         library,
+        indexers,
       }),
     );
   }
