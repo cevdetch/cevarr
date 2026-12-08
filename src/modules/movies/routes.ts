@@ -1,7 +1,9 @@
 import type { ModuleContext } from "../../core/modules";
+import type { Release } from "../../core/indexers/types";
 import { htmlPage, escapeHtml } from "../../ui/layout";
 import { Elysia, type AnyElysia } from "elysia";
 import { redirectTo } from "../../core/errors";
+import { defaultMovieProfile, rankReleases } from "../../core/releases";
 
 const MOVIES_PAGE = `
   <article class="card">
@@ -32,6 +34,108 @@ function addErrorPage(message: string): Response {
   return new Response(
     `<article class="card"><h2 class="card__title">Add movie</h2><p class="form__error">${escapeHtml(message)}</p><a href="/movies/add" class="button">Try again</a></article>`,
     { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
+  );
+}
+
+interface ManualSearchPageOptions {
+  readonly itemId: number;
+  readonly itemTitle: string;
+  readonly query: string | null;
+  readonly results: readonly {
+    readonly title: string;
+    readonly resolution: string | null;
+    readonly source: string | null;
+    readonly codec: string | null;
+    readonly hdr: string | null;
+    readonly language: string | null;
+    readonly releaseGroup: string | null;
+    readonly accepted: boolean;
+    readonly reason: string | null;
+    readonly seeders: number;
+    readonly size: number;
+    readonly publishDate: string | null;
+    readonly indexer: string;
+  }[];
+  readonly error: string | null;
+  readonly profile: {
+    readonly name: string;
+    readonly qualities: readonly { readonly resolution: string; readonly source: string }[];
+    readonly cutoff: number;
+  } | null;
+}
+
+function manualSearchPage(options: ManualSearchPageOptions): string {
+  const { itemId, itemTitle, query, results, error, profile } = options;
+  const rowParts: string[] = [];
+  for (const release of results) {
+    rowParts.push(
+      `<tr>` +
+        `<td>${escapeHtml(release.title)}</td>` +
+        `<td>${escapeHtml(release.indexer)}</td>` +
+        `<td>${escapeHtml(release.resolution ?? "—")}</td>` +
+        `<td>${escapeHtml(release.source ?? "—")}</td>` +
+        `<td>${escapeHtml(release.codec ?? "—")}</td>` +
+        `<td>${escapeHtml(release.hdr ?? "—")}</td>` +
+        `<td>${escapeHtml(release.language ?? "—")}</td>` +
+        `<td>${escapeHtml(release.releaseGroup ?? "—")}</td>` +
+        `<td>${
+          release.accepted
+            ? '<span class="text-success">Accepted</span>'
+            : '<span class="text-error">Rejected</span>'
+        }</td>` +
+        `<td>${escapeHtml(release.reason ?? "")}</td>` +
+        `<td>` +
+        `<form method="post" action="/movies/grab" style="display:inline">` +
+        `<input name="itemId" value="${escapeHtml(String(itemId))}" type="hidden" />` +
+        `<input name="title" value="${escapeHtml(release.title)}" type="hidden" />` +
+        `<button type="submit" class="button" disabled>Grab (ticket 08)</button>` +
+        `</form>` +
+        `</td>` +
+        `</tr>`,
+    );
+  }
+  const rows = rowParts.join("");
+
+  const qualityLadder =
+    profile === null
+      ? '<p class="text-muted">No quality profile assigned to this item.</p>'
+      : `<h3 class="card__title">Quality profile: ${escapeHtml(
+          profile.name,
+        )}</h3><p class="text-muted">Cutoff: rank ${String(
+          profile.cutoff + 1,
+        )}</p><table class="table"><thead><tr><th>#</th><th>Resolution</th><th>Source</th></tr></thead><tbody>${profile.qualities
+          .map(
+            (quality, index) =>
+              `<tr>` +
+              `<td>${String(index + 1)}</td>` +
+              `<td>${escapeHtml(quality.resolution)}</td>` +
+              `<td>${escapeHtml(quality.source)}</td>` +
+              `</tr>`,
+          )
+          .join("")}</tbody></table>`;
+
+  const noResults =
+    results.length === 0 && query !== null && query.trim() !== ""
+      ? `<p class="text-muted">No releases found for "${escapeHtml(query)}".</p>`
+      : "";
+
+  return (
+    `<article class="card">` +
+    `<h2 class="card__title">Manual search — ${escapeHtml(itemTitle)}</h2>${
+      error === null ? "" : `<p class="form__error">${escapeHtml(error)}</p>`
+    }<form method="get" action="/movies/${escapeHtml(String(itemId))}/search" class="form mt-4">` +
+    `<div class="form__field">` +
+    `<label class="form__label" for="query">Search query</label>` +
+    `<input id="query" name="query" class="form__control" required value="${escapeHtml(
+      query ?? "",
+    )}" placeholder="e.g. The Matrix 1080p" />` +
+    `</div>` +
+    `<button type="submit" class="button button--primary">Search</button>` +
+    `</form>${qualityLadder}${noResults}<table class="table mt-4">` +
+    `<thead><tr><th>Release</th><th>Indexer</th><th>Resolution</th><th>Source</th><th>Codec</th><th>HDR</th><th>Language</th><th>Group</th><th>Decision</th><th>Reason</th><th></th></tr></thead>` +
+    `<tbody>${rows}</tbody>` +
+    `</table>` +
+    `</article>`
   );
 }
 
@@ -153,5 +257,127 @@ export function moviesRoutes(context: ModuleContext): AnyElysia {
           { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
         );
       }
-    });
+    })
+    .get("/movies/:id/search", async ({ request, params }): Promise<Response> => {
+      const itemId = Number(params.id);
+      const item = context.library.findItemById(itemId);
+      if (item === null) {
+        return htmlPage(
+          `<article class="card"><h2 class="card__title">Movie not found</h2><p class="form__error">Item ${itemId} does not exist.</p><a href="/movies" class="button">Back</a></article>`,
+          { title: "Movies", active: "/movies", settings: context.settings },
+        );
+      }
+
+      const url = new URL(request.url);
+      const query = url.searchParams.get("query");
+      const profile = context.releases.findItemQualityProfile(itemId);
+
+      if (query === null || query.trim() === "") {
+        return htmlPage(
+          manualSearchPage({
+            itemId,
+            itemTitle: item.title,
+            query: null,
+            results: [],
+            error: null,
+            profile:
+              profile === null
+                ? null
+                : {
+                    name: profile.name,
+                    qualities: profile.qualities,
+                    cutoff: profile.cutoff,
+                  },
+          }),
+          { title: "Manual search", active: "/movies", settings: context.settings },
+        );
+      }
+
+      let searched: readonly Release[] = [];
+      try {
+        searched = await context.indexers.search(
+          {
+            query: query.trim(),
+            mediaType: "movies",
+          },
+          (): undefined => undefined,
+        );
+      } catch (searchError) {
+        return htmlPage(
+          manualSearchPage({
+            itemId,
+            itemTitle: item.title,
+            query,
+            results: [],
+            error:
+              searchError instanceof Error
+                ? `Search failed: ${searchError.message}`
+                : "Search failed.",
+            profile:
+              profile === null
+                ? null
+                : {
+                    name: profile.name,
+                    qualities: profile.qualities,
+                    cutoff: profile.cutoff,
+                  },
+          }),
+          { title: "Manual search", active: "/movies", settings: context.settings },
+        );
+      }
+
+      const blocklistedTitles = new Set(
+        context.releases.listBlocklist().map((row) => row.release_title),
+      );
+
+      const ranked = rankReleases(searched, {
+        profile: profile ?? defaultMovieProfile(),
+        blocklistedTitles,
+        indexerPriority: () => 0,
+        now: () => new Date(),
+      });
+
+      const results = ranked.map((entry) => ({
+        title: entry.release.title,
+        resolution: entry.parsed.resolution,
+        source: entry.parsed.source,
+        codec: entry.parsed.codec,
+        hdr: entry.parsed.hdr,
+        language: entry.parsed.language,
+        releaseGroup: entry.parsed.releaseGroup,
+        accepted: entry.accepted,
+        reason: entry.reason,
+        seeders: entry.release.seeders,
+        size: entry.release.size,
+        publishDate: entry.release.publishDate,
+        indexer: entry.release.indexer,
+      }));
+
+      return htmlPage(
+        manualSearchPage({
+          itemId,
+          itemTitle: item.title,
+          query,
+          results,
+          error: null,
+          profile:
+            profile === null
+              ? null
+              : {
+                  name: profile.name,
+                  qualities: profile.qualities,
+                  cutoff: profile.cutoff,
+                },
+        }),
+        { title: "Manual search", active: "/movies", settings: context.settings },
+      );
+    })
+    .post(
+      "/movies/grab",
+      (): Response =>
+        new Response(
+          `<article class="card"><h2 class="card__title">Grab</h2><p class="text-muted">Grab is wired in ticket 08.</p><a href="/movies" class="button">Back</a></article>`,
+          { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
+        ),
+    );
 }

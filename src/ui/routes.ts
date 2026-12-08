@@ -4,6 +4,7 @@ import type { Logger } from "../core/logging";
 import type { ModuleManifest, NavEntry } from "../core/modules";
 import type { SettingsService } from "../core/settings";
 import { createLibraryRepository } from "../core/library/repository";
+import { createReleasesRepository, defaultMovieProfile, defaultTvProfile } from "../core/releases";
 import { escapeHtml, registerModuleNavigation, shellPage } from "./layout";
 import { redirectTo } from "../core/errors";
 
@@ -239,6 +240,69 @@ function rootFoldersSettings(nav: string, db: Database): string {
   `;
 }
 
+function qualityProfilesSettings(nav: string, db: Database): string {
+  const repository = createReleasesRepository(db);
+  const profiles = repository.listQualityProfiles();
+  const rows = profiles
+    .map(
+      (profile) => `
+      <tr>
+        <td>${escapeHtml(profile.name)}</td>
+        <td>${escapeHtml(profile.mediaType)}</td>
+        <td>${escapeHtml(String(profile.qualities.length))}</td>
+        <td>${escapeHtml(String(profile.cutoff + 1))}</td>
+        <td>
+          <form method="get" action="/settings/quality-profiles/${profile.id}" style="display:inline">
+            <button type="submit" class="button">Edit</button>
+          </form>
+          <form method="post" action="/settings/quality-profiles/${profile.id}/delete" style="display:inline">
+            <button type="submit" class="button button--danger">Delete</button>
+          </form>
+        </td>
+      </tr>
+    `,
+    )
+    .join("");
+
+  return `
+    <nav class="flex gap-2 mb-4" aria-label="Settings sections">${nav}</nav>
+    <article class="card">
+      <h2 class="card__title">Quality profiles</h2>
+      <p class="text-muted">
+        A profile is an ordered ladder of qualities (resolution + source) plus codec,
+        HDR, and language preferences and a cutoff. Items are assigned a profile so
+        search results can be ranked and accepted/rejected against it.
+      </p>
+      <form method="post" action="/settings/quality-profiles" class="form mt-4">
+        <div class="form__field">
+          <label class="form__label" for="quality-profile-name">Name</label>
+          <input
+            id="quality-profile-name"
+            name="name"
+            class="form__control"
+            required
+            placeholder="e.g. TV Standard"
+          />
+        </div>
+        <div class="form__field">
+          <label class="form__label" for="quality-profile-media-type">Media type</label>
+          <select id="quality-profile-media-type" name="mediaType" class="form__control" required>
+            <option value="movies">Movies</option>
+            <option value="tv">TV</option>
+          </select>
+        </div>
+        <button type="submit" class="button button--primary">Create profile</button>
+      </form>
+      <table class="table mt-4">
+        <thead>
+          <tr><th>Name</th><th>Media type</th><th>Qualities</th><th>Cutoff</th><th></th></tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </article>
+  `;
+}
+
 function modulesSettings(nav: string, modules: readonly ModuleManifest[]): string {
   const items =
     modules.length === 0
@@ -313,9 +377,11 @@ function settingsPage(options: {
       return aboutPlaceholder(nav);
     }
     case "indexers":
-    case "download-clients":
-    case "quality-profiles": {
+    case "download-clients": {
       return placeholderSettings(section, nav);
+    }
+    case "quality-profiles": {
+      return qualityProfilesSettings(nav, db);
     }
     case "root-folders": {
       return rootFoldersSettings(nav, db);
@@ -380,6 +446,129 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
 
       const flash = { type: "success" as const, message: "Settings saved." };
       return redirectWithFlash("/", flash);
+    })
+    .post("/settings/quality-profiles", async ({ request }): Promise<Response> => {
+      const form = await request.formData();
+      const name = form.get("name");
+      const mediaType = form.get("mediaType");
+
+      if (typeof name !== "string" || typeof mediaType !== "string") {
+        return htmlResponse(
+          shellPage("Invalid request.", {
+            title: "Settings",
+            active: "/settings",
+            settings: deps.settings,
+          }),
+          400,
+        );
+      }
+
+      if (mediaType !== "movies" && mediaType !== "tv") {
+        return htmlResponse(
+          shellPage("Invalid media type.", {
+            title: "Settings",
+            active: "/settings",
+            settings: deps.settings,
+          }),
+          400,
+        );
+      }
+
+      const repository = createReleasesRepository(deps.db);
+      const template = mediaType === "movies" ? defaultMovieProfile() : defaultTvProfile();
+      repository.createQualityProfile({
+        name: name.trim(),
+        mediaType,
+        qualities: template.qualities,
+        codecPreference: template.codecPreference,
+        hdrPreference: template.hdrPreference,
+        languages: template.languages,
+        cutoff: template.cutoff,
+      });
+
+      deps.logger.info("quality profile created", { name });
+      const flash = { type: "success" as const, message: "Quality profile created." };
+      return redirectWithFlash("/settings?section=quality-profiles", flash);
+    })
+    .get("/settings/quality-profiles/:id", ({ params }): Response => {
+      const id = Number(params.id);
+      const repository = createReleasesRepository(deps.db);
+      const profile = repository.findQualityProfile(id);
+      if (profile === null) {
+        return htmlResponse(
+          shellPage("Quality profile not found.", {
+            title: "Settings",
+            active: "/settings",
+            settings: deps.settings,
+          }),
+          404,
+        );
+      }
+
+      const qualityRows = profile.qualities
+        .map(
+          (quality) =>
+            `<tr><td>${escapeHtml(quality.resolution)}</td><td>${escapeHtml(quality.source)}</td></tr>`,
+        )
+        .join("");
+      const body = `
+        <nav class="flex gap-2 mb-4" aria-label="Settings sections">${SECTIONS.map(
+          (item) => `
+            <a
+              href="/settings?section=${escapeHtml(item.id)}"
+              class="button${item.id === "quality-profiles" ? " button--primary" : ""}"
+            >
+              ${escapeHtml(item.label)}
+            </a>
+          `,
+        ).join("")}
+        <article class="card">
+          <h2 class="card__title">Edit quality profile</h2>
+          <form method="post" action="/settings/quality-profiles/${escapeHtml(String(profile.id))}" class="form">
+            <div class="form__field">
+              <label class="form__label" for="profile-name">Name</label>
+              <input id="profile-name" name="name" class="form__control" required value="${escapeHtml(profile.name)}" />
+            </div>
+            <div class="form__field">
+              <label class="form__label" for="profile-cutoff">Cutoff (quality rank)</label>
+              <input id="profile-cutoff" name="cutoff" type="number" class="form__control" value="${escapeHtml(String(profile.cutoff))}" required />
+              <p class="form__hint">Stops upgrading once a file reaches this quality.</p>
+            </div>
+            <h3 class="card__title mt-4">Qualities</h3>
+            <table class="table">
+              <thead><tr><th>Resolution</th><th>Source</th></tr></thead>
+              <tbody>${qualityRows}</tbody>
+            </table>
+            <p class="text-muted mt-3">Codec, HDR, and language preferences are configured by editing the profile directly.</p>
+            <a href="/settings?section=quality-profiles" class="button">Back to profiles</a>
+          </form>
+        </article>
+      `;
+      return htmlResponse(
+        shellPage(body, {
+          title: "Edit quality profile",
+          active: "/settings",
+          settings: deps.settings,
+        }),
+      );
+    })
+    .post("/settings/quality-profiles/:id/delete", ({ params }): Response => {
+      const id = Number(params.id);
+      const repository = createReleasesRepository(deps.db);
+      const removed = repository.deleteQualityProfile(id);
+      if (!removed) {
+        return htmlResponse(
+          shellPage("Quality profile not found.", {
+            title: "Settings",
+            active: "/settings",
+            settings: deps.settings,
+          }),
+          404,
+        );
+      }
+      deps.logger.info("quality profile deleted", { id });
+      const flash = { type: "success" as const, message: "Quality profile deleted." };
+      return redirectWithFlash("/settings?section=quality-profiles", flash);
     })
     .get("/settings/about", (): Response => {
       const body = `

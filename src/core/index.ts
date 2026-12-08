@@ -35,3 +35,29 @@ export { createLibraryRepository } from "./library/repository";
 export type { IndexerRow, CreateIndexerInput, IndexerAdapter } from "./indexers/types";
 export type { IndexerRegistry } from "./indexers/registry";
 export { createIndexerRegistry } from "./indexers/registry";
+export type {
+  Quality,
+  ParsedRelease,
+  QualityProfile,
+  CreateQualityProfileInput,
+  UpdateQualityProfileInput,
+  RankedRelease,
+  RankingOptions,
+} from "./releases/types";
+export type { ReleasesRepository } from "./releases/repository";
+export { createReleasesRepository } from "./releases/repository";
+export { parseRelease, qualityOf, qualityKey, parseQuality } from "./releases/parser";
+export {
+  resolutionRank,
+  sourceRank,
+  qualityRank,
+  compareQuality,
+  findQuality,
+  meetsCutoff,
+  codecPreferenceRank,
+  hdrPreferenceRank,
+  languageMatches,
+  defaultTvProfile,
+  defaultMovieProfile,
+} from "./releases/quality";
+export { rankRelease, rankReleases } from "./releases/ranking";

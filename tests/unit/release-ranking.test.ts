@@ -1,0 +1,184 @@
+import { describe, expect, test } from "bun:test";
+import type { Release } from "../../src/core/indexers/types";
+import {
+  defaultMovieProfile,
+  defaultTvProfile,
+  findQuality,
+  languageMatches,
+  meetsCutoff,
+  rankReleases,
+  qualityRank,
+  REASON_BELOW_CUTOFF,
+  REASON_BLOCKLISTED,
+  REASON_LANGUAGE,
+  REASON_NO_QUALITY,
+} from "../../src/core/releases";
+
+function release(title: string, overrides?: Partial<Release>): Release {
+  return {
+    title,
+    size: 1_000_000_000,
+    seeders: 10,
+    leechers: 2,
+    infohash: null,
+    guid: null,
+    indexer: "indexer",
+    category: null,
+    publishDate: null,
+    link: null,
+    ...overrides,
+  };
+}
+
+function options(profile = defaultTvProfile()): Parameters<typeof rankReleases>[1] {
+  return {
+    profile,
+    blocklistedTitles: new Set(),
+    indexerPriority: () => 0,
+    now: () => new Date(),
+  };
+}
+
+describe("quality ranking", () => {
+  test("ranks 1080p BluRay above 1080p WEB-DL", () => {
+    const bluRay = qualityRank({ resolution: "1080p", source: "BluRay" });
+    const webDl = qualityRank({ resolution: "1080p", source: "WEB-DL" });
+    expect(bluRay).toBeLessThan(webDl);
+  });
+
+  test("findQuality locates a quality in the profile ladder", () => {
+    const profile = defaultTvProfile();
+    const index = findQuality(profile, { resolution: "1080p", source: "BluRay" });
+    expect(index).toBe(0);
+    expect(findQuality(profile, { resolution: "999p", source: "Unknown" })).toBe(-1);
+  });
+
+  test("meetsCutoff uses cutoff index inclusive", () => {
+    const profile = defaultTvProfile();
+    expect(meetsCutoff(profile, 0)).toBe(true);
+    expect(meetsCutoff(profile, 1)).toBe(true);
+    expect(meetsCutoff(profile, 2)).toBe(false);
+  });
+
+  test("accepts highest allowed quality and rejects below cutoff with reason", () => {
+    const profile = defaultTvProfile();
+    const ranked = rankReleases(
+      [
+        release("Movie.2023.720p.WEB-DL-GROUP", { seeders: 100 }),
+        release("Movie.2023.1080p.WEB-DL-GROUP"),
+      ],
+      options(profile),
+    );
+
+    expect(ranked.length).toBe(2);
+    expect(ranked[0]?.accepted).toBe(true);
+    expect(ranked[0]?.release.title).toContain("1080p");
+    expect(ranked[1]?.accepted).toBe(false);
+    expect(ranked[1]?.reason).toBe(REASON_BELOW_CUTOFF);
+  });
+
+  test("rejects releases with no recognizable quality", () => {
+    const ranked = rankReleases([release("Some.Unknown.Title")], options());
+    expect(ranked[0]?.accepted).toBe(false);
+    expect(ranked[0]?.reason).toBe(REASON_NO_QUALITY);
+  });
+
+  test("rejects blocklisted releases", () => {
+    const ranked = rankReleases([release("Movie.2023.1080p.WEB-DL-GROUP")], {
+      ...options(defaultTvProfile()),
+      blocklistedTitles: new Set(["Movie.2023.1080p.WEB-DL-GROUP"]),
+    });
+    expect(ranked[0]?.accepted).toBe(false);
+    expect(ranked[0]?.reason).toBe(REASON_BLOCKLISTED);
+  });
+
+  test("rejects releases whose language is not allowed", () => {
+    const profile = {
+      ...defaultTvProfile(),
+      languages: ["English"],
+    };
+    const ranked = rankReleases(
+      [release("Movie.2023.1080p.WEB-DL.Japanese-GROUP")],
+      options(profile),
+    );
+    expect(ranked[0]?.accepted).toBe(false);
+    expect(ranked[0]?.reason).toBe(REASON_LANGUAGE);
+  });
+
+  test("languageMatches returns true when no languages required", () => {
+    expect(languageMatches(defaultTvProfile(), null)).toBe(true);
+    expect(languageMatches(defaultTvProfile(), "English")).toBe(true);
+  });
+
+  test("languageMatches returns false when required language missing", () => {
+    const profile = { ...defaultTvProfile(), languages: ["English"] };
+    expect(languageMatches(profile, null)).toBe(false);
+    expect(languageMatches(profile, "Japanese")).toBe(false);
+    expect(languageMatches(profile, "English")).toBe(true);
+  });
+
+  test("tie-breaks by indexer priority then seeders", () => {
+    const profile = defaultTvProfile();
+    const ranked = rankReleases(
+      [
+        release("Movie.2023.1080p.WEB-DL.A", { seeders: 5, indexer: "low" }),
+        release("Movie.2023.1080p.WEB-DL.B", { seeders: 50, indexer: "high" }),
+      ],
+      {
+        ...options(profile),
+        indexerPriority: (indexer) => (indexer === "high" ? 0 : 10),
+      },
+    );
+    expect(ranked[0]?.release.title).toContain(".B");
+    expect(ranked[1]?.release.title).toContain(".A");
+  });
+
+  test("tie-breaks by seeders descending when priority equal", () => {
+    const profile = defaultTvProfile();
+    const ranked = rankReleases(
+      [
+        release("Movie.2023.1080p.WEB-DL.A", { seeders: 5 }),
+        release("Movie.2023.1080p.WEB-DL.B", { seeders: 50 }),
+      ],
+      options(profile),
+    );
+    expect(ranked[0]?.release.title).toContain(".B");
+    expect(ranked[1]?.release.title).toContain(".A");
+  });
+
+  test("tie-breaks by newer publish date", () => {
+    const profile = defaultTvProfile();
+    const ranked = rankReleases(
+      [
+        release("Movie.2023.1080p.WEB-DL.A", {
+          publishDate: "2023-01-01T00:00:00Z",
+          seeders: 10,
+        }),
+        release("Movie.2023.1080p.WEB-DL.B", {
+          publishDate: "2023-01-02T00:00:00Z",
+          seeders: 10,
+        }),
+      ],
+      options(profile),
+    );
+    expect(ranked[0]?.release.title).toContain(".B");
+  });
+
+  test("tie-breaks by size descending when all else equal", () => {
+    const profile = defaultTvProfile();
+    const ranked = rankReleases(
+      [
+        release("Movie.2023.1080p.WEB-DL.A", { size: 1_000_000_000 }),
+        release("Movie.2023.1080p.WEB-DL.B", { size: 5_000_000_000 }),
+      ],
+      options(profile),
+    );
+    expect(ranked[0]?.release.title).toContain(".B");
+  });
+
+  test("movie default profile has 2160p BluRay at top", () => {
+    const profile = defaultMovieProfile();
+    expect(findQuality(profile, { resolution: "2160p", source: "BluRay" })).toBe(0);
+    expect(profile.cutoff).toBe(3);
+  });
+});

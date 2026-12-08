@@ -1,0 +1,108 @@
+import type { ParsedRelease, RankedRelease, RankingOptions } from "./types";
+import type { Release } from "../indexers/types";
+import { findQuality, languageMatches } from "./quality";
+import { parseRelease } from "./parser";
+
+const REASON_BLOCKLISTED = "Blocklisted";
+const REASON_BELOW_CUTOFF = "Below quality cutoff";
+const REASON_LANGUAGE = "Language not allowed";
+const REASON_NO_QUALITY = "No recognizable quality";
+
+function qualityOfParsed(parsed: ParsedRelease): { resolution: string; source: string } | null {
+  if (parsed.resolution === null || parsed.source === null) {
+    return null;
+  }
+  return { resolution: parsed.resolution, source: parsed.source };
+}
+
+function compareRanked(left: RankedRelease, right: RankedRelease, options: RankingOptions): number {
+  // Accepted releases sort before rejected ones.
+  if (left.accepted !== right.accepted) {
+    return left.accepted ? -1 : 1;
+  }
+
+  // Higher ladder position (lower qualityIndex) sorts first.
+  if (left.qualityIndex !== null && right.qualityIndex !== null) {
+    if (left.qualityIndex !== right.qualityIndex) {
+      return left.qualityIndex - right.qualityIndex;
+    }
+  } else if (left.qualityIndex === null && right.qualityIndex !== null) {
+    return 1;
+  } else if (left.qualityIndex !== null && right.qualityIndex === null) {
+    return -1;
+  }
+
+  // Tie-break by indexer priority (lower number = higher priority).
+  const leftPriority = options.indexerPriority(left.release.indexer);
+  const rightPriority = options.indexerPriority(right.release.indexer);
+  if (leftPriority !== rightPriority) {
+    return leftPriority - rightPriority;
+  }
+
+  // Tie-break by seeders (descending).
+  if (left.release.seeders !== right.release.seeders) {
+    return right.release.seeders - left.release.seeders;
+  }
+
+  // Tie-break by age (newer first).
+  const leftDate =
+    left.release.publishDate === null ? 0 : new Date(left.release.publishDate).getTime();
+  const rightDate =
+    right.release.publishDate === null ? 0 : new Date(right.release.publishDate).getTime();
+  if (leftDate !== rightDate) {
+    return rightDate - leftDate;
+  }
+
+  // Tie-break by size (descending).
+  return right.release.size - left.release.size;
+}
+
+export function rankRelease(release: Release, options: RankingOptions): RankedRelease {
+  const { profile, blocklistedTitles } = options;
+  const parsed = parseRelease(release.title);
+  const quality = qualityOfParsed(parsed);
+  let reason: string | null = null;
+  let accepted = false;
+  let meetsCutoff = false;
+  let qualityIndex: number | null = null;
+
+  if (quality === null) {
+    reason = REASON_NO_QUALITY;
+  } else if (blocklistedTitles.has(release.title)) {
+    reason = REASON_BLOCKLISTED;
+  } else {
+    qualityIndex = findQuality(profile, quality);
+    meetsCutoff = qualityIndex !== -1 && qualityIndex <= profile.cutoff;
+    const languageOk = languageMatches(profile, parsed.language);
+    accepted = qualityIndex !== -1 && meetsCutoff && languageOk;
+    if (!accepted) {
+      if (qualityIndex === -1) {
+        reason = "Quality not in profile";
+      } else if (!meetsCutoff) {
+        reason = REASON_BELOW_CUTOFF;
+      } else if (!languageOk) {
+        reason = REASON_LANGUAGE;
+      }
+    }
+  }
+
+  return {
+    release,
+    parsed,
+    quality,
+    qualityIndex,
+    meetsCutoff,
+    accepted,
+    reason,
+  };
+}
+
+export function rankReleases(
+  releases: readonly Release[],
+  options: RankingOptions,
+): RankedRelease[] {
+  const ranked = releases.map((release) => rankRelease(release, options));
+  return ranked.toSorted((left, right) => compareRanked(left, right, options));
+}
+
+export { REASON_BLOCKLISTED, REASON_BELOW_CUTOFF, REASON_LANGUAGE, REASON_NO_QUALITY };
