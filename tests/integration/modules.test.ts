@@ -5,6 +5,7 @@ import {
   createModuleRegistry,
   createReleasesRepository,
   createSettingsService,
+  createDownloadRepository,
   loadConfig,
   runMigrations,
   type AppConfig,
@@ -58,6 +59,8 @@ function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof cre
   const metadata = createTmdbClient({ db: database.db, settings, logger });
   const library = createLibraryRepository(database.db);
   const indexers = createIndexerRegistry(database.db, logger, settings);
+  const releases = createReleasesRepository(database.db);
+  const downloads = createDownloadRepository(database.db);
   const app = createApp({ db: database.db, logger, version: "0.1.0" });
   app.use(
     withShellRoutes(app, {
@@ -78,7 +81,8 @@ function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof cre
         metadata,
         library,
         indexers,
-        releases: createReleasesRepository(database.db),
+        releases,
+        downloads,
       }),
     );
   }

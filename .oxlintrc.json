@@ -144,10 +144,22 @@
       }
     },
     {
+      "files": ["src/core/downloads/repository.ts"],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "off"
+      }
+    },
+    {
       "files": ["src/modules/movies/routes.ts", "src/modules/tv/routes.ts"],
       "rules": {
         "typescript/no-deprecated": "off",
         "unicorn/max-nested-calls": "off"
+      }
+    },
+    {
+      "files": ["src/modules/downloads/manifest.ts"],
+      "rules": {
+        "eslint/no-await-in-loop": "off"
       }
     }
   ]

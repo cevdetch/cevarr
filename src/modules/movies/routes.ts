@@ -1,5 +1,6 @@
 import type { ModuleContext } from "../../core/modules";
 import type { Release } from "../../core/indexers/types";
+import { createQbittorrentAdapter } from "../../core/downloads/qbittorrent";
 import { htmlPage, escapeHtml } from "../../ui/layout";
 import { Elysia, type AnyElysia } from "elysia";
 import { redirectTo } from "../../core/errors";
@@ -55,6 +56,7 @@ interface ManualSearchPageOptions {
     readonly size: number;
     readonly publishDate: string | null;
     readonly indexer: string;
+    readonly link: string | null;
   }[];
   readonly error: string | null;
   readonly profile: {
@@ -88,7 +90,8 @@ function manualSearchPage(options: ManualSearchPageOptions): string {
         `<form method="post" action="/movies/grab" style="display:inline">` +
         `<input name="itemId" value="${escapeHtml(String(itemId))}" type="hidden" />` +
         `<input name="title" value="${escapeHtml(release.title)}" type="hidden" />` +
-        `<button type="submit" class="button" disabled>Grab (ticket 08)</button>` +
+        `<input name="link" value="${escapeHtml(release.link ?? "")}" type="hidden" />` +
+        `<button type="submit" class="button">Grab</button>` +
         `</form>` +
         `</td>` +
         `</tr>`,
@@ -351,6 +354,7 @@ export function moviesRoutes(context: ModuleContext): AnyElysia {
         size: entry.release.size,
         publishDate: entry.release.publishDate,
         indexer: entry.release.indexer,
+        link: entry.release.link ?? null,
       }));
 
       return htmlPage(
@@ -372,12 +376,80 @@ export function moviesRoutes(context: ModuleContext): AnyElysia {
         { title: "Manual search", active: "/movies", settings: context.settings },
       );
     })
-    .post(
-      "/movies/grab",
-      (): Response =>
-        new Response(
-          `<article class="card"><h2 class="card__title">Grab</h2><p class="text-muted">Grab is wired in ticket 08.</p><a href="/movies" class="button">Back</a></article>`,
-          { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
-        ),
-    );
+    .post("/movies/grab", async ({ request, set }): Promise<Response> => {
+      const form = await request.formData();
+      const itemIdRaw = form.get("itemId");
+      const title = form.get("title");
+      const link = form.get("link");
+
+      if (typeof itemIdRaw !== "string" || typeof title !== "string" || typeof link !== "string") {
+        return new Response("Invalid request.", { status: 400 });
+      }
+
+      const itemId = Number(itemIdRaw);
+      const item = context.library.findItemById(itemId);
+      if (item === null) {
+        return new Response(`Item ${itemId} not found.`, { status: 404 });
+      }
+
+      const clientIdRaw = context.settings.get("downloads.defaultClient");
+      if (clientIdRaw === undefined) {
+        return new Response("No default download client configured.", { status: 400 });
+      }
+      const clientId = Number(clientIdRaw);
+      const clientRow = context.downloads.findDownloadClient(clientId);
+      if (clientRow === null) {
+        return new Response(`Download client "${clientId}" not found.`, { status: 400 });
+      }
+
+      const adapter = createQbittorrentAdapter({
+        baseUrl: clientRow.baseUrl,
+        username: clientRow.username,
+        password: clientRow.password,
+      });
+
+      let clientHash: string;
+      try {
+        clientHash = await adapter.addTorrent({
+          urls: link,
+          category: "cevarr",
+          savePath: null,
+        });
+      } catch (error) {
+        return new Response(
+          `Failed to send to download client: ${error instanceof Error ? error.message : "unknown error"}.`,
+          { status: 502 },
+        );
+      }
+
+      const existing = context.downloads.findDownloadByClientId(clientHash);
+      if (existing !== null) {
+        return new Response("Release already grabbed.", { status: 409 });
+      }
+
+      context.downloads.createDownload({
+        itemId,
+        episodeId: null,
+        indexerId: null,
+        downloadClientId: clientRow.id,
+        releaseTitle: title,
+        clientId: clientHash,
+        category: "cevarr",
+        status: "grabbed",
+        size: 0,
+      });
+
+      context.downloads.createHistory({
+        itemId,
+        episodeId: null,
+        eventType: "grab",
+        data: { clientId: clientHash, title },
+      });
+
+      set.status = 200;
+      return new Response(
+        `<article class="card"><h2 class="card__title">Grabbed</h2><p class="text-muted">Sent "${escapeHtml(title)}" to the download client.</p><a href="/movies/${itemId}/search" class="button">Back</a></article>`,
+        { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
+      );
+    });
 }

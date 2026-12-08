@@ -21,6 +21,7 @@ import {
   createLibraryRepository,
   createIndexerRegistry,
   createReleasesRepository,
+  createDownloadRepository,
 } from "./core";
 import { createAuthService } from "./core/auth/auth";
 import { withAuthRoutes } from "./core/auth/routes";
@@ -100,6 +101,7 @@ function run(): void {
   const library = createLibraryRepository(db);
   const indexers = createIndexerRegistry(db, logger, settings);
   const releases = createReleasesRepository(db);
+  const downloads = createDownloadRepository(db);
 
   const app = createApp({ db, logger, version: pkg.version });
 
@@ -161,6 +163,7 @@ function run(): void {
     library,
     indexers,
     releases,
+    downloads,
   };
   for (const manifest of registry.modules) {
     try {
@@ -178,6 +181,19 @@ function run(): void {
     db.close();
     fatal(logger, "failed to start the server", { error, host: config.host, port: config.port });
     return;
+  }
+
+  const jobTimers = new Set<ReturnType<typeof setInterval>>();
+  for (const job of registry.jobs) {
+    if (job.intervalMs === undefined) {
+      continue;
+    }
+    const timer = setInterval(() => {
+      Promise.resolve(job.handler(moduleContext)).catch((error: unknown) => {
+        logger.error("job failed", { job: job.name, error });
+      });
+    }, job.intervalMs);
+    jobTimers.add(timer);
   }
 
   logger.info("server listening", {

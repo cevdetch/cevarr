@@ -4,6 +4,7 @@ import type { Logger } from "../core/logging";
 import type { ModuleManifest, NavEntry } from "../core/modules";
 import type { SettingsService } from "../core/settings";
 import { createLibraryRepository } from "../core/library/repository";
+import { createDownloadRepository } from "../core/downloads/repository";
 import { createReleasesRepository, defaultMovieProfile, defaultTvProfile } from "../core/releases";
 import { escapeHtml, registerModuleNavigation, shellPage } from "./layout";
 import { redirectTo } from "../core/errors";
@@ -167,18 +168,77 @@ function metadataSettings(settings: SettingsService, nav: string): string {
   `;
 }
 
-function placeholderSettings(section: string, nav: string): string {
-  const labels: Record<string, string> = {
-    indexers: "Indexers",
-    "download-clients": "Download clients",
-    "quality-profiles": "Quality profiles",
-    "root-folders": "Root folders",
-  };
+function downloadClientsSettings(nav: string, db: Database): string {
+  const repository = createDownloadRepository(db);
+  const clients = repository.listDownloadClients();
+  const rows = clients
+    .map(
+      (client) => `
+      <tr>
+        <td>${escapeHtml(client.name)}</td>
+        <td>${escapeHtml(client.type)}</td>
+        <td>${escapeHtml(client.baseUrl)}</td>
+        <td>${escapeHtml(String(client.categoryMap.length))}</td>
+        <td>${client.enabled ? "Enabled" : "Disabled"}</td>
+        <td>
+          <form method="post" action="/settings/download-clients/${client.id}/delete" style="display:inline">
+            <button type="submit" class="button button--danger">Delete</button>
+          </form>
+        </td>
+      </tr>
+    `,
+    )
+    .join("");
+
   return `
     <nav class="flex gap-2 mb-4" aria-label="Settings sections">${nav}</nav>
     <article class="card">
-      <h2 class="card__title">${escapeHtml(labels[section] ?? section)}</h2>
-      <p class="text-muted">Placeholder — configured in a later ticket.</p>
+      <h2 class="card__title">Download clients</h2>
+      <p class="text-muted">
+        Add a qBittorrent client so Cevarr can send grabs to it. Path mapping lets you rewrite
+        remote paths from your client to local paths on this machine.
+      </p>
+      <form method="post" action="/settings/download-clients" class="form mt-4">
+        <div class="form__field">
+          <label class="form__label" for="download-client-name">Name</label>
+          <input
+            id="download-client-name"
+            name="name"
+            class="form__control"
+            required
+            placeholder="e.g. qBittorrent"
+          />
+        </div>
+        <div class="form__field">
+          <label class="form__label" for="download-client-base-url">Base URL</label>
+          <input
+            id="download-client-base-url"
+            name="baseUrl"
+            class="form__control"
+            required
+            placeholder="http://localhost:8080"
+          />
+        </div>
+        <div class="form__field">
+          <label class="form__label" for="download-client-username">Username</label>
+          <input id="download-client-username" name="username" class="form__control" />
+        </div>
+        <div class="form__field">
+          <label class="form__label" for="download-client-password">Password</label>
+          <input id="download-client-password" name="password" class="form__control" type="password" />
+        </div>
+        <div class="form__field">
+          <label class="form__label" for="download-client-category">Category</label>
+          <input id="download-client-category" name="category" class="form__control" placeholder="cevarr" />
+        </div>
+        <button type="submit" class="button button--primary">Add client</button>
+      </form>
+      <table class="table mt-4">
+        <thead>
+          <tr><th>Name</th><th>Type</th><th>Base URL</th><th>Category</th><th>Enabled</th><th></th></tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
     </article>
   `;
 }
@@ -378,7 +438,7 @@ function settingsPage(options: {
     }
     case "indexers":
     case "download-clients": {
-      return placeholderSettings(section, nav);
+      return downloadClientsSettings(nav, db);
     }
     case "quality-profiles": {
       return qualityProfilesSettings(nav, db);
@@ -446,6 +506,75 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
 
       const flash = { type: "success" as const, message: "Settings saved." };
       return redirectWithFlash("/", flash);
+    })
+    .post("/settings/download-clients", async ({ request }): Promise<Response> => {
+      const form = await request.formData();
+      const name = form.get("name");
+      const baseUrl = form.get("baseUrl");
+      const username = form.get("username");
+      const password = form.get("password");
+      const category = form.get("category");
+
+      if (
+        typeof name !== "string" ||
+        typeof baseUrl !== "string" ||
+        typeof username !== "string" ||
+        typeof password !== "string" ||
+        typeof category !== "string"
+      ) {
+        return htmlResponse(
+          shellPage("Invalid request.", {
+            title: "Settings",
+            active: "/settings",
+            settings: deps.settings,
+          }),
+          400,
+        );
+      }
+
+      const repository = createDownloadRepository(deps.db);
+      try {
+        repository.createDownloadClient({
+          name: name.trim(),
+          type: "qbittorrent",
+          baseUrl: baseUrl.trim(),
+          username,
+          password,
+          categoryMap: [],
+          pathMapping: [],
+          enabled: true,
+        });
+      } catch (error) {
+        return htmlResponse(
+          shellPage(
+            `Failed to add download client: ${error instanceof Error ? error.message : "unknown error"}.`,
+            { title: "Settings", active: "/settings", settings: deps.settings },
+          ),
+          200,
+        );
+      }
+
+      deps.logger.info("download client created", { name });
+      const flash = { type: "success" as const, message: "Download client added." };
+      return redirectWithFlash("/settings?section=download-clients", flash);
+    })
+    .post("/settings/download-clients/:id/delete", ({ params }): Response => {
+      const id = Number(params.id);
+      const repository = createDownloadRepository(deps.db);
+      const removed = repository.deleteDownloadClient(id);
+      if (!removed) {
+        return htmlResponse(
+          shellPage("Download client not found.", {
+            title: "Settings",
+            active: "/settings",
+            settings: deps.settings,
+          }),
+          404,
+        );
+      }
+      deps.logger.info("download client deleted", { id });
+      const flash = { type: "success" as const, message: "Download client deleted." };
+      return redirectWithFlash("/settings?section=download-clients", flash);
     })
     .post("/settings/quality-profiles", async ({ request }): Promise<Response> => {
       const form = await request.formData();

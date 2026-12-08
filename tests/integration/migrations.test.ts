@@ -65,17 +65,21 @@ describe("runMigrations", () => {
       "core:3:metadata_library",
       "core:4:indexers",
       "core:5:quality_profiles",
+      "core:6:downloads",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(5);
+    expect(firstRun).toHaveLength(6);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(5);
+    expect(migrationCount(db)).toBe(6);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);
+    expect(tableExists(db, "download_clients")).toBe(true);
+    expect(tableExists(db, "downloads")).toBe(true);
+    expect(tableExists(db, "history")).toBe(true);
   });
 
   test("runs core before modules and orders each scope by version", () => {
