@@ -1,6 +1,7 @@
 import type { ModuleContext } from "../../core/modules";
 import type { FindItemsOptions, FindItemsResult } from "../../core/library/repository";
 import { createMediaFilesRepository } from "../../core/import/repository";
+import { createQbittorrentAdapter } from "../../core/downloads/qbittorrent";
 import { unlinkSync } from "node:fs";
 
 export interface MovieDetail {
@@ -66,10 +67,16 @@ export interface MovieService {
     readonly deleteFiles?: boolean;
   }) => boolean;
   readonly refreshMovieMetadata: (itemId: number) => Promise<void>;
+  readonly grabMovie: (options: {
+    readonly itemId: number;
+    readonly releaseTitle: string;
+    readonly link: string;
+  }) => Promise<void>;
+  readonly deriveItemStatus: (itemId: number) => string;
 }
 
 export function createMovieService(context: ModuleContext): MovieService {
-  const { db, library, releases, downloads, metadata } = context;
+  const { db, library, releases, downloads, metadata, settings } = context;
   const mediaFiles = createMediaFilesRepository(db);
 
   function listMovies(options: {
@@ -269,6 +276,93 @@ export function createMovieService(context: ModuleContext): MovieService {
     });
   }
 
+  async function grabMovie(options: {
+    readonly itemId: number;
+    readonly releaseTitle: string;
+    readonly link: string;
+  }): Promise<void> {
+    const { itemId, releaseTitle, link } = options;
+    const item = library.findItemById(itemId);
+    if (item === null || item.module !== "movies" || item.type !== "movie") {
+      return;
+    }
+
+    const clientIdRaw = settings.get("downloads.defaultClient");
+    if (clientIdRaw === undefined) {
+      throw new Error("No default download client configured.");
+    }
+    const clientId = Number(clientIdRaw);
+    const clientRow = downloads.findDownloadClient(clientId);
+    if (clientRow === null) {
+      throw new Error(`Download client "${clientId}" not found.`);
+    }
+
+    const adapter = createQbittorrentAdapter({
+      baseUrl: clientRow.baseUrl,
+      username: clientRow.username,
+      password: clientRow.password,
+    });
+
+    let clientHash: string;
+    try {
+      clientHash = await adapter.addTorrent({
+        urls: link,
+        category: "cevarr",
+        savePath: null,
+      });
+    } catch (error) {
+      throw new Error(
+        `Failed to send to download client: ${error instanceof Error ? error.message : "unknown error"}.`,
+        { cause: error },
+      );
+    }
+
+    const existing = downloads.findDownloadByClientId(clientHash);
+    if (existing !== null) {
+      throw new Error("Release already grabbed.");
+    }
+
+    downloads.createDownload({
+      itemId,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: clientRow.id,
+      releaseTitle,
+      clientId: clientHash,
+      category: "cevarr",
+      status: "grabbed",
+      size: 0,
+    });
+
+    downloads.createHistory({
+      itemId,
+      episodeId: null,
+      eventType: "grab",
+      data: { clientId: clientHash, title: releaseTitle },
+    });
+
+    library.updateItemStatus(itemId, "downloading");
+  }
+
+  function deriveItemStatus(itemId: number): string {
+    const item = library.findItemById(itemId);
+    if (item === null || item.module !== "movies" || item.type !== "movie") {
+      return "missing";
+    }
+
+    const mediaFileRows = mediaFiles.findMediaFilesByItem(itemId);
+    if (mediaFileRows.length > 0) {
+      return "available";
+    }
+
+    const itemDownloads = downloads.listDownloads({ itemId, status: "grabbed" });
+    if (itemDownloads.length > 0) {
+      return "downloading";
+    }
+
+    return item.monitor ? "wanted" : "missing";
+  }
+
   return {
     moduleId: "movies",
     listMovies,
@@ -276,5 +370,7 @@ export function createMovieService(context: ModuleContext): MovieService {
     updateMovie,
     deleteMovie,
     refreshMovieMetadata,
+    grabMovie,
+    deriveItemStatus,
   };
 }

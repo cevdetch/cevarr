@@ -71,6 +71,15 @@
       }
     },
     {
+      "files": ["tests/integration/**"],
+      "rules": {
+        "eslint/require-await": "off",
+        "typescript/require-await": "off",
+        "unicorn/prefer-response-static-json": "off",
+        "typescript/no-unsafe-type-assertion": "off"
+      }
+    },
+    {
       "files": ["tests/e2e/**"],
       "rules": {
         "no-await-in-loop": "off"

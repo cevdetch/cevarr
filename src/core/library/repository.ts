@@ -152,6 +152,7 @@ export interface LibraryRepository {
   ) => void;
   readonly findItems: (options: FindItemsOptions) => FindItemsResult;
   readonly deleteItem: (itemId: number) => boolean;
+  readonly updateItemStatus: (itemId: number, status: string) => void;
   readonly findRootFolders: (module: string) => readonly RootFolderRow[];
   readonly addRootFolder: (module: string, path: string) => RootFolderRow;
   readonly deleteRootFolder: (id: number) => void;
@@ -252,6 +253,14 @@ export function createLibraryRepository(db: Database): LibraryRepository {
     updateItemRootFolder(itemId: number, rootFolderId: number | null): void {
       db.prepare("UPDATE items SET root_folder_id = ?, updated_at = ? WHERE id = ?").run(
         rootFolderId ?? null,
+        new Date().toISOString(),
+        itemId,
+      );
+    },
+
+    updateItemStatus(itemId: number, status: string): void {
+      db.prepare("UPDATE items SET status = ?, updated_at = ? WHERE id = ?").run(
+        status,
         new Date().toISOString(),
         itemId,
       );
