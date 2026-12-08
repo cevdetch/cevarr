@@ -3,6 +3,7 @@ import {
   createApp,
   createLogger,
   createModuleRegistry,
+  createReleasesRepository,
   createSettingsService,
   loadConfig,
   runMigrations,
@@ -77,6 +78,7 @@ function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof cre
         metadata,
         library,
         indexers,
+        releases: createReleasesRepository(database.db),
       }),
     );
   }

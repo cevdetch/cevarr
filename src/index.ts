@@ -20,6 +20,7 @@ import {
   createTmdbClient,
   createLibraryRepository,
   createIndexerRegistry,
+  createReleasesRepository,
 } from "./core";
 import { createAuthService } from "./core/auth/auth";
 import { withAuthRoutes } from "./core/auth/routes";
@@ -98,6 +99,7 @@ function run(): void {
   const metadata = createTmdbClient({ db, settings, logger });
   const library = createLibraryRepository(db);
   const indexers = createIndexerRegistry(db, logger, settings);
+  const releases = createReleasesRepository(db);
 
   const app = createApp({ db, logger, version: pkg.version });
 
@@ -158,6 +160,7 @@ function run(): void {
     metadata,
     library,
     indexers,
+    releases,
   };
   for (const manifest of registry.modules) {
     try {

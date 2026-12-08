@@ -6,6 +6,7 @@ import type { Migration } from "./migrations";
 import type { MetadataProvider } from "./metadata/types";
 import type { LibraryRepository } from "./library/repository";
 import type { IndexerRegistry } from "./indexers/registry";
+import type { ReleasesRepository } from "./releases/repository";
 import type { SettingDefinition, SettingsService } from "./settings";
 
 export interface NavEntry {
@@ -44,6 +45,7 @@ export interface ModuleContext {
   readonly metadata: MetadataProvider;
   readonly library: LibraryRepository;
   readonly indexers: IndexerRegistry;
+  readonly releases: ReleasesRepository;
 }
 
 export interface ModuleManifest {
