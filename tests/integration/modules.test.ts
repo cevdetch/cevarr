@@ -119,7 +119,7 @@ describe("module activation", () => {
     const tv = await getHtml(app, "/tv");
     expect(tv.status).toBe(200);
     const tvHtml = await tv.text();
-    expect(tvHtml).toContain("TV library");
+    expect(tvHtml).toContain("Add a series");
 
     const movies = await getHtml(app, "/movies");
     expect(movies.status).toBe(200);
