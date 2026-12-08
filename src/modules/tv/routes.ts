@@ -4,173 +4,513 @@ import { htmlPage, escapeHtml } from "../../ui/layout";
 import { Elysia, type AnyElysia } from "elysia";
 import { redirectTo } from "../../core/errors";
 import { defaultTvProfile, rankReleases } from "../../core/releases";
+import { createTvService } from "./service";
+import {
+  seriesNotFoundCard,
+  seriesAddPage,
+  addErrorPage,
+  seriesConfigurePage,
+  importFormPage,
+  manualSearchPage,
+  seriesListPage,
+  seriesDetailPage,
+  seriesEditPage,
+  seriesDeletePage,
+} from "./views";
 
-const TV_PAGE = `
-  <article class="card">
-    <h2 class="card__title">TV library</h2>
-    <p class="text-muted">
-      Placeholder — series, seasons, and episodes arrive in a later ticket.
-    </p>
-  </article>
-`;
-
-interface ManualSearchPageOptions {
-  readonly itemId: number;
-  readonly itemTitle: string;
-  readonly query: string | null;
-  readonly results: readonly {
-    readonly title: string;
-    readonly resolution: string | null;
-    readonly source: string | null;
-    readonly codec: string | null;
-    readonly hdr: string | null;
-    readonly language: string | null;
-    readonly releaseGroup: string | null;
-    readonly accepted: boolean;
-    readonly reason: string | null;
-    readonly seeders: number;
-    readonly size: number;
-    readonly publishDate: string | null;
-    readonly indexer: string;
-    readonly link: string | null;
-  }[];
-  readonly error: string | null;
-  readonly profile: {
-    readonly name: string;
-    readonly qualities: readonly { readonly resolution: string; readonly source: string }[];
-    readonly cutoff: number;
-  } | null;
-}
-
-function manualSearchPage(options: ManualSearchPageOptions): string {
-  const { itemId, itemTitle, query, results, error, profile } = options;
-  const rowParts: string[] = [];
-  for (const release of results) {
-    rowParts.push(
-      `<tr>` +
-        `<td>${escapeHtml(release.title)}</td>` +
-        `<td>${escapeHtml(release.indexer)}</td>` +
-        `<td>${escapeHtml(release.resolution ?? "—")}</td>` +
-        `<td>${escapeHtml(release.source ?? "—")}</td>` +
-        `<td>${escapeHtml(release.codec ?? "—")}</td>` +
-        `<td>${escapeHtml(release.hdr ?? "—")}</td>` +
-        `<td>${escapeHtml(release.language ?? "—")}</td>` +
-        `<td>${escapeHtml(release.releaseGroup ?? "—")}</td>` +
-        `<td>${
-          release.accepted
-            ? '<span class="text-success">Accepted</span>'
-            : '<span class="text-error">Rejected</span>'
-        }</td>` +
-        `<td>${escapeHtml(release.reason ?? "")}</td>` +
-        `<td>` +
-        `<form method="post" action="/tv/grab" style="display:inline">` +
-        `<input name="itemId" value="${escapeHtml(String(itemId))}" type="hidden" />` +
-        `<input name="title" value="${escapeHtml(release.title)}" type="hidden" />` +
-        `<input name="link" value="${escapeHtml(release.link ?? "")}" type="hidden" />` +
-        `<button type="submit" class="button">Grab</button>` +
-        `</form>` +
-        `</td>` +
-        `</tr>`,
-    );
-  }
-  const rows = rowParts.join("");
-
-  const qualityLadder =
-    profile === null
-      ? '<p class="text-muted">No quality profile assigned to this item.</p>'
-      : `<h3 class="card__title">Quality profile: ${escapeHtml(
-          profile.name,
-        )}</h3><p class="text-muted">Cutoff: rank ${String(profile.cutoff + 1)}</p>`;
-
-  const noResults =
-    results.length === 0 && query !== null && query.trim() !== ""
-      ? `<p class="text-muted">No releases found for "${escapeHtml(query)}".</p>`
-      : "";
-
-  return (
-    `<article class="card">` +
-    `<h2 class="card__title">Manual search — ${escapeHtml(itemTitle)}</h2>${
-      error === null ? "" : `<p class="form__error">${escapeHtml(error)}</p>`
-    }<form method="get" action="/tv/${escapeHtml(String(itemId))}/search" class="form mt-4">` +
-    `<div class="form__field">` +
-    `<label class="form__label" for="query">Search query</label>` +
-    `<input id="query" name="query" class="form__control" required value="${escapeHtml(
-      query ?? "",
-    )}" placeholder="e.g. The Matrix 1080p" />` +
-    `</div>` +
-    `<button type="submit" class="button button--primary">Search</button>` +
-    `</form>${qualityLadder}${noResults}<table class="table mt-4">` +
-    `<thead><tr><th>Release</th><th>Indexer</th><th>Resolution</th><th>Source</th><th>Codec</th><th>HDR</th><th>Language</th><th>Group</th><th>Decision</th><th>Reason</th><th></th></tr></thead>` +
-    `<tbody>${rows}</tbody>` +
-    `</table>` +
-    `</article>`
-  );
-}
-
-interface ImportFormPageOptions {
-  readonly itemId: number;
-  readonly itemTitle: string;
-  readonly module: "movies" | "tv";
-  readonly downloads: readonly {
-    readonly id: number;
-    readonly releaseTitle: string;
-    readonly status: string;
-  }[];
-  readonly error: string | null;
-}
-
-function importFormPage(options: ImportFormPageOptions): string {
-  const { itemId, itemTitle, module, downloads, error } = options;
-  const rows = downloads
-    .map(
-      (download) => `
-      <tr>
-        <td>${escapeHtml(download.releaseTitle)}</td>
-        <td>${escapeHtml(download.status)}</td>
-        <td>
-          <form method="post" action="/${module}/${itemId}/import" style="display:inline">
-            <input name="downloadId" value="${String(download.id)}" type="hidden" />
-            <input name="sourcePath" value="" type="hidden" />
-            <button type="submit" class="button">Import</button>
-          </form>
-        </td>
-      </tr>
-    `,
-    )
-    .join("");
-
-  return (
-    `<article class="card">` +
-    `<h2 class="card__title">Manual import — ${escapeHtml(itemTitle)}</h2>${
-      error === null ? "" : `<p class="form__error">${escapeHtml(error)}</p>`
-    }` +
-    `<p class="text-muted">Enter the completed download's source path and import it into the library.</p>` +
-    `<form method="post" action="/${module}/${itemId}/import" class="form mt-4">` +
-    `<div class="form__field">` +
-    `<label class="form__label" for="sourcePath">Source path</label>` +
-    `<input id="sourcePath" name="sourcePath" class="form__control" required placeholder="e.g. /downloads/Show Name/Show.Name.S01E01.mkv" />` +
-    `</div>` +
-    `<input name="downloadId" value="" type="hidden" />` +
-    `<button type="submit" class="button button--primary">Import</button>` +
-    `</form>${
-      downloads.length > 0
-        ? `<h3 class="card__title mt-4">Completed downloads</h3><table class="table mt-4">` +
-          `<thead><tr><th>Release</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
-        : `<p class="text-muted mt-4">No completed downloads for this item.</p>`
-    }<p class="text-muted mt-4"><a href="/${module}">Back to library</a></p>` +
-    `</article>`
-  );
-}
+const PAGE_SIZE = 25;
 
 export function tvRoutes(context: ModuleContext): AnyElysia {
+  const service = createTvService(context);
+
   return new Elysia()
-    .get("/tv", (): Response =>
-      htmlPage(TV_PAGE, {
-        title: "TV",
+    .get("/tv", ({ request }): Response => {
+      const url = new URL(request.url);
+      const filterRaw = url.searchParams.get("filter") ?? "all";
+      const filter =
+        filterRaw === "all" ||
+        filterRaw === "monitored" ||
+        filterRaw === "missing" ||
+        filterRaw === "downloading"
+          ? filterRaw
+          : "all";
+      const query = url.searchParams.get("query") ?? null;
+      const offsetRaw = url.searchParams.get("offset");
+      const offset = offsetRaw === null ? 0 : Math.max(0, Number(offsetRaw) || 0);
+
+      try {
+        const result = service.listSeries({
+          filter,
+          query,
+          limit: PAGE_SIZE,
+          offset,
+        });
+        const body = seriesListPage({
+          title: "TV",
+          filter,
+          query,
+          items: result.items.map((item) => ({
+            id: item.id,
+            title: item.title,
+            year: item.year,
+            status: item.status,
+            monitor: item.monitor,
+            quality: item.quality,
+            mediaFileId: item.mediaFileId,
+          })),
+          total: result.total,
+          limit: PAGE_SIZE,
+          offset,
+          error: null,
+        });
+        return htmlPage(body, {
+          title: "TV",
+          active: "/tv",
+          settings: context.settings,
+        });
+      } catch (error) {
+        const body = seriesListPage({
+          title: "TV",
+          filter,
+          query,
+          items: [],
+          total: 0,
+          limit: PAGE_SIZE,
+          offset,
+          error:
+            error instanceof Error
+              ? `Failed to load library: ${error.message}`
+              : "Failed to load library.",
+        });
+        return htmlPage(body, {
+          title: "TV",
+          active: "/tv",
+          settings: context.settings,
+        });
+      }
+    })
+    .get("/tv/add", async ({ request }): Promise<Response> => {
+      const url = new URL(request.url);
+      const query = url.searchParams.get("query");
+      if (query === null || query.trim() === "") {
+        return htmlPage(seriesAddPage(context.settings.mask("metadata.tmdbApiKey") ?? ""), {
+          title: "Add series",
+          active: "/tv/add",
+          settings: context.settings,
+        });
+      }
+      let results;
+      try {
+        results = await context.metadata.searchSeries(query.trim());
+      } catch (error) {
+        return htmlPage(
+          addErrorPage(
+            error instanceof Error ? `TMDB search failed: ${error.message}` : "TMDB search failed.",
+          ),
+          { title: "Add series", active: "/tv/add", settings: context.settings },
+        );
+      }
+      const list = results
+        .map(
+          (result) => `
+        <tr>
+          <td>${escapeHtml(result.name)}</td>
+          <td>${result.firstAirDate ?? "—"}</td>
+          <td>
+            <a href="/tv/add/${escapeHtml(result.id)}/configure" class="button button--primary">Configure</a>
+          </td>
+        </tr>
+      `,
+        )
+        .join("");
+      const body = `
+        <article class="card">
+          <h2 class="card__title">Add series — results for "${escapeHtml(query)}"</h2>
+          <table class="table">
+            <thead><tr><th>Title</th><th>First air date</th><th></th></tr></thead>
+            <tbody>${list}</tbody>
+          </table>
+          <p class="text-muted"><a href="/tv/add">New search</a></p>
+        </article>
+      `;
+      return htmlPage(body, {
+        title: "Add series",
+        active: "/tv/add",
+        settings: context.settings,
+      });
+    })
+    .post("/tv/add", async ({ request }): Promise<Response> => {
+      const form = await request.formData();
+      const query = form.get("query");
+      const providerId = form.get("providerId");
+      if (typeof query !== "string" || typeof providerId !== "string") {
+        return new Response("Invalid request.", { status: 400 });
+      }
+      return new Response(null, {
+        status: 303,
+        headers: { Location: `/tv/add/${escapeHtml(providerId)}/configure` },
+      });
+    })
+    .get("/tv/add/:providerId/configure", async ({ params }): Promise<Response> => {
+      const { providerId } = params;
+      let series;
+      try {
+        series = await context.metadata.getSeries(providerId);
+      } catch (error) {
+        return htmlPage(
+          addErrorPage(
+            error instanceof Error ? `TMDB lookup failed: ${error.message}` : "TMDB lookup failed.",
+          ),
+          { title: "Configure series", active: "/tv/add", settings: context.settings },
+        );
+      }
+      const rootFolders = context.library.findRootFolders("tv");
+      const profiles = context.releases.listQualityProfilesByMediaType("tv");
+      const body = seriesConfigurePage({
+        providerId,
+        title: series.name,
+        firstAirDate: series.firstAirDate,
+        seasons: series.seasons.map((season) => ({
+          seasonNumber: season.seasonNumber,
+          title: season.title,
+          overview: season.overview,
+          posterPath: season.posterPath ?? "",
+          monitored: true,
+        })),
+        rootFolders: rootFolders.map((folder) => ({
+          id: folder.id,
+          path: folder.path,
+        })),
+        qualityProfiles: profiles.map((profile) => ({
+          id: profile.id,
+          name: profile.name,
+        })),
+        selectedRootFolderId: rootFolders.at(0)?.id ?? null,
+        selectedProfileId: profiles.at(0)?.id ?? null,
+        monitor: true,
+        error: null,
+      });
+      return htmlPage(body, {
+        title: "Configure series",
+        active: "/tv/add",
+        settings: context.settings,
+      });
+    })
+    .post("/tv/add/:providerId/configure", async ({ request, params }): Promise<Response> => {
+      const { providerId } = params;
+      const form = await request.formData();
+      const titleRaw = form.get("title");
+      const monitorRaw = form.get("monitor");
+      const rootFolderIdRaw = form.get("rootFolderId");
+      const qualityProfileIdRaw = form.get("qualityProfileId");
+
+      if (typeof titleRaw !== "string") {
+        return new Response("Invalid request.", { status: 400 });
+      }
+
+      const title = titleRaw.trim();
+      if (title === "") {
+        let series;
+        try {
+          series = await context.metadata.getSeries(providerId);
+        } catch (error) {
+          return htmlPage(
+            addErrorPage(
+              error instanceof Error
+                ? `TMDB lookup failed: ${error.message}`
+                : "TMDB lookup failed.",
+            ),
+            { title: "Configure series", active: "/tv/add", settings: context.settings },
+          );
+        }
+        const rootFolders = context.library.findRootFolders("tv");
+        const profiles = context.releases.listQualityProfilesByMediaType("tv");
+        const body = seriesConfigurePage({
+          providerId,
+          title: series.name,
+          firstAirDate: series.firstAirDate,
+          seasons: series.seasons.map((season) => ({
+            seasonNumber: season.seasonNumber,
+            title: season.title,
+            overview: season.overview,
+            posterPath: season.posterPath ?? "",
+            monitored: true,
+          })),
+          rootFolders: rootFolders.map((folder) => ({
+            id: folder.id,
+            path: folder.path,
+          })),
+          qualityProfiles: profiles.map((profile) => ({
+            id: profile.id,
+            name: profile.name,
+          })),
+          selectedRootFolderId: rootFolderIdRaw === "" ? null : Number(rootFolderIdRaw),
+          selectedProfileId: qualityProfileIdRaw === "" ? null : Number(qualityProfileIdRaw),
+          monitor: monitorRaw === "true",
+          error: "Title is required.",
+        });
+        return htmlPage(body, {
+          title: "Configure series",
+          active: "/tv/add",
+          settings: context.settings,
+        });
+      }
+
+      let series;
+      try {
+        series = await context.metadata.getSeries(providerId);
+      } catch (error) {
+        return htmlPage(
+          addErrorPage(
+            error instanceof Error ? `TMDB lookup failed: ${error.message}` : "TMDB lookup failed.",
+          ),
+          { title: "Configure series", active: "/tv/add", settings: context.settings },
+        );
+      }
+
+      const year =
+        series.firstAirDate === null ? null : new Date(series.firstAirDate).getFullYear();
+      const monitor = monitorRaw === "true";
+      const rootFolderId =
+        rootFolderIdRaw === "" || rootFolderIdRaw === null ? null : Number(rootFolderIdRaw);
+      const qualityProfileId =
+        qualityProfileIdRaw === "" || qualityProfileIdRaw === null
+          ? null
+          : Number(qualityProfileIdRaw);
+
+      const itemId = service.addSeries({
+        providerId,
+        title,
+        sortTitle: title,
+        year,
+        overview: series.overview,
+        posterPath: series.posterPath ?? "",
+        monitor,
+        rootFolderId,
+        qualityProfileId,
+        seasons: series.seasons.map((season) => ({
+          seasonNumber: season.seasonNumber,
+          title: season.title,
+          overview: season.overview,
+          posterPath: season.posterPath ?? "",
+          monitored: true,
+          episodes: [],
+        })),
+      });
+
+      const response = redirectTo(`/tv/${itemId}`);
+      response.headers.append(
+        "Set-Cookie",
+        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Added "${escapeHtml(title)}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+      );
+      return response;
+    })
+    .get("/tv/:id", ({ params }): Response => {
+      const itemId = Number(params.id);
+      const detail = service.getSeriesDetail(itemId);
+      if (detail === null) {
+        return htmlPage(seriesNotFoundCard(itemId), {
+          title: "TV",
+          active: "/tv",
+          settings: context.settings,
+        });
+      }
+      const derivedStatus = service.deriveItemStatus(itemId);
+      const body = seriesDetailPage({
+        detail: { ...detail, item: { ...detail.item, status: derivedStatus } },
+        error: null,
+      });
+      return htmlPage(body, {
+        title: detail.item.title,
         active: "/tv",
         settings: context.settings,
-      }),
-    )
+      });
+    })
+    .post("/tv/:id/refresh", async ({ params }): Promise<Response> => {
+      const itemId = Number(params.id);
+      try {
+        await service.refreshSeriesMetadata(itemId);
+      } catch (error) {
+        return new Response(
+          `Failed to refresh metadata: ${error instanceof Error ? error.message : "unknown error"}.`,
+          { status: 502 },
+        );
+      }
+      const response = redirectTo(`/tv/${itemId}`);
+      response.headers.append(
+        "Set-Cookie",
+        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: "Metadata refreshed." }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+      );
+      return response;
+    })
+    .get("/tv/:id/edit", ({ params }): Response => {
+      const itemId = Number(params.id);
+      const detail = service.getSeriesDetail(itemId);
+      if (detail === null) {
+        return htmlPage(seriesNotFoundCard(itemId), {
+          title: "TV",
+          active: "/tv",
+          settings: context.settings,
+        });
+      }
+      const rootFolders = context.library.findRootFolders("tv");
+      const profiles = context.releases.listQualityProfilesByMediaType("tv");
+      const body = seriesEditPage({
+        itemId,
+        itemTitle: detail.item.title,
+        monitor: detail.item.monitor,
+        rootFolders: rootFolders.map((folder) => ({
+          id: folder.id,
+          path: folder.path,
+        })),
+        qualityProfiles: profiles.map((profile) => ({
+          id: profile.id,
+          name: profile.name,
+        })),
+        selectedProfileId: detail.item.qualityProfileId,
+        rootFolderId: detail.item.rootFolderId,
+        error: null,
+      });
+      return htmlPage(body, {
+        title: "Edit series",
+        active: "/tv",
+        settings: context.settings,
+      });
+    })
+    .post("/tv/:id/edit", async ({ request, params }): Promise<Response> => {
+      const itemId = Number(params.id);
+      const form = await request.formData();
+      const monitorRaw = form.get("monitor");
+      const rootFolderIdRaw = form.get("rootFolderId");
+      const qualityProfileIdRaw = form.get("qualityProfileId");
+
+      if (typeof monitorRaw !== "string") {
+        return new Response("Invalid request.", { status: 400 });
+      }
+
+      const monitor = monitorRaw === "true";
+      const rootFolderId =
+        rootFolderIdRaw === "" || rootFolderIdRaw === null ? null : Number(rootFolderIdRaw);
+      const qualityProfileId =
+        qualityProfileIdRaw === "" || qualityProfileIdRaw === null
+          ? null
+          : Number(qualityProfileIdRaw);
+
+      const detail = service.getSeriesDetail(itemId);
+      if (detail === null) {
+        return htmlPage(seriesNotFoundCard(itemId), {
+          title: "TV",
+          active: "/tv",
+          settings: context.settings,
+        });
+      }
+
+      service.updateSeries({
+        itemId,
+        monitor,
+        rootFolderId: Number.isNaN(rootFolderId) ? null : rootFolderId,
+        qualityProfileId: Number.isNaN(qualityProfileId) ? null : qualityProfileId,
+      });
+
+      const response = redirectTo(`/tv/${itemId}`);
+      response.headers.append(
+        "Set-Cookie",
+        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Updated "${escapeHtml(detail.item.title)}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+      );
+      return response;
+    })
+    .get("/tv/:id/delete", ({ params }): Response => {
+      const itemId = Number(params.id);
+      const detail = service.getSeriesDetail(itemId);
+      if (detail === null) {
+        return htmlPage(seriesNotFoundCard(itemId), {
+          title: "TV",
+          active: "/tv",
+          settings: context.settings,
+        });
+      }
+      const body = seriesDeletePage({
+        itemId,
+        itemTitle: detail.item.title,
+        error: null,
+      });
+      return htmlPage(body, {
+        title: "Delete series",
+        active: "/tv",
+        settings: context.settings,
+      });
+    })
+    .post("/tv/:id/delete", async ({ request, params }): Promise<Response> => {
+      const itemId = Number(params.id);
+      const form = await request.formData();
+      const deleteFilesRaw = form.get("deleteFiles");
+      const deleteFiles = deleteFilesRaw === "on";
+
+      const detail = service.getSeriesDetail(itemId);
+      if (detail === null) {
+        return htmlPage(seriesNotFoundCard(itemId), {
+          title: "TV",
+          active: "/tv",
+          settings: context.settings,
+        });
+      }
+
+      const removed = service.deleteSeries({ itemId, deleteFiles });
+      if (!removed) {
+        return htmlPage(
+          `<article class="card"><h2 class="card__title">Delete series</h2><p class="form__error">Item ${itemId} could not be deleted.</p><a href="/tv" class="button">Back</a></article>`,
+          { title: "TV", active: "/tv", settings: context.settings },
+        );
+      }
+
+      const response = redirectTo("/tv");
+      response.headers.append(
+        "Set-Cookie",
+        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Deleted "${escapeHtml(detail.item.title)}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+      );
+      return response;
+    })
+    .post("/tv/:id/seasons/:seasonId/monitor", ({ params }): Response => {
+      const seasonId = Number(params.seasonId);
+      const monitored = true;
+      service.toggleSeasonMonitor(seasonId, monitored);
+      const response = redirectTo(`/tv/${params.id}`);
+      response.headers.append(
+        "Set-Cookie",
+        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: "Season monitoring enabled." }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+      );
+      return response;
+    })
+    .post("/tv/:id/seasons/:seasonId/unmonitor", ({ params }): Response => {
+      const seasonId = Number(params.seasonId);
+      service.toggleSeasonMonitor(seasonId, false);
+      const response = redirectTo(`/tv/${params.id}`);
+      response.headers.append(
+        "Set-Cookie",
+        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: "Season monitoring disabled." }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+      );
+      return response;
+    })
+    .post("/tv/:id/episodes/:episodeId/monitor", ({ params }): Response => {
+      const episodeId = Number(params.episodeId);
+      service.toggleEpisodeMonitor(episodeId, true);
+      const response = redirectTo(`/tv/${params.id}`);
+      response.headers.append(
+        "Set-Cookie",
+        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: "Episode monitoring enabled." }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+      );
+      return response;
+    })
+    .post("/tv/:id/episodes/:episodeId/unmonitor", ({ params }): Response => {
+      const episodeId = Number(params.episodeId);
+      service.toggleEpisodeMonitor(episodeId, false);
+      const response = redirectTo(`/tv/${params.id}`);
+      response.headers.append(
+        "Set-Cookie",
+        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: "Episode monitoring disabled." }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+      );
+      return response;
+    })
     .get("/tv/:id/search", async ({ request, params }): Promise<Response> => {
       const itemId = Number(params.id);
       const item = context.library.findItemById(itemId);
@@ -300,7 +640,7 @@ export function tvRoutes(context: ModuleContext): AnyElysia {
       }
 
       try {
-        await context.downloadsService.grab({ itemId, releaseTitle: title, link });
+        await service.grabSeries({ itemId, releaseTitle: title, link });
       } catch (error) {
         const message = error instanceof Error ? error.message : "Failed to grab.";
         if (message === "Release already grabbed.") {

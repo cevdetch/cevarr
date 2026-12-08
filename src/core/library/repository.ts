@@ -156,6 +156,10 @@ export interface LibraryRepository {
   readonly findRootFolders: (module: string) => readonly RootFolderRow[];
   readonly addRootFolder: (module: string, path: string) => RootFolderRow;
   readonly deleteRootFolder: (id: number) => void;
+  readonly findSeasonsBySeries: (seriesId: number) => readonly SeasonRow[];
+  readonly findEpisodesBySeries: (seriesId: number) => readonly EpisodeRow[];
+  readonly updateSeasonMonitor: (seasonId: number, monitored: boolean) => void;
+  readonly updateEpisodeMonitor: (episodeId: number, monitored: boolean) => void;
 }
 
 export function createLibraryRepository(db: Database): LibraryRepository {
@@ -451,6 +455,60 @@ export function createLibraryRepository(db: Database): LibraryRepository {
       db.prepare("DELETE FROM series WHERE item_id = ?").run(itemId);
       const result = db.prepare("DELETE FROM items WHERE id = ?").run(itemId);
       return (result.changes ?? 0) > 0;
+    },
+
+    findSeasonsBySeries(seriesId: number): readonly SeasonRow[] {
+      const rows: SeasonRow[] = db
+        .query<SeasonRow, [number]>(
+          `SELECT id, series_id AS seriesId, season_number AS seasonNumber, title, overview,
+                  poster_path AS posterPath, monitored AS monitored
+           FROM seasons WHERE series_id = ? ORDER BY season_number`,
+        )
+        .all(seriesId);
+      return rows.map((row): SeasonRow => ({
+        id: row.id,
+        seriesId: row.seriesId,
+        seasonNumber: row.seasonNumber,
+        title: row.title,
+        overview: row.overview,
+        posterPath: row.posterPath,
+        monitored: Number(row.monitored) !== 0,
+      }));
+    },
+
+    findEpisodesBySeries(seriesId: number): readonly EpisodeRow[] {
+      const rows: EpisodeRow[] = db
+        .query<EpisodeRow, [number]>(
+          `SELECT e.id, e.series_id AS seriesId, e.season_id AS seasonId,
+                  e.episode_number AS episodeNumber, e.absolute_number AS absoluteNumber,
+                  e.title, e.air_date AS airDate, e.overview, e.still_path AS stillPath,
+                  e.monitored AS monitored
+           FROM episodes e WHERE e.series_id = ? ORDER BY e.season_id, e.episode_number`,
+        )
+        .all(seriesId);
+      return rows.map((row): EpisodeRow => ({
+        id: row.id,
+        seriesId: row.seriesId,
+        seasonId: row.seasonId,
+        episodeNumber: row.episodeNumber,
+        absoluteNumber: row.absoluteNumber,
+        title: row.title,
+        airDate: row.airDate,
+        overview: row.overview,
+        stillPath: row.stillPath,
+        monitored: Number(row.monitored) !== 0,
+      }));
+    },
+
+    updateSeasonMonitor(seasonId: number, monitored: boolean): void {
+      db.prepare("UPDATE seasons SET monitored = ? WHERE id = ?").run(monitored ? 1 : 0, seasonId);
+    },
+
+    updateEpisodeMonitor(episodeId: number, monitored: boolean): void {
+      db.prepare("UPDATE episodes SET monitored = ? WHERE id = ?").run(
+        monitored ? 1 : 0,
+        episodeId,
+      );
     },
   };
 }

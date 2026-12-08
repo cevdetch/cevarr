@@ -1,0 +1,525 @@
+import type { ModuleContext } from "../../core/modules";
+import type { FindItemsOptions, FindItemsResult } from "../../core/library/repository";
+import { createMediaFilesRepository } from "../../core/import/repository";
+import { unlinkSync } from "node:fs";
+
+export interface SeasonDetail {
+  readonly id: number;
+  readonly seasonNumber: number;
+  readonly title: string;
+  readonly overview: string;
+  readonly posterPath: string;
+  readonly monitored: boolean;
+  readonly episodeCount: number;
+  readonly monitoredEpisodeCount: number;
+}
+
+export interface EpisodeDetail {
+  readonly id: number;
+  readonly seasonId: number;
+  readonly episodeNumber: number;
+  readonly absoluteNumber: number | null;
+  readonly title: string;
+  readonly airDate: string | null;
+  readonly overview: string;
+  readonly stillPath: string;
+  readonly monitored: boolean;
+}
+
+export interface SeriesDetail {
+  readonly item: {
+    readonly id: number;
+    readonly title: string;
+    readonly year: number | null;
+    readonly overview: string;
+    readonly posterPath: string;
+    readonly monitor: boolean;
+    readonly rootFolderId: number | null;
+    readonly folderPath: string;
+    readonly status: string;
+    readonly provider: string;
+    readonly providerId: string;
+    readonly qualityProfileId: number | null;
+  };
+  readonly series: {
+    readonly itemId: number;
+    readonly network: string;
+    readonly firstAirDate: string | null;
+    readonly status: string;
+  } | null;
+  readonly seasons: readonly SeasonDetail[];
+  readonly qualityProfile: {
+    readonly id: number;
+    readonly name: string;
+    readonly qualities: readonly { readonly resolution: string; readonly source: string }[];
+    readonly cutoff: number;
+  } | null;
+  readonly mediaFiles: readonly {
+    readonly id: number;
+    readonly path: string;
+    readonly relativePath: string;
+    readonly size: number;
+    readonly quality: string | null;
+    readonly importedAt: string;
+    readonly episodeIds: readonly number[];
+  }[];
+  readonly history: readonly {
+    readonly id: number;
+    readonly eventType: string;
+    readonly data: Record<string, unknown>;
+    readonly createdAt: string;
+  }[];
+}
+
+export interface TvService {
+  readonly moduleId: "tv";
+  readonly listSeries: (options: {
+    readonly filter?: "all" | "monitored" | "missing" | "downloading" | "available";
+    readonly query?: string | null;
+    readonly limit: number;
+    readonly offset: number;
+  }) => FindItemsResult;
+  readonly getSeriesDetail: (itemId: number) => SeriesDetail | null;
+  readonly addSeries: (options: {
+    readonly providerId: string;
+    readonly title: string;
+    readonly sortTitle: string;
+    readonly year: number | null;
+    readonly overview: string;
+    readonly posterPath: string;
+    readonly monitor: boolean;
+    readonly rootFolderId: number | null;
+    readonly qualityProfileId: number | null;
+    readonly seasons: readonly {
+      readonly seasonNumber: number;
+      readonly title: string;
+      readonly overview: string;
+      readonly posterPath: string;
+      readonly monitored: boolean;
+      readonly episodes: readonly {
+        readonly episodeNumber: number;
+        readonly absoluteNumber: number | null;
+        readonly title: string;
+        readonly airDate: string | null;
+        readonly overview: string;
+        readonly stillPath: string;
+        readonly monitored: boolean;
+      }[];
+    }[];
+  }) => number;
+  readonly updateSeries: (options: {
+    readonly itemId: number;
+    readonly monitor?: boolean;
+    readonly rootFolderId?: number | null;
+    readonly qualityProfileId?: number | null;
+  }) => void;
+  readonly toggleSeasonMonitor: (seasonId: number, monitored: boolean) => void;
+  readonly toggleEpisodeMonitor: (episodeId: number, monitored: boolean) => void;
+  readonly deleteSeries: (options: {
+    readonly itemId: number;
+    readonly deleteFiles?: boolean;
+  }) => boolean;
+  readonly refreshSeriesMetadata: (itemId: number) => Promise<void>;
+  readonly grabSeries: (options: {
+    readonly itemId: number;
+    readonly releaseTitle: string;
+    readonly link: string;
+  }) => Promise<void>;
+  readonly deriveItemStatus: (itemId: number) => string;
+}
+
+function unlinkSyncIfExists(path: string): void {
+  try {
+    unlinkSync(path);
+  } catch {
+    // Ignore missing files.
+  }
+}
+
+export function createTvService(context: ModuleContext): TvService {
+  const { db, library, releases, downloads, metadata } = context;
+  const mediaFiles = createMediaFilesRepository(db);
+
+  function listSeries(options: {
+    readonly filter?: "all" | "monitored" | "missing" | "downloading" | "available";
+    readonly query?: string | null;
+    readonly limit: number;
+    readonly offset: number;
+  }): FindItemsResult {
+    const { filter: rawFilter, query, limit, offset } = options;
+    const findOptions: FindItemsOptions = {
+      module: "tv",
+      type: "series",
+      limit,
+      offset,
+      query: query === undefined ? null : query,
+    };
+    const filter = rawFilter ?? "all";
+    const filterStatus: Readonly<
+      Partial<
+        Record<
+          "all" | "monitored" | "missing" | "downloading" | "available",
+          {
+            readonly monitor?: boolean;
+            readonly status?: string;
+          }
+        >
+      >
+    > = {
+      all: {},
+      monitored: { monitor: true },
+      missing: { status: "missing" },
+      downloading: { status: "downloading" },
+      available: { status: "available" },
+    };
+    for (const [key, value] of Object.entries(filterStatus)) {
+      if (key === filter && value !== undefined) {
+        if (value.monitor !== undefined) {
+          findOptions.monitor = value.monitor;
+        }
+        if (value.status !== undefined) {
+          findOptions.status = value.status;
+        }
+        break;
+      }
+    }
+    return library.findItems(findOptions);
+  }
+
+  function getSeriesDetail(itemId: number): SeriesDetail | null {
+    const item = library.findItemById(itemId);
+    if (item === null || item.module !== "tv" || item.type !== "series") {
+      return null;
+    }
+
+    const seriesRow = db
+      .prepare<
+        {
+          network: string;
+          first_air_date: string | null;
+          status: string;
+        },
+        [number]
+      >(`SELECT network, first_air_date, status FROM series WHERE item_id = ?`)
+      .get(itemId);
+    const series =
+      seriesRow === null || seriesRow === undefined
+        ? null
+        : {
+            itemId: item.id,
+            network: seriesRow.network,
+            firstAirDate: seriesRow.first_air_date,
+            status: seriesRow.status,
+          };
+
+    const qualityProfile = releases.findItemQualityProfile(itemId);
+    const seasonRows = library.findSeasonsBySeries(itemId);
+    const seasons: SeasonDetail[] = [];
+    for (const season of seasonRows) {
+      const episodes = library
+        .findEpisodesBySeries(itemId)
+        .filter((episode) => episode.seasonId === season.id);
+      seasons.push({
+        id: season.id,
+        seasonNumber: season.seasonNumber,
+        title: season.title,
+        overview: season.overview,
+        posterPath: season.posterPath,
+        monitored: season.monitored,
+        episodeCount: episodes.length,
+        monitoredEpisodeCount: episodes.filter((episode) => episode.monitored).length,
+      });
+    }
+
+    const mediaFileRows = mediaFiles.findMediaFilesByItem(itemId);
+    const historyRows = downloads.listHistory({ itemId });
+
+    return {
+      item: {
+        id: item.id,
+        title: item.title,
+        year: item.year,
+        overview: item.overview,
+        posterPath: item.posterPath,
+        monitor: item.monitor,
+        rootFolderId: item.rootFolderId,
+        folderPath: item.folderPath,
+        status: item.status,
+        provider: item.provider,
+        providerId: item.providerId,
+        qualityProfileId: qualityProfile === null ? null : qualityProfile.id,
+      },
+      series,
+      seasons,
+      qualityProfile:
+        qualityProfile === null
+          ? null
+          : {
+              id: qualityProfile.id,
+              name: qualityProfile.name,
+              qualities: qualityProfile.qualities,
+              cutoff: qualityProfile.cutoff,
+            },
+      mediaFiles: mediaFileRows.map((file) => ({
+        id: file.id,
+        path: file.path,
+        relativePath: file.relativePath,
+        size: file.size,
+        quality: file.quality,
+        importedAt: file.importedAt,
+        episodeIds: [],
+      })),
+      history: historyRows.map((event) => ({
+        id: event.id,
+        eventType: event.eventType,
+        data: event.data,
+        createdAt: event.createdAt,
+      })),
+    };
+  }
+
+  function addSeries(options: {
+    readonly providerId: string;
+    readonly title: string;
+    readonly sortTitle: string;
+    readonly year: number | null;
+    readonly overview: string;
+    readonly posterPath: string;
+    readonly monitor: boolean;
+    readonly rootFolderId: number | null;
+    readonly qualityProfileId: number | null;
+    readonly seasons: readonly {
+      readonly seasonNumber: number;
+      readonly title: string;
+      readonly overview: string;
+      readonly posterPath: string;
+      readonly monitored: boolean;
+      readonly episodes: readonly {
+        readonly episodeNumber: number;
+        readonly absoluteNumber: number | null;
+        readonly title: string;
+        readonly airDate: string | null;
+        readonly overview: string;
+        readonly stillPath: string;
+        readonly monitored: boolean;
+      }[];
+    }[];
+  }): number {
+    const {
+      providerId,
+      title,
+      sortTitle,
+      year,
+      overview,
+      posterPath,
+      monitor,
+      rootFolderId,
+      qualityProfileId,
+      seasons,
+    } = options;
+
+    const created = library.upsertItem({
+      module: "tv",
+      type: "series",
+      title,
+      sortTitle,
+      year,
+      overview,
+      posterPath,
+      provider: "tmdb",
+      providerId,
+      monitor,
+      rootFolderId: Number.isNaN(rootFolderId ?? 0) ? null : rootFolderId,
+      folderPath: "",
+      status: "wanted",
+    });
+
+    library.upsertSeries(created.id, {
+      itemId: created.id,
+      network: "",
+      firstAirDate: null,
+      status: "",
+      seasons: seasons.map((season) => ({
+        seasonNumber: season.seasonNumber,
+        title: season.title,
+        overview: season.overview,
+        posterPath: season.posterPath,
+        monitored: season.monitored,
+        episodes: season.episodes.map((episode) => ({
+          episodeNumber: episode.episodeNumber,
+          absoluteNumber: episode.absoluteNumber,
+          title: episode.title,
+          airDate: episode.airDate,
+          overview: episode.overview,
+          stillPath: episode.stillPath,
+          monitored: episode.monitored,
+        })),
+      })),
+    });
+
+    if (!Number.isNaN(qualityProfileId ?? 0)) {
+      releases.setItemQualityProfile(created.id, qualityProfileId);
+    }
+
+    return created.id;
+  }
+
+  function updateSeries(options: {
+    readonly itemId: number;
+    readonly monitor?: boolean;
+    readonly rootFolderId?: number | null;
+    readonly qualityProfileId?: number | null;
+  }): void {
+    const { itemId } = options;
+    const item = library.findItemById(itemId);
+    if (item === null || item.module !== "tv" || item.type !== "series") {
+      return;
+    }
+
+    if (options.monitor !== undefined) {
+      library.updateItemMonitor(itemId, options.monitor);
+    }
+    if (options.rootFolderId !== undefined) {
+      library.updateItemRootFolder(itemId, options.rootFolderId);
+    }
+    if (options.qualityProfileId !== undefined) {
+      releases.setItemQualityProfile(itemId, options.qualityProfileId);
+    }
+  }
+
+  function toggleSeasonMonitor(seasonId: number, monitored: boolean): void {
+    library.updateSeasonMonitor(seasonId, monitored);
+  }
+
+  function toggleEpisodeMonitor(episodeId: number, monitored: boolean): void {
+    library.updateEpisodeMonitor(episodeId, monitored);
+  }
+
+  function deleteSeries(options: {
+    readonly itemId: number;
+    readonly deleteFiles?: boolean;
+  }): boolean {
+    const { itemId, deleteFiles = false } = options;
+    const item = library.findItemById(itemId);
+    if (item === null || item.module !== "tv" || item.type !== "series") {
+      return false;
+    }
+
+    if (deleteFiles) {
+      for (const file of mediaFiles.findMediaFilesByItem(itemId)) {
+        try {
+          db.prepare("DELETE FROM media_files WHERE id = ?").run(file.id);
+          // eslint-disable-next-line @typescript-eslint/no-empty-function
+          unlinkSyncIfExists(file.path);
+        } catch {
+          // File may already be missing; continue cleaning up the database row.
+        }
+      }
+    }
+
+    return library.deleteItem(itemId);
+  }
+
+  async function refreshSeriesMetadata(itemId: number): Promise<void> {
+    const item = library.findItemById(itemId);
+    if (item === null || item.module !== "tv" || item.type !== "series") {
+      return;
+    }
+
+    const details = await metadata.getSeries(item.providerId);
+    library.upsertItem({
+      module: item.module,
+      type: item.type,
+      title: details.name,
+      sortTitle: details.name,
+      year: details.firstAirDate === null ? null : new Date(details.firstAirDate).getFullYear(),
+      overview: details.overview,
+      posterPath: details.posterPath ?? "",
+      provider: item.provider,
+      providerId: item.providerId,
+      monitor: item.monitor,
+      rootFolderId: item.rootFolderId,
+      folderPath: item.folderPath,
+      status: item.status,
+    });
+
+    const seasons: {
+      readonly seasonNumber: number;
+      readonly title: string;
+      readonly overview: string;
+      readonly posterPath: string;
+      readonly monitored: boolean;
+      readonly episodes: readonly {
+        readonly episodeNumber: number;
+        readonly absoluteNumber: number | null;
+        readonly title: string;
+        readonly airDate: string | null;
+        readonly overview: string;
+        readonly stillPath: string;
+        readonly monitored: boolean;
+      }[];
+    }[] = [];
+    for (const season of details.seasons) {
+      if (season.seasonNumber === 0) {
+        continue;
+      }
+      seasons.push({
+        seasonNumber: season.seasonNumber,
+        title: season.title,
+        overview: season.overview,
+        posterPath: season.posterPath ?? "",
+        monitored: true,
+        episodes: [],
+      });
+    }
+
+    library.upsertSeries(itemId, {
+      itemId,
+      network: "",
+      firstAirDate: details.firstAirDate,
+      status: "",
+      seasons,
+    });
+  }
+
+  async function grabSeries(options: {
+    readonly itemId: number;
+    readonly releaseTitle: string;
+    readonly link: string;
+  }): Promise<void> {
+    await context.downloadsService.grab(options);
+  }
+
+  function deriveItemStatus(itemId: number): string {
+    const item = library.findItemById(itemId);
+    if (item === null || item.module !== "tv" || item.type !== "series") {
+      return "missing";
+    }
+
+    const mediaFileRows = mediaFiles.findMediaFilesByItem(itemId);
+    if (mediaFileRows.length > 0) {
+      return "available";
+    }
+
+    const itemDownloads = downloads.listDownloads({ itemId, status: "grabbed" });
+    if (itemDownloads.length > 0) {
+      return "downloading";
+    }
+
+    return item.monitor ? "wanted" : "missing";
+  }
+
+  return {
+    moduleId: "tv",
+    listSeries,
+    getSeriesDetail,
+    addSeries,
+    updateSeries,
+    toggleSeasonMonitor,
+    toggleEpisodeMonitor,
+    deleteSeries,
+    refreshSeriesMetadata,
+    grabSeries,
+    deriveItemStatus,
+  };
+}
