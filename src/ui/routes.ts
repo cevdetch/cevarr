@@ -1,14 +1,16 @@
 import type { Elysia, AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../core/logging";
+import type { NavEntry } from "../core/modules";
 import type { SettingsService } from "../core/settings";
-import { shellPage } from "./layout";
+import { registerModuleNavigation, shellPage } from "./layout";
 import { redirectTo } from "../core/errors";
 
 export interface ShellRoutesDeps {
   readonly db: Database;
   readonly logger: Logger;
   readonly settings: SettingsService;
+  readonly nav?: readonly NavEntry[];
 }
 
 const SECTIONS = [
@@ -237,6 +239,8 @@ function settingsPage(section: (typeof SECTIONS)[number]["id"], settings: Settin
 }
 
 export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
+  registerModuleNavigation(deps.settings, deps.nav ?? []);
+
   return app
     .get("/", ({ request }): Response => {
       const flash = readAndClearFlash(request.headers.get("cookie"));

@@ -1,0 +1,118 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  createApp,
+  createLogger,
+  createModuleRegistry,
+  createSettingsService,
+  loadConfig,
+  runMigrations,
+  type AppConfig,
+  type Logger,
+} from "../../src/core";
+import { ALL_MODULES } from "../../src/modules";
+import { withShellRoutes } from "../../src/ui/routes";
+import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { loadCoreMigrations } from "../fixtures/migrations";
+import { discardLogLine } from "../fixtures/logs";
+
+const databases: TestDatabase[] = [];
+
+afterEach(() => {
+  for (const database of databases.splice(0)) {
+    database.close();
+  }
+});
+
+function quietLogger(): Logger {
+  return createLogger({ level: "error", sink: discardLogLine });
+}
+
+function testConfig(directory: string, activeIds: readonly string[]): AppConfig {
+  const config = loadConfig({ cwd: directory, env: { CEVARR_DATA_DIR: "." } });
+  return { ...config, modules: activeIds };
+}
+
+function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof createApp> } {
+  const database = createTestDatabase("cevarr-modules-");
+  databases.push(database);
+
+  const logger = quietLogger();
+  const settings = createSettingsService(database.db, [
+    { key: "app.name", default: "Cevarr" },
+    { key: "general.timezone", default: "UTC" },
+    { key: "metadata.tmdbApiKey", default: "", secret: true },
+  ]);
+  const registry = createModuleRegistry({ manifests: ALL_MODULES, activeIds });
+  const config = testConfig(database.directory, activeIds);
+
+  runMigrations(database.db, loadCoreMigrations());
+
+  const app = createApp({ db: database.db, logger, version: "0.1.0" });
+  app.use(withShellRoutes(app, { db: database.db, logger, settings, nav: registry.nav }));
+  for (const manifest of registry.modules) {
+    app.use(manifest.routes({ db: database.db, config, logger, settings }));
+  }
+
+  return { app };
+}
+
+async function getHtml(app: ReturnType<typeof createApp>, path: string): Promise<Response> {
+  const response = await app.handle(new Request(`http://localhost${path}`));
+  return response;
+}
+
+describe("module activation", () => {
+  test("boots both modules: routes and navigation mount", async () => {
+    const { app } = bootModules(["tv", "movies"]);
+
+    const tv = await getHtml(app, "/tv");
+    expect(tv.status).toBe(200);
+    const tvHtml = await tv.text();
+    expect(tvHtml).toContain("TV library");
+
+    const movies = await getHtml(app, "/movies");
+    expect(movies.status).toBe(200);
+    const moviesHtml = await movies.text();
+    expect(moviesHtml).toContain("Movies library");
+
+    const home = await getHtml(app, "/");
+    const homeHtml = await home.text();
+    const tvNav = homeHtml.indexOf('href="/tv"');
+    const moviesNav = homeHtml.indexOf('href="/movies"');
+    expect(tvNav).toBeGreaterThan(-1);
+    expect(moviesNav).toBeGreaterThan(tvNav);
+
+    expect(tvHtml).toContain('href="/movies"');
+    expect(moviesHtml).toContain('href="/tv"');
+  });
+
+  test("boots only movies: TV route is 404 and TV navigation is absent", async () => {
+    const { app } = bootModules(["movies"]);
+
+    const movies = await getHtml(app, "/movies");
+    expect(movies.status).toBe(200);
+
+    const tv = await getHtml(app, "/tv");
+    expect(tv.status).toBe(404);
+
+    const home = await getHtml(app, "/");
+    const homeHtml = await home.text();
+    expect(homeHtml).toContain('href="/movies"');
+    expect(homeHtml).not.toContain('href="/tv"');
+  });
+
+  test("boots with no active modules", async () => {
+    const { app } = bootModules([]);
+
+    const home = await getHtml(app, "/");
+    expect(home.status).toBe(200);
+    const html = await home.text();
+    expect(html).not.toContain('href="/tv"');
+    expect(html).not.toContain('href="/movies"');
+
+    const tv = await getHtml(app, "/tv");
+    expect(tv.status).toBe(404);
+    const movies = await getHtml(app, "/movies");
+    expect(movies.status).toBe(404);
+  });
+});

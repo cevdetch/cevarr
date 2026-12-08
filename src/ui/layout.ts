@@ -1,3 +1,4 @@
+import type { NavEntry } from "../core/modules";
 import type { SettingsService } from "../core/settings";
 
 export interface ShellOptions {
@@ -5,15 +6,36 @@ export interface ShellOptions {
   readonly active: string;
   readonly flash?: { readonly type: "success" | "error" | "info"; readonly message: string };
   readonly settings?: SettingsService;
+  readonly nav?: readonly NavEntry[];
 }
 
-const NAV = [
-  { href: "/", label: "Dashboard", exact: true },
+const PRIMARY_NAV = [
+  { href: "/", label: "Dashboard" },
   { href: "/calendar", label: "Calendar" },
   { href: "/queue", label: "Queue" },
   { href: "/history", label: "History" },
-  { href: "/settings", label: "Settings" },
 ] as const;
+
+const SETTINGS_NAV = { href: "/settings", label: "Settings" } as const;
+
+const moduleNavigation = new WeakMap<SettingsService, readonly NavEntry[]>();
+
+export function registerModuleNavigation(
+  settings: SettingsService,
+  nav: readonly NavEntry[],
+): void {
+  moduleNavigation.set(settings, nav);
+}
+
+function navigationFor(options: ShellOptions): readonly NavEntry[] {
+  if (options.nav !== undefined) {
+    return options.nav;
+  }
+  if (options.settings === undefined) {
+    return [];
+  }
+  return moduleNavigation.get(options.settings) ?? [];
+}
 
 export function escapeHtml(value: unknown): string {
   if (value === null || value === undefined) {
@@ -30,8 +52,8 @@ export function escapeHtml(value: unknown): string {
     .replaceAll("'", "&#039;");
 }
 
-function renderNav(active: string): string {
-  const items = NAV.map(
+function renderNav(active: string, nav: readonly NavEntry[]): string {
+  const items = [...PRIMARY_NAV, ...nav, SETTINGS_NAV].map(
     (item) => `
       <a
         href="${escapeHtml(item.href)}"
@@ -49,6 +71,7 @@ function renderNav(active: string): string {
 export function shellPage(body: string, options: ShellOptions): string {
   const { title, active, flash, settings } = options;
   const appName = settings?.get("app.name") ?? "Cevarr";
+  const navigation = navigationFor(options);
   const flashHtml = flash
     ? `<div class="flash flash--${flash.type}" role="alert">${escapeHtml(flash.message)}</div>`
     : "";
@@ -87,7 +110,7 @@ export function shellPage(body: string, options: ShellOptions): string {
 
     <aside class="shell__sidebar">
       <nav class="shell__sidebar__nav" aria-label="Main navigation">
-        ${renderNav(active)}
+        ${renderNav(active, navigation)}
       </nav>
     </aside>
 
@@ -99,4 +122,11 @@ export function shellPage(body: string, options: ShellOptions): string {
   </div>
 </body>
 </html>`;
+}
+
+export function htmlPage(body: string, options: ShellOptions): Response {
+  return new Response(shellPage(body, options), {
+    status: 200,
+    headers: { "content-type": "text/html; charset=utf-8" },
+  });
 }
