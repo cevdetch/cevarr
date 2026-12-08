@@ -65,6 +65,7 @@
       "files": ["tests/unit/**"],
       "rules": {
         "eslint/require-await": "off",
+        "typescript/require-await": "off",
         "unicorn/prefer-response-static-json": "off",
         "typescript/no-unsafe-type-assertion": "off"
       }
