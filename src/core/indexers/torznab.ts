@@ -192,5 +192,25 @@ export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAda
       }
       return releases;
     },
+    rssFeed: async (params?: { readonly query?: string }): Promise<Release[]> => {
+      const feedParams: [string, string][] = [["t", "rss"]];
+      if (params?.query !== undefined && params.query !== "") {
+        feedParams.push(["q", params.query]);
+      }
+      const root = await getXml(feedParams);
+      const releases: Release[] = [];
+      if (root !== null) {
+        const channel = findChild(root, "channel");
+        if (channel !== undefined) {
+          for (const item of findChildren(channel, "item")) {
+            const release = mapRelease(item, adapterName);
+            if (release !== null) {
+              releases.push(release);
+            }
+          }
+        }
+      }
+      return releases;
+    },
   };
 }

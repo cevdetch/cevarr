@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { AnyElysia } from "elysia";
+import type { SeenReleases } from "./seen-releases";
 import type {
   AppConfig,
   DownloadRepository,
@@ -34,7 +35,9 @@ export interface JobDefinition {
   readonly intervalMs?: number;
   readonly cron?: string;
   readonly timeoutMs?: number;
-  readonly handler: (context: ModuleContextType) => void | Promise<void>;
+  readonly handler: (
+    context: ModuleContextType,
+  ) => Record<string, unknown> | Promise<Record<string, unknown>>;
 }
 
 export type AppEventName = "item.updated" | "download.completed" | "import.finished" | "job.failed";
@@ -56,6 +59,7 @@ export interface ModuleContext {
   readonly downloads: DownloadRepository;
   readonly downloadsService: DownloadService;
   readonly importPipeline: ImportPipeline;
+  readonly seenReleases: SeenReleases;
 }
 
 export interface ModuleManifest {

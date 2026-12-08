@@ -57,6 +57,7 @@ function makeAdapter(ok = true): IndexerAdapter {
       return { searchModes: ["tvsearch"], categories: ["movies"] };
     },
     search: async () => (ok ? [] : Promise.reject(new Error("boom"))),
+    rssFeed: async () => [],
   };
 }
 

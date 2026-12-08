@@ -86,6 +86,23 @@
       }
     },
     {
+      "files": ["src/core/scheduler.ts"],
+      "rules": {
+        "typescript/no-floating-promises": "off",
+        "promise/prefer-await-to-callbacks": "off",
+        "promise/prefer-await-to-then": "off",
+        "typescript/no-misused-promises": "off",
+        "typescript/strict-void-return": "off",
+        "typescript/no-unsafe-type-assertion": "off"
+      }
+    },
+    {
+      "files": ["src/core/job-handlers.ts"],
+      "rules": {
+        "eslint/no-await-in-loop": "off"
+      }
+    },
+    {
       "files": ["src/core/errors.ts"],
       "rules": {
         "max-classes-per-file": "off"

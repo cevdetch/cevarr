@@ -49,9 +49,17 @@ function tableExists(db: Database, name: string): boolean {
 
 describe("createModuleRegistry", () => {
   test("activates only configured modules and collects their surface", () => {
-    const tvJob = { name: "tv.sync", intervalMs: 60_000, handler: (): void => undefined };
+    const tvJob = {
+      name: "tv.sync",
+      intervalMs: 60_000,
+      handler: (): Record<string, unknown> => ({}),
+    };
     const tvEvent = { event: "item.updated" as const, handler: (): void => undefined };
-    const moviesJob = { name: "movies.sync", intervalMs: 60_000, handler: (): void => undefined };
+    const moviesJob = {
+      name: "movies.sync",
+      intervalMs: 60_000,
+      handler: (): Record<string, unknown> => ({}),
+    };
     const moviesEvent = { event: "download.completed" as const, handler: (): void => undefined };
     const tv = manifest("tv", {
       nav: [{ href: "/tv", label: "TV" }],

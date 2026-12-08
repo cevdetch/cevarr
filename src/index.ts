@@ -24,6 +24,8 @@ import {
   createDownloadRepository,
   createDownloadService,
   createImportPipeline,
+  createScheduler,
+  createSeenReleases,
 } from "./core";
 import { createAuthService } from "./core/auth/auth";
 import { withAuthRoutes } from "./core/auth/routes";
@@ -153,21 +155,7 @@ function run(): void {
     }),
   );
 
-  try {
-    app.use(
-      withShellRoutes(app, {
-        db,
-        logger,
-        settings,
-        nav: registry.nav,
-        modules: registry.modules,
-      }),
-    );
-  } catch (error) {
-    db.close();
-    fatal(logger, "failed to mount shell routes", { error });
-    return;
-  }
+  const seenReleases = createSeenReleases(db);
 
   const moduleContext: ModuleContext = {
     db,
@@ -181,7 +169,37 @@ function run(): void {
     downloads,
     downloadsService,
     importPipeline,
+    seenReleases,
   };
+
+  const scheduler = createScheduler({ db, logger });
+  for (const job of registry.jobs) {
+    scheduler.register(job);
+  }
+
+  try {
+    app.use(
+      withShellRoutes(app, {
+        db,
+        logger,
+        settings,
+        nav: registry.nav,
+        modules: registry.modules,
+        jobs: {
+          list: () =>
+            scheduler.list().map((job) => ({ name: job.name, intervalMs: job.intervalMs })),
+          isRunning: scheduler.isRunning,
+          run: async (jobName: string) => scheduler.run(jobName, moduleContext),
+          listRuns: scheduler.listRuns,
+        },
+      }),
+    );
+  } catch (error) {
+    db.close();
+    fatal(logger, "failed to mount shell routes", { error });
+    return;
+  }
+
   for (const manifest of registry.modules) {
     try {
       app.use(manifest.routes(moduleContext));
@@ -192,6 +210,8 @@ function run(): void {
     }
   }
 
+  scheduler.start(moduleContext);
+
   try {
     app.listen({ hostname: config.host, port: config.port });
   } catch (error) {
@@ -200,21 +220,7 @@ function run(): void {
     return;
   }
 
-  const jobTimers = new Set<ReturnType<typeof setInterval>>();
-  for (const job of registry.jobs) {
-    if (job.intervalMs === undefined) {
-      continue;
-    }
-    const timer = setInterval(() => {
-      Promise.resolve(job.handler(moduleContext)).catch((error: unknown) => {
-        logger.error("job failed", { job: job.name, error });
-      });
-    }, job.intervalMs);
-    jobTimers.add(timer);
-  }
-
   logger.info("server listening", {
-    host: config.host,
     port: app.server?.port ?? config.port,
     dataDir: config.dataDir,
     version: pkg.version,
@@ -228,6 +234,8 @@ function run(): void {
     }
     shuttingDown = true;
     logger.info("shutting down", { signal });
+
+    scheduler.stop();
 
     try {
       await app.stop();

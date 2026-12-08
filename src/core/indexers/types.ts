@@ -78,6 +78,7 @@ export interface IndexerAdapter {
   readonly supports: (mediaType: "movies" | "tv") => boolean;
   readonly fetchCaps: () => Promise<IndexerCaps>;
   readonly search: (options: SearchOptions) => Promise<Release[]>;
+  readonly rssFeed: (options: { readonly query?: string }) => Promise<Release[]>;
 }
 
 export interface IndexerSettings {

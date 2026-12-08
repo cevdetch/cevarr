@@ -8,6 +8,7 @@ import {
   createDownloadRepository,
   createDownloadService,
   createImportPipeline,
+  createSeenReleases,
   loadConfig,
   runMigrations,
   type AppConfig,
@@ -100,6 +101,7 @@ function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof cre
         downloads,
         downloadsService,
         importPipeline,
+        seenReleases: createSeenReleases(database.db),
       }),
     );
   }

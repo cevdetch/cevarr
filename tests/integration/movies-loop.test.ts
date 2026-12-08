@@ -8,6 +8,7 @@ import {
   createDownloadRepository,
   createDownloadService,
   createImportPipeline,
+  createSeenReleases,
   loadConfig,
   runMigrations,
   type AppConfig,
@@ -204,6 +205,7 @@ function bootMovies(): {
         downloads,
         downloadsService,
         importPipeline,
+        seenReleases: createSeenReleases(database.db),
       }),
     );
   }
@@ -297,6 +299,7 @@ describe("movies full loop", () => {
         library,
         settings,
       }),
+      seenReleases: createSeenReleases(db),
     });
 
     // Mock the qBittorrent addTorrent call so no real network is used.

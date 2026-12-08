@@ -11,8 +11,9 @@ export const downloadsModule: ModuleManifest = {
     {
       name: "downloads.poll",
       intervalMs: 10_000,
-      handler: async (context): Promise<void> => {
+      handler: async (context): Promise<Record<string, unknown>> => {
         await context.downloadsService.poll();
+        return {};
       },
     },
   ],

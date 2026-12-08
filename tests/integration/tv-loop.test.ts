@@ -8,6 +8,7 @@ import {
   createDownloadRepository,
   createDownloadService,
   createImportPipeline,
+  createSeenReleases,
   loadConfig,
   runMigrations,
   type AppConfig,
@@ -217,6 +218,7 @@ function bootTv(): {
         downloads,
         downloadsService,
         importPipeline,
+        seenReleases: createSeenReleases(database.db),
       }),
     );
   }
@@ -313,6 +315,7 @@ describe("tv full loop", () => {
         library,
         settings,
       }),
+      seenReleases: createSeenReleases(db),
     });
 
     const originalFetch = globalThis.fetch;
