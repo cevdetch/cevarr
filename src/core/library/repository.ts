@@ -64,6 +64,19 @@ export interface RootFolderRow {
   readonly createdAt: string;
 }
 
+export interface UpcomingEpisode {
+  readonly id: number;
+  readonly itemId: number;
+  readonly seriesId: number;
+  readonly seasonNumber: number;
+  readonly episodeNumber: number;
+  readonly title: string;
+  readonly seriesTitle: string;
+  readonly airDate: string | null;
+  readonly posterPath: string;
+  readonly monitored: boolean;
+}
+
 export interface ItemSummary {
   readonly id: number;
   readonly module: string;
@@ -158,6 +171,11 @@ export interface LibraryRepository {
   readonly deleteRootFolder: (id: number) => void;
   readonly findSeasonsBySeries: (seriesId: number) => readonly SeasonRow[];
   readonly findEpisodesBySeries: (seriesId: number) => readonly EpisodeRow[];
+  readonly findUpcomingEpisodes: (options: {
+    readonly from: string;
+    readonly to: string;
+    readonly monitored?: boolean;
+  }) => readonly UpcomingEpisode[];
   readonly updateSeasonMonitor: (seasonId: number, monitored: boolean) => void;
   readonly updateEpisodeMonitor: (episodeId: number, monitored: boolean) => void;
 }
@@ -509,6 +527,65 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         monitored ? 1 : 0,
         episodeId,
       );
+    },
+
+    findUpcomingEpisodes(options: {
+      readonly from: string;
+      readonly to: string;
+      readonly monitored?: boolean;
+    }): readonly UpcomingEpisode[] {
+      const conditions: string[] = [
+        "e.air_date IS NOT NULL AND e.air_date >= ? AND e.air_date <= ?",
+      ];
+      const values: (string | number | boolean)[] = [options.from, options.to];
+
+      if (options.monitored === true) {
+        conditions.push("e.monitored = ?");
+        values.push(1);
+      }
+
+      const where = conditions.join(" AND ");
+      const rows = db
+        .query<
+          {
+            id: number;
+            item_id: number;
+            series_id: number;
+            season_number: number;
+            episode_number: number;
+            title: string;
+            series_title: string;
+            air_date: string | null;
+            poster_path: string;
+            monitored: number;
+          },
+          typeof values
+        >(
+          `SELECT e.id, e.season_id, e.series_id, i.item_id AS item_id,
+                  s.season_number AS season_number, e.episode_number AS episode_number,
+                  e.title, it.title AS series_title, e.air_date,
+                  s.poster_path AS poster_path, e.monitored
+           FROM episodes e
+           JOIN seasons s ON s.id = e.season_id
+           JOIN series i ON i.item_id = s.series_id
+           JOIN items it ON it.id = i.item_id
+           WHERE ${where}
+           ORDER BY e.air_date, s.season_number, e.episode_number`,
+        )
+        .all(...values);
+
+      return rows.map((row) => ({
+        id: row.id,
+        itemId: row.item_id,
+        seriesId: row.series_id,
+        seasonNumber: row.season_number,
+        episodeNumber: row.episode_number,
+        title: row.title,
+        seriesTitle: row.series_title,
+        airDate: row.air_date,
+        posterPath: row.poster_path,
+        monitored: row.monitored !== 0,
+      }));
     },
   };
 }
