@@ -67,6 +67,126 @@ function redirectWithFlash(
   return response;
 }
 
+function pageStartDate(date: Date): Date {
+  const start = new Date(date);
+  start.setHours(0, 0, 0, 0);
+  return start;
+}
+
+function formatDate(date: Date): string {
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function weekRange(date: Date): { readonly from: string; readonly to: string } {
+  const start = pageStartDate(date);
+  const day = start.getDay();
+  const monday = new Date(start);
+  monday.setDate(start.getDate() - ((day + 6) % 7));
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+  return {
+    from: formatDate(monday),
+    to: formatDate(sunday),
+  };
+}
+
+function formatWeekday(date: Date): string {
+  return date.toLocaleDateString("en-US", { weekday: "short" });
+}
+
+function addDays(date: Date, days: number): Date {
+  const result = new Date(date);
+  result.setUTCDate(result.getUTCDate() + days);
+  return result;
+}
+
+function calendarPage({
+  from,
+  to,
+  days,
+  monitored,
+}: {
+  readonly from: string;
+  readonly to: string;
+  readonly days: {
+    readonly date: string;
+    readonly label: string;
+    readonly items: readonly {
+      readonly seriesTitle: string;
+      readonly title: string;
+      readonly seasonNumber: number;
+      readonly episodeNumber: number;
+      readonly airDate: string | null;
+      readonly itemId: number;
+      readonly seriesId: number;
+    }[];
+  }[];
+  readonly monitored: boolean;
+}): string {
+  const dayRows = days
+    .map(
+      (day) => `
+      <tr>
+        <td class="calendar__day">
+          <strong>${escapeHtml(day.label)}</strong><br />
+          ${escapeHtml(day.date)}
+        </td>
+        <td>
+          ${
+            day.items.length === 0
+              ? `<p class="text-muted">No monitored episodes</p>`
+              : `<ul>
+              ${day.items
+                .map(
+                  (item) => `
+                  <li>
+                    <a href="/tv/${item.itemId}">${escapeHtml(item.seriesTitle)}</a>
+                    S${item.seasonNumber}E${item.episodeNumber}: ${escapeHtml(item.title)}
+                    ${item.airDate === null ? "" : ` — ${escapeHtml(item.airDate)}`}
+                  </li>
+                `,
+                )
+                .join("")}
+            </ul>`
+          }
+        </td>
+      </tr>
+    `,
+    )
+    .join("");
+
+  return `
+    <nav class="flex gap-2 mb-4" aria-label="Calendar filter">
+      <form method="get" action="/calendar" class="form flex gap-2 items-center">
+        <label class="form__label" for="calendar-monitored">Monitored only</label>
+        <input
+          id="calendar-monitored"
+          name="monitored"
+          type="checkbox"
+          ${monitored ? "checked" : ""}
+        />
+        <button type="submit" class="button button--primary">Filter</button>
+        <a href="/calendar" class="button">Reset</a>
+      </form>
+      <div class="text-muted flex gap-2 mt-2">
+        <span>Week of ${escapeHtml(from)} to ${escapeHtml(to)}</span>
+        <a href="/calendar?date=${escapeHtml(from)}" class="button">Previous</a>
+        <a href="/calendar?date=${escapeHtml(to)}" class="button">Next</a>
+      </div>
+    </nav>
+    <article class="card">
+      <h2 class="card__title">Calendar</h2>
+      <table class="table">
+        <thead><tr><th>Day</th><th>Upcoming episodes</th></tr></thead>
+        <tbody>${dayRows}</tbody>
+      </table>
+    </article>
+  `;
+}
+
 function readAndClearFlash(
   cookieHeader: string | null,
 ): { readonly type: "success" | "error" | "info"; readonly message: string } | undefined {
@@ -547,6 +667,149 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
       `;
       return htmlResponse(
         shellPage(body, { title: "Dashboard", active: "/", settings: deps.settings, flash }),
+      );
+    })
+    .get("/calendar", ({ request }): Response => {
+      const url = new URL(request.url);
+      const monitoredRaw = url.searchParams.get("monitored");
+      const monitored = monitoredRaw === "true";
+      const dateRaw = url.searchParams.get("date");
+      const referenceDate = dateRaw === null ? new Date() : new Date(`${dateRaw}T00:00:00Z`);
+      if (Number.isNaN(referenceDate.getTime())) {
+        return htmlResponse(
+          shellPage("Invalid date.", {
+            title: "Calendar",
+            active: "/calendar",
+            settings: deps.settings,
+          }),
+          400,
+        );
+      }
+
+      const library = createLibraryRepository(deps.db);
+      const { from, to } = weekRange(referenceDate);
+
+      const upcoming = library.findUpcomingEpisodes({ from, to, monitored });
+      const byDay = new Map<
+        string,
+        {
+          readonly seriesTitle: string;
+          readonly title: string;
+          readonly seasonNumber: number;
+          readonly episodeNumber: number;
+          readonly airDate: string | null;
+          readonly itemId: number;
+          readonly seriesId: number;
+        }[]
+      >();
+      for (const episode of upcoming) {
+        const day = episode.airDate ?? from;
+        const existing = byDay.get(day);
+        if (existing === undefined) {
+          byDay.set(day, [episode]);
+        } else {
+          existing.push(episode);
+        }
+      }
+
+      const current = new Date(from);
+      const weekDays: {
+        readonly date: string;
+        readonly label: string;
+        readonly items: readonly {
+          readonly seriesTitle: string;
+          readonly title: string;
+          readonly seasonNumber: number;
+          readonly episodeNumber: number;
+          readonly airDate: string | null;
+          readonly itemId: number;
+          readonly seriesId: number;
+        }[];
+      }[] = [];
+      for (let offset = 0; offset < 7; offset++) {
+        const day = addDays(current, offset);
+        const dateString = formatDate(day);
+        weekDays.push({
+          date: dateString,
+          label: formatWeekday(day),
+          items: byDay.get(dateString) ?? [],
+        });
+      }
+
+      const body = calendarPage({
+        from,
+        to,
+        days: weekDays,
+        monitored,
+      });
+      return htmlResponse(
+        shellPage(body, {
+          title: "Calendar",
+          active: "/calendar",
+          settings: deps.settings,
+        }),
+      );
+    })
+    .get("/history", ({ request }): Response => {
+      const url = new URL(request.url);
+      const itemIdRaw = url.searchParams.get("itemId");
+      const itemId = itemIdRaw === null ? undefined : Number(itemIdRaw);
+      const limitRaw = url.searchParams.get("limit");
+      const limit = limitRaw === null ? 50 : Math.max(1, Math.min(200, Number(limitRaw) || 50));
+      const offsetRaw = url.searchParams.get("offset");
+      const offset = offsetRaw === null ? 0 : Math.max(0, Number(offsetRaw) || 0);
+
+      const downloads = createDownloadRepository(deps.db);
+      const history = downloads.listHistory({ itemId, limit, offset });
+
+      const rows = history
+        .map(
+          (event) => `
+          <tr>
+            <td>${escapeHtml(event.createdAt)}</td>
+            <td>${escapeHtml(event.eventType)}</td>
+            <td>${escapeHtml(String(event.itemId ?? "—"))}</td>
+            <td>${escapeHtml(String(event.episodeId ?? "—"))}</td>
+            <td>${escapeHtml(JSON.stringify(event.data))}</td>
+          </tr>
+        `,
+        )
+        .join("");
+
+      const body = `
+        <article class="card">
+          <h2 class="card__title">History</h2>
+          <form method="get" action="/history" class="form flex gap-2 items-center mb-4">
+            <div class="form__field">
+              <label class="form__label" for="history-item-id">Item ID</label>
+              <input
+                id="history-item-id"
+                name="itemId"
+                type="number"
+                class="form__control"
+                value="${escapeHtml(itemIdRaw ?? "")}"
+              />
+            </div>
+            <button type="submit" class="button button--primary">Filter</button>
+            <a href="/history" class="button">Reset</a>
+          </form>
+          <table class="table">
+            <thead>
+              <tr><th>Created</th><th>Event</th><th>Item</th><th>Episode</th><th>Data</th></tr>
+            </thead>
+            <tbody>
+              ${rows.length === 0 ? `<tr><td colspan="5" class="text-muted">No history events.</td></tr>` : rows}
+            </tbody>
+          </table>
+          ${history.length > 0 ? `<p class="text-muted mt-3">Showing ${history.length} events (offset ${offset}).</p>` : ""}
+        </article>
+      `;
+      return htmlResponse(
+        shellPage(body, {
+          title: "History",
+          active: "/history",
+          settings: deps.settings,
+        }),
       );
     })
     .get("/settings", ({ request }): Response => {

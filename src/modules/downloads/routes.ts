@@ -65,6 +65,13 @@ function queuePage(downloads: readonly QueueRow[]): string {
             </form>`
               : ""
           }
+          ${
+            download.status === "failed"
+              ? `<form method="post" action="/queue/${download.id}/retry" style="display:inline">
+              <button type="submit" class="button">Retry</button>
+            </form>`
+              : ""
+          }
         </td>
       </tr>
     `,
@@ -158,6 +165,24 @@ export function downloadsRoutes(context: ModuleContext): AnyElysia {
         return new Response("Download not found.", { status: 404 });
       }
       context.downloads.updateDownload(id, { status: "deleted" });
+      const row = context.downloads.findDownload(id);
+      const queueRow = row === null ? null : toQueueRow(row);
+      return new Response(queuePage(downloadRow(queueRow)), {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    })
+    .post("/queue/:id/retry", ({ params }): Response => {
+      const id = Number(params.id);
+      const download = context.downloads.findDownload(id);
+      if (download === null) {
+        return new Response("Download not found.", { status: 404 });
+      }
+      context.downloads.updateDownload(id, {
+        status: "grabbed",
+        error: "",
+        completedAt: null,
+      });
       const row = context.downloads.findDownload(id);
       const queueRow = row === null ? null : toQueueRow(row);
       return new Response(queuePage(downloadRow(queueRow)), {
