@@ -1,4 +1,4 @@
-import type { ModuleContext } from "../../core/modules";
+import type { MoviesDeps } from "../../core/modules";
 import type { FindItemsOptions, FindItemsResult } from "../../core/library/repository";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { unlinkSync } from "node:fs";
@@ -74,7 +74,7 @@ export interface MovieService {
   readonly deriveItemStatus: (itemId: number) => string;
 }
 
-export function createMovieService(context: ModuleContext): MovieService {
+export function createMovieService(context: MoviesDeps): MovieService {
   const { db, library, releases, downloads, metadata } = context;
   const mediaFiles = createMediaFilesRepository(db);
 

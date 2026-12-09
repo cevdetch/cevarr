@@ -243,7 +243,7 @@ async function postForm(
 
 describe("movies full loop", () => {
   test("add → search → grab → complete → import → available", async () => {
-    const { app, db, library, logger, settings, config, releases, downloads, downloadsService } =
+    const { app, db, library, logger, settings, releases, downloads, downloadsService } =
       bootMovies();
 
     // 1. Add movie: search results → configure → add.
@@ -281,8 +281,6 @@ describe("movies full loop", () => {
     const { createMovieService } = await import("../../src/modules/movies/service");
     const service = createMovieService({
       db,
-      config,
-      logger,
       settings,
       metadata: createTmdbClient({
         db,
@@ -301,7 +299,6 @@ describe("movies full loop", () => {
         library,
         settings,
       }),
-      seenReleases: createSeenReleases(db),
     });
 
     // Mock the qBittorrent addTorrent call so no real network is used.
