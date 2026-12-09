@@ -83,6 +83,18 @@ export function createIndexerRegistry(
   logger: Logger,
   settings: SettingsService,
 ): IndexerRegistry {
+  function adapterForRow(row: IndexerRow): IndexerAdapter {
+    return createTorznabAdapter({
+      id: String(row.id),
+      adapterName: row.name,
+      url: row.url,
+      apiKey: row.apiKey,
+      mediaScope: row.mediaScope,
+      logger,
+      settings,
+    });
+  }
+
   return {
     add(input: CreateIndexerInput): IndexerRow {
       const now = new Date().toISOString();
@@ -199,21 +211,13 @@ export function createIndexerRegistry(
       if (row === null) {
         return undefined;
       }
-      return createTorznabAdapter({
-        id: String(row.id),
-        adapterName: row.name,
-        url: row.url,
-        apiKey: row.apiKey,
-        mediaScope: row.mediaScope,
-        logger,
-        settings,
-      });
+      return adapterForRow(row);
     },
 
     select(mediaType: "movies" | "tv"): readonly IndexerRow[] {
       return this.enabled().filter((row) => {
-        const adapter = this.adapterFor(row.id);
-        return adapter !== undefined && adapter.supports(mediaType);
+        const adapter = adapterForRow(row);
+        return adapter.supports(mediaType);
       });
     },
 
