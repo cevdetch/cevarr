@@ -1,0 +1,194 @@
+# Cevarr
+
+Self-hosted media automation that replaces the arr stack (Sonarr/Radarr) for a single admin.
+
+One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series and movies, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar.
+
+## Stack
+
+| Layer       | Choice                          |
+| ----------- | ------------------------------- |
+| Runtime     | Bun 1.4.x                       |
+| Language    | TypeScript strict               |
+| HTTP/UI     | Elysia + Elysia JSX             |
+| DB          | `bun:sqlite`, WAL, foreign keys |
+| Scheduling  | In-process scheduler            |
+| Lint/format | oxlint + oxfmt                  |
+| Tests       | `bun test`                      |
+
+Data lives in a single SQLite file at `$CEVARR_DATA_DIR/cevarr.db`. Backups are a file copy.
+
+## Quick start
+
+### Locally
+
+```sh
+# Clone and install
+git clone https://github.com/cevdetch/cevarr.git
+cd cevarr
+bun install --frozen-lockfile
+
+# Run (data dir defaults to ./data)
+bun run dev
+
+# Open http://127.0.0.1:3000/setup and create the admin account.
+```
+
+### With Docker
+
+```sh
+docker build -t cevarr .
+docker run -d \
+  --name cevarr \
+  -p 3000:3000 \
+  -v cevarr-data:/data \
+  cevarr
+
+# Open http://localhost:3000/setup and create the admin account.
+```
+
+## Configuration
+
+### Environment variables
+
+| Variable           | Default     | Meaning                                                    |
+| ------------------ | ----------- | ---------------------------------------------------------- |
+| `CEVARR_DATA_DIR`  | `./data`    | Directory holding the SQLite DB and config file.           |
+| `CEVARR_HOST`      | `127.0.0.1` | Host the server binds to.                                  |
+| `CEVARR_PORT`      | `3000`      | Port the server listens on.                                |
+| `CEVARR_LOG_LEVEL` | `info`      | `debug`, `info`, `warn`, or `error`. JSON lines to stdout. |
+
+### Config file
+
+`$CEVARR_DATA_DIR/cevarr.config.json`:
+
+```json
+{ "modules": ["tv", "movies"] }
+```
+
+- `modules` lists the activated module ids (`tv`, `movies`).
+- First boot with no admin serves `/setup`; setup creates the admin and writes this file.
+- Changing modules means editing this file and restarting. Settings shows activation and the restart requirement.
+
+## First-run flow
+
+1. Start the server (`bun run dev` or `docker run`).
+2. Open `/setup`, create the admin username and password.
+3. Log in at `/`.
+4. Add a TMDB API key under Settings → Metadata (get one from [themoviedb.org](https://www.themoviedb.org/)).
+5. Add an indexer (Torznab/Newznab) and a download client (qBittorrent) under Settings.
+6. Add a root folder and a quality profile.
+7. Add a movie or series via TMDB search, monitor it, and let search/grab/import run.
+
+## Health
+
+`GET /health` returns `{ ok: true, db: true, version: "0.1.0" }` when the database is reachable. Use it for container healthchecks and load-balancer checks.
+
+## Backup and restore
+
+The database and config are regular files. Stop the app (or use SQLite's backup API), then copy:
+
+```sh
+cp "$CEVARR_DATA_DIR/cevarr.db" backups/
+cp "$CEVARR_DATA_DIR/cevarr.config.json" backups/
+```
+
+Backups contain secrets (indexer/download-client credentials, TMDB key) and must be encrypted at rest.
+
+To restore, stop the app, place `cevarr.db` and `cevarr.config.json` back into `$CEVARR_DATA_DIR`, and start the app again.
+
+## TMDB attribution
+
+Cevarr uses data from [TMDB](https://www.themoviedb.org/), but this application is not endorsed or certified by TMDB. See the [TMDB Terms of Use](https://developer.themoviedb.org/docs/terms-of-use). The TMDB API key is stored in `metadata.tmdbApiKey` and masked in the UI.
+
+## Development
+
+```sh
+bun run dev        # watch mode
+bun test           # test suite
+bun run typecheck  # tsc --noEmit
+bun run lint       # oxlint --type-aware
+bun run format     # oxfmt
+bun run verify     # test + typecheck + lint + format check (the gate)
+```
+
+`bun run verify` is the gate and must pass on every change. A pre-commit hook runs it automatically.
+
+## Architecture summary
+
+- **Core**: shared services — auth, settings, scheduling, indexers, download clients, queue, history, calendar.
+- **Modules**: install-time optional media areas. v1 ships TV and movies; each declares routes, nav, jobs, migrations, settings, and a service through a typed manifest.
+- **Automation loop**: add item → search → grab → download → import → upgrade.
+- **Data**: single SQLite file; migrations are raw SQL, applied per `(scope, version)`, idempotent and additive.
+
+## Ticket map
+
+| #   | Ticket                                         | Status |
+| --- | ---------------------------------------------- | ------ |
+| 01  | Project skeleton, config, DB, migrations, gate | done   |
+| 02  | Auth and first-run setup                       | done   |
+| 03  | App shell, settings, CSS foundation            | done   |
+| 04  | Module registry and activation                 | done   |
+| 05  | TMDB metadata and item search                  | done   |
+| 06  | Indexer registry and Torznab adapter           | done   |
+| 07  | Release parsing and quality profiles           | done   |
+| 08  | qBittorrent and grab                           | done   |
+| 09  | Import pipeline                                | done   |
+| 10  | Movies module end-to-end                       | done   |
+| 11  | TV module end-to-end                           | done   |
+| 12  | RSS sync, backlog, scheduler                   | done   |
+| 13  | Calendar, queue, history                       | done   |
+| 14  | Library scan                                   | done   |
+| 15  | Blocklist and failures                         | done   |
+| 16  | Packaging and docs                             | done   |
+
+## Production notes
+
+### `bun run start`
+
+```sh
+CEVARR_DATA_DIR=/data CEVARR_HOST=0.0.0.0 CEVARR_PORT=3000 bun run start
+```
+
+`bun run start` serves the app; `bun run dev` watches for file changes. Logs go to stdout as JSON; the app handles SIGINT/SIGTERM for graceful shutdown.
+
+### systemd example
+
+`/etc/systemd/system/cevarr.service`:
+
+```ini
+[Unit]
+Description=Cevarr media automation
+After=network.target
+
+[Service]
+Type=simple
+User=cevarr
+Group=cevarr
+WorkingDirectory=/opt/cevarr
+Environment=CEVARR_DATA_DIR=/data
+Environment=CEVARR_HOST=0.0.0.0
+Environment=CEVARR_PORT=3000
+Environment=CEVARR_LOG_LEVEL=info
+ExecStart=/usr/bin/bun run src/index.ts
+Restart=on-failure
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+### Reverse proxy / TLS
+
+TLS terminates in front of Cevarr (Caddy, Tailscale, or an ingress). The session cookie's `Secure` flag is derived from `X-Forwarded-Proto`. Security headers are set on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, plus a per-request `x-request-id`.
+
+### Security
+
+- Data dir is created with mode `0700`; the DB file is `0600`.
+- The session cookie is `HttpOnly`, `SameSite=Lax`, 30-day expiry; login is rate-limited.
+- Secrets live in SQLite and are masked in the UI; never log cookie values or session IDs.
+- Backups contain secrets — encrypt them.
+
+## License
+
+Private.
