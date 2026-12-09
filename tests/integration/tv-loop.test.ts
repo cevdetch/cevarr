@@ -163,6 +163,7 @@ function bootTv(): {
     db: database.db,
     downloads,
     library,
+    releases,
     settings,
     logger,
   });

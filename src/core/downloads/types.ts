@@ -79,6 +79,7 @@ export interface DownloadRow {
   readonly size: number;
   readonly progress: number;
   readonly error: string;
+  readonly attempts: number;
   readonly grabbedAt: string;
   readonly completedAt: string | null;
   readonly importedAt: string | null;
@@ -135,6 +136,7 @@ export interface DownloadRepository {
       readonly progress?: number;
       readonly size?: number;
       readonly error?: string;
+      readonly attempts?: number;
       readonly completedAt?: string | null;
       readonly importedAt?: string | null;
     },

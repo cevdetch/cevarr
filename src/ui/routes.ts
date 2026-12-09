@@ -41,6 +41,7 @@ const SECTIONS = [
   { id: "quality-profiles", label: "Quality profiles" },
   { id: "root-folders", label: "Root folders" },
   { id: "jobs", label: "Jobs" },
+  { id: "blocklist", label: "Blocklist" },
   { id: "modules", label: "Modules" },
   { id: "about", label: "About / credits" },
 ] as const;
@@ -566,6 +567,51 @@ function qualityProfilesSettings(nav: string, db: Database): string {
   `;
 }
 
+function blocklistSettings(nav: string, db: Database): string {
+  const repository = createReleasesRepository(db);
+  const entries = repository.listBlocklist();
+  const rows = entries
+    .map(
+      (entry) => `
+      <tr>
+        <td>${escapeHtml(entry.release_title)}</td>
+        <td>${escapeHtml(entry.item_id === null ? "—" : String(entry.item_id))}</td>
+        <td>${escapeHtml(entry.indexer_id === null ? "—" : String(entry.indexer_id))}</td>
+        <td>${escapeHtml(entry.reason)}</td>
+        <td>
+          <form method="post" action="/settings/blocklist/${entry.id}/remove" style="display:inline">
+            <button type="submit" class="button button--danger">Remove</button>
+          </form>
+        </td>
+      </tr>
+    `,
+    )
+    .join("");
+
+  return `
+    <nav class="flex gap-2 mb-4" aria-label="Settings sections">${nav}</nav>
+    <article class="card">
+      <h2 class="card__title">Blocklist</h2>
+      <p class="text-muted">
+        Blocklisted releases are excluded from ranking and grabbing. Failed downloads are
+        automatically added here. Removing an entry lets the release be tried again.
+      </p>
+      <table class="table mt-4">
+        <thead>
+          <tr><th>Release</th><th>Item</th><th>Indexer</th><th>Reason</th><th></th></tr>
+        </thead>
+        <tbody>
+          ${
+            rows.length === 0
+              ? `<tr><td colspan="5" class="text-muted">No blocklisted releases.</td></tr>`
+              : rows
+          }
+        </tbody>
+      </table>
+    </article>
+  `;
+}
+
 function modulesSettings(nav: string, modules: readonly ModuleManifest[]): string {
   const items =
     modules.length === 0
@@ -652,6 +698,9 @@ function settingsPage(options: {
     }
     case "jobs": {
       return jobsSettings(nav, jobs);
+    }
+    case "blocklist": {
+      return blocklistSettings(nav, db);
     }
     default: {
       throw new Error(`Unknown settings section "${section as string}"`);
@@ -1085,6 +1134,24 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
       deps.logger.info("manual job run triggered", { job: name });
       const flash = { type: "success" as const, message: `Job "${escapeHtml(name)}" started.` };
       return redirectWithFlash("/settings?section=jobs", flash);
+    })
+    .post("/settings/blocklist/:id/remove", ({ params }): Response => {
+      const id = Number(params.id);
+      const repository = createReleasesRepository(deps.db);
+      const removed = repository.removeFromBlocklist(id);
+      if (!removed) {
+        return htmlResponse(
+          shellPage("Blocklist entry not found.", {
+            title: "Settings",
+            active: "/settings",
+            settings: deps.settings,
+          }),
+          404,
+        );
+      }
+      deps.logger.info("blocklist entry removed", { id });
+      const flash = { type: "success" as const, message: "Blocklist entry removed." };
+      return redirectWithFlash("/settings?section=blocklist", flash);
     })
     .get("/settings/about", (): Response => {
       const body = `

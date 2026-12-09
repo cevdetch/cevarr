@@ -11,6 +11,7 @@ interface QueueRow {
   readonly status: string;
   readonly progress: number;
   readonly error: string | null;
+  readonly attempts: number;
   readonly itemId: number | null;
   readonly module: string | null;
 }
@@ -23,6 +24,7 @@ function toQueueRow(download: DownloadRow): QueueRow {
     status: download.status,
     progress: download.progress,
     error: download.error,
+    attempts: download.attempts ?? 0,
     itemId: download.itemId,
     module: download.itemId === null ? null : "movies",
   };
@@ -38,6 +40,7 @@ function queuePage(downloads: readonly QueueRow[]): string {
         <td>${escapeHtml(download.status)}</td>
         <td>${escapeHtml(String(download.progress))}%</td>
         <td>${escapeHtml(download.error ?? "")}</td>
+        <td>${escapeHtml(String(download.attempts))}</td>
         <td>
           ${
             download.status === "grabbed" || download.status === "downloading"
@@ -82,7 +85,7 @@ function queuePage(downloads: readonly QueueRow[]): string {
     <article class="card">
       <h2 class="card__title">Download queue</h2>
       <table class="table">
-        <thead><tr><th>Release</th><th>Client ID</th><th>Status</th><th>Progress</th><th>Error</th><th></th></tr></thead>
+        <thead><tr><th>Release</th><th>Client ID</th><th>Status</th><th>Progress</th><th>Error</th><th>Attempts</th><th></th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
     </article>
@@ -178,11 +181,14 @@ export function downloadsRoutes(context: ModuleContext): AnyElysia {
       if (download === null) {
         return new Response("Download not found.", { status: 404 });
       }
+
       context.downloads.updateDownload(id, {
         status: "grabbed",
         error: "",
+        attempts: (download.attempts ?? 0) + 1,
         completedAt: null,
       });
+
       const row = context.downloads.findDownload(id);
       const queueRow = row === null ? null : toQueueRow(row);
       return new Response(queuePage(downloadRow(queueRow)), {

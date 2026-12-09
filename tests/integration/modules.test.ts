@@ -68,6 +68,7 @@ function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof cre
     db: database.db,
     downloads,
     library,
+    releases,
     settings,
     logger,
   });

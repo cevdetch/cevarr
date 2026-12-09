@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
-import type { DownloadRepository, LibraryRepository } from "../../core/index";
+import type { DownloadRepository, LibraryRepository, ReleasesRepository } from "../../core/index";
 import { createQbittorrentAdapter } from "./qbittorrent";
 
 export interface DownloadService {
@@ -10,6 +10,7 @@ export interface DownloadService {
     readonly releaseTitle: string;
     readonly link: string;
   }) => Promise<void>;
+  readonly failDownload: (downloadId: number, reason: string) => void;
   readonly pause: (downloadId: number) => Promise<void>;
   readonly resume: (downloadId: number) => Promise<void>;
   readonly delete: (downloadId: number, deleteFiles: boolean) => Promise<void>;
@@ -20,12 +21,13 @@ interface DownloadServiceOptions {
   readonly db: Database;
   readonly downloads: DownloadRepository;
   readonly library: LibraryRepository;
+  readonly releases: ReleasesRepository;
   readonly settings: SettingsService;
   readonly logger: Logger;
 }
 
 export function createDownloadService(options: DownloadServiceOptions): DownloadService {
-  const { downloads, library, settings, logger } = options;
+  const { downloads, library, releases, settings, logger } = options;
 
   function clientAdapter(downloadClientId: number): ReturnType<typeof createQbittorrentAdapter> {
     const clientRow = downloads.findDownloadClient(downloadClientId);
@@ -105,6 +107,43 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     });
 
     library.updateItemStatus(itemId, "downloading");
+  }
+
+  function failDownload(downloadId: number, reason: string): void {
+    const download = downloads.findDownload(downloadId);
+    if (download === null) {
+      return;
+    }
+    const { itemId } = download;
+
+    const attempts = (download.attempts ?? 0) + 1;
+
+    downloads.updateDownload(downloadId, {
+      status: "failed",
+      error: reason,
+      attempts,
+    });
+
+    downloads.createHistory({
+      itemId,
+      episodeId: download.episodeId ?? null,
+      eventType: "failure",
+      data: { releaseTitle: download.releaseTitle, reason, attempts },
+    });
+
+    // Blocklist the release once; do not add duplicate blocklist entries.
+    if (attempts === 1) {
+      releases.addToBlocklist({
+        itemId,
+        releaseTitle: download.releaseTitle,
+        indexerId: download.indexerId ?? null,
+        reason,
+      });
+    }
+
+    if (itemId !== null) {
+      library.updateItemStatus(itemId, "missing");
+    }
   }
 
   async function pause(downloadId: number): Promise<void> {
@@ -190,10 +229,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
           torrent.state === "stalledDL"
         ) {
           if (download.status !== "failed") {
-            downloads.updateDownload(download.id, {
-              status: "failed",
-              error: `qBittorrent state: ${torrent.state}`,
-            });
+            failDownload(download.id, `qBittorrent state: ${torrent.state}`);
           }
           continue;
         }
@@ -229,5 +265,5 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     );
   }
 
-  return { grab, pause, resume, delete: del, poll };
+  return { grab, failDownload, pause, resume, delete: del, poll };
 }

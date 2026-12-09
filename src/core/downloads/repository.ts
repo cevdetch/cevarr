@@ -97,6 +97,7 @@ function mapDownloadRow(row: DownloadDbRow): DownloadRow {
     size: row.size,
     progress: row.progress,
     error: row.error,
+    attempts: row.attempts,
     grabbedAt: row.grabbed_at,
     completedAt: row.completed_at ?? null,
     importedAt: row.imported_at ?? null,
@@ -116,6 +117,7 @@ interface DownloadDbRow {
   readonly size: number;
   readonly progress: number;
   readonly error: string;
+  readonly attempts: number;
   readonly grabbed_at: string;
   readonly completed_at: string | null;
   readonly imported_at: string | null;
@@ -292,6 +294,7 @@ export function createDownloadRepository(db: Database): DownloadRepository {
         readonly progress?: number;
         readonly size?: number;
         readonly error?: string;
+        readonly attempts?: number;
         readonly completedAt?: string | null;
         readonly importedAt?: string | null;
       },
@@ -318,6 +321,10 @@ export function createDownloadRepository(db: Database): DownloadRepository {
       if (input.error !== undefined) {
         fields.push("error = ?");
         values.push(input.error);
+      }
+      if (input.attempts !== undefined) {
+        fields.push("attempts = ?");
+        values.push(input.attempts);
       }
       if (input.completedAt !== undefined) {
         fields.push("completed_at = ?");

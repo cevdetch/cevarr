@@ -149,6 +149,7 @@ function bootMovies(): {
     db: database.db,
     downloads,
     library,
+    releases,
     settings,
     logger,
   });

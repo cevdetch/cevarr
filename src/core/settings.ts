@@ -12,6 +12,7 @@ export const APP_SETTINGS: readonly SettingDefinition[] = [
   { key: "metadata.tmdbApiKey", default: "", secret: true },
   { key: "imports.mode", default: "hardlink" },
   { key: "imports.template", default: "" },
+  { key: "blocklist.maxRetries", default: "3" },
 ];
 
 export interface SettingsService {

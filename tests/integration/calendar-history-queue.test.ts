@@ -71,6 +71,7 @@ function bootAll(): { app: ReturnType<typeof createApp>; db: TestDatabase["db"] 
     db: database.db,
     downloads,
     library,
+    releases,
     settings,
     logger,
   });
@@ -369,5 +370,104 @@ describe("calendar, history, and queue retry", () => {
     const retried = downloads.findDownload(1);
     expect(retried?.status).toBe("grabbed");
     expect(retried?.error).toBe("");
+  });
+
+  test("GET /queue shows attempts for a failed download", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Failed Release",
+      clientId: "hash-failed",
+      category: "cevarr",
+      status: "failed",
+      size: 0,
+    });
+
+    downloads.updateDownload(1, { error: "qBittorrent state: error", attempts: 3 });
+
+    const response = await app.handle(new Request("http://localhost/queue"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("Failed Release");
+    expect(html).toContain("3");
+  });
+
+  test("failDownload blocklists the release and increments attempts", () => {
+    const database = createTestDatabase("cevarr-blocklist-");
+    databases.push(database);
+    runMigrations(database.db, loadCoreMigrations());
+
+    const logger = quietLogger();
+    const settings = createSettingsService(database.db, [
+      { key: "app.name", default: "Cevarr" },
+      { key: "general.timezone", default: "UTC" },
+      { key: "metadata.tmdbApiKey", default: "", secret: true },
+      { key: "downloads.defaultClient", default: "1" },
+      { key: "blocklist.maxRetries", default: "3" },
+    ]);
+    const library = createLibraryRepository(database.db);
+    const releases = createReleasesRepository(database.db);
+    const downloads = createDownloadRepository(database.db);
+    const downloadsService = createDownloadService({
+      db: database.db,
+      downloads,
+      library,
+      releases,
+      settings,
+      logger,
+    });
+
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    const download = downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Blocklisted Release",
+      clientId: "hash-blocklisted",
+      category: "cevarr",
+      status: "grabbed",
+      size: 0,
+    });
+
+    downloadsService.failDownload(download.id, "qBittorrent state: error");
+
+    expect(releases.isBlocklisted("Blocklisted Release")).toBe(true);
+    const retried = downloads.findDownload(download.id);
+    expect(retried?.status).toBe("failed");
+    expect(retried?.error).toBe("qBittorrent state: error");
+    expect(retried?.attempts).toBe(1);
+
+    // Second failure increments attempts but does not add a duplicate blocklist entry.
+    downloadsService.failDownload(download.id, "qBittorrent state: stalledDL");
+    const retried2 = downloads.findDownload(download.id);
+    expect(retried2?.attempts).toBe(2);
+    expect(
+      releases.listBlocklist().filter((e) => e.release_title === "Blocklisted Release").length,
+    ).toBe(1);
   });
 });
