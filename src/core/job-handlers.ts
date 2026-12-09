@@ -1,4 +1,4 @@
-import type { ModuleContext } from "./modules";
+import type { JobHandlerDeps } from "./modules";
 import type { Release } from "./indexers/types";
 import { rankRelease } from "./releases/ranking";
 import { defaultTvProfile } from "./releases/quality";
@@ -22,9 +22,9 @@ export interface MetadataRefreshStats {
 }
 
 export interface JobHandlers {
-  readonly rssSync: (context: ModuleContext) => Promise<Record<string, unknown>>;
-  readonly backlogSearch: (context: ModuleContext) => Promise<Record<string, unknown>>;
-  readonly metadataRefresh: (context: ModuleContext) => Promise<Record<string, unknown>>;
+  readonly rssSync: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
+  readonly backlogSearch: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
+  readonly metadataRefresh: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
 }
 
 function parseSeasonEpisode(title: string): {
@@ -42,7 +42,7 @@ function parseSeasonEpisode(title: string): {
   return { season: null, episode: null };
 }
 
-async function rssSync(context: ModuleContext): Promise<Record<string, unknown>> {
+async function rssSync(context: JobHandlerDeps): Promise<Record<string, unknown>> {
   const { indexers, releases, downloadsService, library, seenReleases, logger } = context;
   let indexersPolled = 0;
   let releasesSeen = 0;
@@ -157,7 +157,7 @@ async function rssSync(context: ModuleContext): Promise<Record<string, unknown>>
   return { indexersPolled, releasesSeen, newReleases, grabbed, skippedSeen };
 }
 
-async function backlogSearch(context: ModuleContext): Promise<Record<string, unknown>> {
+async function backlogSearch(context: JobHandlerDeps): Promise<Record<string, unknown>> {
   const { indexers, releases, downloadsService, library, logger } = context;
   let itemsSearched = 0;
   let releasesFound = 0;
@@ -231,7 +231,7 @@ async function backlogSearch(context: ModuleContext): Promise<Record<string, unk
   return { itemsSearched, releasesFound, grabbed };
 }
 
-async function metadataRefresh(context: ModuleContext): Promise<Record<string, unknown>> {
+async function metadataRefresh(context: JobHandlerDeps): Promise<Record<string, unknown>> {
   const { library, metadata, logger } = context;
   let itemsRefreshed = 0;
 

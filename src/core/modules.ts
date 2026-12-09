@@ -1,6 +1,5 @@
 import type { Database } from "bun:sqlite";
 import type { AnyElysia } from "elysia";
-import type { SeenReleases } from "./seen-releases";
 import type {
   AppConfig,
   DownloadRepository,
@@ -11,11 +10,11 @@ import type {
   Logger,
   MetadataProvider,
   Migration,
-  ModuleContext as ModuleContextType,
   ReleasesRepository,
   SettingDefinition,
   SettingsService,
 } from "./index";
+import type { SeenReleases } from "./seen-releases";
 
 export interface NavEntry {
   readonly href: string;
@@ -36,7 +35,7 @@ export interface JobDefinition {
   readonly cron?: string;
   readonly timeoutMs?: number;
   readonly handler: (
-    context: ModuleContextType,
+    context: ModuleContext,
   ) => Record<string, unknown> | Promise<Record<string, unknown>>;
 }
 
@@ -60,6 +59,50 @@ export interface ModuleContext {
   readonly downloadsService: DownloadService;
   readonly importPipeline: ImportPipeline;
   readonly seenReleases: SeenReleases;
+}
+
+// Per-module dependency sets. Each module declares only what it actually uses,
+// keeping services and handlers independently testable without the full
+// ModuleContext god-object.
+
+export interface TvDeps {
+  readonly db: Database;
+  readonly library: LibraryRepository;
+  readonly releases: ReleasesRepository;
+  readonly downloads: DownloadRepository;
+  readonly downloadsService: DownloadService;
+  readonly metadata: MetadataProvider;
+  readonly indexers: IndexerRegistry;
+  readonly importPipeline: ImportPipeline;
+  readonly settings: SettingsService;
+}
+
+export interface MoviesDeps {
+  readonly db: Database;
+  readonly library: LibraryRepository;
+  readonly releases: ReleasesRepository;
+  readonly downloads: DownloadRepository;
+  readonly downloadsService: DownloadService;
+  readonly metadata: MetadataProvider;
+  readonly indexers: IndexerRegistry;
+  readonly importPipeline: ImportPipeline;
+  readonly settings: SettingsService;
+}
+
+export interface DownloadsDeps {
+  readonly settings: SettingsService;
+  readonly library: LibraryRepository;
+  readonly downloads: DownloadRepository;
+}
+
+export interface JobHandlerDeps {
+  readonly indexers: IndexerRegistry;
+  readonly releases: ReleasesRepository;
+  readonly downloadsService: DownloadService;
+  readonly library: LibraryRepository;
+  readonly seenReleases: SeenReleases;
+  readonly logger: Logger;
+  readonly metadata: MetadataProvider;
 }
 
 export interface ModuleManifest {
