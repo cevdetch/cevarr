@@ -33,6 +33,8 @@ export type {
 } from "./library/repository";
 export { createLibraryRepository } from "./library/repository";
 export type { LibraryRepository } from "./library/repository";
+export { createScanService } from "./library/scan";
+export type { ScanService } from "./library/scan";
 export type { IndexerRow, CreateIndexerInput, IndexerAdapter } from "./indexers/types";
 export type { IndexerRegistry } from "./indexers/registry";
 export { createIndexerRegistry } from "./indexers/registry";
