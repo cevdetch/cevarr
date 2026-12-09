@@ -529,23 +529,27 @@ export function createScanService(options: {
       }
     }
 
-    db.prepare(
-      `INSERT INTO scan_results (session_id, file_path, relative_path, size, item_id, matched_title,
-                matched_year, matched_type, matched_provider_id, confidence, status, created_at)
-       VALUES (?, ?, ?, ?, NULL, ?, ?, 'movie', ?, ?, 'pending', ?)`,
-    ).run(
-      sessionId,
-      filePath,
-      relative,
-      size,
-      matchedTitle,
-      matchedYear ?? null,
-      matchedProviderId,
-      confidence,
-      now,
-    );
-
-    const resultRow = db.prepare<{ id: number }, []>("SELECT last_insert_rowid() AS id").get();
+    const resultRow = db
+      .prepare<
+        { id: number },
+        [number, string, string, number, string, number | null, string, number, string]
+      >(
+        `INSERT INTO scan_results (session_id, file_path, relative_path, size, item_id, matched_title,
+                  matched_year, matched_type, matched_provider_id, confidence, status, created_at)
+         VALUES (?, ?, ?, ?, NULL, ?, ?, 'movie', ?, ?, 'pending', ?)
+         RETURNING id`,
+      )
+      .get(
+        sessionId,
+        filePath,
+        relative,
+        size,
+        matchedTitle,
+        matchedYear ?? null,
+        matchedProviderId,
+        confidence,
+        now,
+      );
     if (resultRow !== null && resultRow !== undefined && resultRow.id !== undefined) {
       db.prepare(
         `INSERT INTO scan_result_files (result_id, file_path, relative_path, size, season_number,
@@ -609,30 +613,35 @@ export function createScanService(options: {
       const size = fileSize(file);
       const parsed = parseRelease(name);
 
-      db.prepare(
-        `INSERT INTO scan_results (session_id, file_path, relative_path, size, item_id, matched_title,
-                  matched_year, matched_type, matched_provider_id, confidence, status, created_at)
-         VALUES (?, ?, ?, ?, NULL, ?, ?, 'series', ?, ?, 'pending', ?)`,
-      ).run(
-        sessionId,
-        file,
-        fileRelative,
-        size,
-        matchedTitle,
-        matchedYear ?? null,
-        matchedProviderId,
-        confidence,
-        now,
-      );
-
-      const resultRow = db.prepare<{ id: number }, []>("SELECT last_insert_rowid() AS id").get();
-      if (resultRow !== null && resultRow !== undefined && resultRow.id !== undefined) {
+      const resultRow = db
+        .prepare<
+          { id: number },
+          [number, string, string, number, string, number | null, string, number, string]
+        >(
+          `INSERT INTO scan_results (session_id, file_path, relative_path, size, item_id, matched_title,
+                    matched_year, matched_type, matched_provider_id, confidence, status, created_at)
+           VALUES (?, ?, ?, ?, NULL, ?, ?, 'series', ?, ?, 'pending', ?)
+           RETURNING id`,
+        )
+        .run(
+          sessionId,
+          file,
+          fileRelative,
+          size,
+          matchedTitle,
+          matchedYear ?? null,
+          matchedProviderId,
+          confidence,
+          now,
+        );
+      const resultRowId = resultRow.lastInsertRowid;
+      if (resultRowId !== null && resultRowId !== undefined) {
         db.prepare(
           `INSERT INTO scan_result_files (result_id, file_path, relative_path, size, season_number,
                     episode_number, parsed_title)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
         ).run(
-          resultRow.id,
+          typeof resultRowId === "bigint" ? Number(resultRowId) : resultRowId,
           file,
           fileRelative,
           size,

@@ -1,4 +1,5 @@
 import type { ModuleContext } from "./modules";
+import type { Release } from "./indexers/types";
 import { rankRelease } from "./releases/ranking";
 import { defaultTvProfile } from "./releases/quality";
 
@@ -54,6 +55,10 @@ async function rssSync(context: ModuleContext): Promise<Record<string, unknown>>
 
   const blocklist = new Set(releases.listBlocklist().map((row) => row.release_title));
   const qualityProfile = defaultTvProfile();
+  const indexerPriority = (indexer: string): number => {
+    const row = indexers.enabled().find((r) => r.name === indexer);
+    return row === undefined ? 0 : row.priority;
+  };
 
   const monitoredItems = library.findItems({
     module: "tv",
@@ -101,7 +106,7 @@ async function rssSync(context: ModuleContext): Promise<Record<string, unknown>>
       const ranked = rankRelease(release, {
         profile: qualityProfile,
         blocklistedTitles: blocklist,
-        indexerPriority: () => 0,
+        indexerPriority,
         now: () => new Date(),
       });
 
@@ -168,6 +173,10 @@ async function backlogSearch(context: ModuleContext): Promise<Record<string, unk
 
   const qualityProfile = defaultTvProfile();
   const blocklist = new Set(releases.listBlocklist().map((row) => row.release_title));
+  const indexerPriority = (indexer: string): number => {
+    const row = indexers.enabled().find((r) => r.name === indexer);
+    return row === undefined ? 0 : row.priority;
+  };
 
   for (const item of wantedItems) {
     itemsSearched += 1;
@@ -191,7 +200,7 @@ async function backlogSearch(context: ModuleContext): Promise<Record<string, unk
       const ranked = rankRelease(release, {
         profile: qualityProfile,
         blocklistedTitles: blocklist,
-        indexerPriority: () => 0,
+        indexerPriority,
         now: () => new Date(),
       });
       return ranked.accepted;
@@ -251,17 +260,4 @@ async function metadataRefresh(context: ModuleContext): Promise<Record<string, u
 
 export function createJobHandlers(): JobHandlers {
   return { rssSync, backlogSearch, metadataRefresh };
-}
-
-interface Release {
-  readonly title: string;
-  readonly size: number;
-  readonly seeders: number;
-  readonly leechers: number;
-  readonly infohash: string | null;
-  readonly guid: string | null;
-  readonly indexer: string;
-  readonly category: string | null;
-  readonly publishDate: string | null;
-  readonly link: string | null;
 }

@@ -432,11 +432,13 @@ export function createLibraryRepository(db: Database): LibraryRepository {
                   i.overview, i.poster_path AS posterPath, i.provider, i.provider_id AS providerId,
                   i.monitor AS monitor, i.root_folder_id AS rootFolderId, i.folder_path AS folderPath,
                   i.status, i.created_at AS createdAt, i.updated_at AS updatedAt,
-                  mf.quality AS quality, mf.id AS mediaFileId
+                  mf.quality AS quality, mf.media_file_id AS mediaFileId
            FROM items i
-           LEFT JOIN media_files mf ON mf.item_id = i.id AND mf.path = (
-             SELECT path FROM media_files WHERE item_id = i.id ORDER BY imported_at DESC LIMIT 1
-           )
+           LEFT JOIN (
+             SELECT item_id, id AS media_file_id, quality,
+                    ROW_NUMBER() OVER (PARTITION BY item_id ORDER BY imported_at DESC) AS rn
+             FROM media_files
+           ) mf ON mf.item_id = i.id AND mf.rn = 1
            WHERE ${where}
            ORDER BY i.title COLLATE NOCASE, i.id
            LIMIT ? OFFSET ?`,
