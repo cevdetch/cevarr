@@ -110,6 +110,7 @@ function run(): void {
     db,
     downloads,
     library,
+    releases,
     settings,
     logger,
   });

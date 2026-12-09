@@ -96,6 +96,7 @@ export interface ReleasesRepository {
     readonly indexerId: number | null;
     readonly reason: string;
   }) => void;
+  readonly removeFromBlocklist: (id: number) => boolean;
   readonly isBlocklisted: (releaseTitle: string) => boolean;
   readonly listBlocklist: () => readonly BlocklistDbRow[];
   readonly setItemQualityProfile: (itemId: number, profileId: number | null) => void;
@@ -219,6 +220,11 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
         `INSERT INTO blocklist (item_id, release_title, indexer_id, reason, created_at)
          VALUES (?, ?, ?, ?, ?)`,
       ).run(input.itemId ?? null, input.releaseTitle, input.indexerId ?? null, input.reason, now);
+    },
+
+    removeFromBlocklist(id: number): boolean {
+      const result = db.prepare("DELETE FROM blocklist WHERE id = ?").run(id);
+      return (result.changes ?? 0) > 0;
     },
 
     isBlocklisted(releaseTitle: string): boolean {

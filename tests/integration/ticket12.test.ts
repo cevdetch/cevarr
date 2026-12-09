@@ -82,7 +82,14 @@ function buildContext(db: Database): {
   const library = createLibraryRepository(db);
   const releases = createReleasesRepository(db);
   const downloads = createDownloadRepository(db);
-  const downloadsService = createDownloadService({ db, downloads, library, settings, logger });
+  const downloadsService = createDownloadService({
+    db,
+    downloads,
+    library,
+    releases,
+    settings,
+    logger,
+  });
   const importPipeline = createImportPipeline({ db, downloads, library, settings });
   const seenReleases = createSeenReleases(db);
 
@@ -367,6 +374,7 @@ function bootAppWithJobs(): { app: ReturnType<typeof createApp>; db: TestDatabas
     db: database.db,
     downloads,
     library,
+    releases,
     settings,
     logger,
   });
