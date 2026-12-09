@@ -1,4 +1,4 @@
-import type { ModuleContext } from "../../core/modules";
+import type { TvDeps } from "../../core/modules";
 import type { Release } from "../../core/indexers/types";
 import { htmlPage } from "../../ui/layout";
 import { escapeHtml } from "../../ui/html";
@@ -21,7 +21,7 @@ import {
 
 const PAGE_SIZE = 25;
 
-export function tvRoutes(context: ModuleContext): AnyElysia {
+export function tvRoutes(context: TvDeps): AnyElysia {
   const service = createTvService(context);
 
   return new Elysia()

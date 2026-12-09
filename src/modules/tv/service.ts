@@ -1,4 +1,4 @@
-import type { ModuleContext } from "../../core/modules";
+import type { TvDeps } from "../../core/modules";
 import type { FindItemsOptions, FindItemsResult } from "../../core/library/repository";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { unlinkSync } from "node:fs";
@@ -136,7 +136,7 @@ function unlinkSyncIfExists(path: string): void {
   }
 }
 
-export function createTvService(context: ModuleContext): TvService {
+export function createTvService(context: TvDeps): TvService {
   const { db, library, releases, downloads, metadata } = context;
   const mediaFiles = createMediaFilesRepository(db);
 

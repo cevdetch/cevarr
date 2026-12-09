@@ -256,8 +256,7 @@ async function postForm(
 
 describe("tv full loop", () => {
   test("add series → monitor season → search → grab → import → available", async () => {
-    const { app, db, library, logger, settings, config, releases, downloads, downloadsService } =
-      bootTv();
+    const { app, db, library, logger, settings, releases, downloads, downloadsService } = bootTv();
 
     // 1. Add series: search results → configure → add.
     const addPage = await getHtml(app, "/tv/add?query=Thrones");
@@ -297,8 +296,6 @@ describe("tv full loop", () => {
     const { createTvService } = await import("../../src/modules/tv/service");
     const service = createTvService({
       db,
-      config,
-      logger,
       settings,
       metadata: createTmdbClient({
         db,
@@ -317,7 +314,6 @@ describe("tv full loop", () => {
         library,
         settings,
       }),
-      seenReleases: createSeenReleases(db),
     });
 
     const originalFetch = globalThis.fetch;
