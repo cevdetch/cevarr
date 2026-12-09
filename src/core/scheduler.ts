@@ -90,8 +90,11 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
     let error: string | null = null;
 
     try {
-      await job.handler(context);
+      const stats = await job.handler(context);
       finishedAt = new Date().toISOString();
+      db.prepare(
+        `UPDATE job_runs SET finished_at = ?, status = ?, error = ?, stats = ? WHERE id = ?`,
+      ).run(finishedAt, status, error, JSON.stringify(stats ?? {}), runId);
     } catch (error_) {
       finishedAt = new Date().toISOString();
       status = "failed";
@@ -100,10 +103,6 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
     } finally {
       running.delete(jobName);
     }
-
-    db.prepare(
-      `UPDATE job_runs SET finished_at = ?, status = ?, error = ?, stats = ? WHERE id = ?`,
-    ).run(finishedAt, status, error, JSON.stringify({}), runId);
   }
 
   function start(context: ModuleContext): void {
