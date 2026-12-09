@@ -121,13 +121,19 @@ function run(): void {
     settings,
   });
 
-  const app = createApp({ db, logger, version: pkg.version });
+  const app = createApp({
+    db,
+    logger,
+    version: pkg.version,
+    publicDir: path.join(import.meta.dir, "../public"),
+  });
 
   try {
     app.use(
       withAuthRoutes(app, {
         db,
         logger,
+        appName: settings.get("app.name") ?? "Cevarr",
         setupRequired: () => auth.setupRequired(db),
         createAdmin: async (username, password) => auth.createAdmin(db, username, password),
         authenticate: async (username, password) => auth.authenticate(db, username, password),
@@ -149,6 +155,7 @@ function run(): void {
       createAdmin: async (username, password) => auth.createAdmin(db, username, password),
       authenticate: async (username, password) => auth.authenticate(db, username, password),
       createSession: (userId) => auth.createSession(db, userId),
+      getSession: (sessionId) => auth.getSession(db, sessionId),
       rotateSession: (sessionId, userId) => auth.rotateSession(db, sessionId, userId),
       destroySession: (sessionId) => {
         auth.destroySession(db, sessionId);

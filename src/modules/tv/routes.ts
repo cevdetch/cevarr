@@ -1,6 +1,7 @@
 import type { ModuleContext } from "../../core/modules";
 import type { Release } from "../../core/indexers/types";
-import { htmlPage, escapeHtml } from "../../ui/layout";
+import { htmlPage } from "../../ui/layout";
+import { escapeHtml } from "../../ui/html";
 import { Elysia, type AnyElysia } from "elysia";
 import { redirectTo } from "../../core/errors";
 import { defaultTvProfile, rankReleases } from "../../core/releases";
@@ -112,25 +113,40 @@ export function tvRoutes(context: ModuleContext): AnyElysia {
       }
       const list = results
         .map(
-          (result) => `
-        <tr>
-          <td>${escapeHtml(result.name)}</td>
-          <td>${result.firstAirDate ?? "—"}</td>
-          <td>
-            <a href="/tv/add/${escapeHtml(result.id)}/configure" class="button button--primary">Configure</a>
-          </td>
-        </tr>
-      `,
+          (result) => `<tr>
+            <td>
+              <strong>${escapeHtml(result.name)}</strong>
+              <span class="table__sub">${escapeHtml(result.overview)}</span>
+            </td>
+            <td>${escapeHtml(result.firstAirDate ?? "—")}</td>
+            <td class="table__num">
+              <a href="/tv/add/${escapeHtml(result.id)}/configure" class="button button--small button--primary">Configure</a>
+            </td>
+          </tr>`,
         )
         .join("");
       const body = `
         <article class="card">
-          <h2 class="card__title">Add series — results for "${escapeHtml(query)}"</h2>
-          <table class="table">
-            <thead><tr><th>Title</th><th>First air date</th><th></th></tr></thead>
-            <tbody>${list}</tbody>
-          </table>
-          <p class="text-muted"><a href="/tv/add">New search</a></p>
+          <div class="section-head">
+            <h2 class="card__title">Add series — results for "${escapeHtml(query)}"</h2>
+            <span class="section-head__meta">${String(results.length)} matches</span>
+          </div>
+          ${
+            list === ""
+              ? `<div class="empty">
+                  <p class="empty__code">NO MATCH</p>
+                  <h3 class="empty__title">Nothing found</h3>
+                  <p class="empty__text">TMDB returned no series for "${escapeHtml(query)}". Try the original title or a shorter query.</p>
+                  <a class="button button--primary" href="/tv/add">New search</a>
+                </div>`
+              : `<div class="table-wrap">
+                  <table class="table">
+                    <thead><tr><th>Series</th><th>First air date</th><th class="table__num"></th></tr></thead>
+                    <tbody>${list}</tbody>
+                  </table>
+                </div>`
+          }
+          <p class="form__hint mt-4"><a href="/tv/add">New search</a></p>
         </article>
       `;
       return htmlPage(body, {
@@ -301,7 +317,7 @@ export function tvRoutes(context: ModuleContext): AnyElysia {
       const response = redirectTo(`/tv/${itemId}`);
       response.headers.append(
         "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Added "${escapeHtml(title)}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Added "${title}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
       );
       return response;
     })
@@ -415,7 +431,7 @@ export function tvRoutes(context: ModuleContext): AnyElysia {
       const response = redirectTo(`/tv/${itemId}`);
       response.headers.append(
         "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Updated "${escapeHtml(detail.item.title)}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Updated "${detail.item.title}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
       );
       return response;
     })
@@ -466,7 +482,7 @@ export function tvRoutes(context: ModuleContext): AnyElysia {
       const response = redirectTo("/tv");
       response.headers.append(
         "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Deleted "${escapeHtml(detail.item.title)}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Deleted "${detail.item.title}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
       );
       return response;
     })
@@ -705,7 +721,7 @@ export function tvRoutes(context: ModuleContext): AnyElysia {
         const response = redirectTo(`/tv/${itemId}`);
         response.headers.append(
           "Set-Cookie",
-          `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Imported "${escapeHtml(item.title)}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+          `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Imported "${item.title}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
         );
         return response;
       } catch (error) {

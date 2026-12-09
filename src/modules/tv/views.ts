@@ -1,55 +1,127 @@
-import { escapeHtml } from "../../ui/layout";
+import {
+  badge,
+  emptyState,
+  escapeAttribute,
+  escapeHtml,
+  formatBytes,
+  formatDateTime,
+  frameCode,
+} from "../../ui/html";
 
-export const FILTER_LABELS: Record<string, string> = {
+const FILTER_LABELS: Record<string, string> = {
   all: "All",
   monitored: "Monitored",
   missing: "Missing",
   downloading: "Downloading",
 };
 
-export function badgeClass(status: string): string {
-  if (status === "available") {
-    return "success";
-  }
-  if (status === "downloading") {
-    return "info";
-  }
-  return "warning";
-}
-
 export function seriesNotFoundCard(itemId: number): string {
-  return (
-    `<article class="card"><h2 class="card__title">Series not found</h2>` +
-    `<p class="form__error">Item ${String(itemId)} does not exist.</p>` +
-    `<a href="/tv" class="button">Back</a></article>`
-  );
+  return `<article class="card">
+    <p class="error-code">404</p>
+    <h2 class="card__title">Series not found</h2>
+    <p class="text-muted">Frame ${frameCode(itemId)} is not in the library.</p>
+    <a href="/tv" class="button button--primary">Back to TV</a>
+  </article>`;
 }
 
 export function filterUrl(filter: string, query: string | null, offset: number): string {
-  const queryPart = query === null || query === "" ? "" : `&query=${escapeHtml(query)}`;
-  return `/tv?filter=${escapeHtml(filter)}${queryPart}&offset=${String(offset)}`;
+  const params = new URLSearchParams({ filter, offset: String(offset) });
+  if (query !== null && query !== "") {
+    params.set("query", query);
+  }
+  return `/tv?${params.toString()}`;
+}
+
+function sectionHead(title: string, meta: string): string {
+  return `<div class="section-head">
+    <h2 class="card__title">${escapeHtml(title)}</h2>
+    <span class="section-head__meta">${escapeHtml(meta)}</span>
+  </div>`;
+}
+
+function filterChips(filter: string, query: string | null): string {
+  return `<nav class="chips" aria-label="Library filters">${Object.entries(FILTER_LABELS)
+    .map(
+      ([value, label]) => `<a
+        class="chip${value === filter ? " chip--current" : ""}"
+        href="${escapeAttribute(filterUrl(value, query, 0))}"
+        ${value === filter ? 'aria-current="page"' : ""}
+      >${escapeHtml(label)}</a>`,
+    )
+    .join("")}</nav>`;
+}
+
+function pagination(options: {
+  readonly filter: string;
+  readonly query: string | null;
+  readonly offset: number;
+  readonly limit: number;
+  readonly total: number;
+}): string {
+  const { filter, query, offset, limit, total } = options;
+  const pages = Math.max(1, Math.ceil(total / limit));
+  const currentPage = Math.floor(offset / limit) + 1;
+  const first = total === 0 ? 0 : offset + 1;
+  const last = Math.min(offset + limit, total);
+  return `<div class="pagination">
+    <span class="pagination__status">Showing ${String(first)}–${String(last)} of ${String(total)} · page ${String(currentPage)} of ${String(pages)}</span>
+    <span class="pagination__links">
+      ${
+        currentPage > 1
+          ? `<a class="button button--small" href="${escapeAttribute(filterUrl(filter, query, Math.max(0, offset - limit)))}">Previous</a>`
+          : ""
+      }
+      ${
+        currentPage < pages
+          ? `<a class="button button--small" href="${escapeAttribute(filterUrl(filter, query, offset + limit))}">Next</a>`
+          : ""
+      }
+    </span>
+  </div>`;
 }
 
 export function seriesAddPage(tmdbApiKeyMasked: string): string {
-  return `
-  <article class="card">
-    <h2 class="card__title">Add series</h2>
-    <form method="get" action="/tv/add" class="form" role="search">
+  return `<article class="card">
+    ${sectionHead("Add series", "Acquire / TV")}
+    <p class="text-muted">
+      Search TMDB for a series. You choose the root folder, quality profile and seasons on
+      the next step before anything is written to disk.
+    </p>
+    <form method="get" action="/tv/add" class="form form--wide mt-4" role="search">
       <div class="form__field">
-        <label class="form__label" for="query">Search TMDB</label>
-        <input id="query" name="query" class="form__control" required placeholder="e.g. Breaking Bad" />
+        <label class="form__label" for="query">Series name</label>
+        <input
+          id="query"
+          name="query"
+          class="form__control"
+          type="search"
+          required
+          autofocus
+          autocomplete="off"
+          placeholder="e.g. Breaking Bad"
+        />
+        <p class="form__hint">Search is sent to TMDB only. Cevarr stores matches after you add them.</p>
       </div>
-      <button type="submit" class="button button--primary">Search</button>
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">Search TMDB</button>
+      </div>
     </form>
-    <div class="text-muted">TMDB key: ${tmdbApiKeyMasked ?? "••••••••"}</div>
-  </article>
-`;
+    <p class="form__hint mt-4">
+      TMDB key: <span class="mono">${escapeHtml(tmdbApiKeyMasked === "" ? "not configured" : tmdbApiKeyMasked)}</span>
+      · <a href="/settings?section=metadata">Configure metadata</a>
+    </p>
+  </article>`;
 }
 
 export function addErrorPage(message: string): string {
-  return `<article class="card"><h2 class="card__title">Add series</h2><p class="form__error">${escapeHtml(
-    message,
-  )}</p><a href="/tv/add" class="button">Try again</a></article>`;
+  return `<article class="card">
+    ${sectionHead("Add series", "Acquire / TV")}
+    <p class="form__error" role="alert">${escapeHtml(message)}</p>
+    <div class="form__actions">
+      <a href="/tv/add" class="button button--primary">Try another search</a>
+      <a href="/tv" class="button button--ghost">Back to TV</a>
+    </div>
+  </article>`;
 }
 
 export interface SeriesConfigurePageOptions {
@@ -87,79 +159,113 @@ export function seriesConfigurePage(options: SeriesConfigurePageOptions): string
 
   const folderOptions = rootFolders
     .map(
-      (folder) => `
-      <option value="${String(folder.id)}"${folder.id === selectedRootFolderId ? " selected" : ""}>${escapeHtml(
-        folder.path,
-      )}</option>
-    `,
+      (folder) =>
+        `<option value="${String(folder.id)}"${folder.id === selectedRootFolderId ? " selected" : ""}>${escapeHtml(folder.path)}</option>`,
     )
     .join("");
 
   const profileOptions = qualityProfiles
     .map(
-      (profile) => `
-      <option value="${String(profile.id)}"${profile.id === selectedProfileId ? " selected" : ""}>${escapeHtml(
-        profile.name,
-      )}</option>
-    `,
+      (profile) =>
+        `<option value="${String(profile.id)}"${profile.id === selectedProfileId ? " selected" : ""}>${escapeHtml(profile.name)}</option>`,
     )
     .join("");
 
   const seasonRows = seasons
     .map(
-      (season) => `
-      <tr>
-        <td>${escapeHtml(String(season.seasonNumber))}</td>
-        <td>${escapeHtml(season.title)}</td>
+      (season) => `<tr>
+        <td class="table__num table__mono">${String(season.seasonNumber).padStart(2, "0")}</td>
         <td>
-          <input name="season-${String(season.seasonNumber)}-monitored" type="checkbox" ${
-            season.monitored ? "checked" : ""
-          } />
+          <strong>${escapeHtml(season.title)}</strong>
+          ${
+            season.overview === ""
+              ? ""
+              : `<span class="table__sub">${escapeHtml(season.overview)}</span>`
+          }
         </td>
-      </tr>
-    `,
+        <td class="table__num">${String(season.seasonNumber)}</td>
+        <td>
+          <label class="checkbox">
+            <input
+              name="season-${String(season.seasonNumber)}-monitored"
+              type="checkbox"
+              ${season.monitored ? "checked" : ""}
+            />
+            <span>Monitor</span>
+          </label>
+        </td>
+      </tr>`,
     )
     .join("");
 
-  return (
-    `<article class="card">` +
-    `<h2 class="card__title">Configure series — ${escapeHtml(title)}</h2>${
-      error === null ? "" : `<p class="form__error">${escapeHtml(error)}</p>`
-    }` +
-    `<p class="text-muted">First air date: ${escapeHtml(firstAirDate ?? "—")}</p>` +
-    `<form method="post" action="/tv/add/${escapeHtml(providerId)}/configure" class="form mt-4">` +
-    `<input name="providerId" value="${escapeHtml(providerId)}" type="hidden" />` +
-    `<div class="form__field">` +
-    `<label class="form__label" for="title">Title</label>` +
-    `<input id="title" name="title" value="${escapeHtml(title)}" type="text" class="form__control" />` +
-    `</div>` +
-    `<div class="form__field">` +
-    `<label class="form__label" for="monitor">Monitor series</label>` +
-    `<select id="monitor" name="monitor" class="form__control">` +
-    `<option value="true"${monitor ? " selected" : ""}>Yes</option>` +
-    `<option value="false"${monitor ? "" : " selected"}>No</option>` +
-    `</select>` +
-    `</div>` +
-    `<div class="form__field">` +
-    `<label class="form__label" for="rootFolderId">Root folder</label>` +
-    `<select id="rootFolderId" name="rootFolderId" class="form__control">` +
-    `<option value="">None</option>${folderOptions}</select>` +
-    `</div>` +
-    `<div class="form__field">` +
-    `<label class="form__label" for="qualityProfileId">Quality profile</label>` +
-    `<select id="qualityProfileId" name="qualityProfileId" class="form__control">` +
-    `<option value="">None</option>${profileOptions}</select>` +
-    `</div>` +
-    `<h3 class="card__title mt-4">Seasons</h3>` +
-    `<table class="table mt-4">` +
-    `<thead><tr><th>Season</th><th>Title</th><th>Monitor</th></tr></thead>` +
-    `<tbody>${seasonRows.length === 0 ? `<tr><td colspan="3" class="text-muted">No seasons.</td></tr>` : seasonRows}</tbody>` +
-    `</table>` +
-    `<button type="submit" class="button button--primary">Add series</button> ` +
-    `<a href="/tv/add" class="button">Cancel</a>` +
-    `</form>` +
-    `</article>`
-  );
+  return `<article class="card">
+    ${sectionHead(`Configure ${title}`, "Acquire / TV")}
+    ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
+    <div class="facts">
+      <span class="facts__label">Provider</span>
+      <span class="facts__value mono">TMDB ${escapeHtml(providerId)}</span>
+      <span class="facts__label">First air date</span>
+      <span class="facts__value">${escapeHtml(firstAirDate ?? "—")}</span>
+      <span class="facts__label">Seasons</span>
+      <span class="facts__value">${String(seasons.length)}</span>
+    </div>
+    <form method="post" action="/tv/add/${escapeAttribute(providerId)}/configure" class="form form--wide mt-4">
+      <input name="providerId" value="${escapeAttribute(providerId)}" type="hidden" />
+      <div class="form__field">
+        <label class="form__label" for="title">Title</label>
+        <input
+          id="title"
+          name="title"
+          value="${escapeAttribute(title)}"
+          type="text"
+          class="form__control"
+          required
+        />
+        <p class="form__hint">Stored locally. Change it if TMDB's title does not match your library.</p>
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="monitor">Monitoring</label>
+        <select id="monitor" name="monitor" class="form__control">
+          <option value="true"${monitor ? " selected" : ""}>Monitor for downloads</option>
+          <option value="false"${monitor ? "" : " selected"}>Do not monitor</option>
+        </select>
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="rootFolderId">Root folder</label>
+        <select id="rootFolderId" name="rootFolderId" class="form__control">
+          <option value="">None</option>
+          ${folderOptions}
+        </select>
+        <p class="form__hint">Required before imports can be filed. Add folders in settings.</p>
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="qualityProfileId">Quality profile</label>
+        <select id="qualityProfileId" name="qualityProfileId" class="form__control">
+          <option value="">None</option>
+          ${profileOptions}
+        </select>
+      </div>
+      <h3 class="form__legend mt-4">Seasons</h3>
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr><th>#</th><th>Season</th><th class="table__num">Number</th><th>Monitoring</th></tr>
+          </thead>
+          <tbody>
+            ${
+              seasonRows === ""
+                ? `<tr><td colspan="4" class="text-muted">TMDB returned no seasons for this series.</td></tr>`
+                : seasonRows
+            }
+          </tbody>
+        </table>
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">Add series</button>
+        <a href="/tv/add" class="button button--ghost">Cancel</a>
+      </div>
+    </form>
+  </article>`;
 }
 
 export interface ImportFormPageOptions {
@@ -178,43 +284,58 @@ export function importFormPage(options: ImportFormPageOptions): string {
   const { itemId, itemTitle, module, downloads, error } = options;
   const rows = downloads
     .map(
-      (download) => `
-      <tr>
+      (download) => `<tr>
+        <td class="table__mono">${frameCode(download.id)}</td>
         <td>${escapeHtml(download.releaseTitle)}</td>
-        <td>${escapeHtml(download.status)}</td>
+        <td>${badge(download.status)}</td>
         <td>
-          <form method="post" action="/${module}/${itemId}/import" style="display:inline">
+          <form method="post" action="/${escapeAttribute(module)}/${String(itemId)}/import">
             <input name="downloadId" value="${String(download.id)}" type="hidden" />
             <input name="sourcePath" value="" type="hidden" />
-            <button type="submit" class="button">Import</button>
+            <button type="submit" class="button button--small">Import</button>
           </form>
         </td>
-      </tr>
-    `,
+      </tr>`,
     )
     .join("");
 
-  return (
-    `<article class="card">` +
-    `<h2 class="card__title">Manual import — ${escapeHtml(itemTitle)}</h2>${
-      error === null ? "" : `<p class="form__error">${escapeHtml(error)}</p>`
-    }` +
-    `<p class="text-muted">Enter the completed download's source path and import it into the library.</p>` +
-    `<form method="post" action="/${module}/${itemId}/import" class="form mt-4">` +
-    `<div class="form__field">` +
-    `<label class="form__label" for="sourcePath">Source path</label>` +
-    `<input id="sourcePath" name="sourcePath" class="form__control" required placeholder="e.g. /downloads/Show Name/Show.Name.S01E01.mkv" />` +
-    `</div>` +
-    `<input name="downloadId" value="" type="hidden" />` +
-    `<button type="submit" class="button button--primary">Import</button>` +
-    `</form>${
-      downloads.length > 0
-        ? `<h3 class="card__title mt-4">Completed downloads</h3><table class="table mt-4">` +
-          `<thead><tr><th>Release</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
-        : `<p class="text-muted mt-4">No completed downloads for this item.</p>`
-    }<p class="text-muted mt-4"><a href="/tv">Back to library</a></p>` +
-    `</article>`
-  );
+  return `<article class="card">
+    ${sectionHead(`Manual import — ${itemTitle}`, "Library / Import")}
+    ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
+    <p class="text-muted">
+      Enter the completed download's source path and import it into the library. Cevarr copies
+      the files to the item's root folder and records the quality.
+    </p>
+    <form method="post" action="/${escapeAttribute(module)}/${String(itemId)}/import" class="form form--wide mt-4">
+      <div class="form__field">
+        <label class="form__label" for="sourcePath">Source path</label>
+        <input
+          id="sourcePath"
+          name="sourcePath"
+          class="form__control"
+          required
+          placeholder="e.g. /downloads/Show Name/Show.Name.S01E01.mkv"
+        />
+        <p class="form__hint">A file or a directory. Directories are imported recursively.</p>
+      </div>
+      <input name="downloadId" value="" type="hidden" />
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">Import</button>
+      </div>
+    </form>
+    <h3 class="form__legend mt-4">Completed downloads</h3>
+    ${
+      rows === ""
+        ? `<p class="text-muted">No completed downloads for this item. Wait for the queue, or import from a path above.</p>`
+        : `<div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>#</th><th>Release</th><th>Status</th><th></th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>`
+    }
+    <p class="form__hint mt-4"><a href="/tv/${String(itemId)}">Back to series</a> · <a href="/tv">Back to TV</a></p>
+  </article>`;
 }
 
 export interface ManualSearchPageOptions {
@@ -247,76 +368,113 @@ export interface ManualSearchPageOptions {
 
 export function manualSearchPage(options: ManualSearchPageOptions): string {
   const { itemId, itemTitle, query, results, error, profile } = options;
-  const rowParts: string[] = [];
-  for (const release of results) {
-    rowParts.push(
-      `<tr>` +
-        `<td>${escapeHtml(release.title)}</td>` +
-        `<td>${escapeHtml(release.indexer)}</td>` +
-        `<td>${escapeHtml(release.resolution ?? "—")}</td>` +
-        `<td>${escapeHtml(release.source ?? "—")}</td>` +
-        `<td>${escapeHtml(release.codec ?? "—")}</td>` +
-        `<td>${escapeHtml(release.hdr ?? "—")}</td>` +
-        `<td>${escapeHtml(release.language ?? "—")}</td>` +
-        `<td>${escapeHtml(release.releaseGroup ?? "—")}</td>` +
-        `<td>${
-          release.accepted
-            ? '<span class="text-success">Accepted</span>'
-            : '<span class="text-error">Rejected</span>'
-        }</td>` +
-        `<td>${escapeHtml(release.reason ?? "")}</td>` +
-        `<td>` +
-        `<form method="post" action="/tv/grab" style="display:inline">` +
-        `<input name="itemId" value="${escapeHtml(String(itemId))}" type="hidden" />` +
-        `<input name="title" value="${escapeHtml(release.title)}" type="hidden" />` +
-        `<input name="link" value="${escapeHtml(release.link ?? "")}" type="hidden" />` +
-        `<button type="submit" class="button">Grab</button>` +
-        `</form>` +
-        `</td>` +
-        `</tr>`,
-    );
-  }
-  const rows = rowParts.join("");
+
+  const rows = results
+    .map(
+      (release) => `<tr>
+        <td>
+          <span class="table__truncate" title="${escapeAttribute(release.title)}">${escapeHtml(release.title)}</span>
+          <span class="table__sub">${escapeHtml(release.indexer)}${release.publishDate === null ? "" : ` · ${escapeHtml(release.publishDate)}`}</span>
+        </td>
+        <td>${escapeHtml(release.resolution ?? "—")}<span class="table__sub">${escapeHtml(release.source ?? "—")}</span></td>
+        <td class="table__mono">${escapeHtml(release.codec ?? "—")}${release.hdr === null ? "" : `<span class="table__sub">${escapeHtml(release.hdr)}</span>`}</td>
+        <td>${escapeHtml(release.language ?? "—")}</td>
+        <td>${escapeHtml(release.releaseGroup ?? "—")}</td>
+        <td class="table__num table__mono">${String(release.seeders)}</td>
+        <td class="table__num table__mono">${formatBytes(release.size)}</td>
+        <td>
+          ${release.accepted ? badge("available", "Accepted") : badge("failed", "Rejected")}
+          ${release.reason === null ? "" : `<span class="table__sub">${escapeHtml(release.reason)}</span>`}
+        </td>
+        <td>
+          ${
+            release.accepted
+              ? `<form method="post" action="/tv/grab">
+                  <input name="itemId" value="${String(itemId)}" type="hidden" />
+                  <input name="title" value="${escapeAttribute(release.title)}" type="hidden" />
+                  <input name="link" value="${escapeAttribute(release.link ?? "")}" type="hidden" />
+                  <button type="submit" class="button button--small button--primary">Grab</button>
+                </form>`
+              : `<span class="text-muted">—</span>`
+          }
+        </td>
+      </tr>`,
+    )
+    .join("");
 
   const qualityLadder =
     profile === null
-      ? '<p class="text-muted">No quality profile assigned to this item.</p>'
-      : `<h3 class="card__title">Quality profile: ${escapeHtml(
-          profile.name,
-        )}</h3><p class="text-muted">Cutoff: rank ${String(profile.cutoff + 1)}</p><table class="table"><thead><tr><th>#</th><th>Resolution</th><th>Source</th></tr></thead><tbody>${profile.qualities
-          .map(
-            (quality, index) =>
-              `<tr>` +
-              `<td>${String(index + 1)}</td>` +
-              `<td>${escapeHtml(quality.resolution)}</td>` +
-              `<td>${escapeHtml(quality.source)}</td>` +
-              `</tr>`,
-          )
-          .join("")}</tbody></table>`;
+      ? `<p class="text-muted">No quality profile assigned to this item. Add one in settings to rank releases.</p>`
+      : `<div class="table-wrap">
+          <table class="table">
+            <thead><tr><th class="table__num">#</th><th>Resolution</th><th>Source</th></tr></thead>
+            <tbody>${profile.qualities
+              .map(
+                (quality, index) => `<tr>
+                  <td class="table__num table__mono">${String(index + 1)}</td>
+                  <td>${escapeHtml(quality.resolution)}</td>
+                  <td>${escapeHtml(quality.source)}</td>
+                </tr>`,
+              )
+              .join("")}</tbody>
+          </table>
+        </div>
+        <p class="form__hint">Cutoff: rank ${String(profile.cutoff + 1)}. Releases below the cutoff are upgraded when a better match appears.</p>`;
 
-  const noResults =
-    results.length === 0 && query !== null && query.trim() !== ""
-      ? `<p class="text-muted">No releases found for "${escapeHtml(query)}".</p>`
-      : "";
-
-  return (
-    `<article class="card">` +
-    `<h2 class="card__title">Manual search — ${escapeHtml(itemTitle)}</h2>${
-      error === null ? "" : `<p class="form__error">${escapeHtml(error)}</p>`
-    }<form method="get" action="/tv/${escapeHtml(String(itemId))}/search" class="form mt-4">` +
-    `<div class="form__field">` +
-    `<label class="form__label" for="query">Search query</label>` +
-    `<input id="query" name="query" class="form__control" required value="${escapeHtml(
-      query ?? "",
-    )}" placeholder="e.g. Breaking Bad S01E01" />` +
-    `</div>` +
-    `<button type="submit" class="button button--primary">Search</button>` +
-    `</form>${qualityLadder}${noResults}<table class="table mt-4">` +
-    `<thead><tr><th>Release</th><th>Indexer</th><th>Resolution</th><th>Source</th><th>Codec</th><th>HDR</th><th>Language</th><th>Group</th><th>Decision</th><th>Reason</th><th></th></tr></thead>` +
-    `<tbody>${rows}</tbody>` +
-    `</table>` +
-    `</article>`
-  );
+  return `<article class="card">
+    ${sectionHead(`Manual search — ${itemTitle}`, "Operations / Search")}
+    ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
+    <form method="get" action="/tv/${String(itemId)}/search" class="form form--wide mt-4" role="search">
+      <div class="form__field">
+        <label class="form__label" for="query">Search query</label>
+        <input
+          id="query"
+          name="query"
+          class="form__control"
+          required
+          type="search"
+          value="${escapeAttribute(query ?? "")}"
+          placeholder="e.g. Breaking Bad S01E01"
+        />
+        <p class="form__hint">Passed to every enabled indexer. Accepted releases sort first.</p>
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">Search indexers</button>
+      </div>
+    </form>
+    <h3 class="form__legend mt-4">Quality profile${profile === null ? "" : `: ${escapeHtml(profile.name)}`}</h3>
+    ${qualityLadder}
+    <h3 class="form__legend mt-4">Releases</h3>
+    ${
+      results.length === 0
+        ? emptyState({
+            title: query === null || query.trim() === "" ? "No search yet" : "No releases found",
+            description:
+              query === null || query.trim() === ""
+                ? "Enter a query above to ask your indexers for candidates."
+                : `Nothing matched "${query.trim()}". Try a shorter query or check indexer health.`,
+          })
+        : `<div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Release</th>
+                  <th>Quality</th>
+                  <th>Codec</th>
+                  <th>Language</th>
+                  <th>Group</th>
+                  <th class="table__num">Seeders</th>
+                  <th class="table__num">Size</th>
+                  <th>Decision</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>`
+    }
+    <p class="form__hint mt-4"><a href="/tv/${String(itemId)}">Back to series</a> · <a href="/tv">Back to TV</a></p>
+  </article>`;
 }
 
 export interface SeriesListPageItem {
@@ -340,78 +498,76 @@ export function seriesListPage(options: {
   readonly error: string | null;
 }): string {
   const { title, filter, query, items, total, limit, offset, error } = options;
-  const pages = Math.ceil(total / limit);
-  const currentPage = Math.floor(offset / limit) + 1;
-
-  const filterButtons = Object.entries(FILTER_LABELS)
-    .map(
-      ([value, label]) => `
-      <a
-        href="${filterUrl(value, query, 0)}"
-        class="button${value === filter ? " button--primary" : ""}"
-      >
-        ${escapeHtml(label)}
-      </a>
-    `,
-    )
-    .join("");
-
-  const queryField =
-    query === null || query === ""
-      ? ""
-      : `<div class="form__field">
-          <label class="form__label" for="query">Search</label>
-          <input id="query" name="query" class="form__control" value="${escapeHtml(query)}" />
-          <input name="filter" value="${escapeHtml(filter)}" type="hidden" />
-        </div>`;
-
-  const pagination =
-    pages > 1
-      ? `
-      <div class="text-muted mt-4">
-        Showing ${String(offset + 1)}–${String(Math.min(offset + limit, total))} of ${String(total)}
-        ${currentPage > 1 ? `<a href="${filterUrl(filter, query, Math.max(0, offset - limit))}" class="button">Previous</a>` : ""}
-        ${currentPage < pages ? `<a href="${filterUrl(filter, query, offset + limit)}" class="button">Next</a>` : ""}
-      </div>`
-      : "";
 
   const rows = items
     .map(
-      (item) => `
-      <tr>
+      (item) => `<tr>
+        <td class="table__mono">${frameCode(item.id)}</td>
         <td>
-          <a href="/tv/${String(item.id)}">${escapeHtml(item.title)}${item.year === null ? "" : ` (${String(item.year)})`}</a>
+          <a href="/tv/${String(item.id)}">${escapeHtml(item.title)}</a>
+          <span class="table__sub">${item.year === null ? "Year unknown" : String(item.year)}${item.monitor ? "" : " · unmonitored"}</span>
         </td>
-        <td>
-          <span class="badge badge--${badgeClass(item.status)}">${escapeHtml(item.status)}</span>
-        </td>
-        <td>${item.monitor ? "Yes" : "No"}</td>
+        <td>${badge(item.status)}</td>
         <td>${escapeHtml(item.quality ?? "—")}</td>
-        <td>
-          <a href="/tv/${String(item.id)}" class="button">Detail</a>
+        <td class="table__num">
+          <a href="/tv/${String(item.id)}" class="button button--small">Open</a>
         </td>
-      </tr>
-    `,
+      </tr>`,
     )
     .join("");
 
-  return (
-    `<article class="card">` +
-    `<h2 class="card__title">${escapeHtml(title)}</h2>${
-      error === null ? "" : `<p class="form__error">${escapeHtml(error)}</p>`
-    }` +
-    `<form method="get" action="/tv" class="form mt-4" role="search">${
-      queryField
-    }<button type="submit" class="button button--primary">Search</button>` +
-    `</form>` +
-    `<div class="mt-4">${filterButtons}</div>` +
-    `<table class="table mt-4">` +
-    `<thead><tr><th>Title</th><th>Status</th><th>Monitored</th><th>Quality</th><th></th></tr></thead>` +
-    `<tbody>${rows}</tbody>` +
-    `</table>${pagination}` +
-    `<p class="text-muted mt-3"><a href="/tv/add">Add a series</a></p>` +
-    `</article>`
-  );
+  return `<article class="card">
+    ${sectionHead(title, `${String(total)} series`)}
+    ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
+    <div class="toolbar">
+      ${filterChips(filter, query)}
+      <form method="get" action="/tv" class="form" role="search">
+        <div class="form__field">
+          <label class="visually-hidden" for="series-query">Search series</label>
+          <input
+            id="series-query"
+            name="query"
+            class="form__control"
+            type="search"
+            value="${escapeAttribute(query ?? "")}"
+            placeholder="Search series"
+            autocomplete="off"
+          />
+          <input name="filter" value="${escapeAttribute(filter)}" type="hidden" />
+        </div>
+        <button type="submit" class="button button--small">Search</button>
+      </form>
+      <div class="toolbar__actions">
+        <a class="button button--primary" href="/tv/add">Add a series</a>
+      </div>
+    </div>
+    ${
+      rows === ""
+        ? emptyState({
+            title: query !== null && query.trim() !== "" ? "No series match" : "No series yet",
+            description:
+              query !== null && query.trim() !== ""
+                ? `Nothing in TV matches "${query.trim()}".`
+                : "Add a series and Cevarr will track new episodes against your indexers.",
+            action: { href: "/tv/add", label: "Add a series" },
+          })
+        : `<div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Frame</th>
+                  <th>Series</th>
+                  <th>Status</th>
+                  <th>Quality</th>
+                  <th class="table__num">Detail</th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>`
+    }
+    ${pagination({ filter, query, offset, limit, total })}
+  </article>`;
 }
 
 export interface SeriesDetailPage {
@@ -475,96 +631,129 @@ export function seriesDetailPage(options: {
   const { detail, error } = options;
   const { item, series, seasons, qualityProfile, mediaFiles, history } = detail;
 
-  const network = series === null ? "—" : escapeHtml(series.network);
-  const firstAirDate = series === null || series.firstAirDate === null ? "—" : series.firstAirDate;
-
   const seasonRows = seasons
     .map(
-      (season) => `
-      <tr>
-        <td>Season ${String(season.seasonNumber)}</td>
-        <td>${escapeHtml(season.title)}</td>
-        <td>${escapeHtml(String(season.episodeCount))}</td>
-        <td>${escapeHtml(String(season.monitoredEpisodeCount))}</td>
-        <td>${season.monitored ? "Yes" : "No"}</td>
+      (season) => `<tr>
+        <td class="table__mono">S${String(season.seasonNumber).padStart(2, "0")}</td>
         <td>
-          <form method="post" action="/tv/${String(item.id)}/seasons/${String(season.id)}/${season.monitored ? "unmonitor" : "monitor"}" style="display:inline">
-            <button type="submit" class="button">${season.monitored ? "Unmonitor" : "Monitor"}</button>
+          ${escapeHtml(season.title)}
+          <span class="table__sub">${String(season.monitoredEpisodeCount)} of ${String(season.episodeCount)} episodes monitored</span>
+        </td>
+        <td>${season.monitored ? badge("available", "Monitored") : badge("skipped", "Unmonitored")}</td>
+        <td>
+          <form method="post" action="/tv/${String(item.id)}/seasons/${String(season.id)}/${season.monitored ? "unmonitor" : "monitor"}">
+            <button type="submit" class="button button--small">
+              ${season.monitored ? "Unmonitor" : "Monitor"}
+            </button>
           </form>
         </td>
-      </tr>
-    `,
+      </tr>`,
     )
     .join("");
 
   const fileRows = mediaFiles
     .map(
-      (file) => `
-      <tr>
-        <td>${escapeHtml(file.relativePath)}</td>
+      (file) => `<tr>
+        <td class="table__mono">${escapeHtml(file.relativePath)}</td>
         <td>${escapeHtml(file.quality ?? "unknown")}</td>
-        <td>${escapeHtml(String(file.size))} bytes</td>
-        <td>${escapeHtml(file.importedAt)}</td>
-      </tr>
-    `,
+        <td class="table__num table__mono">${formatBytes(file.size)}</td>
+        <td>${escapeHtml(formatDateTime(file.importedAt))}</td>
+      </tr>`,
     )
     .join("");
 
   const historyRows = history
     .map(
-      (event) => `
-      <tr>
-        <td>${escapeHtml(event.createdAt)}</td>
-        <td>${escapeHtml(event.eventType)}</td>
-        <td>${escapeHtml(JSON.stringify(event.data))}</td>
-      </tr>
-    `,
+      (event) => `<tr>
+        <td>${escapeHtml(formatDateTime(event.createdAt))}</td>
+        <td>${badge(event.eventType, event.eventType)}</td>
+        <td class="table__mono">${escapeHtml(JSON.stringify(event.data))}</td>
+      </tr>`,
     )
     .join("");
 
-  return (
-    `<article class="card">` +
-    `<h2 class="card__title">${escapeHtml(item.title)}${item.year === null ? "" : ` (${String(item.year)})`}</h2>${
-      error === null ? "" : `<p class="form__error">${escapeHtml(error)}</p>`
-    }` +
-    `<p class="text-muted">${escapeHtml(item.overview)}</p>` +
-    `<table class="table mt-4">` +
-    `<tbody>` +
-    `<tr><th>Status</th><td>${escapeHtml(item.status)}</td></tr>` +
-    `<tr><th>Monitored</th><td>${item.monitor ? "Yes" : "No"}</td></tr>` +
-    `<tr><th>Network</th><td>${network}</td></tr>` +
-    `<tr><th>First air date</th><td>${escapeHtml(firstAirDate)}</td></tr>` +
-    `<tr><th>Provider</th><td>${escapeHtml(item.provider)} / ${escapeHtml(item.providerId)}</td></tr>` +
-    `<tr><th>Quality profile</th><td>${qualityProfile === null ? "None" : escapeHtml(qualityProfile.name)}</td></tr>` +
-    `</tbody>` +
-    `</table>` +
-    `<h3 class="card__title mt-4">Seasons</h3>` +
-    `<table class="table">` +
-    `<thead><tr><th>Season</th><th>Title</th><th>Episodes</th><th>Monitored eps</th><th>Season monitored</th><th></th></tr></thead>` +
-    `<tbody>${seasonRows.length === 0 ? `<tr><td colspan="6" class="text-muted">No seasons.</td></tr>` : seasonRows}</tbody>` +
-    `</table>` +
-    `<h3 class="card__title mt-4">Media files</h3>` +
-    `<table class="table mt-4">` +
-    `<thead><tr><th>Path</th><th>Quality</th><th>Size</th><th>Imported</th></tr></thead>` +
-    `<tbody>${fileRows.length === 0 ? `<tr><td colspan="4" class="text-muted">No media files.</td></tr>` : fileRows}</tbody>` +
-    `</table>` +
-    `<h3 class="card__title mt-4">History</h3>` +
-    `<table class="table mt-4">` +
-    `<thead><tr><th>Date</th><th>Event</th><th>Data</th></tr></thead>` +
-    `<tbody>${historyRows.length === 0 ? `<tr><td colspan="3" class="text-muted">No history.</td></tr>` : historyRows}</tbody>` +
-    `</table>` +
-    `<div class="mt-4">` +
-    `<form method="post" action="/tv/${String(item.id)}/refresh" style="display:inline">` +
-    `<button type="submit" class="button">Refresh metadata</button>` +
-    `</form> ` +
-    `<a href="/tv/${String(item.id)}/edit" class="button">Edit</a> ` +
-    `<a href="/tv/${String(item.id)}/search" class="button">Search</a> ` +
-    `<a href="/tv/${String(item.id)}/import" class="button">Import</a> ` +
-    `<a href="/tv/${String(item.id)}/delete" class="button button--danger">Delete</a>` +
-    `</div>` +
-    `<p class="text-muted mt-3"><a href="/tv">Back to library</a></p>` +
-    `</article>`
-  );
+  const firstAirDate = series?.firstAirDate ?? null;
+
+  return `<article class="detail">
+    <div class="detail__body">
+      <p class="page-head__code">TV / FRAME ${frameCode(item.id)}</p>
+      <h2 class="detail__title">${escapeHtml(item.title)}${item.year === null ? "" : ` (${String(item.year)})`}</h2>
+      ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
+      <p class="detail__overview">${escapeHtml(item.overview === "" ? "No overview recorded." : item.overview)}</p>
+      <div class="detail__actions">
+        <form method="post" action="/tv/${String(item.id)}/refresh">
+          <button type="submit" class="button">Refresh metadata</button>
+        </form>
+        <a href="/tv/${String(item.id)}/search" class="button button--primary">Search</a>
+        <a href="/tv/${String(item.id)}/edit" class="button">Edit</a>
+        <a href="/tv/${String(item.id)}/import" class="button">Import</a>
+        <a href="/tv/${String(item.id)}/delete" class="button button--danger">Delete</a>
+      </div>
+    </div>
+    <div class="card card--quiet">
+      <div class="facts">
+        <span class="facts__label">Status</span>
+        <span class="facts__value">${badge(item.status)}</span>
+        <span class="facts__label">Monitoring</span>
+        <span class="facts__value">${item.monitor ? "Monitored" : "Unmonitored"}</span>
+        <span class="facts__label">Network</span>
+        <span class="facts__value">${escapeHtml(series?.network ?? "—")}</span>
+        <span class="facts__label">First air date</span>
+        <span class="facts__value">${escapeHtml(firstAirDate ?? "—")}</span>
+        <span class="facts__label">Quality profile</span>
+        <span class="facts__value">${escapeHtml(qualityProfile?.name ?? "None")}</span>
+        <span class="facts__label">Root folder</span>
+        <span class="facts__value mono">${escapeHtml(item.folderPath === "" ? "—" : item.folderPath)}</span>
+        <span class="facts__label">Provider</span>
+        <span class="facts__value mono">${escapeHtml(item.provider)} / ${escapeHtml(item.providerId)}</span>
+      </div>
+    </div>
+  </article>
+  <article class="card">
+    ${sectionHead("Seasons", `${String(seasons.length)} recorded`)}
+    ${
+      seasonRows === ""
+        ? emptyState({
+            title: "No seasons",
+            description: "Refresh metadata to pull the season list from TMDB.",
+          })
+        : `<div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Season</th><th>Title</th><th>Monitoring</th><th></th></tr></thead>
+              <tbody>${seasonRows}</tbody>
+            </table>
+          </div>`
+    }
+  </article>
+  <article class="card">
+    ${sectionHead("Media files", `${String(mediaFiles.length)} imported`)}
+    ${
+      fileRows === ""
+        ? emptyState({
+            title: "No media files",
+            description: "Search for a release, or run a library scan to match existing files.",
+          })
+        : `<div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Path</th><th>Quality</th><th class="table__num">Size</th><th>Imported</th></tr></thead>
+              <tbody>${fileRows}</tbody>
+            </table>
+          </div>`
+    }
+  </article>
+  <article class="card">
+    ${sectionHead("History", `${String(history.length)} events`)}
+    ${
+      historyRows === ""
+        ? `<p class="text-muted">No history for this series yet.</p>`
+        : `<div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>When</th><th>Event</th><th>Data</th></tr></thead>
+              <tbody>${historyRows}</tbody>
+            </table>
+          </div>`
+    }
+  </article>`;
 }
 
 export function seriesEditPage(options: {
@@ -590,52 +779,49 @@ export function seriesEditPage(options: {
 
   const folderOptions = rootFolders
     .map(
-      (folder) => `
-      <option value="${String(folder.id)}"${folder.id === rootFolderId ? " selected" : ""}>${escapeHtml(
-        folder.path,
-      )}</option>
-    `,
+      (folder) =>
+        `<option value="${String(folder.id)}"${folder.id === rootFolderId ? " selected" : ""}>${escapeHtml(folder.path)}</option>`,
     )
     .join("");
 
   const profileOptions = qualityProfiles
     .map(
-      (profile) => `
-      <option value="${String(profile.id)}"${profile.id === selectedProfileId ? " selected" : ""}>${escapeHtml(
-        profile.name,
-      )}</option>
-    `,
+      (profile) =>
+        `<option value="${String(profile.id)}"${profile.id === selectedProfileId ? " selected" : ""}>${escapeHtml(profile.name)}</option>`,
     )
     .join("");
 
-  return (
-    `<article class="card">` +
-    `<h2 class="card__title">Edit series — ${escapeHtml(itemTitle)}</h2>${
-      error === null ? "" : `<p class="form__error">${escapeHtml(error)}</p>`
-    }` +
-    `<form method="post" action="/tv/${String(itemId)}/edit" class="form mt-4">` +
-    `<div class="form__field">` +
-    `<label class="form__label" for="monitor">Monitor</label>` +
-    `<select id="monitor" name="monitor" class="form__control">` +
-    `<option value="true"${monitor ? " selected" : ""}>Yes</option>` +
-    `<option value="false"${monitor ? "" : " selected"}>No</option>` +
-    `</select>` +
-    `</div>` +
-    `<div class="form__field">` +
-    `<label class="form__label" for="rootFolderId">Root folder</label>` +
-    `<select id="rootFolderId" name="rootFolderId" class="form__control">` +
-    `<option value="">None</option>${folderOptions}</select>` +
-    `</div>` +
-    `<div class="form__field">` +
-    `<label class="form__label" for="qualityProfileId">Quality profile</label>` +
-    `<select id="qualityProfileId" name="qualityProfileId" class="form__control">` +
-    `<option value="">None</option>${profileOptions}</select>` +
-    `</div>` +
-    `<button type="submit" class="button button--primary">Save</button> ` +
-    `<a href="/tv/${String(itemId)}" class="button">Cancel</a>` +
-    `</form>` +
-    `</article>`
-  );
+  return `<article class="card">
+    ${sectionHead(`Edit series — ${itemTitle}`, "Library / TV")}
+    ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
+    <form method="post" action="/tv/${String(itemId)}/edit" class="form form--wide mt-4">
+      <div class="form__field">
+        <label class="form__label" for="monitor">Monitoring</label>
+        <select id="monitor" name="monitor" class="form__control">
+          <option value="true"${monitor ? " selected" : ""}>Monitor for downloads</option>
+          <option value="false"${monitor ? "" : " selected"}>Do not monitor</option>
+        </select>
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="rootFolderId">Root folder</label>
+        <select id="rootFolderId" name="rootFolderId" class="form__control">
+          <option value="">None</option>
+          ${folderOptions}
+        </select>
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="qualityProfileId">Quality profile</label>
+        <select id="qualityProfileId" name="qualityProfileId" class="form__control">
+          <option value="">None</option>
+          ${profileOptions}
+        </select>
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">Save changes</button>
+        <a href="/tv/${String(itemId)}" class="button button--ghost">Cancel</a>
+      </div>
+    </form>
+  </article>`;
 }
 
 export function seriesDeletePage(options: {
@@ -644,21 +830,22 @@ export function seriesDeletePage(options: {
   readonly error: string | null;
 }): string {
   const { itemId, itemTitle, error } = options;
-  return (
-    `<article class="card">` +
-    `<h2 class="card__title">Delete series — ${escapeHtml(itemTitle)}</h2>${
-      error === null ? "" : `<p class="form__error">${escapeHtml(error)}</p>`
-    }` +
-    `<p class="text-muted">Deleting removes the database rows for this series, its seasons, and its episodes. Files on disk are kept unless you check "Delete files".</p>` +
-    `<form method="post" action="/tv/${String(itemId)}/delete" class="form mt-4">` +
-    `<div class="form__field">` +
-    `<label class="form__label">` +
-    `<input name="deleteFiles" type="checkbox" /> Delete files on disk` +
-    `</label>` +
-    `</div>` +
-    `<button type="submit" class="button button--danger">Delete</button> ` +
-    `<a href="/tv/${String(itemId)}" class="button">Cancel</a>` +
-    `</form>` +
-    `</article>`
-  );
+  return `<article class="card">
+    ${sectionHead(`Delete series — ${itemTitle}`, "Library / TV")}
+    ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
+    <p class="text-muted">
+      Deleting removes the database rows for this series, its seasons, and its episodes.
+      Files on disk are kept unless you tick the box below.
+    </p>
+    <form method="post" action="/tv/${String(itemId)}/delete" class="form mt-4">
+      <label class="checkbox">
+        <input name="deleteFiles" type="checkbox" />
+        <span>Delete files on disk</span>
+      </label>
+      <div class="form__actions">
+        <button type="submit" class="button button--danger">Delete series</button>
+        <a href="/tv/${String(itemId)}" class="button button--ghost">Cancel</a>
+      </div>
+    </form>
+  </article>`;
 }
