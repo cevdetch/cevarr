@@ -2,36 +2,17 @@ import type { Database } from "bun:sqlite";
 import path from "node:path";
 import pkg from "../package.json";
 import {
-  createApp,
-  withAuth,
   ensureDataDir,
   loadConfig,
   openDatabase,
   createLogger,
-  createModuleRegistry,
   loadMigrations,
   migrationKey,
   runMigrations,
-  type AppConfig,
   type Logger,
   type LogFields,
-  type ModuleContext,
-  type ModuleRegistry,
-  createTmdbClient,
-  createLibraryRepository,
-  createIndexerRegistry,
-  createReleasesRepository,
-  createDownloadRepository,
-  createDownloadService,
-  createImportPipeline,
-  createScheduler,
-  createSeenReleases,
 } from "./core";
-import { createAuthService } from "./core/auth/auth";
-import { withAuthRoutes } from "./core/auth/routes";
-import { APP_SETTINGS, createSettingsService } from "./core/settings";
-import { ALL_MODULES } from "./modules";
-import { withShellRoutes } from "./ui/routes";
+import { createCevarrApp } from "./create-app";
 
 const CORE_MIGRATIONS_DIR = path.join(import.meta.dir, "../migrations/core");
 
@@ -43,7 +24,7 @@ function fatal(logger: Logger, message: string, fields: LogFields): void {
 }
 
 function run(): void {
-  let config: AppConfig;
+  let config: ReturnType<typeof loadConfig>;
   try {
     config = loadConfig();
   } catch (error) {
@@ -52,14 +33,6 @@ function run(): void {
   }
 
   const logger = createLogger({ level: config.logLevel });
-
-  let registry: ModuleRegistry;
-  try {
-    registry = createModuleRegistry({ manifests: ALL_MODULES, activeIds: config.modules });
-  } catch (error) {
-    fatal(logger, "invalid module configuration", { error, configPath: config.configPath });
-    return;
-  }
 
   try {
     ensureDataDir(config);
@@ -77,10 +50,7 @@ function run(): void {
   }
 
   try {
-    const applied = runMigrations(db, [
-      ...loadMigrations("core", CORE_MIGRATIONS_DIR),
-      ...registry.migrations,
-    ]);
+    const applied = runMigrations(db, [...loadMigrations("core", CORE_MIGRATIONS_DIR)]);
     if (applied.length > 0) {
       logger.info("migrations applied", {
         migrations: applied.map((migration) => migrationKey(migration)),
@@ -92,137 +62,22 @@ function run(): void {
     return;
   }
 
-  const auth = createAuthService();
-  const settings = createSettingsService(db, [
-    ...APP_SETTINGS,
-    { key: "indexers.maxConcurrentSearches", default: "3" },
-    { key: "indexers.searchTimeoutMs", default: "15000" },
-    { key: "indexers.disableAfterFailures", default: "3" },
-    { key: "indexers.resultCacheMs", default: "60000" },
-  ]);
-
-  const metadata = createTmdbClient({ db, settings, logger });
-  const library = createLibraryRepository(db);
-  const indexers = createIndexerRegistry(db, logger, settings);
-  const releases = createReleasesRepository(db);
-  const downloads = createDownloadRepository(db);
-  const downloadsService = createDownloadService({
-    db,
-    downloads,
-    library,
-    releases,
-    settings,
-    logger,
-  });
-  const importPipeline = createImportPipeline({
-    db,
-    downloads,
-    library,
-    settings,
-  });
-
-  const app = createApp({
-    db,
-    logger,
-    version: pkg.version,
-    publicDir: path.join(import.meta.dir, "../public"),
-  });
-
+  let app: ReturnType<typeof createCevarrApp>;
   try {
-    app.use(
-      withAuthRoutes(app, {
-        db,
-        logger,
-        appName: settings.get("app.name") ?? "Cevarr",
-        setupRequired: () => auth.setupRequired(db),
-        createAdmin: async (username, password) => auth.createAdmin(db, username, password),
-        authenticate: async (username, password) => auth.authenticate(db, username, password),
-        createSession: (userId) => auth.createSession(db, userId),
-      }),
-    );
-  } catch (error) {
-    db.close();
-    fatal(logger, "failed to mount auth routes", { error });
-    return;
-  }
-
-  app.use(
-    withAuth(app, {
-      db,
+    app = createCevarrApp({
+      config,
       logger,
+      db,
       version: pkg.version,
-      setupRequired: () => auth.setupRequired(db),
-      createAdmin: async (username, password) => auth.createAdmin(db, username, password),
-      authenticate: async (username, password) => auth.authenticate(db, username, password),
-      createSession: (userId) => auth.createSession(db, userId),
-      getSession: (sessionId) => auth.getSession(db, sessionId),
-      rotateSession: (sessionId, userId) => auth.rotateSession(db, sessionId, userId),
-      destroySession: (sessionId) => {
-        auth.destroySession(db, sessionId);
-      },
-    }),
-  );
-
-  const seenReleases = createSeenReleases(db);
-
-  const moduleContext: ModuleContext = {
-    db,
-    config,
-    logger,
-    settings,
-    metadata,
-    library,
-    indexers,
-    releases,
-    downloads,
-    downloadsService,
-    importPipeline,
-    seenReleases,
-  };
-
-  const scheduler = createScheduler({ db, logger });
-  for (const job of registry.jobs) {
-    scheduler.register(job);
-  }
-
-  try {
-    app.use(
-      withShellRoutes(app, {
-        db,
-        logger,
-        settings,
-        metadata,
-        nav: registry.nav,
-        modules: registry.modules,
-        jobs: {
-          list: () =>
-            scheduler.list().map((job) => ({ name: job.name, intervalMs: job.intervalMs })),
-          isRunning: scheduler.isRunning,
-          run: async (jobName: string) => scheduler.run(jobName, moduleContext),
-          listRuns: scheduler.listRuns,
-        },
-      }),
-    );
+      publicDir: path.join(import.meta.dir, "../public"),
+    });
   } catch (error) {
+    fatal(logger, "invalid module configuration", { error, configPath: config.configPath });
     db.close();
-    fatal(logger, "failed to mount shell routes", { error });
     return;
   }
-
-  for (const manifest of registry.modules) {
-    try {
-      app.use(manifest.routes(moduleContext));
-    } catch (error) {
-      db.close();
-      fatal(logger, "failed to mount module", { error, module: manifest.id });
-      return;
-    }
-  }
-
-  scheduler.start(moduleContext);
-
   try {
-    app.listen({ hostname: config.host, port: config.port });
+    app.app.listen({ hostname: config.host, port: config.port });
   } catch (error) {
     db.close();
     fatal(logger, "failed to start the server", { error, host: config.host, port: config.port });
@@ -230,7 +85,7 @@ function run(): void {
   }
 
   logger.info("server listening", {
-    port: app.server?.port ?? config.port,
+    port: app.app.server?.port ?? config.port,
     dataDir: config.dataDir,
     version: pkg.version,
   });
@@ -244,10 +99,10 @@ function run(): void {
     shuttingDown = true;
     logger.info("shutting down", { signal });
 
-    scheduler.stop();
+    app.scheduler.stop();
 
     try {
-      await app.stop();
+      await app.app.stop();
       db.close();
       logger.info("shutdown complete", { signal });
     } catch (error) {
