@@ -33,3 +33,15 @@ export function validateCsrfToken(
   }
   return true;
 }
+
+const POST_FORM = /<form\b[^>]*\bmethod\s*=\s*["']post["'][^>]*>/giu;
+const CSRF_INPUT_MARKER = `name="${CSRF_FIELD}"`;
+
+export function injectCsrfFields(html: string, token: string): string {
+  return html.replaceAll(POST_FORM, (tag) => {
+    if (tag.includes(CSRF_INPUT_MARKER) || tag.includes(`name='${CSRF_FIELD}'`)) {
+      return tag;
+    }
+    return `${tag}<input type="hidden" name="${CSRF_FIELD}" value="${token}" />`;
+  });
+}

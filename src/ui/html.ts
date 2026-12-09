@@ -1,0 +1,169 @@
+export function escapeHtml(value: unknown): string {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
+    return "";
+  }
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
+export function escapeAttribute(value: unknown): string {
+  return escapeHtml(value);
+}
+
+export function cx(...values: readonly (string | false | null | undefined)[]): string {
+  return values
+    .filter((value): value is string => typeof value === "string" && value !== "")
+    .join(" ");
+}
+
+export type BadgeTone = "neutral" | "success" | "info" | "warning" | "danger";
+
+const STATUS_TONES: Record<string, BadgeTone> = {
+  available: "success",
+  imported: "success",
+  completed: "success",
+  confirmed: "success",
+  downloading: "info",
+  grabbed: "info",
+  running: "info",
+  wanted: "warning",
+  missing: "warning",
+  pending: "warning",
+  paused: "warning",
+  skipped: "neutral",
+  failed: "danger",
+  error: "danger",
+  deleted: "neutral",
+};
+
+export function statusTone(status: string): BadgeTone {
+  return STATUS_TONES[status.toLowerCase()] ?? "neutral";
+}
+
+export function badge(status: string, label?: string): string {
+  return `<span class="badge badge--${statusTone(status)}">${escapeHtml(label ?? status)}</span>`;
+}
+
+const MODULE_LABELS: Record<string, string> = {
+  movies: "Movies",
+  tv: "TV",
+};
+
+export function moduleLabel(module: string | null): string {
+  if (module === null) {
+    return "—";
+  }
+  return MODULE_LABELS[module] ?? module.toUpperCase();
+}
+
+export function moduleHref(module: string | null, itemId: number | null): string | null {
+  if (module === null || itemId === null) {
+    return null;
+  }
+  return `/${module}/${String(itemId)}`;
+}
+
+const DATE_FORMATTER_CACHE = new Map<string, Intl.DateTimeFormat>();
+
+function dateFormatter(timeZone: string): Intl.DateTimeFormat {
+  const cached = DATE_FORMATTER_CACHE.get(timeZone);
+  if (cached !== undefined) {
+    return cached;
+  }
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat("en-GB", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone,
+      hour12: false,
+    });
+  } catch {
+    formatter = new Intl.DateTimeFormat("en-GB", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "UTC",
+      hour12: false,
+    });
+  }
+  DATE_FORMATTER_CACHE.set(timeZone, formatter);
+  return formatter;
+}
+
+export function formatDateTime(value: string | null | undefined, timeZone = "UTC"): string {
+  if (value === null || value === undefined || value === "") {
+    return "—";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return dateFormatter(timeZone).format(date);
+}
+
+export function formatDay(value: string | null | undefined, timeZone = "UTC"): string {
+  if (value === null || value === undefined || value === "") {
+    return "—";
+  }
+  const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      day: "numeric",
+      month: "short",
+      weekday: "short",
+      timeZone,
+    }).format(date);
+  } catch {
+    return value;
+  }
+}
+
+export function formatBytes(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) {
+    return "—";
+  }
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let size = value;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit += 1;
+  }
+  const digits = unit === 0 ? 0 : 1;
+  return `${size.toFixed(digits)} ${units[unit]}`;
+}
+
+export function frameCode(id: number): string {
+  return String(id).padStart(4, "0");
+}
+
+export function emptyState(options: {
+  readonly title: string;
+  readonly description: string;
+  readonly action?: { readonly href: string; readonly label: string };
+}): string {
+  return `
+    <div class="empty">
+      <p class="empty__code">EMPTY FRAME</p>
+      <h3 class="empty__title">${escapeHtml(options.title)}</h3>
+      <p class="empty__text">${escapeHtml(options.description)}</p>
+      ${
+        options.action === undefined
+          ? ""
+          : `<a class="button button--primary" href="${escapeAttribute(options.action.href)}">${escapeHtml(
+              options.action.label,
+            )}</a>`
+      }
+    </div>
+  `;
+}

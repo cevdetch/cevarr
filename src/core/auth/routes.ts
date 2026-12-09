@@ -1,12 +1,15 @@
 import type { Elysia, AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../logging";
-import { HttpError, redirectTo } from "../errors";
+import { redirectTo } from "../errors";
 import { loginRateLimiter } from "./rate-limiter";
+import { authPage } from "../../ui/layout";
+import { escapeHtml } from "../../ui/html";
 
 export interface AuthRoutesDeps {
   readonly db: Readonly<Database>;
   readonly logger: Logger;
+  readonly appName?: string;
   readonly setupRequired: () => boolean;
   readonly createAdmin: (
     username: string,
@@ -19,38 +22,6 @@ export interface AuthRoutesDeps {
   };
 }
 
-function formPage(body: string): string {
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Cevarr</title>
-  <link rel="stylesheet" href="/css/app.css" />
-</head>
-<body>
-  <a href="#content" class="shell__skip-link">Skip to content</a>
-
-  <div class="shell">
-    <header class="shell__topbar">
-      <div class="shell__topbar__brand">Cevarr</div>
-    </header>
-
-    <aside class="shell__sidebar">
-      <nav class="shell__sidebar__nav" aria-label="Main navigation">
-        <a href="/setup" class="shell__sidebar__nav-link">Setup</a>
-        <a href="/login" class="shell__sidebar__nav-link">Log in</a>
-      </nav>
-    </aside>
-
-    <main class="shell__content" id="content" style="padding: var(--space-4);">
-      ${body}
-    </main>
-  </div>
-</body>
-</html>`;
-}
-
 function formValue(form: { readonly get: (name: string) => unknown }, name: string): string {
   const value = form.get(name);
   if (value === null || typeof value !== "string") {
@@ -61,31 +32,93 @@ function formValue(form: { readonly get: (name: string) => unknown }, name: stri
 
 const COOKIE_OPTIONS = `Path=/; HttpOnly; SameSite=Lax; Max-Age=${30 * 24 * 60 * 60}`;
 
+function credentialsForm(options: {
+  readonly action: string;
+  readonly submitLabel: string;
+  readonly username?: string;
+  readonly autocomplete: "username" | "current-password" | "new-password";
+  readonly error?: string;
+  readonly hint?: string;
+}): string {
+  return `<form method="post" action="${escapeHtml(options.action)}" class="form">
+    ${
+      options.error === undefined
+        ? ""
+        : `<p class="form__error" role="alert">${escapeHtml(options.error)}</p>`
+    }
+    <div class="form__field">
+      <label class="form__label" for="username">Username</label>
+      <input
+        id="username"
+        name="username"
+        class="form__control"
+        autocomplete="username"
+        value="${escapeHtml(options.username ?? "")}"
+        required
+        autofocus
+      />
+    </div>
+    <div class="form__field">
+      <label class="form__label" for="password">Password</label>
+      <input
+        id="password"
+        name="password"
+        type="password"
+        class="form__control"
+        autocomplete="${options.autocomplete}"
+        required
+      />
+      ${options.hint === undefined ? "" : `<p class="form__hint">${escapeHtml(options.hint)}</p>`}
+    </div>
+    <div class="form__actions">
+      <button type="submit" class="button button--primary">${escapeHtml(options.submitLabel)}</button>
+    </div>
+  </form>`;
+}
+
 export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
   return app
     .get("/setup", (): Response => {
       if (!deps.setupRequired()) {
         return redirectTo("/login");
       }
-      return new Response(
-        formPage(
-          `<h1 class="shell__content__title">Setup</h1><form method="post" class="form"><div class="form__field"><label class="form__label" for="username">Username</label><input id="username" name="username" class="form__control" required /></div><div class="form__field"><label class="form__label" for="password">Password</label><input id="password" name="password" type="password" class="form__control" required /></div><button type="submit" class="button button--primary">Create admin</button></form>`,
-        ),
-        {
-          status: 200,
-          headers: { "content-type": "text/html; charset=utf-8" },
-        },
-      );
+      return authPage({
+        title: "Set up Cevarr",
+        kicker: "First run",
+        appName: deps.appName,
+        body: `<p class="auth__footer" style="text-align:left;margin-bottom:1.25rem">
+          Create the single administrator account. It is stored locally; Cevarr does not
+          call home.
+        </p>${credentialsForm({
+          action: "/setup",
+          submitLabel: "Create admin",
+          autocomplete: "new-password",
+          hint: "Use at least eight characters. There is no password reset; keep it safe.",
+        })}`,
+      });
     })
     .post("/setup", async ({ request }): Promise<Response> => {
       if (!deps.setupRequired()) {
         return redirectTo("/login");
       }
       const form = await request.formData();
-      const username = formValue(form, "username");
+      const username = formValue(form, "username").trim();
       const password = formValue(form, "password");
-      if (username === "" || password === "") {
-        throw new HttpError("Username and password are required", 400);
+      if (username === "" || password.length < 8) {
+        return authPage({
+          title: "Set up Cevarr",
+          kicker: "First run",
+          appName: deps.appName,
+          status: 400,
+          body: credentialsForm({
+            action: "/setup",
+            submitLabel: "Create admin",
+            username,
+            autocomplete: "new-password",
+            error: "Enter a username and a password of at least eight characters.",
+            hint: "Use at least eight characters. There is no password reset; keep it safe.",
+          }),
+        });
       }
       const { sessionId, csrfToken } = await deps.createAdmin(username, password);
       deps.logger.info("admin created", { username });
@@ -95,42 +128,68 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
       return response;
     })
     .get("/login", (): Response => {
-      if (!deps.setupRequired()) {
-        const limited = loginRateLimiter.isLimited("unknown");
-        return new Response(
-          formPage(
-            `<h1 class="shell__content__title">Log in</h1><form method="post" class="form"><div class="form__field"><label class="form__label" for="username">Username</label><input id="username" name="username" class="form__control" required /></div><div class="form__field"><label class="form__label" for="password">Password</label><input id="password" name="password" type="password" class="form__control" required /></div>${limited ? `<p class="form__error">Too many login attempts. Try again later.</p>` : ""}<button type="submit" class="button button--primary">Log in</button></form>`,
-          ),
-          {
-            status: limited ? 429 : 200,
-            headers: { "content-type": "text/html; charset=utf-8" },
-          },
-        );
+      if (deps.setupRequired()) {
+        return redirectTo("/setup");
       }
-      return redirectTo("/setup");
+      const limited = loginRateLimiter.isLimited("unknown");
+      return authPage({
+        title: "Log in",
+        kicker: "Return to the darkroom",
+        appName: deps.appName,
+        status: limited ? 429 : 200,
+        body: credentialsForm({
+          action: "/login",
+          submitLabel: "Log in",
+          autocomplete: "current-password",
+          error: limited ? "Too many attempts. Wait a minute and try again." : undefined,
+        }),
+      });
     })
     .post("/login", async ({ request }): Promise<Response> => {
-      if (!deps.setupRequired()) {
-        const ip = "unknown";
-        if (loginRateLimiter.isLimited(ip)) {
-          throw new HttpError("Too many login attempts. Try again later.", 429);
-        }
-        const form = await request.formData();
-        const username = formValue(form, "username");
-        const password = formValue(form, "password");
-        const userId = await deps.authenticate(username, password);
-        if (userId === null) {
-          loginRateLimiter.recordFailure(ip);
-          throw new HttpError("Invalid username or password", 401);
-        }
-        loginRateLimiter.recordSuccess(ip);
-        const { sessionId, csrfToken } = deps.createSession(userId);
-        const response = redirectTo("/");
-        response.headers.set("Set-Cookie", `cevarr_session=${sessionId}; ${COOKIE_OPTIONS}`);
-        response.headers.append("Set-Cookie", `cevarr_csrf=${csrfToken}; ${COOKIE_OPTIONS}`);
-        return response;
+      if (deps.setupRequired()) {
+        return redirectTo("/setup");
       }
-      return redirectTo("/setup");
+      const ip = "unknown";
+      if (loginRateLimiter.isLimited(ip)) {
+        return authPage({
+          title: "Log in",
+          kicker: "Return to the darkroom",
+          appName: deps.appName,
+          status: 429,
+          body: credentialsForm({
+            action: "/login",
+            submitLabel: "Log in",
+            autocomplete: "current-password",
+            error: "Too many attempts. Wait a minute and try again.",
+          }),
+        });
+      }
+      const form = await request.formData();
+      const username = formValue(form, "username").trim();
+      const password = formValue(form, "password");
+      const userId = await deps.authenticate(username, password);
+      if (userId === null) {
+        loginRateLimiter.recordFailure(ip);
+        return authPage({
+          title: "Log in",
+          kicker: "Return to the darkroom",
+          appName: deps.appName,
+          status: 401,
+          body: credentialsForm({
+            action: "/login",
+            submitLabel: "Log in",
+            username,
+            autocomplete: "current-password",
+            error: "Invalid username or password.",
+          }),
+        });
+      }
+      loginRateLimiter.recordSuccess(ip);
+      const { sessionId, csrfToken } = deps.createSession(userId);
+      const response = redirectTo("/");
+      response.headers.set("Set-Cookie", `cevarr_session=${sessionId}; ${COOKIE_OPTIONS}`);
+      response.headers.append("Set-Cookie", `cevarr_csrf=${csrfToken}; ${COOKIE_OPTIONS}`);
+      return response;
     })
     .post("/logout", (): Response => {
       const response = redirectTo("/login");
