@@ -200,6 +200,7 @@ function bootTv(): {
       db: database.db,
       logger,
       settings,
+      metadata,
       nav: registry.nav,
       modules: registry.modules,
     }),

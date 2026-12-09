@@ -4,15 +4,16 @@ import type { Logger } from "../core/logging";
 import type { ModuleManifest, NavEntry } from "../core/modules";
 import type { SettingsService } from "../core/settings";
 import { createLibraryRepository } from "../core/library/repository";
+import { createScanService } from "../core/library/scan";
 import { createDownloadRepository } from "../core/downloads/repository";
 import { createReleasesRepository, defaultMovieProfile, defaultTvProfile } from "../core/releases";
 import { escapeHtml, registerModuleNavigation, shellPage } from "./layout";
-import { redirectTo } from "../core/errors";
 
 export interface ShellRoutesDeps {
   readonly db: Database;
   readonly logger: Logger;
   readonly settings: SettingsService;
+  readonly metadata: Parameters<typeof createScanService>[0]["metadata"];
   readonly nav?: readonly NavEntry[];
   readonly modules?: readonly ModuleManifest[];
   readonly jobs?: {
@@ -59,7 +60,10 @@ function redirectWithFlash(
   path: string,
   flash: { readonly type: string; readonly message: string },
 ): Response {
-  const response = redirectTo(path);
+  const response = new Response(null, {
+    status: 303,
+    headers: { location: path },
+  });
   response.headers.append(
     "Set-Cookie",
     `cevarr_flash=${encodeURIComponent(JSON.stringify(flash))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
@@ -1109,5 +1113,229 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
           settings: deps.settings,
         }),
       );
+    })
+    .get("/scan", (): Response =>
+      htmlResponse(
+        shellPage(
+          `
+          <article class="card">
+            <h2 class="card__title">Library Scan</h2>
+            <p class="text-muted">Scan a root folder and match media against TMDB.</p>
+            <form method="post" action="/scan/start" class="form mt-4">
+              <div class="form__field">
+                <label class="form__label" for="scan-module">Module</label>
+                <select id="scan-module" name="module" class="form__control" required>
+                  <option value="movies">Movies</option>
+                  <option value="tv">TV</option>
+                </select>
+              </div>
+              <div class="form__field">
+                <label class="form__label" for="scan-root-folder">Root folder</label>
+                <select id="scan-root-folder" name="rootFolderId" class="form__control" required>
+                  <option value="">Select a root folder</option>
+                </select>
+              </div>
+              <button type="submit" class="button button--primary">Start scan</button>
+            </form>
+          </article>
+        `,
+          {
+            title: "Library Scan",
+            active: "/scan",
+            settings: deps.settings,
+          },
+        ),
+      ),
+    )
+    .post("/scan/start", async ({ request }): Promise<Response> => {
+      const form = await request.formData();
+      const moduleRaw = form.get("module");
+      const rootFolderIdRaw = form.get("rootFolderId");
+      if (
+        typeof moduleRaw !== "string" ||
+        typeof rootFolderIdRaw !== "string" ||
+        rootFolderIdRaw.length === 0
+      ) {
+        return htmlResponse(
+          shellPage("Invalid request.", {
+            title: "Library Scan",
+            active: "/scan",
+            settings: deps.settings,
+          }),
+          400,
+        );
+      }
+      const module = moduleRaw === "movies" || moduleRaw === "tv" ? moduleRaw : null;
+      if (module === null) {
+        return htmlResponse(
+          shellPage("Invalid module.", {
+            title: "Library Scan",
+            active: "/scan",
+            settings: deps.settings,
+          }),
+          400,
+        );
+      }
+      const rootFolderId = Number(rootFolderIdRaw);
+      const scanService = createScanService({
+        db: deps.db,
+        library: createLibraryRepository(deps.db),
+        metadata: deps.metadata,
+        logger: deps.logger,
+      });
+      const sessionId = scanService.startScan({ rootFolderId, module });
+      deps.logger.info("scan started", { sessionId, module });
+      const flash = { type: "success" as const, message: "Scan started." };
+      return redirectWithFlash(`/scan/${sessionId}`, flash);
+    })
+    .get("/scan/:sessionId", ({ params }): Response => {
+      const sessionId = Number(params.sessionId);
+      const scanService = createScanService({
+        db: deps.db,
+        library: createLibraryRepository(deps.db),
+        metadata: deps.metadata,
+        logger: deps.logger,
+      });
+      const session = scanService.getSession(sessionId);
+      if (session === null) {
+        return htmlResponse(
+          shellPage("Scan session not found.", {
+            title: "Library Scan",
+            active: "/scan",
+            settings: deps.settings,
+          }),
+          404,
+        );
+      }
+      const results = scanService.listResults(sessionId);
+      const pending = results.filter((r) => r.status === "pending");
+      const confirmed = results.filter((r) => r.status === "confirmed");
+      const skipped = results.filter((r) => r.status === "skipped");
+      const rows = results
+        .map(
+          (result) => `
+          <tr>
+            <td>${escapeHtml(result.relativePath)}</td>
+            <td>${escapeHtml(result.matchedTitle)}</td>
+            <td>${result.matchedYear === null ? "—" : String(result.matchedYear)}</td>
+            <td>${String(result.confidence)}</td>
+            <td>${escapeHtml(result.status)}</td>
+            <td>
+              ${
+                result.status === "pending"
+                  ? `<form method="post" action="/scan/${sessionId}/results/${
+                      result.id
+                    }/confirm" style="display:inline"><button type="submit" class="button">Confirm</button></form>`
+                  : ""
+              }
+              ${
+                result.status === "pending"
+                  ? `<form method="post" action="/scan/${sessionId}/results/${
+                      result.id
+                    }/skip" style="display:inline"><button type="submit" class="button">Skip</button></form>`
+                  : ""
+              }
+            </td>
+          </tr>
+        `,
+        )
+        .join("");
+      const body = `
+        <article class="card">
+          <h2 class="card__title">Scan Session ${sessionId}</h2>
+          <p class="text-muted">
+            Module: ${escapeHtml(session.module)} — Root: ${escapeHtml(session.rootFolder)} — Status: ${escapeHtml(session.status)}
+          </p>
+          <div class="flex gap-2 mb-4">
+            <a href="/scan/${sessionId}/execute" class="button button--primary">Execute scan</a>
+            ${session.status === "completed" ? "" : `<span class="text-muted">(scan once to see results)</span>`}
+          </div>
+          <h3>Results (${results.length})</h3>
+          <table class="table">
+            <thead><tr><th>File</th><th>Match</th><th>Year</th><th>Confidence</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              ${rows}
+            </tbody>
+          </table>
+          <p class="text-muted mt-3">
+            Pending: ${pending.length} · Confirmed: ${confirmed.length} · Skipped: ${skipped.length}
+          </p>
+        </article>
+      `;
+      return htmlResponse(
+        shellPage(body, {
+          title: "Scan Session",
+          active: "/scan",
+          settings: deps.settings,
+        }),
+      );
+    })
+    .post("/scan/:sessionId/execute", async ({ params }): Promise<Response> => {
+      const sessionId = Number(params.sessionId);
+      const scanService = createScanService({
+        db: deps.db,
+        library: createLibraryRepository(deps.db),
+        metadata: deps.metadata,
+        logger: deps.logger,
+      });
+      try {
+        await scanService.executeScan(sessionId);
+      } catch (error) {
+        deps.logger.error("scan execution failed", { sessionId, error });
+        return htmlResponse(
+          shellPage(`Scan failed: ${error instanceof Error ? error.message : "unknown error"}`, {
+            title: "Library Scan",
+            active: "/scan",
+            settings: deps.settings,
+          }),
+          500,
+        );
+      }
+      deps.logger.info("scan completed", { sessionId });
+      const flash = { type: "success" as const, message: "Scan completed." };
+      return redirectWithFlash(`/scan/${sessionId}`, flash);
+    })
+    .post("/scan/:sessionId/results/:resultId/confirm", ({ params }): Response => {
+      const resultId = Number(params.resultId);
+      const scanService = createScanService({
+        db: deps.db,
+        library: createLibraryRepository(deps.db),
+        metadata: deps.metadata,
+        logger: deps.logger,
+      });
+      const results = scanService.listResults(Number(params.sessionId));
+      const result = results.find((r) => r.id === resultId);
+      if (result === undefined) {
+        return htmlResponse(
+          shellPage("Scan result not found.", {
+            title: "Library Scan",
+            active: "/scan",
+            settings: deps.settings,
+          }),
+          404,
+        );
+      }
+      scanService.confirmResult({
+        resultId,
+        matchedProviderId: result.matchedProviderId,
+        matchedTitle: result.matchedTitle,
+        matchedYear: result.matchedYear,
+        matchedType: result.matchedType === "movie" ? "movie" : "series",
+      });
+      deps.logger.info("scan result confirmed", { resultId });
+      const flash = { type: "success" as const, message: "Result confirmed." };
+      return redirectWithFlash(`/scan/${params.sessionId}`, flash);
+    })
+    .post("/scan/:sessionId/results/:resultId/skip", ({ params }): Response => {
+      const scanService = createScanService({
+        db: deps.db,
+        library: createLibraryRepository(deps.db),
+        metadata: deps.metadata,
+        logger: deps.logger,
+      });
+      scanService.skipResult(Number(params.resultId));
+      deps.logger.info("scan result skipped", { resultId: Number(params.resultId) });
+      const flash = { type: "success" as const, message: "Result skipped." };
+      return redirectWithFlash(`/scan/${params.sessionId}`, flash);
     });
 }

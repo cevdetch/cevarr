@@ -83,6 +83,7 @@ function bootMovies(): { app: ReturnType<typeof createApp>; db: TestDatabase["db
       db: database.db,
       logger,
       settings,
+      metadata,
       nav: registry.nav,
       modules: registry.modules,
     }),

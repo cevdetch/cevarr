@@ -183,6 +183,7 @@ function run(): void {
         db,
         logger,
         settings,
+        metadata,
         nav: registry.nav,
         modules: registry.modules,
         jobs: {

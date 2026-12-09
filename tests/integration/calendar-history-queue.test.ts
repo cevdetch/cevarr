@@ -8,6 +8,7 @@ import {
   createDownloadRepository,
   createDownloadService,
   createImportPipeline,
+  createSeenReleases,
   loadConfig,
   runMigrations,
   type AppConfig,
@@ -85,6 +86,7 @@ function bootAll(): { app: ReturnType<typeof createApp>; db: TestDatabase["db"] 
       db: database.db,
       logger,
       settings,
+      metadata,
       nav: registry.nav,
       modules: registry.modules,
     }),
@@ -103,6 +105,7 @@ function bootAll(): { app: ReturnType<typeof createApp>; db: TestDatabase["db"] 
         downloads,
         downloadsService,
         importPipeline,
+        seenReleases: createSeenReleases(database.db),
       }),
     );
   }

@@ -31,7 +31,7 @@ function shellApp(): { app: ReturnType<typeof createApp>; db: Database } {
     { key: "metadata.tmdbApiKey", default: "", secret: true },
   ]);
   const app = createApp({ db, logger: quietLogger(), version: "0.1.0" });
-  app.use(withShellRoutes(app, { db, logger: quietLogger(), settings }));
+  app.use(withShellRoutes(app, { db, logger: quietLogger(), settings, metadata: {} as never }));
   return { app, db };
 }
 
