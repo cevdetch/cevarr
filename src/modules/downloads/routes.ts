@@ -16,7 +16,10 @@ interface QueueRow {
   readonly module: string | null;
 }
 
-function toQueueRow(download: DownloadRow): QueueRow {
+function toQueueRow(
+  download: DownloadRow,
+  findItemModule: (itemId: number) => string | null,
+): QueueRow {
   return {
     id: download.id,
     releaseTitle: download.releaseTitle,
@@ -26,7 +29,7 @@ function toQueueRow(download: DownloadRow): QueueRow {
     error: download.error,
     attempts: download.attempts ?? 0,
     itemId: download.itemId,
-    module: download.itemId === null ? null : "movies",
+    module: download.itemId === null ? null : (findItemModule(download.itemId) ?? null),
   };
 }
 
@@ -97,9 +100,16 @@ function downloadRow(download: QueueRow | null): QueueRow[] {
 }
 
 export function downloadsRoutes(context: ModuleContext): AnyElysia {
+  const findItemModule = (itemId: number): string | null => {
+    const item = context.library.findItemById(itemId);
+    return item === null ? null : item.module;
+  };
+
   return new Elysia()
     .get("/queue", (): Response => {
-      const downloads = context.downloads.listDownloads().map((row) => toQueueRow(row));
+      const downloads = context.downloads
+        .listDownloads()
+        .map((row) => toQueueRow(row, findItemModule));
       return new Response(queuePage(downloads), {
         status: 200,
         headers: { "content-type": "text/html; charset=utf-8" },
@@ -127,7 +137,7 @@ export function downloadsRoutes(context: ModuleContext): AnyElysia {
       }
       context.downloads.updateDownload(id, { status: "paused" });
       const row = context.downloads.findDownload(id);
-      const queueRow = row === null ? null : toQueueRow(row);
+      const queueRow = row === null ? null : toQueueRow(row, findItemModule);
       return new Response(queuePage(downloadRow(queueRow)), {
         status: 200,
         headers: { "content-type": "text/html; charset=utf-8" },
@@ -155,7 +165,7 @@ export function downloadsRoutes(context: ModuleContext): AnyElysia {
       }
       context.downloads.updateDownload(id, { status: "downloading" });
       const row = context.downloads.findDownload(id);
-      const queueRow = row === null ? null : toQueueRow(row);
+      const queueRow = row === null ? null : toQueueRow(row, findItemModule);
       return new Response(queuePage(downloadRow(queueRow)), {
         status: 200,
         headers: { "content-type": "text/html; charset=utf-8" },
@@ -169,7 +179,7 @@ export function downloadsRoutes(context: ModuleContext): AnyElysia {
       }
       context.downloads.updateDownload(id, { status: "deleted" });
       const row = context.downloads.findDownload(id);
-      const queueRow = row === null ? null : toQueueRow(row);
+      const queueRow = row === null ? null : toQueueRow(row, findItemModule);
       return new Response(queuePage(downloadRow(queueRow)), {
         status: 200,
         headers: { "content-type": "text/html; charset=utf-8" },
@@ -190,7 +200,7 @@ export function downloadsRoutes(context: ModuleContext): AnyElysia {
       });
 
       const row = context.downloads.findDownload(id);
-      const queueRow = row === null ? null : toQueueRow(row);
+      const queueRow = row === null ? null : toQueueRow(row, findItemModule);
       return new Response(queuePage(downloadRow(queueRow)), {
         status: 200,
         headers: { "content-type": "text/html; charset=utf-8" },
