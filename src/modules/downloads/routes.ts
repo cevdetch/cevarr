@@ -1,4 +1,4 @@
-import type { ModuleContext } from "../../core/modules";
+import type { DownloadsDeps } from "../../core/modules";
 import type { DownloadRow } from "../../core/downloads/types";
 import { createQbittorrentAdapter } from "../../core/downloads/qbittorrent";
 import { Elysia, type AnyElysia } from "elysia";
@@ -185,7 +185,7 @@ function queueStats(downloads: readonly QueueRow[]): string {
 }
 
 function queuePage(options: {
-  readonly context: ModuleContext;
+  readonly context: DownloadsDeps;
   readonly downloads: readonly QueueRow[];
   readonly flash?: { readonly type: "success" | "error" | "info"; readonly message: string };
 }): Response {
@@ -235,7 +235,7 @@ function apiPayload(downloads: readonly QueueRow[]): string {
   });
 }
 
-export function downloadsRoutes(context: ModuleContext): AnyElysia {
+export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
   const findItemModule = (itemId: number): string | null => {
     const item = context.library.findItemById(itemId);
     return item === null ? null : item.module;
