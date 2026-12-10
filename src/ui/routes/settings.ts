@@ -1,0 +1,665 @@
+import type { Database } from "bun:sqlite";
+import type { Logger } from "../../core/logging";
+import type { SettingsService } from "../../core/settings";
+import type { ModuleManifest } from "../../core/modules";
+import { createIndexerRegistry } from "../../core/indexers/registry";
+import { createDownloadRepository } from "../../core/downloads/repository";
+import { createLibraryRepository } from "../../core/library/repository";
+import { createReleasesRepository } from "../../core/releases/repository";
+import { escapeHtml, badge, emptyState } from "../html";
+
+export interface SettingsDeps {
+  readonly db: Database;
+  readonly logger: Logger;
+  readonly settings: SettingsService;
+  readonly modules: readonly ModuleManifest[];
+}
+
+const SECTIONS = [
+  { id: "general", label: "General" },
+  { id: "metadata", label: "Metadata" },
+  { id: "indexers", label: "Indexers" },
+  { id: "download-clients", label: "Download clients" },
+  { id: "quality-profiles", label: "Quality profiles" },
+  { id: "root-folders", label: "Root folders" },
+  { id: "jobs", label: "Jobs" },
+  { id: "blocklist", label: "Blocklist" },
+  { id: "modules", label: "Modules" },
+  { id: "about", label: "About / credits" },
+] as const;
+
+export type SectionId = (typeof SECTIONS)[number]["id"];
+
+export function isSectionId(value: string | null): value is SectionId {
+  return value !== null && SECTIONS.some((item) => item.id === value);
+}
+
+export function sectionNav(active: SectionId): string {
+  return `<nav class="settings__nav" aria-label="Settings sections">${SECTIONS.map(
+    (item) => `<a
+      class="settings__link"
+      href="/settings?section=${escapeHtml(item.id)}"
+      ${item.id === active ? 'aria-current="page"' : ""}
+    >${escapeHtml(item.label)}</a>`,
+  ).join("")}</nav>`;
+}
+
+export function generalSettings(settings: SettingsService): string {
+  return `<article class="card">
+    <div class="section-head">
+      <h2 class="card__title">General</h2>
+      <span class="section-head__meta">01 / identity</span>
+    </div>
+    <form method="post" action="/settings" class="form">
+      <div class="form__field">
+        <label class="form__label" for="app-name">App name</label>
+        <input
+          id="app-name"
+          name="app.name"
+          class="form__control"
+          value="${escapeHtml(settings.get("app.name") ?? "Cevarr")}"
+          required
+        />
+        <p class="form__hint">Shown in the topbar, page titles and browser tab.</p>
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="general-timezone">Timezone</label>
+        <input
+          id="general-timezone"
+          name="general.timezone"
+          class="form__control"
+          value="${escapeHtml(settings.get("general.timezone") ?? "UTC")}"
+          required
+        />
+        <p class="form__hint">IANA name used for calendar boundaries and scheduled jobs, e.g. Europe/Berlin.</p>
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">Save changes</button>
+      </div>
+    </form>
+  </article>`;
+}
+
+export function metadataSettings(settings: SettingsService): string {
+  const masked = settings.mask("metadata.tmdbApiKey");
+  return `<article class="card">
+    <div class="section-head">
+      <h2 class="card__title">Metadata</h2>
+      <span class="section-head__meta">02 / provider</span>
+    </div>
+    <form method="post" action="/settings" class="form">
+      <input type="hidden" name="key" value="metadata.tmdbApiKey" />
+      <div class="form__field">
+        <label class="form__label" for="tmdb-key">TMDB API key</label>
+        <input
+          id="tmdb-key"
+          class="form__control"
+          type="text"
+          value="${escapeHtml(masked ?? "")}"
+          placeholder="No key saved"
+          readonly
+        />
+        <p class="form__hint">Stored value is masked. Enter a new key below to replace it.</p>
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="tmdb-key-new">New TMDB API key</label>
+        <input
+          id="tmdb-key-new"
+          name="value"
+          class="form__control"
+          type="password"
+          autocomplete="off"
+          placeholder="Paste a v3 API key"
+        />
+        <p class="form__hint">Leave blank to keep the current key. Get a key from themoviedb.org.</p>
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">Save key</button>
+        <a class="button button--ghost" href="https://www.themoviedb.org/settings/api" rel="noreferrer noopener">Get a key</a>
+      </div>
+    </form>
+    <p class="form__hint mt-4">
+      Metadata is provided by TMDB. This product uses the TMDB API but is not endorsed or
+      certified by TMDB.
+    </p>
+  </article>`;
+}
+
+export function indexersSettings(db: Database, logger: Logger, settings: SettingsService): string {
+  const registry = createIndexerRegistry(db, logger, settings);
+  const indexers = registry.list();
+  const rows = indexers
+    .map((indexer) => {
+      let test: string;
+      if (indexer.lastTestOk === null) {
+        test = '<span class="text-muted">Never tested</span>';
+      } else if (indexer.lastTestOk) {
+        test = '<span class="text-success">Last test passed</span>';
+      } else {
+        test = '<span class="text-error">Last test failed</span>';
+      }
+      return `<tr>
+        <td>
+          <span class="table__mono">${String(indexer.id)}</span>
+          <strong>${escapeHtml(indexer.name)}</strong>
+          <span class="table__sub table__mono">${escapeHtml(indexer.url)}</span>
+        </td>
+        <td>${badge(indexer.enabled ? "available" : "skipped", indexer.enabled ? "enabled" : "disabled")}</td>
+        <td>${escapeHtml(indexer.mediaScope)}</td>
+        <td>${String(indexer.priority)}</td>
+        <td>${test}</td>
+        <td>
+          <div class="flex gap-2">
+            <form method="post" action="/settings/indexers/${String(indexer.id)}/test">
+              <button type="submit" class="button button--small">Test</button>
+            </form>
+            <form method="post" action="/settings/indexers/${String(indexer.id)}/delete" data-confirm="Remove indexer ${escapeHtml(indexer.name)}?">
+              <button type="submit" class="button button--small button--danger">Remove</button>
+            </form>
+          </div>
+        </td>
+      </tr>`;
+    })
+    .join("");
+
+  return `<article class="card">
+    <div class="section-head">
+      <h2 class="card__title">Indexers</h2>
+      <span class="section-head__meta">03 / sources</span>
+    </div>
+    <p class="text-muted">
+      Torznab indexers supply release candidates. Scope limits which library an indexer is
+      searched for. Priority breaks ties when several indexers return the same release.
+    </p>
+    <form method="post" action="/settings/indexers" class="form form--wide mt-4">
+      <div class="form__field">
+        <label class="form__label" for="indexer-name">Name</label>
+        <input id="indexer-name" name="name" class="form__control" required placeholder="e.g. My tracker" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="indexer-url">Torznab URL</label>
+        <input id="indexer-url" name="url" class="form__control" type="url" required placeholder="https://tracker.example/api" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="indexer-api-key">API key</label>
+        <input id="indexer-api-key" name="apiKey" class="form__control" type="password" autocomplete="off" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="indexer-scope">Scope</label>
+        <select id="indexer-scope" name="mediaScope" class="form__control">
+          <option value="both">Movies and TV</option>
+          <option value="movies">Movies only</option>
+          <option value="tv">TV only</option>
+        </select>
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="indexer-priority">Priority</label>
+        <input id="indexer-priority" name="priority" class="form__control" type="number" min="0" max="100" value="0" />
+        <p class="form__hint">Higher numbers win ties. Leave at zero unless you run several indexers.</p>
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">Add indexer</button>
+      </div>
+    </form>
+    <div class="table-wrap">
+      <table class="table mt-4">
+        <thead><tr><th>Indexer</th><th>State</th><th>Scope</th><th>Priority</th><th>Health</th><th></th></tr></thead>
+        <tbody>${rows.length === 0 ? `<tr><td colspan="6" class="text-muted">No indexers configured yet.</td></tr>` : rows}</tbody>
+      </table>
+    </div>
+  </article>`;
+}
+
+export function downloadClientsSettings(db: Database): string {
+  const repository = createDownloadRepository(db);
+  const clients = repository.listDownloadClients();
+  const rows = clients
+    .map(
+      (client) => `<tr>
+        <td>
+          <strong>${escapeHtml(client.name)}</strong>
+          <span class="table__sub table__mono">${escapeHtml(client.type)}</span>
+        </td>
+        <td class="table__mono">${escapeHtml(client.baseUrl)}</td>
+        <td>${String(client.categoryMap.length)}</td>
+        <td>${badge(client.enabled ? "available" : "skipped", client.enabled ? "enabled" : "disabled")}</td>
+        <td>
+          <form method="post" action="/settings/download-clients/${String(client.id)}/delete" data-confirm="Remove download client ${escapeHtml(client.name)}?">
+            <button type="submit" class="button button--small button--danger">Remove</button>
+          </form>
+        </td>
+      </tr>`,
+    )
+    .join("");
+
+  return `<article class="card">
+    <div class="section-head">
+      <h2 class="card__title">Download clients</h2>
+      <span class="section-head__meta">04 / delivery</span>
+    </div>
+    <p class="text-muted">
+      Cevarr sends accepted releases to qBittorrent. Path mapping rewrites the client's remote
+      download path to a path this machine can read for import.
+    </p>
+    <form method="post" action="/settings/download-clients" class="form form--wide mt-4">
+      <div class="form__field">
+        <label class="form__label" for="download-client-name">Name</label>
+        <input id="download-client-name" name="name" class="form__control" required placeholder="e.g. qBittorrent" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="download-client-base-url">Base URL</label>
+        <input id="download-client-base-url" name="baseUrl" class="form__control" type="url" required placeholder="http://localhost:8080" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="download-client-username">Username</label>
+        <input id="download-client-username" name="username" class="form__control" autocomplete="off" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="download-client-password">Password</label>
+        <input id="download-client-password" name="password" class="form__control" type="password" autocomplete="new-password" />
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">Add client</button>
+      </div>
+    </form>
+    <div class="table-wrap">
+      <table class="table mt-4">
+        <thead><tr><th>Client</th><th>Base URL</th><th>Categories</th><th>State</th><th></th></tr></thead>
+        <tbody>${rows.length === 0 ? `<tr><td colspan="5" class="text-muted">No download clients configured.</td></tr>` : rows}</tbody>
+      </table>
+    </div>
+  </article>`;
+}
+
+export function qualityProfilesSettings(db: Database): string {
+  const repository = createReleasesRepository(db);
+  const profiles = repository.listQualityProfiles();
+  const rows = profiles
+    .map(
+      (profile) => `<tr>
+        <td><span class="table__mono">${String(profile.id)}</span> <strong>${escapeHtml(profile.name)}</strong></td>
+        <td>${escapeHtml(profile.mediaType)}</td>
+        <td class="table__num">${String(profile.qualities.length)}</td>
+        <td class="table__num">${String(profile.cutoff + 1)}</td>
+        <td>
+          <div class="flex gap-2">
+            <a class="button button--small" href="/settings/quality-profiles/${String(profile.id)}">Edit</a>
+            <form method="post" action="/settings/quality-profiles/${String(profile.id)}/delete" data-confirm="Delete quality profile ${escapeHtml(profile.name)}?">
+              <button type="submit" class="button button--small button--danger">Delete</button>
+            </form>
+          </div>
+        </td>
+      </tr>`,
+    )
+    .join("");
+
+  return `<article class="card">
+    <div class="section-head">
+      <h2 class="card__title">Quality profiles</h2>
+      <span class="section-head__meta">05 / standards</span>
+    </div>
+    <p class="text-muted">
+      A profile is an ordered ladder of qualities plus codec, HDR and language preferences.
+      The cutoff stops upgrades once a file reaches that rank.
+    </p>
+    <form method="post" action="/settings/quality-profiles" class="form form--wide mt-4">
+      <div class="form__field">
+        <label class="form__label" for="quality-profile-name">Name</label>
+        <input id="quality-profile-name" name="name" class="form__control" required placeholder="e.g. TV Standard" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="quality-profile-media-type">Media type</label>
+        <select id="quality-profile-media-type" name="mediaType" class="form__control" required>
+          <option value="movies">Movies</option>
+          <option value="tv">TV</option>
+        </select>
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">Create profile</button>
+      </div>
+    </form>
+    <div class="table-wrap">
+      <table class="table mt-4">
+        <thead><tr><th>Profile</th><th>Media type</th><th class="table__num">Qualities</th><th class="table__num">Cutoff</th><th></th></tr></thead>
+        <tbody>${rows.length === 0 ? `<tr><td colspan="5" class="text-muted">No quality profiles yet.</td></tr>` : rows}</tbody>
+      </table>
+    </div>
+  </article>`;
+}
+
+export function rootFoldersSettings(db: Database): string {
+  const repository = createLibraryRepository(db);
+  const folders = [...repository.findRootFolders("movies"), ...repository.findRootFolders("tv")];
+  const rows = folders
+    .map(
+      (folder) => `<tr>
+        <td><span class="table__mono">${String(folder.id)}</span></td>
+        <td>${escapeHtml(folder.module === "movies" ? "Movies" : "TV")}</td>
+        <td class="table__mono">${escapeHtml(folder.path)}</td>
+        <td>
+          <form method="post" action="/settings/root-folders/${String(folder.id)}/delete" data-confirm="Remove root folder ${escapeHtml(folder.path)}?">
+            <button type="submit" class="button button--small button--danger">Remove</button>
+          </form>
+        </td>
+      </tr>`,
+    )
+    .join("");
+
+  return `<article class="card">
+    <div class="section-head">
+      <h2 class="card__title">Root folders</h2>
+      <span class="section-head__meta">06 / storage</span>
+    </div>
+    <p class="text-muted">
+      Root folders are the top-level directories Cevarr scans and imports into. Add one per
+      module, or several when your library spans disks.
+    </p>
+    <form method="post" action="/settings/root-folders" class="form form--wide mt-4">
+      <div class="form__field">
+        <label class="form__label" for="root-folder-module">Module</label>
+        <select id="root-folder-module" name="module" class="form__control" required>
+          <option value="tv">TV</option>
+          <option value="movies">Movies</option>
+        </select>
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="root-folder-path">Absolute path</label>
+        <input id="root-folder-path" name="path" class="form__control" required placeholder="/data/media/tv" />
+        <p class="form__hint">Must be a directory this container can read and write.</p>
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">Add folder</button>
+      </div>
+    </form>
+    <div class="table-wrap">
+      <table class="table mt-4">
+        <thead><tr><th>#</th><th>Module</th><th>Path</th><th></th></tr></thead>
+        <tbody>${rows.length === 0 ? `<tr><td colspan="4" class="text-muted">No root folders yet. Add one before scanning.</td></tr>` : rows}</tbody>
+      </table>
+    </div>
+  </article>`;
+}
+
+export function jobsSettings(jobs?: {
+  readonly list: () => readonly { readonly name: string; readonly intervalMs?: number }[];
+  readonly isRunning: (jobName: string) => boolean;
+  readonly run: (jobName: string) => Promise<void>;
+  readonly listRuns: (options?: {
+    readonly jobName?: string;
+    readonly limit?: number;
+  }) => readonly {
+    readonly jobName: string;
+    readonly startedAt: string;
+    readonly finishedAt: string | null;
+    readonly status: string;
+    readonly error: string | null;
+  }[];
+}): string {
+  const jobDefinitions = jobs?.list() ?? [];
+  const rows = jobDefinitions
+    .map((job) => {
+      const running = jobs?.isRunning(job.name) === true;
+      return `<tr>
+        <td class="table__mono">${escapeHtml(job.name)}</td>
+        <td>${
+          job.intervalMs === undefined
+            ? "Manual only"
+            : `${String(Math.trunc(job.intervalMs / 1000 / 60))} min`
+        }</td>
+        <td>${running ? badge("running") : badge("pending", "idle")}</td>
+        <td>
+          <form method="post" action="/settings/jobs/${escapeHtml(job.name)}/run">
+            <button type="submit" class="button button--small button--primary" ${
+              running ? "disabled" : ""
+            }>Run now</button>
+          </form>
+        </td>
+      </tr>`;
+    })
+    .join("");
+
+  const runs = jobs?.listRuns({ limit: 20 }) ?? [];
+  const runRows = runs
+    .map(
+      (run) => `<tr>
+        <td class="table__mono">${escapeHtml(run.jobName)}</td>
+        <td class="table__mono">${escapeHtml(run.startedAt)}</td>
+        <td class="table__mono">${escapeHtml(run.finishedAt ?? "—")}</td>
+        <td>${escapeHtml(run.status)}</td>
+        <td>
+          ${run.error ?? `—`}
+        </td>
+      </tr>`,
+    )
+    .join("");
+
+  return `<article class="card">
+    <div class="section-head">
+      <h2 class="card__title">Jobs</h2>
+      <span class="section-head__meta">07 / scheduler</span>
+    </div>
+    <p class="text-muted">
+      Scheduled jobs keep your library current. Run a job manually from here, or review
+      recent runs to check for failures.
+    </p>
+    <div class="table-wrap">
+      <table class="table mt-4">
+        <thead><tr><th>Job</th><th>Cadence</th><th>State</th><th></th></tr></thead>
+        <tbody>
+          ${
+            jobDefinitions.length === 0
+              ? `<tr><td colspan="4" class="text-muted">No jobs defined yet.</td></tr>`
+              : rows
+          }
+        </tbody>
+      </table>
+    </div>
+    <div class="table-wrap mt-4">
+      <table class="table mt-4">
+        <thead>
+          <tr><th>Job</th><th>Started</th><th>Finished</th><th>Status</th><th>Error</th></tr>
+        </thead>
+        <tbody>
+          ${
+            runs.length === 0
+              ? `<tr><td colspan="5" class="text-muted">No runs yet.</td></tr>`
+              : runRows
+          }
+        </tbody>
+      </table>
+    </div>
+  </article>`;
+}
+
+export function blocklistSettings(db: Database): string {
+  const repository = createReleasesRepository(db);
+  const entries = repository.listBlocklist();
+  const rows = entries
+    .map(
+      (entry) => `<tr>
+        <td>${escapeHtml(entry.release_title)}</td>
+        <td class="table__mono">${entry.item_id === null ? "—" : String(entry.item_id)}</td>
+        <td class="table__mono">${entry.indexer_id === null ? "—" : String(entry.indexer_id)}</td>
+        <td>${escapeHtml(entry.reason)}</td>
+        <td>
+          <form method="post" action="/settings/blocklist/${String(entry.id)}/remove">
+            <button type="submit" class="button button--small">Allow again</button>
+          </form>
+        </td>
+      </tr>`,
+    )
+    .join("");
+
+  return `<article class="card">
+    <div class="section-head">
+      <h2 class="card__title">Blocklist</h2>
+      <span class="section-head__meta">08 / rejects</span>
+    </div>
+    <p class="text-muted">
+      Failed releases are blocklisted automatically. Remove an entry to let Cevarr try that
+      release again.
+    </p>
+    <div class="table-wrap">
+      <table class="table mt-4">
+        <thead><tr><th>Release</th><th>Item</th><th>Indexer</th><th>Reason</th><th></th></tr></thead>
+        <tbody>${rows.length === 0 ? `<tr><td colspan="5" class="text-muted">No blocklisted releases.</td></tr>` : rows}</tbody>
+      </table>
+    </div>
+  </article>`;
+}
+
+export function modulesSettings(modules: readonly ModuleManifest[]): string {
+  const items =
+    modules.length === 0
+      ? emptyState({
+          title: "No modules active",
+          description: "Add modules to cevarr.config.json and restart Cevarr.",
+        })
+      : `<ul class="list">${modules
+          .map((manifest) => {
+            const requires =
+              manifest.requires === undefined || manifest.requires.length === 0
+                ? ""
+                : `<span class="table__sub">Requires: ${manifest.requires.map((id) => escapeHtml(id)).join(", ")}</span>`;
+            return `<li class="list__item" data-module-id="${escapeHtml(manifest.id)}">
+              <div>
+                <p class="list__title">${escapeHtml(manifest.name)}</p>
+                <span class="list__meta">${escapeHtml(manifest.id)}</span>
+                ${requires}
+              </div>
+              ${badge("available", "active")}
+            </li>`;
+          })
+          .join("")}</ul>`;
+
+  return `<article class="card">
+    <div class="section-head">
+      <h2 class="card__title">Modules</h2>
+      <span class="section-head__meta">09 / extensions</span>
+    </div>
+    <p class="text-muted">
+      Modules are chosen when Cevarr is installed. Activation is applied at boot, so
+      changing it requires editing <code>cevarr.config.json</code> and restarting Cevarr.
+    </p>
+    <h3 class="card__title mt-4">Active modules</h3>
+    ${items}
+  </article>`;
+}
+
+export function aboutSettings(settings: SettingsService): string {
+  return `<article class="card">
+    <div class="section-head">
+      <h2 class="card__title">About / credits</h2>
+      <span class="section-head__meta">10 / colophon</span>
+    </div>
+    <p>
+      Cevarr is a self-hosted media library. It watches your shows and films, searches
+      indexers, sends releases to a download client, and files the results into your library.
+    </p>
+    <h3 class="card__title mt-4">Metadata</h3>
+    <p class="text-muted">
+      Metadata and artwork come from TMDB. This product uses the TMDB API but is not endorsed
+      or certified by TMDB.
+    </p>
+    <p><a href="https://www.themoviedb.org/" rel="noreferrer noopener">themoviedb.org</a></p>
+    <p><a href="https://developer.themoviedb.org/docs/terms-of-use" rel="noreferrer noopener">TMDB terms of use</a></p>
+    <div class="facts mt-4">
+      <span class="facts__label">TMDB key</span>
+      <span class="facts__value mono">${escapeHtml(settings.mask("metadata.tmdbApiKey") ?? "Not configured")}</span>
+      <span class="facts__label">Interface</span>
+      <span class="facts__value">Server-rendered HTML, vanilla CSS and JavaScript</span>
+      <span class="facts__label">Storage</span>
+      <span class="facts__value">SQLite, local to this machine</span>
+    </div>
+  </article>`;
+}
+
+export function settingsSection(options: {
+  readonly section: SectionId;
+  readonly settings: SettingsService;
+  readonly modules: readonly ModuleManifest[];
+  readonly db: Database;
+  readonly jobs?: {
+    readonly list: () => readonly { readonly name: string; readonly intervalMs?: number }[];
+    readonly isRunning: (jobName: string) => boolean;
+    readonly run: (jobName: string) => Promise<void>;
+    readonly listRuns: (options?: {
+      readonly jobName?: string;
+      readonly limit?: number;
+    }) => readonly {
+      readonly jobName: string;
+      readonly startedAt: string;
+      readonly finishedAt: string | null;
+      readonly status: string;
+      readonly error: string | null;
+    }[];
+  };
+  readonly logger: Logger;
+}): string {
+  switch (options.section) {
+    case "general": {
+      return generalSettings(options.settings);
+    }
+    case "metadata": {
+      return metadataSettings(options.settings);
+    }
+    case "indexers": {
+      return indexersSettings(options.db, options.logger, options.settings);
+    }
+    case "download-clients": {
+      return downloadClientsSettings(options.db);
+    }
+    case "quality-profiles": {
+      return qualityProfilesSettings(options.db);
+    }
+    case "root-folders": {
+      return rootFoldersSettings(options.db);
+    }
+    case "jobs": {
+      return jobsSettings(options.jobs);
+    }
+    case "blocklist": {
+      return blocklistSettings(options.db);
+    }
+    case "modules": {
+      return modulesSettings(options.modules);
+    }
+    case "about": {
+      return aboutSettings(options.settings);
+    }
+    default: {
+      throw new Error(`Unknown settings section "${options.section as string}"`);
+    }
+  }
+}
+
+export function settingsPage(options: {
+  readonly section: SectionId;
+  readonly settings: SettingsService;
+  readonly modules: readonly ModuleManifest[];
+  readonly db: Database;
+  readonly jobs?: {
+    readonly list: () => readonly { readonly name: string; readonly intervalMs?: number }[];
+    readonly isRunning: (jobName: string) => boolean;
+    readonly run: (jobName: string) => Promise<void>;
+    readonly listRuns: (options?: {
+      readonly jobName?: string;
+      readonly limit?: number;
+    }) => readonly {
+      readonly jobName: string;
+      readonly startedAt: string;
+      readonly finishedAt: string | null;
+      readonly status: string;
+      readonly error: string | null;
+    }[];
+  };
+  readonly logger: Logger;
+}): string {
+  const { section, settings, modules, db, jobs, logger } = options;
+  return `<div class="settings">
+    ${sectionNav(section)}
+    <div class="settings__panel">
+      ${settingsSection({ section, settings, modules, db, jobs, logger })}
+    </div>
+  </div>`;
+}
