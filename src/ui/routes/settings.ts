@@ -15,6 +15,22 @@ export interface SettingsDeps {
   readonly modules: readonly ModuleManifest[];
 }
 
+export interface JobsBridge {
+  readonly list: () => readonly { readonly name: string; readonly intervalMs?: number }[];
+  readonly isRunning: (jobName: string) => boolean;
+  readonly run: (jobName: string) => Promise<void>;
+  readonly listRuns: (options?: {
+    readonly jobName?: string;
+    readonly limit?: number;
+  }) => readonly {
+    readonly jobName: string;
+    readonly startedAt: string;
+    readonly finishedAt: string | null;
+    readonly status: string;
+    readonly error: string | null;
+  }[];
+}
+
 const SECTIONS = [
   { id: "general", label: "General" },
   { id: "metadata", label: "Metadata" },
@@ -380,21 +396,7 @@ export function rootFoldersSettings(db: Database): string {
   </article>`;
 }
 
-export function jobsSettings(jobs?: {
-  readonly list: () => readonly { readonly name: string; readonly intervalMs?: number }[];
-  readonly isRunning: (jobName: string) => boolean;
-  readonly run: (jobName: string) => Promise<void>;
-  readonly listRuns: (options?: {
-    readonly jobName?: string;
-    readonly limit?: number;
-  }) => readonly {
-    readonly jobName: string;
-    readonly startedAt: string;
-    readonly finishedAt: string | null;
-    readonly status: string;
-    readonly error: string | null;
-  }[];
-}): string {
+export function jobsSettings(jobs?: JobsBridge): string {
   const jobDefinitions = jobs?.list() ?? [];
   const rows = jobDefinitions
     .map((job) => {
@@ -579,21 +581,7 @@ export function settingsSection(options: {
   readonly settings: SettingsService;
   readonly modules: readonly ModuleManifest[];
   readonly db: Database;
-  readonly jobs?: {
-    readonly list: () => readonly { readonly name: string; readonly intervalMs?: number }[];
-    readonly isRunning: (jobName: string) => boolean;
-    readonly run: (jobName: string) => Promise<void>;
-    readonly listRuns: (options?: {
-      readonly jobName?: string;
-      readonly limit?: number;
-    }) => readonly {
-      readonly jobName: string;
-      readonly startedAt: string;
-      readonly finishedAt: string | null;
-      readonly status: string;
-      readonly error: string | null;
-    }[];
-  };
+  readonly jobs?: JobsBridge;
   readonly logger: Logger;
 }): string {
   switch (options.section) {
@@ -638,21 +626,7 @@ export function settingsPage(options: {
   readonly settings: SettingsService;
   readonly modules: readonly ModuleManifest[];
   readonly db: Database;
-  readonly jobs?: {
-    readonly list: () => readonly { readonly name: string; readonly intervalMs?: number }[];
-    readonly isRunning: (jobName: string) => boolean;
-    readonly run: (jobName: string) => Promise<void>;
-    readonly listRuns: (options?: {
-      readonly jobName?: string;
-      readonly limit?: number;
-    }) => readonly {
-      readonly jobName: string;
-      readonly startedAt: string;
-      readonly finishedAt: string | null;
-      readonly status: string;
-      readonly error: string | null;
-    }[];
-  };
+  readonly jobs?: JobsBridge;
   readonly logger: Logger;
 }): string {
   const { section, settings, modules, db, jobs, logger } = options;
