@@ -3,9 +3,9 @@ import { Elysia, type AnyElysia, NotFound } from "elysia";
 import type { Logger } from "./logging";
 import { errorToStatus, redirectTo } from "./errors";
 import { errorPage } from "../ui/error";
+import { clearCsrfCookie, clearSessionCookie, parseSessionId } from "./auth/sessions";
 import { csrfFieldName, csrfHeaderName, injectCsrfFields, validateCsrfToken } from "./auth/csrf";
 import { clearFlashCookie, injectFlash, readFlash } from "../ui/flash";
-import { parseSessionId } from "./auth/sessions";
 import { staticFileResponse } from "./static";
 
 export interface AppDependencies {
@@ -91,14 +91,6 @@ function htmlResponse(status: number, title: string, message: string): Response 
     status,
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
   });
-}
-
-function clearSessionCookie(): string {
-  return "cevarr_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
-}
-
-function clearCsrfCookie(): string {
-  return "cevarr_csrf=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
 }
 
 export function createApp(deps: AppDependencies): AnyElysia {
@@ -187,9 +179,7 @@ export function withAuth(app: AnyElysia, deps: AuthAppDependencies): AnyElysia {
       const session = deps.getSession(sessionId);
       if (session === null) {
         const response = redirectTo(deps.setupRequired() ? "/setup" : "/login");
-        response.headers.append("Set-Cookie", clearSessionCookie());
-        response.headers.append("Set-Cookie", clearCsrfCookie());
-        return response;
+        return clearSessionCookie(clearCsrfCookie(response));
       }
 
       sessions.set(req, session);
