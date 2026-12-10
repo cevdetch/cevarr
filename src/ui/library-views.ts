@@ -323,6 +323,7 @@ export function libraryImportFormPage(options: LibraryImportFormPageOptions): st
 }
 
 export interface LibraryManualSearchPageOptions {
+  readonly module: "tv" | "movies";
   readonly itemId: number;
   readonly itemTitle: string;
   readonly query: string | null;
@@ -351,7 +352,7 @@ export interface LibraryManualSearchPageOptions {
 }
 
 export function libraryManualSearchPage(options: LibraryManualSearchPageOptions): string {
-  const { itemId, itemTitle, query, results, error, profile } = options;
+  const { module, itemId, itemTitle, query, results, error, profile } = options;
 
   const rows = results
     .map(
@@ -373,7 +374,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
         <td>
           ${
             release.accepted
-              ? `<form method="post" action="/tv/grab">
+              ? `<form method="post" action="/${module}/grab">
                   <input name="itemId" value="${String(itemId)}" type="hidden" />
                   <input name="title" value="${escapeAttribute(release.title)}" type="hidden" />
                   <input name="link" value="${escapeAttribute(release.link ?? "")}" type="hidden" />
@@ -408,7 +409,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
   return `<article class="card">
     ${librarySectionHead(`Manual search — ${itemTitle}`, "Operations / Search")}
     ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
-    <form method="get" action="/tv/${String(itemId)}/search" class="form form--wide mt-4" role="search">
+    <form method="get" action="/${module}/${String(itemId)}/search" class="form form--wide mt-4" role="search">
       <div class="form__field">
         <label class="form__label" for="query">Search query</label>
         <input
@@ -418,7 +419,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
           required
           type="search"
           value="${escapeAttribute(query ?? "")}"
-          placeholder="e.g. Breaking Bad S01E01"
+          placeholder="e.g. ${module === "tv" ? "Breaking Bad S01E01" : "The Matrix 1080p"}"
         />
         <p class="form__hint">Passed to every enabled indexer. Accepted releases sort first.</p>
       </div>
@@ -457,6 +458,6 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             </table>
           </div>`
     }
-    <p class="form__hint mt-4"><a href="/tv/${String(itemId)}">Back to series</a> · <a href="/tv">Back to TV</a></p>
+    <p class="form__hint mt-4"><a href="/${module}/${String(itemId)}">Back to ${module === "tv" ? "series" : "movie"}</a> · <a href="/${module}">Back to ${module === "tv" ? "TV" : "movies"}</a></p>
   </article>`;
 }

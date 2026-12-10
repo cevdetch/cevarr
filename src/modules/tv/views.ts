@@ -218,7 +218,7 @@ export interface ManualSearchPageOptions {
 }
 
 export function manualSearchPage(options: ManualSearchPageOptions): string {
-  return libraryManualSearchPage(options);
+  return libraryManualSearchPage({ module: "tv", ...options });
 }
 
 export interface SeriesListPageItem {

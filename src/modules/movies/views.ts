@@ -10,7 +10,9 @@ import {
 import {
   libraryAddErrorPage,
   libraryAddPage,
+  libraryImportFormPage,
   libraryListPage,
+  libraryManualSearchPage,
   libraryNotFoundCard,
   librarySectionHead,
 } from "../../ui/library-views";
@@ -144,61 +146,7 @@ export interface ImportFormPageOptions {
 }
 
 export function importFormPage(options: ImportFormPageOptions): string {
-  const { itemId, itemTitle, module, downloads, error } = options;
-  const rows = downloads
-    .map(
-      (download) => `<tr>
-        <td class="table__mono">${frameCode(download.id)}</td>
-        <td>${escapeHtml(download.releaseTitle)}</td>
-        <td>${badge(download.status)}</td>
-        <td>
-          <form method="post" action="/${escapeAttribute(module)}/${String(itemId)}/import">
-            <input name="downloadId" value="${String(download.id)}" type="hidden" />
-            <input name="sourcePath" value="" type="hidden" />
-            <button type="submit" class="button button--small">Import</button>
-          </form>
-        </td>
-      </tr>`,
-    )
-    .join("");
-
-  return `<article class="card">
-    ${librarySectionHead(`Manual import — ${itemTitle}`, "Library / Import")}
-    ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
-    <p class="text-muted">
-      Enter the completed download's source path and import it into the library. Cevarr copies
-      the files to the item's root folder and records the quality.
-    </p>
-    <form method="post" action="/${escapeAttribute(module)}/${String(itemId)}/import" class="form form--wide mt-4">
-      <div class="form__field">
-        <label class="form__label" for="sourcePath">Source path</label>
-        <input
-          id="sourcePath"
-          name="sourcePath"
-          class="form__control"
-          required
-          placeholder="e.g. /downloads/The Matrix (1999)/The.Matrix.1999.1080p.mkv"
-        />
-        <p class="form__hint">A file or a directory. Directories are imported recursively.</p>
-      </div>
-      <input name="downloadId" value="" type="hidden" />
-      <div class="form__actions">
-        <button type="submit" class="button button--primary">Import</button>
-      </div>
-    </form>
-    <h3 class="form__legend mt-4">Completed downloads</h3>
-    ${
-      rows === ""
-        ? `<p class="text-muted">No completed downloads for this item. Wait for the queue, or import from a path above.</p>`
-        : `<div class="table-wrap">
-            <table class="table">
-              <thead><tr><th>#</th><th>Release</th><th>Status</th><th></th></tr></thead>
-              <tbody>${rows}</tbody>
-            </table>
-          </div>`
-    }
-    <p class="form__hint mt-4"><a href="/movies/${String(itemId)}">Back to movie</a> · <a href="/movies">Back to movies</a></p>
-  </article>`;
+  return libraryImportFormPage(options);
 }
 
 export interface ManualSearchPageOptions {
@@ -230,114 +178,7 @@ export interface ManualSearchPageOptions {
 }
 
 export function manualSearchPage(options: ManualSearchPageOptions): string {
-  const { itemId, itemTitle, query, results, error, profile } = options;
-
-  const rows = results
-    .map(
-      (release) => `<tr>
-        <td>
-          <span class="table__truncate" title="${escapeAttribute(release.title)}">${escapeHtml(release.title)}</span>
-          <span class="table__sub">${escapeHtml(release.indexer)}${release.publishDate === null ? "" : ` · ${escapeHtml(release.publishDate)}`}</span>
-        </td>
-        <td>${escapeHtml(release.resolution ?? "—")}<span class="table__sub">${escapeHtml(release.source ?? "—")}</span></td>
-        <td class="table__mono">${escapeHtml(release.codec ?? "—")}${release.hdr === null ? "" : `<span class="table__sub">${escapeHtml(release.hdr)}</span>`}</td>
-        <td>${escapeHtml(release.language ?? "—")}</td>
-        <td>${escapeHtml(release.releaseGroup ?? "—")}</td>
-        <td class="table__num table__mono">${String(release.seeders)}</td>
-        <td class="table__num table__mono">${formatBytes(release.size)}</td>
-        <td>
-          ${release.accepted ? badge("available", "Accepted") : badge("failed", "Rejected")}
-          ${release.reason === null ? "" : `<span class="table__sub">${escapeHtml(release.reason)}</span>`}
-        </td>
-        <td>
-          ${
-            release.accepted
-              ? `<form method="post" action="/movies/grab">
-                  <input name="itemId" value="${String(itemId)}" type="hidden" />
-                  <input name="title" value="${escapeAttribute(release.title)}" type="hidden" />
-                  <input name="link" value="${escapeAttribute(release.link ?? "")}" type="hidden" />
-                  <button type="submit" class="button button--small button--primary">Grab</button>
-                </form>`
-              : `<span class="text-muted">—</span>`
-          }
-        </td>
-      </tr>`,
-    )
-    .join("");
-
-  const qualityLadder =
-    profile === null
-      ? `<p class="text-muted">No quality profile assigned to this item. Add one in settings to rank releases.</p>`
-      : `<div class="table-wrap">
-          <table class="table">
-            <thead><tr><th class="table__num">#</th><th>Resolution</th><th>Source</th></tr></thead>
-            <tbody>${profile.qualities
-              .map(
-                (quality, index) => `<tr>
-                  <td class="table__num table__mono">${String(index + 1)}</td>
-                  <td>${escapeHtml(quality.resolution)}</td>
-                  <td>${escapeHtml(quality.source)}</td>
-                </tr>`,
-              )
-              .join("")}</tbody>
-          </table>
-        </div>
-        <p class="form__hint">Cutoff: rank ${String(profile.cutoff + 1)}. Releases below the cutoff are upgraded when a better match appears.</p>`;
-
-  return `<article class="card">
-    ${librarySectionHead(`Manual search — ${itemTitle}`, "Operations / Search")}
-    ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
-    <form method="get" action="/movies/${String(itemId)}/search" class="form form--wide mt-4" role="search">
-      <div class="form__field">
-        <label class="form__label" for="query">Search query</label>
-        <input
-          id="query"
-          name="query"
-          class="form__control"
-          required
-          type="search"
-          value="${escapeAttribute(query ?? "")}"
-          placeholder="e.g. The Matrix 1080p"
-        />
-        <p class="form__hint">Passed to every enabled indexer. Accepted releases sort first.</p>
-      </div>
-      <div class="form__actions">
-        <button type="submit" class="button button--primary">Search indexers</button>
-      </div>
-    </form>
-    <h3 class="form__legend mt-4">Quality profile${profile === null ? "" : `: ${escapeHtml(profile.name)}`}</h3>
-    ${qualityLadder}
-    <h3 class="form__legend mt-4">Releases</h3>
-    ${
-      results.length === 0
-        ? emptyState({
-            title: query === null || query.trim() === "" ? "No search yet" : "No releases found",
-            description:
-              query === null || query.trim() === ""
-                ? "Enter a query above to ask your indexers for candidates."
-                : `Nothing matched "${query.trim()}". Try a shorter query or check indexer health.`,
-          })
-        : `<div class="table-wrap">
-            <table class="table">
-              <thead>
-                <tr>
-                  <th>Release</th>
-                  <th>Quality</th>
-                  <th>Codec</th>
-                  <th>Language</th>
-                  <th>Group</th>
-                  <th class="table__num">Seeders</th>
-                  <th class="table__num">Size</th>
-                  <th>Decision</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>${rows}</tbody>
-            </table>
-          </div>`
-    }
-    <p class="form__hint mt-4"><a href="/movies/${String(itemId)}">Back to movie</a> · <a href="/movies">Back to movies</a></p>
-  </article>`;
+  return libraryManualSearchPage({ module: "movies", ...options });
 }
 
 export interface MovieListPageItem {
