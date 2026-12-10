@@ -7,121 +7,24 @@ import {
   formatDateTime,
   frameCode,
 } from "../../ui/html";
-
-const FILTER_LABELS: Record<string, string> = {
-  all: "All",
-  monitored: "Monitored",
-  missing: "Missing",
-  downloading: "Downloading",
-};
+import {
+  libraryAddErrorPage,
+  libraryAddPage,
+  libraryListPage,
+  libraryNotFoundCard,
+  librarySectionHead,
+} from "../../ui/library-views";
 
 export function movieNotFoundCard(itemId: number): string {
-  return `<article class="card">
-    <p class="error-code">404</p>
-    <h2 class="card__title">Movie not found</h2>
-    <p class="text-muted">Frame ${frameCode(itemId)} is not in the library.</p>
-    <a href="/movies" class="button button--primary">Back to movies</a>
-  </article>`;
-}
-
-export function filterUrl(filter: string, query: string | null, offset: number): string {
-  const params = new URLSearchParams({ filter, offset: String(offset) });
-  if (query !== null && query !== "") {
-    params.set("query", query);
-  }
-  return `/movies?${params.toString()}`;
-}
-
-function sectionHead(title: string, meta: string): string {
-  return `<div class="section-head">
-    <h2 class="card__title">${escapeHtml(title)}</h2>
-    <span class="section-head__meta">${escapeHtml(meta)}</span>
-  </div>`;
-}
-
-function filterChips(filter: string, query: string | null): string {
-  return `<nav class="chips" aria-label="Library filters">${Object.entries(FILTER_LABELS)
-    .map(
-      ([value, label]) => `<a
-        class="chip${value === filter ? " chip--current" : ""}"
-        href="${escapeAttribute(filterUrl(value, query, 0))}"
-        ${value === filter ? 'aria-current="page"' : ""}
-      >${escapeHtml(label)}</a>`,
-    )
-    .join("")}</nav>`;
-}
-
-function pagination(options: {
-  readonly filter: string;
-  readonly query: string | null;
-  readonly offset: number;
-  readonly limit: number;
-  readonly total: number;
-}): string {
-  const { filter, query, offset, limit, total } = options;
-  const pages = Math.max(1, Math.ceil(total / limit));
-  const currentPage = Math.floor(offset / limit) + 1;
-  const first = total === 0 ? 0 : offset + 1;
-  const last = Math.min(offset + limit, total);
-  return `<div class="pagination">
-    <span class="pagination__status">Showing ${String(first)}–${String(last)} of ${String(total)} · page ${String(currentPage)} of ${String(pages)}</span>
-    <span class="pagination__links">
-      ${
-        currentPage > 1
-          ? `<a class="button button--small" href="${escapeAttribute(filterUrl(filter, query, Math.max(0, offset - limit)))}">Previous</a>`
-          : ""
-      }
-      ${
-        currentPage < pages
-          ? `<a class="button button--small" href="${escapeAttribute(filterUrl(filter, query, offset + limit))}">Next</a>`
-          : ""
-      }
-    </span>
-  </div>`;
+  return libraryNotFoundCard("movies", itemId);
 }
 
 export function movieAddPage(tmdbApiKeyMasked: string): string {
-  return `<article class="card">
-    ${sectionHead("Add movie", "Acquire / Movies")}
-    <p class="text-muted">
-      Search TMDB for a film. You choose the root folder and quality profile on the next
-      step before anything is written to disk.
-    </p>
-    <form method="get" action="/movies/add" class="form form--wide mt-4" role="search">
-      <div class="form__field">
-        <label class="form__label" for="query">Movie title</label>
-        <input
-          id="query"
-          name="query"
-          class="form__control"
-          type="search"
-          required
-          autofocus
-          autocomplete="off"
-          placeholder="e.g. The Matrix"
-        />
-        <p class="form__hint">Search is sent to TMDB only. Cevarr stores matches after you add them.</p>
-      </div>
-      <div class="form__actions">
-        <button type="submit" class="button button--primary">Search TMDB</button>
-      </div>
-    </form>
-    <p class="form__hint mt-4">
-      TMDB key: <span class="mono">${escapeHtml(tmdbApiKeyMasked === "" ? "not configured" : tmdbApiKeyMasked)}</span>
-      · <a href="/settings?section=metadata">Configure metadata</a>
-    </p>
-  </article>`;
+  return libraryAddPage("movies", tmdbApiKeyMasked);
 }
 
 export function addErrorPage(message: string): string {
-  return `<article class="card">
-    ${sectionHead("Add movie", "Acquire / Movies")}
-    <p class="form__error" role="alert">${escapeHtml(message)}</p>
-    <div class="form__actions">
-      <a href="/movies/add" class="button button--primary">Try another search</a>
-      <a href="/movies" class="button button--ghost">Back to movies</a>
-    </div>
-  </article>`;
+  return libraryAddErrorPage("movies", message);
 }
 
 export interface MovieConfigurePageOptions {
@@ -164,7 +67,7 @@ export function movieConfigurePage(options: MovieConfigurePageOptions): string {
     .join("");
 
   return `<article class="card">
-    ${sectionHead(`Configure ${title}`, "Acquire / Movies")}
+    ${librarySectionHead(`Configure ${title}`, "Acquire / Movies")}
     ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
     <div class="facts">
       <span class="facts__label">Provider</span>
@@ -260,7 +163,7 @@ export function importFormPage(options: ImportFormPageOptions): string {
     .join("");
 
   return `<article class="card">
-    ${sectionHead(`Manual import — ${itemTitle}`, "Library / Import")}
+    ${librarySectionHead(`Manual import — ${itemTitle}`, "Library / Import")}
     ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
     <p class="text-muted">
       Enter the completed download's source path and import it into the library. Cevarr copies
@@ -382,7 +285,7 @@ export function manualSearchPage(options: ManualSearchPageOptions): string {
         <p class="form__hint">Cutoff: rank ${String(profile.cutoff + 1)}. Releases below the cutoff are upgraded when a better match appears.</p>`;
 
   return `<article class="card">
-    ${sectionHead(`Manual search — ${itemTitle}`, "Operations / Search")}
+    ${librarySectionHead(`Manual search — ${itemTitle}`, "Operations / Search")}
     ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
     <form method="get" action="/movies/${String(itemId)}/search" class="form form--wide mt-4" role="search">
       <div class="form__field">
@@ -457,77 +360,19 @@ export function movieListPage(options: {
   readonly offset: number;
   readonly error: string | null;
 }): string {
-  const { title, filter, query, items, total, limit, offset, error } = options;
-
-  const rows = items
-    .map(
-      (item) => `<tr>
-        <td class="table__mono">${frameCode(item.id)}</td>
-        <td>
-          <a href="/movies/${String(item.id)}">${escapeHtml(item.title)}</a>
-          <span class="table__sub">${item.year === null ? "Year unknown" : String(item.year)}${item.monitor ? "" : " · unmonitored"}</span>
-        </td>
-        <td>${badge(item.status)}</td>
-        <td>${escapeHtml(item.quality ?? "—")}</td>
-        <td class="table__num">
-          <a href="/movies/${String(item.id)}" class="button button--small">Open</a>
-        </td>
-      </tr>`,
-    )
-    .join("");
-
-  return `<article class="card">
-    ${sectionHead(title, `${String(total)} movies`)}
-    ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
-    <div class="toolbar">
-      ${filterChips(filter, query)}
-      <form method="get" action="/movies" class="form" role="search">
-        <div class="form__field">
-          <label class="visually-hidden" for="movie-query">Search movies</label>
-          <input
-            id="movie-query"
-            name="query"
-            class="form__control"
-            type="search"
-            value="${escapeAttribute(query ?? "")}"
-            placeholder="Search movies"
-            autocomplete="off"
-          />
-          <input name="filter" value="${escapeAttribute(filter)}" type="hidden" />
-        </div>
-        <button type="submit" class="button button--small">Search</button>
-      </form>
-      <div class="toolbar__actions">
-        <a class="button button--primary" href="/movies/add">Add a movie</a>
-      </div>
-    </div>
-    ${
-      rows === ""
-        ? emptyState({
-            title: query !== null && query.trim() !== "" ? "No movies match" : "No movies yet",
-            description:
-              query !== null && query.trim() !== ""
-                ? `Nothing in movies matches "${query.trim()}".`
-                : "Add a film and Cevarr will search for a release at your quality profile.",
-            action: { href: "/movies/add", label: "Add a movie" },
-          })
-        : `<div class="table-wrap">
-            <table class="table">
-              <thead>
-                <tr>
-                  <th>Frame</th>
-                  <th>Movie</th>
-                  <th>Status</th>
-                  <th>Quality</th>
-                  <th class="table__num">Detail</th>
-                </tr>
-              </thead>
-              <tbody>${rows}</tbody>
-            </table>
-          </div>`
-    }
-    ${pagination({ filter, query, offset, limit, total })}
-  </article>`;
+  return libraryListPage({
+    title: options.title,
+    itemLabel: "film",
+    itemLabelPlural: "movies",
+    module: "movies",
+    filter: options.filter,
+    query: options.query,
+    items: options.items,
+    total: options.total,
+    limit: options.limit,
+    offset: options.offset,
+    error: options.error,
+  });
 }
 
 export interface MovieDetailPage {
@@ -641,7 +486,7 @@ export function movieDetailPage(options: {
     </div>
   </article>
   <article class="card">
-    ${sectionHead("Media files", `${String(mediaFiles.length)} imported`)}
+    ${librarySectionHead("Media files", `${String(mediaFiles.length)} imported`)}
     ${
       fileRows === ""
         ? emptyState({
@@ -657,7 +502,7 @@ export function movieDetailPage(options: {
     }
   </article>
   <article class="card">
-    ${sectionHead("History", `${String(history.length)} events`)}
+    ${librarySectionHead("History", `${String(history.length)} events`)}
     ${
       historyRows === ""
         ? `<p class="text-muted">No history for this movie yet.</p>`
@@ -707,7 +552,7 @@ export function movieEditPage(options: {
     .join("");
 
   return `<article class="card">
-    ${sectionHead(`Edit movie — ${itemTitle}`, "Library / Movies")}
+    ${librarySectionHead(`Edit movie — ${itemTitle}`, "Library / Movies")}
     ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
     <form method="post" action="/movies/${String(itemId)}/edit" class="form form--wide mt-4">
       <div class="form__field">
@@ -746,7 +591,7 @@ export function movieDeletePage(options: {
 }): string {
   const { itemId, itemTitle, error } = options;
   return `<article class="card">
-    ${sectionHead(`Delete movie — ${itemTitle}`, "Library / Movies")}
+    ${librarySectionHead(`Delete movie — ${itemTitle}`, "Library / Movies")}
     ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
     <p class="text-muted">
       Deleting removes the database rows for this movie. Files on disk are kept unless you
