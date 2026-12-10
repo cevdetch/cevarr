@@ -5,6 +5,7 @@ import { errorToStatus, redirectTo } from "./errors";
 import { errorPage } from "../ui/error";
 import { csrfFieldName, csrfHeaderName, injectCsrfFields, validateCsrfToken } from "./auth/csrf";
 import { clearFlashCookie, injectFlash, readFlash } from "../ui/flash";
+import { parseSessionId } from "./auth/sessions";
 import { staticFileResponse } from "./static";
 
 export interface AppDependencies {
@@ -70,19 +71,6 @@ function isPublicPath(pathname: string): boolean {
   return (
     PUBLIC_PATHS.has(pathname) || PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix))
   );
-}
-
-function parseSessionId(cookieHeader: string | null): string | undefined {
-  if (cookieHeader === null) {
-    return undefined;
-  }
-  for (const part of cookieHeader.split(";")) {
-    const [name, ...rest] = part.split("=").map((segment) => segment.trim());
-    if (name === "cevarr_session") {
-      return rest.join("=") || undefined;
-    }
-  }
-  return undefined;
 }
 
 function statusCode(status: unknown): number {
