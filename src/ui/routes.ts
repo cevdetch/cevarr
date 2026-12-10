@@ -6,11 +6,11 @@ import type { Logger } from "../core/logging";
 import type { ModuleManifest, NavEntry } from "../core/modules";
 import type { SettingsService } from "../core/settings";
 import { createLibraryRepository, type ItemSummary } from "../core/library/repository";
-import { createScanService } from "../core/library/scan";
+import type { createScanService } from "../core/library/scan";
 import { createDownloadRepository } from "../core/downloads/repository";
 import { createReleasesRepository, defaultMovieProfile, defaultTvProfile } from "../core/releases";
 import { createIndexerRegistry } from "../core/indexers/registry";
-import { escapeHtml, badge, emptyState, formatDateTime, frameCode, moduleHref } from "./html";
+import { escapeHtml, formatDateTime, frameCode, moduleHref } from "./html";
 import { registerModuleNavigation, shellPage } from "./layout";
 import { redirectWithFlash } from "./flash";
 import {
@@ -22,6 +22,8 @@ import {
 } from "./routes/calendar";
 import { dashboardPage } from "./routes/dashboard";
 import { settingsPage, sectionNav, aboutSettings, isSectionId } from "./routes/settings";
+import { searchPage } from "./routes/search";
+import { scanService, scanPage, scanSessionPage } from "./routes/scan";
 
 export interface ShellRoutesDeps {
   readonly db: Database;
@@ -107,225 +109,6 @@ function calendarMessage(deps: ShellRoutesDeps, message: string): Response {
 function formValue(form: { readonly get: (name: string) => unknown }, name: string): string | null {
   const value = form.get(name);
   return typeof value === "string" ? value : null;
-}
-
-function searchPage(options: {
-  readonly query: string;
-  readonly results: readonly ItemSummary[];
-}): string {
-  const { query, results } = options;
-  const form = `<form class="form form--wide" method="get" action="/search" role="search">
-    <div class="form__field">
-      <label class="form__label" for="search-query">Search the library</label>
-      <input
-        id="search-query"
-        name="q"
-        type="search"
-        class="form__control"
-        value="${escapeHtml(query)}"
-        placeholder="Title, e.g. The Bear"
-        autofocus
-        autocomplete="off"
-      />
-      <p class="form__hint">Enter at least two characters. Search matches titles in both modules.</p>
-    </div>
-    <div class="form__actions">
-      <button class="button button--primary" type="submit">Search</button>
-    </div>
-  </form>`;
-
-  if (query.trim().length < 2) {
-    return `${form}${emptyState({
-      title: "Start with a title",
-      description: "Type a show or film name above to search the whole library.",
-    })}`;
-  }
-
-  if (results.length === 0) {
-    return `${form}${emptyState({
-      title: "No matches",
-      description: `Nothing in the library matches "${query.trim()}".`,
-      action: { href: "/tv/add", label: "Add a series" },
-    })}`;
-  }
-
-  const groups = ["tv", "movies"]
-    .map((module) => {
-      const items = results.filter((item) => item.module === module);
-      if (items.length === 0) {
-        return "";
-      }
-      return `<section class="card" aria-labelledby="search-${module}">
-        <div class="section-head">
-          <h2 class="card__title" id="search-${module}">${module === "tv" ? "TV" : "Films"}</h2>
-          <span class="section-head__meta">${String(items.length)} matches</span>
-        </div>
-        <div class="table-wrap">
-          <table class="table">
-            <thead><tr><th>Frame</th><th>Title</th><th>Year</th><th>Status</th></tr></thead>
-            <tbody>${items
-              .map(
-                (item) => `<tr>
-                  <td class="table__mono">${frameCode(item.id)}</td>
-                  <td><a href="${escapeHtml(moduleHref(item.module, item.id) ?? "/")}">${escapeHtml(item.title)}</a></td>
-                  <td>${item.year === null ? "—" : String(item.year)}</td>
-                  <td>${badge(item.status)}</td>
-                </tr>`,
-              )
-              .join("")}</tbody>
-          </table>
-        </div>
-      </section>`;
-    })
-    .join("");
-
-  return `${form}<p class="section-head__meta">${String(results.length)} matches for "${escapeHtml(query.trim())}"</p>${groups}`;
-}
-
-function scanService(deps: ShellRoutesDeps): ReturnType<typeof createScanService> {
-  return createScanService({
-    db: deps.db,
-    library: createLibraryRepository(deps.db),
-    metadata: deps.metadata,
-    logger: deps.logger,
-  });
-}
-
-function scanPage(deps: ShellRoutesDeps): string {
-  const library = createLibraryRepository(deps.db);
-  const folders = [
-    // eslint-disable-next-line eslint/prefer-object-spread -- Object.assign needed to satisfy oxc/no-map-spread
-    ...library.findRootFolders("tv").map((folder) => Object.assign({}, folder, { module: "tv" })),
-    ...library
-      .findRootFolders("movies")
-      // eslint-disable-next-line eslint/prefer-object-spread -- same reason
-      .map((folder) => Object.assign({}, folder, { module: "movies" })),
-  ];
-  const options = folders
-    .map(
-      (folder) =>
-        `<option value="${String(folder.id)}" data-module="${folder.module}">${escapeHtml(folder.module === "tv" ? "TV" : "Movies")} — ${escapeHtml(folder.path)}</option>`,
-    )
-    .join("");
-
-  const form =
-    folders.length === 0
-      ? emptyState({
-          title: "No root folders to scan",
-          description: "Add a root folder in settings before scanning the library.",
-          action: { href: "/settings?section=root-folders", label: "Add a root folder" },
-        })
-      : `<form method="post" action="/scan/start" class="form">
-          <div class="form__field">
-            <label class="form__label" for="scan-module">Module</label>
-            <select id="scan-module" name="module" class="form__control" required>
-              <option value="tv">TV</option>
-              <option value="movies">Movies</option>
-            </select>
-            <p class="form__hint">The chosen root folder must belong to this module.</p>
-          </div>
-          <div class="form__field">
-            <label class="form__label" for="scan-root-folder">Root folder</label>
-            <select id="scan-root-folder" name="rootFolderId" class="form__control" required>
-              <option value="">Select a root folder</option>
-              ${options}
-            </select>
-          </div>
-          <div class="form__actions">
-            <button type="submit" class="button button--primary">Scan folder</button>
-          </div>
-        </form>`;
-
-  return `<div class="ops-grid">
-    <article class="card">
-      <div class="section-head">
-        <h2 class="card__title">Library scan</h2>
-        <span class="section-head__meta">New session</span>
-      </div>
-      <p class="text-muted">
-        A scan lists video files under the chosen root folder, asks TMDB for a match, and
-        stages every candidate for review before anything is imported.
-      </p>
-      <div class="mt-4">${form}</div>
-    </article>
-    <article class="card card--quiet">
-      <h2 class="card__title">How scanning works</h2>
-      <ol class="list">
-        <li class="list__item"><span class="list__meta">01</span><span>List video files recursively.</span></li>
-        <li class="list__item"><span class="list__meta">02</span><span>Match each file against TMDB.</span></li>
-        <li class="list__item"><span class="list__meta">03</span><span>Review pending matches.</span></li>
-        <li class="list__item"><span class="list__meta">04</span><span>Confirm or skip, then execute.</span></li>
-      </ol>
-      <p class="form__hint mt-4">
-        Imported files keep their names on disk. Cevarr records the path and quality.
-      </p>
-    </article>
-  </div>`;
-}
-
-function scanSessionPage(
-  session: NonNullable<ReturnType<ReturnType<typeof createScanService>["getSession"]>>,
-  results: ReturnType<ReturnType<typeof createScanService>["listResults"]>,
-): string {
-  const pending = results.filter((result) => result.status === "pending");
-  const confirmed = results.filter((result) => result.status === "confirmed");
-  const skipped = results.filter((result) => result.status === "skipped");
-  const rows = results
-    .map(
-      (result) => `<tr>
-        <td class="table__mono">${escapeHtml(result.relativePath)}</td>
-        <td>${escapeHtml(result.matchedTitle)}
-          <span class="table__sub">${result.matchedYear === null ? "—" : String(result.matchedYear)} · confidence ${String(result.confidence)}</span>
-        </td>
-        <td>${badge(result.status)}</td>
-        <td>
-          ${
-            result.status === "pending"
-              ? `<div class="flex gap-2">
-                  <form method="post" action="/scan/${String(session.id)}/results/${String(result.id)}/confirm">
-                    <button type="submit" class="button button--small button--primary">Confirm</button>
-                  </form>
-                  <form method="post" action="/scan/${String(session.id)}/results/${String(result.id)}/skip">
-                    <button type="submit" class="button button--small">Skip</button>
-                  </form>
-                </div>`
-              : `<span class="text-muted">—</span>`
-          }
-        </td>
-      </tr>`,
-    )
-    .join("");
-
-  const canExecute = session.status === "in_progress";
-  return `<article class="card">
-    <div class="section-head">
-      <h2 class="card__title">Scan session ${String(session.id)}</h2>
-      <span class="section-head__meta">${escapeHtml(session.status)}</span>
-    </div>
-    <div class="facts">
-      <span class="facts__label">Module</span><span class="facts__value">${escapeHtml(session.module === "tv" ? "TV" : "Movies")}</span>
-      <span class="facts__label">Root</span><span class="facts__value mono">${escapeHtml(session.rootFolder)}</span>
-      <span class="facts__label">Started</span><span class="facts__value">${escapeHtml(formatDateTime(session.createdAt))}</span>
-    </div>
-    <div class="toolbar mt-4">
-      <div class="toolbar__actions">
-        ${
-          canExecute
-            ? `<form method="post" action="/scan/${String(session.id)}/execute">
-                <button type="submit" class="button button--primary">Execute scan</button>
-              </form>`
-            : `<a class="button" href="/scan">New scan</a>`
-        }
-      </div>
-      <p class="section-head__meta">${String(pending.length)} pending · ${String(confirmed.length)} confirmed · ${String(skipped.length)} skipped</p>
-    </div>
-    <div class="table-wrap">
-      <table class="table mt-4">
-        <thead><tr><th>File</th><th>Match</th><th>Status</th><th></th></tr></thead>
-        <tbody>${rows.length === 0 ? `<tr><td colspan="4" class="text-muted">Run the scan to list candidates.</td></tr>` : rows}</tbody>
-      </table>
-    </div>
-  </article>`;
 }
 
 export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
