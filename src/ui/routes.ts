@@ -10,7 +10,7 @@ import type { createScanService } from "../core/library/scan";
 import { createDownloadRepository } from "../core/downloads/repository";
 import { createReleasesRepository, defaultMovieProfile, defaultTvProfile } from "../core/releases";
 import { createIndexerRegistry } from "../core/indexers/registry";
-import { escapeHtml, formatDateTime, frameCode, moduleHref } from "./html";
+import { escapeHtml, frameCode, moduleHref } from "./html";
 import { registerModuleNavigation, shellPage } from "./layout";
 import { redirectWithFlash } from "./flash";
 import {
@@ -24,6 +24,7 @@ import { dashboardPage } from "./routes/dashboard";
 import { settingsPage, sectionNav, aboutSettings, isSectionId } from "./routes/settings";
 import { searchPage } from "./routes/search";
 import { scanService, scanPage, scanSessionPage } from "./routes/scan";
+import { historyPage } from "./routes/history";
 
 export interface ShellRoutesDeps {
   readonly db: Database;
@@ -183,96 +184,13 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
       );
     })
     .get("/history", ({ request }): Response => {
-      const url = new URL(request.url);
-      const itemIdRaw = url.searchParams.get("itemId");
-      const itemId =
-        itemIdRaw === null || itemIdRaw.trim() === "" || Number.isNaN(Number(itemIdRaw))
-          ? undefined
-          : Number(itemIdRaw);
-      const limitRaw = url.searchParams.get("limit");
-      const limit = limitRaw === null ? 50 : Math.max(1, Math.min(200, Number(limitRaw) || 50));
-      const offsetRaw = url.searchParams.get("offset");
-      const offset = offsetRaw === null ? 0 : Math.max(0, Number(offsetRaw) || 0);
-
-      const downloads = createDownloadRepository(deps.db);
-      const library = createLibraryRepository(deps.db);
-      const history = downloads.listHistory({ itemId, limit, offset });
-
-      const rows = history
-        .map((event) => {
-          const item = event.itemId === null ? null : library.findItemById(event.itemId);
-          const href = item === null ? null : moduleHref(item.module, item.id);
-          let title: string;
-          if (item === null) {
-            title = event.itemId === null ? "—" : `Item ${String(event.itemId)}`;
-          } else {
-            // eslint-disable-next-line eslint/prefer-destructuring -- item narrowed to non-null here
-            title = item.title;
-          }
-          const details = Object.entries(event.data)
-            .filter(([key]) => key !== "title")
-            .slice(0, 3)
-            .map(
-              ([key, value]) =>
-                `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
-            )
-            .join(" · ");
-          return `<tr>
-            <td>${escapeHtml(formatDateTime(event.createdAt, timezone()))}</td>
-            <td><span class="badge">${escapeHtml(event.eventType)}</span></td>
-            <td>${
-              href === null
-                ? escapeHtml(title)
-                : `<a href="${escapeHtml(href)}">${escapeHtml(title)}</a>`
-            }</td>
-            <td class="table__mono">${escapeHtml(details === "" ? "—" : details)}</td>
-          </tr>`;
-        })
-        .join("");
-
-      const query = (nextOffset: number): string =>
-        `/history?limit=${String(limit)}&offset=${String(nextOffset)}${itemId === undefined ? "" : `&itemId=${String(itemId)}`}`;
-
-      const body = `<article class="card">
-        <div class="section-head">
-          <h2 class="card__title">History</h2>
-          <span class="section-head__meta">${String(history.length)} events</span>
-        </div>
-        <form method="get" action="/history" class="toolbar">
-          <div class="form">
-            <div class="form__field">
-              <label class="form__label" for="history-item-id">Item ID</label>
-              <input
-                id="history-item-id"
-                name="itemId"
-                type="number"
-                min="1"
-                class="form__control"
-                value="${escapeHtml(itemIdRaw ?? "")}"
-              />
-            </div>
-          </div>
-          <div class="toolbar__actions">
-            <button type="submit" class="button">Filter</button>
-            <a href="/history" class="button button--ghost">Reset</a>
-          </div>
-        </form>
-        <div class="table-wrap">
-          <table class="table mt-4">
-            <thead><tr><th>When</th><th>Event</th><th>Item</th><th>Details</th></tr></thead>
-            <tbody>${rows.length === 0 ? `<tr><td colspan="4" class="text-muted">No history events recorded.</td></tr>` : rows}</tbody>
-          </table>
-        </div>
-        <div class="pagination">
-          <span>Showing ${String(history.length)} events from offset ${String(offset)}</span>
-          <span class="pagination__links">
-            ${offset > 0 ? `<a class="button button--small" href="${query(Math.max(0, offset - limit))}">Newer</a>` : ""}
-            ${history.length === limit ? `<a class="button button--small" href="${query(offset + limit)}">Older</a>` : ""}
-          </span>
-        </div>
-      </article>`;
-
-      return page(deps, body, "History", "/history", 200, "Everything Cevarr has done");
+      const result = historyPage({
+        db: deps.db,
+        logger: deps.logger,
+        timezone,
+        searchParams: new URL(request.url).searchParams,
+      });
+      return page(deps, result.body, result.title, result.active, 200, result.subtitle);
     })
     .get("/search", ({ request }): Response => {
       const url = new URL(request.url);
