@@ -87,6 +87,7 @@ export interface LibraryListPageItem {
 export interface LibraryListPageOptions {
   readonly title: string;
   readonly itemLabel: string;
+  readonly itemLabelPlural: string;
   readonly module: "tv" | "movies";
   readonly filter: string;
   readonly query: string | null;
@@ -98,7 +99,19 @@ export interface LibraryListPageOptions {
 }
 
 export function libraryListPage(options: LibraryListPageOptions): string {
-  const { title, itemLabel, module, filter, query, items, total, limit, offset, error } = options;
+  const {
+    title,
+    itemLabel,
+    itemLabelPlural,
+    module,
+    filter,
+    query,
+    items,
+    total,
+    limit,
+    offset,
+    error,
+  } = options;
 
   const rows = items
     .map(
@@ -119,21 +132,23 @@ export function libraryListPage(options: LibraryListPageOptions): string {
     )
     .join("");
 
+  const itemLabelTitle = itemLabel.charAt(0).toUpperCase() + itemLabel.slice(1);
+
   return `<article class="card">
-    ${librarySectionHead(title, `${String(total)} ${itemLabel.toLowerCase()}s`)}
+    ${librarySectionHead(title, `${String(total)} ${itemLabelPlural}`)}
     ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
     <div class="toolbar">
       ${libraryFilterChips(module, filter, query)}
       <form method="get" action="/${module}" class="form" role="search">
         <div class="form__field">
-          <label class="visually-hidden" for="${module}-query">Search ${itemLabel.toLowerCase()}s</label>
+          <label class="visually-hidden" for="${module}-query">Search ${itemLabelPlural}</label>
           <input
             id="${module}-query"
             name="query"
             class="form__control"
             type="search"
             value="${escapeAttribute(query ?? "")}"
-            placeholder="Search ${itemLabel.toLowerCase()}s"
+            placeholder="Search ${itemLabelPlural}"
             autocomplete="off"
           />
           <input name="filter" value="${escapeAttribute(filter)}" type="hidden" />
@@ -141,7 +156,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
         <button type="submit" class="button button--small">Search</button>
       </form>
       <div class="toolbar__actions">
-        <a class="button button--primary" href="/${module}/add">Add a ${itemLabel.toLowerCase()}</a>
+        <a class="button button--primary" href="/${module}/add">Add a ${itemLabel}</a>
       </div>
     </div>
     ${
@@ -149,20 +164,20 @@ export function libraryListPage(options: LibraryListPageOptions): string {
         ? emptyState({
             title:
               query !== null && query.trim() !== ""
-                ? `No ${itemLabel.toLowerCase()}s match`
-                : `No ${itemLabel.toLowerCase()}s yet`,
+                ? `No ${itemLabelPlural} match`
+                : `No ${itemLabelPlural} yet`,
             description:
               query !== null && query.trim() !== ""
-                ? `Nothing in ${itemLabel.toLowerCase()}s matches "${query.trim()}".`
-                : `Add a ${itemLabel.toLowerCase()} and Cevarr will track ${itemLabel.toLowerCase()}s against your indexers.`,
-            action: { href: `/${module}/add`, label: `Add a ${itemLabel.toLowerCase()}` },
+                ? `Nothing in ${itemLabelPlural} matches "${query.trim()}".`
+                : `Add a ${itemLabel} and Cevarr will track ${itemLabelPlural} against your indexers.`,
+            action: { href: `/${module}/add`, label: `Add a ${itemLabel}` },
           })
         : `<div class="table-wrap">
             <table class="table">
               <thead>
                 <tr>
                   <th>Frame</th>
-                  <th>${itemLabel}</th>
+                  <th>${itemLabelTitle}</th>
                   <th>Status</th>
                   <th>Quality</th>
                   <th class="table__num">Detail</th>
