@@ -219,6 +219,208 @@ describe("import pipeline integration", () => {
     expect(countRows(database.db, "SELECT COUNT(*) AS count FROM media_files")).toBe(1);
   });
 
+  test("tv pack file translates TVDB numbers to the mapped TMDB episode", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-tvdb-"));
+    const database = createTestDatabase("cevarr-import-tvdb-");
+    databases.push(database.db);
+    runMigrations(database.db, loadCoreMigrations());
+
+    const { id: itemId } = makeItem(database.db, {
+      module: "tv",
+      title: "Game of Thrones",
+      providerId: "1399",
+      libraryDir: path.join(directory, "library", "tv"),
+    });
+    const library = createLibraryRepository(database.db);
+    library.upsertSeries(itemId, {
+      itemId,
+      network: "",
+      firstAirDate: "2011-04-17",
+      status: "",
+      tvdbId: 81_189,
+      seasons: [
+        {
+          seasonNumber: 1,
+          title: "Season 1",
+          overview: "",
+          posterPath: "",
+          monitored: true,
+          episodes: [
+            {
+              episodeNumber: 1,
+              title: "Winter Is Coming",
+              airDate: "2011-04-17",
+              overview: "",
+              stillPath: "",
+              monitored: true,
+              absoluteNumber: null,
+              tvdbSeasonNumber: 1,
+              tvdbEpisodeNumber: 1,
+              tvdbEpisodeId: 201,
+            },
+            {
+              episodeNumber: 2,
+              title: "The Kingsroad",
+              airDate: "2011-04-24",
+              overview: "",
+              stillPath: "",
+              monitored: true,
+              absoluteNumber: null,
+              tvdbSeasonNumber: 1,
+              tvdbEpisodeNumber: 3,
+              tvdbEpisodeId: 203,
+            },
+          ],
+        },
+      ],
+    });
+    const kingsroad = library
+      .findEpisodesBySeries(itemId)
+      .find((episode) => episode.title === "The Kingsroad");
+    expect(kingsroad).toBeDefined();
+
+    const downloadId = makeDownload(database.db, {
+      itemId,
+      status: "completed",
+      releaseTitle: "Game.of.Thrones.S01E03.1080p.WEB-DL",
+    });
+
+    const sourceDir = path.join(directory, "Game.of.Thrones.S01E03");
+    rmSync(sourceDir, { recursive: true, force: true });
+    const sourceFile = path.join(sourceDir, "Game.of.Thrones.S01E03.1080p.WEB-DL.mkv");
+    mkdirSync(sourceDir, { recursive: true });
+    writeFileSync(sourceFile, "episode-content");
+
+    const pipeline = bootPipeline(database.db);
+    const result = pipeline.importDownload(downloadId, { sourcePath: sourceDir });
+
+    // TVDB S01E03 is TMDB S01E02 ("The Kingsroad") — named with TMDB numbers.
+    expect(result.files.length).toBe(1);
+    const [destFile] = result.files;
+    if (destFile === undefined) {
+      throw new Error("expected at least one imported file");
+    }
+    expect(destFile.relativePath).toContain("S01E02");
+    expect(destFile.relativePath).toContain("The Kingsroad");
+    if (kingsroad === undefined) {
+      throw new Error("expected kingsroad episode");
+    }
+    expect(destFile.episodeIds).toEqual([kingsroad.id]);
+
+    // episode_files links the media file once to the mapped episode only.
+    // (ImportedFile.mediaFileId is a placeholder 0 in the result; the stored
+    // row carries source_download_id, so join from there.)
+    const links = database.db
+      .query<{ episode_id: number }, [number]>(
+        `SELECT ef.episode_id FROM episode_files ef
+         JOIN media_files mf ON mf.id = ef.media_file_id
+         WHERE mf.source_download_id = ?`,
+      )
+      .all(downloadId);
+    expect(links.map((link) => link.episode_id)).toEqual([kingsroad.id]);
+  });
+
+  test("single-episode download names the file with the downloaded episode", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-tvep-"));
+    const database = createTestDatabase("cevarr-import-tvep-");
+    databases.push(database.db);
+    runMigrations(database.db, loadCoreMigrations());
+
+    const { id: itemId } = makeItem(database.db, {
+      module: "tv",
+      title: "Game of Thrones",
+      providerId: "1399",
+      libraryDir: path.join(directory, "library", "tv"),
+    });
+    const library = createLibraryRepository(database.db);
+    library.upsertSeries(itemId, {
+      itemId,
+      network: "",
+      firstAirDate: "2011-04-17",
+      status: "",
+      tvdbId: 81_189,
+      seasons: [
+        {
+          seasonNumber: 1,
+          title: "Season 1",
+          overview: "",
+          posterPath: "",
+          monitored: true,
+          episodes: [
+            {
+              episodeNumber: 2,
+              title: "The Kingsroad",
+              airDate: "2011-04-24",
+              overview: "",
+              stillPath: "",
+              monitored: true,
+              absoluteNumber: null,
+              tvdbSeasonNumber: 1,
+              tvdbEpisodeNumber: 3,
+              tvdbEpisodeId: 203,
+            },
+          ],
+        },
+      ],
+    });
+    const kingsroad = library
+      .findEpisodesBySeries(itemId)
+      .find((episode) => episode.title === "The Kingsroad");
+    expect(kingsroad).toBeDefined();
+    if (kingsroad === undefined) {
+      throw new Error("expected kingsroad episode");
+    }
+
+    const downloads = createDownloadRepository(database.db);
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId,
+      episodeId: kingsroad.id,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Game.of.Thrones.S01E03.1080p.WEB-DL",
+      clientId: "hash-single",
+      category: "cevarr",
+      status: "completed",
+      size: 0,
+    });
+    const downloadId = downloads.findDownloadByClientId("hash-single")?.id;
+    if (downloadId === undefined) {
+      throw new Error("expected single-episode download");
+    }
+
+    const sourceDir = path.join(directory, "single");
+    rmSync(sourceDir, { recursive: true, force: true });
+    mkdirSync(sourceDir, { recursive: true });
+    writeFileSync(
+      path.join(sourceDir, "Game.of.Thrones.S01E03.1080p.WEB-DL.mkv"),
+      "episode-content",
+    );
+
+    const pipeline = bootPipeline(database.db);
+    const result = pipeline.importDownload(downloadId, { sourcePath: sourceDir });
+
+    // The file is named with the downloaded episode's TMDB numbers, not S00E00.
+    expect(result.files.length).toBe(1);
+    const [destFile] = result.files;
+    if (destFile === undefined) {
+      throw new Error("expected at least one imported file");
+    }
+    expect(destFile.relativePath).toContain("Season 1");
+    expect(destFile.relativePath).toContain("S01E02");
+    expect(destFile.relativePath).toContain("The Kingsroad");
+    expect(destFile.episodeIds).toEqual([kingsroad.id]);
+  });
+
   test("poll auto-import removes the torrent and its source files", async () => {
     const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-cleanup-"));
     const database = createTestDatabase("cevarr-import-cleanup-");

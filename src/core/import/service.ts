@@ -1,5 +1,7 @@
+/* eslint-disable import/max-dependencies -- import pipeline composes library, downloads, naming and the TVDB overlay */
 import type { Database } from "bun:sqlite";
-import type { LibraryRepository, ItemRow } from "../library/repository";
+import type { EpisodeRow, LibraryRepository, ItemRow } from "../library/repository";
+import { translateEpisode } from "../metadata/mapping";
 import type { ParsedRelease } from "../releases/types";
 import { parseRelease } from "../releases/parser";
 import { createMediaFilesRepository } from "./repository";
@@ -313,6 +315,8 @@ interface PlaceTvOptions {
   readonly candidates: readonly ImportFileCandidate[];
   readonly item: ItemRow;
   readonly episodeId: number | null;
+  readonly episodes: readonly EpisodeRow[];
+  readonly seasonNumbers: ReadonlyMap<number, number>;
   readonly rootFolder: string;
   readonly settings: ImportSettings;
   readonly template: string | null;
@@ -320,16 +324,35 @@ interface PlaceTvOptions {
 }
 
 function placeTv(options: PlaceTvOptions): ImportMode {
-  const { candidates, item, episodeId, rootFolder, settings, template, importedFiles } = options;
+  const {
+    candidates,
+    item,
+    episodeId,
+    episodes,
+    seasonNumbers,
+    rootFolder,
+    settings,
+    template,
+    importedFiles,
+  } = options;
 
   if (episodeId !== null) {
-    // A single episode download: link every candidate to that episode.
+    // A single episode download: link every candidate to that episode and
+    // name the file with the episode's TMDB coordinates.
+    const known = episodes.find((episode) => episode.id === episodeId) ?? null;
+    const knownSeasonNumber = known === null ? null : (seasonNumbers.get(known.seasonId) ?? null);
     for (const candidate of candidates) {
       const relative = renderName({
         item,
         module: "tv",
-        season: { seasonNumber: 0 },
-        episode: { episodeNumber: 0, title: "" },
+        season:
+          knownSeasonNumber === null
+            ? { seasonNumber: candidate.parsed.season ?? 0 }
+            : { seasonNumber: knownSeasonNumber },
+        episode: {
+          episodeNumber: known?.episodeNumber ?? candidate.parsed.episode ?? 0,
+          title: known?.title ?? "",
+        },
         quality: qualityText(candidate.parsed),
         extension: extensionOf(candidate.name),
         template,
@@ -385,13 +408,23 @@ function placeTv(options: PlaceTvOptions): ImportMode {
 
   for (const [seasonNumber, seasonCandidates] of bySeason) {
     for (const candidate of seasonCandidates) {
+      // Release filenames use TVDB numbering; translate to the mapped TMDB
+      // episode so the file is named and linked with library coordinates.
+      const mapped = translateEpisode({
+        episodes,
+        seasonNumbers,
+        releaseSeason: seasonNumber,
+        releaseEpisode: candidate.parsed.episode ?? 0,
+      });
+      const mappedSeasonNumber =
+        mapped === null ? seasonNumber : (seasonNumbers.get(mapped.seasonId) ?? seasonNumber);
       const relative = renderName({
         item,
         module: "tv",
-        season: { seasonNumber },
+        season: { seasonNumber: mappedSeasonNumber },
         episode: {
-          episodeNumber: candidate.parsed.episode ?? 0,
-          title: "",
+          episodeNumber: mapped?.episodeNumber ?? candidate.parsed.episode ?? 0,
+          title: mapped?.title ?? "",
         },
         quality: qualityText(candidate.parsed),
         extension: extensionOf(candidate.name),
@@ -405,7 +438,7 @@ function placeTv(options: PlaceTvOptions): ImportMode {
         relativePath: relative,
         size: candidate.size,
         quality: qualityText(candidate.parsed),
-        episodeIds: [],
+        episodeIds: mapped === null ? [] : [mapped.id],
       });
     }
   }
@@ -418,6 +451,8 @@ interface PlaceFilesOptions {
   readonly item: ItemRow;
   readonly module: "movies" | "tv";
   readonly episodeId: number | null;
+  readonly episodes: readonly EpisodeRow[];
+  readonly seasonNumbers: ReadonlyMap<number, number>;
   readonly rootFolder: string;
   readonly settings: ImportSettings;
   readonly template: string | null;
@@ -425,8 +460,18 @@ interface PlaceFilesOptions {
 }
 
 function placeFiles(options: PlaceFilesOptions): ImportMode {
-  const { candidates, item, module, episodeId, rootFolder, settings, template, importedFiles } =
-    options;
+  const {
+    candidates,
+    item,
+    module,
+    episodeId,
+    episodes,
+    seasonNumbers,
+    rootFolder,
+    settings,
+    template,
+    importedFiles,
+  } = options;
 
   if (module === "movies") {
     return placeMovie({
@@ -442,6 +487,8 @@ function placeFiles(options: PlaceFilesOptions): ImportMode {
     candidates,
     item,
     episodeId,
+    episodes,
+    seasonNumbers,
     rootFolder,
     settings,
     template,
@@ -499,11 +546,22 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
 
     const template = input.template ?? importSettings.template ?? null;
     const importedFiles: ImportedFile[] = [];
+    // TV imports translate release (TVDB) coordinates through the stored
+    // episode mapping; movies ignore these.
+    const episodes = module === "tv" ? library.findEpisodesBySeries(item.id) : [];
+    const seasonNumbers = new Map(
+      (module === "tv" ? library.findSeasonsBySeries(item.id) : []).map((season) => [
+        season.id,
+        season.seasonNumber,
+      ]),
+    );
     const usedMode = placeFiles({
       candidates,
       item,
       module,
       episodeId: download.episodeId ?? null,
+      episodes,
+      seasonNumbers,
       rootFolder,
       settings: importSettings,
       template,
