@@ -124,6 +124,7 @@ export interface TvService {
     readonly itemId: number;
     readonly releaseTitle: string;
     readonly link: string;
+    readonly indexerId?: number | null;
   }) => Promise<void>;
   readonly deriveItemStatus: (itemId: number) => string;
 }
@@ -486,6 +487,7 @@ export function createTvService(context: TvDeps): TvService {
     readonly itemId: number;
     readonly releaseTitle: string;
     readonly link: string;
+    readonly indexerId?: number | null;
   }): Promise<void> {
     await context.downloadsService.grab(options);
   }

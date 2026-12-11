@@ -2,7 +2,7 @@ import type { ModuleManifest } from "../../core/modules";
 import { createJobHandlers } from "../../core/job-handlers";
 import { tvRoutes } from "./routes";
 
-const jobHandlers = createJobHandlers();
+const jobHandlers = createJobHandlers("tv");
 
 export const tvModule: ModuleManifest = {
   id: "tv",
@@ -20,6 +20,11 @@ export const tvModule: ModuleManifest = {
       name: "tv.backlog-search",
       intervalMs: 24 * 60 * 60 * 1000,
       handler: jobHandlers.backlogSearch,
+    },
+    {
+      name: "tv.metadata-refresh",
+      intervalMs: 24 * 60 * 60 * 1000,
+      handler: jobHandlers.metadataRefresh,
     },
   ],
   events: [],

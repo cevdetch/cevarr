@@ -617,6 +617,8 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         size: entry.release.size,
         publishDate: entry.release.publishDate,
         indexer: entry.release.indexer,
+        indexerId:
+          context.indexers.enabled().find((row) => row.name === entry.release.indexer)?.id ?? null,
         link: entry.release.link ?? null,
       }));
 
@@ -644,19 +646,22 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       const itemIdRaw = form.get("itemId");
       const title = form.get("title");
       const link = form.get("link");
+      const indexerIdRaw = form.get("indexerId");
 
       if (typeof itemIdRaw !== "string" || typeof title !== "string" || typeof link !== "string") {
         return new Response("Invalid request.", { status: 400 });
       }
 
       const itemId = Number(itemIdRaw);
+      const indexerId =
+        typeof indexerIdRaw === "string" && indexerIdRaw !== "" ? Number(indexerIdRaw) : null;
       const item = context.library.findItemById(itemId);
       if (item === null) {
         return new Response(`Item ${itemId} not found.`, { status: 404 });
       }
 
       try {
-        await service.grabSeries({ itemId, releaseTitle: title, link });
+        await service.grabSeries({ itemId, releaseTitle: title, link, indexerId });
       } catch (error) {
         const message = error instanceof Error ? error.message : "Failed to grab.";
         if (message === "Release already grabbed.") {
@@ -664,6 +669,9 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         }
         if (message === "No default download client configured.") {
           return new Response("No default download client configured.", { status: 400 });
+        }
+        if (message.startsWith("No download client configured")) {
+          return new Response(message, { status: 400 });
         }
         if (message.startsWith("Download client")) {
           return new Response(message, { status: 400 });
