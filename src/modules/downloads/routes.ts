@@ -331,11 +331,31 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
         flash: { type: "info", message: `${row.releaseTitle} removed from the queue.` },
       });
     })
-    .post("/queue/:id/retry", ({ params }): Response => {
+    .post("/queue/:id/retry", async ({ params }): Promise<Response> => {
       const id = Number(params.id);
       const download = context.downloads.findDownload(id);
       if (download === null) {
         return new Response("Download not found.", { status: 404 });
+      }
+      if (context.downloadsService !== undefined) {
+        try {
+          const result = await context.downloadsService.retryDownload(id);
+          return queuePage({
+            context,
+            downloads: loadQueue(),
+            flash: {
+              type: result.grabbed ? "success" : "info",
+              message: result.grabbed
+                ? `Grabbed ${result.releaseTitle ?? "a replacement release"}.`
+                : (result.reason ?? "Download queued for another attempt."),
+            },
+          });
+        } catch (error) {
+          return new Response(
+            `Retry failed: ${error instanceof Error ? error.message : "unknown error"}.`,
+            { status: 502 },
+          );
+        }
       }
       context.downloads.updateDownload(id, {
         status: "grabbed",
