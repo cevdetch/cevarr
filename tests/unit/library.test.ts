@@ -348,4 +348,156 @@ describe("LibraryRepository", () => {
     expect(repository.findItemById(series.id)?.monitor).toBe(false);
     expect(repository.findItemById(movie.id)?.monitor).toBe(true);
   });
+
+  test("deriveItemStatus reports available when a media file exists", () => {
+    const db = freshDb();
+    const repository = createLibraryRepository(db);
+    const mediaFiles = createMediaFilesRepository(db);
+
+    const item = repository.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "Series",
+      sortTitle: "Series",
+      year: null,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "derive-available",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "/data/media/tv/derive-available",
+      status: "wanted",
+    });
+    mediaFiles.createMediaFile({
+      itemId: item.id,
+      path: "/data/media/tv/derive-available/series.mkv",
+      relativePath: "series.mkv",
+      size: 1,
+      quality: "1080p WEB-DL",
+      codec: null,
+      hdr: null,
+      language: null,
+      releaseGroup: null,
+      sourceDownloadId: null,
+    });
+
+    expect(repository.deriveItemStatus(item.id, "tv", "series")).toBe("available");
+  });
+
+  test("deriveItemStatus reports downloading when a download is in flight", () => {
+    const db = freshDb();
+    const repository = createLibraryRepository(db);
+    const downloads = createDownloadRepository(db);
+
+    const item = repository.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "Series",
+      sortTitle: "Series",
+      year: null,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "derive-downloading",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "/data/media/tv/derive-downloading",
+      status: "wanted",
+    });
+    downloads.createDownloadClient({
+      name: "qBittorrent",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: item.id,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Series.S01E01",
+      clientId: "abc123",
+      category: "tv",
+      status: "downloading",
+      size: 0,
+    });
+
+    expect(repository.deriveItemStatus(item.id, "tv", "series")).toBe("downloading");
+  });
+
+  test("deriveItemStatus reports wanted when monitored with no file and no download", () => {
+    const db = freshDb();
+    const repository = createLibraryRepository(db);
+
+    const item = repository.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "Series",
+      sortTitle: "Series",
+      year: null,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "derive-wanted",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "/data/media/tv/derive-wanted",
+      status: "wanted",
+    });
+
+    expect(repository.deriveItemStatus(item.id, "tv", "series")).toBe("wanted");
+  });
+
+  test("deriveItemStatus reports missing when not monitored with no file and no download", () => {
+    const db = freshDb();
+    const repository = createLibraryRepository(db);
+
+    const item = repository.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "Series",
+      sortTitle: "Series",
+      year: null,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "derive-missing",
+      monitor: false,
+      rootFolderId: null,
+      folderPath: "/data/media/tv/derive-missing",
+      status: "wanted",
+    });
+
+    expect(repository.deriveItemStatus(item.id, "tv", "series")).toBe("missing");
+  });
+
+  test("deriveItemStatus returns missing for unknown item or wrong module/type", () => {
+    const db = freshDb();
+    const repository = createLibraryRepository(db);
+
+    const item = repository.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "Series",
+      sortTitle: "Series",
+      year: null,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "derive-unknown",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "/data/media/tv/derive-unknown",
+      status: "wanted",
+    });
+
+    expect(repository.deriveItemStatus(99_999, "tv", "series")).toBe("missing");
+    expect(repository.deriveItemStatus(item.id, "movies", "movie")).toBe("missing");
+    expect(repository.deriveItemStatus(item.id, "tv", "movie")).toBe("missing");
+  });
 });

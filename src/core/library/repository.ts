@@ -192,6 +192,13 @@ export interface LibraryRepository {
     readonly to: string;
     readonly monitored?: boolean;
   }) => readonly UpcomingEpisode[];
+  /**
+   * Derive an item's status from its media files and in-flight downloads:
+   * available when it has a media file, downloading when a download is still
+   * in flight (grabbed/downloading/completed but not yet imported), wanted
+   * when monitored with neither, missing otherwise.
+   */
+  readonly deriveItemStatus: (itemId: number, module: string, type: string) => string;
   readonly updateSeasonMonitor: (seasonId: number, monitored: boolean) => void;
   readonly updateEpisodeMonitor: (episodeId: number, monitored: boolean) => void;
 }
@@ -322,6 +329,34 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         new Date().toISOString(),
         itemId,
       );
+    },
+
+    deriveItemStatus(itemId: number, module: string, type: string): string {
+      const item = this.findItemById(itemId);
+      if (item === null || item.module !== module || item.type !== type) {
+        return "missing";
+      }
+
+      const hasMedia = db
+        .prepare<{ n: number }, [number]>("SELECT COUNT(*) AS n FROM media_files WHERE item_id = ?")
+        .get(itemId);
+      if ((hasMedia?.n ?? 0) > 0) {
+        return "available";
+      }
+
+      // Any download still in flight (grabbed/downloading/completed but not yet
+      // imported) means the item is downloading, not wanted.
+      const inFlight = db
+        .prepare<{ n: number }, [number]>(
+          `SELECT COUNT(*) AS n FROM downloads WHERE item_id = ?
+           AND status IN ('grabbed', 'downloading', 'completed')`,
+        )
+        .get(itemId);
+      if ((inFlight?.n ?? 0) > 0) {
+        return "downloading";
+      }
+
+      return item.monitor ? "wanted" : "missing";
     },
 
     upsertMovie(itemId: number, movie: MovieRow): void {

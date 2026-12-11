@@ -438,26 +438,7 @@ export function createMovieService(context: MoviesDeps): MovieService {
   }
 
   function deriveItemStatus(itemId: number): string {
-    const item = library.findItemById(itemId);
-    if (item === null || item.module !== "movies" || item.type !== "movie") {
-      return "missing";
-    }
-
-    const mediaFileRows = mediaFiles.findMediaFilesByItem(itemId);
-    if (mediaFileRows.length > 0) {
-      return "available";
-    }
-
-    // Any download still in flight (grabbed/downloading/completed but not yet
-    // imported) means the item is downloading, not wanted.
-    const activeDownloads = downloads
-      .listDownloadsByItem(itemId)
-      .filter((row) => ["grabbed", "downloading", "completed"].includes(row.status));
-    if (activeDownloads.length > 0) {
-      return "downloading";
-    }
-
-    return item.monitor ? "wanted" : "missing";
+    return library.deriveItemStatus(itemId, "movies", "movie");
   }
 
   return {
