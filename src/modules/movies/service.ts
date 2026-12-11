@@ -71,7 +71,7 @@ export interface MovieService {
   readonly deleteMovie: (options: {
     readonly itemId: number;
     readonly deleteFiles?: boolean;
-  }) => boolean;
+  }) => Promise<boolean>;
   readonly refreshMovieMetadata: (itemId: number) => Promise<void>;
   readonly grabMovie: (options: {
     readonly itemId: number;
@@ -250,10 +250,10 @@ export function createMovieService(context: MoviesDeps): MovieService {
     }
   }
 
-  function deleteMovie(options: {
+  async function deleteMovie(options: {
     readonly itemId: number;
     readonly deleteFiles?: boolean;
-  }): boolean {
+  }): Promise<boolean> {
     const { itemId, deleteFiles = false } = options;
     const item = library.findItemById(itemId);
     if (item === null || item.module !== "movies" || item.type !== "movie") {
@@ -261,6 +261,10 @@ export function createMovieService(context: MoviesDeps): MovieService {
     }
 
     if (deleteFiles) {
+      // Torrent files first: the library copies are hardlinks to the same
+      // inodes, so qBittorrent deleting its copy drops one link and our
+      // unlink below drops the last one.
+      await context.downloadsService.deleteForItem(itemId, true);
       for (const file of mediaFiles.findMediaFilesByItem(itemId)) {
         try {
           unlinkSync(file.path);

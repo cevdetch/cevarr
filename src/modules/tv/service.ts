@@ -118,7 +118,7 @@ export interface TvService {
   readonly deleteSeries: (options: {
     readonly itemId: number;
     readonly deleteFiles?: boolean;
-  }) => boolean;
+  }) => Promise<boolean>;
   readonly refreshSeriesMetadata: (itemId: number) => Promise<void>;
   readonly grabSeries: (options: {
     readonly itemId: number;
@@ -415,10 +415,10 @@ export function createTvService(context: TvDeps): TvService {
     library.updateEpisodeMonitor(episodeId, monitored);
   }
 
-  function deleteSeries(options: {
+  async function deleteSeries(options: {
     readonly itemId: number;
     readonly deleteFiles?: boolean;
-  }): boolean {
+  }): Promise<boolean> {
     const { itemId, deleteFiles = false } = options;
     const item = library.findItemById(itemId);
     if (item === null || item.module !== "tv" || item.type !== "series") {
@@ -426,6 +426,10 @@ export function createTvService(context: TvDeps): TvService {
     }
 
     if (deleteFiles) {
+      // Torrent files first: the library copies are hardlinks to the same
+      // inodes, so qBittorrent deleting its copy drops one link and our
+      // unlink below drops the last one.
+      await context.downloadsService.deleteForItem(itemId, true);
       for (const file of mediaFiles.findMediaFilesByItem(itemId)) {
         try {
           unlinkSyncIfExists(file.path);

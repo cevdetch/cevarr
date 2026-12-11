@@ -27,6 +27,12 @@ export interface DownloadService {
   readonly pause: (downloadId: number) => Promise<void>;
   readonly resume: (downloadId: number) => Promise<void>;
   readonly delete: (downloadId: number, deleteFiles: boolean) => Promise<void>;
+  /**
+   * Remove every torrent belonging to an item from its download client.
+   * With deleteFiles=true qBittorrent also deletes the torrent's files;
+   * the item-delete flow calls this before unlinking library hardlinks.
+   */
+  readonly deleteForItem: (itemId: number, deleteFiles: boolean) => Promise<void>;
   readonly poll: () => Promise<void>;
 }
 
@@ -373,6 +379,17 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     downloads.updateDownload(downloadId, { status: "deleted" });
   }
 
+  async function deleteForItem(itemId: number, deleteFiles: boolean): Promise<void> {
+    await Promise.all(
+      downloads
+        .listDownloadsByItem(itemId)
+        .filter((download) => download.status !== "deleted")
+        .map(async (download) => {
+          await del(download.id, deleteFiles);
+        }),
+    );
+  }
+
   function autoImport(
     download: DownloadRow,
     torrent: TorrentInfo,
@@ -486,5 +503,5 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     );
   }
 
-  return { grab, retryDownload, failDownload, pause, resume, delete: del, poll };
+  return { grab, retryDownload, failDownload, pause, resume, delete: del, deleteForItem, poll };
 }

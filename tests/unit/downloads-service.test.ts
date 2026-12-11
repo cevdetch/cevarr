@@ -38,7 +38,11 @@ interface AddedTorrent {
   readonly body: string;
 }
 
-function startFakeQbittorrent(added: AddedTorrent[]): number {
+interface DeletedTorrent {
+  readonly body: string;
+}
+
+function startFakeQbittorrent(added: AddedTorrent[], deleted: DeletedTorrent[] = []): number {
   const instance = Bun.serve({
     port: 0,
     async fetch(request) {
@@ -58,6 +62,10 @@ function startFakeQbittorrent(added: AddedTorrent[]): number {
       if (url.pathname === "/api/v2/torrents/add") {
         added.push({ body: await request.text() });
         return new Response("Ok.", { status: 200 });
+      }
+      if (url.pathname === "/api/v2/torrents/delete") {
+        deleted.push({ body: await request.text() });
+        return new Response("", { status: 200 });
       }
       return new Response("Not found", { status: 404 });
     },
@@ -365,5 +373,108 @@ describe("DownloadService.poll missing torrent", () => {
     await service.poll();
 
     expect(downloads.findDownload(download.id)?.status).toBe("grabbed");
+  });
+});
+
+describe("DownloadService.deleteForItem", () => {
+  test("removes the item's torrents from qBittorrent with files and marks rows deleted", async () => {
+    const added: AddedTorrent[] = [];
+    const deleted: DeletedTorrent[] = [];
+    const port = startFakeQbittorrent(added, deleted);
+    const { db, settings, downloads, library, releases, itemId } = setup(port);
+    const service = createDownloadService({
+      db,
+      downloads,
+      library,
+      releases,
+      settings,
+      logger: createLogger({ level: "error", sink: discardLogLine }),
+    });
+
+    const [client] = downloads.listDownloadClients();
+    if (client === undefined) {
+      throw new Error("expected a download client");
+    }
+    const active = downloads.createDownload({
+      itemId,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: client.id,
+      releaseTitle: "The.Matrix.1999.1080p.BluRay.x264-GROUP",
+      clientId: "cccccccccccccccccccccccccccccccccccccccc",
+      category: "films",
+      status: "completed",
+      size: 1000,
+    });
+    const stale = downloads.createDownload({
+      itemId,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: client.id,
+      releaseTitle: "The.Matrix.1999.720p.WEB-DL-GROUP",
+      clientId: "dddddddddddddddddddddddddddddddddddd",
+      category: "films",
+      status: "imported",
+      size: 1000,
+    });
+    const gone = downloads.createDownload({
+      itemId,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: client.id,
+      releaseTitle: "The.Matrix.1999.480p-GROUP",
+      clientId: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      category: "films",
+      status: "deleted",
+      size: 1000,
+    });
+
+    await service.deleteForItem(itemId, true);
+
+    expect(deleted.length).toBe(2);
+    const bodies = deleted.map((entry) => entry.body).join("\n");
+    expect(bodies).toContain("cccccccccccccccccccccccccccccccccccccccc");
+    expect(bodies).toContain("dddddddddddddddddddddddddddddddddddd");
+    expect(bodies).not.toContain("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee");
+    expect(bodies).toContain("delete_files=true");
+    expect(downloads.findDownload(active.id)?.status).toBe("deleted");
+    expect(downloads.findDownload(stale.id)?.status).toBe("deleted");
+    expect(downloads.findDownload(gone.id)?.status).toBe("deleted");
+  });
+
+  test("keeps torrent files when deleteFiles is false", async () => {
+    const added: AddedTorrent[] = [];
+    const deleted: DeletedTorrent[] = [];
+    const port = startFakeQbittorrent(added, deleted);
+    const { db, settings, downloads, library, releases, itemId } = setup(port);
+    const service = createDownloadService({
+      db,
+      downloads,
+      library,
+      releases,
+      settings,
+      logger: createLogger({ level: "error", sink: discardLogLine }),
+    });
+
+    const [client] = downloads.listDownloadClients();
+    if (client === undefined) {
+      throw new Error("expected a download client");
+    }
+    downloads.createDownload({
+      itemId,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: client.id,
+      releaseTitle: "The.Matrix.1999.1080p.BluRay.x264-GROUP",
+      clientId: "ffffffffffffffffffffffffffffffffffffffff",
+      category: "films",
+      status: "completed",
+      size: 1000,
+    });
+
+    await service.deleteForItem(itemId, false);
+
+    expect(deleted.length).toBe(1);
+    expect(deleted[0]?.body).toContain("delete_files=false");
   });
 });

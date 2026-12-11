@@ -472,7 +472,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         });
       }
 
-      const removed = service.deleteMovie({ itemId, deleteFiles });
+      const removed = await service.deleteMovie({ itemId, deleteFiles });
       if (!removed) {
         return htmlPage(
           `<article class="card"><h2 class="card__title">Delete movie</h2><p class="form__error">Item ${itemId} could not be deleted.</p><a href="/movies" class="button">Back</a></article>`,
