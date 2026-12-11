@@ -64,6 +64,36 @@ export function meetsCutoff(profile: QualityProfile, qualityIndex: number): bool
   return qualityIndex <= profile.cutoff;
 }
 
+/** Delay minutes configured for one ladder rung; 0 for missing/invalid entries. */
+export function qualityDelayFor(
+  profile: QualityProfile,
+  qualityIndex: number | null | undefined,
+): number {
+  if (qualityIndex === null || qualityIndex === undefined || qualityIndex < 0) {
+    return 0;
+  }
+  const minutes = profile.qualityDelays[qualityIndex];
+  return minutes !== undefined && Number.isFinite(minutes) && minutes > 0 ? Math.trunc(minutes) : 0;
+}
+
+/**
+ * Effective stopgap delay for a below-cutoff release: the profile's per-rung
+ * delay wins; a rung with 0 falls back to the global setting (0 = off).
+ */
+export function effectiveDelayMinutes(
+  profile: QualityProfile,
+  qualityIndex: number | null | undefined,
+  globalDelayMinutes: number,
+): number {
+  const perRung = qualityDelayFor(profile, qualityIndex);
+  if (perRung > 0) {
+    return perRung;
+  }
+  return Number.isFinite(globalDelayMinutes) && globalDelayMinutes > 0
+    ? Math.trunc(globalDelayMinutes)
+    : 0;
+}
+
 export function codecPreferenceRank(profile: QualityProfile, codec: string | null): number {
   if (codec === null) {
     return profile.codecPreference.length;
@@ -105,6 +135,7 @@ export function defaultTvProfile(): QualityProfile {
     hdrPreference: ["Dolby Vision", "HDR10", "HDR"],
     languages: [],
     cutoff: 1,
+    qualityDelays: [0, 0, 0, 0],
     createdAt: new Date().toISOString(),
     formatScores: [],
   };
@@ -125,6 +156,7 @@ export function defaultMovieProfile(): QualityProfile {
     hdrPreference: ["Dolby Vision", "HDR10+", "HDR10", "HDR"],
     languages: [],
     cutoff: 3,
+    qualityDelays: [0, 0, 0, 0],
     createdAt: new Date().toISOString(),
     formatScores: [],
   };

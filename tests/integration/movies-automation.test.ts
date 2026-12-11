@@ -187,6 +187,64 @@ describe("movie auto-search delay profile", () => {
     expect(result.releaseTitle).toBe(belowCutoff.title);
   });
 
+  test("a per-quality delay applies without the global setting", async () => {
+    const harness = boot();
+    const profile = harness.releases.createQualityProfile({
+      name: "2160p only, delayed 1080p",
+      mediaType: "movies",
+      qualities: [
+        { resolution: "2160p", source: "BluRay" },
+        { resolution: "1080p", source: "BluRay" },
+      ],
+      codecPreference: [],
+      hdrPreference: [],
+      languages: [],
+      cutoff: 0,
+      qualityDelays: [0, 30],
+    });
+    harness.releases.setItemQualityProfile(harness.itemId, profile.id);
+    const belowCutoff = { ...release, title: "The.Matrix.1999.1080p.BluRay.x264-GROUP" };
+    const service = movieService(harness, [belowCutoff]);
+
+    const result = await service.autoSearchMovie(harness.itemId);
+
+    expect(result.grabbed).toBe(false);
+    expect(result.reason).toMatch(/waiting 30 min/iu);
+    expect(harness.grabs.length).toBe(0);
+  });
+
+  test("a per-quality delay overrides a shorter global wait", async () => {
+    const harness = boot();
+    const profile = harness.releases.createQualityProfile({
+      name: "2160p only, delayed 1080p",
+      mediaType: "movies",
+      qualities: [
+        { resolution: "2160p", source: "BluRay" },
+        { resolution: "1080p", source: "BluRay" },
+      ],
+      codecPreference: [],
+      hdrPreference: [],
+      languages: [],
+      cutoff: 0,
+      qualityDelays: [0, 60],
+    });
+    harness.releases.setItemQualityProfile(harness.itemId, profile.id);
+    harness.settings.set("downloads.delayMinutes", "30");
+    const belowCutoff = { ...release, title: "The.Matrix.1999.1080p.BluRay.x264-GROUP" };
+    // Aged past the global 30 but not the per-rung 60: still held.
+    harness.seenReleases.mark(harness.indexerId, belowCutoff.title);
+    harness.db
+      .prepare("UPDATE seen_releases SET first_seen_at = ? WHERE guid = ?")
+      .run(new Date(Date.now() - 45 * 60_000).toISOString(), belowCutoff.title);
+    const service = movieService(harness, [belowCutoff]);
+
+    const result = await service.autoSearchMovie(harness.itemId);
+
+    expect(result.grabbed).toBe(false);
+    expect(result.reason).toMatch(/waiting 60 min/iu);
+    expect(harness.grabs.length).toBe(0);
+  });
+
   test("delay off keeps the quality-profile rejection", async () => {
     const harness = boot();
     strictProfile(harness);
@@ -283,6 +341,7 @@ function jobContext(harness: Harness): JobHandlerDeps {
     seenReleases: createSeenReleases(harness.db),
     logger,
     metadata: {} as MetadataProvider,
+    settings: harness.settings,
   };
 }
 
@@ -339,6 +398,176 @@ describe("movie jobs", () => {
     expect(harness.library.findItemById(harness.itemId)?.overview).toBe(
       "A hacker learns the truth.",
     );
+  });
+
+  test("RSS sync holds a below-cutoff release inside its delay, then grabs it aged", async () => {
+    const harness = boot();
+    const profile = harness.releases.createQualityProfile({
+      name: "2160p only, delayed 1080p",
+      mediaType: "movies",
+      qualities: [
+        { resolution: "2160p", source: "BluRay" },
+        { resolution: "1080p", source: "BluRay" },
+      ],
+      codecPreference: [],
+      hdrPreference: [],
+      languages: [],
+      cutoff: 0,
+      qualityDelays: [0, 30],
+    });
+    harness.releases.setItemQualityProfile(harness.itemId, profile.id);
+    const belowCutoff = { ...release, title: "The.Matrix.1999.1080p.BluRay.x264-GROUP" };
+    const context = jobContext(harness);
+    const indexers = {
+      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+      adapterFor: () => ({
+        supports: (): boolean => true,
+        rssFeed: async (): Promise<(typeof belowCutoff)[]> => [belowCutoff],
+      }),
+      search: async () => [belowCutoff],
+    } as unknown as IndexerRegistry;
+    const handlers = createJobHandlers("movies");
+
+    const first = await handlers.rssSync({ ...context, indexers });
+    expect(first.grabbed).toBe(0);
+    expect(first.delayed).toBe(1);
+    expect(harness.grabs.length).toBe(0);
+
+    // Re-running while still young must not grab and must still count delayed.
+    const second = await handlers.rssSync({ ...context, indexers });
+    expect(second.grabbed).toBe(0);
+    expect(second.delayed).toBe(1);
+
+    // Aged past the 30 min rung delay, the held release grabs as a stopgap.
+    harness.db
+      .prepare("UPDATE seen_releases SET first_seen_at = ? WHERE guid = ?")
+      .run(new Date(Date.now() - 31 * 60_000).toISOString(), belowCutoff.title);
+    const third = await handlers.rssSync({ ...context, indexers });
+    expect(third.grabbed).toBe(1);
+    expect(harness.grabs.length).toBe(1);
+  });
+
+  test("backlog search holds a below-cutoff movie release inside its delay", async () => {
+    const harness = boot();
+    const profile = harness.releases.createQualityProfile({
+      name: "2160p only, delayed 1080p",
+      mediaType: "movies",
+      qualities: [
+        { resolution: "2160p", source: "BluRay" },
+        { resolution: "1080p", source: "BluRay" },
+      ],
+      codecPreference: [],
+      hdrPreference: [],
+      languages: [],
+      cutoff: 0,
+      qualityDelays: [0, 30],
+    });
+    harness.releases.setItemQualityProfile(harness.itemId, profile.id);
+    const belowCutoff = { ...release, title: "The.Matrix.1999.1080p.BluRay.x264-GROUP" };
+    const context = jobContext(harness);
+    const indexers = {
+      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+      adapterFor: () => ({
+        supports: (): boolean => true,
+        rssFeed: async (): Promise<(typeof belowCutoff)[]> => [belowCutoff],
+      }),
+      search: async () => [belowCutoff],
+    } as unknown as IndexerRegistry;
+    const handlers = createJobHandlers("movies");
+
+    const stats = await handlers.backlogSearch({ ...context, indexers });
+
+    expect(stats.grabbed).toBe(0);
+    expect(stats.delayed).toBe(1);
+    expect(harness.grabs.length).toBe(0);
+  });
+
+  test("TV RSS sync holds a below-cutoff episode inside its delay, then grabs it aged", async () => {
+    const harness = boot();
+    const series = harness.library.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "The Last of Us",
+      sortTitle: "The Last of Us",
+      year: 2023,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "100088",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "",
+      status: "wanted",
+    });
+    harness.library.upsertSeries(series.id, {
+      itemId: series.id,
+      network: "",
+      firstAirDate: "2023-01-15",
+      status: "",
+      seasons: [
+        {
+          seasonNumber: 1,
+          title: "Season 1",
+          overview: "",
+          posterPath: "",
+          monitored: true,
+          episodes: [
+            {
+              episodeNumber: 1,
+              title: "Pilot",
+              airDate: "2023-01-15",
+              overview: "",
+              stillPath: "",
+              monitored: true,
+              absoluteNumber: null,
+            },
+          ],
+        },
+      ],
+    });
+    // TV profile: cutoff at 1080p WEB-DL; 720p WEB-DL is the delayed stopgap.
+    const profile = harness.releases.createQualityProfile({
+      name: "TV delayed",
+      mediaType: "tv",
+      qualities: [
+        { resolution: "1080p", source: "WEB-DL" },
+        { resolution: "720p", source: "WEB-DL" },
+      ],
+      codecPreference: [],
+      hdrPreference: [],
+      languages: [],
+      cutoff: 0,
+      qualityDelays: [0, 30],
+    });
+    harness.releases.setItemQualityProfile(series.id, profile.id);
+
+    const belowCutoff = {
+      ...release,
+      title: "The.Last.of.Us.S01E01.720p.WEB-DL.x264-GROUP",
+    };
+    const context = jobContext(harness);
+    const indexers = {
+      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+      adapterFor: () => ({
+        supports: (): boolean => true,
+        rssFeed: async (): Promise<(typeof belowCutoff)[]> => [belowCutoff],
+      }),
+      search: async (): Promise<(typeof belowCutoff)[]> => [belowCutoff],
+    } as unknown as IndexerRegistry;
+    const handlers = createJobHandlers("tv");
+
+    const first = await handlers.rssSync({ ...context, indexers });
+    expect(first.grabbed).toBe(0);
+    expect(first.delayed).toBe(1);
+    expect(harness.grabs.length).toBe(0);
+
+    harness.db
+      .prepare("UPDATE seen_releases SET first_seen_at = ? WHERE guid = ?")
+      .run(new Date(Date.now() - 31 * 60_000).toISOString(), belowCutoff.title);
+    const second = await handlers.rssSync({ ...context, indexers });
+    expect(second.grabbed).toBe(1);
+    expect(harness.grabs.length).toBe(1);
+    expect(harness.grabs[0]?.itemId).toBe(series.id);
   });
 
   test("TV handlers ignore movie items", async () => {

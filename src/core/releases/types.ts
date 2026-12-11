@@ -32,6 +32,9 @@ export interface QualityProfile {
   readonly languages: readonly string[];
   // Index into qualities at which the cutoff sits.
   readonly cutoff: number;
+  // Stopgap delay in minutes per quality rung, aligned with qualities by
+  // index; 0 means no per-rung delay (fall back to the global setting).
+  readonly qualityDelays: readonly number[];
   readonly createdAt: string;
   // Custom-format scores attached to this profile (empty when none assigned).
   readonly formatScores: readonly QualityProfileFormatScore[];
@@ -83,6 +86,7 @@ export interface CreateQualityProfileInput {
   readonly hdrPreference: readonly string[];
   readonly languages: readonly string[];
   readonly cutoff: number;
+  readonly qualityDelays?: readonly number[];
 }
 
 export interface UpdateQualityProfileInput {
@@ -92,6 +96,7 @@ export interface UpdateQualityProfileInput {
   readonly hdrPreference?: readonly string[];
   readonly languages?: readonly string[];
   readonly cutoff?: number;
+  readonly qualityDelays?: readonly number[];
 }
 
 export interface RankedRelease {

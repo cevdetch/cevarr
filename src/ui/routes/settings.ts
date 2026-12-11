@@ -301,7 +301,7 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
       <div class="form__field">
         <label class="form__label" for="download-client-delay">Delay below-cutoff grabs (minutes)</label>
         <input id="download-client-delay" name="delayMinutes" type="number" min="0" step="1" class="form__control" value="${escapeHtml(settings.get("downloads.delayMinutes") ?? "0")}" />
-        <p class="form__hint">0 = off. When set, a release below the quality cutoff is only grabbed after it has been available this long, giving a better release time to appear.</p>
+        <p class="form__hint">0 = off. Fallback wait for below-cutoff releases whose quality rung has no delay of its own in its quality profile. A release is only grabbed as a stopgap after it has been available this long.</p>
       </div>
       <div class="form__actions">
         <button type="submit" class="button button--small">Save</button>

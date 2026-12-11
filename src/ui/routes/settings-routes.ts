@@ -543,6 +543,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
             <td class="table__num">${String(index + 1)}</td>
             <td>${escapeHtml(quality.resolution)}</td>
             <td>${escapeHtml(quality.source)}</td>
+            <td><input id="quality-delay-${String(index)}" name="qualityDelay_${String(index)}" type="number" min="0" step="1" class="form__control" value="${String(profile.qualityDelays[index] ?? 0)}" /></td>
           </tr>`,
         )
         .join("");
@@ -583,11 +584,11 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
               <h3 class="card__title">Qualities</h3>
               <div class="table-wrap">
                 <table class="table">
-                  <thead><tr><th class="table__num">#</th><th>Resolution</th><th>Source</th></tr></thead>
-                  <tbody>${qualityRows.length === 0 ? `<tr><td colspan="3" class="text-muted">No qualities.</td></tr>` : qualityRows}</tbody>
+                  <thead><tr><th class="table__num">#</th><th>Resolution</th><th>Source</th><th>Delay (min)</th></tr></thead>
+                  <tbody>${qualityRows.length === 0 ? `<tr><td colspan="4" class="text-muted">No qualities.</td></tr>` : qualityRows}</tbody>
                 </table>
               </div>
-              <p class="form__hint">Codec, HDR and language preferences are kept from the media-type template.</p>
+              <p class="form__hint">Codec, HDR and language preferences are kept from the media-type template. A rung's delay holds below-cutoff releases of that quality as stopgaps until they have been seen that long — 0 falls back to the global delay in Download clients.</p>
               <h3 class="card__title">Custom format scores</h3>
               <div class="table-wrap">
                 <table class="table">
@@ -627,8 +628,13 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const cutoff = Number.isFinite(cutoffRaw)
         ? Math.max(0, Math.min(profile.qualities.length - 1, Math.trunc(cutoffRaw) - 1))
         : profile.cutoff;
+      const qualityDelays = profile.qualities.map((_quality, index) => {
+        const raw = formValue(form, `qualityDelay_${String(index)}`);
+        const parsed = raw === null ? 0 : Math.trunc(Number(raw));
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+      });
       const repository = createReleasesRepository(deps.db);
-      repository.updateQualityProfile(id, { name, cutoff });
+      repository.updateQualityProfile(id, { name, cutoff, qualityDelays });
       const scores = repository
         .listCustomFormats()
         .map((format) => {

@@ -105,6 +105,7 @@ export interface JobHandlerDeps {
   readonly seenReleases: SeenReleases;
   readonly logger: Logger;
   readonly metadata: MetadataProvider;
+  readonly settings: SettingsService;
 }
 
 export interface ModuleManifest {

@@ -1,7 +1,12 @@
 import type { MoviesDeps } from "../../core/modules";
 import type { FindItemsOptions, FindItemsResult } from "../../core/library/repository";
 import { createMediaFilesRepository } from "../../core/import/repository";
-import { REASON_BELOW_CUTOFF, defaultMovieProfile, rankReleases } from "../../core/releases";
+import {
+  REASON_BELOW_CUTOFF,
+  defaultMovieProfile,
+  effectiveDelayMinutes,
+  rankReleases,
+} from "../../core/releases";
 import { unlinkSync } from "node:fs";
 
 export interface MovieDetail {
@@ -372,17 +377,18 @@ export function createMovieService(context: MoviesDeps): MovieService {
 
     let best = ranked.find((entry) => entry.accepted && (entry.release.link ?? "") !== "");
 
-    if (best === undefined) {
-      // Delay profile: with downloads.delayMinutes set, a below-cutoff
-      // release becomes a stopgap grab once it has been available that
-      // long — a better release may still appear in the meantime. RSS and
-      // backlog jobs re-run this search, so the grab happens on its own.
-      const delayMinutes = Number(context.settings.get("downloads.delayMinutes") ?? "0");
-      if (delayMinutes > 0 && seenReleases !== undefined) {
-        const fallback = ranked.find(
-          (entry) => entry.reason === REASON_BELOW_CUTOFF && (entry.release.link ?? "") !== "",
-        );
-        if (fallback !== undefined) {
+    if (best === undefined && seenReleases !== undefined) {
+      // Delay profile: a below-cutoff release (in profile, past the cutoff)
+      // becomes a stopgap grab once it has been available for its effective
+      // delay — the profile's per-rung delay, falling back to the global
+      // downloads.delayMinutes. A better release may still appear meanwhile.
+      const globalDelay = Number(context.settings.get("downloads.delayMinutes") ?? "0");
+      const fallback = ranked.find(
+        (entry) => entry.reason === REASON_BELOW_CUTOFF && (entry.release.link ?? "") !== "",
+      );
+      if (fallback !== undefined) {
+        const delayMinutes = effectiveDelayMinutes(profile, fallback.qualityIndex, globalDelay);
+        if (delayMinutes > 0) {
           const indexerId = indexerIdFor(fallback.release.indexer);
           const firstSeen =
             indexerId === null

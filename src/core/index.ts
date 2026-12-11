@@ -95,6 +95,8 @@ export {
   compareQuality,
   findQuality,
   meetsCutoff,
+  qualityDelayFor,
+  effectiveDelayMinutes,
   codecPreferenceRank,
   hdrPreferenceRank,
   languageMatches,

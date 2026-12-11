@@ -20,6 +20,7 @@ interface QualityProfileDbRow {
   readonly hdr_preference: string;
   readonly languages: string;
   readonly cutoff: number;
+  readonly quality_delays?: string;
   readonly created_at: string;
 }
 
@@ -83,6 +84,40 @@ function isMediaType(value: unknown): value is "movies" | "tv" {
   return value === "movies" || value === "tv";
 }
 
+/** Normalize delays to one entry per quality rung (truncated, >= 0, padded). */
+function normalizeDelays(
+  delays: readonly number[] | undefined,
+  qualityCount: number,
+): readonly number[] {
+  const normalized: number[] = [];
+  for (let index = 0; index < qualityCount; index += 1) {
+    const value = delays?.[index];
+    normalized.push(
+      value !== undefined && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0,
+    );
+  }
+  return normalized;
+}
+
+function parseDelays(value: string | undefined, qualityCount: number): readonly number[] {
+  if (value === undefined) {
+    return normalizeDelays(undefined, qualityCount);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value) as unknown;
+  } catch {
+    return normalizeDelays(undefined, qualityCount);
+  }
+  if (!Array.isArray(parsed)) {
+    return normalizeDelays(undefined, qualityCount);
+  }
+  const numbers = parsed.map((entry) =>
+    typeof entry === "number" && Number.isFinite(entry) ? Math.trunc(entry) : 0,
+  );
+  return normalizeDelays(numbers, qualityCount);
+}
+
 function parseConditions(value: string): readonly CustomFormatCondition[] {
   let parsed: unknown;
   try {
@@ -97,15 +132,17 @@ function mapRow(
   row: QualityProfileDbRow,
   formatScores: readonly QualityProfileFormatScore[] = [],
 ): QualityProfile {
+  const qualities = parseQualities(row.qualities);
   return {
     id: row.id,
     name: row.name,
     mediaType: isMediaType(row.media_type) ? row.media_type : "movies",
-    qualities: parseQualities(row.qualities),
+    qualities,
     codecPreference: parseJsonArray(row.codec_preference),
     hdrPreference: parseJsonArray(row.hdr_preference),
     languages: parseJsonArray(row.languages),
     cutoff: row.cutoff,
+    qualityDelays: parseDelays(row.quality_delays, qualities.length),
     createdAt: row.created_at,
     formatScores,
   };
@@ -185,8 +222,8 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
       const now = new Date().toISOString();
       const result = db
         .prepare(
-          `INSERT INTO quality_profiles (name, media_type, qualities, codec_preference, hdr_preference, languages, cutoff, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO quality_profiles (name, media_type, qualities, codec_preference, hdr_preference, languages, cutoff, quality_delays, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           input.name,
@@ -196,6 +233,7 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
           JSON.stringify(input.hdrPreference),
           JSON.stringify(input.languages),
           input.cutoff,
+          JSON.stringify(normalizeDelays(input.qualityDelays, input.qualities.length)),
           now,
         );
       const row = db
@@ -267,6 +305,11 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
       if (input.cutoff !== undefined) {
         fields.push("cutoff = ?");
         values.push(input.cutoff);
+      }
+      if (input.qualityDelays !== undefined) {
+        const ladder = input.qualities ?? existing.qualities;
+        fields.push("quality_delays = ?");
+        values.push(JSON.stringify(normalizeDelays(input.qualityDelays, ladder.length)));
       }
 
       if (fields.length === 0) {

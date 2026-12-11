@@ -61,6 +61,48 @@ describe("ReleasesRepository", () => {
     expect(repository.findQualityProfile(created.id)).toBeNull();
   });
 
+  test("round-trips per-quality delay minutes on create and update", () => {
+    const db = freshDb();
+    const repository = createReleasesRepository(db);
+
+    const created = repository.createQualityProfile({
+      name: "Delayed",
+      mediaType: "movies",
+      qualities: [
+        { resolution: "2160p", source: "BluRay" },
+        { resolution: "1080p", source: "BluRay" },
+        { resolution: "720p", source: "WEB-DL" },
+      ],
+      codecPreference: [],
+      hdrPreference: [],
+      languages: [],
+      cutoff: 0,
+      qualityDelays: [0, 30, 1440],
+    });
+    expect(created.qualityDelays).toEqual([0, 30, 1440]);
+
+    const found = repository.findQualityProfile(created.id);
+    expect(found?.qualityDelays).toEqual([0, 30, 1440]);
+
+    const updated = repository.updateQualityProfile(created.id, {
+      qualityDelays: [10, 20],
+    });
+    // A shorter-than-ladder array is padded with zeros to the ladder length.
+    expect(updated?.qualityDelays).toEqual([10, 20, 0]);
+
+    // Profiles created without delays get a zero per rung.
+    const plain = repository.createQualityProfile({
+      name: "Plain",
+      mediaType: "tv",
+      qualities: [{ resolution: "1080p", source: "WEB-DL" }],
+      codecPreference: [],
+      hdrPreference: [],
+      languages: [],
+      cutoff: 0,
+    });
+    expect(repository.findQualityProfile(plain.id)?.qualityDelays).toEqual([0]);
+  });
+
   test("delete returns false for missing profile", () => {
     const db = freshDb();
     const repository = createReleasesRepository(db);

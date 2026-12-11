@@ -1,9 +1,9 @@
 import type { JobHandlerDeps } from "./modules";
 import type { Release } from "./indexers/types";
 import type { ItemRow } from "./library/repository";
-import type { QualityProfile } from "./releases/types";
-import { rankRelease } from "./releases/ranking";
-import { defaultMovieProfile, defaultTvProfile } from "./releases/quality";
+import type { QualityProfile, RankedRelease } from "./releases/types";
+import { REASON_BELOW_CUTOFF, rankRelease } from "./releases/ranking";
+import { defaultMovieProfile, defaultTvProfile, effectiveDelayMinutes } from "./releases/quality";
 import { parseRelease } from "./releases/parser";
 
 export type JobModule = "tv" | "movies";
@@ -13,6 +13,7 @@ export interface RssSyncStats {
   readonly releasesSeen: number;
   readonly newReleases: number;
   readonly grabbed: number;
+  readonly delayed: number;
   readonly skippedSeen: number;
 }
 
@@ -20,6 +21,7 @@ export interface BacklogStats {
   readonly itemsSearched: number;
   readonly releasesFound: number;
   readonly grabbed: number;
+  readonly delayed: number;
 }
 
 export interface MetadataRefreshStats {
@@ -66,6 +68,10 @@ function indexerIdFor(context: JobHandlerDeps, indexerName: string): number | nu
   return context.indexers.enabled().find((row) => row.name === indexerName)?.id ?? null;
 }
 
+function globalDelayMinutes(context: JobHandlerDeps): number {
+  return Number(context.settings.get("downloads.delayMinutes") ?? "0");
+}
+
 function movieReleaseMatches(item: ItemRow, release: Release): boolean {
   const haystack = normalizeTitle(release.title);
   const title = normalizeTitle(item.title);
@@ -77,6 +83,62 @@ function movieReleaseMatches(item: ItemRow, release: Release): boolean {
   }
   const parsedYear = parseRelease(release.title).year;
   return parsedYear === null || parsedYear === item.year;
+}
+
+/**
+ * Delay state for a below-cutoff release: "held" while under its effective
+ * delay, "aged" once it may be grabbed as a stopgap, null when no delay
+ * applies. RSS uses this both to re-check held releases instead of skipping
+ * them as seen, and to decide the grab.
+ */
+function belowCutoffDelayState(options: {
+  readonly context: JobHandlerDeps;
+  readonly profile: QualityProfile;
+  readonly ranked: RankedRelease;
+  readonly indexerId: number;
+  readonly guid: string;
+}): "held" | "aged" | null {
+  const { context, profile, ranked, indexerId, guid } = options;
+  if (ranked.reason !== REASON_BELOW_CUTOFF) {
+    return null;
+  }
+  const delayMinutes = effectiveDelayMinutes(
+    profile,
+    ranked.qualityIndex,
+    globalDelayMinutes(context),
+  );
+  if (delayMinutes <= 0) {
+    return null;
+  }
+  const firstSeen = context.seenReleases.firstSeenAt(indexerId, guid);
+  const ageMs = firstSeen === null ? 0 : Date.now() - new Date(firstSeen).getTime();
+  return ageMs >= delayMinutes * 60_000 ? "aged" : "held";
+}
+
+function findRssMatch(options: {
+  readonly context: JobHandlerDeps;
+  readonly module: JobModule;
+  readonly release: Release;
+}): ItemRow | null {
+  const { context, module, release } = options;
+  const monitoredItems = context.library.findItems({
+    module,
+    type: itemType(module),
+    monitor: true,
+    limit: 1000,
+    offset: 0,
+  }).items;
+  if (module === "tv") {
+    const { season, episode } = parseSeasonEpisode(release.title);
+    if (season === null || episode === null) {
+      return null;
+    }
+    // Normalize both sides: release titles use dots/underscores where the
+    // item title has spaces, so a raw substring check never matches.
+    const haystack = normalizeTitle(release.title);
+    return monitoredItems.find((item) => haystack.includes(normalizeTitle(item.title))) ?? null;
+  }
+  return monitoredItems.find((item) => movieReleaseMatches(item, release)) ?? null;
 }
 
 async function grabRelease(
@@ -115,6 +177,7 @@ async function rssSync(
   let releasesSeen = 0;
   let newReleases = 0;
   let grabbed = 0;
+  let delayed = 0;
   let skippedSeen = 0;
 
   const enabledIndexers = indexers.enabled();
@@ -158,10 +221,36 @@ async function rssSync(
         continue;
       }
 
+      // A below-cutoff release held by a stopgap delay stays re-checkable:
+      // it was marked seen when first encountered, so don't skip it for
+      // good — fall through and let the delay check decide below.
       const alreadySeen = seenReleases.has(indexer.id, guid);
       if (alreadySeen) {
-        skippedSeen += 1;
-        continue;
+        const priorMatch = findRssMatch({ context, module, release });
+        if (priorMatch === null) {
+          skippedSeen += 1;
+          continue;
+        }
+        {
+          const priorProfile = profileFor(context, priorMatch, module);
+          const priorRanked = rankRelease(release, {
+            profile: priorProfile,
+            blocklistedTitles: blocklist,
+            indexerPriority,
+            now: () => new Date(),
+          });
+          const priorState = belowCutoffDelayState({
+            context,
+            profile: priorProfile,
+            ranked: priorRanked,
+            indexerId: indexer.id,
+            guid,
+          });
+          if (priorState === null) {
+            skippedSeen += 1;
+            continue;
+          }
+        }
       }
 
       if (blocklist.has(release.title)) {
@@ -176,10 +265,11 @@ async function rssSync(
           seenReleases.mark(indexer.id, guid);
           continue;
         }
-        const releaseTitleLower = release.title.toLowerCase();
+        // Normalize both sides: release titles use dots/underscores where
+        // the item title has spaces, so a raw substring check never matches.
+        const haystack = normalizeTitle(release.title);
         matchedItem =
-          monitoredItems.find((item) => releaseTitleLower.includes(item.title.toLowerCase())) ??
-          null;
+          monitoredItems.find((item) => haystack.includes(normalizeTitle(item.title))) ?? null;
       } else {
         matchedItem = monitoredItems.find((item) => movieReleaseMatches(item, release)) ?? null;
       }
@@ -194,14 +284,31 @@ async function rssSync(
         continue;
       }
 
+      const profile = profileFor(context, matchedItem, module);
       const ranked = rankRelease(release, {
-        profile: profileFor(context, matchedItem, module),
+        profile,
         blocklistedTitles: blocklist,
         indexerPriority,
         now: () => new Date(),
       });
 
       if (!ranked.accepted) {
+        const state = belowCutoffDelayState({
+          context,
+          profile,
+          ranked,
+          indexerId: indexer.id,
+          guid,
+        });
+        if (state === "held") {
+          delayed += 1;
+        } else if (
+          state === "aged" &&
+          (await grabRelease(context, module, { itemId: matchedItem.id, release }))
+        ) {
+          grabbed += 1;
+          newReleases += 1;
+        }
         seenReleases.mark(indexer.id, guid);
         continue;
       }
@@ -214,17 +321,18 @@ async function rssSync(
     }
   }
 
-  return { indexersPolled, releasesSeen, newReleases, grabbed, skippedSeen };
+  return { indexersPolled, releasesSeen, newReleases, grabbed, delayed, skippedSeen };
 }
 
 async function backlogSearch(
   context: JobHandlerDeps,
   module: JobModule,
 ): Promise<Record<string, unknown>> {
-  const { indexers, releases, library, logger } = context;
+  const { indexers, releases, library, logger, seenReleases } = context;
   let itemsSearched = 0;
   let releasesFound = 0;
   let grabbed = 0;
+  let delayed = 0;
 
   const wantedItems = library.findItems({
     module,
@@ -262,27 +370,55 @@ async function backlogSearch(
     }
     releasesFound += found.length;
 
-    const ranked = found
-      .map((release) =>
-        rankRelease(release, {
-          profile: profileFor(context, item, module),
-          blocklistedTitles: blocklist,
-          indexerPriority,
-          now: () => new Date(),
-        }),
-      )
-      .filter((entry) => entry.accepted);
+    // Start the delay clock on every candidate, even rejected ones, so a
+    // below-cutoff stopgap ages from its first backlog sighting.
+    for (const release of found) {
+      const indexerId = indexerIdFor(context, release.indexer);
+      if (indexerId !== null) {
+        seenReleases.mark(indexerId, release.guid ?? release.infohash ?? release.title);
+      }
+    }
+
+    const profile = profileFor(context, item, module);
+    const rankedAll = found.map((release) =>
+      rankRelease(release, {
+        profile,
+        blocklistedTitles: blocklist,
+        indexerPriority,
+        now: () => new Date(),
+      }),
+    );
+    const ranked = rankedAll.filter((entry) => entry.accepted);
 
     const best = ranked.at(0);
-    if (best === undefined) {
+    if (best !== undefined) {
+      if (await grabRelease(context, module, { itemId: item.id, release: best.release })) {
+        grabbed += 1;
+      }
       continue;
     }
-    if (await grabRelease(context, module, { itemId: item.id, release: best.release })) {
-      grabbed += 1;
+
+    // No accepted release: a below-cutoff one may be held by its delay.
+    const fallback = rankedAll.find((entry) => entry.reason === REASON_BELOW_CUTOFF);
+    if (fallback !== undefined) {
+      const indexerId = indexerIdFor(context, fallback.release.indexer);
+      const guid = fallback.release.guid ?? fallback.release.infohash ?? fallback.release.title;
+      const state =
+        indexerId === null
+          ? null
+          : belowCutoffDelayState({ context, profile, ranked: fallback, indexerId, guid });
+      if (state === "held") {
+        delayed += 1;
+      } else if (
+        state === "aged" &&
+        (await grabRelease(context, module, { itemId: item.id, release: fallback.release }))
+      ) {
+        grabbed += 1;
+      }
     }
   }
 
-  return { itemsSearched, releasesFound, grabbed };
+  return { itemsSearched, releasesFound, grabbed, delayed };
 }
 
 function yearOf(date: string | null): number | null {
