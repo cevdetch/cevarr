@@ -88,6 +88,35 @@ it. Then:
    the qBittorrent credentials, and categories `movies`/`tv`. No path mapping is
    needed because both containers use `/downloads`.
 
+### Indexers and the optional Jackett service
+
+Cevarr searches indexers over the Torznab protocol — an XML feed, not a website.
+Sites like The Pirate Bay or 1337x.to are HTML pages with no machine endpoint, so
+their base URLs can't be added directly (the same limitation Radarr and Sonarr
+have; the *arr stack solves it with a scraping proxy like Prowlarr or Jackett).
+
+| Indexer                        | Torznab URL                                                     | API key                  |
+| ------------------------------ | --------------------------------------------------------------- | ------------------------ |
+| Torlock                        | `https://www.torlock.com/torznab`                               | none                     |
+| Jackett (all configured sites) | `http://jackett:9117/api/v2.0/indexers/all/results/torznab/api` | Jackett dashboard key    |
+| SearchMagnetLink               | `https://www.searchmagnetlink.com/api`                          | free key from their site |
+
+`compose.yaml` ships an optional Jackett service behind the `jackett` profile:
+
+```sh
+mkdir -p ~/cevarr/jackett
+docker compose --profile jackett up -d
+```
+
+Open http://localhost:9117, enable the sites you want (1337x, The Pirate Bay,
+TorrentGalaxy, YTS, EZTV…), then add the aggregate feed above in
+Settings → Indexers with the API key shown in the Jackett dashboard. Torlock
+works keyless as a direct Torznab feed, but its catalogue is small; Jackett is
+the reliable way to reach the big sites.
+
+Tag releases for a movie is searched as "`<title> <year>`", so titles from TMDB
+map onto indexer queries directly.
+
 ## Configuration
 
 ### Environment variables

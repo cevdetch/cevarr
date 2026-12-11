@@ -41,3 +41,22 @@ services:
     volumes:
       - ${CEVARR_ROOT:-~/cevarr}/qbittorrent:/config
       - ${CEVARR_ROOT:-~/cevarr}/downloads:/downloads
+
+  # Optional: Jackett scrapes TPB / 1337x / TorrentGalaxy / YTS etc. and exposes
+  # them as one local Torznab feed. Enable it, pick indexers at http://localhost:9117,
+  # then add http://jackett:9117/api/v2.0/indexers/all/results/torznab/api in
+  # Cevarr Settings > Indexers with Jackett's API key.
+  jackett:
+    image: lscr.io/linuxserver/jackett:latest
+    container_name: jackett
+    restart: unless-stopped
+    profiles:
+      - jackett
+    ports:
+      - "9117:9117"
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Europe/Zurich}
+    volumes:
+      - ${CEVARR_ROOT:-~/cevarr}/jackett:/config
