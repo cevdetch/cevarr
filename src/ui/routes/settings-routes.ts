@@ -19,6 +19,7 @@ import { redirectWithFlash } from "../flash";
 import {
   aboutSettings,
   downloadClientEditPage,
+  indexerEditPage,
   isSectionId,
   sectionNav,
   settingsPage,
@@ -159,6 +160,65 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       return redirectWithFlash("/settings?section=indexers", {
         type: "success",
         message: `Indexer "${name}" added.`,
+      });
+    })
+    .get("/settings/indexers/:id/edit", ({ params }): Response => {
+      const id = Number(params.id);
+      const registry = createIndexerRegistry(deps.db, deps.logger, deps.settings);
+      const indexer = registry.findById(id);
+      if (indexer === null) {
+        return errorPage(deps, "Indexer not found", "That indexer has already been removed.", 404);
+      }
+      return page(
+        deps,
+        indexerEditPage({ indexer, error: null }),
+        "Edit indexer",
+        "/settings",
+        200,
+        "Indexers",
+      );
+    })
+    .post("/settings/indexers/:id/edit", async ({ request, params }): Promise<Response> => {
+      const id = Number(params.id);
+      const registry = createIndexerRegistry(deps.db, deps.logger, deps.settings);
+      const existing = registry.findById(id);
+      if (existing === null) {
+        return errorPage(deps, "Indexer not found", "That indexer has already been removed.", 404);
+      }
+
+      const form = await request.formData();
+      const name = formValue(form, "name")?.trim() ?? "";
+      const url = formValue(form, "url")?.trim() ?? "";
+      const apiKey = formValue(form, "apiKey")?.trim() ?? "";
+      const mediaScopeRaw = formValue(form, "mediaScope") ?? "both";
+      const priority = Number(formValue(form, "priority") ?? "0");
+      if (name === "" || url === "") {
+        return page(
+          deps,
+          indexerEditPage({
+            indexer: { ...existing, name, url, mediaScope: mediaScopeRaw },
+            error: "Name and URL are required.",
+          }),
+          "Edit indexer",
+          "/settings",
+          400,
+          "Indexers",
+        );
+      }
+      const mediaScope =
+        mediaScopeRaw === "movies" || mediaScopeRaw === "tv" ? mediaScopeRaw : "both";
+      registry.update(id, {
+        name,
+        url,
+        apiKey: apiKey === "" ? existing.apiKey : apiKey,
+        mediaScope,
+        priority: Number.isFinite(priority) ? Math.max(0, Math.trunc(priority)) : 0,
+        enabled: form.get("enabled") === "on",
+      });
+      deps.logger.info("indexer updated", { id, name });
+      return redirectWithFlash("/settings?section=indexers", {
+        type: "success",
+        message: `Indexer "${name}" updated.`,
       });
     })
     .post("/settings/indexers/:id/delete", ({ params }): Response => {

@@ -166,6 +166,7 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
         <td>${test}</td>
         <td>
           <div class="flex gap-2">
+            <a class="button button--small" href="/settings/indexers/${String(indexer.id)}/edit">Edit</a>
             <form method="post" action="/settings/indexers/${String(indexer.id)}/test">
               <button type="submit" class="button button--small">Test</button>
             </form>
@@ -407,6 +408,66 @@ export function downloadClientEditPage(options: {
       <div class="form__actions">
         <button type="submit" class="button button--primary">Save client</button>
         <a href="/settings?section=download-clients" class="button">Cancel</a>
+      </div>
+    </form>
+  </article>`;
+}
+
+export function indexerEditPage(options: {
+  readonly indexer: {
+    readonly id: number;
+    readonly name: string;
+    readonly url: string;
+    readonly apiKey: string | null;
+    readonly mediaScope: string;
+    readonly priority: number;
+    readonly enabled: boolean;
+  };
+  readonly error: string | null;
+}): string {
+  const { indexer, error } = options;
+
+  return `<article class="card">
+    <div class="section-head">
+      <h2 class="card__title">Edit ${escapeHtml(indexer.name)}</h2>
+      <span class="section-head__meta">Indexer</span>
+    </div>
+    ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
+    <form method="post" action="/settings/indexers/${String(indexer.id)}/edit" class="form form--wide mt-4">
+      <div class="form__field">
+        <label class="form__label" for="indexer-name">Name</label>
+        <input id="indexer-name" name="name" class="form__control" required value="${escapeHtml(indexer.name)}" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="indexer-url">Torznab URL</label>
+        <input id="indexer-url" name="url" class="form__control" type="url" required value="${escapeHtml(indexer.url)}" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="indexer-api-key">API key</label>
+        <input id="indexer-api-key" name="apiKey" class="form__control" type="password" autocomplete="off" placeholder="Leave blank to keep the current key" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="indexer-scope">Scope</label>
+        <select id="indexer-scope" name="mediaScope" class="form__control">
+          <option value="both"${indexer.mediaScope === "both" ? " selected" : ""}>Movies and TV</option>
+          <option value="movies"${indexer.mediaScope === "movies" ? " selected" : ""}>Movies only</option>
+          <option value="tv"${indexer.mediaScope === "tv" ? " selected" : ""}>TV only</option>
+        </select>
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="indexer-priority">Priority</label>
+        <input id="indexer-priority" name="priority" class="form__control" type="number" min="0" max="100" value="${String(indexer.priority)}" />
+        <p class="form__hint">Higher numbers win ties. Leave at zero unless you run several indexers.</p>
+      </div>
+      <div class="form__field">
+        <label class="checkbox" for="indexer-enabled">
+          <input id="indexer-enabled" name="enabled" type="checkbox" ${indexer.enabled ? "checked" : ""} />
+          <span>Enabled</span>
+        </label>
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">Save indexer</button>
+        <a href="/settings?section=indexers" class="button">Cancel</a>
       </div>
     </form>
   </article>`;
