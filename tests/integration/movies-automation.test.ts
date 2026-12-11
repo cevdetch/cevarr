@@ -1,0 +1,282 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import {
+  APP_SETTINGS,
+  createDownloadRepository,
+  createIndexerRegistry,
+  createLibraryRepository,
+  createLogger,
+  createReleasesRepository,
+  createSeenReleases,
+  createSettingsService,
+  runMigrations,
+  type DownloadService,
+  type IndexerRegistry,
+  type MetadataProvider,
+} from "../../src/core";
+import { createJobHandlers } from "../../src/core/job-handlers";
+import type { JobHandlerDeps } from "../../src/core/modules";
+import { createMovieService } from "../../src/modules/movies/service";
+import { createTestDatabase } from "../fixtures/database";
+import { loadCoreMigrations } from "../fixtures/migrations";
+import { discardLogLine } from "../fixtures/logs";
+
+const databases: Database[] = [];
+
+afterEach(() => {
+  for (const db of databases.splice(0)) {
+    db.close();
+  }
+});
+
+const logger = createLogger({ level: "error", sink: discardLogLine });
+
+interface GrabCall {
+  readonly itemId: number;
+  readonly releaseTitle: string;
+  readonly link: string;
+  readonly indexerId?: number | null;
+}
+
+interface Harness {
+  readonly db: Database;
+  readonly library: ReturnType<typeof createLibraryRepository>;
+  readonly releases: ReturnType<typeof createReleasesRepository>;
+  readonly settings: ReturnType<typeof createSettingsService>;
+  readonly itemId: number;
+  readonly indexerId: number;
+  readonly grabs: GrabCall[];
+  readonly downloadsService: DownloadService;
+}
+
+function boot(): Harness {
+  const { db } = createTestDatabase("cevarr-movies-automation-");
+  databases.push(db);
+  runMigrations(db, loadCoreMigrations());
+  const library = createLibraryRepository(db);
+  const releases = createReleasesRepository(db);
+  const settings = createSettingsService(db, APP_SETTINGS);
+  const indexer = createIndexerRegistry(db, logger, settings).add({
+    name: "Fake",
+    url: "http://indexer.test",
+    apiKey: null,
+    enabled: true,
+    priority: 0,
+    mediaScope: "movies",
+    rateLimitMs: 0,
+  });
+  const grabs: GrabCall[] = [];
+  const downloadsService = {
+    grab: async (options: GrabCall): Promise<void> => {
+      grabs.push(options);
+    },
+  } as unknown as DownloadService;
+
+  const item = library.upsertItem({
+    module: "movies",
+    type: "movie",
+    title: "The Matrix",
+    sortTitle: "The Matrix",
+    year: 1999,
+    overview: "",
+    posterPath: "",
+    provider: "tmdb",
+    providerId: "603",
+    monitor: true,
+    rootFolderId: null,
+    folderPath: "",
+    status: "wanted",
+  });
+
+  return {
+    db,
+    library,
+    releases,
+    settings,
+    itemId: item.id,
+    indexerId: indexer.id,
+    grabs,
+    downloadsService,
+  };
+}
+
+const release = {
+  title: "The.Matrix.1999.1080p.BluRay.x264-GROUP",
+  size: 1_500_000_000,
+  seeders: 20,
+  leechers: 1,
+  infohash: null,
+  guid: null,
+  indexer: "Fake",
+  category: null,
+  publishDate: "1999-03-31",
+  link: "magnet:?xt=urn:btih:5555555555555555555555555555555555555555",
+};
+
+function movieService(
+  harness: Harness,
+  results: readonly (typeof release)[],
+): ReturnType<typeof createMovieService> {
+  const indexers = {
+    enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+    search: async () => results,
+  } as unknown as IndexerRegistry;
+  return createMovieService({
+    db: harness.db,
+    library: harness.library,
+    releases: harness.releases,
+    downloads: createDownloadRepository(harness.db),
+    downloadsService: harness.downloadsService,
+    metadata: {} as MetadataProvider,
+    indexers,
+    importPipeline: {} as never,
+    settings: harness.settings,
+  });
+}
+
+describe("movie auto-search", () => {
+  test("grabs the best accepted release with its indexer id", async () => {
+    const harness = boot();
+    const service = movieService(harness, [release]);
+
+    const result = await service.autoSearchMovie(harness.itemId);
+
+    expect(result.grabbed).toBe(true);
+    expect(result.releaseTitle).toBe(release.title);
+    expect(harness.grabs).toEqual([
+      {
+        itemId: harness.itemId,
+        releaseTitle: release.title,
+        link: release.link,
+        indexerId: harness.indexerId,
+      },
+    ]);
+  });
+
+  test("returns a reason when the profile rejects every release", async () => {
+    const harness = boot();
+    const service = movieService(harness, [
+      { ...release, title: "The.Matrix.1999.480p.DVDRip.x264-GROUP" },
+    ]);
+
+    const result = await service.autoSearchMovie(harness.itemId);
+
+    expect(result.grabbed).toBe(false);
+    expect(result.reason).toMatch(/quality profile/iu);
+    expect(harness.grabs.length).toBe(0);
+  });
+
+  test("returns a reason when the indexers fail", async () => {
+    const harness = boot();
+    const indexers = {
+      enabled: () => [],
+      search: async (): Promise<never> => {
+        throw new Error("indexer down");
+      },
+    } as unknown as IndexerRegistry;
+    const service = createMovieService({
+      db: harness.db,
+      library: harness.library,
+      releases: harness.releases,
+      downloads: createDownloadRepository(harness.db),
+      downloadsService: harness.downloadsService,
+      metadata: {} as MetadataProvider,
+      indexers,
+      importPipeline: {} as never,
+      settings: harness.settings,
+    });
+
+    const result = await service.autoSearchMovie(harness.itemId);
+
+    expect(result.grabbed).toBe(false);
+    expect(result.reason).toMatch(/search failed: indexer down/iu);
+  });
+});
+
+function jobContext(harness: Harness): JobHandlerDeps {
+  const adapter = {
+    supports: (mediaType: string): boolean => mediaType === "movies",
+    rssFeed: async (): Promise<(typeof release)[]> => [release],
+  };
+  const indexers = {
+    enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+    adapterFor: (): typeof adapter => adapter,
+    search: async () => [release],
+  } as unknown as IndexerRegistry;
+
+  return {
+    indexers,
+    releases: harness.releases,
+    downloadsService: harness.downloadsService,
+    library: harness.library,
+    seenReleases: createSeenReleases(harness.db),
+    logger,
+    metadata: {} as MetadataProvider,
+  };
+}
+
+describe("movie jobs", () => {
+  test("RSS sync grabs a matching movie once", async () => {
+    const harness = boot();
+    const context = jobContext(harness);
+    const handlers = createJobHandlers("movies");
+
+    const first = await handlers.rssSync(context);
+    expect(first.grabbed).toBe(1);
+    expect(harness.grabs[0]?.itemId).toBe(harness.itemId);
+
+    const second = await handlers.rssSync(context);
+    expect(second.grabbed).toBe(0);
+    expect(second.skippedSeen).toBe(1);
+  });
+
+  test("backlog search grabs a wanted movie", async () => {
+    const harness = boot();
+    const handlers = createJobHandlers("movies");
+
+    const stats = await handlers.backlogSearch(jobContext(harness));
+
+    expect(stats.itemsSearched).toBe(1);
+    expect(stats.releasesFound).toBe(1);
+    expect(stats.grabbed).toBe(1);
+    expect(harness.grabs.length).toBe(1);
+  });
+
+  test("metadata refresh updates the movie row", async () => {
+    const harness = boot();
+    const context = jobContext(harness);
+    const metadata = {
+      getMovie: async () => ({
+        id: "603",
+        title: "The Matrix",
+        year: 1999,
+        overview: "A hacker learns the truth.",
+        posterPath: "/poster.jpg",
+        runtime: 136,
+        releaseDate: "1999-03-31",
+        studio: "Warner Bros.",
+        certification: "R",
+      }),
+    } as unknown as MetadataProvider;
+
+    const stats = await createJobHandlers("movies").metadataRefresh({
+      ...context,
+      metadata,
+    });
+
+    expect(stats.itemsRefreshed).toBe(1);
+    expect(harness.library.findItemById(harness.itemId)?.overview).toBe(
+      "A hacker learns the truth.",
+    );
+  });
+
+  test("TV handlers ignore movie items", async () => {
+    const harness = boot();
+    const context = { ...jobContext(harness), metadata: {} as MetadataProvider };
+
+    const stats = await createJobHandlers("tv").backlogSearch(context);
+
+    expect(stats.itemsSearched).toBe(0);
+    expect(harness.grabs.length).toBe(0);
+  });
+});

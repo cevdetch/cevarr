@@ -36,7 +36,12 @@ interface BootedApp {
   readonly settings: ReturnType<typeof createSettingsService>;
 }
 
-async function bootApp(options: { readonly withAdmin?: boolean } = {}): Promise<BootedApp> {
+async function bootApp(
+  options: {
+    readonly withAdmin?: boolean;
+    readonly onWriteModules?: (modules: readonly string[]) => void;
+  } = {},
+): Promise<BootedApp> {
   const { db } = createTestDatabase("cevarr-security-");
   databases.push(db);
   runMigrations(db, loadCoreMigrations());
@@ -53,6 +58,14 @@ async function bootApp(options: { readonly withAdmin?: boolean } = {}): Promise<
     withAuthRoutes(app, {
       db,
       logger,
+      availableModules: [
+        { id: "tv", name: "TV" },
+        { id: "movies", name: "Movies" },
+      ],
+      currentModules: () => [],
+      writeModules: (modules): void => {
+        options.onWriteModules?.(modules);
+      },
       setupRequired: () => auth.setupRequired(db),
       createAdmin: async (username, password) => auth.createAdmin(db, username, password),
       authenticate: async (username, password) => auth.authenticate(db, username, password),
@@ -163,6 +176,74 @@ describe("session handling", () => {
     const html = await response.text();
     expect(html).toContain("csrf_token");
     expect(html).toContain("Settings");
+  });
+
+  test("setup writes the selected modules before creating the admin", async () => {
+    const written: (readonly string[])[] = [];
+    const { app } = await bootApp({
+      withAdmin: false,
+      onWriteModules: (modules): void => {
+        written.push(modules);
+      },
+    });
+
+    const response = await app.handle(
+      new Request("http://localhost/setup", {
+        method: "POST",
+        body: new URLSearchParams({
+          username: "cevdet",
+          password: "correct-horse",
+          modules: "movies",
+        }),
+      }),
+    );
+
+    expect(response.status).toBe(303);
+    expect(written).toEqual([["movies"]]);
+    expect(cookieHeader(response)).toContain("cevarr_session=");
+
+    const loginPage = await app.handle(new Request("http://localhost/login"));
+    expect(loginPage.status).toBe(200);
+  });
+
+  test("sets Secure cookies only when the request is HTTPS", async () => {
+    const { app } = await bootApp();
+
+    const https = await app.handle(
+      new Request("http://localhost/login", {
+        method: "POST",
+        headers: { "x-forwarded-proto": "https" },
+        body: new URLSearchParams({ username: "cevdet", password: "correct-horse" }),
+      }),
+    );
+    expect(https.status).toBe(303);
+    for (const cookie of setCookies(https)) {
+      expect(cookie).toContain("Secure");
+    }
+
+    const http = await app.handle(
+      new Request("http://localhost/login", {
+        method: "POST",
+        body: new URLSearchParams({ username: "cevdet", password: "correct-horse" }),
+      }),
+    );
+    expect(http.status).toBe(303);
+    for (const cookie of setCookies(http)) {
+      expect(cookie).not.toContain("Secure");
+    }
+  });
+
+  test("sends a self-only CSP and an external theme boot script", async () => {
+    const { app } = await bootApp();
+    const response = await app.handle(new Request("http://localhost/login"));
+    expect(response.status).toBe(200);
+    const csp = response.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("script-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+
+    const html = await response.text();
+    expect(html).toContain('src="/js/theme.js"');
+    expect(html).not.toContain("localStorage.getItem");
   });
 });
 
