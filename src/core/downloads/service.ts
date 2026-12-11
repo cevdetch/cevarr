@@ -1,15 +1,28 @@
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
-import type { DownloadRepository, LibraryRepository, ReleasesRepository } from "../../core/index";
+import type { DownloadClientRow, DownloadRepository, DownloadRow, TorrentInfo } from "./types";
+import type { ImportPipeline } from "../import/service";
+import type { IndexerRegistry } from "../indexers/registry";
+import type { LibraryRepository } from "../library/repository";
+import type { ReleasesRepository } from "../releases/repository";
 import { createQbittorrentAdapter } from "./qbittorrent";
+import { findNextRelease } from "./retry";
+
+export interface RetryResult {
+  readonly grabbed: boolean;
+  readonly releaseTitle: string | null;
+  readonly reason: string | null;
+}
 
 export interface DownloadService {
   readonly grab: (options: {
     readonly itemId: number;
     readonly releaseTitle: string;
     readonly link: string;
+    readonly indexerId?: number | null;
   }) => Promise<void>;
+  readonly retryDownload: (downloadId: number) => Promise<RetryResult>;
   readonly failDownload: (downloadId: number, reason: string) => void;
   readonly pause: (downloadId: number) => Promise<void>;
   readonly resume: (downloadId: number) => Promise<void>;
@@ -22,12 +35,55 @@ interface DownloadServiceOptions {
   readonly downloads: DownloadRepository;
   readonly library: LibraryRepository;
   readonly releases: ReleasesRepository;
+  readonly indexers?: IndexerRegistry;
   readonly settings: SettingsService;
   readonly logger: Logger;
+  readonly importPipeline?: ImportPipeline;
+}
+
+const FAILED_TORRENT_STATES = new Set(["error", "missingFiles"]);
+const COMPLETE_TORRENT_STATES = new Set([
+  "uploading",
+  "stalledUP",
+  "queuedUP",
+  "pausedUP",
+  "stoppedUP",
+  "forcedUP",
+  "completed",
+]);
+const TRANSITIONAL_TORRENT_STATES = new Set(["moving", "checkingUP", "checkingResumeData"]);
+const PAUSED_TORRENT_STATES = new Set(["pausedDL", "stoppedDL"]);
+
+function mapRemotePath(mappings: DownloadClientRow["pathMapping"], remotePath: string): string {
+  let best: { readonly remote: string; readonly local: string } | null = null;
+  for (const mapping of mappings) {
+    const remote = mapping.remote.replace(/\/+$/u, "");
+    const local = mapping.local.replace(/\/+$/u, "");
+    if (remote === "" || local === "") {
+      continue;
+    }
+    if (
+      (remotePath === remote || remotePath.startsWith(`${remote}/`)) &&
+      (best === null || remote.length > best.remote.length)
+    ) {
+      best = { remote, local };
+    }
+  }
+  if (best === null) {
+    return remotePath;
+  }
+  return `${best.local}${remotePath.slice(best.remote.length)}`;
+}
+
+function categoryFor(client: DownloadClientRow, module: string): string {
+  const mapped = client.categoryMap.find((entry) => entry.module === module)?.category ?? "";
+  const category = mapped.trim();
+  return category === "" ? module : category;
 }
 
 export function createDownloadService(options: DownloadServiceOptions): DownloadService {
-  const { downloads, library, releases, settings, logger } = options;
+  const { downloads, library, releases, indexers, settings, logger, importPipeline } = options;
+  const importFailures = new Map<number, string>();
 
   function clientAdapter(downloadClientId: number): ReturnType<typeof createQbittorrentAdapter> {
     const clientRow = downloads.findDownloadClient(downloadClientId);
@@ -41,45 +97,63 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     });
   }
 
+  function resolveClient(): DownloadClientRow {
+    const configured = settings.get("downloads.defaultClient")?.trim() ?? "";
+    if (configured !== "") {
+      const id = Number(configured);
+      const row = Number.isInteger(id) ? downloads.findDownloadClient(id) : null;
+      if (row !== null && row.enabled) {
+        return row;
+      }
+    }
+    const first = downloads.listDownloadClients().find((client) => client.enabled);
+    if (first === undefined) {
+      throw new Error(
+        "No download client configured. Add qBittorrent in Settings → Download clients.",
+      );
+    }
+    return first;
+  }
+
   async function grab(input: {
     readonly itemId: number;
     readonly releaseTitle: string;
     readonly link: string;
+    readonly indexerId?: number | null;
   }): Promise<void> {
-    const { itemId, releaseTitle, link } = input;
+    const { itemId, releaseTitle, link, indexerId = null } = input;
     const item = library.findItemById(itemId);
     if (item === null || (item.module !== "movies" && item.module !== "tv")) {
       return;
     }
-
-    const clientIdRaw = settings.get("downloads.defaultClient");
-    if (clientIdRaw === undefined) {
-      throw new Error("No default download client configured.");
-    }
-    const clientId = Number(clientIdRaw);
-    const clientRow = downloads.findDownloadClient(clientId);
-    if (clientRow === null) {
-      throw new Error(`Download client "${clientId}" not found.`);
+    if (link.trim() === "") {
+      throw new Error("The selected release has no download link.");
     }
 
+    const clientRow = resolveClient();
     const adapter = createQbittorrentAdapter({
       baseUrl: clientRow.baseUrl,
       username: clientRow.username,
       password: clientRow.password,
     });
+    const category = categoryFor(clientRow, item.module);
 
     let clientHash: string;
     try {
       clientHash = await adapter.addTorrent({
         urls: link,
-        category: "cevarr",
+        category,
         savePath: null,
+        expectedName: releaseTitle,
       });
     } catch (error) {
       throw new Error(
         `Failed to send to download client: ${error instanceof Error ? error.message : "unknown error"}.`,
         { cause: error },
       );
+    }
+    if (clientHash === "") {
+      throw new Error("The download client did not report a torrent hash.");
     }
 
     const existing = downloads.findDownloadByClientId(clientHash);
@@ -90,11 +164,11 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     downloads.createDownload({
       itemId,
       episodeId: null,
-      indexerId: null,
+      indexerId,
       downloadClientId: clientRow.id,
       releaseTitle,
       clientId: clientHash,
-      category: "cevarr",
+      category,
       status: "grabbed",
       size: 0,
     });
@@ -103,10 +177,95 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       itemId,
       episodeId: null,
       eventType: "grab",
-      data: { clientId: clientHash, title: releaseTitle },
+      data: { clientId: clientHash, title: releaseTitle, category },
     });
 
     library.updateItemStatus(itemId, "downloading");
+  }
+
+  async function retryDownload(downloadId: number): Promise<RetryResult> {
+    const download = downloads.findDownload(downloadId);
+    if (download === null) {
+      throw new Error("Download not found.");
+    }
+
+    const reset = (reason: string | null): RetryResult => {
+      downloads.updateDownload(downloadId, {
+        status: "grabbed",
+        error: "",
+        attempts: (download.attempts ?? 0) + 1,
+        completedAt: null,
+      });
+      return { grabbed: false, releaseTitle: null, reason };
+    };
+
+    const { itemId } = download;
+    if (itemId === null || indexers === undefined) {
+      return reset(null);
+    }
+    const item = library.findItemById(itemId);
+    if (item === null) {
+      return reset(null);
+    }
+
+    const activeTitles = new Set(
+      downloads
+        .listDownloads({ itemId })
+        .filter(
+          (row) => row.id !== downloadId && row.status !== "deleted" && row.status !== "failed",
+        )
+        .map((row) => row.releaseTitle),
+    );
+
+    let next;
+    try {
+      next = await findNextRelease({
+        indexers,
+        releases,
+        item,
+        currentTitle: download.releaseTitle,
+        excludeTitles: activeTitles,
+      });
+    } catch (error) {
+      logger.error("retry search failed", {
+        downloadId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return reset("Search failed; retrying the same release.");
+    }
+
+    if (next === null) {
+      return reset("No better release found; retrying the same release.");
+    }
+
+    try {
+      await grab({
+        itemId,
+        releaseTitle: next.title,
+        link: next.link,
+        indexerId: next.indexerId,
+      });
+    } catch (error) {
+      logger.error("retry grab failed", {
+        downloadId,
+        title: next.title,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return reset("The replacement release could not be grabbed; retrying the same release.");
+    }
+
+    downloads.updateDownload(downloadId, {
+      status: "deleted",
+      error: `Replaced by ${next.title}`,
+      completedAt: null,
+    });
+    downloads.createHistory({
+      itemId,
+      episodeId: download.episodeId ?? null,
+      eventType: "retry",
+      data: { previous: download.releaseTitle, next: next.title },
+    });
+    return { grabbed: true, releaseTitle: next.title, reason: null };
   }
 
   function failDownload(downloadId: number, reason: string): void {
@@ -200,13 +359,37 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     downloads.updateDownload(downloadId, { status: "deleted" });
   }
 
-  async function pollClient(client: {
-    readonly id: number;
-    readonly name: string;
-    readonly baseUrl: string;
-    readonly username: string;
-    readonly password: string;
-  }): Promise<void> {
+  function autoImport(
+    download: DownloadRow,
+    torrent: TorrentInfo,
+    client: DownloadClientRow,
+  ): void {
+    if (importPipeline === undefined || settings.get("downloads.autoImport") === "false") {
+      return;
+    }
+    if (torrent.name.trim() === "") {
+      return;
+    }
+
+    const downloadRoot = mapRemotePath(client.pathMapping, torrent.savePath).replace(/\/+$/u, "");
+    const sourcePath = `${downloadRoot}/${torrent.name}`;
+    try {
+      importPipeline.importDownload(download.id, { sourcePath });
+      importFailures.delete(download.id);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (importFailures.get(download.id) !== message) {
+        importFailures.set(download.id, message);
+        logger.warn("auto import failed", {
+          downloadId: download.id,
+          sourcePath,
+          error: message,
+        });
+      }
+    }
+  }
+
+  async function pollClient(client: DownloadClientRow): Promise<void> {
     try {
       const adapter = createQbittorrentAdapter({
         baseUrl: client.baseUrl,
@@ -223,27 +406,29 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         if (download.status === "imported") {
           continue;
         }
-        if (
-          torrent.state === "error" ||
-          torrent.state === "stalledEU" ||
-          torrent.state === "stalledDL"
-        ) {
+        if (FAILED_TORRENT_STATES.has(torrent.state)) {
           if (download.status !== "failed") {
             failDownload(download.id, `qBittorrent state: ${torrent.state}`);
           }
           continue;
         }
-        if (torrent.state === "uploading" || torrent.state === "completed") {
-          downloads.updateDownload(download.id, {
+        const complete =
+          COMPLETE_TORRENT_STATES.has(torrent.state) ||
+          (torrent.progress >= 1 && !TRANSITIONAL_TORRENT_STATES.has(torrent.state));
+        if (complete) {
+          const updated = downloads.updateDownload(download.id, {
             status: "completed",
             progress: 1,
             completedAt: new Date().toISOString(),
           });
+          if (updated !== null) {
+            autoImport(updated, torrent, client);
+          }
           continue;
         }
-        if (torrent.state === "downloading" || torrent.state === "metaDL") {
+        if (!TRANSITIONAL_TORRENT_STATES.has(torrent.state)) {
           downloads.updateDownload(download.id, {
-            status: "downloading",
+            status: PAUSED_TORRENT_STATES.has(torrent.state) ? "paused" : "downloading",
             progress: Math.round(torrent.progress * 100) / 100,
           });
         }
@@ -265,5 +450,5 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     );
   }
 
-  return { grab, failDownload, pause, resume, delete: del, poll };
+  return { grab, retryDownload, failDownload, pause, resume, delete: del, poll };
 }
