@@ -25,6 +25,7 @@ export type { MetadataProvider } from "./metadata/types";
 export { createTmdbClient } from "./metadata/tmdb";
 export { createTvdbClient } from "./metadata/tvdb";
 export type { TvdbClient, TvdbEpisode } from "./metadata/tvdb";
+export { matchTvdbEpisodes, translateEpisode } from "./metadata/mapping";
 export type {
   ItemRow,
   MovieRow,
