@@ -1,9 +1,9 @@
 /* eslint-disable import/unambiguous -- served directly to the browser as a classic script */
-(function () {
-  var root = document.documentElement;
+(function themeBoot() {
+  const root = document.documentElement;
   root.classList.add("js");
   try {
-    var theme = localStorage.getItem("cevarr-theme");
+    const theme = localStorage.getItem("cevarr-theme");
     if (theme === "light" || theme === "dark") {
       root.dataset.colorScheme = theme;
     }
