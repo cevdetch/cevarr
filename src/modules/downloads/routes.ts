@@ -17,6 +17,8 @@ interface QueueRow {
   readonly itemId: number | null;
   readonly module: string | null;
   readonly grabbedAt: string;
+  readonly numSeeders: number | null;
+  readonly numPeers: number | null;
 }
 
 const QUEUE_STATUSES = new Set(["grabbed", "downloading", "paused", "failed", "completed"]);
@@ -24,6 +26,7 @@ const QUEUE_STATUSES = new Set(["grabbed", "downloading", "paused", "failed", "c
 function toQueueRow(
   download: DownloadRow,
   findItemModule: (itemId: number) => string | null,
+  torrentPeers?: { readonly numSeeders: number; readonly numPeers: number },
 ): QueueRow {
   return {
     id: download.id,
@@ -36,6 +39,8 @@ function toQueueRow(
     itemId: download.itemId,
     module: download.itemId === null ? null : findItemModule(download.itemId),
     grabbedAt: download.grabbedAt,
+    numSeeders: torrentPeers?.numSeeders ?? null,
+    numPeers: torrentPeers?.numPeers ?? null,
   };
 }
 
@@ -127,6 +132,16 @@ function queueTable(downloads: readonly QueueRow[]): string {
             <th>Client</th>
             <th>Status</th>
             <th>Progress</th>
+            <th class="table__num">
+              <button type="button" class="sort-button" data-sort-key="peers" data-sort-direction="desc">
+                Peers <span class="sort-arrow" aria-hidden="true">↓</span>
+              </button>
+            </th>
+            <th class="table__num">
+              <button type="button" class="sort-button" data-sort-key="seeders" data-sort-direction="desc">
+                Seeders <span class="sort-arrow" aria-hidden="true">↓</span>
+              </button>
+            </th>
             <th>Error</th>
             <th class="table__num">Tries</th>
             <th></th>
@@ -144,6 +159,8 @@ function queueTable(downloads: readonly QueueRow[]): string {
                 <td class="table__mono">${escapeHtml(download.clientId)}</td>
                 <td><span data-field="status">${badge(download.status)}</span></td>
                 <td>${progressCell(download)}</td>
+                <td class="table__num table__mono" data-field="numPeers" data-sort-value="${download.numPeers === null ? "0" : String(download.numPeers)}">${download.numPeers === null ? "—" : String(download.numPeers)}</td>
+                <td class="table__num table__mono" data-field="numSeeders">${download.numSeeders === null ? "—" : String(download.numSeeders)}</td>
                 <td class="table__mono" data-field="error">${download.error === null || download.error === "" ? "—" : escapeHtml(download.error)}</td>
                 <td class="table__num" data-field="attempts">${String(download.attempts)}</td>
                 <td>
@@ -230,6 +247,8 @@ function apiPayload(downloads: readonly QueueRow[]): string {
           : Math.round(download.progress),
       error: download.error,
       attempts: download.attempts,
+      numPeers: download.numPeers,
+      numSeeders: download.numSeeders,
     })),
     counts: summary,
   });
@@ -241,11 +260,42 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
     return item === null ? null : item.module;
   };
 
-  const loadQueue = (): QueueRow[] =>
-    context.downloads
-      .listDownloads()
-      .filter((row) => QUEUE_STATUSES.has(row.status))
-      .map((row) => toQueueRow(row, findItemModule));
+  const loadQueue = async (): Promise<QueueRow[]> => {
+    const rows = context.downloads.listDownloads().filter((row) => QUEUE_STATUSES.has(row.status));
+    // Merge live peer/seed counts from each client's torrent list. Best
+    // effort: a client being unreachable just leaves the cells as "—".
+    const peerByHash = new Map<
+      string,
+      { readonly numSeeders: number; readonly numPeers: number }
+    >();
+    await Promise.all(
+      context.downloads
+        .listDownloadClients()
+        .filter((client) => client.enabled)
+        .map(async (client) => {
+          try {
+            const adapter = createQbittorrentAdapter({
+              baseUrl: client.baseUrl,
+              username: client.username,
+              password: client.password,
+            });
+            await adapter.login();
+            const torrents = await adapter.listTorrents();
+            for (const torrent of torrents) {
+              peerByHash.set(torrent.hash.toLowerCase(), {
+                numSeeders: torrent.numSeeders,
+                numPeers: torrent.numPeers,
+              });
+            }
+          } catch {
+            // Leave peers unknown when the client cannot be reached.
+          }
+        }),
+    );
+    return rows.map((row) =>
+      toQueueRow(row, findItemModule, peerByHash.get(row.clientId.toLowerCase())),
+    );
+  };
 
   const findDownload = (id: number): QueueRow | null => {
     const row = context.downloads.findDownload(id);
@@ -253,9 +303,11 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
   };
 
   return new Elysia()
-    .get("/queue", (): Response => queuePage({ context, downloads: loadQueue() }))
-    .get("/api/queue", (): Response => {
-      const response = new Response(apiPayload(loadQueue()), {
+    .get("/queue", async (): Promise<Response> =>
+      queuePage({ context, downloads: await loadQueue() }),
+    )
+    .get("/api/queue", async (): Promise<Response> => {
+      const response = new Response(apiPayload(await loadQueue()), {
         status: 200,
         headers: {
           "content-type": "application/json; charset=utf-8",
@@ -287,7 +339,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       context.downloads.updateDownload(id, { status: "paused" });
       return queuePage({
         context,
-        downloads: loadQueue(),
+        downloads: await loadQueue(),
         flash: { type: "info", message: "Download paused." },
       });
     })
@@ -314,11 +366,11 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       context.downloads.updateDownload(id, { status: "downloading" });
       return queuePage({
         context,
-        downloads: loadQueue(),
+        downloads: await loadQueue(),
         flash: { type: "success", message: "Download resumed." },
       });
     })
-    .post("/queue/:id/delete", ({ params }): Response => {
+    .post("/queue/:id/delete", async ({ params }): Promise<Response> => {
       const id = Number(params.id);
       const row = findDownload(id);
       if (row === null) {
@@ -327,7 +379,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       context.downloads.updateDownload(id, { status: "deleted" });
       return queuePage({
         context,
-        downloads: loadQueue(),
+        downloads: await loadQueue(),
         flash: { type: "info", message: `${row.releaseTitle} removed from the queue.` },
       });
     })
@@ -342,7 +394,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
           const result = await context.downloadsService.retryDownload(id);
           return queuePage({
             context,
-            downloads: loadQueue(),
+            downloads: await loadQueue(),
             flash: {
               type: result.grabbed ? "success" : "info",
               message: result.grabbed
@@ -365,7 +417,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       });
       return queuePage({
         context,
-        downloads: loadQueue(),
+        downloads: await loadQueue(),
         flash: { type: "success", message: "Download queued for another attempt." },
       });
     });

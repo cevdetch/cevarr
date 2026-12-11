@@ -15,11 +15,14 @@ import {
 } from "../../src/core/releases";
 
 function release(title: string, overrides?: Partial<Release>): Release {
+  const seeders = overrides?.seeders ?? 10;
+  const leechers = overrides?.leechers ?? 2;
   return {
     title,
     size: 1_000_000_000,
-    seeders: 10,
-    leechers: 2,
+    seeders,
+    leechers,
+    peers: seeders + leechers,
     infohash: null,
     guid: null,
     indexer: "indexer",

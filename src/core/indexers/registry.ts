@@ -295,7 +295,7 @@ export function createIndexerRegistry(
       }
       await Promise.all(workers);
 
-      releases.sort((a, b) => b.seeders - a.seeders);
+      releases.sort((a, b) => b.seeders - a.seeders || b.peers - a.peers);
       return releases;
     },
   };

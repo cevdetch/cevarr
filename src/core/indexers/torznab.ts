@@ -19,7 +19,7 @@ function parseDate(value: string): string | null {
   if (Number.isNaN(parsed.getTime())) {
     return null;
   }
-  return value;
+  return parsed.toISOString();
 }
 
 function readAttr(node: XmlNode, name: string): string {
@@ -107,6 +107,7 @@ function mapRelease(item: XmlNode, label: string): Release | null {
     size,
     seeders,
     leechers,
+    peers: seeders + leechers,
     infohash,
     guid,
     indexer: label,

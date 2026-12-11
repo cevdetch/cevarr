@@ -44,6 +44,11 @@ function compareRanked(left: RankedRelease, right: RankedRelease, options: Ranki
     return right.release.seeders - left.release.seeders;
   }
 
+  // Tie-break by total peers (descending).
+  if (left.release.peers !== right.release.peers) {
+    return right.release.peers - left.release.peers;
+  }
+
   // Tie-break by age (newer first).
   const leftDate =
     left.release.publishDate === null ? 0 : new Date(left.release.publishDate).getTime();

@@ -4,6 +4,9 @@ export interface TorrentInfo {
   readonly state: string;
   readonly progress: number;
   readonly size: number;
+  readonly numSeeders: number;
+  readonly numLeechers: number;
+  readonly numPeers: number;
   readonly savePath: string;
   readonly category: string;
   readonly completedOn: string | null;
@@ -164,6 +167,14 @@ export function createQbittorrentAdapter(
         progress:
           typeof record.progress === "number" ? record.progress : Number(record.progress ?? 0),
         size: typeof record.size === "number" ? record.size : Number(record.size ?? 0),
+        numSeeders:
+          typeof record.num_seeds === "number" ? record.num_seeds : Number(record.num_seeds ?? 0),
+        numLeechers:
+          typeof record.num_leechs === "number"
+            ? record.num_leechs
+            : Number(record.num_leechs ?? 0),
+        numPeers:
+          typeof record.num_peers === "number" ? record.num_peers : Number(record.num_peers ?? 0),
         savePath: typeof record.save_path === "string" ? record.save_path : "",
         category: typeof record.category === "string" ? record.category : "",
         completedOn: completedOnFromRaw(record.completed_on),

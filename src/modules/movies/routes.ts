@@ -575,6 +575,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         accepted: entry.accepted,
         reason: entry.reason,
         seeders: entry.release.seeders,
+        peers: entry.release.peers,
         size: entry.release.size,
         publishDate: entry.release.publishDate,
         indexer: entry.release.indexer,

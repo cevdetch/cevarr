@@ -46,6 +46,8 @@ export interface Release {
   readonly size: number;
   readonly seeders: number;
   readonly leechers: number;
+  /** Total peers seen by the indexer (seeders + leechers); falls back to seeders+leechers. */
+  readonly peers: number;
   readonly infohash: string | null;
   readonly guid: string | null;
   readonly indexer: string;

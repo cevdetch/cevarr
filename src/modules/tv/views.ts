@@ -204,6 +204,7 @@ export interface ManualSearchPageOptions {
     readonly accepted: boolean;
     readonly reason: string | null;
     readonly seeders: number;
+    readonly peers: number;
     readonly size: number;
     readonly publishDate: string | null;
     readonly indexer: string;

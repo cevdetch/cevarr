@@ -222,6 +222,65 @@ labelTables();
     });
   }
 
+  /* Table sorting (search results: seeders/peers) ----------------------- */
+
+  const sortTables = document.querySelectorAll("table.table");
+  for (const table of sortTables) {
+    const sortButtons = table.querySelectorAll("[data-sort-key]");
+    if (sortButtons.length === 0) {
+      continue;
+    }
+    const tbody = table.tBodies.item(0);
+    if (!tbody) {
+      continue;
+    }
+    for (const button of sortButtons) {
+      button.addEventListener("click", () => {
+        const key = button.dataset.sortKey;
+        const direction = button.dataset.sortDirection === "asc" ? "desc" : "asc";
+        button.dataset.sortDirection = direction;
+        const arrow = button.querySelector(".sort-arrow");
+        if (arrow) {
+          arrow.textContent = direction === "asc" ? "↑" : "↓";
+        }
+        for (const other of sortButtons) {
+          if (other !== button) {
+            other.dataset.sortDirection = "desc";
+            const otherArrow = other.querySelector(".sort-arrow");
+            if (otherArrow) {
+              otherArrow.textContent = "↓";
+            }
+          }
+        }
+        button.setAttribute("aria-sort", direction === "asc" ? "ascending" : "descending");
+        const rows = Array.from(tbody.rows);
+        const cellIndex = Array.from(table.tHead.rows.item(0).cells).findIndex(
+          (cell) => cell.querySelector("[data-sort-key]") === button,
+        );
+        const numeric = (row) => {
+          const cell = row.cells.item(cellIndex);
+          if (!cell) {
+            return 0;
+          }
+          const tagged = cell.querySelector("[data-sort-value]");
+          const raw = tagged ? tagged.dataset.sortValue : cell.textContent;
+          const parsed = Number.parseFloat(String(raw || "").replaceAll(",", ""));
+          return Number.isFinite(parsed) ? parsed : 0;
+        };
+        rows.sort((a, b) =>
+          direction === "asc" ? numeric(a) - numeric(b) : numeric(b) - numeric(a),
+        );
+        for (const row of rows) {
+          tbody.append(row);
+        }
+        const announcer = document.querySelector("[data-sort-announcer]");
+        if (announcer) {
+          announcer.textContent = `Sorted by ${key} ${direction === "asc" ? "ascending" : "descending"}.`;
+        }
+      });
+    }
+  }
+
   /* Queue polling ------------------------------------------------------ */
 
   const queue = document.querySelector("[data-queue-live]");
@@ -264,6 +323,14 @@ labelTables();
       const attempts = row.querySelector('[data-field="attempts"]');
       if (attempts) {
         attempts.textContent = String(download.attempts);
+      }
+      const peers = row.querySelector('[data-field="numPeers"]');
+      if (peers && download.numPeers !== undefined) {
+        peers.textContent = String(download.numPeers);
+      }
+      const seeders = row.querySelector('[data-field="numSeeders"]');
+      if (seeders && download.numSeeders !== undefined) {
+        seeders.textContent = String(download.numSeeders);
       }
     };
 

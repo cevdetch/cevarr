@@ -338,6 +338,7 @@ export interface LibraryManualSearchPageOptions {
     readonly accepted: boolean;
     readonly reason: string | null;
     readonly seeders: number;
+    readonly peers: number;
     readonly size: number;
     readonly publishDate: string | null;
     readonly indexer: string;
@@ -366,7 +367,8 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
         <td class="table__mono">${escapeHtml(release.codec ?? "—")}${release.hdr === null ? "" : `<span class="table__sub">${escapeHtml(release.hdr)}</span>`}</td>
         <td>${escapeHtml(release.language ?? "—")}</td>
         <td>${escapeHtml(release.releaseGroup ?? "—")}</td>
-        <td class="table__num table__mono">${String(release.seeders)}</td>
+        <td class="table__num table__mono" data-sort-value="${String(release.seeders)}">${String(release.seeders)}</td>
+        <td class="table__num table__mono" data-sort-value="${String(release.peers)}">${String(release.peers)}</td>
         <td class="table__num table__mono">${formatBytes(release.size)}</td>
         <td>
           ${release.accepted ? badge("available", "Accepted") : badge("failed", "Rejected")}
@@ -450,7 +452,16 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
                   <th>Codec</th>
                   <th>Language</th>
                   <th>Group</th>
-                  <th class="table__num">Seeders</th>
+                  <th class="table__num">
+                    <button type="button" class="sort-button" data-sort-key="seeders" data-sort-direction="desc">
+                      Seeders <span class="sort-arrow" aria-hidden="true">↓</span>
+                    </button>
+                  </th>
+                  <th class="table__num">
+                    <button type="button" class="sort-button" data-sort-key="peers" data-sort-direction="desc">
+                      Peers <span class="sort-arrow" aria-hidden="true">↓</span>
+                    </button>
+                  </th>
                   <th class="table__num">Size</th>
                   <th>Decision</th>
                   <th></th>
