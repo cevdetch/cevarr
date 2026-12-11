@@ -9,7 +9,7 @@ export function errorPage(title: string, message: string): string {
   <meta name="color-scheme" content="dark light" />
   <title>${escapeHtml(title)} — Cevarr</title>
   <link rel="stylesheet" href="/css/app.css" />
-  <script>(function(){try{var t=localStorage.getItem("cevarr-theme");if(t==="light"||t==="dark"){document.documentElement.dataset.colorScheme=t}}catch(e){}})()</script>
+  <script src="/js/theme.js"></script>
 </head>
 <body class="auth-body">
   <a href="#content" class="skip-link">Skip to content</a>

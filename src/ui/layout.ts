@@ -113,7 +113,7 @@ function pageCode(active: string): string {
 }
 
 function themeBootScript(): string {
-  return `<script>(function(){var d=document.documentElement;d.classList.add("js");try{var t=localStorage.getItem("cevarr-theme");if(t==="light"||t==="dark"){d.dataset.colorScheme=t}}catch(e){}})()</script>`;
+  return `<script src="/js/theme.js"></script>`;
 }
 
 function documentPage(options: {
