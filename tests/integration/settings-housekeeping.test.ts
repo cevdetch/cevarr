@@ -1,0 +1,189 @@
+/* eslint-disable import/max-dependencies -- integration test composes a full app */
+import { afterEach, describe, expect, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import { createApp } from "../../src/core/app";
+import { createLibraryRepository } from "../../src/core/library/repository";
+import { createReleasesRepository } from "../../src/core/releases/repository";
+import { createLogger, type Logger } from "../../src/core/logging";
+import { createSettingsService } from "../../src/core/settings";
+import { runMigrations } from "../../src/core/migrations";
+import { withShellRoutes } from "../../src/ui/routes";
+import { createTestDatabase } from "../fixtures/database";
+import { loadCoreMigrations } from "../fixtures/migrations";
+import { discardLogLine } from "../fixtures/logs";
+
+const databases: Database[] = [];
+
+afterEach(() => {
+  for (const db of databases.splice(0)) {
+    db.close();
+  }
+});
+
+function quietLogger(): Logger {
+  return createLogger({ level: "error", sink: discardLogLine });
+}
+
+function shellApp(): {
+  app: ReturnType<typeof createApp>;
+  db: Database;
+} {
+  const { db } = createTestDatabase("cevarr-settings-housekeeping-");
+  databases.push(db);
+  runMigrations(db, loadCoreMigrations());
+  const settings = createSettingsService(db, [
+    { key: "app.name", default: "Cevarr" },
+    { key: "general.timezone", default: "UTC" },
+    { key: "metadata.tmdbApiKey", default: "", secret: true },
+  ]);
+  const app = createApp({ db, logger: quietLogger(), version: "0.1.0" });
+  app.use(withShellRoutes(app, { db, logger: quietLogger(), settings, metadata: {} as never }));
+  return { app, db };
+}
+
+async function postForm(
+  app: ReturnType<typeof createApp>,
+  path: string,
+  fields: Record<string, string>,
+): Promise<Response> {
+  const form = new URLSearchParams();
+  for (const [key, value] of Object.entries(fields)) {
+    form.set(key, value);
+  }
+  return app.handle(new Request(`http://localhost${path}`, { method: "POST", body: form }));
+}
+
+async function getHtml(app: ReturnType<typeof createApp>, path: string): Promise<Response> {
+  return app.handle(new Request(`http://localhost${path}`));
+}
+
+function addWantedMovie(db: Database, providerId: string): number {
+  const library = createLibraryRepository(db);
+  return library.upsertItem({
+    module: "movies",
+    type: "movie",
+    title: `Movie ${providerId}`,
+    sortTitle: `Movie ${providerId}`,
+    year: 2024,
+    overview: "",
+    posterPath: "",
+    provider: "tmdb",
+    providerId,
+    monitor: true,
+    rootFolderId: null,
+    folderPath: `/data/media/movies/${providerId}`,
+    status: "wanted",
+  }).id;
+}
+
+describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
+  test("GET /settings?section=blocklist shows the prune form and unmonitor-wanted button", async () => {
+    const { app } = shellApp();
+    const response = await getHtml(app, "/settings?section=blocklist");
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('action="/settings/blocklist/prune"');
+    expect(html).toContain('action="/settings/library/unmonitor-wanted"');
+  });
+
+  test("POST /settings/blocklist/prune removes entries older than the given days", async () => {
+    const { app, db } = shellApp();
+    const releases = createReleasesRepository(db);
+    releases.addToBlocklist({
+      itemId: null,
+      releaseTitle: "Old.Release",
+      indexerId: null,
+      reason: "Failed",
+    });
+    releases.addToBlocklist({
+      itemId: null,
+      releaseTitle: "Recent.Release",
+      indexerId: null,
+      reason: "Failed",
+    });
+    const old = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString();
+    db.prepare("UPDATE blocklist SET created_at = ? WHERE release_title = ?").run(
+      old,
+      "Old.Release",
+    );
+
+    const response = await postForm(app, "/settings/blocklist/prune", { days: "30" });
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toContain("/settings?section=blocklist");
+    expect(releases.listBlocklist().map((entry) => entry.release_title)).toEqual([
+      "Recent.Release",
+    ]);
+  });
+
+  test("POST /settings/blocklist/prune with invalid days removes nothing", async () => {
+    const { app, db } = shellApp();
+    const releases = createReleasesRepository(db);
+    releases.addToBlocklist({
+      itemId: null,
+      releaseTitle: "Kept.Release",
+      indexerId: null,
+      reason: "Failed",
+    });
+
+    const response = await postForm(app, "/settings/blocklist/prune", { days: "not-a-number" });
+    expect(response.status).toBe(303);
+    expect(releases.isBlocklisted("Kept.Release")).toBe(true);
+  });
+
+  test("POST /settings/library/unmonitor-wanted unmonitors wanted items across modules", async () => {
+    const { app, db } = shellApp();
+    const library = createLibraryRepository(db);
+    const movieId = addWantedMovie(db, "hk-movie");
+    const series = library.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "Series hk-series",
+      sortTitle: "Series hk-series",
+      year: 2024,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "hk-series",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "/data/media/tv/hk-series",
+      status: "wanted",
+    });
+
+    const response = await postForm(app, "/settings/library/unmonitor-wanted", {
+      module: "both",
+    });
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toContain("/settings?section=blocklist");
+    expect(library.findItemById(movieId)?.monitor).toBe(false);
+    expect(library.findItemById(series.id)?.monitor).toBe(false);
+  });
+
+  test("POST /settings/library/unmonitor-wanted scopes to the chosen module", async () => {
+    const { app, db } = shellApp();
+    const library = createLibraryRepository(db);
+    const movieId = addWantedMovie(db, "hk-scope-movie");
+    const series = library.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "Series hk-scope-series",
+      sortTitle: "Series hk-scope-series",
+      year: 2024,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "hk-scope-series",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "/data/media/tv/hk-scope-series",
+      status: "wanted",
+    });
+
+    const response = await postForm(app, "/settings/library/unmonitor-wanted", {
+      module: "tv",
+    });
+    expect(response.status).toBe(303);
+    expect(library.findItemById(series.id)?.monitor).toBe(false);
+    expect(library.findItemById(movieId)?.monitor).toBe(true);
+  });
+});

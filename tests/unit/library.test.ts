@@ -4,6 +4,8 @@ import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { runMigrations } from "../../src/core/migrations";
 import { createLibraryRepository } from "../../src/core/library/repository";
+import { createMediaFilesRepository } from "../../src/core/import/repository";
+import { createDownloadRepository } from "../../src/core/downloads/repository";
 
 const databases: Database[] = [];
 
@@ -167,5 +169,124 @@ describe("LibraryRepository", () => {
 
     repository.deleteRootFolder(folder.id);
     expect(repository.findRootFolders("movies")).toHaveLength(0);
+  });
+
+  test("unmonitorWanted flips only monitored items with no file and nothing in flight", () => {
+    const db = freshDb();
+    const repository = createLibraryRepository(db);
+    const mediaFiles = createMediaFilesRepository(db);
+    const downloads = createDownloadRepository(db);
+
+    function addMovie(
+      providerId: string,
+      input: { readonly monitor: boolean; readonly status: string },
+    ): number {
+      return repository.upsertItem({
+        module: "movies",
+        type: "movie",
+        title: `Movie ${providerId}`,
+        sortTitle: `Movie ${providerId}`,
+        year: 2024,
+        overview: "",
+        posterPath: "",
+        provider: "tmdb",
+        providerId,
+        monitor: input.monitor,
+        rootFolderId: null,
+        folderPath: `/data/media/movies/${providerId}`,
+        status: input.status,
+      }).id;
+    }
+
+    // Wanted: monitored, no file, no download in flight.
+    const wanted = addMovie("wanted-1", { monitor: true, status: "wanted" });
+    // Available: has a media file — untouched even though monitored.
+    const available = addMovie("available-1", { monitor: true, status: "available" });
+    mediaFiles.createMediaFile({
+      itemId: available,
+      path: "/data/media/movies/available-1/movie.mkv",
+      relativePath: "movie.mkv",
+      size: 1,
+      quality: "1080p WEB-DL",
+      codec: null,
+      hdr: null,
+      language: null,
+      releaseGroup: null,
+      sourceDownloadId: null,
+    });
+    // Downloading: stored status says wanted but a grab is in flight — the
+    // derived status is "downloading", so it must stay monitored.
+    const downloading = addMovie("downloading-1", { monitor: true, status: "wanted" });
+    downloads.createDownloadClient({
+      name: "Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: downloading,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Downloading.Release",
+      clientId: "hash-downloading",
+      category: "cevarr",
+      status: "downloading",
+      size: 0,
+    });
+    // Already unmonitored: untouched (and not counted).
+    const unmonitored = addMovie("unmonitored-1", { monitor: false, status: "missing" });
+
+    expect(repository.unmonitorWanted()).toBe(1);
+    expect(repository.findItemById(wanted)?.monitor).toBe(false);
+    expect(repository.findItemById(available)?.monitor).toBe(true);
+    expect(repository.findItemById(downloading)?.monitor).toBe(true);
+    expect(repository.findItemById(unmonitored)?.monitor).toBe(false);
+    // Repeat calls are no-ops once nothing is wanted.
+    expect(repository.unmonitorWanted()).toBe(0);
+  });
+
+  test("unmonitorWanted scopes to one module when given", () => {
+    const db = freshDb();
+    const repository = createLibraryRepository(db);
+
+    const movie = repository.upsertItem({
+      module: "movies",
+      type: "movie",
+      title: "Movie",
+      sortTitle: "Movie",
+      year: 2024,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "scope-movie",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "/data/media/movies/scope-movie",
+      status: "wanted",
+    });
+    const series = repository.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "Series",
+      sortTitle: "Series",
+      year: 2024,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "scope-series",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "/data/media/tv/scope-series",
+      status: "wanted",
+    });
+
+    expect(repository.unmonitorWanted("tv")).toBe(1);
+    expect(repository.findItemById(series.id)?.monitor).toBe(false);
+    expect(repository.findItemById(movie.id)?.monitor).toBe(true);
   });
 });

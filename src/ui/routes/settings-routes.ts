@@ -799,6 +799,33 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         message: "Blocklist entry removed.",
       });
     })
+    .post("/settings/blocklist/prune", async ({ request }): Promise<Response> => {
+      const form = await request.formData();
+      const days = Number(formValue(form, "days") ?? "");
+      if (!Number.isInteger(days) || days < 0) {
+        return redirectWithFlash("/settings?section=blocklist", {
+          type: "error",
+          message: "Enter a whole number of days (0 or more) to prune by.",
+        });
+      }
+      const removed = createReleasesRepository(deps.db).pruneBlocklistOlderThan(days);
+      deps.logger.info("blocklist pruned", { days, removed });
+      return redirectWithFlash("/settings?section=blocklist", {
+        type: "success",
+        message: `Pruned ${String(removed)} blocklist ${removed === 1 ? "entry" : "entries"} older than ${String(days)} days.`,
+      });
+    })
+    .post("/settings/library/unmonitor-wanted", async ({ request }): Promise<Response> => {
+      const form = await request.formData();
+      const moduleField = formValue(form, "module")?.trim() ?? "";
+      const scope = moduleField === "movies" || moduleField === "tv" ? moduleField : undefined;
+      const count = createLibraryRepository(deps.db).unmonitorWanted(scope);
+      deps.logger.info("wanted items unmonitored", { module: scope ?? "both", count });
+      return redirectWithFlash("/settings?section=blocklist", {
+        type: "success",
+        message: `Unmonitored ${String(count)} wanted ${count === 1 ? "item" : "items"}.`,
+      });
+    })
     .get("/settings/about", (): Response =>
       page(
         deps,

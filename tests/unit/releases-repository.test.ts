@@ -134,4 +134,32 @@ describe("ReleasesRepository", () => {
     expect(repository.isBlocklisted("Some.Title")).toBe(true);
     expect(repository.listBlocklist().length).toBe(1);
   });
+
+  test("pruneBlocklistOlderThan removes entries older than the threshold and returns the count", () => {
+    const db = freshDb();
+    const repository = createReleasesRepository(db);
+
+    repository.addToBlocklist({
+      itemId: null,
+      releaseTitle: "Old.Title",
+      indexerId: null,
+      reason: "Failed",
+    });
+    repository.addToBlocklist({
+      itemId: null,
+      releaseTitle: "Recent.Title",
+      indexerId: null,
+      reason: "Failed",
+    });
+    // Backdate the old entry past the 30-day threshold.
+    const old = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString();
+    db.prepare("UPDATE blocklist SET created_at = ? WHERE release_title = ?").run(old, "Old.Title");
+
+    expect(repository.pruneBlocklistOlderThan(30)).toBe(1);
+    expect(repository.listBlocklist().map((entry) => entry.release_title)).toEqual([
+      "Recent.Title",
+    ]);
+    // Idempotent: a second prune at the same threshold removes nothing.
+    expect(repository.pruneBlocklistOlderThan(30)).toBe(0);
+  });
 });

@@ -846,12 +846,41 @@ export function blocklistSettings(db: Database): string {
       Failed releases are blocklisted automatically. Remove an entry to let Cevarr try that
       release again.
     </p>
+    <form method="post" action="/settings/blocklist/prune" class="form mt-4">
+      <div class="form__field">
+        <label class="form__label" for="blocklist-prune-days">Prune entries older than (days)</label>
+        <input id="blocklist-prune-days" name="days" class="form__control" type="number" min="0" step="1" value="90" required />
+        <p class="form__hint">Removes blocklist entries created more than this many days ago, so those releases can be tried again.</p>
+      </div>
+      <button type="submit" class="button">Prune older blocklist entries</button>
+    </form>
     <div class="table-wrap">
       <table class="table mt-4">
         <thead><tr><th>Release</th><th>Item</th><th>Indexer</th><th>Reason</th><th></th></tr></thead>
         <tbody>${rows.length === 0 ? `<tr><td colspan="5" class="text-muted">No blocklisted releases.</td></tr>` : rows}</tbody>
       </table>
     </div>
+  </article>
+  <article class="card">
+    <div class="section-head">
+      <h2 class="card__title">Library</h2>
+      <span class="section-head__meta">08 / housekeeping</span>
+    </div>
+    <p class="text-muted">
+      Unmonitor every wanted item — monitored items with no file and nothing downloading — so
+      Cevarr stops searching for them. Items can be re-monitored individually any time.
+    </p>
+    <form method="post" action="/settings/library/unmonitor-wanted" class="form mt-4">
+      <div class="form__field">
+        <label class="form__label" for="unmonitor-scope">Scope</label>
+        <select id="unmonitor-scope" name="module" class="form__control">
+          <option value="both" selected>Movies and TV</option>
+          <option value="movies">Movies only</option>
+          <option value="tv">TV only</option>
+        </select>
+      </div>
+      <button type="submit" class="button">Unmonitor all wanted items</button>
+    </form>
   </article>`;
 }
 

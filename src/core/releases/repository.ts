@@ -176,6 +176,7 @@ export interface ReleasesRepository {
     readonly reason: string;
   }) => void;
   readonly removeFromBlocklist: (id: number) => boolean;
+  readonly pruneBlocklistOlderThan: (olderThanDays: number) => number;
   readonly isBlocklisted: (releaseTitle: string) => boolean;
   readonly listBlocklist: () => readonly BlocklistDbRow[];
   readonly setItemQualityProfile: (itemId: number, profileId: number | null) => void;
@@ -344,6 +345,12 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
     removeFromBlocklist(id: number): boolean {
       const result = db.prepare("DELETE FROM blocklist WHERE id = ?").run(id);
       return (result.changes ?? 0) > 0;
+    },
+
+    pruneBlocklistOlderThan(olderThanDays: number): number {
+      const cutoff = new Date(Date.now() - olderThanDays * 24 * 60 * 60 * 1000).toISOString();
+      const result = db.prepare("DELETE FROM blocklist WHERE created_at < ?").run(cutoff);
+      return result.changes ?? 0;
     },
 
     isBlocklisted(releaseTitle: string): boolean {

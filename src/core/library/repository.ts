@@ -157,6 +157,13 @@ export interface LibraryRepository {
   readonly findItemById: (itemId: number) => ItemRow | null;
   readonly upsertItem: (input: CreateItemInput) => ItemRow;
   readonly updateItemMonitor: (itemId: number, monitor: boolean) => void;
+  /**
+   * Unmonitor every wanted item (optionally scoped to one module): monitored,
+   * no media file, and no download in flight — the derived "wanted" set.
+   * Items with a file or an in-flight download stay monitored. Returns the
+   * number of items unmonitored.
+   */
+  readonly unmonitorWanted: (module?: string) => number;
   readonly updateItemRootFolder: (itemId: number, rootFolderId: number | null) => void;
   readonly upsertMovie: (itemId: number, movie: MovieRow) => void;
   readonly upsertSeries: (
@@ -270,6 +277,26 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         new Date().toISOString(),
         itemId,
       );
+    },
+
+    unmonitorWanted(module?: string): number {
+      // Mirror of deriveItemStatus's "wanted": monitored, no media file, and
+      // no download still in flight (grabbed/downloading/completed).
+      const conditions = [
+        "monitor = 1",
+        "NOT EXISTS (SELECT 1 FROM media_files mf WHERE mf.item_id = items.id)",
+        `NOT EXISTS (SELECT 1 FROM downloads d WHERE d.item_id = items.id
+                     AND d.status IN ('grabbed', 'downloading', 'completed'))`,
+      ];
+      const values: (string | number)[] = [0, new Date().toISOString()];
+      if (module !== undefined) {
+        conditions.push("module = ?");
+        values.push(module);
+      }
+      const result = db
+        .prepare(`UPDATE items SET monitor = ?, updated_at = ? WHERE ${conditions.join(" AND ")}`)
+        .run(...values);
+      return result.changes ?? 0;
     },
 
     updateItemRootFolder(itemId: number, rootFolderId: number | null): void {
