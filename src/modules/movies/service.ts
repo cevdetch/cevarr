@@ -1,6 +1,7 @@
 import type { MoviesDeps } from "../../core/modules";
 import type { FindItemsOptions, FindItemsResult } from "../../core/library/repository";
 import { createMediaFilesRepository } from "../../core/import/repository";
+import { defaultMovieProfile, rankReleases } from "../../core/releases";
 import { unlinkSync } from "node:fs";
 
 export interface MovieDetail {
@@ -46,6 +47,12 @@ export interface MovieDetail {
   }[];
 }
 
+export interface AutoSearchResult {
+  readonly grabbed: boolean;
+  readonly releaseTitle: string | null;
+  readonly reason: string | null;
+}
+
 export interface MovieService {
   readonly moduleId: "movies";
   readonly listMovies: (options: {
@@ -70,7 +77,9 @@ export interface MovieService {
     readonly itemId: number;
     readonly releaseTitle: string;
     readonly link: string;
+    readonly indexerId?: number | null;
   }) => Promise<void>;
+  readonly autoSearchMovie: (itemId: number) => Promise<AutoSearchResult>;
   readonly deriveItemStatus: (itemId: number) => string;
 }
 
@@ -279,8 +288,74 @@ export function createMovieService(context: MoviesDeps): MovieService {
     readonly itemId: number;
     readonly releaseTitle: string;
     readonly link: string;
+    readonly indexerId?: number | null;
   }): Promise<void> {
     await context.downloadsService.grab(options);
+  }
+
+  async function autoSearchMovie(itemId: number): Promise<AutoSearchResult> {
+    const item = library.findItemById(itemId);
+    if (item === null || item.module !== "movies" || item.type !== "movie") {
+      return { grabbed: false, releaseTitle: null, reason: "Movie not found." };
+    }
+
+    const profile = releases.findItemQualityProfile(itemId) ?? defaultMovieProfile();
+    const blocklistedTitles = new Set(releases.listBlocklist().map((row) => row.release_title));
+    const indexerRows = context.indexers.enabled();
+    const indexerPriority = (name: string): number =>
+      indexerRows.find((row) => row.name === name)?.priority ?? 0;
+
+    const query = item.year === null ? item.title : `${item.title} ${String(item.year)}`;
+    let found;
+    try {
+      found = await context.indexers.search({ query, mediaType: "movies" });
+    } catch (error) {
+      return {
+        grabbed: false,
+        releaseTitle: null,
+        reason: `Search failed: ${error instanceof Error ? error.message : "unknown error"}.`,
+      };
+    }
+
+    if (found.length === 0) {
+      return {
+        grabbed: false,
+        releaseTitle: null,
+        reason: "No indexer returned releases for this movie.",
+      };
+    }
+
+    const ranked = rankReleases(found, {
+      profile,
+      blocklistedTitles,
+      indexerPriority,
+      now: () => new Date(),
+    });
+    const best = ranked.find((entry) => entry.accepted && (entry.release.link ?? "") !== "");
+    if (best === undefined) {
+      return {
+        grabbed: false,
+        releaseTitle: null,
+        reason: "No release met the quality profile.",
+      };
+    }
+
+    try {
+      await context.downloadsService.grab({
+        itemId,
+        releaseTitle: best.release.title,
+        link: best.release.link ?? "",
+        indexerId: indexerRows.find((row) => row.name === best.release.indexer)?.id ?? null,
+      });
+    } catch (error) {
+      return {
+        grabbed: false,
+        releaseTitle: null,
+        reason: `Grab failed: ${error instanceof Error ? error.message : "unknown error"}.`,
+      };
+    }
+
+    return { grabbed: true, releaseTitle: best.release.title, reason: null };
   }
 
   function deriveItemStatus(itemId: number): string {
@@ -310,6 +385,7 @@ export function createMovieService(context: MoviesDeps): MovieService {
     deleteMovie,
     refreshMovieMetadata,
     grabMovie,
+    autoSearchMovie,
     deriveItemStatus,
   };
 }

@@ -297,7 +297,10 @@ export function movieDetailPage(options: {
         <form method="post" action="/movies/${String(item.id)}/refresh">
           <button type="submit" class="button">Refresh metadata</button>
         </form>
-        <a href="/movies/${String(item.id)}/search" class="button button--primary">Search</a>
+        <form method="post" action="/movies/${String(item.id)}/auto-search">
+          <button type="submit" class="button button--primary">Search now</button>
+        </form>
+        <a href="/movies/${String(item.id)}/search" class="button">Manual search</a>
         <a href="/movies/${String(item.id)}/edit" class="button">Edit</a>
         <a href="/movies/${String(item.id)}/import" class="button">Import</a>
         <a href="/movies/${String(item.id)}/delete" class="button button--danger">Delete</a>

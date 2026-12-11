@@ -307,10 +307,18 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         context.releases.setItemQualityProfile(itemId, qualityProfileId);
       }
 
+      let message = `Added "${title}".`;
+      if (monitor) {
+        const search = await service.autoSearchMovie(itemId);
+        message = search.grabbed
+          ? `Added "${title}" and grabbed ${search.releaseTitle ?? "a release"}.`
+          : `Added "${title}". ${search.reason ?? "No release grabbed."}`;
+      }
+
       const response = redirectTo("/movies");
       response.headers.append(
         "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Added "${title}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
       );
       return response;
     })
@@ -570,6 +578,8 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         size: entry.release.size,
         publishDate: entry.release.publishDate,
         indexer: entry.release.indexer,
+        indexerId:
+          context.indexers.enabled().find((row) => row.name === entry.release.indexer)?.id ?? null,
         link: entry.release.link ?? null,
       }));
 
@@ -592,20 +602,44 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         { title: "Manual search", active: "/movies", settings: context.settings },
       );
     })
+    .post("/movies/:id/auto-search", async ({ params }): Promise<Response> => {
+      const itemId = Number(params.id);
+      const item = context.library.findItemById(itemId);
+      if (item === null) {
+        return new Response("Movie not found.", { status: 404 });
+      }
+      const result = await service.autoSearchMovie(itemId);
+      const response = redirectTo(`/movies/${itemId}`);
+      response.headers.append(
+        "Set-Cookie",
+        `cevarr_flash=${encodeURIComponent(
+          JSON.stringify({
+            type: result.grabbed ? "success" : "error",
+            message: result.grabbed
+              ? `Grabbed ${result.releaseTitle ?? "a release"}.`
+              : (result.reason ?? "No release grabbed."),
+          }),
+        )}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+      );
+      return response;
+    })
     .post("/movies/grab", async ({ request }): Promise<Response> => {
       const form = await request.formData();
       const itemIdRaw = form.get("itemId");
       const title = form.get("title");
       const link = form.get("link");
+      const indexerIdRaw = form.get("indexerId");
 
       if (typeof itemIdRaw !== "string" || typeof title !== "string" || typeof link !== "string") {
         return new Response("Invalid request.", { status: 400 });
       }
 
       const itemId = Number(itemIdRaw);
+      const indexerId =
+        typeof indexerIdRaw === "string" && indexerIdRaw !== "" ? Number(indexerIdRaw) : null;
 
       try {
-        await service.grabMovie({ itemId, releaseTitle: title, link });
+        await service.grabMovie({ itemId, releaseTitle: title, link, indexerId });
       } catch (error) {
         return new Response(
           `Failed to grab release: ${error instanceof Error ? error.message : "unknown error"}.`,
