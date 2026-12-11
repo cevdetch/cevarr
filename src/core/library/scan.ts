@@ -461,6 +461,7 @@ export function createScanService(options: {
         firstAirDate:
           confirmOptions.matchedYear === null ? null : `${confirmOptions.matchedYear}-01-01`,
         status: "",
+        tvdbId: null,
         seasons,
       });
     }

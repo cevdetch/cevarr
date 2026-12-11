@@ -150,6 +150,65 @@ describe("LibraryRepository", () => {
     expect(row).toBeDefined();
   });
 
+  test("series upsert round-trips TVDB numbering", () => {
+    const db = freshDb();
+    const repository = createLibraryRepository(db);
+
+    const item = repository.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "Numbered Show",
+      sortTitle: "Numbered Show",
+      year: 2020,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "numbered-show",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "/data/media/tv/numbered-show",
+      status: "wanted",
+    });
+    repository.upsertSeries(item.id, {
+      itemId: item.id,
+      network: "",
+      firstAirDate: "2020-01-01",
+      status: "",
+      tvdbId: 81_189,
+      seasons: [
+        {
+          seasonNumber: 1,
+          title: "Season 1",
+          overview: "",
+          posterPath: "",
+          monitored: true,
+          episodes: [
+            {
+              episodeNumber: 1,
+              absoluteNumber: null,
+              title: "Pilot",
+              airDate: "2020-01-01",
+              overview: "",
+              stillPath: "",
+              monitored: true,
+              tvdbSeasonNumber: 1,
+              tvdbEpisodeNumber: 2,
+              tvdbEpisodeId: 9001,
+            },
+          ],
+        },
+      ],
+    });
+
+    const [episode] = repository.findEpisodesBySeries(item.id);
+    expect(episode).toBeDefined();
+    if (episode !== undefined) {
+      expect(episode.tvdbSeasonNumber).toBe(1);
+      expect(episode.tvdbEpisodeNumber).toBe(2);
+      expect(episode.tvdbEpisodeId).toBe(9001);
+    }
+  });
+
   test("root folders CRUD", () => {
     const db = freshDb();
     const repository = createLibraryRepository(db);

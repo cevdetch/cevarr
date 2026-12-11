@@ -359,6 +359,7 @@ export function createTvService(context: TvDeps): TvService {
       network: "",
       firstAirDate: null,
       status: "",
+      tvdbId: null,
       seasons: seasons.map((season) => ({
         seasonNumber: season.seasonNumber,
         title: season.title,

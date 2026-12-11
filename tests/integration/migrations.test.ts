@@ -72,14 +72,15 @@ describe("runMigrations", () => {
       "core:10:blocklist",
       "core:11:custom_formats",
       "core:12:quality_delays",
+      "core:13:tvdb_numbering",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(12);
+    expect(firstRun).toHaveLength(13);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(12);
+    expect(migrationCount(db)).toBe(13);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);
