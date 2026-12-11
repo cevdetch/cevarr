@@ -36,6 +36,7 @@ interface GrabCall {
   readonly releaseTitle: string;
   readonly link: string;
   readonly indexerId?: number | null;
+  readonly episodeId?: number | null;
 }
 
 interface Harness {
@@ -568,6 +569,92 @@ describe("movie jobs", () => {
     expect(second.grabbed).toBe(1);
     expect(harness.grabs.length).toBe(1);
     expect(harness.grabs[0]?.itemId).toBe(series.id);
+  });
+
+  test("TV RSS grab translates TVDB numbers to the mapped episode", async () => {
+    const harness = boot();
+    const series = harness.library.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "Game of Thrones",
+      sortTitle: "Game of Thrones",
+      year: 2011,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "1399",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "/data/media/tv/1399",
+      status: "wanted",
+    });
+    harness.library.upsertSeries(series.id, {
+      itemId: series.id,
+      network: "",
+      firstAirDate: "2011-04-17",
+      status: "",
+      tvdbId: 81_189,
+      seasons: [
+        {
+          seasonNumber: 1,
+          title: "Season 1",
+          overview: "",
+          posterPath: "",
+          monitored: true,
+          episodes: [
+            {
+              episodeNumber: 1,
+              title: "Winter Is Coming",
+              airDate: "2011-04-17",
+              overview: "",
+              stillPath: "",
+              monitored: true,
+              absoluteNumber: null,
+              tvdbSeasonNumber: 1,
+              tvdbEpisodeNumber: 1,
+              tvdbEpisodeId: 201,
+            },
+            {
+              episodeNumber: 2,
+              title: "The Kingsroad",
+              airDate: "2011-04-24",
+              overview: "",
+              stillPath: "",
+              monitored: true,
+              absoluteNumber: null,
+              tvdbSeasonNumber: 1,
+              tvdbEpisodeNumber: 3,
+              tvdbEpisodeId: 203,
+            },
+          ],
+        },
+      ],
+    });
+    const kingsroad = harness.library
+      .findEpisodesBySeries(series.id)
+      .find((episode) => episode.title === "The Kingsroad");
+    expect(kingsroad).toBeDefined();
+
+    const feedRelease = {
+      ...release,
+      title: "Game.of.Thrones.S01E03.1080p.WEB-DL.x264-GROUP",
+      category: "TV",
+    };
+    const indexers = {
+      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+      adapterFor: () => ({
+        supports: (): boolean => true,
+        rssFeed: async (): Promise<(typeof feedRelease)[]> => [feedRelease],
+      }),
+      search: async (): Promise<(typeof feedRelease)[]> => [feedRelease],
+    } as unknown as IndexerRegistry;
+
+    const stats = await createJobHandlers("tv").rssSync({ ...jobContext(harness), indexers });
+
+    expect(stats.grabbed).toBe(1);
+    expect(harness.grabs[0]?.itemId).toBe(series.id);
+    // TVDB S01E03 is TMDB S01E02 ("The Kingsroad").
+    expect(harness.grabs[0]?.episodeId).toBe(kingsroad?.id);
   });
 
   test("TV handlers ignore movie items", async () => {

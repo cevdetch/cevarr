@@ -23,6 +23,7 @@ export interface DownloadService {
     readonly releaseTitle: string;
     readonly link: string;
     readonly indexerId?: number | null;
+    readonly episodeId?: number | null;
   }) => Promise<void>;
   readonly retryDownload: (downloadId: number) => Promise<RetryResult>;
   readonly failDownload: (downloadId: number, reason: string) => void;
@@ -152,8 +153,9 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     readonly releaseTitle: string;
     readonly link: string;
     readonly indexerId?: number | null;
+    readonly episodeId?: number | null;
   }): Promise<void> {
-    const { itemId, releaseTitle, link, indexerId = null } = input;
+    const { itemId, releaseTitle, link, indexerId = null, episodeId = null } = input;
     const item = library.findItemById(itemId);
     if (item === null || (item.module !== "movies" && item.module !== "tv")) {
       return;
@@ -209,7 +211,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
 
     downloads.createDownload({
       itemId,
-      episodeId: null,
+      episodeId,
       indexerId,
       downloadClientId: clientRow.id,
       releaseTitle,
@@ -221,7 +223,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
 
     downloads.createHistory({
       itemId,
-      episodeId: null,
+      episodeId,
       eventType: "grab",
       data: { clientId: clientHash, title: releaseTitle, category },
     });

@@ -5,6 +5,7 @@ import type { QualityProfile, RankedRelease } from "./releases/types";
 import { REASON_BELOW_CUTOFF, rankRelease } from "./releases/ranking";
 import { defaultMovieProfile, defaultTvProfile, effectiveDelayMinutes } from "./releases/quality";
 import { parseRelease } from "./releases/parser";
+import { translateEpisode } from "./metadata/mapping";
 
 export type JobModule = "tv" | "movies";
 
@@ -141,6 +142,39 @@ function findRssMatch(options: {
   return monitoredItems.find((item) => movieReleaseMatches(item, release)) ?? null;
 }
 
+/**
+ * Resolve a TV release's (TVDB-numbered) coordinates to the stored library
+ * episode, applying the numbering overlay. Movies and series with no
+ * matching episode return null (identity fallback handled downstream).
+ */
+function episodeIdForRelease(options: {
+  readonly context: JobHandlerDeps;
+  readonly module: JobModule;
+  readonly itemId: number;
+  readonly release: Release;
+}): number | null {
+  const { context, module, itemId, release } = options;
+  if (module !== "tv") {
+    return null;
+  }
+  const parsed = parseRelease(release.title);
+  if (parsed.season === null || parsed.episode === null) {
+    return null;
+  }
+  const episodes = context.library.findEpisodesBySeries(itemId);
+  const seasonNumbers = new Map(
+    context.library.findSeasonsBySeries(itemId).map((season) => [season.id, season.seasonNumber]),
+  );
+  return (
+    translateEpisode({
+      episodes,
+      seasonNumbers,
+      releaseSeason: parsed.season,
+      releaseEpisode: parsed.episode,
+    })?.id ?? null
+  );
+}
+
 async function grabRelease(
   context: JobHandlerDeps,
   module: JobModule,
@@ -156,6 +190,7 @@ async function grabRelease(
       releaseTitle: release.title,
       link: release.link ?? "",
       indexerId: indexerIdFor(context, release.indexer),
+      episodeId: episodeIdForRelease({ context, module, itemId, release }),
     });
     return true;
   } catch (error) {

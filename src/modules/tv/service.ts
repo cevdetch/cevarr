@@ -1,5 +1,6 @@
 import type { TvDeps } from "../../core/modules";
-import { matchTvdbEpisodes } from "../../core/metadata/mapping";
+import { matchTvdbEpisodes, translateEpisode } from "../../core/metadata/mapping";
+import { parseRelease } from "../../core/releases/parser";
 import type { EpisodeDetails } from "../../core/metadata/types";
 import type { FindItemsOptions, FindItemsResult } from "../../core/library/repository";
 import { createMediaFilesRepository } from "../../core/import/repository";
@@ -610,7 +611,26 @@ export function createTvService(context: TvDeps): TvService {
     readonly link: string;
     readonly indexerId?: number | null;
   }): Promise<void> {
-    await context.downloadsService.grab(options);
+    // Release titles use TVDB numbering; translate to the stored (TMDB)
+    // episode before grabbing so the download links to the right episode.
+    const parsed = parseRelease(options.releaseTitle);
+    let episodeId: number | null = null;
+    if (parsed.season !== null && parsed.episode !== null) {
+      const episodes = library.findEpisodesBySeries(options.itemId);
+      const seasonNumbers = new Map(
+        library
+          .findSeasonsBySeries(options.itemId)
+          .map((season) => [season.id, season.seasonNumber]),
+      );
+      episodeId =
+        translateEpisode({
+          episodes,
+          seasonNumbers,
+          releaseSeason: parsed.season,
+          releaseEpisode: parsed.episode,
+        })?.id ?? null;
+    }
+    await context.downloadsService.grab({ ...options, episodeId });
   }
 
   function deriveItemStatus(itemId: number): string {

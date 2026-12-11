@@ -137,10 +137,14 @@ const fakeTvdb: TvdbClient = {
   },
 };
 
-function boot(options: { readonly tvdb?: TvdbClient } = {}): {
+function boot(options: { readonly tvdb?: TvdbClient; readonly downloadsService?: never } = {}): {
   db: Database;
   library: ReturnType<typeof createLibraryRepository>;
   service: ReturnType<typeof createTvService>;
+  settings: ReturnType<typeof createSettingsService>;
+  metadata: ReturnType<typeof createTmdbClient>;
+  downloads: ReturnType<typeof createDownloadRepository>;
+  releases: ReturnType<typeof createReleasesRepository>;
 } {
   const database = createTestDatabase("cevarr-tv-episodes-");
   databases.push(database);
@@ -186,7 +190,7 @@ function boot(options: { readonly tvdb?: TvdbClient } = {}): {
     tvdb: options.tvdb,
     settings,
   });
-  return { db: database.db, library, service };
+  return { db: database.db, library, service, settings, metadata, downloads, releases };
 }
 
 describe("tv episodes from TMDB", () => {
@@ -252,6 +256,66 @@ describe("tv episodes from TMDB", () => {
     expect(byTitle.get("The Kingsroad")?.tvdbEpisodeId).toBe(203);
     expect(byTitle.get("The Kingsroad")?.tvdbEpisodeNumber).toBe(3);
     expect(byTitle.get("Two Dragons")?.tvdbEpisodeId).toBe(204);
+  });
+
+  test("manual grab translates the release to the mapped episode", async () => {
+    const { db, library, service, settings, metadata, downloads, releases } = boot({
+      tvdb: fakeTvdb,
+    });
+    const itemId = library.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "Game of Thrones",
+      sortTitle: "Game of Thrones",
+      year: 2011,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "1399",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "/data/media/tv/1399",
+      status: "wanted",
+    }).id;
+    await service.refreshSeriesMetadata(itemId);
+    const kingsroad = library
+      .findEpisodesBySeries(itemId)
+      .find((episode) => episode.title === "The Kingsroad");
+    expect(kingsroad).toBeDefined();
+
+    // Swap the downloads service for a recorder via a fresh service instance.
+    const grabs: { itemId: number; episodeId?: number | null }[] = [];
+    const recorder = createTvService({
+      db,
+      library,
+      releases,
+      downloads,
+      downloadsService: {
+        grab: async (options: {
+          readonly itemId: number;
+          readonly episodeId?: number | null;
+        }): Promise<void> => {
+          grabs.push({ itemId: options.itemId, episodeId: options.episodeId ?? null });
+        },
+      } as never,
+      metadata,
+      indexers: createIndexerRegistry(db, quietLogger(), settings),
+      importPipeline: createImportPipeline({
+        db,
+        downloads,
+        library,
+        settings,
+      }),
+      settings,
+    });
+    // TVDB S1E3 is TMDB S1E2 ("The Kingsroad").
+    await recorder.grabSeries({
+      itemId,
+      releaseTitle: "Game.of.Thrones.S01E03.1080p.WEB-DL",
+      link: "magnet:?xt=urn:btih:abc",
+    });
+    expect(grabs).toHaveLength(1);
+    expect(grabs[0]?.episodeId).toBe(kingsroad?.id);
   });
 
   test("without a TVDB client, refresh leaves coordinates null", async () => {
