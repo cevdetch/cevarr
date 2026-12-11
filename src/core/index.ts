@@ -23,6 +23,8 @@ export type {
 } from "./modules";
 export type { MetadataProvider } from "./metadata/types";
 export { createTmdbClient } from "./metadata/tmdb";
+export { createTvdbClient } from "./metadata/tvdb";
+export type { TvdbClient, TvdbEpisode } from "./metadata/tvdb";
 export type {
   ItemRow,
   MovieRow,

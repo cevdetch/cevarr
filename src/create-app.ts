@@ -11,6 +11,7 @@ import {
   createImportPipeline,
   createIndexerRegistry,
   createLibraryRepository,
+  createTvdbClient,
   createReleasesRepository,
   createSeenReleases,
   createTmdbClient,
@@ -65,6 +66,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   ]);
 
   const metadata = createTmdbClient({ db, settings, logger });
+  const tvdb = createTvdbClient({ db, settings, logger });
   const library = createLibraryRepository(db);
   const indexers = createIndexerRegistry(db, logger, settings);
   const releases = createReleasesRepository(db);
@@ -142,6 +144,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     logger,
     settings,
     metadata,
+    tvdb,
     library,
     indexers,
     releases,

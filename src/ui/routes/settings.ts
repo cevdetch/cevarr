@@ -135,6 +135,71 @@ export function metadataSettings(settings: SettingsService): string {
         <a class="button button--ghost" href="https://www.themoviedb.org/settings/api" rel="noreferrer noopener">Get a key</a>
       </div>
     </form>
+    <h3 class="card__title mt-4">TheTVDB (numbering overlay)</h3>
+    <p class="text-muted">
+      Optional. When set, Cevarr maps TheTVDB episode numbering onto your TMDB library so
+      releases named with TVDB numbers land on the right episodes. Get a free key and PIN at
+      thetvdb.com. Maps are fetched when a series is added or refreshed; new series pick them
+      up automatically, existing ones on their next metadata refresh.
+    </p>
+    <form method="post" action="/settings" class="form mt-4">
+      <input type="hidden" name="key" value="metadata.tvdbApiKey" />
+      <div class="form__field">
+        <label class="form__label" for="tvdb-key">TheTVDB API key</label>
+        <input
+          id="tvdb-key"
+          class="form__control"
+          type="text"
+          value="${escapeHtml(settings.mask("metadata.tvdbApiKey") ?? "")}"
+          placeholder="No key saved"
+          readonly
+        />
+        <p class="form__hint">Stored value is masked. Enter a new key below to replace it.</p>
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="tvdb-key-new">New TheTVDB API key</label>
+        <input
+          id="tvdb-key-new"
+          name="value"
+          class="form__control"
+          type="password"
+          autocomplete="off"
+          placeholder="Paste your TheTVDB API key"
+        />
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">Save TheTVDB key</button>
+      </div>
+    </form>
+    <form method="post" action="/settings" class="form mt-4">
+      <input type="hidden" name="key" value="metadata.tvdbPin" />
+      <div class="form__field">
+        <label class="form__label" for="tvdb-pin">TheTVDB subscriber PIN</label>
+        <input
+          id="tvdb-pin"
+          class="form__control"
+          type="text"
+          value="${escapeHtml(settings.mask("metadata.tvdbPin") ?? "")}"
+          placeholder="No PIN saved"
+          readonly
+        />
+        <p class="form__hint">Stored value is masked. Enter a new PIN below to replace it.</p>
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="tvdb-pin-new">New TheTVDB PIN</label>
+        <input
+          id="tvdb-pin-new"
+          name="value"
+          class="form__control"
+          type="password"
+          autocomplete="off"
+          placeholder="Paste your TheTVDB PIN"
+        />
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">Save TheTVDB PIN</button>
+      </div>
+    </form>
     <p class="form__hint mt-4">
       Metadata is provided by TMDB. This product uses the TMDB API but is not endorsed or
       certified by TMDB.

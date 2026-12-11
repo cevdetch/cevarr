@@ -10,6 +10,8 @@ export const APP_SETTINGS: readonly SettingDefinition[] = [
   { key: "app.name", default: "Cevarr" },
   { key: "general.timezone", default: "UTC" },
   { key: "metadata.tmdbApiKey", default: "", secret: true },
+  { key: "metadata.tvdbApiKey", default: "", secret: true },
+  { key: "metadata.tvdbPin", default: "", secret: true },
   { key: "imports.mode", default: "hardlink" },
   { key: "imports.template", default: "" },
   { key: "imports.removeTorrentAfterImport", default: "true" },

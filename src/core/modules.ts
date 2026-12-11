@@ -13,6 +13,7 @@ import type {
   ReleasesRepository,
   SettingDefinition,
   SettingsService,
+  TvdbClient,
 } from "./index";
 import type { SeenReleases } from "./seen-releases";
 
@@ -52,6 +53,8 @@ export interface ModuleContext {
   readonly logger: Logger;
   readonly settings: SettingsService;
   readonly metadata: MetadataProvider;
+  /** TheTVDB client for the numbering overlay; optional so fakes stay small. */
+  readonly tvdb?: TvdbClient;
   readonly library: LibraryRepository;
   readonly indexers: IndexerRegistry;
   readonly releases: ReleasesRepository;
@@ -72,6 +75,8 @@ export interface TvDeps {
   readonly downloads: DownloadRepository;
   readonly downloadsService: DownloadService;
   readonly metadata: MetadataProvider;
+  /** TheTVDB client for the numbering overlay; optional so fakes stay small. */
+  readonly tvdb?: TvdbClient;
   readonly indexers: IndexerRegistry;
   readonly importPipeline: ImportPipeline;
   readonly settings: SettingsService;
