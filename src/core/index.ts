@@ -1,6 +1,6 @@
 export { createApp, withAuth } from "./app";
 export type { AppDependencies, AuthAppDependencies, HealthResponse } from "./app";
-export { ensureDataDir, loadConfig } from "./config";
+export { configFileExists, ensureDataDir, loadConfig, writeModules } from "./config";
 export type { AppConfig, LoadConfigOptions } from "./config";
 export { openDatabase } from "./db";
 export { createLogger } from "./logging";

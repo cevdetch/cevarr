@@ -3,7 +3,12 @@ import { Elysia, type AnyElysia, NotFound } from "elysia";
 import type { Logger } from "./logging";
 import { errorToStatus, redirectTo } from "./errors";
 import { errorPage } from "../ui/error";
-import { clearCsrfCookie, clearSessionCookie, parseSessionId } from "./auth/sessions";
+import {
+  clearCsrfCookie,
+  clearSessionCookie,
+  parseSessionId,
+  requestUsesHttps,
+} from "./auth/sessions";
 import { csrfFieldName, csrfHeaderName, injectCsrfFields, validateCsrfToken } from "./auth/csrf";
 import { clearFlashCookie, injectFlash, readFlash } from "../ui/flash";
 import { staticFileResponse } from "./static";
@@ -106,6 +111,8 @@ export function createApp(deps: AppDependencies): AnyElysia {
       set.headers["Referrer-Policy"] = "no-referrer";
       set.headers["Cross-Origin-Opener-Policy"] = "same-origin";
       set.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+      set.headers["Content-Security-Policy"] =
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
     })
     .onAfterResponse(({ request, set }): void => {
       const log = requests.get(request);
@@ -179,7 +186,8 @@ export function withAuth(app: AnyElysia, deps: AuthAppDependencies): AnyElysia {
       const session = deps.getSession(sessionId);
       if (session === null) {
         const response = redirectTo(deps.setupRequired() ? "/setup" : "/login");
-        return clearSessionCookie(clearCsrfCookie(response));
+        const secure = requestUsesHttps(req);
+        return clearSessionCookie(clearCsrfCookie(response, secure), secure);
       }
 
       sessions.set(req, session);

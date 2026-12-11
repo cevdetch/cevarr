@@ -93,6 +93,7 @@ export interface DownloadsDeps {
   readonly settings: SettingsService;
   readonly library: LibraryRepository;
   readonly downloads: DownloadRepository;
+  readonly downloadsService?: DownloadService;
 }
 
 export interface JobHandlerDeps {

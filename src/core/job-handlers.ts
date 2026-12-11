@@ -1,7 +1,12 @@
 import type { JobHandlerDeps } from "./modules";
 import type { Release } from "./indexers/types";
+import type { ItemRow } from "./library/repository";
+import type { QualityProfile } from "./releases/types";
 import { rankRelease } from "./releases/ranking";
-import { defaultTvProfile } from "./releases/quality";
+import { defaultMovieProfile, defaultTvProfile } from "./releases/quality";
+import { parseRelease } from "./releases/parser";
+
+export type JobModule = "tv" | "movies";
 
 export interface RssSyncStats {
   readonly indexersPolled: number;
@@ -42,8 +47,70 @@ function parseSeasonEpisode(title: string): {
   return { season: null, episode: null };
 }
 
-async function rssSync(context: JobHandlerDeps): Promise<Record<string, unknown>> {
-  const { indexers, releases, downloadsService, library, seenReleases, logger } = context;
+function normalizeTitle(value: string): string {
+  return value.toLowerCase().replaceAll(/[^a-z0-9]+/gu, "");
+}
+
+function itemType(module: JobModule): string {
+  return module === "tv" ? "series" : "movie";
+}
+
+function profileFor(context: JobHandlerDeps, item: ItemRow, module: JobModule): QualityProfile {
+  return (
+    context.releases.findItemQualityProfile(item.id) ??
+    (module === "tv" ? defaultTvProfile() : defaultMovieProfile())
+  );
+}
+
+function indexerIdFor(context: JobHandlerDeps, indexerName: string): number | null {
+  return context.indexers.enabled().find((row) => row.name === indexerName)?.id ?? null;
+}
+
+function movieReleaseMatches(item: ItemRow, release: Release): boolean {
+  const haystack = normalizeTitle(release.title);
+  const title = normalizeTitle(item.title);
+  if (title === "" || !haystack.includes(title)) {
+    return false;
+  }
+  if (item.year === null) {
+    return true;
+  }
+  const parsedYear = parseRelease(release.title).year;
+  return parsedYear === null || parsedYear === item.year;
+}
+
+async function grabRelease(
+  context: JobHandlerDeps,
+  module: JobModule,
+  target: { readonly itemId: number; readonly release: Release },
+): Promise<boolean> {
+  const { itemId, release } = target;
+  if ((release.link ?? "") === "") {
+    return false;
+  }
+  try {
+    await context.downloadsService.grab({
+      itemId,
+      releaseTitle: release.title,
+      link: release.link ?? "",
+      indexerId: indexerIdFor(context, release.indexer),
+    });
+    return true;
+  } catch (error) {
+    context.logger.error(`${module} grab failed`, {
+      item: itemId,
+      title: release.title,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return false;
+  }
+}
+
+async function rssSync(
+  context: JobHandlerDeps,
+  module: JobModule,
+): Promise<Record<string, unknown>> {
+  const { indexers, releases, library, seenReleases, logger } = context;
   let indexersPolled = 0;
   let releasesSeen = 0;
   let newReleases = 0;
@@ -54,15 +121,14 @@ async function rssSync(context: JobHandlerDeps): Promise<Record<string, unknown>
   indexersPolled = enabledIndexers.length;
 
   const blocklist = new Set(releases.listBlocklist().map((row) => row.release_title));
-  const qualityProfile = defaultTvProfile();
   const indexerPriority = (indexer: string): number => {
-    const row = indexers.enabled().find((r) => r.name === indexer);
+    const row = indexers.enabled().find((candidate) => candidate.name === indexer);
     return row === undefined ? 0 : row.priority;
   };
 
   const monitoredItems = library.findItems({
-    module: "tv",
-    type: "series",
+    module,
+    type: itemType(module),
     monitor: true,
     limit: 1000,
     offset: 0,
@@ -70,12 +136,12 @@ async function rssSync(context: JobHandlerDeps): Promise<Record<string, unknown>
 
   for (const indexer of enabledIndexers) {
     const adapter = indexers.adapterFor(indexer.id);
-    if (adapter === undefined || !adapter.supports("tv")) {
+    if (adapter === undefined || !adapter.supports(module)) {
       continue;
     }
-    let releases_$: Release[] = [];
+    let feed: Release[] = [];
     try {
-      releases_$ = await adapter.rssFeed({ query: undefined });
+      feed = await adapter.rssFeed({ query: undefined });
     } catch (error) {
       logger.error("rss feed failed", {
         indexer: indexer.id,
@@ -85,7 +151,7 @@ async function rssSync(context: JobHandlerDeps): Promise<Record<string, unknown>
       continue;
     }
 
-    for (const release of releases_$) {
+    for (const release of feed) {
       releasesSeen += 1;
       const guid = release.guid ?? release.infohash ?? release.title;
       if (guid === null) {
@@ -103,8 +169,33 @@ async function rssSync(context: JobHandlerDeps): Promise<Record<string, unknown>
         continue;
       }
 
+      let matchedItem: ItemRow | null = null;
+      if (module === "tv") {
+        const { season, episode } = parseSeasonEpisode(release.title);
+        if (season === null || episode === null) {
+          seenReleases.mark(indexer.id, guid);
+          continue;
+        }
+        const releaseTitleLower = release.title.toLowerCase();
+        matchedItem =
+          monitoredItems.find((item) => releaseTitleLower.includes(item.title.toLowerCase())) ??
+          null;
+      } else {
+        matchedItem = monitoredItems.find((item) => movieReleaseMatches(item, release)) ?? null;
+      }
+
+      if (matchedItem === null) {
+        seenReleases.mark(indexer.id, guid);
+        continue;
+      }
+
+      if (matchedItem.status === "available" || matchedItem.status === "downloading") {
+        seenReleases.mark(indexer.id, guid);
+        continue;
+      }
+
       const ranked = rankRelease(release, {
-        profile: qualityProfile,
+        profile: profileFor(context, matchedItem, module),
         blocklistedTitles: blocklist,
         indexerPriority,
         now: () => new Date(),
@@ -115,41 +206,10 @@ async function rssSync(context: JobHandlerDeps): Promise<Record<string, unknown>
         continue;
       }
 
-      const { season, episode } = parseSeasonEpisode(release.title);
-      if (season === null || episode === null) {
-        seenReleases.mark(indexer.id, guid);
-        continue;
-      }
-
-      let matchedItem: { readonly id: number; readonly title: string } | null = null;
-      const releaseTitleLower = release.title.toLowerCase();
-      for (const item of monitoredItems) {
-        if (!releaseTitleLower.includes(item.title.toLowerCase())) {
-          continue;
-        }
-        matchedItem = { id: item.id, title: item.title };
-        break;
-      }
-      if (matchedItem === null) {
-        seenReleases.mark(indexer.id, guid);
-        continue;
-      }
-
-      try {
-        await downloadsService.grab({
-          itemId: matchedItem.id,
-          releaseTitle: release.title,
-          link: release.link ?? "",
-        });
+      if (await grabRelease(context, module, { itemId: matchedItem.id, release })) {
         grabbed += 1;
-        seenReleases.mark(indexer.id, guid);
-      } catch (error) {
-        logger.error("rss grab failed", {
-          indexer: indexer.id,
-          title: release.title,
-          error: error instanceof Error ? error.message : String(error),
-        });
       }
+      seenReleases.mark(indexer.id, guid);
       newReleases += 1;
     }
   }
@@ -157,24 +217,26 @@ async function rssSync(context: JobHandlerDeps): Promise<Record<string, unknown>
   return { indexersPolled, releasesSeen, newReleases, grabbed, skippedSeen };
 }
 
-async function backlogSearch(context: JobHandlerDeps): Promise<Record<string, unknown>> {
-  const { indexers, releases, downloadsService, library, logger } = context;
+async function backlogSearch(
+  context: JobHandlerDeps,
+  module: JobModule,
+): Promise<Record<string, unknown>> {
+  const { indexers, releases, library, logger } = context;
   let itemsSearched = 0;
   let releasesFound = 0;
   let grabbed = 0;
 
   const wantedItems = library.findItems({
-    module: "tv",
-    type: "series",
+    module,
+    type: itemType(module),
     status: "wanted",
     limit: 50,
     offset: 0,
   }).items;
 
-  const qualityProfile = defaultTvProfile();
   const blocklist = new Set(releases.listBlocklist().map((row) => row.release_title));
   const indexerPriority = (indexer: string): number => {
-    const row = indexers.enabled().find((r) => r.name === indexer);
+    const row = indexers.enabled().find((candidate) => candidate.name === indexer);
     return row === undefined ? 0 : row.priority;
   };
 
@@ -184,7 +246,7 @@ async function backlogSearch(context: JobHandlerDeps): Promise<Record<string, un
     try {
       found = await indexers.search({
         query: item.title,
-        mediaType: "tv",
+        mediaType: module,
       });
     } catch (error) {
       logger.error("backlog search failed", {
@@ -195,56 +257,100 @@ async function backlogSearch(context: JobHandlerDeps): Promise<Record<string, un
       continue;
     }
 
+    if (module === "movies") {
+      found = found.filter((release) => movieReleaseMatches(item, release));
+    }
     releasesFound += found.length;
-    const accepted = found.filter((release) => {
-      const ranked = rankRelease(release, {
-        profile: qualityProfile,
-        blocklistedTitles: blocklist,
-        indexerPriority,
-        now: () => new Date(),
-      });
-      return ranked.accepted;
-    });
 
-    if (accepted.length > 0) {
-      const [best] = accepted;
-      if (best === undefined) {
-        continue;
-      }
-      try {
-        await downloadsService.grab({
-          itemId: item.id,
-          releaseTitle: best.title,
-          link: best.link ?? "",
-        });
-        grabbed += 1;
-      } catch (error) {
-        logger.error("backlog grab failed", {
-          item: item.id,
-          title: best.title,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
+    const ranked = found
+      .map((release) =>
+        rankRelease(release, {
+          profile: profileFor(context, item, module),
+          blocklistedTitles: blocklist,
+          indexerPriority,
+          now: () => new Date(),
+        }),
+      )
+      .filter((entry) => entry.accepted);
+
+    const best = ranked.at(0);
+    if (best === undefined) {
+      continue;
+    }
+    if (await grabRelease(context, module, { itemId: item.id, release: best.release })) {
+      grabbed += 1;
     }
   }
 
   return { itemsSearched, releasesFound, grabbed };
 }
 
-async function metadataRefresh(context: JobHandlerDeps): Promise<Record<string, unknown>> {
+function yearOf(date: string | null): number | null {
+  if (date === null || date.length < 4) {
+    return null;
+  }
+  const year = Number(date.slice(0, 4));
+  return Number.isInteger(year) ? year : null;
+}
+
+async function metadataRefresh(
+  context: JobHandlerDeps,
+  module: JobModule,
+): Promise<Record<string, unknown>> {
   const { library, metadata, logger } = context;
   let itemsRefreshed = 0;
 
   const { items } = library.findItems({
-    module: "tv",
-    type: "series",
+    module,
+    type: itemType(module),
     limit: 1000,
     offset: 0,
   });
 
   for (const item of items) {
     try {
-      await metadata.getSeries(item.providerId);
+      if (module === "movies") {
+        const details = await metadata.getMovie(item.providerId);
+        library.upsertItem({
+          module: item.module,
+          type: item.type,
+          title: details.title,
+          sortTitle: details.title,
+          year: details.year,
+          overview: details.overview,
+          posterPath: details.posterPath ?? "",
+          provider: item.provider,
+          providerId: item.providerId,
+          monitor: item.monitor,
+          rootFolderId: item.rootFolderId,
+          folderPath: item.folderPath,
+          status: item.status,
+        });
+        library.upsertMovie(item.id, {
+          itemId: item.id,
+          runtime: details.runtime,
+          releaseDate: details.releaseDate,
+          studio: details.studio,
+          certification: details.certification,
+        });
+      } else {
+        const details = await metadata.getSeries(item.providerId);
+        library.upsertItem({
+          module: item.module,
+          type: item.type,
+          title: details.name,
+          sortTitle: details.name,
+          year: yearOf(details.firstAirDate),
+          overview: details.overview,
+          posterPath: details.posterPath ?? "",
+          provider: item.provider,
+          providerId: item.providerId,
+          monitor: item.monitor,
+          rootFolderId: item.rootFolderId,
+          folderPath: item.folderPath,
+          status: item.status,
+        });
+      }
       itemsRefreshed += 1;
     } catch (error) {
       logger.error("metadata refresh failed", {
@@ -258,6 +364,13 @@ async function metadataRefresh(context: JobHandlerDeps): Promise<Record<string, 
   return { itemsRefreshed };
 }
 
-export function createJobHandlers(): JobHandlers {
-  return { rssSync, backlogSearch, metadataRefresh };
+export function createJobHandlers(module: JobModule = "tv"): JobHandlers {
+  return {
+    // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
+    rssSync: (context) => rssSync(context, module),
+    // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
+    backlogSearch: (context) => backlogSearch(context, module),
+    // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
+    metadataRefresh: (context) => metadataRefresh(context, module),
+  };
 }

@@ -17,7 +17,7 @@ export interface JobRegistry {
   readonly list: () => readonly JobDefinition[];
   readonly run: (jobName: string, context: ModuleContext) => Promise<void>;
   readonly start: (context: ModuleContext) => void;
-  readonly stop: () => void;
+  readonly stop: () => Promise<void>;
   readonly isRunning: (jobName: string) => boolean;
   readonly listRuns: (options?: {
     readonly jobName?: string;
@@ -42,16 +42,145 @@ function safeJsonObject(value: string): Record<string, unknown> {
   return {};
 }
 
+interface CronField {
+  readonly values: ReadonlySet<number>;
+  readonly any: boolean;
+}
+
+function parseCronField(field: string, min: number, max: number): CronField | null {
+  const values = new Set<number>();
+  const any = field === "*" || field === "?";
+  for (const part of field.split(",")) {
+    const [rangePart = "", stepRaw] = part.split("/");
+    const step = stepRaw === undefined ? 1 : Number(stepRaw);
+    if (!Number.isInteger(step) || step < 1) {
+      return null;
+    }
+
+    let start: number;
+    let end: number;
+    if (rangePart === "*" || rangePart === "?") {
+      start = min;
+      end = max;
+    } else if (rangePart.includes("-")) {
+      const [startRaw = "", endRaw = ""] = rangePart.split("-");
+      start = Number(startRaw);
+      end = Number(endRaw);
+    } else {
+      start = Number(rangePart);
+      end = start;
+    }
+
+    if (
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      start < min ||
+      end > max ||
+      start > end
+    ) {
+      return null;
+    }
+    for (let value = start; value <= end; value += step) {
+      values.add(value);
+    }
+  }
+  return { values, any };
+}
+
+export function cronMatches(date: Date, expression: string): boolean {
+  const parts = expression.trim().split(/\s+/u);
+  if (parts.length !== 5) {
+    return false;
+  }
+  const minute = parseCronField(parts[0] ?? "", 0, 59);
+  const hour = parseCronField(parts[1] ?? "", 0, 23);
+  const dayOfMonth = parseCronField(parts[2] ?? "", 1, 31);
+  const month = parseCronField(parts[3] ?? "", 1, 12);
+  const dayOfWeek = parseCronField(parts[4] ?? "", 0, 7);
+  if (
+    minute === null ||
+    hour === null ||
+    dayOfMonth === null ||
+    month === null ||
+    dayOfWeek === null
+  ) {
+    return false;
+  }
+
+  if (
+    !minute.values.has(date.getMinutes()) ||
+    !hour.values.has(date.getHours()) ||
+    !month.values.has(date.getMonth() + 1)
+  ) {
+    return false;
+  }
+
+  const weekday = date.getDay();
+  const weekdayMatches = dayOfWeek.values.has(weekday) || dayOfWeek.values.has(weekday + 7);
+  const dayMatches = dayOfMonth.values.has(date.getDate());
+  if (dayOfMonth.any && dayOfWeek.any) {
+    return true;
+  }
+  if (dayOfMonth.any) {
+    return weekdayMatches;
+  }
+  if (dayOfWeek.any) {
+    return dayMatches;
+  }
+  return dayMatches || weekdayMatches;
+}
+
+export function msUntilNextCron(expression: string, from: Date): number {
+  const candidate = new Date(from);
+  candidate.setSeconds(0, 0);
+  candidate.setMinutes(candidate.getMinutes() + 1);
+  // Two years is enough headroom for rare expressions such as 29 February.
+  const limit = 366 * 24 * 60 * 2;
+  for (let step = 0; step < limit; step += 1) {
+    if (cronMatches(candidate, expression)) {
+      return Math.max(0, candidate.getTime() - from.getTime());
+    }
+    candidate.setMinutes(candidate.getMinutes() + 1);
+  }
+  throw new Error(`Cron expression "${expression}" never matches`);
+}
+
+async function invokeJob(
+  job: JobDefinition,
+  context: ModuleContext,
+): Promise<Record<string, unknown>> {
+  const execution = Promise.resolve(job.handler(context));
+  if (job.timeoutMs === undefined) {
+    return execution;
+  }
+  const timeout = Bun.sleep(job.timeoutMs).then(() => {
+    throw new Error(`Job "${job.name}" timed out after ${String(job.timeoutMs)}ms`);
+  });
+  const result = await Promise.race([execution, timeout]);
+  return result;
+}
+
 export function createScheduler(options: SchedulerOptions): JobRegistry {
   const { db, logger } = options;
   const jobs = new Map<string, JobDefinition>();
   const running = new Set<string>();
-  const timers = new Set<ReturnType<typeof setInterval>>();
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const activeRuns = new Set<Promise<void>>();
+  let started = false;
 
   function register(job: JobDefinition): void {
     if (jobs.has(job.name)) {
       logger.warn("duplicate job registration", { job: job.name });
       return;
+    }
+    if (job.intervalMs === undefined && job.cron === undefined) {
+      logger.warn("job has no schedule", { job: job.name });
+    }
+    if (job.intervalMs !== undefined && (!Number.isFinite(job.intervalMs) || job.intervalMs <= 0)) {
+      throw new Error(`Job "${job.name}" has an invalid intervalMs`);
+    }
+    if (job.cron !== undefined && Number.isNaN(msUntilNextCron(job.cron, new Date()))) {
+      throw new Error(`Job "${job.name}" has an invalid cron expression`);
     }
     jobs.set(job.name, job);
   }
@@ -90,7 +219,7 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
     let error: string | null = null;
 
     try {
-      const stats = await job.handler(context);
+      const stats = await invokeJob(job, context);
       finishedAt = new Date().toISOString();
       db.prepare(
         `UPDATE job_runs SET finished_at = ?, status = ?, error = ?, stats = ? WHERE id = ?`,
@@ -99,33 +228,77 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
       finishedAt = new Date().toISOString();
       status = "failed";
       error = error_ instanceof Error ? error_.message : String(error_);
+      db.prepare(
+        `UPDATE job_runs SET finished_at = ?, status = ?, error = ?, stats = ? WHERE id = ?`,
+      ).run(finishedAt, status, error, "{}", runId);
       logger.error("job failed", { job: jobName, error });
     } finally {
       running.delete(jobName);
     }
   }
 
-  function start(context: ModuleContext): void {
-    for (const job of jobs.values()) {
-      if (job.intervalMs === undefined) {
-        continue;
+  function schedule(job: JobDefinition, context: ModuleContext): void {
+    let delay: number;
+    if (job.cron !== undefined) {
+      try {
+        delay = msUntilNextCron(job.cron, new Date());
+      } catch (error) {
+        logger.error("job scheduling failed", {
+          job: job.name,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return;
       }
-      const timer = setInterval(async () => {
-        try {
-          await run(job.name, context);
-        } catch (error) {
-          logger.error("job failed", { job: job.name, error });
-        }
-      }, job.intervalMs);
-      timers.add(timer);
+    } else if (job.intervalMs === undefined) {
+      return;
+    } else {
+      delay = job.intervalMs;
+    }
+
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      const execution = run(job.name, context);
+      activeRuns.add(execution);
+      execution
+        .catch((error: unknown) => {
+          logger.error("job failed", {
+            job: job.name,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        })
+        .finally(() => {
+          activeRuns.delete(execution);
+          if (started) {
+            schedule(job, context);
+          }
+        })
+        .catch((error: unknown) => {
+          logger.error("job scheduling failed", {
+            job: job.name,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
+    }, delay);
+    timers.add(timer);
+  }
+
+  function start(context: ModuleContext): void {
+    if (started) {
+      return;
+    }
+    started = true;
+    for (const job of jobs.values()) {
+      schedule(job, context);
     }
   }
 
-  function stop(): void {
+  async function stop(): Promise<void> {
+    started = false;
     for (const timer of timers) {
-      clearInterval(timer);
+      clearTimeout(timer);
     }
     timers.clear();
+    await Promise.allSettled(activeRuns);
   }
 
   function listRuns(opts?: {

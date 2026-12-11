@@ -1,5 +1,7 @@
+/* eslint-disable import/max-dependencies -- app composition wires the core services */
 import type { AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
+import { existsSync } from "node:fs";
 import {
   createApp,
   withAuth,
@@ -12,6 +14,7 @@ import {
   createReleasesRepository,
   createSeenReleases,
   createTmdbClient,
+  writeModules,
   type AppConfig,
   type Logger,
 } from "./core";
@@ -20,6 +23,7 @@ import { withAuthRoutes } from "./core/auth/routes";
 import { APP_SETTINGS, createSettingsService } from "./core/settings";
 import { createScheduler, type JobRegistry } from "./core/scheduler";
 import { ALL_MODULES } from "./modules";
+import { downloadsRoutes } from "./modules/downloads/routes";
 import { withShellRoutes } from "./ui/routes";
 
 export interface CreateCevarrAppDeps {
@@ -40,9 +44,15 @@ export interface CevarrApp {
 export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   const { config, logger, db, version, publicDir } = deps;
 
+  // A fresh install has no config file yet. Mount every module so the setup
+  // flow works without a restart; the selected ids are written by /setup.
+  const activeIds =
+    config.modules.length === 0 && !existsSync(config.configPath)
+      ? ALL_MODULES.map((manifest) => manifest.id)
+      : config.modules;
   const registry = createModuleRegistry({
     manifests: ALL_MODULES,
-    activeIds: config.modules,
+    activeIds,
   });
 
   const auth = createAuthService();
@@ -59,19 +69,21 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   const indexers = createIndexerRegistry(db, logger, settings);
   const releases = createReleasesRepository(db);
   const downloads = createDownloadRepository(db);
-  const downloadsService = createDownloadService({
-    db,
-    downloads,
-    library,
-    releases,
-    settings,
-    logger,
-  });
   const importPipeline = createImportPipeline({
     db,
     downloads,
     library,
     settings,
+  });
+  const downloadsService = createDownloadService({
+    db,
+    downloads,
+    library,
+    releases,
+    indexers,
+    settings,
+    logger,
+    importPipeline,
   });
 
   const app = createApp({
@@ -86,6 +98,14 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       db,
       logger,
       appName: settings.get("app.name") ?? "Cevarr",
+      availableModules: ALL_MODULES.map((manifest) => ({
+        id: manifest.id,
+        name: manifest.name,
+      })),
+      currentModules: () => config.modules,
+      writeModules: (modules) => {
+        writeModules(config.configPath, modules);
+      },
       setupRequired: () => auth.setupRequired(db),
       // eslint-disable-next-line eslint/require-await -- returns a promise; Elysia awaits it
       createAdmin: async (username, password) => auth.createAdmin(db, username, password),
@@ -135,6 +155,14 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   for (const job of registry.jobs) {
     scheduler.register(job);
   }
+  scheduler.register({
+    name: "downloads.poll",
+    intervalMs: 10_000,
+    handler: async (context): Promise<Record<string, unknown>> => {
+      await context.downloadsService.poll();
+      return {};
+    },
+  });
 
   app.use(
     withShellRoutes(app, {
@@ -157,6 +185,15 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   for (const manifest of registry.modules) {
     app.use(manifest.routes(moduleContext));
   }
+
+  app.use(
+    downloadsRoutes({
+      settings,
+      library,
+      downloads,
+      downloadsService,
+    }),
+  );
 
   scheduler.start(moduleContext);
 
