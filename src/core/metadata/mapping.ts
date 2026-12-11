@@ -1,6 +1,7 @@
 import type { EpisodeDetails } from "./types";
 import type { TvdbEpisode } from "./tvdb";
-import type { EpisodeRow } from "../library/repository";
+
+export { translateEpisode } from "../releases/matcher";
 
 /**
  * TVDB numbering overlay helpers.
@@ -96,33 +97,4 @@ export function matchTvdbEpisodes(
   }
 
   return mapping;
-}
-
-/**
- * Resolve release coordinates (TVDB numbering) to a stored library episode.
- * Exact TVDB match first; identity (TMDB numbers) as fallback so unmapped
- * series behave exactly as before. `seasonNumbers` maps season row id →
- * season number (the library repository's `findSeasonsBySeries` shape).
- */
-export function translateEpisode(options: {
-  readonly episodes: readonly EpisodeRow[];
-  readonly seasonNumbers: ReadonlyMap<number, number>;
-  readonly releaseSeason: number;
-  readonly releaseEpisode: number;
-}): EpisodeRow | null {
-  const { episodes, seasonNumbers, releaseSeason, releaseEpisode } = options;
-  const byTvdb = episodes.find(
-    (episode) =>
-      episode.tvdbSeasonNumber === releaseSeason && episode.tvdbEpisodeNumber === releaseEpisode,
-  );
-  if (byTvdb !== undefined) {
-    return byTvdb;
-  }
-  return (
-    episodes.find(
-      (episode) =>
-        seasonNumbers.get(episode.seasonId) === releaseSeason &&
-        episode.episodeNumber === releaseEpisode,
-    ) ?? null
-  );
 }

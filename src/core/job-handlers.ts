@@ -2,10 +2,10 @@ import type { JobHandlerDeps } from "./modules";
 import type { Release } from "./indexers/types";
 import type { ItemRow } from "./library/repository";
 import type { QualityProfile, RankedRelease } from "./releases/types";
+import { matchRelease, resolveEpisode } from "./releases/matcher";
+import { parseRelease } from "./releases/parser";
 import { REASON_BELOW_CUTOFF, rankRelease } from "./releases/ranking";
 import { defaultMovieProfile, defaultTvProfile, effectiveDelayMinutes } from "./releases/quality";
-import { parseRelease } from "./releases/parser";
-import { translateEpisode } from "./metadata/mapping";
 
 export type JobModule = "tv" | "movies";
 
@@ -35,25 +35,6 @@ export interface JobHandlers {
   readonly metadataRefresh: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
 }
 
-function parseSeasonEpisode(title: string): {
-  readonly season: number | null;
-  readonly episode: number | null;
-} {
-  const seasonMatch = /(?:^|[^\d])S(?<season>\d{1,3})E(?<episode>\d{1,3})(?:[^\d]|$)/iu.exec(title);
-  if (seasonMatch !== null) {
-    const { groups } = seasonMatch;
-    return {
-      season: groups?.season === undefined ? null : Number(groups.season),
-      episode: groups?.episode === undefined ? null : Number(groups.episode),
-    };
-  }
-  return { season: null, episode: null };
-}
-
-function normalizeTitle(value: string): string {
-  return value.toLowerCase().replaceAll(/[^a-z0-9]+/gu, "");
-}
-
 function itemType(module: JobModule): string {
   return module === "tv" ? "series" : "movie";
 }
@@ -71,19 +52,6 @@ function indexerIdFor(context: JobHandlerDeps, indexerName: string): number | nu
 
 function globalDelayMinutes(context: JobHandlerDeps): number {
   return Number(context.settings.get("downloads.delayMinutes") ?? "0");
-}
-
-function movieReleaseMatches(item: ItemRow, release: Release): boolean {
-  const haystack = normalizeTitle(release.title);
-  const title = normalizeTitle(item.title);
-  if (title === "" || !haystack.includes(title)) {
-    return false;
-  }
-  if (item.year === null) {
-    return true;
-  }
-  const parsedYear = parseRelease(release.title).year;
-  return parsedYear === null || parsedYear === item.year;
 }
 
 /**
@@ -129,17 +97,7 @@ function findRssMatch(options: {
     limit: 1000,
     offset: 0,
   }).items;
-  if (module === "tv") {
-    const { season, episode } = parseSeasonEpisode(release.title);
-    if (season === null || episode === null) {
-      return null;
-    }
-    // Normalize both sides: release titles use dots/underscores where the
-    // item title has spaces, so a raw substring check never matches.
-    const haystack = normalizeTitle(release.title);
-    return monitoredItems.find((item) => haystack.includes(normalizeTitle(item.title))) ?? null;
-  }
-  return monitoredItems.find((item) => movieReleaseMatches(item, release)) ?? null;
+  return matchRelease(release, monitoredItems, module);
 }
 
 /**
@@ -166,7 +124,7 @@ function episodeIdForRelease(options: {
     context.library.findSeasonsBySeries(itemId).map((season) => [season.id, season.seasonNumber]),
   );
   return (
-    translateEpisode({
+    resolveEpisode({
       episodes,
       seasonNumbers,
       releaseSeason: parsed.season,
@@ -294,20 +252,7 @@ async function rssSync(
       }
 
       let matchedItem: ItemRow | null = null;
-      if (module === "tv") {
-        const { season, episode } = parseSeasonEpisode(release.title);
-        if (season === null || episode === null) {
-          seenReleases.mark(indexer.id, guid);
-          continue;
-        }
-        // Normalize both sides: release titles use dots/underscores where
-        // the item title has spaces, so a raw substring check never matches.
-        const haystack = normalizeTitle(release.title);
-        matchedItem =
-          monitoredItems.find((item) => haystack.includes(normalizeTitle(item.title))) ?? null;
-      } else {
-        matchedItem = monitoredItems.find((item) => movieReleaseMatches(item, release)) ?? null;
-      }
+      matchedItem = matchRelease(release, monitoredItems, module);
 
       if (matchedItem === null) {
         seenReleases.mark(indexer.id, guid);
@@ -401,7 +346,7 @@ async function backlogSearch(
     }
 
     if (module === "movies") {
-      found = found.filter((release) => movieReleaseMatches(item, release));
+      found = found.filter((release) => matchRelease(release, [item], "movies") !== null);
     }
     releasesFound += found.length;
 
