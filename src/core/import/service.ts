@@ -79,6 +79,15 @@ function isSampleOrExtra(name: string): boolean {
 }
 
 function readDirectoryRecursively(directory: string): string[] {
+  try {
+    const rootStat = statSync(directory);
+    if (rootStat.isFile()) {
+      return [directory];
+    }
+  } catch {
+    return [];
+  }
+
   const entries: string[] = [];
   let items: string[] = [];
   try {

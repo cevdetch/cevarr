@@ -13,6 +13,8 @@ export const APP_SETTINGS: readonly SettingDefinition[] = [
   { key: "imports.mode", default: "hardlink" },
   { key: "imports.template", default: "" },
   { key: "blocklist.maxRetries", default: "3" },
+  { key: "downloads.defaultClient", default: "" },
+  { key: "downloads.autoImport", default: "true" },
 ];
 
 export interface SettingsService {

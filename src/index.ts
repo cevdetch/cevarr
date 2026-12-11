@@ -99,7 +99,7 @@ function run(): void {
     shuttingDown = true;
     logger.info("shutting down", { signal });
 
-    app.scheduler.stop();
+    await app.scheduler.stop();
 
     try {
       await app.app.stop();
