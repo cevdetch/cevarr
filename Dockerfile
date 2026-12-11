@@ -5,13 +5,13 @@
 # Stage 1 (deps): install production dependencies only.
 # Stage 2 (runner): non-root user, /data volume, port 3000, healthcheck.
 
-FROM oven/bun:1.4.4 AS deps
+FROM oven/bun:1.4.5 AS deps
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile --production
 
-FROM oven/bun:1.4.4 AS runner
+FROM oven/bun:1.4.5 AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production \
