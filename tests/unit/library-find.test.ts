@@ -4,6 +4,7 @@ import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { runMigrations } from "../../src/core/migrations";
 import { createLibraryRepository } from "../../src/core/library/repository";
+import { createDownloadRepository } from "../../src/core/downloads/repository";
 
 const databases: Database[] = [];
 
@@ -236,5 +237,68 @@ describe("LibraryRepository.findItems", () => {
     expect(repository.deleteItem(item.id)).toBe(true);
     expect(repository.findItemById(item.id)).toBeNull();
     expect(repository.deleteItem(99_999)).toBe(false);
+  });
+
+  test("deleteItem clears child rows referencing the item", () => {
+    const db = freshDb();
+    const repository = createLibraryRepository(db);
+    const downloads = createDownloadRepository(db);
+
+    const item = repository.upsertItem({
+      module: "movies",
+      type: "movie",
+      title: "With Downloads",
+      sortTitle: "With Downloads",
+      year: 2024,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "with-downloads",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "",
+      status: "downloading",
+    });
+    repository.upsertMovie(item.id, {
+      itemId: item.id,
+      runtime: 120,
+      releaseDate: "2024-01-01",
+      studio: "Studio",
+      certification: "PG",
+    });
+
+    const client = downloads.createDownloadClient({
+      name: "qBittorrent",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:9999",
+      username: "admin",
+      password: "secret",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: item.id,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: client.id,
+      releaseTitle: "With.Downloads.2024.1080p",
+      clientId: "cccccccccccccccccccccccccccccccccccccccc",
+      category: "movies",
+      status: "downloading",
+      size: 1000,
+    });
+    downloads.createHistory({
+      itemId: item.id,
+      episodeId: null,
+      eventType: "grabbed",
+      data: { releaseTitle: "With.Downloads.2024.1080p" },
+    });
+
+    expect(repository.deleteItem(item.id)).toBe(true);
+    expect(repository.findItemById(item.id)).toBeNull();
+    expect(downloads.listDownloads({ itemId: item.id })).toEqual([]);
+    expect(downloads.listHistory({ itemId: item.id })).toEqual([]);
+    expect(repository.deleteItem(item.id)).toBe(false);
   });
 });

@@ -184,7 +184,26 @@ export function createTvService(context: TvDeps): TvService {
         break;
       }
     }
-    return library.findItems(findOptions);
+    const page = library.findItems(findOptions);
+    if (filter === "all" || filter === "monitored") {
+      const items = page.items.map((entry) => {
+        const hasMedia = mediaFiles.findMediaFilesByItem(entry.id).length > 0;
+        const inFlight = downloads
+          .listDownloadsByItem(entry.id)
+          .some((row) => ["grabbed", "downloading", "completed"].includes(row.status));
+        let status = "missing";
+        if (hasMedia) {
+          status = "available";
+        } else if (inFlight) {
+          status = "downloading";
+        } else if (entry.monitor) {
+          status = "wanted";
+        }
+        return { ...entry, status };
+      });
+      return { ...page, items };
+    }
+    return page;
   }
 
   function getSeriesDetail(itemId: number): SeriesDetail | null {
@@ -409,11 +428,9 @@ export function createTvService(context: TvDeps): TvService {
     if (deleteFiles) {
       for (const file of mediaFiles.findMediaFilesByItem(itemId)) {
         try {
-          db.prepare("DELETE FROM media_files WHERE id = ?").run(file.id);
-          // eslint-disable-next-line @typescript-eslint/no-empty-function
           unlinkSyncIfExists(file.path);
         } catch {
-          // File may already be missing; continue cleaning up the database row.
+          // File may already be missing; deleteItem still clears the row.
         }
       }
     }
@@ -503,8 +520,12 @@ export function createTvService(context: TvDeps): TvService {
       return "available";
     }
 
-    const itemDownloads = downloads.listDownloads({ itemId, status: "grabbed" });
-    if (itemDownloads.length > 0) {
+    // Any download still in flight (grabbed/downloading/completed but not yet
+    // imported) means the item is downloading, not wanted.
+    const activeDownloads = downloads
+      .listDownloadsByItem(itemId)
+      .filter((row) => ["grabbed", "downloading", "completed"].includes(row.status));
+    if (activeDownloads.length > 0) {
       return "downloading";
     }
 
