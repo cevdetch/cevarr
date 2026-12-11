@@ -1,0 +1,158 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import type { ModuleContext } from "../../src/core/modules";
+import { createScheduler, cronMatches, msUntilNextCron } from "../../src/core/scheduler";
+import { createLogger } from "../../src/core/logging";
+import { runMigrations } from "../../src/core/migrations";
+import { createTestDatabase } from "../fixtures/database";
+import { loadCoreMigrations } from "../fixtures/migrations";
+import { discardLogLine } from "../fixtures/logs";
+
+const databases: Database[] = [];
+
+afterEach(() => {
+  for (const db of databases.splice(0)) {
+    db.close();
+  }
+});
+
+function freshDb(): Database {
+  const { db } = createTestDatabase("cevarr-scheduler-");
+  databases.push(db);
+  runMigrations(db, loadCoreMigrations());
+  return db;
+}
+
+const logger = createLogger({ level: "error", sink: discardLogLine });
+const context = {} as ModuleContext;
+
+interface Deferred {
+  readonly promise: Promise<number>;
+  readonly resolve: () => void;
+}
+
+function deferred(): Deferred {
+  const { promise, resolve } = Promise.withResolvers<number>();
+  return {
+    promise,
+    resolve: (): void => {
+      resolve(0);
+    },
+  };
+}
+
+describe("cron scheduling", () => {
+  test("matches minute, hour, and weekday fields", () => {
+    const mondayAtNoon = new Date(2026, 11, 14, 12, 30);
+    expect(cronMatches(mondayAtNoon, "30 12 * * *")).toBe(true);
+    expect(cronMatches(mondayAtNoon, "30 12 * * 1")).toBe(true);
+    expect(cronMatches(mondayAtNoon, "0 12 * * *")).toBe(false);
+    expect(cronMatches(mondayAtNoon, "*/15 12 * * *")).toBe(true);
+    expect(cronMatches(mondayAtNoon, "not a cron")).toBe(false);
+  });
+
+  test("computes the next matching minute", () => {
+    const from = new Date(2026, 11, 14, 12, 29, 30);
+    expect(msUntilNextCron("30 12 * * *", from)).toBe(30_000);
+  });
+
+  test("rejects a cron expression that never matches", () => {
+    const scheduler = createScheduler({ db: freshDb(), logger });
+    expect(() => {
+      scheduler.register({
+        name: "bad",
+        cron: "0 0 31 2 *",
+        handler: () => ({}),
+      });
+    }).toThrow(/never matches|invalid cron/iu);
+  });
+});
+
+describe("job execution", () => {
+  test("records successful runs and rejects overlapping runs", async () => {
+    const db = freshDb();
+    const scheduler = createScheduler({ db, logger });
+    const gate = deferred();
+    scheduler.register({
+      name: "slow",
+      intervalMs: 60_000,
+      handler: async () => {
+        await gate.promise;
+        return { done: true };
+      },
+    });
+
+    const first = scheduler.run("slow", context);
+    expect(scheduler.isRunning("slow")).toBe(true);
+
+    let overlap: Error | null = null;
+    try {
+      await scheduler.run("slow", context);
+    } catch (error) {
+      overlap = error as Error;
+    }
+    expect(overlap?.message).toMatch(/already running/iu);
+
+    gate.resolve();
+    await first;
+
+    const runs = scheduler.listRuns({ jobName: "slow" });
+    expect(runs.length).toBe(1);
+    expect(runs[0]?.status).toBe("success");
+    expect(runs[0]?.stats).toEqual({ done: true });
+    expect(scheduler.isRunning("slow")).toBe(false);
+  });
+
+  test("marks a job failed when it exceeds its timeout", async () => {
+    const db = freshDb();
+    const scheduler = createScheduler({ db, logger });
+    const gate = deferred();
+    scheduler.register({
+      name: "timed-out",
+      intervalMs: 60_000,
+      timeoutMs: 5,
+      handler: async () => {
+        await gate.promise;
+        return {};
+      },
+    });
+
+    await scheduler.run("timed-out", context);
+    gate.resolve();
+
+    const [run] = scheduler.listRuns({ jobName: "timed-out" });
+    expect(run?.status).toBe("failed");
+    expect(run?.error).toMatch(/timed out/u);
+  });
+
+  test("stop waits for in-flight jobs", async () => {
+    const db = freshDb();
+    const scheduler = createScheduler({ db, logger });
+    const gate = deferred();
+    const started = deferred();
+    scheduler.register({
+      name: "interval",
+      intervalMs: 1,
+      handler: async () => {
+        started.resolve();
+        await gate.promise;
+        return {};
+      },
+    });
+
+    scheduler.start(context);
+    await started.promise;
+
+    let stopped = false;
+    const stopping = (async (): Promise<void> => {
+      await scheduler.stop();
+      stopped = true;
+    })();
+    await Bun.sleep(10);
+    expect(stopped).toBe(false);
+
+    gate.resolve();
+    await stopping;
+    expect(stopped).toBe(true);
+  });
+});

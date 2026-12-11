@@ -1,0 +1,282 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import type { Release } from "../../src/core/indexers/types";
+import {
+  APP_SETTINGS,
+  createDownloadRepository,
+  createDownloadService,
+  createLibraryRepository,
+  createIndexerRegistry,
+  createLogger,
+  createReleasesRepository,
+  createSettingsService,
+  runMigrations,
+  type IndexerRegistry,
+} from "../../src/core";
+import { createTestDatabase } from "../fixtures/database";
+import { loadCoreMigrations } from "../fixtures/migrations";
+import { discardLogLine } from "../fixtures/logs";
+
+interface ServerLike {
+  port: number;
+  stop: () => void;
+}
+
+const databases: Database[] = [];
+const servers: ServerLike[] = [];
+
+afterEach(() => {
+  for (const server of servers.splice(0)) {
+    server.stop();
+  }
+  for (const db of databases.splice(0)) {
+    db.close();
+  }
+});
+
+interface AddedTorrent {
+  readonly body: string;
+}
+
+function startFakeQbittorrent(added: AddedTorrent[]): number {
+  const instance = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/v2/auth/login") {
+        return new Response("Ok.", { headers: { "set-cookie": "SID=session; Path=/" } });
+      }
+      if (url.pathname === "/api/v2/torrents/add") {
+        added.push({ body: await request.text() });
+        return new Response("Ok.", { status: 200 });
+      }
+      return new Response("Not found", { status: 404 });
+    },
+  }) as ServerLike;
+  servers.push(instance);
+  return instance.port;
+}
+
+function setup(serverPort: number): {
+  db: Database;
+  settings: ReturnType<typeof createSettingsService>;
+  downloads: ReturnType<typeof createDownloadRepository>;
+  library: ReturnType<typeof createLibraryRepository>;
+  releases: ReturnType<typeof createReleasesRepository>;
+  itemId: number;
+} {
+  const { db } = createTestDatabase("cevarr-downloads-");
+  databases.push(db);
+  runMigrations(db, loadCoreMigrations());
+  const settings = createSettingsService(db, APP_SETTINGS);
+  const downloads = createDownloadRepository(db);
+  const library = createLibraryRepository(db);
+  const releases = createReleasesRepository(db);
+
+  downloads.createDownloadClient({
+    name: "qBittorrent",
+    type: "qbittorrent",
+    baseUrl: `http://localhost:${serverPort}`,
+    username: "admin",
+    password: "secret",
+    categoryMap: [{ module: "movies", category: "films" }],
+    pathMapping: [{ remote: "/downloads", local: "/mnt/downloads" }],
+    enabled: true,
+  });
+
+  const item = library.upsertItem({
+    module: "movies",
+    type: "movie",
+    title: "The Matrix",
+    sortTitle: "The Matrix",
+    year: 1999,
+    overview: "",
+    posterPath: "",
+    provider: "tmdb",
+    providerId: "603",
+    monitor: true,
+    rootFolderId: null,
+    folderPath: "",
+    status: "wanted",
+  });
+
+  return { db, settings, downloads, library, releases, itemId: item.id };
+}
+
+describe("DownloadService.grab", () => {
+  test("falls back to the first enabled client and uses its category map", async () => {
+    const added: AddedTorrent[] = [];
+    const port = startFakeQbittorrent(added);
+    const { db, settings, downloads, library, releases, itemId } = setup(port);
+    const service = createDownloadService({
+      db,
+      downloads,
+      library,
+      releases,
+      settings,
+      logger: createLogger({ level: "error", sink: discardLogLine }),
+    });
+
+    await service.grab({
+      itemId,
+      releaseTitle: "The.Matrix.1999.1080p.BluRay.x264",
+      link: "magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01",
+    });
+
+    expect(added.length).toBe(1);
+    expect(added[0]?.body).toContain("films");
+    expect(library.findItemById(itemId)?.status).toBe("downloading");
+
+    const rows = downloads.listDownloads({ itemId });
+    expect(rows.length).toBe(1);
+    expect(rows[0]?.clientId).toBe("abcdef0123456789abcdef0123456789abcdef01");
+    expect(rows[0]?.category).toBe("films");
+  });
+
+  test("uses the configured default client over the first enabled client", async () => {
+    const added: AddedTorrent[] = [];
+    const port = startFakeQbittorrent(added);
+    const { db, settings, downloads, library, releases, itemId } = setup(port);
+    const second = downloads.createDownloadClient({
+      name: "Secondary",
+      type: "qbittorrent",
+      baseUrl: `http://localhost:${port}`,
+      username: "admin",
+      password: "secret",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    const first = downloads.listDownloadClients().find((row) => row.id !== second.id);
+    expect(first).toBeDefined();
+    settings.set("downloads.defaultClient", String(second.id));
+
+    const service = createDownloadService({
+      db,
+      downloads,
+      library,
+      releases,
+      settings,
+      logger: createLogger({ level: "error", sink: discardLogLine }),
+    });
+    await service.grab({
+      itemId,
+      releaseTitle: "The.Matrix.1999.1080p.BluRay.x264",
+      link: "magnet:?xt=urn:btih:1111111111111111111111111111111111111111",
+    });
+
+    const [row] = downloads.listDownloads({ itemId });
+    expect(row?.downloadClientId).toBe(second.id);
+    expect(row?.category).toBe("movies");
+  });
+
+  test("rejects an empty download link", async () => {
+    const added: AddedTorrent[] = [];
+    const port = startFakeQbittorrent(added);
+    const { db, settings, downloads, library, releases, itemId } = setup(port);
+    const service = createDownloadService({
+      db,
+      downloads,
+      library,
+      releases,
+      settings,
+      logger: createLogger({ level: "error", sink: discardLogLine }),
+    });
+
+    let caught: Error | null = null;
+    try {
+      await service.grab({ itemId, releaseTitle: "The.Matrix.1999.1080p.BluRay.x264", link: "" });
+    } catch (error) {
+      caught = error as Error;
+    }
+    expect(caught?.message).toMatch(/no download link/iu);
+    expect(added.length).toBe(0);
+  });
+});
+
+describe("DownloadService.retryDownload", () => {
+  test("grabs the next best release and retires the failed row", async () => {
+    const added: AddedTorrent[] = [];
+    const port = startFakeQbittorrent(added);
+    const { db, settings, downloads, library, releases, itemId } = setup(port);
+    const logger = createLogger({ level: "error", sink: discardLogLine });
+    const indexer = createIndexerRegistry(db, logger, settings).add({
+      name: "Fake",
+      url: "http://indexer.test",
+      apiKey: null,
+      enabled: true,
+      priority: 0,
+      mediaScope: "movies",
+      rateLimitMs: 0,
+    });
+
+    const current = "The.Matrix.1999.1080p.BluRay.x264";
+    const service = createDownloadService({
+      db,
+      downloads,
+      library,
+      releases,
+      settings,
+      logger,
+    });
+    await service.grab({
+      itemId,
+      releaseTitle: current,
+      link: "magnet:?xt=urn:btih:2222222222222222222222222222222222222222",
+    });
+    const [failed] = downloads.listDownloads({ itemId });
+    if (failed === undefined) {
+      throw new Error("expected a queued download");
+    }
+    service.failDownload(failed.id, "no seeds");
+
+    const candidates: Release[] = [
+      {
+        title: current,
+        size: 1000,
+        seeders: 1,
+        leechers: 0,
+        infohash: null,
+        guid: null,
+        indexer: "Fake",
+        category: null,
+        publishDate: null,
+        link: "magnet:?xt=urn:btih:3333333333333333333333333333333333333333",
+      },
+      {
+        title: "The.Matrix.1999.2160p.BluRay.x265-GROUP",
+        size: 2000,
+        seeders: 10,
+        leechers: 0,
+        infohash: null,
+        guid: null,
+        indexer: "Fake",
+        category: null,
+        publishDate: null,
+        link: "magnet:?xt=urn:btih:4444444444444444444444444444444444444444",
+      },
+    ];
+    const indexers = {
+      enabled: () => [{ id: indexer.id, name: "Fake", priority: 0 }],
+      search: async () => candidates,
+    } as unknown as IndexerRegistry;
+
+    const retrying = createDownloadService({
+      db,
+      downloads,
+      library,
+      releases,
+      indexers,
+      settings,
+      logger,
+    });
+    const result = await retrying.retryDownload(failed.id);
+
+    expect(result.grabbed).toBe(true);
+    expect(result.releaseTitle).toBe("The.Matrix.1999.2160p.BluRay.x265-GROUP");
+    const rows = downloads.listDownloads({ itemId });
+    expect(rows.find((row) => row.id === failed.id)?.status).toBe("deleted");
+    expect(rows.some((row) => row.releaseTitle === result.releaseTitle)).toBe(true);
+    expect(added.length).toBe(2);
+  });
+});
