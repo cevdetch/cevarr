@@ -398,6 +398,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       });
       await adapter.login();
       const torrents = await adapter.listTorrents();
+      const seenHashes = new Set(torrents.map((torrent) => torrent.hash.toLowerCase()));
       for (const torrent of torrents) {
         const download = downloads.findDownloadByClientId(torrent.hash);
         if (download === null) {
@@ -432,6 +433,27 @@ export function createDownloadService(options: DownloadServiceOptions): Download
             progress: Math.round(torrent.progress * 100) / 100,
           });
         }
+      }
+      // Torrent deleted outside Cevarr (e.g. removed in qBittorrent): its hash
+      // no longer appears in the client list. Fail it so the item stops
+      // showing as downloading instead of stuck forever.
+      for (const download of downloads.listDownloads({})) {
+        if (download.downloadClientId !== client.id) {
+          continue;
+        }
+        if (!["grabbed", "downloading", "completed", "paused"].includes(download.status)) {
+          continue;
+        }
+        if (seenHashes.has(download.clientId.toLowerCase())) {
+          continue;
+        }
+        // Allow a grace period for freshly grabbed torrents the client is
+        // still registering after the add call.
+        const grabbedAt = new Date(download.grabbedAt).getTime();
+        if (!Number.isNaN(grabbedAt) && Date.now() - grabbedAt < 90_000) {
+          continue;
+        }
+        failDownload(download.id, "Torrent no longer present in download client");
       }
     } catch (error) {
       logger.error("download poller failed", {

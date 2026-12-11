@@ -46,6 +46,9 @@ function startFakeQbittorrent(added: AddedTorrent[]): number {
       if (url.pathname === "/api/v2/auth/login") {
         return new Response("Ok.", { headers: { "set-cookie": "SID=session; Path=/" } });
       }
+      if (url.pathname === "/api/v2/torrents/info") {
+        return Response.json([]);
+      }
       if (url.pathname === "/api/v2/torrents/add") {
         added.push({ body: await request.text() });
         return new Response("Ok.", { status: 200 });
@@ -236,6 +239,7 @@ describe("DownloadService.retryDownload", () => {
         size: 1000,
         seeders: 1,
         leechers: 0,
+        peers: 1,
         infohash: null,
         guid: null,
         indexer: "Fake",
@@ -248,6 +252,7 @@ describe("DownloadService.retryDownload", () => {
         size: 2000,
         seeders: 10,
         leechers: 0,
+        peers: 10,
         infohash: null,
         guid: null,
         indexer: "Fake",
@@ -278,5 +283,81 @@ describe("DownloadService.retryDownload", () => {
     expect(rows.find((row) => row.id === failed.id)?.status).toBe("deleted");
     expect(rows.some((row) => row.releaseTitle === result.releaseTitle)).toBe(true);
     expect(added.length).toBe(2);
+  });
+});
+
+describe("DownloadService.poll missing torrent", () => {
+  test("marks a download failed when the torrent was removed from the client", async () => {
+    const added: AddedTorrent[] = [];
+    const port = startFakeQbittorrent(added);
+    const { db, settings, downloads, library, releases, itemId } = setup(port);
+    const service = createDownloadService({
+      db,
+      downloads,
+      library,
+      releases,
+      settings,
+      logger: createLogger({ level: "error", sink: discardLogLine }),
+    });
+
+    const [client] = downloads.listDownloadClients();
+    if (client === undefined) {
+      throw new Error("expected a download client");
+    }
+    const download = downloads.createDownload({
+      itemId,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: client.id,
+      releaseTitle: "The.Matrix.1999.1080p.BluRay.x264-GROUP",
+      clientId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      category: "films",
+      status: "downloading",
+      size: 1000,
+    });
+    // Backdate past the 90s grace period for freshly grabbed torrents.
+    db.prepare("UPDATE downloads SET grabbed_at = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(
+      download.id,
+    );
+
+    await service.poll();
+
+    const row = downloads.findDownload(download.id);
+    expect(row?.status).toBe("failed");
+    expect(row?.error).toContain("no longer present");
+  });
+
+  test("keeps a freshly grabbed download that is not yet in the client list", async () => {
+    const added: AddedTorrent[] = [];
+    const port = startFakeQbittorrent(added);
+    const { db, settings, downloads, library, releases, itemId } = setup(port);
+    const service = createDownloadService({
+      db,
+      downloads,
+      library,
+      releases,
+      settings,
+      logger: createLogger({ level: "error", sink: discardLogLine }),
+    });
+
+    const [client] = downloads.listDownloadClients();
+    if (client === undefined) {
+      throw new Error("expected a download client");
+    }
+    const download = downloads.createDownload({
+      itemId,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: client.id,
+      releaseTitle: "Fresh.Grab.2024.1080p",
+      clientId: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      category: "films",
+      status: "grabbed",
+      size: 0,
+    });
+
+    await service.poll();
+
+    expect(downloads.findDownload(download.id)?.status).toBe("grabbed");
   });
 });
