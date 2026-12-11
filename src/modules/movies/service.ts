@@ -1,7 +1,7 @@
 import type { MoviesDeps } from "../../core/modules";
 import type { FindItemsOptions, FindItemsResult } from "../../core/library/repository";
 import { createMediaFilesRepository } from "../../core/import/repository";
-import { defaultMovieProfile, rankReleases } from "../../core/releases";
+import { REASON_BELOW_CUTOFF, defaultMovieProfile, rankReleases } from "../../core/releases";
 import { unlinkSync } from "node:fs";
 
 export interface MovieDetail {
@@ -84,7 +84,7 @@ export interface MovieService {
 }
 
 export function createMovieService(context: MoviesDeps): MovieService {
-  const { db, library, releases, downloads, metadata } = context;
+  const { db, library, releases, downloads, metadata, seenReleases } = context;
   const mediaFiles = createMediaFilesRepository(db);
 
   function listMovies(options: {
@@ -355,7 +355,56 @@ export function createMovieService(context: MoviesDeps): MovieService {
       indexerPriority,
       now: () => new Date(),
     });
-    const best = ranked.find((entry) => entry.accepted && (entry.release.link ?? "") !== "");
+
+    const indexerIdFor = (name: string): number | null =>
+      indexerRows.find((row) => row.name === name)?.id ?? null;
+
+    // Mark every candidate as seen so the delay window below can measure
+    // how long a below-cutoff release has been available.
+    if (seenReleases !== undefined) {
+      for (const entry of ranked) {
+        const indexerId = indexerIdFor(entry.release.indexer);
+        if (indexerId !== null) {
+          seenReleases.mark(indexerId, entry.release.guid ?? entry.release.title);
+        }
+      }
+    }
+
+    let best = ranked.find((entry) => entry.accepted && (entry.release.link ?? "") !== "");
+
+    if (best === undefined) {
+      // Delay profile: with downloads.delayMinutes set, a below-cutoff
+      // release becomes a stopgap grab once it has been available that
+      // long — a better release may still appear in the meantime. RSS and
+      // backlog jobs re-run this search, so the grab happens on its own.
+      const delayMinutes = Number(context.settings.get("downloads.delayMinutes") ?? "0");
+      if (delayMinutes > 0 && seenReleases !== undefined) {
+        const fallback = ranked.find(
+          (entry) => entry.reason === REASON_BELOW_CUTOFF && (entry.release.link ?? "") !== "",
+        );
+        if (fallback !== undefined) {
+          const indexerId = indexerIdFor(fallback.release.indexer);
+          const firstSeen =
+            indexerId === null
+              ? null
+              : seenReleases.firstSeenAt(
+                  indexerId,
+                  fallback.release.guid ?? fallback.release.title,
+                );
+          const ageMs = firstSeen === null ? 0 : Date.now() - new Date(firstSeen).getTime();
+          if (ageMs >= delayMinutes * 60_000) {
+            best = fallback;
+          } else {
+            return {
+              grabbed: false,
+              releaseTitle: null,
+              reason: `Below-cutoff release available; waiting ${String(delayMinutes)} min for a better one.`,
+            };
+          }
+        }
+      }
+    }
+
     if (best === undefined) {
       return {
         grabbed: false,
@@ -369,7 +418,7 @@ export function createMovieService(context: MoviesDeps): MovieService {
         itemId,
         releaseTitle: best.release.title,
         link: best.release.link ?? "",
-        indexerId: indexerRows.find((row) => row.name === best.release.indexer)?.id ?? null,
+        indexerId: indexerIdFor(best.release.indexer),
       });
     } catch (error) {
       return {

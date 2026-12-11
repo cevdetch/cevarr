@@ -9,6 +9,7 @@ export interface SeenRelease {
 
 export interface SeenReleases {
   readonly has: (indexerId: number, guid: string) => boolean;
+  readonly firstSeenAt: (indexerId: number, guid: string) => string | null;
   readonly mark: (indexerId: number, guid: string) => void;
   readonly markMany: (indexerId: number, guids: readonly string[]) => void;
   readonly cleanup: (olderThanDays: number) => number;
@@ -22,6 +23,15 @@ export function createSeenReleases(db: Database): SeenReleases {
       )
       .get(indexerId, guid);
     return row !== null && row !== undefined;
+  }
+
+  function firstSeenAt(indexerId: number, guid: string): string | null {
+    const row = db
+      .prepare<{ first_seen_at: string }, [number, string]>(
+        "SELECT first_seen_at FROM seen_releases WHERE indexer_id = ? AND guid = ? LIMIT 1",
+      )
+      .get(indexerId, guid);
+    return row?.first_seen_at ?? null;
   }
 
   function mark(indexerId: number, guid: string): void {
@@ -49,5 +59,5 @@ export function createSeenReleases(db: Database): SeenReleases {
     return result.changes ?? 0;
   }
 
-  return { has, mark, markMany, cleanup };
+  return { has, firstSeenAt, mark, markMany, cleanup };
 }

@@ -87,6 +87,7 @@ export interface MoviesDeps {
   readonly indexers: IndexerRegistry;
   readonly importPipeline: ImportPipeline;
   readonly settings: SettingsService;
+  readonly seenReleases?: SeenReleases;
 }
 
 export interface DownloadsDeps {

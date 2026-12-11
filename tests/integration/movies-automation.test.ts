@@ -43,6 +43,7 @@ interface Harness {
   readonly library: ReturnType<typeof createLibraryRepository>;
   readonly releases: ReturnType<typeof createReleasesRepository>;
   readonly settings: ReturnType<typeof createSettingsService>;
+  readonly seenReleases: ReturnType<typeof createSeenReleases>;
   readonly itemId: number;
   readonly indexerId: number;
   readonly grabs: GrabCall[];
@@ -93,6 +94,7 @@ function boot(): Harness {
     library,
     releases,
     settings,
+    seenReleases: createSeenReleases(db),
     itemId: item.id,
     indexerId: indexer.id,
     grabs,
@@ -131,8 +133,76 @@ function movieService(
     indexers,
     importPipeline: {} as never,
     settings: harness.settings,
+    seenReleases: harness.seenReleases,
   });
 }
+
+function strictProfile(harness: Harness): void {
+  const profile = harness.releases.createQualityProfile({
+    name: "2160p only",
+    mediaType: "movies",
+    qualities: [
+      { resolution: "2160p", source: "BluRay" },
+      { resolution: "1080p", source: "BluRay" },
+    ],
+    codecPreference: [],
+    hdrPreference: [],
+    languages: [],
+    cutoff: 0,
+  });
+  harness.releases.setItemQualityProfile(harness.itemId, profile.id);
+}
+
+describe("movie auto-search delay profile", () => {
+  test("waits for a below-cutoff release inside the delay window", async () => {
+    const harness = boot();
+    strictProfile(harness);
+    harness.settings.set("downloads.delayMinutes", "30");
+    const belowCutoff = { ...release, title: "The.Matrix.1999.1080p.BluRay.x264-GROUP" };
+    const service = movieService(harness, [belowCutoff]);
+
+    const result = await service.autoSearchMovie(harness.itemId);
+
+    expect(result.grabbed).toBe(false);
+    expect(result.reason).toMatch(/waiting 30 min/iu);
+    expect(harness.grabs.length).toBe(0);
+    // The release is now marked seen, so the delay clock is running.
+    expect(harness.seenReleases.firstSeenAt(harness.indexerId, belowCutoff.title)).not.toBeNull();
+  });
+
+  test("grabs a below-cutoff release once it has aged past the delay", async () => {
+    const harness = boot();
+    strictProfile(harness);
+    harness.settings.set("downloads.delayMinutes", "30");
+    const belowCutoff = { ...release, title: "The.Matrix.1999.1080p.BluRay.x264-GROUP" };
+    harness.seenReleases.mark(harness.indexerId, belowCutoff.title);
+    harness.db
+      .prepare("UPDATE seen_releases SET first_seen_at = ? WHERE guid = ?")
+      .run(new Date(Date.now() - 31 * 60_000).toISOString(), belowCutoff.title);
+    const service = movieService(harness, [belowCutoff]);
+
+    const result = await service.autoSearchMovie(harness.itemId);
+
+    expect(result.grabbed).toBe(true);
+    expect(result.releaseTitle).toBe(belowCutoff.title);
+  });
+
+  test("delay off keeps the quality-profile rejection", async () => {
+    const harness = boot();
+    strictProfile(harness);
+    const belowCutoff = { ...release, title: "The.Matrix.1999.1080p.BluRay.x264-GROUP" };
+    harness.seenReleases.mark(harness.indexerId, belowCutoff.title);
+    harness.db
+      .prepare("UPDATE seen_releases SET first_seen_at = ? WHERE guid = ?")
+      .run(new Date(Date.now() - 31 * 60_000).toISOString(), belowCutoff.title);
+    const service = movieService(harness, [belowCutoff]);
+
+    const result = await service.autoSearchMovie(harness.itemId);
+
+    expect(result.grabbed).toBe(false);
+    expect(result.reason).toMatch(/quality profile/iu);
+  });
+});
 
 describe("movie auto-search", () => {
   test("grabs the best accepted release with its indexer id", async () => {
@@ -184,6 +254,7 @@ describe("movie auto-search", () => {
       indexers,
       importPipeline: {} as never,
       settings: harness.settings,
+      seenReleases: harness.seenReleases,
     });
 
     const result = await service.autoSearchMovie(harness.itemId);
