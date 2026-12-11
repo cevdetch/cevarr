@@ -61,7 +61,121 @@ describe("qBittorrent adapter", () => {
       savePath: null,
     });
     expect(added).toBe(true);
-    expect(hash).toBe("hash-xyz");
+    expect(hash).toBe("abc");
+  });
+
+  test("uses the qBittorrent 5 port-scoped session cookie", async () => {
+    let sentCookie = "";
+    const listenPort = startFakeQbittorrent((request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/v2/auth/login") {
+        return new Response("", {
+          status: 204,
+          headers: { "set-cookie": "QBT_SID_9999=abc123; HttpOnly; path=/" },
+        });
+      }
+      if (url.pathname === "/api/v2/torrents/add") {
+        sentCookie = request.headers.get("cookie") ?? "";
+        return new Response("", { status: 200 });
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    const adapter = createQbittorrentAdapter({
+      baseUrl: `http://localhost:${listenPort}`,
+      username: "admin",
+      password: "secret",
+    });
+
+    const hash = await adapter.addTorrent({
+      urls: "magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01",
+      category: "movies",
+      savePath: null,
+    });
+
+    expect(hash).toBe("abcdef0123456789abcdef0123456789abcdef01");
+    expect(sentCookie).toBe("QBT_SID_9999=abc123");
+  });
+
+  test("resolves a .torrent hash by name after adding", async () => {
+    let addCount = 0;
+    const listenPort = startFakeQbittorrent((request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/v2/auth/login") {
+        return new Response("Ok.", {
+          headers: { "set-cookie": "SID=abc123; Path=/" },
+        });
+      }
+      if (url.pathname === "/api/v2/torrents/add") {
+        addCount += 1;
+        return new Response("Ok.", { status: 200 });
+      }
+      if (url.pathname === "/api/v2/torrents/info") {
+        return new Response(
+          JSON.stringify([
+            {
+              hash: "abcdef0123456789abcdef0123456789abcdef01",
+              name: "The.Matrix.1999.1080p.BluRay.x264-GROUP",
+              state: "downloading",
+              progress: 0,
+              size: 1000,
+              save_path: "/downloads/movies",
+              category: "movies",
+            },
+          ]),
+          { headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    const adapter = createQbittorrentAdapter({
+      baseUrl: `http://localhost:${listenPort}`,
+      username: "admin",
+      password: "secret",
+    });
+
+    const hash = await adapter.addTorrent({
+      urls: "http://indexer.test/download/123.torrent",
+      category: "movies",
+      savePath: null,
+      expectedName: "The.Matrix.1999.1080p.BluRay.x264-GROUP",
+    });
+    expect(addCount).toBe(1);
+    expect(hash).toBe("abcdef0123456789abcdef0123456789abcdef01");
+  });
+
+  test("treats a Fails response as an add failure", async () => {
+    const listenPort = startFakeQbittorrent((request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/v2/auth/login") {
+        return new Response("Ok.", {
+          headers: { "set-cookie": "SID=abc123; Path=/" },
+        });
+      }
+      if (url.pathname === "/api/v2/torrents/add") {
+        return new Response("Fails.", { status: 200 });
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    const adapter = createQbittorrentAdapter({
+      baseUrl: `http://localhost:${listenPort}`,
+      username: "admin",
+      password: "secret",
+    });
+
+    let caught: Error | null = null;
+    try {
+      await adapter.addTorrent({
+        urls: "http://indexer.test/download/123.torrent",
+        category: "movies",
+        savePath: null,
+      });
+    } catch (error) {
+      caught = error as Error;
+    }
+    expect(caught?.message).toMatch(/add failed/u);
   });
 
   test("lists torrents", async () => {

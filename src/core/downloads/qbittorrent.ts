@@ -15,6 +15,7 @@ export interface QbittorrentClient {
     readonly urls: string;
     readonly category: string;
     readonly savePath: string | null;
+    readonly expectedName?: string;
   }) => Promise<string>;
   readonly listTorrents: () => Promise<readonly TorrentInfo[]>;
   readonly pauseTorrent: (hash: string) => Promise<void>;
@@ -62,11 +63,52 @@ function torrentHashBody(hash: string): URLSearchParams {
   return body;
 }
 
+function normalizeReleaseName(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/\.[a-z0-9]{2,4}$/u, "")
+    .replaceAll(/[^a-z0-9]+/gu, " ")
+    .trim();
+}
+
+function infoHashFromLink(link: string): string | null {
+  const match = /xt=urn:btih:(?<hash>[a-z0-9]+)/iu.exec(link);
+  return match?.groups?.hash?.toLowerCase() ?? null;
+}
+
+function looksLikeInfoHash(value: string): boolean {
+  return /^[a-f0-9]{40}$/iu.test(value) || /^[a-z2-7]{32}$/iu.test(value);
+}
+
+interface SessionCookie {
+  readonly name: string;
+  readonly value: string;
+}
+
+const SESSION_COOKIE_PATTERN = /(?:^|[;,]\s*)(?<name>(?:QBT_)?SID[^=;\s]*)=(?<value>[^;]+)/u;
+
+function sessionCookieFromResponse(response: Response): SessionCookie | null {
+  const headers = response.headers as Headers & { getSetCookie?: () => string[] };
+  const rawCookies =
+    typeof headers.getSetCookie === "function"
+      ? headers.getSetCookie()
+      : [response.headers.get("set-cookie") ?? ""];
+  for (const raw of rawCookies) {
+    const match = SESSION_COOKIE_PATTERN.exec(raw);
+    const name = match?.groups?.["name"];
+    const value = match?.groups?.["value"];
+    if (name !== undefined && value !== undefined) {
+      return { name, value };
+    }
+  }
+  return null;
+}
+
 export function createQbittorrentAdapter(
   adapterOptions: QbittorrentAdapterOptions,
 ): QbittorrentClient {
   const { baseUrl, username, password, fetch: fetchFn = globalThis.fetch } = adapterOptions;
-  let sessionCookie: string | null = null;
+  let sessionCookie: SessionCookie | null = null;
 
   async function ensureLoggedIn(): Promise<void> {
     if (sessionCookie !== null) {
@@ -80,26 +122,20 @@ export function createQbittorrentAdapter(
     if (!response.ok) {
       throw new Error(`qBittorrent login failed: HTTP ${response.status}`);
     }
-    const setCookie = response.headers.get("set-cookie");
-    if (setCookie === null) {
+    // qBittorrent 4.x sets SID, 5.x sets QBT_SID_<port>. Keep the exact name
+    // because the API validates the cookie name as well as the value.
+    const cookie = sessionCookieFromResponse(response);
+    if (cookie === null) {
       throw new Error("qBittorrent login failed: no session cookie");
     }
-    const match = /^SID=(?<sid>[^;]+)/u.exec(setCookie);
-    if (match === null || match.groups === undefined) {
-      throw new Error("qBittorrent login failed: no SID cookie");
-    }
-    const { sid } = match.groups;
-    if (sid === undefined) {
-      throw new Error("qBittorrent login failed: no SID cookie");
-    }
-    sessionCookie = sid;
+    sessionCookie = cookie;
   }
 
   async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
     await ensureLoggedIn();
     const headers: Record<string, string> = {};
     if (sessionCookie !== null) {
-      headers.Cookie = `SID=${sessionCookie}`;
+      headers.Cookie = `${sessionCookie.name}=${sessionCookie.value}`;
     }
     const response = await fetchFn(joinUrl(baseUrl, path), { ...init, headers });
     if (!response.ok) {
@@ -113,7 +149,68 @@ export function createQbittorrentAdapter(
   }
 
   function cookieHeader(): Record<string, string> {
-    return sessionCookie === null ? {} : { Cookie: `SID=${sessionCookie}` };
+    return sessionCookie === null ? {} : { Cookie: `${sessionCookie.name}=${sessionCookie.value}` };
+  }
+
+  async function listTorrents(): Promise<readonly TorrentInfo[]> {
+    const payload = await requestJson("/api/v2/torrents/info");
+    const torrents = Array.isArray(payload) ? payload : [];
+    return torrents.map((item) => {
+      const record = isRecord(item) ? item : {};
+      return {
+        hash: typeof record.hash === "string" ? record.hash : "",
+        name: typeof record.name === "string" ? record.name : "",
+        state: typeof record.state === "string" ? record.state : "",
+        progress:
+          typeof record.progress === "number" ? record.progress : Number(record.progress ?? 0),
+        size: typeof record.size === "number" ? record.size : Number(record.size ?? 0),
+        savePath: typeof record.save_path === "string" ? record.save_path : "",
+        category: typeof record.category === "string" ? record.category : "",
+        completedOn: completedOnFromRaw(record.completed_on),
+      };
+    });
+  }
+
+  async function findAddedTorrent(options: {
+    readonly category: string;
+    readonly expectedName?: string;
+  }): Promise<string | null> {
+    const expected =
+      options.expectedName === undefined ? "" : normalizeReleaseName(options.expectedName);
+    if (expected === "") {
+      return null;
+    }
+    // qBittorrent registers the torrent asynchronously after the add call. For a
+    // .torrent URL it must fetch and parse the file first, which can take several
+    // seconds. Retry with a longer budget before giving up.
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      if (attempt > 0) {
+        // eslint-disable-next-line eslint/no-await-in-loop -- retries are intentionally serial
+        await Bun.sleep(500);
+      }
+      let torrents: readonly TorrentInfo[] = [];
+      try {
+        // eslint-disable-next-line eslint/no-await-in-loop -- retries are intentionally serial
+        torrents = await listTorrents();
+      } catch {
+        continue;
+      }
+      const scoped = torrents.filter(
+        (torrent) => options.category === "" || torrent.category === options.category,
+      );
+      const exact = scoped.find((torrent) => normalizeReleaseName(torrent.name) === expected);
+      if (exact !== undefined) {
+        return exact.hash;
+      }
+      const partial = scoped.find((torrent) => {
+        const name = normalizeReleaseName(torrent.name);
+        return name !== "" && (name.includes(expected) || expected.includes(name));
+      });
+      if (partial !== undefined) {
+        return partial.hash;
+      }
+    }
+    return null;
   }
 
   return {
@@ -122,6 +219,7 @@ export function createQbittorrentAdapter(
     },
 
     async addTorrent(options): Promise<string> {
+      await ensureLoggedIn();
       const form = new FormData();
       form.append("urls", options.urls);
       form.append("category", options.category);
@@ -133,32 +231,32 @@ export function createQbittorrentAdapter(
         headers: cookieHeader(),
         body: form,
       });
-      if (!response.ok) {
-        const text = await response.text();
-        throw new Error(`qBittorrent add failed: HTTP ${response.status} ${text}`);
-      }
       const text = await response.text();
-      return text.trim();
+      const trimmed = text.trim();
+      if (!response.ok || /^fails\.?$/iu.test(trimmed)) {
+        throw new Error(`qBittorrent add failed: HTTP ${response.status} ${trimmed}`);
+      }
+
+      const magnetHash = infoHashFromLink(options.urls);
+      if (magnetHash !== null) {
+        return magnetHash;
+      }
+      if (looksLikeInfoHash(trimmed)) {
+        return trimmed.toLowerCase();
+      }
+      const matched = await findAddedTorrent({
+        category: options.category,
+        expectedName: options.expectedName,
+      });
+      if (matched !== null) {
+        return matched;
+      }
+      throw new Error(
+        "qBittorrent accepted the torrent but it could not be matched to a hash yet. Check the client queue.",
+      );
     },
 
-    async listTorrents(): Promise<readonly TorrentInfo[]> {
-      const payload = await requestJson("/api/v2/torrents/info");
-      const torrents = Array.isArray(payload) ? payload : [];
-      return torrents.map((item) => {
-        const record = isRecord(item) ? item : {};
-        return {
-          hash: typeof record.hash === "string" ? record.hash : "",
-          name: typeof record.name === "string" ? record.name : "",
-          state: typeof record.state === "string" ? record.state : "",
-          progress:
-            typeof record.progress === "number" ? record.progress : Number(record.progress ?? 0),
-          size: typeof record.size === "number" ? record.size : Number(record.size ?? 0),
-          savePath: typeof record.save_path === "string" ? record.save_path : "",
-          category: typeof record.category === "string" ? record.category : "",
-          completedOn: completedOnFromRaw(record.completed_on),
-        };
-      });
-    },
+    listTorrents,
 
     async pauseTorrent(hash: string): Promise<void> {
       await fetchFn(joinUrl(baseUrl, "/api/v2/torrents/pause"), {
