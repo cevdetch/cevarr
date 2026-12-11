@@ -52,9 +52,19 @@ docker run -d \
 `compose.yaml` runs Cevarr next to qBittorrent and shares one media tree:
 
 ```sh
-mkdir -p ~/cevarr/{data,qbittorrent,downloads,movies,tv}
+mkdir -p ~/cevarr/{data,qbittorrent,downloads/movies,downloads/tv}
+ln -sfn downloads/movies ~/cevarr/movies
+ln -sfn downloads/tv ~/cevarr/tv
 docker compose up -d --build
 ```
+
+Media layout: qBittorrent categories `movies` and `tv` save to
+`/downloads/movies` and `/downloads/tv` inside the shared `~/cevarr/downloads`
+tree; Cevarr mounts those same folders as `/media/movies` and `/media/tv`, so
+import hardlinks within one tree. The `~/cevarr/movies` and `~/cevarr/tv`
+symlinks let Jellyfin (or any other container) mount the libraries without
+knowing the category layout. Cevarr creates the qBittorrent category (with its
+save path) automatically on the first grab per module.
 
 The stack tracks `ghcr.io/hotio/qbittorrent:latest`; run `docker compose pull` and
 `docker compose up -d` to pick up a newer qBittorrent. Cevarr is built on the
@@ -82,8 +92,10 @@ On first start qBittorrent prints a temporary admin password to its container lo
 it. Then:
 
 1. In qBittorrent, set Options → Downloads → Default Save Path to `/downloads`
-   (the shared volume), add `movies` and `tv` categories, and set
+   (the shared volume) and set
    Options → Connection → Listening Port to `6881` (the port compose publishes).
+   Cevarr creates the `movies`/`tv` categories (save paths `/downloads/movies`,
+   `/downloads/tv`) automatically on the first grab.
 2. In Cevarr, add the download client with base URL `http://qbittorrent:9999`,
    the qBittorrent credentials, and categories `movies`/`tv`. No path mapping is
    needed because both containers use `/downloads`.

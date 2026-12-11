@@ -17,8 +17,14 @@ services:
       TZ: ${TZ:-Europe/Zurich}
     volumes:
       - ${CEVARR_ROOT:-~/cevarr}/data:/data
-      - ${CEVARR_ROOT:-~/cevarr}/movies:/media/movies
-      - ${CEVARR_ROOT:-~/cevarr}/tv:/media/tv
+      # Library roots are the qBittorrent category folders inside the shared
+      # downloads tree (created by category ensure on grab, or by hand):
+      #   ~/cevarr/downloads/movies  (category "movies", save path /downloads/movies)
+      #   ~/cevarr/downloads/tv      (category "tv", save path /downloads/tv)
+      # Symlink ~/cevarr/movies -> downloads/movies and ~/cevarr/tv -> downloads/tv
+      # on the host so Jellyfin can mount ~/cevarr/movies etc. directly.
+      - ${CEVARR_ROOT:-~/cevarr}/downloads/movies:/media/movies
+      - ${CEVARR_ROOT:-~/cevarr}/downloads/tv:/media/tv
       - ${CEVARR_ROOT:-~/cevarr}/downloads:/downloads
     depends_on:
       - qbittorrent
