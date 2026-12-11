@@ -3,6 +3,7 @@ import type { Database } from "bun:sqlite";
 import type { Logger } from "../logging";
 import { redirectTo } from "../errors";
 import { loginRateLimiter } from "./rate-limiter";
+import { authCookie, requestUsesHttps } from "./sessions";
 import { authPage } from "../../ui/layout";
 import { escapeHtml } from "../../ui/html";
 
@@ -10,6 +11,9 @@ export interface AuthRoutesDeps {
   readonly db: Readonly<Database>;
   readonly logger: Logger;
   readonly appName?: string;
+  readonly availableModules: readonly { readonly id: string; readonly name: string }[];
+  readonly currentModules: () => readonly string[];
+  readonly writeModules: (modules: readonly string[]) => void;
   readonly setupRequired: () => boolean;
   readonly createAdmin: (
     username: string,
@@ -30,7 +34,37 @@ function formValue(form: { readonly get: (name: string) => unknown }, name: stri
   return value;
 }
 
-const COOKIE_OPTIONS = `Path=/; HttpOnly; SameSite=Lax; Max-Age=${30 * 24 * 60 * 60}`;
+function moduleSelection(
+  modules: readonly { readonly id: string; readonly name: string }[],
+  selected: readonly string[],
+): string {
+  return `<fieldset class="form__field">
+    <legend class="form__label">Modules</legend>
+    <p class="form__hint">Choose the media areas to mount. Queue, history and settings are always available.</p>
+    <div class="form__choices">
+      ${modules
+        .map(
+          (module) => `<label class="checkbox">
+            <input type="checkbox" name="modules" value="${escapeHtml(module.id)}" ${
+              selected.includes(module.id) ? "checked" : ""
+            } />
+            <span>${escapeHtml(module.name)}</span>
+          </label>`,
+        )
+        .join("")}
+    </div>
+  </fieldset>`;
+}
+
+function initialModules(deps: AuthRoutesDeps): readonly string[] {
+  const current = deps.currentModules();
+  if (current.length > 0) {
+    return current;
+  }
+  return deps.availableModules.map((module) => module.id);
+}
+
+const COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
 function credentialsForm(options: {
   readonly action: string;
@@ -39,6 +73,7 @@ function credentialsForm(options: {
   readonly autocomplete: "username" | "current-password" | "new-password";
   readonly error?: string;
   readonly hint?: string;
+  readonly modulesHtml?: string;
 }): string {
   return `<form method="post" action="${escapeHtml(options.action)}" class="form">
     ${
@@ -70,6 +105,7 @@ function credentialsForm(options: {
       />
       ${options.hint === undefined ? "" : `<p class="form__hint">${escapeHtml(options.hint)}</p>`}
     </div>
+    ${options.modulesHtml ?? ""}
     <div class="form__actions">
       <button type="submit" class="button button--primary">${escapeHtml(options.submitLabel)}</button>
     </div>
@@ -82,6 +118,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
       if (!deps.setupRequired()) {
         return redirectTo("/login");
       }
+      const selected = initialModules(deps);
       return authPage({
         title: "Set up Cevarr",
         kicker: "First run",
@@ -94,6 +131,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
           submitLabel: "Create admin",
           autocomplete: "new-password",
           hint: "Use at least eight characters. There is no password reset; keep it safe.",
+          modulesHtml: moduleSelection(deps.availableModules, selected),
         })}`,
       });
     })
@@ -104,6 +142,13 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
       const form = await request.formData();
       const username = formValue(form, "username").trim();
       const password = formValue(form, "password");
+      const availableIds = new Set(deps.availableModules.map((module) => module.id));
+      const selected = form
+        .getAll("modules")
+        .filter((value): value is string => typeof value === "string")
+        .filter((value) => availableIds.has(value));
+      const selectedUnique = [...new Set(selected)];
+
       if (username === "" || password.length < 8) {
         return authPage({
           title: "Set up Cevarr",
@@ -117,14 +162,61 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
             autocomplete: "new-password",
             error: "Enter a username and a password of at least eight characters.",
             hint: "Use at least eight characters. There is no password reset; keep it safe.",
+            modulesHtml: moduleSelection(deps.availableModules, selectedUnique),
           }),
         });
       }
+
+      if (selectedUnique.length === 0) {
+        return authPage({
+          title: "Set up Cevarr",
+          kicker: "First run",
+          appName: deps.appName,
+          status: 400,
+          body: credentialsForm({
+            action: "/setup",
+            submitLabel: "Create admin",
+            username,
+            autocomplete: "new-password",
+            error: "Select at least one module.",
+            hint: "Use at least eight characters. There is no password reset; keep it safe.",
+            modulesHtml: moduleSelection(deps.availableModules, selectedUnique),
+          }),
+        });
+      }
+
+      try {
+        deps.writeModules(selectedUnique);
+      } catch (error) {
+        deps.logger.error("failed to write module config", { error });
+        return authPage({
+          title: "Set up Cevarr",
+          kicker: "First run",
+          appName: deps.appName,
+          status: 500,
+          body: credentialsForm({
+            action: "/setup",
+            submitLabel: "Try again",
+            username,
+            autocomplete: "new-password",
+            error: "The module configuration could not be saved. Check the data directory.",
+            modulesHtml: moduleSelection(deps.availableModules, selectedUnique),
+          }),
+        });
+      }
+
       const { sessionId, csrfToken } = await deps.createAdmin(username, password);
-      deps.logger.info("admin created", { username });
+      deps.logger.info("admin created", { username, modules: selectedUnique });
+      const secure = requestUsesHttps(request);
       const response = redirectTo("/");
-      response.headers.set("Set-Cookie", `cevarr_session=${sessionId}; ${COOKIE_OPTIONS}`);
-      response.headers.append("Set-Cookie", `cevarr_csrf=${csrfToken}; ${COOKIE_OPTIONS}`);
+      response.headers.set(
+        "Set-Cookie",
+        authCookie("cevarr_session", sessionId, { secure, maxAgeSeconds: COOKIE_MAX_AGE_SECONDS }),
+      );
+      response.headers.append(
+        "Set-Cookie",
+        authCookie("cevarr_csrf", csrfToken, { secure, maxAgeSeconds: COOKIE_MAX_AGE_SECONDS }),
+      );
       return response;
     })
     .get("/login", (): Response => {
@@ -186,20 +278,28 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
       }
       loginRateLimiter.recordSuccess(ip);
       const { sessionId, csrfToken } = deps.createSession(userId);
+      const secure = requestUsesHttps(request);
       const response = redirectTo("/");
-      response.headers.set("Set-Cookie", `cevarr_session=${sessionId}; ${COOKIE_OPTIONS}`);
-      response.headers.append("Set-Cookie", `cevarr_csrf=${csrfToken}; ${COOKIE_OPTIONS}`);
-      return response;
-    })
-    .post("/logout", (): Response => {
-      const response = redirectTo("/login");
-      response.headers.append(
+      response.headers.set(
         "Set-Cookie",
-        "cevarr_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+        authCookie("cevarr_session", sessionId, { secure, maxAgeSeconds: COOKIE_MAX_AGE_SECONDS }),
       );
       response.headers.append(
         "Set-Cookie",
-        "cevarr_csrf=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+        authCookie("cevarr_csrf", csrfToken, { secure, maxAgeSeconds: COOKIE_MAX_AGE_SECONDS }),
+      );
+      return response;
+    })
+    .post("/logout", ({ request }): Response => {
+      const secure = requestUsesHttps(request);
+      const response = redirectTo("/login");
+      response.headers.append(
+        "Set-Cookie",
+        authCookie("cevarr_session", "", { secure, maxAgeSeconds: 0 }),
+      );
+      response.headers.append(
+        "Set-Cookie",
+        authCookie("cevarr_csrf", "", { secure, maxAgeSeconds: 0 }),
       );
       return response;
     });

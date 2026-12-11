@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
@@ -124,4 +124,33 @@ export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
 export function ensureDataDir(config: AppConfig): void {
   mkdirSync(config.dataDir, { mode: 0o700, recursive: true });
   chmodSync(config.dataDir, 0o700);
+}
+
+export function configFileExists(configPath: string): boolean {
+  return existsSync(configPath);
+}
+
+export function writeModules(configPath: string, modules: readonly string[]): void {
+  const ids: string[] = [];
+  for (const value of modules) {
+    const id = value.trim();
+    if (id === "") {
+      throw new ConfigError("Module ids must be non-empty strings");
+    }
+    if (ids.includes(id)) {
+      throw new ConfigError(`Duplicate module id "${id}"`);
+    }
+    ids.push(id);
+  }
+  if (ids.length === 0) {
+    throw new ConfigError("At least one module must be selected");
+  }
+
+  const directory = path.dirname(configPath);
+  mkdirSync(directory, { mode: 0o700, recursive: true });
+  chmodSync(directory, 0o700);
+  const temporaryPath = `${configPath}.tmp-${crypto.randomUUID()}`;
+  writeFileSync(temporaryPath, `${JSON.stringify({ modules: ids }, null, 2)}\n`, { mode: 0o600 });
+  renameSync(temporaryPath, configPath);
+  chmodSync(configPath, 0o600);
 }

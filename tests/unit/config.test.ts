@@ -2,7 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ConfigError, ensureDataDir, loadConfig } from "../../src/core/config";
+import {
+  ConfigError,
+  configFileExists,
+  ensureDataDir,
+  loadConfig,
+  writeModules,
+} from "../../src/core/config";
 
 const tempDirs: string[] = [];
 
@@ -103,6 +109,43 @@ describe("loadConfig", () => {
     writeConfig(path.join(cwd, "data"), { modules: ["tv", "tv"] });
 
     expect(() => loadConfig({ cwd, env: {} })).toThrow(/duplicate/iu);
+  });
+});
+
+describe("writeModules", () => {
+  test("writes the config atomically with private permissions", () => {
+    const cwd = tempDir();
+    const configPath = path.join(cwd, "data", "cevarr.config.json");
+
+    expect(configFileExists(configPath)).toBe(false);
+    writeModules(configPath, ["movies", "tv"]);
+
+    expect(configFileExists(configPath)).toBe(true);
+    expect(statSync(configPath).mode % 0o1000).toBe(0o600);
+    const config = loadConfig({ cwd, env: {} });
+    expect(config.modules).toEqual(["movies", "tv"]);
+  });
+
+  test("overwrites an existing config file", () => {
+    const cwd = tempDir();
+    const configPath = path.join(cwd, "data", "cevarr.config.json");
+    writeModules(configPath, ["tv"]);
+    writeModules(configPath, ["movies"]);
+
+    expect(loadConfig({ cwd, env: {} }).modules).toEqual(["movies"]);
+  });
+
+  test("rejects an empty selection and duplicate ids", () => {
+    const cwd = tempDir();
+    const configPath = path.join(cwd, "data", "cevarr.config.json");
+
+    expect(() => {
+      writeModules(configPath, []);
+    }).toThrow(ConfigError);
+    expect(() => {
+      writeModules(configPath, ["tv", "tv"]);
+    }).toThrow(/duplicate/iu);
+    expect(configFileExists(configPath)).toBe(false);
   });
 });
 
