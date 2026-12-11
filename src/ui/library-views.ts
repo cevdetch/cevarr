@@ -341,6 +341,7 @@ export interface LibraryManualSearchPageOptions {
     readonly size: number;
     readonly publishDate: string | null;
     readonly indexer: string;
+    readonly indexerId?: number | null;
     readonly link: string | null;
   }[];
   readonly error: string | null;
@@ -378,6 +379,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
                   <input name="itemId" value="${String(itemId)}" type="hidden" />
                   <input name="title" value="${escapeAttribute(release.title)}" type="hidden" />
                   <input name="link" value="${escapeAttribute(release.link ?? "")}" type="hidden" />
+                  <input name="indexerId" value="${release.indexerId === undefined || release.indexerId === null ? "" : String(release.indexerId)}" type="hidden" />
                   <button type="submit" class="button button--small button--primary">Grab</button>
                 </form>`
               : `<span class="text-muted">—</span>`

@@ -76,6 +76,9 @@ const FAKE_RELEASE = {
 
 const fetchMock = async (_input: unknown): Promise<Response> => {
   const url = _input instanceof Request ? _input.url : String(_input);
+  if (url.includes("/api/v2/auth/login")) {
+    return new Response("Ok.", { headers: { "set-cookie": "SID=fake-session-id" } });
+  }
   if (url.includes("/api/v2/torrents/add")) {
     return new Response("fake-hash", { status: 200 });
   }

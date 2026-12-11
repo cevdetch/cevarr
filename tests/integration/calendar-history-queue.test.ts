@@ -1,3 +1,4 @@
+/* eslint-disable import/max-dependencies -- integration test composes a full app */
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   createApp,
@@ -18,6 +19,7 @@ import { createLibraryRepository } from "../../src/core/library/repository";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { ALL_MODULES } from "../../src/modules";
+import { downloadsRoutes } from "../../src/modules/downloads/routes";
 import { withShellRoutes } from "../../src/ui/routes";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
@@ -56,7 +58,7 @@ function bootAll(): { app: ReturnType<typeof createApp>; db: TestDatabase["db"] 
   ]);
   const registry = createModuleRegistry({
     manifests: ALL_MODULES,
-    activeIds: ["tv", "movies", "downloads"],
+    activeIds: ["tv", "movies"],
   });
   const config = testConfig(database.directory, ["tv", "movies", "downloads"]);
 
@@ -110,6 +112,7 @@ function bootAll(): { app: ReturnType<typeof createApp>; db: TestDatabase["db"] 
       }),
     );
   }
+  app.use(downloadsRoutes({ settings, library, downloads }));
 
   return { app, db: database.db };
 }

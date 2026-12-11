@@ -19,6 +19,7 @@ import {
 import { createLibraryRepository } from "../../src/core/library/repository";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { ALL_MODULES } from "../../src/modules";
+import { downloadsRoutes } from "../../src/modules/downloads/routes";
 import { withShellRoutes } from "../../src/ui/routes";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
@@ -52,7 +53,7 @@ function boot(): {
   runMigrations(db, loadCoreMigrations());
   const registry = createModuleRegistry({
     manifests: ALL_MODULES,
-    activeIds: ["tv", "movies", "downloads"],
+    activeIds: ["tv", "movies"],
   });
   const config = loadConfig({ cwd: database.directory, env: { CEVARR_DATA_DIR: "." } });
   const metadata = createTmdbClient({ db, settings, logger });
@@ -98,6 +99,7 @@ function boot(): {
       }),
     );
   }
+  app.use(downloadsRoutes({ settings, library, downloads }));
 
   const tvFolder = library.addRootFolder("tv", "/data/media/tv");
   const movieFolder = library.addRootFolder("movies", "/data/media/movies");
