@@ -290,6 +290,18 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
         </label>
         <p class="form__hint">Uses the path mapping below to find finished files, then moves them into the library.</p>
       </div>
+      <div class="form__field">
+        <label class="checkbox" for="download-client-remove-torrent">
+          <input id="download-client-remove-torrent" name="removeTorrentAfterImport" type="checkbox" ${settings.get("imports.removeTorrentAfterImport") === "false" ? "" : "checked"} />
+          <span>Remove torrent after import</span>
+        </label>
+        <p class="form__hint">After a successful import the torrent's files are unlinked and the torrent is removed from qBittorrent, so no release folder is left in the download tree. Turn off to keep seeding from the download folder.</p>
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="download-client-delay">Delay below-cutoff grabs (minutes)</label>
+        <input id="download-client-delay" name="delayMinutes" type="number" min="0" step="1" class="form__control" value="${escapeHtml(settings.get("downloads.delayMinutes") ?? "0")}" />
+        <p class="form__hint">0 = off. When set, a release below the quality cutoff is only grabbed after it has been available this long, giving a better release time to appear.</p>
+      </div>
       <div class="form__actions">
         <button type="submit" class="button button--small">Save</button>
       </div>

@@ -38,6 +38,8 @@ export interface ImportResult {
   readonly module: string;
   readonly mode: ImportMode;
   readonly files: readonly ImportedFile[];
+  /** Source video files the import placed from (for post-import cleanup). */
+  readonly sourceFiles: readonly string[];
 }
 
 export interface ImportFileCandidate {

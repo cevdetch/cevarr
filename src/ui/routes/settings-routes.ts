@@ -360,6 +360,14 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const form = await request.formData();
       const enabled = form.get("autoImport") === "on";
       deps.settings.set("downloads.autoImport", enabled ? "true" : "false");
+      const removeTorrent = form.get("removeTorrentAfterImport") === "on";
+      deps.settings.set("imports.removeTorrentAfterImport", removeTorrent ? "true" : "false");
+      const delayRaw = form.get("delayMinutes");
+      const delayMinutes = typeof delayRaw === "string" ? Math.trunc(Number(delayRaw)) : 0;
+      deps.settings.set(
+        "downloads.delayMinutes",
+        Number.isFinite(delayMinutes) && delayMinutes > 0 ? String(delayMinutes) : "0",
+      );
       return redirectWithFlash("/settings?section=download-clients", {
         type: "success",
         message: enabled

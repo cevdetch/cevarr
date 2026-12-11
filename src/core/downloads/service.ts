@@ -1,4 +1,6 @@
+/* eslint-disable import/max-dependencies -- download service composes client, import and retry */
 import type { Database } from "bun:sqlite";
+import { rmdirSync, unlinkSync } from "node:fs";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import type { DownloadClientRow, DownloadRepository, DownloadRow, TorrentInfo } from "./types";
@@ -79,6 +81,30 @@ function mapRemotePath(mappings: DownloadClientRow["pathMapping"], remotePath: s
     return remotePath;
   }
   return `${best.local}${remotePath.slice(best.remote.length)}`;
+}
+
+function pruneEmptyParents(filePath: string, client: DownloadClientRow): void {
+  // Walk up from the file's directory, removing empty dirs, but never
+  // above the client's mapped download root(s).
+  const roots = new Set<string>();
+  for (const mapping of client.pathMapping) {
+    const local = mapping.local.replace(/\/+$/u, "");
+    if (local !== "") {
+      roots.add(local);
+    }
+  }
+  if (roots.size === 0) {
+    roots.add("/downloads");
+  }
+  let dir = filePath.slice(0, filePath.lastIndexOf("/"));
+  while (dir !== "" && !roots.has(dir)) {
+    try {
+      rmdirSync(dir);
+    } catch {
+      break;
+    }
+    dir = dir.slice(0, dir.lastIndexOf("/"));
+  }
 }
 
 function categoryFor(client: DownloadClientRow, module: string): string {
@@ -390,11 +416,43 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     );
   }
 
-  function autoImport(
+  async function cleanupImportedTorrent(
+    download: DownloadRow,
+    client: DownloadClientRow,
+    sourceFiles: readonly string[],
+  ): Promise<void> {
+    // The library now owns the files (hardlink or copy). Unlinking the
+    // torrent's sources just drops those links; the inode survives via the
+    // library hardlink. Then tell qBittorrent to forget the torrent
+    // (without touching files — they are already gone) and prune the empty
+    // release folder(s) the torrent left behind.
+    for (const sourceFile of sourceFiles) {
+      try {
+        unlinkSync(sourceFile);
+      } catch {
+        // Already gone (e.g. move mode); nothing to clean.
+      }
+    }
+    try {
+      const adapter = clientAdapter(download.downloadClientId);
+      await adapter.login();
+      await adapter.deleteTorrent(download.clientId, false);
+    } catch (error) {
+      logger.warn("remove torrent after import failed", {
+        downloadId: download.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    for (const sourceFile of sourceFiles) {
+      pruneEmptyParents(sourceFile, client);
+    }
+  }
+
+  async function autoImport(
     download: DownloadRow,
     torrent: TorrentInfo,
     client: DownloadClientRow,
-  ): void {
+  ): Promise<void> {
     if (importPipeline === undefined || settings.get("downloads.autoImport") === "false") {
       return;
     }
@@ -405,8 +463,11 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     const downloadRoot = mapRemotePath(client.pathMapping, torrent.savePath).replace(/\/+$/u, "");
     const sourcePath = `${downloadRoot}/${torrent.name}`;
     try {
-      importPipeline.importDownload(download.id, { sourcePath });
+      const result = importPipeline.importDownload(download.id, { sourcePath });
       importFailures.delete(download.id);
+      if (settings.get("imports.removeTorrentAfterImport") !== "false") {
+        await cleanupImportedTorrent(download, client, result.sourceFiles);
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (importFailures.get(download.id) !== message) {
@@ -454,7 +515,8 @@ export function createDownloadService(options: DownloadServiceOptions): Download
             completedAt: new Date().toISOString(),
           });
           if (updated !== null) {
-            autoImport(updated, torrent, client);
+            // eslint-disable-next-line eslint/no-await-in-loop -- sequential per-client imports avoid double-import races
+            await autoImport(updated, torrent, client);
           }
           continue;
         }
