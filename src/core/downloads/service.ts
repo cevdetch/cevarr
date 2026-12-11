@@ -137,6 +137,20 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       password: clientRow.password,
     });
     const category = categoryFor(clientRow, item.module);
+    // Ensure the qBittorrent category exists with its own save folder
+    // (<remoteRoot>/<category>) so downloads land per-module. The remote
+    // root comes from the first path mapping; default shared mount is
+    // /downloads. Best-effort: a client that rejects category creation
+    // still gets the torrent with the default save path.
+    const remoteRoot = (clientRow.pathMapping[0]?.remote ?? "/downloads").replace(/\/+$/u, "");
+    try {
+      await adapter.ensureCategory({
+        category,
+        savePath: `${remoteRoot}/${category}`,
+      });
+    } catch {
+      // Fall through: addTorrent still works with the default save path.
+    }
 
     let clientHash: string;
     try {

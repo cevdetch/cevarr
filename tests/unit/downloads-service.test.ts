@@ -49,6 +49,12 @@ function startFakeQbittorrent(added: AddedTorrent[]): number {
       if (url.pathname === "/api/v2/torrents/info") {
         return Response.json([]);
       }
+      if (url.pathname === "/api/v2/torrents/categories") {
+        return Response.json({ films: { name: "films", savePath: "/downloads/films" } });
+      }
+      if (url.pathname === "/api/v2/torrents/createCategory") {
+        return new Response("", { status: 200 });
+      }
       if (url.pathname === "/api/v2/torrents/add") {
         added.push({ body: await request.text() });
         return new Response("Ok.", { status: 200 });

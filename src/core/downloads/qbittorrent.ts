@@ -21,6 +21,10 @@ export interface QbittorrentClient {
     readonly expectedName?: string;
   }) => Promise<string>;
   readonly listTorrents: () => Promise<readonly TorrentInfo[]>;
+  readonly ensureCategory: (options: {
+    readonly category: string;
+    readonly savePath: string;
+  }) => Promise<void>;
   readonly pauseTorrent: (hash: string) => Promise<void>;
   readonly resumeTorrent: (hash: string) => Promise<void>;
   readonly deleteTorrent: (hash: string, deleteFiles: boolean) => Promise<void>;
@@ -268,6 +272,32 @@ export function createQbittorrentAdapter(
     },
 
     listTorrents,
+
+    async ensureCategory(options): Promise<void> {
+      if (options.category === "") {
+        return;
+      }
+      await ensureLoggedIn();
+      // qBittorrent silently ignores unknown categories on add, so make sure
+      // the category (and its save path) exists before grabbing.
+      const list = await fetchFn(joinUrl(baseUrl, "/api/v2/torrents/categories"), {
+        headers: cookieHeader(),
+      });
+      if (list.ok) {
+        const body: unknown = await list.json().catch(() => null);
+        if (isRecord(body) && typeof body[options.category] === "object") {
+          return;
+        }
+      }
+      const form = new FormData();
+      form.append("category", options.category);
+      form.append("savePath", options.savePath);
+      await fetchFn(joinUrl(baseUrl, "/api/v2/torrents/createCategory"), {
+        method: "POST",
+        headers: cookieHeader(),
+        body: form,
+      });
+    },
 
     async pauseTorrent(hash: string): Promise<void> {
       await fetchFn(joinUrl(baseUrl, "/api/v2/torrents/pause"), {
