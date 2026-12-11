@@ -6,6 +6,7 @@ import type { Logger } from "../../core/logging";
 import type { ModuleManifest } from "../../core/modules";
 import type { SettingsService } from "../../core/settings";
 import { createDownloadRepository } from "../../core/downloads/repository";
+import { createQbittorrentAdapter } from "../../core/downloads/qbittorrent";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createLibraryRepository } from "../../core/library/repository";
 import {
@@ -15,7 +16,14 @@ import {
 } from "../../core/releases";
 import { escapeHtml, frameCode } from "../html";
 import { redirectWithFlash } from "../flash";
-import { aboutSettings, isSectionId, sectionNav, settingsPage, type JobsBridge } from "./settings";
+import {
+  aboutSettings,
+  downloadClientEditPage,
+  isSectionId,
+  sectionNav,
+  settingsPage,
+  type JobsBridge,
+} from "./settings";
 import { errorPage, formValue, page } from "./responses";
 
 export interface SettingsRoutesDeps {
@@ -24,6 +32,27 @@ export interface SettingsRoutesDeps {
   readonly settings: SettingsService;
   readonly modules?: readonly ModuleManifest[];
   readonly jobs?: JobsBridge;
+}
+
+function categoryMapFromForm(form: {
+  readonly get: (name: string) => unknown;
+}): { readonly module: string; readonly category: string }[] {
+  const entries = [
+    { module: "movies", category: formValue(form, "categoryMovies")?.trim() ?? "" },
+    { module: "tv", category: formValue(form, "categoryTv")?.trim() ?? "" },
+  ];
+  return entries.filter((entry) => entry.category !== "");
+}
+
+function pathMappingFromForm(form: {
+  readonly get: (name: string) => unknown;
+}): { readonly remote: string; readonly local: string }[] {
+  const remote = formValue(form, "remotePath")?.trim() ?? "";
+  const local = formValue(form, "localPath")?.trim() ?? "";
+  if (remote === "" || local === "") {
+    return [];
+  }
+  return [{ remote, local }];
 }
 
 export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): AnyElysia {
@@ -183,16 +212,20 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         );
       }
       try {
-        createDownloadRepository(deps.db).createDownloadClient({
+        const repository = createDownloadRepository(deps.db);
+        const created = repository.createDownloadClient({
           name,
           type: "qbittorrent",
           baseUrl,
           username,
           password,
-          categoryMap: [],
-          pathMapping: [],
+          categoryMap: categoryMapFromForm(form),
+          pathMapping: pathMappingFromForm(form),
           enabled: true,
         });
+        if ((deps.settings.get("downloads.defaultClient") ?? "") === "") {
+          deps.settings.set("downloads.defaultClient", String(created.id));
+        }
       } catch (error) {
         return page(
           deps,
@@ -207,6 +240,110 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         type: "success",
         message: `Download client "${name}" added.`,
       });
+    })
+    .get("/settings/download-clients/:id/edit", ({ params }): Response => {
+      const id = Number(params.id);
+      const client = createDownloadRepository(deps.db).findDownloadClient(id);
+      if (client === null) {
+        return errorPage(deps, "Client not found", "That client has already been removed.", 404);
+      }
+      return page(
+        deps,
+        downloadClientEditPage({ client, error: null }),
+        "Edit download client",
+        "/settings",
+        200,
+        "Download clients",
+      );
+    })
+    .post("/settings/download-clients/:id/edit", async ({ request, params }): Promise<Response> => {
+      const id = Number(params.id);
+      const repository = createDownloadRepository(deps.db);
+      const existing = repository.findDownloadClient(id);
+      if (existing === null) {
+        return errorPage(deps, "Client not found", "That client has already been removed.", 404);
+      }
+
+      const form = await request.formData();
+      const name = formValue(form, "name")?.trim() ?? "";
+      const baseUrl = formValue(form, "baseUrl")?.trim() ?? "";
+      if (name === "" || baseUrl === "") {
+        return page(
+          deps,
+          downloadClientEditPage({
+            client: existing,
+            error: "Name and base URL are required.",
+          }),
+          "Edit download client",
+          "/settings",
+          400,
+          "Download clients",
+        );
+      }
+      const password = formValue(form, "password") ?? "";
+      repository.updateDownloadClient(id, {
+        name,
+        baseUrl,
+        username: formValue(form, "username") ?? "",
+        password: password === "" ? existing.password : password,
+        categoryMap: categoryMapFromForm(form),
+        pathMapping: pathMappingFromForm(form),
+        enabled: form.get("enabled") === "on",
+      });
+      deps.logger.info("download client updated", { id, name });
+      return redirectWithFlash("/settings?section=download-clients", {
+        type: "success",
+        message: `Download client "${name}" updated.`,
+      });
+    })
+    .post("/settings/download-clients/auto-import", async ({ request }): Promise<Response> => {
+      const form = await request.formData();
+      const enabled = form.get("autoImport") === "on";
+      deps.settings.set("downloads.autoImport", enabled ? "true" : "false");
+      return redirectWithFlash("/settings?section=download-clients", {
+        type: "success",
+        message: enabled
+          ? "Completed downloads will be imported automatically."
+          : "Automatic import disabled. Import from the queue when a download finishes.",
+      });
+    })
+    .post("/settings/download-clients/:id/default", ({ params }): Response => {
+      const id = Number(params.id);
+      const client = createDownloadRepository(deps.db).findDownloadClient(id);
+      if (client === null) {
+        return errorPage(deps, "Client not found", "That client has already been removed.", 404);
+      }
+      deps.settings.set("downloads.defaultClient", String(id));
+      return redirectWithFlash("/settings?section=download-clients", {
+        type: "success",
+        message: `"${client.name}" is now the default download client.`,
+      });
+    })
+    .post("/settings/download-clients/:id/test", async ({ params }): Promise<Response> => {
+      const id = Number(params.id);
+      const client = createDownloadRepository(deps.db).findDownloadClient(id);
+      if (client === null) {
+        return errorPage(deps, "Client not found", "That client has already been removed.", 404);
+      }
+      try {
+        const adapter = createQbittorrentAdapter({
+          baseUrl: client.baseUrl,
+          username: client.username,
+          password: client.password,
+        });
+        await adapter.login();
+        const torrents = await adapter.listTorrents();
+        return redirectWithFlash("/settings?section=download-clients", {
+          type: "success",
+          message: `Connected to "${client.name}". ${String(torrents.length)} torrent(s) visible.`,
+        });
+      } catch (error) {
+        deps.logger.error("download client test failed", { id, error });
+        return redirectWithFlash("/settings?section=download-clients", {
+          type: "error",
+          message: `Could not connect to "${client.name}". Check the URL and credentials.`,
+        });
+      }
     })
     .post("/settings/download-clients/:id/delete", ({ params }): Response => {
       const id = Number(params.id);

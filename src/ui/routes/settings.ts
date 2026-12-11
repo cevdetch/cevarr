@@ -226,26 +226,49 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
   </article>`;
 }
 
-export function downloadClientsSettings(db: Database): string {
+export function downloadClientsSettings(db: Database, settings: SettingsService): string {
   const repository = createDownloadRepository(db);
   const clients = repository.listDownloadClients();
+  const defaultClientId = settings.get("downloads.defaultClient") ?? "";
   const rows = clients
-    .map(
-      (client) => `<tr>
+    .map((client) => {
+      const isDefault = defaultClientId === String(client.id);
+      const categories =
+        client.categoryMap
+          .map((entry) => `${entry.module}: ${entry.category}`)
+          .filter((entry) => !entry.endsWith(": "))
+          .join(", ") || "module name";
+      const mapping =
+        client.pathMapping.map((entry) => `${entry.remote} → ${entry.local}`).join(", ") || "none";
+      return `<tr>
         <td>
           <strong>${escapeHtml(client.name)}</strong>
           <span class="table__sub table__mono">${escapeHtml(client.type)}</span>
         </td>
         <td class="table__mono">${escapeHtml(client.baseUrl)}</td>
-        <td>${String(client.categoryMap.length)}</td>
+        <td>${escapeHtml(categories)}<span class="table__sub table__mono">${escapeHtml(mapping)}</span></td>
+        <td>${isDefault ? badge("available", "default") : ""}</td>
         <td>${badge(client.enabled ? "available" : "skipped", client.enabled ? "enabled" : "disabled")}</td>
         <td>
-          <form method="post" action="/settings/download-clients/${String(client.id)}/delete" data-confirm="Remove download client ${escapeHtml(client.name)}?">
-            <button type="submit" class="button button--small button--danger">Remove</button>
-          </form>
+          <div class="flex gap-2 flex-wrap">
+            <a class="button button--small" href="/settings/download-clients/${String(client.id)}/edit">Edit</a>
+            ${
+              isDefault
+                ? ""
+                : `<form method="post" action="/settings/download-clients/${String(client.id)}/default">
+                    <button type="submit" class="button button--small">Make default</button>
+                  </form>`
+            }
+            <form method="post" action="/settings/download-clients/${String(client.id)}/test">
+              <button type="submit" class="button button--small">Test</button>
+            </form>
+            <form method="post" action="/settings/download-clients/${String(client.id)}/delete" data-confirm="Remove download client ${escapeHtml(client.name)}?">
+              <button type="submit" class="button button--small button--danger">Remove</button>
+            </form>
+          </div>
         </td>
-      </tr>`,
-    )
+      </tr>`;
+    })
     .join("");
 
   return `<article class="card">
@@ -254,9 +277,22 @@ export function downloadClientsSettings(db: Database): string {
       <span class="section-head__meta">04 / delivery</span>
     </div>
     <p class="text-muted">
-      Cevarr sends accepted releases to qBittorrent. Path mapping rewrites the client's remote
-      download path to a path this machine can read for import.
+      Cevarr sends accepted releases to qBittorrent. Set the category per module so the client
+      can label downloads, and map its remote download path to a path this machine can read for
+      automatic import.
     </p>
+    <form method="post" action="/settings/download-clients/auto-import" class="form mt-4">
+      <div class="form__field">
+        <label class="checkbox" for="download-client-auto-import">
+          <input id="download-client-auto-import" name="autoImport" type="checkbox" ${settings.get("downloads.autoImport") === "false" ? "" : "checked"} />
+          <span>Import completed downloads automatically</span>
+        </label>
+        <p class="form__hint">Uses the path mapping below to find finished files, then moves them into the library.</p>
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="button button--small">Save</button>
+      </div>
+    </form>
     <form method="post" action="/settings/download-clients" class="form form--wide mt-4">
       <div class="form__field">
         <label class="form__label" for="download-client-name">Name</label>
@@ -274,16 +310,105 @@ export function downloadClientsSettings(db: Database): string {
         <label class="form__label" for="download-client-password">Password</label>
         <input id="download-client-password" name="password" class="form__control" type="password" autocomplete="new-password" />
       </div>
+      <div class="form__field">
+        <label class="form__label" for="download-client-category-movies">Movie category</label>
+        <input id="download-client-category-movies" name="categoryMovies" class="form__control" placeholder="movies" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="download-client-category-tv">TV category</label>
+        <input id="download-client-category-tv" name="categoryTv" class="form__control" placeholder="tv" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="download-client-remote-path">Remote download path</label>
+        <input id="download-client-remote-path" name="remotePath" class="form__control" placeholder="/downloads" />
+        <p class="form__hint">The path qBittorrent reports, e.g. its /downloads mount.</p>
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="download-client-local-path">Local download path</label>
+        <input id="download-client-local-path" name="localPath" class="form__control" placeholder="/data/downloads" />
+        <p class="form__hint">Where Cevarr sees the same files, used for automatic import.</p>
+      </div>
       <div class="form__actions">
         <button type="submit" class="button button--primary">Add client</button>
       </div>
     </form>
     <div class="table-wrap">
       <table class="table mt-4">
-        <thead><tr><th>Client</th><th>Base URL</th><th>Categories</th><th>State</th><th></th></tr></thead>
-        <tbody>${rows.length === 0 ? `<tr><td colspan="5" class="text-muted">No download clients configured.</td></tr>` : rows}</tbody>
+        <thead><tr><th>Client</th><th>Base URL</th><th>Categories / paths</th><th>Default</th><th>State</th><th></th></tr></thead>
+        <tbody>${rows.length === 0 ? `<tr><td colspan="6" class="text-muted">No download clients configured.</td></tr>` : rows}</tbody>
       </table>
     </div>
+  </article>`;
+}
+
+export function downloadClientEditPage(options: {
+  readonly client: {
+    readonly id: number;
+    readonly name: string;
+    readonly baseUrl: string;
+    readonly username: string;
+    readonly categoryMap: readonly { readonly module: string; readonly category: string }[];
+    readonly pathMapping: readonly { readonly remote: string; readonly local: string }[];
+    readonly enabled: boolean;
+  };
+  readonly error: string | null;
+}): string {
+  const { client, error } = options;
+  const movieCategory =
+    client.categoryMap.find((entry) => entry.module === "movies")?.category ?? "";
+  const tvCategory = client.categoryMap.find((entry) => entry.module === "tv")?.category ?? "";
+  const mapping = client.pathMapping.at(0);
+
+  return `<article class="card">
+    <div class="section-head">
+      <h2 class="card__title">Edit ${escapeHtml(client.name)}</h2>
+      <span class="section-head__meta">Download client</span>
+    </div>
+    ${error === null ? "" : `<p class="form__error" role="alert">${escapeHtml(error)}</p>`}
+    <form method="post" action="/settings/download-clients/${String(client.id)}/edit" class="form form--wide mt-4">
+      <div class="form__field">
+        <label class="form__label" for="download-client-name">Name</label>
+        <input id="download-client-name" name="name" class="form__control" required value="${escapeHtml(client.name)}" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="download-client-base-url">Base URL</label>
+        <input id="download-client-base-url" name="baseUrl" class="form__control" type="url" required value="${escapeHtml(client.baseUrl)}" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="download-client-username">Username</label>
+        <input id="download-client-username" name="username" class="form__control" autocomplete="off" value="${escapeHtml(client.username)}" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="download-client-password">Password</label>
+        <input id="download-client-password" name="password" class="form__control" type="password" autocomplete="new-password" placeholder="Leave blank to keep the current password" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="download-client-category-movies">Movie category</label>
+        <input id="download-client-category-movies" name="categoryMovies" class="form__control" value="${escapeHtml(movieCategory)}" placeholder="movies" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="download-client-category-tv">TV category</label>
+        <input id="download-client-category-tv" name="categoryTv" class="form__control" value="${escapeHtml(tvCategory)}" placeholder="tv" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="download-client-remote-path">Remote download path</label>
+        <input id="download-client-remote-path" name="remotePath" class="form__control" value="${escapeHtml(mapping?.remote ?? "")}" placeholder="/downloads" />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="download-client-local-path">Local download path</label>
+        <input id="download-client-local-path" name="localPath" class="form__control" value="${escapeHtml(mapping?.local ?? "")}" placeholder="/data/downloads" />
+      </div>
+      <div class="form__field">
+        <label class="checkbox" for="download-client-enabled">
+          <input id="download-client-enabled" name="enabled" type="checkbox" ${client.enabled ? "checked" : ""} />
+          <span>Enabled</span>
+        </label>
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">Save client</button>
+        <a href="/settings?section=download-clients" class="button">Cancel</a>
+      </div>
+    </form>
   </article>`;
 }
 
@@ -595,7 +720,7 @@ export function settingsSection(options: {
       return indexersSettings(options.db, options.logger, options.settings);
     }
     case "download-clients": {
-      return downloadClientsSettings(options.db);
+      return downloadClientsSettings(options.db, options.settings);
     }
     case "quality-profiles": {
       return qualityProfilesSettings(options.db);
