@@ -1,0 +1,43 @@
+name: cevarr
+
+services:
+  cevarr:
+    build: .
+    image: cevarr:local
+    container_name: cevarr
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "3000:3000"
+    environment:
+      CEVARR_DATA_DIR: /data
+      CEVARR_HOST: 0.0.0.0
+      CEVARR_PORT: "3000"
+      CEVARR_LOG_LEVEL: info
+      TZ: ${TZ:-Europe/Zurich}
+    volumes:
+      - ${CEVARR_ROOT:-~/cevarr}/data:/data
+      - ${CEVARR_ROOT:-~/cevarr}/movies:/media/movies
+      - ${CEVARR_ROOT:-~/cevarr}/tv:/media/tv
+      - ${CEVARR_ROOT:-~/cevarr}/downloads:/downloads
+    depends_on:
+      - qbittorrent
+
+  qbittorrent:
+    image: ghcr.io/hotio/qbittorrent:latest
+    container_name: qbittorrent
+    restart: unless-stopped
+    ports:
+      - "9999:9999"
+      - "6881:6881"
+      - "6881:6881/udp"
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      UMASK: "002"
+      TZ: ${TZ:-Europe/Zurich}
+      WEBUI_PORTS: 9999/tcp
+      LIBTORRENT: v1
+    volumes:
+      - ${CEVARR_ROOT:-~/cevarr}/qbittorrent:/config
+      - ${CEVARR_ROOT:-~/cevarr}/downloads:/downloads

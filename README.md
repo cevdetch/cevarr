@@ -47,6 +47,47 @@ docker run -d \
 # Open http://localhost:3000/setup and create the admin account.
 ```
 
+### With Docker Compose (Cevarr + qBittorrent)
+
+`compose.yaml` runs Cevarr next to qBittorrent and shares one media tree:
+
+```sh
+mkdir -p ~/cevarr/{data,qbittorrent,downloads,movies,tv}
+docker compose up -d --build
+```
+
+The stack tracks `ghcr.io/hotio/qbittorrent:latest`; run `docker compose pull` and
+`docker compose up -d` to pick up a newer qBittorrent. Cevarr is built on the
+current `oven/bun` release (1.4.5).
+
+| Service     | URL                   | Data                                         |
+| ----------- | --------------------- | -------------------------------------------- |
+| Cevarr      | http://localhost:3000 | `~/cevarr/data`                              |
+| qBittorrent | http://localhost:9999 | `~/cevarr/qbittorrent`, `~/cevarr/downloads` |
+
+Cevarr sees the same `~/cevarr/downloads` directory at `/downloads` that qBittorrent
+writes to, and the libraries at `/media/movies` and `/media/tv`. Set
+`CEVARR_ROOT` (and optionally `PUID`, `PGID`, `TZ`) in a `.env` file to move the
+tree elsewhere:
+
+```sh
+CEVARR_ROOT=/srv/cevarr
+PUID=1000
+PGID=1000
+TZ=Europe/Zurich
+```
+
+On first start qBittorrent prints a temporary admin password to its container log
+(`docker compose logs qbittorrent`); log in at http://localhost:9999 and change
+it. Then:
+
+1. In qBittorrent, set Options → Downloads → Default Save Path to `/downloads`
+   (the shared volume), add `movies` and `tv` categories, and set
+   Options → Connection → Listening Port to `6881` (the port compose publishes).
+2. In Cevarr, add the download client with base URL `http://qbittorrent:9999`,
+   the qBittorrent credentials, and categories `movies`/`tv`. No path mapping is
+   needed because both containers use `/downloads`.
+
 ## Configuration
 
 ### Environment variables
@@ -180,7 +221,7 @@ WantedBy=multi-user.target
 
 ### Reverse proxy / TLS
 
-TLS terminates in front of Cevarr (Caddy, Tailscale, or an ingress). The session cookie's `Secure` flag is derived from `X-Forwarded-Proto`. Security headers are set on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, plus a per-request `x-request-id`.
+TLS terminates in front of Cevarr (Caddy, Tailscale, or an ingress). The session cookie's `Secure` flag is derived from `X-Forwarded-Proto`. Security headers are set on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a `Content-Security-Policy` limited to self-hosted assets, plus a per-request `x-request-id`.
 
 ### Security
 
