@@ -192,6 +192,75 @@ describe("TMDB client", () => {
     }
   });
 
+  test("maps season episodes", async () => {
+    const { client, requests } = freshClient(
+      new Response(
+        JSON.stringify({
+          id: 1399,
+          name: "Game of Thrones",
+          season_number: 1,
+          episodes: [
+            {
+              episode_number: 1,
+              name: "Winter Is Coming",
+              air_date: "2011-04-17",
+              overview: "Eddard Stark is forced to accept...",
+              still_path: "/s1e1.jpg",
+            },
+            {
+              episode_number: 2,
+              name: "The Kingsroad",
+              air_date: "2011-04-24",
+              overview: "The Starks take a trip...",
+              still_path: null,
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+    const episodes = await client.getSeasonEpisodes("1399", 1);
+    expect(episodes).toEqual([
+      {
+        seasonNumber: 1,
+        episodeNumber: 1,
+        absoluteNumber: null,
+        title: "Winter Is Coming",
+        airDate: "2011-04-17",
+        overview: "Eddard Stark is forced to accept...",
+        stillPath: "/s1e1.jpg",
+      },
+      {
+        seasonNumber: 1,
+        episodeNumber: 2,
+        absoluteNumber: null,
+        title: "The Kingsroad",
+        airDate: "2011-04-24",
+        overview: "The Starks take a trip...",
+        stillPath: "",
+      },
+    ]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toContain("/tv/1399/season/1");
+  });
+
+  test("maps external ids thetvdb id", async () => {
+    const { client, requests } = freshClient(
+      new Response(JSON.stringify({ id: 1399, thetvdb_id: 121_361, imdb_id: "tt0944947" }), {
+        status: 200,
+      }),
+    );
+    expect(await client.getSeriesExternalIds("1399")).toEqual({ tvdbId: 121_361 });
+    expect(requests[0]).toContain("/tv/1399/external_ids");
+  });
+
+  test("external ids maps a missing thetvdb id to null", async () => {
+    const { client } = freshClient(
+      new Response(JSON.stringify({ id: 1399, thetvdb_id: null }), { status: 200 }),
+    );
+    expect(await client.getSeriesExternalIds("1399")).toEqual({ tvdbId: null });
+  });
+
   test("findById maps a TVDB movie result", async () => {
     const { client } = freshClient(
       new Response(

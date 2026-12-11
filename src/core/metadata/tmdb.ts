@@ -2,11 +2,13 @@ import type { Database } from "bun:sqlite";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import {
+  type EpisodeDetails,
   type FindResult,
   type MovieDetails,
   type MovieSearchResult,
   type SeasonDetails,
   type SeriesDetails,
+  type SeriesExternalIds,
   type SeriesSearchResult,
   TmdbError,
   type MetadataProvider,
@@ -116,6 +118,20 @@ function mapSeriesSearchResult(result: unknown): SeriesSearchResult {
     firstAirDate: optionalString(item.first_air_date),
     overview: stringValue(item.overview),
     posterPath: optionalString(item.poster_path),
+  };
+}
+
+function mapEpisode(episode: unknown, seasonNumber: number): EpisodeDetails {
+  const item = isObject(episode) ? episode : {};
+  return {
+    seasonNumber,
+    episodeNumber: optionalNumber(item.episode_number) ?? 0,
+    // TMDB carries no absolute numbering; the TVDB overlay supplies it.
+    absoluteNumber: null,
+    title: stringValue(item.name),
+    airDate: optionalString(item.air_date),
+    overview: stringValue(item.overview),
+    stillPath: optionalString(item.still_path) ?? "",
   };
 }
 
@@ -280,6 +296,19 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
     getSeries: async (id: string): Promise<SeriesDetails> => {
       const payload = await tmdbGet(`/tv/${id}`, [["append_to_response", "aggregate_credits"]]);
       return mapSeriesDetails(payload);
+    },
+
+    getSeasonEpisodes: async (id: string, seasonNumber: number): Promise<EpisodeDetails[]> => {
+      const payload = await tmdbGet(`/tv/${id}/season/${seasonNumber}`, []);
+      const episodes = isObject(payload) && Array.isArray(payload.episodes) ? payload.episodes : [];
+      return episodes.map((episode) => mapEpisode(episode, seasonNumber));
+    },
+
+    getSeriesExternalIds: async (id: string): Promise<SeriesExternalIds> => {
+      const payload = await tmdbGet(`/tv/${id}/external_ids`, []);
+      const item = isObject(payload) ? payload : {};
+      const tvdbId = optionalNumber(item.thetvdb_id);
+      return { tvdbId: tvdbId !== null && tvdbId > 0 ? tvdbId : null };
     },
 
     findById: async (provider: "tvdb" | "imdb", id: string): Promise<FindResult> => {

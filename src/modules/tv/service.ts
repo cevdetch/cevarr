@@ -1,4 +1,5 @@
 import type { TvDeps } from "../../core/modules";
+import type { EpisodeDetails } from "../../core/metadata/types";
 import type { FindItemsOptions, FindItemsResult } from "../../core/library/repository";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { unlinkSync } from "node:fs";
@@ -482,17 +483,34 @@ export function createTvService(context: TvDeps): TvService {
         readonly monitored: boolean;
       }[];
     }[] = [];
-    for (const season of details.seasons) {
-      if (season.seasonNumber === 0) {
-        continue;
-      }
+    // TMDB splits series details from season episodes; fetch every season's
+    // episodes in parallel so the library knows what exists (specials stay
+    // skipped).
+    const activeSeasons = details.seasons.filter((season) => season.seasonNumber !== 0);
+    // eslint-disable-next-line typescript/promise-function-async -- forwards to an async provider call
+    const fetchSeason = (seasonNumber: number): Promise<EpisodeDetails[]> =>
+      metadata.getSeasonEpisodes(item.providerId, seasonNumber);
+    const episodesBySeason = await Promise.all(
+      // eslint-disable-next-line typescript/promise-function-async -- forwards to an async provider call
+      activeSeasons.map((season) => fetchSeason(season.seasonNumber)),
+    );
+    for (const [index, season] of activeSeasons.entries()) {
+      const episodeDetails = episodesBySeason[index] ?? [];
       seasons.push({
         seasonNumber: season.seasonNumber,
         title: season.title,
         overview: season.overview,
         posterPath: season.posterPath ?? "",
         monitored: true,
-        episodes: [],
+        episodes: episodeDetails.map((episode) => ({
+          episodeNumber: episode.episodeNumber,
+          absoluteNumber: episode.absoluteNumber,
+          title: episode.title,
+          airDate: episode.airDate,
+          overview: episode.overview,
+          stillPath: episode.stillPath ?? "",
+          monitored: true,
+        })),
       });
     }
 

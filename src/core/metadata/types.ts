@@ -60,11 +60,18 @@ export interface FindResult {
   readonly posterPath: string | null;
 }
 
+export interface SeriesExternalIds {
+  /** TheTVDB series id, when TMDB knows one. */
+  readonly tvdbId: number | null;
+}
+
 export interface MetadataProvider {
   readonly searchMovies: (query: string, year?: number) => Promise<MovieSearchResult[]>;
   readonly getMovie: (id: string) => Promise<MovieDetails>;
   readonly searchSeries: (query: string) => Promise<SeriesSearchResult[]>;
   readonly getSeries: (id: string) => Promise<SeriesDetails>;
+  readonly getSeasonEpisodes: (id: string, seasonNumber: number) => Promise<EpisodeDetails[]>;
+  readonly getSeriesExternalIds: (id: string) => Promise<SeriesExternalIds>;
   readonly findById: (provider: "tvdb" | "imdb", id: string) => Promise<FindResult>;
 }
 

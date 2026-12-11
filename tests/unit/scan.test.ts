@@ -92,6 +92,12 @@ function makeMetadata(results: {
     findById: async (): Promise<never> => {
       throw new Error("not implemented");
     },
+    getSeasonEpisodes: async (): Promise<never> => {
+      throw new Error("not implemented");
+    },
+    getSeriesExternalIds: async (): Promise<never> => {
+      throw new Error("not implemented");
+    },
   };
   return provider;
 }
