@@ -1,4 +1,5 @@
 import type { TvDeps } from "../../core/modules";
+import { matchTvdbEpisodes } from "../../core/metadata/mapping";
 import type { EpisodeDetails } from "../../core/metadata/types";
 import type { FindItemsOptions, FindItemsResult } from "../../core/library/repository";
 import { createMediaFilesRepository } from "../../core/import/repository";
@@ -91,6 +92,7 @@ export interface TvService {
     readonly monitor: boolean;
     readonly rootFolderId: number | null;
     readonly qualityProfileId: number | null;
+    readonly tvdbId?: number | null;
     readonly seasons: readonly {
       readonly seasonNumber: number;
       readonly title: string;
@@ -105,6 +107,9 @@ export interface TvService {
         readonly overview: string;
         readonly stillPath: string;
         readonly monitored: boolean;
+        readonly tvdbSeasonNumber?: number | null;
+        readonly tvdbEpisodeNumber?: number | null;
+        readonly tvdbEpisodeId?: number | null;
       }[];
     }[];
   }) => number;
@@ -128,6 +133,32 @@ export interface TvService {
     readonly indexerId?: number | null;
   }) => Promise<void>;
   readonly deriveItemStatus: (itemId: number) => string;
+  /**
+   * Assemble TMDB seasons + episodes for a series with the TVDB numbering
+   * overlay applied. Used by the add flow and by metadata refresh.
+   */
+  readonly buildSeriesSeasons: (providerId: string) => Promise<{
+    readonly tvdbId: number | null;
+    readonly seasons: {
+      readonly seasonNumber: number;
+      readonly title: string;
+      readonly overview: string;
+      readonly posterPath: string;
+      readonly monitored: boolean;
+      readonly episodes: readonly {
+        readonly episodeNumber: number;
+        readonly absoluteNumber: number | null;
+        readonly title: string;
+        readonly airDate: string | null;
+        readonly overview: string;
+        readonly stillPath: string;
+        readonly monitored: boolean;
+        readonly tvdbSeasonNumber?: number | null;
+        readonly tvdbEpisodeNumber?: number | null;
+        readonly tvdbEpisodeId?: number | null;
+      }[];
+    }[];
+  }>;
 }
 
 function unlinkSyncIfExists(path: string): void {
@@ -139,8 +170,92 @@ function unlinkSyncIfExists(path: string): void {
 }
 
 export function createTvService(context: TvDeps): TvService {
-  const { db, library, releases, downloads, metadata } = context;
+  const { db, library, releases, downloads, metadata, tvdb } = context;
   const mediaFiles = createMediaFilesRepository(db);
+
+  /**
+   * Build the season/episode inputs for a series from TMDB, applying the
+   * TVDB numbering overlay when a TVDB client is configured and TMDB knows
+   * the series' TVDB id. Season 0 (specials) is skipped, as before.
+   */
+  async function buildSeriesSeasons(providerId: string): Promise<{
+    readonly tvdbId: number | null;
+    readonly seasons: {
+      readonly seasonNumber: number;
+      readonly title: string;
+      readonly overview: string;
+      readonly posterPath: string;
+      readonly monitored: boolean;
+      readonly episodes: readonly {
+        readonly episodeNumber: number;
+        readonly absoluteNumber: number | null;
+        readonly title: string;
+        readonly airDate: string | null;
+        readonly overview: string;
+        readonly stillPath: string;
+        readonly monitored: boolean;
+        readonly tvdbSeasonNumber?: number | null;
+        readonly tvdbEpisodeNumber?: number | null;
+        readonly tvdbEpisodeId?: number | null;
+      }[];
+    }[];
+  }> {
+    const details = await metadata.getSeries(providerId);
+    const activeSeasons = details.seasons.filter((season) => season.seasonNumber !== 0);
+
+    // eslint-disable-next-line typescript/promise-function-async -- forwards to an async provider call
+    const fetchSeason = (seasonNumber: number): Promise<EpisodeDetails[]> =>
+      metadata.getSeasonEpisodes(providerId, seasonNumber);
+    const episodesBySeason = await Promise.all(
+      // eslint-disable-next-line typescript/promise-function-async -- forwards to an async provider call
+      activeSeasons.map((season) => fetchSeason(season.seasonNumber)),
+    );
+
+    // Resolve the TVDB overlay: TMDB external ids carry the TVDB series id;
+    // when TVDB is configured, match its aired-order episodes onto TMDB's.
+    let tvdbId: number | null = null;
+    let tvdbMapping: ReadonlyMap<
+      string,
+      { id: number; seasonNumber: number; episodeNumber: number }
+    > = new Map();
+    if (tvdb?.configured === true) {
+      const { tvdbId: resolvedTvdbId } = await metadata.getSeriesExternalIds(providerId);
+      tvdbId = resolvedTvdbId;
+      if (tvdbId !== null) {
+        const tvdbEpisodes = await tvdb.getSeriesEpisodes(tvdbId);
+        const allTmdbEpisodes = episodesBySeason.flat();
+        tvdbMapping = matchTvdbEpisodes(allTmdbEpisodes, tvdbEpisodes);
+      }
+    }
+
+    const seasons = activeSeasons.map((season, index) => {
+      const episodeDetails = episodesBySeason[index] ?? [];
+      return {
+        seasonNumber: season.seasonNumber,
+        title: season.title,
+        overview: season.overview,
+        posterPath: season.posterPath ?? "",
+        monitored: true,
+        episodes: episodeDetails.map((episode) => {
+          const mapped = tvdbMapping.get(`${episode.seasonNumber}:${episode.episodeNumber}`);
+          return {
+            episodeNumber: episode.episodeNumber,
+            absoluteNumber: episode.absoluteNumber,
+            title: episode.title,
+            airDate: episode.airDate,
+            overview: episode.overview,
+            stillPath: episode.stillPath ?? "",
+            monitored: true,
+            tvdbSeasonNumber: mapped?.seasonNumber ?? null,
+            tvdbEpisodeNumber: mapped?.episodeNumber ?? null,
+            tvdbEpisodeId: mapped?.id ?? null,
+          };
+        }),
+      };
+    });
+
+    return { tvdbId, seasons };
+  }
 
   function listSeries(options: {
     readonly filter?: "all" | "monitored" | "missing" | "downloading" | "available";
@@ -309,6 +424,7 @@ export function createTvService(context: TvDeps): TvService {
     readonly monitor: boolean;
     readonly rootFolderId: number | null;
     readonly qualityProfileId: number | null;
+    readonly tvdbId?: number | null;
     readonly seasons: readonly {
       readonly seasonNumber: number;
       readonly title: string;
@@ -323,6 +439,9 @@ export function createTvService(context: TvDeps): TvService {
         readonly overview: string;
         readonly stillPath: string;
         readonly monitored: boolean;
+        readonly tvdbSeasonNumber?: number | null;
+        readonly tvdbEpisodeNumber?: number | null;
+        readonly tvdbEpisodeId?: number | null;
       }[];
     }[];
   }): number {
@@ -336,6 +455,7 @@ export function createTvService(context: TvDeps): TvService {
       monitor,
       rootFolderId,
       qualityProfileId,
+      tvdbId,
       seasons,
     } = options;
 
@@ -360,7 +480,7 @@ export function createTvService(context: TvDeps): TvService {
       network: "",
       firstAirDate: null,
       status: "",
-      tvdbId: null,
+      tvdbId: tvdbId ?? null,
       seasons: seasons.map((season) => ({
         seasonNumber: season.seasonNumber,
         title: season.title,
@@ -375,6 +495,9 @@ export function createTvService(context: TvDeps): TvService {
           overview: episode.overview,
           stillPath: episode.stillPath,
           monitored: episode.monitored,
+          tvdbSeasonNumber: episode.tvdbSeasonNumber ?? null,
+          tvdbEpisodeNumber: episode.tvdbEpisodeNumber ?? null,
+          tvdbEpisodeId: episode.tvdbEpisodeId ?? null,
         })),
       })),
     });
@@ -467,58 +590,16 @@ export function createTvService(context: TvDeps): TvService {
       status: item.status,
     });
 
-    const seasons: {
-      readonly seasonNumber: number;
-      readonly title: string;
-      readonly overview: string;
-      readonly posterPath: string;
-      readonly monitored: boolean;
-      readonly episodes: readonly {
-        readonly episodeNumber: number;
-        readonly absoluteNumber: number | null;
-        readonly title: string;
-        readonly airDate: string | null;
-        readonly overview: string;
-        readonly stillPath: string;
-        readonly monitored: boolean;
-      }[];
-    }[] = [];
-    // TMDB splits series details from season episodes; fetch every season's
-    // episodes in parallel so the library knows what exists (specials stay
-    // skipped).
-    const activeSeasons = details.seasons.filter((season) => season.seasonNumber !== 0);
-    // eslint-disable-next-line typescript/promise-function-async -- forwards to an async provider call
-    const fetchSeason = (seasonNumber: number): Promise<EpisodeDetails[]> =>
-      metadata.getSeasonEpisodes(item.providerId, seasonNumber);
-    const episodesBySeason = await Promise.all(
-      // eslint-disable-next-line typescript/promise-function-async -- forwards to an async provider call
-      activeSeasons.map((season) => fetchSeason(season.seasonNumber)),
-    );
-    for (const [index, season] of activeSeasons.entries()) {
-      const episodeDetails = episodesBySeason[index] ?? [];
-      seasons.push({
-        seasonNumber: season.seasonNumber,
-        title: season.title,
-        overview: season.overview,
-        posterPath: season.posterPath ?? "",
-        monitored: true,
-        episodes: episodeDetails.map((episode) => ({
-          episodeNumber: episode.episodeNumber,
-          absoluteNumber: episode.absoluteNumber,
-          title: episode.title,
-          airDate: episode.airDate,
-          overview: episode.overview,
-          stillPath: episode.stillPath ?? "",
-          monitored: true,
-        })),
-      });
-    }
+    // Seasons + episodes (with the TVDB overlay when configured) come from
+    // the shared builder so add and refresh store the same shape.
+    const { tvdbId, seasons } = await buildSeriesSeasons(item.providerId);
 
     library.upsertSeries(itemId, {
       itemId,
       network: "",
       firstAirDate: details.firstAirDate,
       status: "",
+      tvdbId,
       seasons,
     });
   }
@@ -567,5 +648,6 @@ export function createTvService(context: TvDeps): TvService {
     refreshSeriesMetadata,
     grabSeries,
     deriveItemStatus,
+    buildSeriesSeasons,
   };
 }

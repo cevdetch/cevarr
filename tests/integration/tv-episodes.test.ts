@@ -15,6 +15,7 @@ import { createReleasesRepository } from "../../src/core/releases/repository";
 import { createDownloadRepository } from "../../src/core/downloads/repository";
 import { createDownloadService } from "../../src/core/downloads/service";
 import { createImportPipeline } from "../../src/core/import/service";
+import type { TvdbClient } from "../../src/core/metadata/tvdb";
 
 const databases: TestDatabase[] = [];
 
@@ -73,7 +74,7 @@ const fakeFetch = (async (input: Request | URL | string): Promise<Response> => {
     });
   }
   if (url.includes("/tv/1399/external_ids")) {
-    return json({ id: 1399, thetvdb_id: null });
+    return json({ id: 1399, thetvdb_id: 81_189 });
   }
   if (url.includes("/tv/1399")) {
     return json({
@@ -92,7 +93,51 @@ const fakeFetch = (async (input: Request | URL | string): Promise<Response> => {
   return new Response("not found", { status: 404 });
 }) as unknown as typeof globalThis.fetch;
 
-function boot(): {
+/** Fake TVDB: S1E1 splits into two TVDB episodes, shifting later numbers by one. */
+const fakeTvdb: TvdbClient = {
+  configured: true,
+  getSeriesEpisodes: async (tvdbSeriesId) => {
+    if (tvdbSeriesId !== 81_189) {
+      return [];
+    }
+    return [
+      {
+        id: 201,
+        seasonNumber: 1,
+        episodeNumber: 1,
+        absoluteNumber: 1,
+        title: "Part One",
+        airDate: "2011-04-17",
+      },
+      {
+        id: 202,
+        seasonNumber: 1,
+        episodeNumber: 2,
+        absoluteNumber: 2,
+        title: "Part Two",
+        airDate: "2011-04-17",
+      },
+      {
+        id: 203,
+        seasonNumber: 1,
+        episodeNumber: 3,
+        absoluteNumber: 3,
+        title: "The Kingsroad",
+        airDate: "2011-04-24",
+      },
+      {
+        id: 204,
+        seasonNumber: 2,
+        episodeNumber: 1,
+        absoluteNumber: 4,
+        title: "Two Dragons",
+        airDate: "2018-01-07",
+      },
+    ];
+  },
+};
+
+function boot(options: { readonly tvdb?: TvdbClient } = {}): {
   db: Database;
   library: ReturnType<typeof createLibraryRepository>;
   service: ReturnType<typeof createTvService>;
@@ -138,6 +183,7 @@ function boot(): {
       library,
       settings,
     }),
+    tvdb: options.tvdb,
     settings,
   });
   return { db: database.db, library, service };
@@ -176,6 +222,61 @@ describe("tv episodes from TMDB", () => {
     expect(s1e1?.stillPath).toBe("/s1e1.jpg");
     const s2e1 = episodes.find((episode) => episode.title === "Two Dragons");
     expect(s2e1).toBeDefined();
+  });
+
+  test("refreshSeriesMetadata stores the TVDB mapping on episodes", async () => {
+    const { library, service } = boot({ tvdb: fakeTvdb });
+    const itemId = library.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "Game of Thrones",
+      sortTitle: "Game of Thrones",
+      year: 2011,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "1399",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "/data/media/tv/1399",
+      status: "wanted",
+    }).id;
+
+    await service.refreshSeriesMetadata(itemId);
+
+    const episodes = library.findEpisodesBySeries(itemId);
+    const byTitle = new Map(episodes.map((episode) => [episode.title, episode]));
+    // TMDB S1E1 (2011-04-17) matched TVDB S1E1; TMDB S1E2 (2011-04-24) -> TVDB S1E3.
+    expect(byTitle.get("Winter Is Coming")?.tvdbEpisodeId).toBe(201);
+    expect(byTitle.get("Winter Is Coming")?.tvdbEpisodeNumber).toBe(1);
+    expect(byTitle.get("The Kingsroad")?.tvdbEpisodeId).toBe(203);
+    expect(byTitle.get("The Kingsroad")?.tvdbEpisodeNumber).toBe(3);
+    expect(byTitle.get("Two Dragons")?.tvdbEpisodeId).toBe(204);
+  });
+
+  test("without a TVDB client, refresh leaves coordinates null", async () => {
+    const { library, service } = boot();
+    const itemId = library.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "Game of Thrones",
+      sortTitle: "Game of Thrones",
+      year: 2011,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "1399",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "/data/media/tv/1399",
+      status: "wanted",
+    }).id;
+
+    await service.refreshSeriesMetadata(itemId);
+
+    const episodes = library.findEpisodesBySeries(itemId);
+    expect(episodes.length).toBeGreaterThan(0);
+    expect(episodes.every((episode) => episode.tvdbEpisodeId === null)).toBe(true);
   });
 
   test("addSeries with episodes stores them", () => {

@@ -1,5 +1,4 @@
 import type { TvDeps } from "../../core/modules";
-import type { EpisodeDetails } from "../../core/metadata/types";
 import type { Release } from "../../core/indexers/types";
 import { htmlPage } from "../../ui/layout";
 import { escapeHtml } from "../../ui/html";
@@ -295,14 +294,8 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           ? null
           : Number(qualityProfileIdRaw);
 
-      const activeSeasons = series.seasons.filter((season) => season.seasonNumber !== 0);
-      // eslint-disable-next-line typescript/promise-function-async -- forwards to an async provider call
-      const fetchSeason = (seasonNumber: number): Promise<EpisodeDetails[]> =>
-        context.metadata.getSeasonEpisodes(providerId, seasonNumber);
-      const episodesBySeason = await Promise.all(
-        // eslint-disable-next-line typescript/promise-function-async -- forwards to an async provider call
-        activeSeasons.map((season) => fetchSeason(season.seasonNumber)),
-      );
+      // Seasons/episodes (TVDB overlay applied) come from the service builder.
+      const { tvdbId, seasons } = await service.buildSeriesSeasons(providerId);
       const itemId = service.addSeries({
         providerId,
         title,
@@ -313,22 +306,8 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         monitor,
         rootFolderId,
         qualityProfileId,
-        seasons: activeSeasons.map((season, index) => ({
-          seasonNumber: season.seasonNumber,
-          title: season.title,
-          overview: season.overview,
-          posterPath: season.posterPath ?? "",
-          monitored: true,
-          episodes: (episodesBySeason[index] ?? []).map((episode) => ({
-            episodeNumber: episode.episodeNumber,
-            absoluteNumber: episode.absoluteNumber,
-            title: episode.title,
-            airDate: episode.airDate,
-            overview: episode.overview,
-            stillPath: episode.stillPath ?? "",
-            monitored: true,
-          })),
-        })),
+        tvdbId,
+        seasons,
       });
 
       const response = redirectTo(`/tv/${itemId}`);
