@@ -32,6 +32,9 @@ export interface TorrentInfo {
   readonly state: string;
   readonly progress: number;
   readonly size: number;
+  readonly numSeeders: number;
+  readonly numLeechers: number;
+  readonly numPeers: number;
   readonly savePath: string;
   readonly category: string;
   readonly completedOn: string | null;
@@ -129,6 +132,7 @@ export interface DownloadRepository {
     readonly status?: string;
     readonly itemId?: number;
   }) => readonly DownloadRow[];
+  readonly listDownloadsByItem: (itemId: number) => readonly DownloadRow[];
   readonly updateDownload: (
     id: number,
     input: {

@@ -287,6 +287,13 @@ export function createDownloadRepository(db: Database): DownloadRepository {
         });
     },
 
+    listDownloadsByItem(itemId: number): readonly DownloadRow[] {
+      const rows: DownloadDbRow[] = db
+        .query("SELECT * FROM downloads WHERE item_id = ? ORDER BY grabbed_at DESC")
+        .all(itemId) as DownloadDbRow[];
+      return rows.map((row) => mapDownloadRow(row));
+    },
+
     updateDownload(
       id: number,
       input: {
