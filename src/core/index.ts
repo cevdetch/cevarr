@@ -46,7 +46,22 @@ export type {
   UpdateQualityProfileInput,
   RankedRelease,
   RankingOptions,
+  CustomFormat,
+  CustomFormatCondition,
+  CustomFormatField,
+  CustomFormatOperator,
+  CreateCustomFormatInput,
+  QualityProfileFormatScore,
 } from "./releases/types";
+export {
+  CUSTOM_FORMAT_FIELDS,
+  CUSTOM_FORMAT_OPERATORS,
+  conditionMatches,
+  formatMatches,
+  scoreCustomFormats,
+  isCustomFormatCondition,
+  parseCustomFormatConditions,
+} from "./releases/formats";
 export type { ReleasesRepository } from "./releases/repository";
 export { createReleasesRepository } from "./releases/repository";
 export { createDownloadService } from "./downloads/service";

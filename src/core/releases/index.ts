@@ -7,7 +7,23 @@ export type {
   UpdateQualityProfileInput,
   RankedRelease,
   RankingOptions,
+  CustomFormat,
+  CustomFormatCondition,
+  CustomFormatField,
+  CustomFormatOperator,
+  CreateCustomFormatInput,
+  QualityProfileFormatScore,
 } from "./types";
+export {
+  CUSTOM_FORMAT_FIELDS,
+  CUSTOM_FORMAT_OPERATORS,
+  conditionMatches,
+  formatMatches,
+  scoreCustomFormats,
+  isCustomFormatCondition,
+  parseCustomFormatConditions,
+  type FormatScoreResult,
+} from "./formats";
 export { parseRelease, qualityOf, qualityKey, parseQuality } from "./parser";
 export {
   resolutionRank,

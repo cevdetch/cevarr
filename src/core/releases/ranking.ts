@@ -2,6 +2,7 @@ import type { ParsedRelease, RankedRelease, RankingOptions } from "./types";
 import type { Release } from "../indexers/types";
 import { findQuality, languageMatches } from "./quality";
 import { parseRelease } from "./parser";
+import { scoreCustomFormats } from "./formats";
 
 const REASON_BLOCKLISTED = "Blocklisted";
 const REASON_BELOW_CUTOFF = "Below quality cutoff";
@@ -30,6 +31,11 @@ function compareRanked(left: RankedRelease, right: RankedRelease, options: Ranki
     return 1;
   } else if (left.qualityIndex !== null && right.qualityIndex === null) {
     return -1;
+  }
+
+  // Tie-break by custom format score (descending).
+  if (left.customFormatScore !== right.customFormatScore) {
+    return right.customFormatScore - left.customFormatScore;
   }
 
   // Tie-break by indexer priority (lower number = higher priority).
@@ -91,6 +97,8 @@ export function rankRelease(release: Release, options: RankingOptions): RankedRe
     }
   }
 
+  const formatResult = scoreCustomFormats(parsed, profile.formatScores);
+
   return {
     release,
     parsed,
@@ -99,6 +107,8 @@ export function rankRelease(release: Release, options: RankingOptions): RankedRe
     meetsCutoff,
     accepted,
     reason,
+    customFormatScore: formatResult.score,
+    matchedFormats: formatResult.matched,
   };
 }
 

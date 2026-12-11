@@ -106,6 +106,7 @@ export function defaultTvProfile(): QualityProfile {
     languages: [],
     cutoff: 1,
     createdAt: new Date().toISOString(),
+    formatScores: [],
   };
 }
 
@@ -125,5 +126,6 @@ export function defaultMovieProfile(): QualityProfile {
     languages: [],
     cutoff: 3,
     createdAt: new Date().toISOString(),
+    formatScores: [],
   };
 }

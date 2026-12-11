@@ -1,8 +1,13 @@
 import type { Database } from "bun:sqlite";
+import { parseCustomFormatConditions } from "./formats";
 import type {
+  CreateCustomFormatInput,
   CreateQualityProfileInput,
+  CustomFormat,
+  CustomFormatCondition,
   Quality,
   QualityProfile,
+  QualityProfileFormatScore,
   UpdateQualityProfileInput,
 } from "./types";
 
@@ -16,6 +21,20 @@ interface QualityProfileDbRow {
   readonly languages: string;
   readonly cutoff: number;
   readonly created_at: string;
+}
+
+interface CustomFormatDbRow {
+  readonly id: number;
+  readonly name: string;
+  readonly conditions: string;
+  readonly created_at: string;
+}
+
+interface ProfileFormatDbRow {
+  readonly format_id: number;
+  readonly name: string;
+  readonly conditions: string;
+  readonly score: number;
 }
 
 interface BlocklistDbRow {
@@ -64,7 +83,20 @@ function isMediaType(value: unknown): value is "movies" | "tv" {
   return value === "movies" || value === "tv";
 }
 
-function mapRow(row: QualityProfileDbRow): QualityProfile {
+function parseConditions(value: string): readonly CustomFormatCondition[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value) as unknown;
+  } catch {
+    return [];
+  }
+  return parseCustomFormatConditions(parsed) ?? [];
+}
+
+function mapRow(
+  row: QualityProfileDbRow,
+  formatScores: readonly QualityProfileFormatScore[] = [],
+): QualityProfile {
   return {
     id: row.id,
     name: row.name,
@@ -74,6 +106,16 @@ function mapRow(row: QualityProfileDbRow): QualityProfile {
     hdrPreference: parseJsonArray(row.hdr_preference),
     languages: parseJsonArray(row.languages),
     cutoff: row.cutoff,
+    createdAt: row.created_at,
+    formatScores,
+  };
+}
+
+function mapCustomFormatRow(row: CustomFormatDbRow): CustomFormat {
+  return {
+    id: row.id,
+    name: row.name,
+    conditions: parseConditions(row.conditions),
     createdAt: row.created_at,
   };
 }
@@ -101,6 +143,40 @@ export interface ReleasesRepository {
   readonly listBlocklist: () => readonly BlocklistDbRow[];
   readonly setItemQualityProfile: (itemId: number, profileId: number | null) => void;
   readonly findItemQualityProfile: (itemId: number) => QualityProfile | null;
+  readonly createCustomFormat: (input: CreateCustomFormatInput) => CustomFormat;
+  readonly listCustomFormats: () => readonly CustomFormat[];
+  readonly findCustomFormat: (id: number) => CustomFormat | null;
+  readonly updateCustomFormat: (
+    id: number,
+    input: Partial<CreateCustomFormatInput>,
+  ) => CustomFormat | null;
+  readonly deleteCustomFormat: (id: number) => boolean;
+  /** Replace a profile's format scores (score 0 entries are dropped). */
+  readonly setProfileFormatScores: (
+    profileId: number,
+    scores: readonly { readonly formatId: number; readonly score: number }[],
+  ) => void;
+}
+
+function loadProfileFormatScores(
+  db: Database,
+  profileId: number,
+): readonly QualityProfileFormatScore[] {
+  const rows = db
+    .prepare<ProfileFormatDbRow, [number]>(
+      `SELECT qpf.format_id, cf.name, cf.conditions, qpf.score
+       FROM quality_profile_formats qpf
+       JOIN custom_formats cf ON cf.id = qpf.format_id
+       WHERE qpf.profile_id = ?
+       ORDER BY cf.name`,
+    )
+    .all(profileId);
+  return rows.map((row) => ({
+    formatId: row.format_id,
+    name: row.name,
+    score: row.score,
+    conditions: parseConditions(row.conditions),
+  }));
 }
 
 export function createReleasesRepository(db: Database): ReleasesRepository {
@@ -137,7 +213,7 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
           "SELECT * FROM quality_profiles ORDER BY media_type, name",
         )
         .all();
-      return rows.map((row) => mapRow(row));
+      return rows.map((row) => mapRow(row, loadProfileFormatScores(db, row.id)));
     },
 
     listQualityProfilesByMediaType(mediaType: "movies" | "tv"): readonly QualityProfile[] {
@@ -146,7 +222,7 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
           "SELECT * FROM quality_profiles WHERE media_type = ? ORDER BY name",
         )
         .all(mediaType);
-      return rows.map((row) => mapRow(row));
+      return rows.map((row) => mapRow(row, loadProfileFormatScores(db, row.id)));
     },
 
     findQualityProfile(id: number): QualityProfile | null {
@@ -156,7 +232,7 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
       if (row === null || row === undefined) {
         return null;
       }
-      return mapRow(row);
+      return mapRow(row, loadProfileFormatScores(db, row.id));
     },
 
     updateQualityProfile(id: number, input: UpdateQualityProfileInput): QualityProfile | null {
@@ -261,7 +337,88 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
       if (row === null || row === undefined) {
         return null;
       }
-      return mapRow(row);
+      return mapRow(row, loadProfileFormatScores(db, row.id));
+    },
+
+    createCustomFormat(input: CreateCustomFormatInput): CustomFormat {
+      const now = new Date().toISOString();
+      const result = db
+        .prepare(`INSERT INTO custom_formats (name, conditions, created_at) VALUES (?, ?, ?)`)
+        .run(input.name, JSON.stringify(input.conditions), now);
+      const row = db
+        .prepare<CustomFormatDbRow, [number]>("SELECT * FROM custom_formats WHERE id = ?")
+        .get(Number(result.lastInsertRowid));
+      if (row === null || row === undefined) {
+        throw new Error(`Failed to insert custom format "${input.name}"`);
+      }
+      return mapCustomFormatRow(row);
+    },
+
+    listCustomFormats(): readonly CustomFormat[] {
+      const rows = db
+        .prepare<CustomFormatDbRow, []>("SELECT * FROM custom_formats ORDER BY name")
+        .all();
+      return rows.map((row) => mapCustomFormatRow(row));
+    },
+
+    findCustomFormat(id: number): CustomFormat | null {
+      const row = db
+        .prepare<CustomFormatDbRow, [number]>("SELECT * FROM custom_formats WHERE id = ?")
+        .get(id);
+      if (row === null || row === undefined) {
+        return null;
+      }
+      return mapCustomFormatRow(row);
+    },
+
+    updateCustomFormat(id: number, input: Partial<CreateCustomFormatInput>): CustomFormat | null {
+      const existing = this.findCustomFormat(id);
+      if (existing === null) {
+        return null;
+      }
+      const fields: string[] = [];
+      const values: (string | number)[] = [];
+      if (input.name !== undefined) {
+        fields.push("name = ?");
+        values.push(input.name);
+      }
+      if (input.conditions !== undefined) {
+        fields.push("conditions = ?");
+        values.push(JSON.stringify(input.conditions));
+      }
+      if (fields.length > 0) {
+        db.prepare(`UPDATE custom_formats SET ${fields.join(", ")} WHERE id = ?`).run(
+          ...values,
+          id,
+        );
+      }
+      return this.findCustomFormat(id);
+    },
+
+    deleteCustomFormat(id: number): boolean {
+      // Scores referencing the format are removed by the FK cascade when
+      // foreign keys are on; delete explicitly too so it works either way.
+      db.prepare("DELETE FROM quality_profile_formats WHERE format_id = ?").run(id);
+      const result = db.prepare("DELETE FROM custom_formats WHERE id = ?").run(id);
+      return (result.changes ?? 0) > 0;
+    },
+
+    setProfileFormatScores(
+      profileId: number,
+      scores: readonly { readonly formatId: number; readonly score: number }[],
+    ): void {
+      db.transaction(() => {
+        db.prepare("DELETE FROM quality_profile_formats WHERE profile_id = ?").run(profileId);
+        const insert = db.prepare(
+          `INSERT INTO quality_profile_formats (profile_id, format_id, score) VALUES (?, ?, ?)`,
+        );
+        for (const entry of scores) {
+          if (entry.score === 0) {
+            continue;
+          }
+          insert.run(profileId, entry.formatId, Math.trunc(entry.score));
+        }
+      })();
     },
   };
 }

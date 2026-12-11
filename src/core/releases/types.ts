@@ -33,6 +33,46 @@ export interface QualityProfile {
   // Index into qualities at which the cutoff sits.
   readonly cutoff: number;
   readonly createdAt: string;
+  // Custom-format scores attached to this profile (empty when none assigned).
+  readonly formatScores: readonly QualityProfileFormatScore[];
+}
+
+export type CustomFormatField =
+  | "resolution"
+  | "source"
+  | "codec"
+  | "hdr"
+  | "language"
+  | "releaseGroup"
+  | "proper"
+  | "repack"
+  | "title";
+
+export type CustomFormatOperator = "is" | "isNot" | "contains" | "notContains" | "matches";
+
+export interface CustomFormatCondition {
+  readonly field: CustomFormatField;
+  readonly operator: CustomFormatOperator;
+  readonly value: string;
+}
+
+export interface CustomFormat {
+  readonly id: number;
+  readonly name: string;
+  readonly conditions: readonly CustomFormatCondition[];
+  readonly createdAt: string;
+}
+
+export interface CreateCustomFormatInput {
+  readonly name: string;
+  readonly conditions: readonly CustomFormatCondition[];
+}
+
+export interface QualityProfileFormatScore {
+  readonly formatId: number;
+  readonly name: string;
+  readonly score: number;
+  readonly conditions: readonly CustomFormatCondition[];
 }
 
 export interface CreateQualityProfileInput {
@@ -62,6 +102,9 @@ export interface RankedRelease {
   readonly meetsCutoff: boolean;
   readonly accepted: boolean;
   readonly reason: string | null;
+  // Sum of the profile's scores for every custom format this release matches.
+  readonly customFormatScore: number;
+  readonly matchedFormats: readonly string[];
 }
 
 export interface RankingOptions {

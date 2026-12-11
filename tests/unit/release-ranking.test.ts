@@ -184,4 +184,75 @@ describe("quality ranking", () => {
     expect(findQuality(profile, { resolution: "2160p", source: "BluRay" })).toBe(0);
     expect(profile.cutoff).toBe(3);
   });
+
+  test("custom format score breaks ties between equal qualities before seeders", () => {
+    const profile = {
+      ...defaultMovieProfile(),
+      formatScores: [
+        {
+          formatId: 1,
+          name: "Dolby Vision",
+          score: 100,
+          conditions: [{ field: "hdr" as const, operator: "is" as const, value: "Dolby Vision" }],
+        },
+      ],
+    };
+    const ranked = rankReleases(
+      [
+        release("Movie.2023.2160p.BluRay.x265-GROUP", { seeders: 500 }),
+        release("Movie.2023.2160p.BluRay.x265.Dolby.Vision-GROUP", { seeders: 1 }),
+      ],
+      options(profile),
+    );
+    expect(ranked[0]?.release.title).toContain("Dolby");
+    expect(ranked[0]?.customFormatScore).toBe(100);
+    expect(ranked[0]?.matchedFormats).toEqual(["Dolby Vision"]);
+    expect(ranked[1]?.customFormatScore).toBe(0);
+  });
+
+  test("better quality still beats a higher format score", () => {
+    const profile = {
+      ...defaultMovieProfile(),
+      formatScores: [
+        {
+          formatId: 1,
+          name: "Dolby Vision",
+          score: 1000,
+          conditions: [{ field: "hdr" as const, operator: "is" as const, value: "Dolby Vision" }],
+        },
+      ],
+    };
+    const ranked = rankReleases(
+      [
+        release("Movie.2023.1080p.BluRay.x265.Dolby.Vision-GROUP"),
+        release("Movie.2023.2160p.BluRay.x265-GROUP"),
+      ],
+      options(profile),
+    );
+    expect(ranked[0]?.release.title).toContain("2160p");
+    expect(ranked[0]?.accepted).toBe(true);
+  });
+
+  test("accepted releases outrank rejected ones regardless of format score", () => {
+    const profile = {
+      ...defaultMovieProfile(),
+      formatScores: [
+        {
+          formatId: 1,
+          name: "Dolby Vision",
+          score: 1000,
+          conditions: [{ field: "hdr" as const, operator: "is" as const, value: "Dolby Vision" }],
+        },
+      ],
+    };
+    const ranked = rankReleases(
+      [
+        release("Movie.2023.720p.BluRay.x265.Dolby.Vision-GROUP"),
+        release("Movie.2023.1080p.BluRay.x265-GROUP"),
+      ],
+      options(profile),
+    );
+    expect(ranked[0]?.accepted).toBe(true);
+    expect(ranked[0]?.release.title).toContain("1080p");
+  });
 });
