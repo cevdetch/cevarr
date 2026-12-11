@@ -48,6 +48,37 @@ describe("parseXml", () => {
     expect(childText(first, "title")).toBe("The Matrix");
     expect(childText(first, "guid")).toBe("abc123");
   });
+
+  test("skips the XML declaration so the document element is the root", () => {
+    const root = requireNode(
+      parseXml(
+        '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><item><title>A &amp; B</title></item></channel></rss>',
+      ),
+    );
+    expect(root.name).toBe("rss");
+    const channel = findChild(root, "channel");
+    expect(channel).not.toBeUndefined();
+    const [item] = channel === undefined ? [] : findChildren(channel, "item");
+    if (item === undefined) {
+      throw new Error("expected an item");
+    }
+    expect(childText(item, "title")).toBe("A & B");
+  });
+
+  test("strips namespace prefixes from element names", () => {
+    const root = requireNode(
+      parseXml(
+        '<rss><channel><item><torznab:attr name="seeders" value="42"/></item></channel></rss>',
+      ),
+    );
+    const channel = findChild(root, "channel");
+    const [item] = channel === undefined ? [] : findChildren(channel, "item");
+    if (item === undefined) {
+      throw new Error("expected an item");
+    }
+    const attr = findChild(item, "attr");
+    expect(attr?.attributes.get("value")).toBe("42");
+  });
 });
 
 const emptyFetch = (async (_input: Request | URL | string): Promise<Response> =>
@@ -108,5 +139,70 @@ describe("createTorznabAdapter", () => {
     expect(both.supports("tv")).toBe(true);
     expect(moviesOnly.supports("movies")).toBe(true);
     expect(moviesOnly.supports("tv")).toBe(false);
+  });
+
+  test("search parses declared feeds with namespaced torznab attrs", async () => {
+    const body =
+      '<?xml version="1.0" encoding="UTF-8"?>' +
+      '<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><title>Torlock</title>' +
+      "<item><title>Oppenheimer 2023 1080p BluRay</title>" +
+      "<guid>https://idx.test/t/1</guid>" +
+      "<pubDate>Wed, 08 Nov 2023 23:31:08 +0000</pubDate><size>2166271375</size>" +
+      "<link>magnet:?xt=urn:btih:abc123&amp;dn=Oppenheimer</link><category>2000</category>" +
+      '<torznab:attr name="seeders" value="820"/>' +
+      '<torznab:attr name="peers" value="64"/>' +
+      '<torznab:attr name="infohash" value="abc123"/>' +
+      '<torznab:attr name="size" value="2166271375"/></item></channel></rss>';
+    const fakeFetch = (async (): Promise<Response> =>
+      new Response(body, { status: 200 })) as unknown as typeof globalThis.fetch;
+    const adapter = createTorznabAdapter({
+      id: "1",
+      adapterName: "Torlock",
+      url: "https://idx.test/torznab",
+      apiKey: null,
+      mediaScope: "both",
+      logger: testLogger(),
+      settings: testSettings(),
+      fetch: fakeFetch,
+    });
+    const results = await adapter.search({ query: "oppenheimer 2023", mediaType: "movies" });
+    expect(results.length).toBe(1);
+    const [first] = results;
+    if (first === undefined) {
+      throw new Error("expected a release");
+    }
+    expect(first.title).toBe("Oppenheimer 2023 1080p BluRay");
+    expect(first.seeders).toBe(820);
+    expect(first.leechers).toBe(64);
+    expect(first.infohash).toBe("abc123");
+    expect(first.link).toBe("magnet:?xt=urn:btih:abc123&dn=Oppenheimer");
+  });
+
+  test("fetchCaps reads searching and categories containers", async () => {
+    const body =
+      '<?xml version="1.0" encoding="UTF-8"?>' +
+      '<caps><server title="Torlock"/><searching>' +
+      '<search available="yes" supportedParams="q"/>' +
+      '<movie-search available="yes" supportedParams="q"/>' +
+      '<tv-search available="no" supportedParams="q"/></searching>' +
+      '<categories><category id="2000" name="Movies"/><category id="5000" name="TV"/></categories></caps>';
+    const fakeFetch = (async (): Promise<Response> =>
+      new Response(body, { status: 200 })) as unknown as typeof globalThis.fetch;
+    const adapter = createTorznabAdapter({
+      id: "1",
+      adapterName: "Torlock",
+      url: "https://idx.test/torznab",
+      apiKey: null,
+      mediaScope: "both",
+      logger: testLogger(),
+      settings: testSettings(),
+      fetch: fakeFetch,
+    });
+    const caps = await adapter.fetchCaps();
+    expect(caps.searchModes).toContain("search");
+    expect(caps.searchModes).toContain("movie-search");
+    expect(caps.searchModes).not.toContain("tv-search");
+    expect(caps.categories).toContain("Movies");
+    expect(caps.categories).toContain("TV");
   });
 });

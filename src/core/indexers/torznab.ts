@@ -47,15 +47,15 @@ function mapRelease(item: XmlNode, label: string): Release | null {
     }
     switch (child.name) {
       case "size": {
-        size = parseInt(childText(child, "size"));
+        size = parseInt(child.text);
         break;
       }
       case "seeders": {
-        seeders = parseInt(childText(child, "seeders"));
+        seeders = parseInt(child.text);
         break;
       }
       case "peers": {
-        leechers = parseInt(childText(child, "peers"));
+        leechers = parseInt(child.text);
         break;
       }
       case "guid": {
@@ -81,8 +81,17 @@ function mapRelease(item: XmlNode, label: string): Release | null {
           if (attrName === "size" && size === 0) {
             size = parseInt(attrValue);
           }
-          if (attrName === "infoHash") {
+          if (attrName === "infohash" || attrName === "infoHash") {
             infohash = attrValue;
+          }
+          if (attrName === "magneturl" && link === null) {
+            link = attrValue;
+          }
+          if (attrName === "seeders") {
+            seeders = parseInt(attrValue);
+          }
+          if (attrName === "peers" || attrName === "leechers") {
+            leechers = parseInt(attrValue);
           }
         }
       }
@@ -151,22 +160,32 @@ export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAda
     supports: (mediaType): boolean => mediaScope === "both" || mediaScope === mediaType,
     fetchCaps: async (): Promise<IndexerCaps> => {
       const root = await getXml([["t", "caps"]]);
+      // Root is the <caps> element itself; real feeds nest entries under
+      // <searching> and <categories> containers.
+      let caps: XmlNode | undefined;
+      if (root !== null) {
+        caps = root.name === "caps" ? root : findChild(root, "caps");
+      }
       const searchModes: string[] = [];
       const categories: string[] = [];
-      if (root !== null) {
-        const caps = findChild(root, "caps");
-        if (caps !== undefined) {
-          for (const mode of findChildren(caps, "searchMode")) {
-            const value = readAttr(mode, "name");
-            if (value !== "") {
-              searchModes.push(value);
-            }
+      if (caps !== undefined) {
+        const searching = findChild(caps, "searching") ?? caps;
+        for (const mode of searching.children) {
+          if (mode.type !== "element") {
+            continue;
           }
-          for (const category of findChildren(caps, "category")) {
-            const value = readAttr(category, "name");
-            if (value !== "") {
-              categories.push(value);
-            }
+          const nameAttr = readAttr(mode, "name");
+          if (nameAttr !== "") {
+            searchModes.push(nameAttr);
+          } else if (readAttr(mode, "available") === "yes") {
+            searchModes.push(mode.name);
+          }
+        }
+        const categoryContainer = findChild(caps, "categories") ?? caps;
+        for (const category of findChildren(categoryContainer, "category")) {
+          const value = readAttr(category, "name");
+          if (value !== "") {
+            categories.push(value);
           }
         }
       }
