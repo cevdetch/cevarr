@@ -3,7 +3,7 @@ import type { ItemRow } from "../library/repository";
 const ILLEGAL_WINDOWS_CHARS = /[<>:"|?*]/gu;
 const ILLEGAL_RESERVED_NAMES =
   /^(?<reserved>CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.(?<ext>.*))?$/iu;
-const TRAILING_DOTS_OR_SPACES = /[. ]+/gu;
+const TRAILING_DOTS_OR_SPACES = /[. ]+$/u;
 const MULTI_SPACE = /\s+/gu;
 
 const DEFAULT_MOVIE_TEMPLATE = "{{title}} ({{year}})/{{title}} ({{year}}) - {{quality}}.{{ext}}";
@@ -26,9 +26,7 @@ function sanitizeComponent(component: string): string {
     .replaceAll(MULTI_SPACE, " ")
     .trim();
 
-  while (TRAILING_DOTS_OR_SPACES.test(sanitized)) {
-    sanitized = sanitized.replaceAll(TRAILING_DOTS_OR_SPACES, "");
-  }
+  sanitized = sanitized.replace(TRAILING_DOTS_OR_SPACES, "");
 
   if (ILLEGAL_RESERVED_NAMES.test(sanitized)) {
     sanitized = `_${sanitized}`;
@@ -49,13 +47,13 @@ function formatToken(
   name: string,
   context: Record<string, string | number | null | undefined>,
 ): string {
-  const value = context[name];
+  const [tokenName = "", widthRaw] = name.split(":");
+  const value = context[tokenName];
   if (value === null || value === undefined) {
     return "";
   }
 
   // Support padding via name:width such as seasonNumber:2.
-  const [, widthRaw] = name.split(":");
   const width = widthRaw === undefined ? undefined : Number(widthRaw);
 
   let text = String(value);

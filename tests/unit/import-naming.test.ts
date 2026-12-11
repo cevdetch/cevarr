@@ -29,7 +29,7 @@ describe("naming", () => {
       quality: "1080p WEB-DL",
       extension: "mkv",
     });
-    expect(name).toBe("TheMatrix (1999)/TheMatrix (1999) - 1080pWEB-DL.mkv");
+    expect(name).toBe("The Matrix (1999)/The Matrix (1999) - 1080p WEB-DL.mkv");
   });
 
   test("tv template default", () => {
@@ -42,7 +42,7 @@ describe("naming", () => {
       quality: "1080p WEB-DL",
       extension: "mkv",
     });
-    expect(name).toBe("TheOffice/Season 1/TheOffice - SE - Pilot.mkv");
+    expect(name).toBe("The Office/Season 1/The Office - S01E01 - Pilot.mkv");
   });
 
   test("tv template unassigned season", () => {
@@ -53,12 +53,12 @@ describe("naming", () => {
       quality: "1080p WEB-DL",
       extension: "mkv",
     });
-    expect(name).toBe("TheOffice/Season 0/TheOffice - SE - untitled.mkv");
+    expect(name).toBe("The Office/Season 0/The Office - S00E00 - untitled.mkv");
   });
 
   test("sanitizes illegal characters", () => {
     expect(sanitizeComponent("The/Matrix:1999")).toBe("The/Matrix1999");
-    expect(sanitizeComponent("The Matrix")).toBe("TheMatrix");
+    expect(sanitizeComponent("The Matrix")).toBe("The Matrix");
     expect(sanitizeComponent("CON")).toBe("_CON");
     expect(sanitizeComponent("...")).toBe("untitled");
     expect(sanitizeComponent("  spaced  ")).toBe("spaced");
@@ -72,7 +72,7 @@ describe("naming", () => {
       extension: "mp4",
       template: "{{title}}/{{title}}.{{ext}}",
     });
-    expect(name).toBe("TheMatrix/TheMatrix.mp4");
+    expect(name).toBe("The Matrix/The Matrix.mp4");
   });
 });
 
