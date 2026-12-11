@@ -13,11 +13,14 @@ import {
   createReleasesRepository,
   defaultMovieProfile,
   defaultTvProfile,
+  isCustomFormatCondition,
+  type CustomFormatCondition,
 } from "../../core/releases";
 import { escapeHtml, frameCode } from "../html";
 import { redirectWithFlash } from "../flash";
 import {
   aboutSettings,
+  customFormatFormFields,
   downloadClientEditPage,
   indexerEditPage,
   isSectionId,
@@ -54,6 +57,25 @@ function pathMappingFromForm(form: {
     return [];
   }
   return [{ remote, local }];
+}
+
+function conditionsFromForm(form: {
+  readonly get: (name: string) => unknown;
+}): readonly CustomFormatCondition[] {
+  const conditions: CustomFormatCondition[] = [];
+  for (let index = 0; index < 10; index += 1) {
+    const field = formValue(form, `field_${String(index)}`)?.trim() ?? "";
+    const operator = formValue(form, `operator_${String(index)}`)?.trim() ?? "is";
+    const value = formValue(form, `value_${String(index)}`) ?? "";
+    if (field === "") {
+      continue;
+    }
+    const candidate: unknown = { field, operator, value };
+    if (isCustomFormatCondition(candidate)) {
+      conditions.push(candidate);
+    }
+  }
+  return conditions;
 }
 
 export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): AnyElysia {
@@ -524,6 +546,22 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           </tr>`,
         )
         .join("");
+      const scoreByFormatId = new Map(
+        profile.formatScores.map((entry) => [entry.formatId, entry.score]),
+      );
+      const formatRows = createReleasesRepository(deps.db)
+        .listCustomFormats()
+        .map((format) => {
+          const conditions =
+            format.conditions.length === 0
+              ? "no conditions"
+              : format.conditions.map((c) => `${c.field} ${c.operator} "${c.value}"`).join(" AND ");
+          return `<tr>
+            <td><strong>${escapeHtml(format.name)}</strong><span class="table__sub">${escapeHtml(conditions)}</span></td>
+            <td><input id="format-score-${String(format.id)}" name="formatScore_${String(format.id)}" type="number" step="1" class="form__control" value="${String(scoreByFormatId.get(format.id) ?? 0)}" /></td>
+          </tr>`;
+        })
+        .join("");
       const body = `<div class="settings">
         ${sectionNav("quality-profiles")}
         <div class="settings__panel">
@@ -550,6 +588,14 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
                 </table>
               </div>
               <p class="form__hint">Codec, HDR and language preferences are kept from the media-type template.</p>
+              <h3 class="card__title">Custom format scores</h3>
+              <div class="table-wrap">
+                <table class="table">
+                  <thead><tr><th>Format</th><th>Score</th></tr></thead>
+                  <tbody>${formatRows.length === 0 ? `<tr><td colspan="2" class="text-muted">No custom formats yet — create some under Custom formats.</td></tr>` : formatRows}</tbody>
+                </table>
+              </div>
+              <p class="form__hint">Releases matching a format gain its score; higher totals rank first between equal qualities. 0 leaves the format unattached.</p>
               <div class="form__actions">
                 <button type="submit" class="button button--primary">Save profile</button>
                 <a href="/settings?section=quality-profiles" class="button button--ghost">Back to profiles</a>
@@ -581,7 +627,17 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const cutoff = Number.isFinite(cutoffRaw)
         ? Math.max(0, Math.min(profile.qualities.length - 1, Math.trunc(cutoffRaw) - 1))
         : profile.cutoff;
-      createReleasesRepository(deps.db).updateQualityProfile(id, { name, cutoff });
+      const repository = createReleasesRepository(deps.db);
+      repository.updateQualityProfile(id, { name, cutoff });
+      const scores = repository
+        .listCustomFormats()
+        .map((format) => {
+          const raw = formValue(form, `formatScore_${String(format.id)}`);
+          const parsed = raw === null ? 0 : Math.trunc(Number(raw));
+          return { formatId: format.id, score: Number.isFinite(parsed) ? parsed : 0 };
+        })
+        .filter((entry) => entry.score !== 0);
+      repository.setProfileFormatScores(id, scores);
       deps.logger.info("quality profile updated", { id });
       return redirectWithFlash("/settings?section=quality-profiles", {
         type: "success",
@@ -603,6 +659,98 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       return redirectWithFlash("/settings?section=quality-profiles", {
         type: "success",
         message: "Quality profile deleted.",
+      });
+    })
+    .post("/settings/custom-formats", async ({ request }): Promise<Response> => {
+      const form = await request.formData();
+      const name = formValue(form, "name")?.trim() ?? "";
+      if (name === "") {
+        return page(
+          deps,
+          `<div class="card"><h2 class="card__title">Format not created</h2><p class="form__error">Enter a name for the format.</p><a class="button" href="/settings?section=custom-formats">Back</a></div>`,
+          "Custom formats",
+          "/settings",
+          400,
+        );
+      }
+      createReleasesRepository(deps.db).createCustomFormat({
+        name,
+        conditions: conditionsFromForm(form),
+      });
+      deps.logger.info("custom format created", { name });
+      return redirectWithFlash("/settings?section=custom-formats", {
+        type: "success",
+        message: `Custom format "${name}" created.`,
+      });
+    })
+    .get("/settings/custom-formats/:id/edit", ({ params }): Response => {
+      const id = Number(params.id);
+      const format = createReleasesRepository(deps.db).findCustomFormat(id);
+      if (format === null) {
+        return errorPage(deps, "Custom format not found", "That format no longer exists.", 404);
+      }
+      const body = `<div class="settings">
+        ${sectionNav("custom-formats")}
+        <div class="settings__panel">
+          <article class="card">
+            <div class="section-head">
+              <h2 class="card__title">Edit custom format</h2>
+              <span class="section-head__meta">${frameCode(format.id)}</span>
+            </div>
+            <form method="post" action="/settings/custom-formats/${String(format.id)}/edit" class="form form--wide">
+              ${customFormatFormFields(format.conditions, format.name)}
+              <div class="form__actions">
+                <button type="submit" class="button button--primary">Save format</button>
+                <a href="/settings?section=custom-formats" class="button button--ghost">Back to formats</a>
+              </div>
+            </form>
+          </article>
+        </div>
+      </div>`;
+      return page(deps, body, "Edit custom format", "/settings");
+    })
+    .post("/settings/custom-formats/:id/edit", async ({ params, request }): Promise<Response> => {
+      const id = Number(params.id);
+      const form = await request.formData();
+      const name = formValue(form, "name")?.trim() ?? "";
+      const format = createReleasesRepository(deps.db).findCustomFormat(id);
+      if (format === null) {
+        return errorPage(deps, "Custom format not found", "That format no longer exists.", 404);
+      }
+      if (name === "") {
+        return page(
+          deps,
+          `<div class="card"><h2 class="card__title">Format not saved</h2><p class="form__error">Name is required.</p><a class="button" href="/settings/custom-formats/${String(id)}/edit">Back</a></div>`,
+          "Custom format",
+          "/settings",
+          400,
+        );
+      }
+      createReleasesRepository(deps.db).updateCustomFormat(id, {
+        name,
+        conditions: conditionsFromForm(form),
+      });
+      deps.logger.info("custom format updated", { id });
+      return redirectWithFlash("/settings?section=custom-formats", {
+        type: "success",
+        message: `Custom format "${name}" saved.`,
+      });
+    })
+    .post("/settings/custom-formats/:id/delete", ({ params }): Response => {
+      const id = Number(params.id);
+      const removed = createReleasesRepository(deps.db).deleteCustomFormat(id);
+      if (!removed) {
+        return errorPage(
+          deps,
+          "Custom format not found",
+          "That format has already been removed.",
+          404,
+        );
+      }
+      deps.logger.info("custom format deleted", { id });
+      return redirectWithFlash("/settings?section=custom-formats", {
+        type: "success",
+        message: "Custom format deleted.",
       });
     })
     .post("/settings/jobs/:name/run", async ({ params }): Promise<Response> => {

@@ -613,6 +613,8 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         releaseGroup: entry.parsed.releaseGroup,
         accepted: entry.accepted,
         reason: entry.reason,
+        customFormatScore: entry.customFormatScore,
+        matchedFormats: entry.matchedFormats,
         seeders: entry.release.seeders,
         peers: entry.release.peers,
         size: entry.release.size,

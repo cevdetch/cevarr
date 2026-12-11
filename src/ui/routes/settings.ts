@@ -37,6 +37,7 @@ const SECTIONS = [
   { id: "indexers", label: "Indexers" },
   { id: "download-clients", label: "Download clients" },
   { id: "quality-profiles", label: "Quality profiles" },
+  { id: "custom-formats", label: "Custom formats" },
   { id: "root-folders", label: "Root folders" },
   { id: "jobs", label: "Jobs" },
   { id: "blocklist", label: "Blocklist" },
@@ -541,6 +542,152 @@ export function qualityProfilesSettings(db: Database): string {
   </article>`;
 }
 
+function describeCondition(field: string, operator: string, value: string): string {
+  let op = "matches";
+  if (operator === "is") {
+    op = "is";
+  } else if (operator === "isNot") {
+    op = "is not";
+  } else if (operator === "contains") {
+    op = "contains";
+  } else if (operator === "notContains") {
+    op = "does not contain";
+  }
+  return `${field} ${op} "${value}"`;
+}
+
+export interface CustomFormatFormRow {
+  readonly field: string;
+  readonly operator: string;
+  readonly value: string;
+}
+
+const FORMAT_FIELD_OPTIONS: readonly { readonly value: string; readonly label: string }[] = [
+  { value: "resolution", label: "Resolution" },
+  { value: "source", label: "Source" },
+  { value: "codec", label: "Codec" },
+  { value: "hdr", label: "HDR" },
+  { value: "language", label: "Language" },
+  { value: "releaseGroup", label: "Release group" },
+  { value: "proper", label: "Proper (true/false)" },
+  { value: "repack", label: "Repack (true/false)" },
+  { value: "title", label: "Title (regex)" },
+];
+
+const FORMAT_OPERATOR_OPTIONS: readonly { readonly value: string; readonly label: string }[] = [
+  { value: "is", label: "is" },
+  { value: "isNot", label: "is not" },
+  { value: "contains", label: "contains" },
+  { value: "notContains", label: "does not contain" },
+  { value: "matches", label: "matches regex" },
+];
+
+function formatOptions(
+  options: readonly { readonly value: string; readonly label: string }[],
+  selected: string | null,
+): string {
+  return options
+    .map(
+      (option) =>
+        `<option value="${escapeHtml(option.value)}"${option.value === selected ? " selected" : ""}>${escapeHtml(option.label)}</option>`,
+    )
+    .join("");
+}
+
+function customFormatConditionRow(row: CustomFormatFormRow, index: number): string {
+  return `<tr>
+        <td>
+          <select name="field_${String(index)}" class="form__control">
+            <option value=""${row.field === "" ? " selected" : ""}></option>
+            ${formatOptions(FORMAT_FIELD_OPTIONS, row.field === "" ? null : row.field)}
+          </select>
+        </td>
+        <td>
+          <select name="operator_${String(index)}" class="form__control">
+            ${formatOptions(FORMAT_OPERATOR_OPTIONS, row.operator)}
+          </select>
+        </td>
+        <td><input name="value_${String(index)}" class="form__control" value="${escapeHtml(row.value)}" placeholder="e.g. BluRay" /></td>
+      </tr>`;
+}
+
+/** Name + condition rows shared by the create form and the edit page. Always padded so blank rows are available for new conditions. */
+export function customFormatFormFields(
+  rows: readonly CustomFormatFormRow[],
+  name: string | null,
+): string {
+  const padded: CustomFormatFormRow[] = [...rows];
+  while (padded.length < 4) {
+    padded.push({ field: "", operator: "is", value: "" });
+  }
+  const conditionRows = padded.map((row, index) => customFormatConditionRow(row, index)).join("");
+  return `<div class="form__field">
+        <label class="form__label" for="custom-format-name">Name</label>
+        <input id="custom-format-name" name="name" class="form__control" required placeholder="e.g. REMUX" value="${escapeHtml(name ?? "")}" />
+      </div>
+      <h3 class="card__title">Conditions (all must match)</h3>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Field</th><th>Operator</th><th>Value</th></tr></thead>
+          <tbody>${conditionRows}</tbody>
+        </table>
+      </div>
+      <p class="form__hint">Leave unused rows blank. All filled conditions must match.</p>`;
+}
+
+export function customFormatsSettings(db: Database): string {
+  const repository = createReleasesRepository(db);
+  const formats = repository.listCustomFormats();
+  const rows = formats
+    .map((format) => {
+      const conditions =
+        format.conditions.length === 0
+          ? `<span class="text-muted">no conditions</span>`
+          : format.conditions
+              .map((condition) =>
+                escapeHtml(describeCondition(condition.field, condition.operator, condition.value)),
+              )
+              .join(" AND ");
+      return `<tr>
+        <td><strong>${escapeHtml(format.name)}</strong></td>
+        <td>${conditions}</td>
+        <td>
+          <div class="flex gap-2">
+            <a class="button button--small" href="/settings/custom-formats/${String(format.id)}/edit">Edit</a>
+            <form method="post" action="/settings/custom-formats/${String(format.id)}/delete" data-confirm="Delete custom format ${escapeHtml(format.name)}? Scores using it will be removed.">
+              <button type="submit" class="button button--small button--danger">Delete</button>
+            </form>
+          </div>
+        </td>
+      </tr>`;
+    })
+    .join("");
+
+  return `<article class="card">
+    <div class="section-head">
+      <h2 class="card__title">Custom formats</h2>
+      <span class="section-head__meta">05 / standards</span>
+    </div>
+    <p class="text-muted">
+      A custom format is a set of conditions on a release (source, codec, HDR, proper, …).
+      Assign it a score on a quality profile: releases matching the format get that score
+      added, and higher scores rank first between releases of equal quality.
+    </p>
+    <form method="post" action="/settings/custom-formats" class="form form--wide mt-4">
+      ${customFormatFormFields([], null)}
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">Create format</button>
+      </div>
+    </form>
+    <div class="table-wrap">
+      <table class="table mt-4">
+        <thead><tr><th>Format</th><th>Conditions</th><th></th></tr></thead>
+        <tbody>${rows.length === 0 ? `<tr><td colspan="3" class="text-muted">No custom formats yet.</td></tr>` : rows}</tbody>
+      </table>
+    </div>
+  </article>`;
+}
+
 export function rootFoldersSettings(db: Database): string {
   const repository = createLibraryRepository(db);
   const folders = [...repository.findRootFolders("movies"), ...repository.findRootFolders("tv")];
@@ -797,6 +944,9 @@ export function settingsSection(options: {
     }
     case "quality-profiles": {
       return qualityProfilesSettings(options.db);
+    }
+    case "custom-formats": {
+      return customFormatsSettings(options.db);
     }
     case "root-folders": {
       return rootFoldersSettings(options.db);

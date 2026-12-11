@@ -202,6 +202,8 @@ export interface ManualSearchPageOptions {
     readonly language: string | null;
     readonly releaseGroup: string | null;
     readonly accepted: boolean;
+    readonly customFormatScore: number;
+    readonly matchedFormats: readonly string[];
     readonly reason: string | null;
     readonly seeders: number;
     readonly peers: number;

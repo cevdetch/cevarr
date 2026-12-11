@@ -163,6 +163,8 @@ export interface ManualSearchPageOptions {
     readonly releaseGroup: string | null;
     readonly accepted: boolean;
     readonly reason: string | null;
+    readonly customFormatScore: number;
+    readonly matchedFormats: readonly string[];
     readonly seeders: number;
     readonly peers: number;
     readonly size: number;
