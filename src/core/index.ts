@@ -101,6 +101,7 @@ export { createSeenReleases } from "./seen-releases";
 export type { SeenReleases } from "./seen-releases";
 export { createScheduler } from "./scheduler";
 export type { JobRegistry, JobRun } from "./scheduler";
+export { createEventBus } from "./events";
 export {
   resolutionRank,
   sourceRank,

@@ -25,6 +25,7 @@ import { APP_SETTINGS, createSettingsService } from "./core/settings";
 import { createScheduler, type JobRegistry } from "./core/scheduler";
 import { ALL_MODULES } from "./modules";
 import { downloadsRoutes } from "./modules/downloads/routes";
+import { createEventBus } from "./core/events";
 import { withShellRoutes } from "./ui/routes";
 
 export interface CreateCevarrAppDeps {
@@ -137,6 +138,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   );
 
   const seenReleases = createSeenReleases(db);
+  const eventBus = createEventBus();
 
   const moduleContext = {
     db,
@@ -152,6 +154,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     downloadsService,
     importPipeline,
     seenReleases,
+    publish: eventBus.publish,
   };
 
   const scheduler = createScheduler({ db, logger });

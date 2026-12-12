@@ -62,6 +62,7 @@ export interface ModuleContext {
   readonly downloadsService: DownloadService;
   readonly importPipeline: ImportPipeline;
   readonly seenReleases: SeenReleases;
+  readonly publish?: (event: AppEventName, payload: unknown) => void;
 }
 
 // Per-module dependency sets. Each module declares only what it actually uses,
@@ -111,6 +112,7 @@ export interface JobHandlerDeps {
   readonly logger: Logger;
   readonly metadata: MetadataProvider;
   readonly settings: SettingsService;
+  readonly publish?: (event: AppEventName, payload: unknown) => void;
 }
 
 export interface ModuleManifest {
