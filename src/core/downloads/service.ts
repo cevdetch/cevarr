@@ -37,6 +37,11 @@ export interface DownloadService {
    */
   readonly deleteForItem: (itemId: number, deleteFiles: boolean) => Promise<void>;
   readonly poll: () => Promise<void>;
+  /**
+   * Build a logged-in download client adapter for the given client row id.
+   * Centralizes client creation so routes and the service share one path.
+   */
+  readonly clientAdapter: (downloadClientId: number) => ReturnType<typeof createQbittorrentAdapter>;
 }
 
 interface DownloadServiceOptions {
@@ -567,5 +572,15 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     );
   }
 
-  return { grab, retryDownload, failDownload, pause, resume, delete: del, deleteForItem, poll };
+  return {
+    grab,
+    retryDownload,
+    failDownload,
+    pause,
+    resume,
+    delete: del,
+    deleteForItem,
+    poll,
+    clientAdapter,
+  };
 }

@@ -274,11 +274,14 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
         .filter((client) => client.enabled)
         .map(async (client) => {
           try {
-            const adapter = createQbittorrentAdapter({
-              baseUrl: client.baseUrl,
-              username: client.username,
-              password: client.password,
-            });
+            const adapter =
+              context.downloadsService === undefined
+                ? createQbittorrentAdapter({
+                    baseUrl: client.baseUrl,
+                    username: client.username,
+                    password: client.password,
+                  })
+                : context.downloadsService.clientAdapter(client.id);
             await adapter.login();
             const torrents = await adapter.listTorrents();
             for (const torrent of torrents) {
@@ -324,12 +327,8 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       }
       try {
         const client = context.downloads.findDownloadClient(download.downloadClientId);
-        if (client !== null) {
-          const adapter = createQbittorrentAdapter({
-            baseUrl: client.baseUrl,
-            username: client.username,
-            password: client.password,
-          });
+        if (client !== null && context.downloadsService !== undefined) {
+          const adapter = context.downloadsService.clientAdapter(download.downloadClientId);
           await adapter.login();
           await adapter.pauseTorrent(download.clientId);
         }
@@ -351,12 +350,8 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       }
       try {
         const client = context.downloads.findDownloadClient(download.downloadClientId);
-        if (client !== null) {
-          const adapter = createQbittorrentAdapter({
-            baseUrl: client.baseUrl,
-            username: client.username,
-            password: client.password,
-          });
+        if (client !== null && context.downloadsService !== undefined) {
+          const adapter = context.downloadsService.clientAdapter(download.downloadClientId);
           await adapter.login();
           await adapter.resumeTorrent(download.clientId);
         }
