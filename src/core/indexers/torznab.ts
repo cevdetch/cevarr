@@ -1,7 +1,7 @@
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import { parseXml, findChildren, findChild, childText, type XmlNode } from "./xml";
-import type { IndexerAdapter, IndexerCaps, Release, SearchOptions } from "./types";
+import type { IndexerAdapter, IndexerCaps, IndexerCategory, Release, SearchOptions } from "./types";
 
 function parseInt(value: string, fallback = 0): number {
   const parsed = Number(value);
@@ -36,7 +36,7 @@ function mapRelease(item: XmlNode, label: string): Release | null {
   let infohash: string | null = null;
   let guid: string | null = null;
   let link: string | null = null;
-  let category: string | null = null;
+  let category: { readonly id: string | null; readonly name: string } | null = null;
   let seeders = 0;
   let leechers = 0;
   let publishDate: string | null = null;
@@ -63,11 +63,16 @@ function mapRelease(item: XmlNode, label: string): Release | null {
         break;
       }
       case "link": {
+        // Download link; overridden below by magneturl if present, since qBittorrent
+        // wants the magnet where available.
         link = child.text;
         break;
       }
       case "category": {
-        category = child.text || readAttr(child, "name") || null;
+        category = {
+          id: readAttr(child, "name") || null,
+          name: child.text || readAttr(child, "name") || "",
+        };
         break;
       }
       case "pubDate": {
@@ -84,7 +89,7 @@ function mapRelease(item: XmlNode, label: string): Release | null {
           if (attrName === "infohash" || attrName === "infoHash") {
             infohash = attrValue;
           }
-          if (attrName === "magneturl" && link === null) {
+          if (attrName === "magneturl" && attrValue !== "") {
             link = attrValue;
           }
           if (attrName === "seeders") {
@@ -168,7 +173,7 @@ export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAda
         caps = root.name === "caps" ? root : findChild(root, "caps");
       }
       const searchModes: string[] = [];
-      const categories: string[] = [];
+      const categories: IndexerCategory[] = [];
       if (caps !== undefined) {
         const searching = findChild(caps, "searching") ?? caps;
         for (const mode of searching.children) {
@@ -184,19 +189,32 @@ export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAda
         }
         const categoryContainer = findChild(caps, "categories") ?? caps;
         for (const category of findChildren(categoryContainer, "category")) {
-          const value = readAttr(category, "name");
-          if (value !== "") {
-            categories.push(value);
+          const name = readAttr(category, "name");
+          if (name !== "") {
+            categories.push({ id: readAttr(category, "id") || null, name });
           }
         }
       }
       return { searchModes, categories };
     },
     search: async (searchOptions: SearchOptions): Promise<Release[]> => {
+      // Torznab modes: tvsearch/movie for scoped queries; plain search otherwise.
+      const mode =
+        searchOptions.mediaType === "tv" &&
+        searchOptions.seasonNumber !== undefined &&
+        searchOptions.episodeNumber !== undefined
+          ? "tvsearch"
+          : "search";
       const params: [string, string][] = [
-        ["t", "search"],
+        ["t", mode],
         ["q", searchOptions.query],
       ];
+      if (mode === "tvsearch") {
+        params.push(
+          ["season", String(searchOptions.seasonNumber)],
+          ["ep", String(searchOptions.episodeNumber)],
+        );
+      }
       const root = await getXml(params);
       const releases: Release[] = [];
       if (root !== null) {

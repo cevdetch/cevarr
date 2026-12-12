@@ -202,7 +202,7 @@ describe("createTorznabAdapter", () => {
     expect(caps.searchModes).toContain("search");
     expect(caps.searchModes).toContain("movie-search");
     expect(caps.searchModes).not.toContain("tv-search");
-    expect(caps.categories).toContain("Movies");
-    expect(caps.categories).toContain("TV");
+    expect(caps.categories).toContainEqual({ id: "2000", name: "Movies" });
+    expect(caps.categories).toContainEqual({ id: "5000", name: "TV" });
   });
 });

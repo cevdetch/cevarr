@@ -10,10 +10,15 @@ export interface IndexerRow {
   readonly consecutiveFailures: number;
   readonly lastTestedAt: string | null;
   readonly lastTestOk: boolean | null;
-  readonly categories: readonly string[];
+  readonly categories: readonly IndexerCategory[];
   readonly searchModes: readonly string[];
   readonly createdAt: string;
   readonly updatedAt: string;
+}
+
+export interface IndexerCategory {
+  readonly id: string | null;
+  readonly name: string;
 }
 
 export interface CreateIndexerInput {
@@ -38,7 +43,7 @@ export interface UpdateIndexerInput {
 
 export interface IndexerCaps {
   readonly searchModes: readonly string[];
-  readonly categories: readonly string[];
+  readonly categories: readonly IndexerCategory[];
 }
 
 export interface Release {
@@ -51,7 +56,7 @@ export interface Release {
   readonly infohash: string | null;
   readonly guid: string | null;
   readonly indexer: string;
-  readonly category: string | null;
+  readonly category: IndexerCategory | null;
   readonly publishDate: string | null;
   readonly link: string | null;
 }
@@ -60,6 +65,8 @@ export interface SearchOptions {
   readonly query: string;
   readonly mediaType: "movies" | "tv";
   readonly indexerIds?: readonly number[];
+  readonly seasonNumber?: number;
+  readonly episodeNumber?: number;
 }
 
 export interface IndexerHealth {

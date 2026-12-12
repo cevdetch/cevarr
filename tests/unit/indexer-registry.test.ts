@@ -4,7 +4,7 @@ import { createTestDatabase } from "../fixtures/database";
 import { runMigrations } from "../../src/core/migrations";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { createIndexerRegistry } from "../../src/core/indexers/registry";
-import type { IndexerAdapter } from "../../src/core/indexers/types";
+import type { IndexerAdapter, IndexerCaps } from "../../src/core/indexers/types";
 
 function freshDb(): Database {
   const { db } = createTestDatabase("cevarr-indexers-");
@@ -47,14 +47,11 @@ function makeAdapter(ok = true): IndexerAdapter {
     url: "http://example.com",
     mediaScope: "both",
     supports: () => true,
-    fetchCaps: async (): Promise<{
-      readonly searchModes: readonly string[];
-      readonly categories: readonly string[];
-    }> => {
+    fetchCaps: async (): Promise<IndexerCaps> => {
       if (!ok) {
         throw new Error("caps failed");
       }
-      return { searchModes: ["tvsearch"], categories: ["movies"] };
+      return { searchModes: ["tvsearch"], categories: [{ id: "1000", name: "Movies" }] };
     },
     search: async () => (ok ? [] : Promise.reject(new Error("boom"))),
     rssFeed: async () => [],

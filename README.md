@@ -107,11 +107,12 @@ Sites like The Pirate Bay or 1337x.to are HTML pages with no machine endpoint, s
 their base URLs can't be added directly (the same limitation Radarr and Sonarr
 have; the *arr stack solves it with a scraping proxy like Prowlarr or Jackett).
 
-| Indexer                        | Torznab URL                                                     | API key                  |
-| ------------------------------ | --------------------------------------------------------------- | ------------------------ |
-| Torlock                        | `https://www.torlock.com/torznab`                               | none                     |
-| Jackett (all configured sites) | `http://jackett:9117/api/v2.0/indexers/all/results/torznab/api` | Jackett dashboard key    |
-| SearchMagnetLink               | `https://www.searchmagnetlink.com/api`                          | free key from their site |
+| Indexer                        | Torznab URL                                                        | API key                  |
+| ------------------------------ | ------------------------------------------------------------------ | ------------------------ |
+| Torlock                        | `https://www.torlock.com/torznab`                                  | none                     |
+| Jackett (all configured sites) | `http://jackett:9117/api/v2.0/indexers/all/results/torznab/api`    | Jackett dashboard key    |
+| Jackett (per indexer)          | `http://jackett:9117/api/v2.0/indexers/{name}/results/torznab/api` | Jackett dashboard key    |
+| SearchMagnetLink               | `https://www.searchmagnetlink.com/api`                             | free key from their site |
 
 `compose.yaml` ships an optional Jackett service behind the `jackett` profile:
 
@@ -121,9 +122,13 @@ docker compose --profile jackett up -d
 ```
 
 Open http://localhost:9117, enable the sites you want (1337x, The Pirate Bay,
-TorrentGalaxy, YTS, EZTV…), then add the aggregate feed above in
-Settings → Indexers with the API key shown in the Jackett dashboard. Torlock
-works keyless as a direct Torznab feed, but its catalogue is small; Jackett is
+TorrentGalaxy, YTS, EZTV…), then add a feed in Settings → Indexers with the API key
+shown in the Jackett dashboard:
+
+- **Aggregate feed** — `http://jackett:9117/api/v2.0/indexers/all/results/torznab/api` — searches every configured Jackett indexer in one Cevarr indexer row (simplest setup; one result set, health/priority apply to the whole feed).
+- **Per-indexer feeds** — `http://jackett:9117/api/v2.0/indexers/{name}/results/torznab/api` — one Cevarr indexer row per Jackett tracker, so each gets its own caps, priority, and health tracking (preferred once you run several trackers).
+
+Torlock works keyless as a direct Torznab feed, but its catalogue is small; Jackett is
 the reliable way to reach the big sites.
 
 Tag releases for a movie is searched as "`<title> <year>`", so titles from TMDB

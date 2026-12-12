@@ -3,6 +3,7 @@ import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import { createTorznabAdapter } from "./torznab";
 import type {
+  IndexerCategory,
   IndexerRow,
   CreateIndexerInput,
   UpdateIndexerInput,
@@ -58,6 +59,20 @@ function parseJsonArray(value: string): readonly string[] {
   return parsed.filter((item): item is string => typeof item === "string");
 }
 
+function parseCategoryArray(value: string): readonly IndexerCategory[] {
+  const parsed: unknown = JSON.parse(value);
+  if (!Array.isArray(parsed)) {
+    return [];
+  }
+  return parsed.filter((item): item is IndexerCategory => {
+    if (typeof item !== "object" || item === null) {
+      return false;
+    }
+    const record = item as Record<string, unknown>;
+    return typeof record.name === "string" && (record.id === null || typeof record.id === "string");
+  });
+}
+
 function mapRow(row: IndexerDbRow): IndexerRow {
   return {
     id: row.id,
@@ -71,7 +86,7 @@ function mapRow(row: IndexerDbRow): IndexerRow {
     consecutiveFailures: row.consecutive_failures,
     lastTestedAt: row.last_tested_at,
     lastTestOk: row.last_test_ok === null ? null : row.last_test_ok !== 0,
-    categories: parseJsonArray(row.categories),
+    categories: parseCategoryArray(row.categories),
     searchModes: parseJsonArray(row.search_modes),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -83,6 +98,22 @@ export function createIndexerRegistry(
   logger: Logger,
   settings: SettingsService,
 ): IndexerRegistry {
+  const lastSearchAt = new Map<number, number>();
+
+  async function waitForRateLimit(row: IndexerRow): Promise<void> {
+    const { rateLimitMs } = row;
+    if (rateLimitMs <= 0) {
+      return;
+    }
+    const now = Date.now();
+    const last = lastSearchAt.get(row.id) ?? 0;
+    const wait = rateLimitMs - (now - last);
+    if (wait > 0) {
+      await Bun.sleep(wait);
+    }
+    lastSearchAt.set(row.id, Date.now());
+  }
+
   function adapterForRow(row: IndexerRow): IndexerAdapter {
     return createTorznabAdapter({
       id: String(row.id),
@@ -191,8 +222,13 @@ export function createIndexerRegistry(
         return false;
       }
       let ok = false;
+      let categories: readonly IndexerCategory[] = [];
+      let searchModes: readonly string[] = [];
       try {
-        await adapter.fetchCaps();
+        const { categories: fetchedCategories, searchModes: fetchedSearchModes } =
+          await adapter.fetchCaps();
+        categories = fetchedCategories;
+        searchModes = fetchedSearchModes;
         ok = true;
       } catch (error) {
         logger.error("indexer test failed", { id, name: row.name, error });
@@ -203,6 +239,16 @@ export function createIndexerRegistry(
       }
       const failures = ok ? 0 : current.consecutiveFailures + 1;
       this.setHealth(id, failures, ok);
+      if (ok) {
+        db.prepare(
+          `UPDATE indexers SET categories = ?, search_modes = ?, updated_at = ? WHERE id = ?`,
+        ).run(
+          JSON.stringify(categories),
+          JSON.stringify(searchModes),
+          new Date().toISOString(),
+          id,
+        );
+      }
       return ok;
     },
 
@@ -257,6 +303,8 @@ export function createIndexerRegistry(
           await runWorker();
           return;
         }
+
+        await waitForRateLimit(row);
 
         const controller = new AbortController();
         const timeoutId = setTimeout(() => {
