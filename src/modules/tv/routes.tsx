@@ -1,7 +1,12 @@
+/* eslint-disable import/max-dependencies -- tv routes compose module services */
+/* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { TvDeps } from "../../core/modules";
 import type { Release } from "../../core/indexers/types";
+import { registerSnapshot } from "../../core/undo";
 import { htmlPage } from "../../ui/layout";
-import { escapeHtml } from "../../ui/html";
+import { errorPage } from "../../ui/routes/responses";
+import { asString, escapeHtml } from "../../ui/html";
+import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
 import { redirectTo } from "../../core/errors";
 import { defaultTvProfile, rankReleases } from "../../core/releases";
@@ -112,43 +117,63 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         );
       }
       const list = results
-        .map(
-          (result) => `<tr>
-            <td>
-              <strong>${escapeHtml(result.name)}</strong>
-              <span class="table__sub">${escapeHtml(result.overview)}</span>
-            </td>
-            <td>${escapeHtml(result.firstAirDate ?? "—")}</td>
-            <td class="table__num">
-              <a href="/tv/add/${escapeHtml(result.id)}/configure" class="button button--small button--primary">Configure</a>
-            </td>
-          </tr>`,
+        .map((result) =>
+          asString(
+            <tr>
+              <td>
+                <strong>{escapeHtml(result.name)}</strong>
+                <span class="table__sub">{escapeHtml(result.overview)}</span>
+              </td>
+              <td>{escapeHtml(result.firstAirDate ?? "—")}</td>
+              <td class="table__num">
+                <a
+                  href={`/tv/add/${result.id}/configure`}
+                  class="button button--small button--primary"
+                >
+                  Configure
+                </a>
+              </td>
+            </tr>,
+          ),
         )
         .join("");
-      const body = `
+      const body = asString(
         <article class="card">
           <div class="section-head">
-            <h2 class="card__title">Add series — results for "${escapeHtml(query)}"</h2>
-            <span class="section-head__meta">${String(results.length)} matches</span>
+            <h2 class="card__title">Add series — results for &quot;{escapeHtml(query)}&quot;</h2>
+            <span class="section-head__meta">{String(results.length)} matches</span>
           </div>
-          ${
-            list === ""
-              ? `<div class="empty">
-                  <p class="empty__code">NO MATCH</p>
-                  <h3 class="empty__title">Nothing found</h3>
-                  <p class="empty__text">TMDB returned no series for "${escapeHtml(query)}". Try the original title or a shorter query.</p>
-                  <a class="button button--primary" href="/tv/add">New search</a>
-                </div>`
-              : `<div class="table-wrap">
-                  <table class="table">
-                    <thead><tr><th>Series</th><th>First air date</th><th class="table__num"></th></tr></thead>
-                    <tbody>${list}</tbody>
-                  </table>
-                </div>`
-          }
-          <p class="form__hint mt-4"><a href="/tv/add">New search</a></p>
-        </article>
-      `;
+          {list === "" ? (
+            <div class="empty">
+              <p class="empty__code">NO MATCH</p>
+              <h3 class="empty__title">Nothing found</h3>
+              <p class="empty__text">
+                TMDB returned no series for &quot;{escapeHtml(query)}&quot;. Try the original title
+                or a shorter query.
+              </p>
+              <a class="button button--primary" href="/tv/add">
+                New search
+              </a>
+            </div>
+          ) : (
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Series</th>
+                    <th>First air date</th>
+                    <th class="table__num"></th>
+                  </tr>
+                </thead>
+                <tbody>{list}</tbody>
+              </table>
+            </div>
+          )}
+          <p class="form__hint mt-4">
+            <a href="/tv/add">New search</a>
+          </p>
+        </article>,
+      );
       return htmlPage(body, {
         title: "Add series",
         active: "/tv/add",
@@ -164,7 +189,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       }
       return new Response(null, {
         status: 303,
-        headers: { Location: `/tv/add/${escapeHtml(providerId)}/configure` },
+        headers: { Location: `/tv/add/${providerId}/configure` },
       });
     })
     .get("/tv/add/:providerId/configure", async ({ params }): Promise<Response> => {
@@ -343,9 +368,13 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       try {
         await service.refreshSeriesMetadata(itemId);
       } catch (error) {
-        return new Response(
-          `Failed to refresh metadata: ${error instanceof Error ? error.message : "unknown error"}.`,
-          { status: 502 },
+        const detail = error instanceof Error ? error.message : "unknown error";
+        return errorPage(
+          { settings: context.settings },
+          "Metadata refresh failed",
+          `Cevarr could not refresh this series from TMDB. ${detail}. Check the TMDB API key in Settings → Metadata, then try the refresh again.`,
+          502,
+          { href: `/tv/${String(itemId)}`, label: "Back to series" },
         );
       }
       const response = redirectTo(`/tv/${itemId}`);
@@ -467,20 +496,91 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         });
       }
 
+      const itemRow = context.library.findItemById(itemId);
+      const seasonRows = context.library.findSeasonsBySeries(itemId);
+      const episodeRows = context.library.findEpisodesBySeries(itemId);
+      const token =
+        itemRow !== null && !deleteFiles
+          ? registerSnapshot({
+              kind: "item",
+              module: "tv",
+              item: itemRow,
+              movie: null,
+              series: detail.series,
+              seasons: seasonRows.map((season) => ({
+                seasonNumber: season.seasonNumber,
+                title: season.title,
+                overview: season.overview,
+                posterPath: season.posterPath,
+                monitored: season.monitored,
+                episodes: episodeRows
+                  .filter((episode) => episode.seasonId === season.id)
+                  .map((episode) => ({
+                    episodeNumber: episode.episodeNumber,
+                    absoluteNumber: episode.absoluteNumber,
+                    title: episode.title,
+                    airDate: episode.airDate,
+                    overview: episode.overview,
+                    stillPath: episode.stillPath,
+                    monitored: episode.monitored,
+                    tvdbSeasonNumber: episode.tvdbSeasonNumber,
+                    tvdbEpisodeNumber: episode.tvdbEpisodeNumber,
+                    tvdbEpisodeId: episode.tvdbEpisodeId,
+                  })),
+              })),
+            })
+          : undefined;
+
       const removed = await service.deleteSeries({ itemId, deleteFiles });
       if (!removed) {
         return htmlPage(
-          `<article class="card"><h2 class="card__title">Delete series</h2><p class="form__error">Item ${itemId} could not be deleted.</p><a href="/tv" class="button">Back</a></article>`,
+          asString(
+            <article class="card">
+              <h2 class="card__title">Delete series</h2>
+              <p class="form__error">Item {String(itemId)} could not be deleted.</p>
+              <a href="/tv" class="button">
+                Back
+              </a>
+            </article>,
+          ),
           { title: "TV", active: "/tv", settings: context.settings },
         );
       }
 
-      const response = redirectTo("/tv");
-      response.headers.append(
-        "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Deleted "${detail.item.title}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
-      );
-      return response;
+      return redirectWithFlash("/tv", {
+        type: "success",
+        message: `Deleted "${detail.item.title}".`,
+        ...(token === undefined
+          ? {}
+          : { action: { href: `/undo/${token}`, label: "Undo", method: "post" as const } }),
+      });
+    })
+    .post("/tv/:id/monitor", async ({ request, params }): Promise<Response> => {
+      const form = await request.formData();
+      const monitor = form.get("monitor") === "true";
+      const ids = form.getAll("ids").map(Number);
+      if (ids.length === 0) {
+        ids.push(Number(params.id));
+      }
+      const previous = new Map<number, boolean>();
+      for (const id of ids) {
+        if (Number.isFinite(id)) {
+          const existing = context.library.findItemById(id);
+          if (existing !== null) {
+            previous.set(id, existing.monitor);
+          }
+          context.library.updateItemMonitor(id, monitor);
+        }
+      }
+      const count = ids.filter((id) => Number.isFinite(id)).length;
+      const token = registerSnapshot({ kind: "monitor", module: "tv", previous });
+      return redirectWithFlash("/tv", {
+        type: "success",
+        message: monitor
+          ? `Monitoring enabled for ${count} ${count === 1 ? "series" : "series"}.`
+          : `Monitoring disabled for ${count} ${count === 1 ? "series" : "series"}.`,
+        action: { href: `/undo/${token}`, label: "Undo", method: "post" },
+      });
     })
     .post("/tv/:id/seasons/:seasonId/monitor", ({ params }): Response => {
       const seasonId = Number(params.seasonId);
@@ -528,7 +628,15 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       const item = context.library.findItemById(itemId);
       if (item === null) {
         return htmlPage(
-          `<article class="card"><h2 class="card__title">TV item not found</h2><p class="form__error">Item ${itemId} does not exist.</p><a href="/tv" class="button">Back</a></article>`,
+          asString(
+            <article class="card">
+              <h2 class="card__title">TV item not found</h2>
+              <p class="form__error">Item {String(itemId)} does not exist.</p>
+              <a href="/tv" class="button">
+                Back
+              </a>
+            </article>,
+          ),
           { title: "TV", active: "/tv", settings: context.settings },
         );
       }
@@ -664,23 +772,47 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       } catch (error) {
         const message = error instanceof Error ? error.message : "Failed to grab.";
         if (message === "Release already grabbed.") {
-          return new Response("Release already grabbed.", { status: 409 });
+          return errorPage(
+            { settings: context.settings },
+            "Release already grabbed",
+            `"${title}" is already in the queue. Nothing was sent twice.`,
+            409,
+            { href: "/queue", label: "Open queue" },
+          );
         }
-        if (message === "No default download client configured.") {
-          return new Response("No default download client configured.", { status: 400 });
+        if (
+          message === "No default download client configured." ||
+          message.startsWith("No download client configured") ||
+          message.startsWith("Download client")
+        ) {
+          return errorPage(
+            { settings: context.settings },
+            "No download client ready",
+            `${message} Add a download client and mark it as the default in Settings → Download clients, then grab the release again.`,
+            400,
+            { href: "/settings?section=download-clients", label: "Configure download clients" },
+          );
         }
-        if (message.startsWith("No download client configured")) {
-          return new Response(message, { status: 400 });
-        }
-        if (message.startsWith("Download client")) {
-          return new Response(message, { status: 400 });
-        }
-        return new Response(`Failed to send to download client: ${message}.`, { status: 502 });
+        return errorPage(
+          { settings: context.settings },
+          "Could not send to download client",
+          `Cevarr could not hand "${title}" to your download client. ${message}. Check that the client is reachable in Settings → Download clients, then try the grab again.`,
+          502,
+          { href: `/tv/${String(itemId)}/search`, label: "Back to manual search" },
+        );
       }
 
       set.status = 200;
       return new Response(
-        `<article class="card"><h2 class="card__title">Grabbed</h2><p class="text-muted">Sent "${escapeHtml(title)}" to the download client.</p><a href="/tv/${itemId}/search" class="button">Back</a></article>`,
+        asString(
+          <article class="card">
+            <h2 class="card__title">Grabbed</h2>
+            <p class="text-muted">Sent &quot;{escapeHtml(title)}&quot; to the download client.</p>
+            <a href={`/tv/${String(itemId)}/search`} class="button">
+              Back
+            </a>
+          </article>,
+        ),
         { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
       );
     })
@@ -689,7 +821,15 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       const item = context.library.findItemById(itemId);
       if (item === null) {
         return htmlPage(
-          `<article class="card"><h2 class="card__title">TV item not found</h2><p class="form__error">Item ${itemId} does not exist.</p><a href="/tv" class="button">Back</a></article>`,
+          asString(
+            <article class="card">
+              <h2 class="card__title">TV item not found</h2>
+              <p class="form__error">Item {String(itemId)} does not exist.</p>
+              <a href="/tv" class="button">
+                Back
+              </a>
+            </article>,
+          ),
           { title: "TV", active: "/tv", settings: context.settings },
         );
       }
@@ -738,8 +878,12 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           itemTitle: item.title,
           module: "tv",
           downloads,
-          error: `Import failed: ${escapeHtml(error instanceof Error ? error.message : "unknown error")}`,
-        })}<a href="/tv/${itemId}/import" class="button">Try again</a>`;
+          error: `Import failed: ${error instanceof Error ? error.message : "unknown error"}`,
+        })}${asString(
+          <a href={`/tv/${String(itemId)}/import`} class="button">
+            Try again
+          </a>,
+        )}`;
         return htmlPage(body, { title: "Import", active: "/tv", settings: context.settings });
       }
     });

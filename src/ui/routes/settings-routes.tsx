@@ -16,8 +16,9 @@ import {
   isCustomFormatCondition,
   type CustomFormatCondition,
 } from "../../core/releases";
-import { escapeHtml, frameCode } from "../html";
+import { asString, escapeHtml, frameCode } from "../html";
 import { redirectWithFlash } from "../flash";
+import { registerSnapshot } from "../../core/undo";
 import {
   aboutSettings,
   customFormatFormFields,
@@ -115,7 +116,15 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         set.status = 400;
         return page(
           deps,
-          `<div class="card"><h2 class="card__title">Nothing to save</h2><p class="text-muted">Fill in a field before saving.</p><a class="button" href="/settings">Back to settings</a></div>`,
+          asString(
+            <div class="card">
+              <h2 class="card__title">Nothing to save</h2>
+              <p class="text-muted">Fill in a field before saving.</p>
+              <a class="button" href="/settings">
+                Back to settings
+              </a>
+            </div>,
+          ),
           "Settings",
           "/settings",
           400,
@@ -131,7 +140,17 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         set.status = 400;
         return page(
           deps,
-          `<div class="card"><h2 class="card__title">Could not save</h2><p class="form__error">${escapeHtml(error instanceof Error ? error.message : "Unknown setting.")}</p><a class="button" href="/settings">Back to settings</a></div>`,
+          asString(
+            <div class="card">
+              <h2 class="card__title">Could not save</h2>
+              <p class="form__error">
+                {escapeHtml(error instanceof Error ? error.message : "Unknown setting.")}
+              </p>
+              <a class="button" href="/settings">
+                Back to settings
+              </a>
+            </div>,
+          ),
           "Settings",
           "/settings",
           400,
@@ -139,7 +158,13 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       }
 
       deps.logger.info("settings saved", { keys: pairs.map(([pairKey]) => pairKey) });
-      return redirectWithFlash("/", { type: "success", message: "Settings saved." });
+      let section = "/settings?section=general";
+      if (key !== null && key.startsWith("metadata.")) {
+        section = "/settings?section=metadata";
+      } else if (key !== null && (key.startsWith("downloads.") || key.startsWith("imports."))) {
+        section = "/settings?section=download-clients";
+      }
+      return redirectWithFlash(section, { type: "success", message: "Settings saved." });
     })
     .post("/settings/indexers", async ({ request }): Promise<Response> => {
       const form = await request.formData();
@@ -151,7 +176,15 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       if (name === "" || url === "") {
         return page(
           deps,
-          `<div class="card"><h2 class="card__title">Indexer not added</h2><p class="form__error">Name and URL are required.</p><a class="button" href="/settings?section=indexers">Back</a></div>`,
+          asString(
+            <div class="card">
+              <h2 class="card__title">Indexer not added</h2>
+              <p class="form__error">Name and URL are required.</p>
+              <a class="button" href="/settings?section=indexers">
+                Back
+              </a>
+            </div>,
+          ),
           "Indexers",
           "/settings",
           400,
@@ -172,7 +205,17 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       } catch (error) {
         return page(
           deps,
-          `<div class="card"><h2 class="card__title">Indexer not added</h2><p class="form__error">${escapeHtml(error instanceof Error ? error.message : "Unknown error.")}</p><a class="button" href="/settings?section=indexers">Back</a></div>`,
+          asString(
+            <div class="card">
+              <h2 class="card__title">Indexer not added</h2>
+              <p class="form__error">
+                {escapeHtml(error instanceof Error ? error.message : "Unknown error.")}
+              </p>
+              <a class="button" href="/settings?section=indexers">
+                Back
+              </a>
+            </div>,
+          ),
           "Indexers",
           "/settings",
           400,
@@ -250,11 +293,13 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       if (indexer === null) {
         return errorPage(deps, "Indexer not found", "That indexer has already been removed.", 404);
       }
+      const token = registerSnapshot({ kind: "indexer", indexer });
       registry.remove(id);
       deps.logger.info("indexer removed", { id });
       return redirectWithFlash("/settings?section=indexers", {
         type: "success",
         message: `Indexer "${indexer.name}" removed.`,
+        action: { href: `/undo/${token}`, label: "Undo", method: "post" },
       });
     })
     .post("/settings/indexers/:id/test", async ({ params }): Promise<Response> => {
@@ -287,7 +332,15 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       if (name === "" || baseUrl === "") {
         return page(
           deps,
-          `<div class="card"><h2 class="card__title">Client not added</h2><p class="form__error">Name and base URL are required.</p><a class="button" href="/settings?section=download-clients">Back</a></div>`,
+          asString(
+            <div class="card">
+              <h2 class="card__title">Client not added</h2>
+              <p class="form__error">Name and base URL are required.</p>
+              <a class="button" href="/settings?section=download-clients">
+                Back
+              </a>
+            </div>,
+          ),
           "Download clients",
           "/settings",
           400,
@@ -311,7 +364,17 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       } catch (error) {
         return page(
           deps,
-          `<div class="card"><h2 class="card__title">Client not added</h2><p class="form__error">${escapeHtml(error instanceof Error ? error.message : "Unknown error.")}</p><a class="button" href="/settings?section=download-clients">Back</a></div>`,
+          asString(
+            <div class="card">
+              <h2 class="card__title">Client not added</h2>
+              <p class="form__error">
+                {escapeHtml(error instanceof Error ? error.message : "Unknown error.")}
+              </p>
+              <a class="button" href="/settings?section=download-clients">
+                Back
+              </a>
+            </div>,
+          ),
           "Download clients",
           "/settings",
           400,
@@ -437,7 +500,11 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
     })
     .post("/settings/download-clients/:id/delete", ({ params }): Response => {
       const id = Number(params.id);
-      const removed = createDownloadRepository(deps.db).deleteDownloadClient(id);
+      const repository = createDownloadRepository(deps.db);
+      const client = repository.findDownloadClient(id);
+      const token =
+        client === null ? undefined : registerSnapshot({ kind: "downloadClient", client });
+      const removed = repository.deleteDownloadClient(id);
       if (!removed) {
         return errorPage(
           deps,
@@ -450,6 +517,9 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       return redirectWithFlash("/settings?section=download-clients", {
         type: "success",
         message: "Download client removed.",
+        ...(token === undefined
+          ? {}
+          : { action: { href: `/undo/${token}`, label: "Undo", method: "post" as const } }),
       });
     })
     .post("/settings/root-folders", async ({ request }): Promise<Response> => {
@@ -459,7 +529,15 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       if ((module !== "tv" && module !== "movies") || path === "") {
         return page(
           deps,
-          `<div class="card"><h2 class="card__title">Folder not added</h2><p class="form__error">Choose a module and enter an absolute path.</p><a class="button" href="/settings?section=root-folders">Back</a></div>`,
+          asString(
+            <div class="card">
+              <h2 class="card__title">Folder not added</h2>
+              <p class="form__error">Choose a module and enter an absolute path.</p>
+              <a class="button" href="/settings?section=root-folders">
+                Back
+              </a>
+            </div>,
+          ),
           "Root folders",
           "/settings",
           400,
@@ -470,7 +548,17 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       } catch (error) {
         return page(
           deps,
-          `<div class="card"><h2 class="card__title">Folder not added</h2><p class="form__error">${escapeHtml(error instanceof Error ? error.message : "The path may already exist.")}</p><a class="button" href="/settings?section=root-folders">Back</a></div>`,
+          asString(
+            <div class="card">
+              <h2 class="card__title">Folder not added</h2>
+              <p class="form__error">
+                {escapeHtml(error instanceof Error ? error.message : "The path may already exist.")}
+              </p>
+              <a class="button" href="/settings?section=root-folders">
+                Back
+              </a>
+            </div>,
+          ),
           "Root folders",
           "/settings",
           400,
@@ -495,11 +583,13 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           404,
         );
       }
+      const token = registerSnapshot({ kind: "rootFolder", folder });
       library.deleteRootFolder(id);
       deps.logger.info("root folder removed", { id, path: folder.path });
       return redirectWithFlash("/settings?section=root-folders", {
         type: "success",
         message: "Root folder removed.",
+        action: { href: `/undo/${token}`, label: "Undo", method: "post" },
       });
     })
     .post("/settings/quality-profiles", async ({ request }): Promise<Response> => {
@@ -509,7 +599,15 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       if (name === "" || (mediaType !== "tv" && mediaType !== "movies")) {
         return page(
           deps,
-          `<div class="card"><h2 class="card__title">Profile not created</h2><p class="form__error">Enter a name and choose a media type.</p><a class="button" href="/settings?section=quality-profiles">Back</a></div>`,
+          asString(
+            <div class="card">
+              <h2 class="card__title">Profile not created</h2>
+              <p class="form__error">Enter a name and choose a media type.</p>
+              <a class="button" href="/settings?section=quality-profiles">
+                Back
+              </a>
+            </div>,
+          ),
           "Quality profiles",
           "/settings",
           400,
@@ -538,13 +636,25 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         return errorPage(deps, "Quality profile not found", "That profile no longer exists.", 404);
       }
       const qualityRows = profile.qualities
-        .map(
-          (quality, index) => `<tr>
-            <td class="table__num">${String(index + 1)}</td>
-            <td>${escapeHtml(quality.resolution)}</td>
-            <td>${escapeHtml(quality.source)}</td>
-            <td><input id="quality-delay-${String(index)}" name="qualityDelay_${String(index)}" type="number" min="0" step="1" class="form__control" value="${String(profile.qualityDelays[index] ?? 0)}" /></td>
-          </tr>`,
+        .map((quality, index) =>
+          asString(
+            <tr>
+              <td class="table__num">{String(index + 1)}</td>
+              <td>{escapeHtml(quality.resolution)}</td>
+              <td>{escapeHtml(quality.source)}</td>
+              <td>
+                <input
+                  id={`quality-delay-${String(index)}`}
+                  name={`qualityDelay_${String(index)}`}
+                  type="number"
+                  min="0"
+                  step="1"
+                  class="form__control"
+                  value={String(profile.qualityDelays[index] ?? 0)}
+                />
+              </td>
+            </tr>,
+          ),
         )
         .join("");
       const scoreByFormatId = new Map(
@@ -557,54 +667,138 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
             format.conditions.length === 0
               ? "no conditions"
               : format.conditions.map((c) => `${c.field} ${c.operator} "${c.value}"`).join(" AND ");
-          return `<tr>
-            <td><strong>${escapeHtml(format.name)}</strong><span class="table__sub">${escapeHtml(conditions)}</span></td>
-            <td><input id="format-score-${String(format.id)}" name="formatScore_${String(format.id)}" type="number" step="1" class="form__control" value="${String(scoreByFormatId.get(format.id) ?? 0)}" /></td>
-          </tr>`;
+          return asString(
+            <tr>
+              <td>
+                <strong>{escapeHtml(format.name)}</strong>
+                <span class="table__sub">{escapeHtml(conditions)}</span>
+              </td>
+              <td>
+                <input
+                  id={`format-score-${String(format.id)}`}
+                  name={`formatScore_${String(format.id)}`}
+                  type="number"
+                  step="1"
+                  class="form__control"
+                  value={String(scoreByFormatId.get(format.id) ?? 0)}
+                />
+              </td>
+            </tr>,
+          );
         })
         .join("");
-      const body = `<div class="settings">
-        ${sectionNav("quality-profiles")}
-        <div class="settings__panel">
-          <article class="card">
-            <div class="section-head">
-              <h2 class="card__title">Edit quality profile</h2>
-              <span class="section-head__meta">${frameCode(profile.id)}</span>
-            </div>
-            <form method="post" action="/settings/quality-profiles/${String(profile.id)}" class="form form--wide">
-              <div class="form__field">
-                <label class="form__label" for="profile-name">Name</label>
-                <input id="profile-name" name="name" class="form__control" required value="${escapeHtml(profile.name)}" />
+      const body = asString(
+        <div class="settings">
+          {sectionNav("quality-profiles")}
+          <div class="settings__panel">
+            <article class="card">
+              <div class="section-head">
+                <h2 class="card__title">Edit quality profile</h2>
+                <span class="section-head__meta">{frameCode(profile.id)}</span>
               </div>
-              <div class="form__field">
-                <label class="form__label" for="profile-cutoff">Cutoff rank</label>
-                <input id="profile-cutoff" name="cutoff" type="number" min="1" max="${String(profile.qualities.length)}" class="form__control" value="${String(profile.cutoff + 1)}" required />
-                <p class="form__hint">Stops upgrades once a file reaches this rank. Rank 1 is the top of the ladder.</p>
-              </div>
-              <h3 class="card__title">Qualities</h3>
-              <div class="table-wrap">
-                <table class="table">
-                  <thead><tr><th class="table__num">#</th><th>Resolution</th><th>Source</th><th>Delay (min)</th></tr></thead>
-                  <tbody>${qualityRows.length === 0 ? `<tr><td colspan="4" class="text-muted">No qualities.</td></tr>` : qualityRows}</tbody>
-                </table>
-              </div>
-              <p class="form__hint">Codec, HDR and language preferences are kept from the media-type template. A rung's delay holds below-cutoff releases of that quality as stopgaps until they have been seen that long — 0 falls back to the global delay in Download clients.</p>
-              <h3 class="card__title">Custom format scores</h3>
-              <div class="table-wrap">
-                <table class="table">
-                  <thead><tr><th>Format</th><th>Score</th></tr></thead>
-                  <tbody>${formatRows.length === 0 ? `<tr><td colspan="2" class="text-muted">No custom formats yet — create some under Custom formats.</td></tr>` : formatRows}</tbody>
-                </table>
-              </div>
-              <p class="form__hint">Releases matching a format gain its score; higher totals rank first between equal qualities. 0 leaves the format unattached.</p>
-              <div class="form__actions">
-                <button type="submit" class="button button--primary">Save profile</button>
-                <a href="/settings?section=quality-profiles" class="button button--ghost">Back to profiles</a>
-              </div>
-            </form>
-          </article>
-        </div>
-      </div>`;
+              <form
+                method="post"
+                action={`/settings/quality-profiles/${String(profile.id)}`}
+                class="form form--wide"
+              >
+                <div class="form__field">
+                  <label class="form__label" for="profile-name">
+                    Name
+                  </label>
+                  <input
+                    id="profile-name"
+                    name="name"
+                    class="form__control"
+                    required
+                    value={profile.name}
+                  />
+                </div>
+                <div class="form__field">
+                  <label class="form__label" for="profile-cutoff">
+                    Cutoff rank
+                  </label>
+                  <input
+                    id="profile-cutoff"
+                    name="cutoff"
+                    type="number"
+                    min="1"
+                    max={String(profile.qualities.length)}
+                    class="form__control"
+                    value={String(profile.cutoff + 1)}
+                    required
+                  />
+                  <p class="form__hint">
+                    Stops upgrades once a file reaches this rank. Rank 1 is the top of the ladder.
+                  </p>
+                </div>
+                <h3 class="card__title">Qualities</h3>
+                <div class="table-wrap">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th class="table__num">#</th>
+                        <th>Resolution</th>
+                        <th>Source</th>
+                        <th>Delay (min)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {qualityRows.length === 0 ? (
+                        <tr>
+                          <td colspan="4" class="text-muted">
+                            No qualities.
+                          </td>
+                        </tr>
+                      ) : (
+                        qualityRows
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                <p class="form__hint">
+                  Codec, HDR and language preferences are kept from the media-type template. A
+                  rung's delay holds below-cutoff releases of that quality as stopgaps until they
+                  have been seen that long — 0 falls back to the global delay in Download clients.
+                </p>
+                <h3 class="card__title">Custom format scores</h3>
+                <div class="table-wrap">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>Format</th>
+                        <th>Score</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {formatRows.length === 0 ? (
+                        <tr>
+                          <td colspan="2" class="text-muted">
+                            No custom formats yet — create some under Custom formats.
+                          </td>
+                        </tr>
+                      ) : (
+                        formatRows
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                <p class="form__hint">
+                  Releases matching a format gain its score; higher totals rank first between equal
+                  qualities. 0 leaves the format unattached.
+                </p>
+                <div class="form__actions">
+                  <button type="submit" class="button button--primary">
+                    Save profile
+                  </button>
+                  <a href="/settings?section=quality-profiles" class="button button--ghost">
+                    Back to profiles
+                  </a>
+                </div>
+              </form>
+            </article>
+          </div>
+        </div>,
+      );
       return page(deps, body, "Edit quality profile", "/settings");
     })
     .post("/settings/quality-profiles/:id", async ({ params, request }): Promise<Response> => {
@@ -619,7 +813,15 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       if (name === "") {
         return page(
           deps,
-          `<div class="card"><h2 class="card__title">Profile not saved</h2><p class="form__error">Name is required.</p><a class="button" href="/settings/quality-profiles/${String(id)}">Back</a></div>`,
+          asString(
+            <div class="card">
+              <h2 class="card__title">Profile not saved</h2>
+              <p class="form__error">Name is required.</p>
+              <a class="button" href={`/settings/quality-profiles/${String(id)}`}>
+                Back
+              </a>
+            </div>,
+          ),
           "Quality profile",
           "/settings",
           400,
@@ -652,7 +854,11 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
     })
     .post("/settings/quality-profiles/:id/delete", ({ params }): Response => {
       const id = Number(params.id);
-      const removed = createReleasesRepository(deps.db).deleteQualityProfile(id);
+      const repository = createReleasesRepository(deps.db);
+      const profile = repository.findQualityProfile(id);
+      const token =
+        profile === null ? undefined : registerSnapshot({ kind: "qualityProfile", profile });
+      const removed = repository.deleteQualityProfile(id);
       if (!removed) {
         return errorPage(
           deps,
@@ -665,6 +871,9 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       return redirectWithFlash("/settings?section=quality-profiles", {
         type: "success",
         message: "Quality profile deleted.",
+        ...(token === undefined
+          ? {}
+          : { action: { href: `/undo/${token}`, label: "Undo", method: "post" as const } }),
       });
     })
     .post("/settings/custom-formats", async ({ request }): Promise<Response> => {
@@ -673,7 +882,15 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       if (name === "") {
         return page(
           deps,
-          `<div class="card"><h2 class="card__title">Format not created</h2><p class="form__error">Enter a name for the format.</p><a class="button" href="/settings?section=custom-formats">Back</a></div>`,
+          asString(
+            <div class="card">
+              <h2 class="card__title">Format not created</h2>
+              <p class="form__error">Enter a name for the format.</p>
+              <a class="button" href="/settings?section=custom-formats">
+                Back
+              </a>
+            </div>,
+          ),
           "Custom formats",
           "/settings",
           400,
@@ -695,24 +912,34 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       if (format === null) {
         return errorPage(deps, "Custom format not found", "That format no longer exists.", 404);
       }
-      const body = `<div class="settings">
-        ${sectionNav("custom-formats")}
-        <div class="settings__panel">
-          <article class="card">
-            <div class="section-head">
-              <h2 class="card__title">Edit custom format</h2>
-              <span class="section-head__meta">${frameCode(format.id)}</span>
-            </div>
-            <form method="post" action="/settings/custom-formats/${String(format.id)}/edit" class="form form--wide">
-              ${customFormatFormFields(format.conditions, format.name)}
-              <div class="form__actions">
-                <button type="submit" class="button button--primary">Save format</button>
-                <a href="/settings?section=custom-formats" class="button button--ghost">Back to formats</a>
+      const body = asString(
+        <div class="settings">
+          {sectionNav("custom-formats")}
+          <div class="settings__panel">
+            <article class="card">
+              <div class="section-head">
+                <h2 class="card__title">Edit custom format</h2>
+                <span class="section-head__meta">{frameCode(format.id)}</span>
               </div>
-            </form>
-          </article>
-        </div>
-      </div>`;
+              <form
+                method="post"
+                action={`/settings/custom-formats/${String(format.id)}/edit`}
+                class="form form--wide"
+              >
+                {customFormatFormFields(format.conditions, format.name)}
+                <div class="form__actions">
+                  <button type="submit" class="button button--primary">
+                    Save format
+                  </button>
+                  <a href="/settings?section=custom-formats" class="button button--ghost">
+                    Back to formats
+                  </a>
+                </div>
+              </form>
+            </article>
+          </div>
+        </div>,
+      );
       return page(deps, body, "Edit custom format", "/settings");
     })
     .post("/settings/custom-formats/:id/edit", async ({ params, request }): Promise<Response> => {
@@ -726,7 +953,15 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       if (name === "") {
         return page(
           deps,
-          `<div class="card"><h2 class="card__title">Format not saved</h2><p class="form__error">Name is required.</p><a class="button" href="/settings/custom-formats/${String(id)}/edit">Back</a></div>`,
+          asString(
+            <div class="card">
+              <h2 class="card__title">Format not saved</h2>
+              <p class="form__error">Name is required.</p>
+              <a class="button" href={`/settings/custom-formats/${String(id)}/edit`}>
+                Back
+              </a>
+            </div>,
+          ),
           "Custom format",
           "/settings",
           400,
@@ -744,7 +979,11 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
     })
     .post("/settings/custom-formats/:id/delete", ({ params }): Response => {
       const id = Number(params.id);
-      const removed = createReleasesRepository(deps.db).deleteCustomFormat(id);
+      const repository = createReleasesRepository(deps.db);
+      const format = repository.findCustomFormat(id);
+      const token =
+        format === null ? undefined : registerSnapshot({ kind: "customFormat", format });
+      const removed = repository.deleteCustomFormat(id);
       if (!removed) {
         return errorPage(
           deps,
@@ -757,6 +996,9 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       return redirectWithFlash("/settings?section=custom-formats", {
         type: "success",
         message: "Custom format deleted.",
+        ...(token === undefined
+          ? {}
+          : { action: { href: `/undo/${token}`, label: "Undo", method: "post" as const } }),
       });
     })
     .post("/settings/jobs/:name/run", async ({ params }): Promise<Response> => {
@@ -784,7 +1026,17 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
     })
     .post("/settings/blocklist/:id/remove", ({ params }): Response => {
       const id = Number(params.id);
-      const removed = createReleasesRepository(deps.db).removeFromBlocklist(id);
+      const repository = createReleasesRepository(deps.db);
+      const blocklistEntry = repository.listBlocklist().find((entry) => entry.id === id);
+      if (blocklistEntry === undefined) {
+        return errorPage(
+          deps,
+          "Blocklist entry not found",
+          "That entry has already been removed.",
+          404,
+        );
+      }
+      const removed = repository.removeFromBlocklist(id);
       if (!removed) {
         return errorPage(
           deps,
@@ -794,9 +1046,21 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         );
       }
       deps.logger.info("blocklist entry removed", { id });
+      const token = registerSnapshot({
+        kind: "blocklist",
+        entries: [
+          {
+            itemId: blocklistEntry.item_id,
+            releaseTitle: blocklistEntry.release_title,
+            indexerId: blocklistEntry.indexer_id,
+            reason: blocklistEntry.reason,
+          },
+        ],
+      });
       return redirectWithFlash("/settings?section=blocklist", {
         type: "success",
         message: "Blocklist entry removed.",
+        action: { href: `/undo/${token}`, label: "Undo", method: "post" as const },
       });
     })
     .post("/settings/blocklist/prune", async ({ request }): Promise<Response> => {
@@ -819,17 +1083,36 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const form = await request.formData();
       const moduleField = formValue(form, "module")?.trim() ?? "";
       const scope = moduleField === "movies" || moduleField === "tv" ? moduleField : undefined;
-      const count = createLibraryRepository(deps.db).unmonitorWanted(scope);
+      const library = createLibraryRepository(deps.db);
+      const wantedIds = library.findWantedItemIds(scope);
+      const previous = new Map<number, boolean>(wantedIds.map((id) => [id, true]));
+      const count = library.unmonitorWanted(scope);
       deps.logger.info("wanted items unmonitored", { module: scope ?? "both", count });
+      const token =
+        count > 0
+          ? registerSnapshot({
+              kind: "monitor",
+              module: scope ?? "both",
+              previous,
+            })
+          : undefined;
       return redirectWithFlash("/settings?section=blocklist", {
         type: "success",
         message: `Unmonitored ${String(count)} wanted ${count === 1 ? "item" : "items"}.`,
+        ...(token === undefined
+          ? {}
+          : { action: { href: `/undo/${token}`, label: "Undo", method: "post" as const } }),
       });
     })
     .get("/settings/about", (): Response =>
       page(
         deps,
-        `<div class="settings">${sectionNav("about")}<div class="settings__panel">${aboutSettings(deps.settings)}</div></div>`,
+        asString(
+          <div class="settings">
+            {sectionNav("about")}
+            <div class="settings__panel">{aboutSettings(deps.settings)}</div>
+          </div>,
+        ),
         "About / credits",
         "/settings",
       ),

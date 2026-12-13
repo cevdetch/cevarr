@@ -1,7 +1,12 @@
+/* eslint-disable import/max-dependencies -- movies routes compose module services */
+/* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { MoviesDeps } from "../../core/modules";
 import type { Release } from "../../core/indexers/types";
+import { registerSnapshot } from "../../core/undo";
 import { htmlPage } from "../../ui/layout";
-import { escapeHtml } from "../../ui/html";
+import { errorPage } from "../../ui/routes/responses";
+import { asString, escapeHtml } from "../../ui/html";
+import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
 import { redirectTo } from "../../core/errors";
 import { defaultMovieProfile, rankReleases } from "../../core/releases";
@@ -112,43 +117,63 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         );
       }
       const list = results
-        .map(
-          (result) => `<tr>
-            <td>
-              <strong>${escapeHtml(result.title)}</strong>
-              <span class="table__sub">${escapeHtml(result.overview)}</span>
-            </td>
-            <td>${result.year === null ? "—" : String(result.year)}</td>
-            <td class="table__num">
-              <a href="/movies/add/${escapeHtml(result.id)}/configure" class="button button--small button--primary">Configure</a>
-            </td>
-          </tr>`,
+        .map((result) =>
+          asString(
+            <tr>
+              <td>
+                <strong>{escapeHtml(result.title)}</strong>
+                <span class="table__sub">{escapeHtml(result.overview)}</span>
+              </td>
+              <td>{result.year === null ? "—" : String(result.year)}</td>
+              <td class="table__num">
+                <a
+                  href={`/movies/add/${result.id}/configure`}
+                  class="button button--small button--primary"
+                >
+                  Configure
+                </a>
+              </td>
+            </tr>,
+          ),
         )
         .join("");
-      const body = `
+      const body = asString(
         <article class="card">
           <div class="section-head">
-            <h2 class="card__title">Add movie — results for "${escapeHtml(query)}"</h2>
-            <span class="section-head__meta">${String(results.length)} matches</span>
+            <h2 class="card__title">Add movie — results for &quot;{escapeHtml(query)}&quot;</h2>
+            <span class="section-head__meta">{String(results.length)} matches</span>
           </div>
-          ${
-            list === ""
-              ? `<div class="empty">
-                  <p class="empty__code">NO MATCH</p>
-                  <h3 class="empty__title">Nothing found</h3>
-                  <p class="empty__text">TMDB returned no movies for "${escapeHtml(query)}". Try the original title or a shorter query.</p>
-                  <a class="button button--primary" href="/movies/add">New search</a>
-                </div>`
-              : `<div class="table-wrap">
-                  <table class="table">
-                    <thead><tr><th>Movie</th><th>Year</th><th class="table__num"></th></tr></thead>
-                    <tbody>${list}</tbody>
-                  </table>
-                </div>`
-          }
-          <p class="form__hint mt-4"><a href="/movies/add">New search</a></p>
-        </article>
-      `;
+          {list === "" ? (
+            <div class="empty">
+              <p class="empty__code">NO MATCH</p>
+              <h3 class="empty__title">Nothing found</h3>
+              <p class="empty__text">
+                TMDB returned no movies for &quot;{escapeHtml(query)}&quot;. Try the original title
+                or a shorter query.
+              </p>
+              <a class="button button--primary" href="/movies/add">
+                New search
+              </a>
+            </div>
+          ) : (
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Movie</th>
+                    <th>Year</th>
+                    <th class="table__num"></th>
+                  </tr>
+                </thead>
+                <tbody>{list}</tbody>
+              </table>
+            </div>
+          )}
+          <p class="form__hint mt-4">
+            <a href="/movies/add">New search</a>
+          </p>
+        </article>,
+      );
       return htmlPage(body, {
         title: "Add movie",
         active: "/movies/add",
@@ -164,7 +189,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       }
       return new Response(null, {
         status: 303,
-        headers: { Location: `/movies/add/${escapeHtml(providerId)}/configure` },
+        headers: { Location: `/movies/add/${providerId}/configure` },
       });
     })
     .get("/movies/add/:providerId/configure", async ({ params }): Promise<Response> => {
@@ -348,17 +373,48 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       try {
         await service.refreshMovieMetadata(itemId);
       } catch (error) {
-        return new Response(
-          `Failed to refresh metadata: ${error instanceof Error ? error.message : "unknown error"}.`,
-          { status: 502 },
+        const detail = error instanceof Error ? error.message : "unknown error";
+        return errorPage(
+          { settings: context.settings },
+          "Metadata refresh failed",
+          `Cevarr could not refresh this movie from TMDB. ${detail}. Check the TMDB API key in Settings → Metadata, then try the refresh again.`,
+          502,
+          { href: `/movies/${String(itemId)}`, label: "Back to movie" },
         );
       }
       const response = redirectTo(`/movies/${itemId}`);
       response.headers.append(
         "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: "Metadata refreshed." }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
+        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: "Metadata refreshed." }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5}`,
       );
       return response;
+    })
+    .post("/movies/:id/monitor", async ({ request, params }): Promise<Response> => {
+      const form = await request.formData();
+      const monitor = form.get("monitor") === "true";
+      const ids = form.getAll("ids").map(Number);
+      if (ids.length === 0) {
+        ids.push(Number(params.id));
+      }
+      const previous = new Map<number, boolean>();
+      for (const id of ids) {
+        if (Number.isFinite(id)) {
+          const existing = context.library.findItemById(id);
+          if (existing !== null) {
+            previous.set(id, existing.monitor);
+          }
+          context.library.updateItemMonitor(id, monitor);
+        }
+      }
+      const count = ids.filter((id) => Number.isFinite(id)).length;
+      const token = registerSnapshot({ kind: "monitor", module: "movies", previous });
+      return redirectWithFlash("/movies", {
+        type: "success",
+        message: monitor
+          ? `Monitoring enabled for ${count} ${count === 1 ? "movie" : "movies"}.`
+          : `Monitoring disabled for ${count} ${count === 1 ? "movie" : "movies"}.`,
+        action: { href: `/undo/${token}`, label: "Undo", method: "post" },
+      });
     })
     .get("/movies/:id/edit", ({ params }): Response => {
       const itemId = Number(params.id);
@@ -472,20 +528,53 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         });
       }
 
+      const itemRow = context.library.findItemById(itemId);
+      const token =
+        itemRow !== null && !deleteFiles
+          ? registerSnapshot({
+              kind: "item",
+              module: "movies",
+              item: itemRow,
+              movie:
+                detail.movie === null
+                  ? null
+                  : {
+                      itemId,
+                      runtime: detail.movie.runtime,
+                      releaseDate: detail.movie.releaseDate,
+                      studio: detail.movie.studio,
+                      certification: detail.movie.certification,
+                    },
+              series: null,
+              seasons: [],
+            })
+          : undefined;
+
       const removed = await service.deleteMovie({ itemId, deleteFiles });
       if (!removed) {
         return htmlPage(
-          `<article class="card"><h2 class="card__title">Delete movie</h2><p class="form__error">Item ${itemId} could not be deleted.</p><a href="/movies" class="button">Back</a></article>`,
+          asString(
+            <article class="card">
+              <h2 class="card__title">Delete movie</h2>
+              <p class="form__error">Item {String(itemId)} could not be deleted.</p>
+              <a href="/movies" class="button">
+                Back
+              </a>
+            </article>,
+          ),
           { title: "Movies", active: "/movies", settings: context.settings },
         );
       }
 
-      const response = redirectTo("/movies");
-      response.headers.append(
-        "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Deleted "${detail.item.title}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
-      );
-      return response;
+      const flashAction =
+        token === undefined
+          ? undefined
+          : { href: `/undo/${token}`, label: "Undo", method: "post" as const };
+      return redirectWithFlash("/movies", {
+        type: "success",
+        message: `Deleted "${detail.item.title}".`,
+        ...(flashAction === undefined ? {} : { action: flashAction }),
+      });
     })
     .get("/movies/:id/search", async ({ request, params }): Promise<Response> => {
       const itemId = Number(params.id);
@@ -644,9 +733,13 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       try {
         await service.grabMovie({ itemId, releaseTitle: title, link, indexerId });
       } catch (error) {
-        return new Response(
-          `Failed to grab release: ${error instanceof Error ? error.message : "unknown error"}.`,
-          { status: 502 },
+        const message = error instanceof Error ? error.message : "unknown error";
+        return errorPage(
+          { settings: context.settings },
+          "Could not send to download client",
+          `Cevarr could not hand "${title}" to your download client. ${message}. Check that the client is reachable in Settings → Download clients, then try the grab again.`,
+          502,
+          { href: `/movies/${String(itemId)}/search`, label: "Back to manual search" },
         );
       }
 
@@ -712,8 +805,12 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           itemTitle: item.title,
           module: "movies",
           downloads,
-          error: `Import failed: ${escapeHtml(error instanceof Error ? error.message : "unknown error")}`,
-        })}<a href="/movies/${itemId}/import" class="button">Try again</a>`;
+          error: `Import failed: ${error instanceof Error ? error.message : "unknown error"}`,
+        })}${asString(
+          <a href={`/movies/${String(itemId)}/import`} class="button">
+            Try again
+          </a>,
+        )}`;
         return htmlPage(body, { title: "Import", active: "/movies", settings: context.settings });
       }
     });

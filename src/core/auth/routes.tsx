@@ -1,3 +1,4 @@
+/* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { Elysia, AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../logging";
@@ -5,10 +6,11 @@ import { redirectTo } from "../errors";
 import { loginRateLimiter } from "./rate-limiter";
 import { authCookie, requestUsesHttps } from "./sessions";
 import { authPage } from "../../ui/layout";
-import { escapeHtml } from "../../ui/html";
+import { asString, escapeHtml } from "../../ui/html";
 
 export interface AuthRoutesDeps {
   readonly db: Readonly<Database>;
+  readonly databasePath: string;
   readonly logger: Logger;
   readonly appName?: string;
   readonly availableModules: readonly { readonly id: string; readonly name: string }[];
@@ -38,22 +40,29 @@ function moduleSelection(
   modules: readonly { readonly id: string; readonly name: string }[],
   selected: readonly string[],
 ): string {
-  return `<fieldset class="form__field">
-    <legend class="form__label">Modules</legend>
-    <p class="form__hint">Choose the media areas to mount. Queue, history and settings are always available.</p>
-    <div class="form__choices">
-      ${modules
-        .map(
-          (module) => `<label class="checkbox">
-            <input type="checkbox" name="modules" value="${escapeHtml(module.id)}" ${
-              selected.includes(module.id) ? "checked" : ""
-            } />
-            <span>${escapeHtml(module.name)}</span>
-          </label>`,
-        )
-        .join("")}
-    </div>
-  </fieldset>`;
+  return asString(
+    <fieldset class="form__field">
+      <legend class="form__label">Modules</legend>
+      <p class="form__hint">
+        Choose the media areas to mount. Queue, history and settings are always available.
+      </p>
+      <div class="form__choices">
+        {modules.map((module) =>
+          asString(
+            <label class="checkbox">
+              <input
+                type="checkbox"
+                name="modules"
+                value={module.id}
+                checked={selected.includes(module.id) ? true : undefined}
+              />
+              <span>{escapeHtml(module.name)}</span>
+            </label>,
+          ),
+        )}
+      </div>
+    </fieldset>,
+  );
 }
 
 function initialModules(deps: AuthRoutesDeps): readonly string[] {
@@ -66,6 +75,23 @@ function initialModules(deps: AuthRoutesDeps): readonly string[] {
 
 const COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
+function recoveryNote(databasePath: string, lead: string): string {
+  return asString(
+    <div class="auth__note" id="password-recovery" aria-labelledby="password-recovery-title">
+      <p class="auth__note__title" id="password-recovery-title">
+        There is no password reset
+      </p>
+      <p class="auth__note__text">
+        {escapeHtml(lead)} Stop Cevarr, copy the file somewhere safe, then start it again. Restoring
+        the copy restores the account; changes saved after the copy are lost. The copy holds saved
+        credentials, so keep it private.
+      </p>
+      <p class="auth__note__label">Database file</p>
+      <code class="auth__note__path">{escapeHtml(databasePath)}</code>
+    </div>,
+  );
+}
+
 function credentialsForm(options: {
   readonly action: string;
   readonly submitLabel: string;
@@ -73,46 +99,72 @@ function credentialsForm(options: {
   readonly autocomplete: "username" | "current-password" | "new-password";
   readonly error?: string;
   readonly hint?: string;
+  readonly recoveryHtml?: string;
   readonly modulesHtml?: string;
 }): string {
-  return `<form method="post" action="${escapeHtml(options.action)}" class="form">
-    ${
-      options.error === undefined
-        ? ""
-        : `<p class="form__error" role="alert">${escapeHtml(options.error)}</p>`
-    }
-    <div class="form__field">
-      <label class="form__label" for="username">Username</label>
-      <input
-        id="username"
-        name="username"
-        class="form__control"
-        autocomplete="username"
-        value="${escapeHtml(options.username ?? "")}"
-        required
-        autofocus
-      />
-    </div>
-    <div class="form__field">
-      <label class="form__label" for="password">Password</label>
-      <input
-        id="password"
-        name="password"
-        type="password"
-        class="form__control"
-        autocomplete="${options.autocomplete}"
-        required
-      />
-      ${options.hint === undefined ? "" : `<p class="form__hint">${escapeHtml(options.hint)}</p>`}
-    </div>
-    ${options.modulesHtml ?? ""}
-    <div class="form__actions">
-      <button type="submit" class="button button--primary">${escapeHtml(options.submitLabel)}</button>
-    </div>
-  </form>`;
+  const describedBy = [
+    options.hint === undefined ? "" : "password-hint",
+    options.recoveryHtml === undefined ? "" : "password-recovery",
+  ]
+    .filter((value) => value !== "")
+    .join(" ");
+  return asString(
+    <form method="post" action={options.action} class="form">
+      {options.error === undefined ? undefined : (
+        <p class="form__error" role="alert">
+          {escapeHtml(options.error)}
+        </p>
+      )}
+      <div class="form__field">
+        <label class="form__label" for="username">
+          Username
+        </label>
+        <input
+          id="username"
+          name="username"
+          class="form__control"
+          autocomplete="username"
+          value={options.username ?? ""}
+          required
+          autofocus
+        />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="password">
+          Password
+        </label>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          class="form__control"
+          autocomplete={options.autocomplete}
+          aria-describedby={describedBy === "" ? undefined : describedBy}
+          required
+        />
+        {options.hint === undefined ? undefined : (
+          <p class="form__hint" id="password-hint">
+            {escapeHtml(options.hint)}
+          </p>
+        )}
+        {options.recoveryHtml ?? ""}
+      </div>
+      {options.modulesHtml ?? ""}
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">
+          {escapeHtml(options.submitLabel)}
+        </button>
+      </div>
+    </form>,
+  );
 }
 
 export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
+  const passwordHint = "Use at least eight characters.";
+  const setupRecovery = recoveryNote(
+    deps.databasePath,
+    "After you create the admin, back up this file.",
+  );
   return app
     .get("/setup", (): Response => {
       if (!deps.setupRequired()) {
@@ -123,16 +175,22 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
         title: "Set up Cevarr",
         kicker: "First run",
         appName: deps.appName,
-        body: `<p class="auth__footer" style="text-align:left;margin-bottom:1.25rem">
-          Create the single administrator account. It is stored locally; Cevarr does not
-          call home.
-        </p>${credentialsForm({
-          action: "/setup",
-          submitLabel: "Create admin",
-          autocomplete: "new-password",
-          hint: "Use at least eight characters. There is no password reset; keep it safe.",
-          modulesHtml: moduleSelection(deps.availableModules, selected),
-        })}`,
+        body: asString(
+          <>
+            <p class="auth__footer" style="text-align:left;margin-bottom:1.25rem">
+              Create the single administrator account. It is stored locally; Cevarr does not call
+              home.
+            </p>
+            {credentialsForm({
+              action: "/setup",
+              submitLabel: "Create admin",
+              autocomplete: "new-password",
+              hint: passwordHint,
+              recoveryHtml: setupRecovery,
+              modulesHtml: moduleSelection(deps.availableModules, selected),
+            })}
+          </>,
+        ),
       });
     })
     .post("/setup", async ({ request }): Promise<Response> => {
@@ -161,7 +219,8 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
             username,
             autocomplete: "new-password",
             error: "Enter a username and a password of at least eight characters.",
-            hint: "Use at least eight characters. There is no password reset; keep it safe.",
+            hint: passwordHint,
+            recoveryHtml: setupRecovery,
             modulesHtml: moduleSelection(deps.availableModules, selectedUnique),
           }),
         });
@@ -179,7 +238,8 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
             username,
             autocomplete: "new-password",
             error: "Select at least one module.",
-            hint: "Use at least eight characters. There is no password reset; keep it safe.",
+            hint: passwordHint,
+            recoveryHtml: setupRecovery,
             modulesHtml: moduleSelection(deps.availableModules, selectedUnique),
           }),
         });
@@ -200,6 +260,8 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
             username,
             autocomplete: "new-password",
             error: "The module configuration could not be saved. Check the data directory.",
+            hint: passwordHint,
+            recoveryHtml: setupRecovery,
             modulesHtml: moduleSelection(deps.availableModules, selectedUnique),
           }),
         });
@@ -208,7 +270,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
       const { sessionId, csrfToken } = await deps.createAdmin(username, password);
       deps.logger.info("admin created", { username, modules: selectedUnique });
       const secure = requestUsesHttps(request);
-      const response = redirectTo("/");
+      const response = redirectTo("/setup/complete");
       response.headers.set(
         "Set-Cookie",
         authCookie("cevarr_session", sessionId, { secure, maxAgeSeconds: COOKIE_MAX_AGE_SECONDS }),
@@ -218,6 +280,29 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
         authCookie("cevarr_csrf", csrfToken, { secure, maxAgeSeconds: COOKIE_MAX_AGE_SECONDS }),
       );
       return response;
+    })
+    .get("/setup/complete", (): Response => {
+      if (deps.setupRequired()) {
+        return redirectTo("/setup");
+      }
+      return authPage({
+        title: "Admin created",
+        kicker: "Setup complete",
+        appName: deps.appName,
+        body: asString(
+          <>
+            <p class="auth__intro">
+              The admin account is ready. One last thing before the dashboard:
+            </p>
+            {recoveryNote(deps.databasePath, "Back up this file now.")}
+            <div class="form__actions mt-4">
+              <a class="button button--primary" href="/">
+                Open the dashboard
+              </a>
+            </div>
+          </>,
+        ),
+      });
     })
     .get("/login", (): Response => {
       if (deps.setupRequired()) {
