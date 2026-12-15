@@ -127,6 +127,13 @@
       }
     },
     {
+      "files": ["src/ui/jsx-global.d.ts"],
+      "rules": {
+        "import/unambiguous": "off",
+        "unicorn/require-module-specifiers": "off"
+      }
+    },
+    {
       "files": ["src/core/auth/passwords.ts"],
       "rules": {
         "require-await": "off"

@@ -31,7 +31,14 @@ export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia 
         rootFolderIdRaw === null ||
         rootFolderIdRaw.trim() === ""
       ) {
-        return errorPage(deps, "Scan not started", "Choose a module and a root folder.", 400);
+        return errorPage(
+          deps,
+          "Scan not started",
+          "Choose a module and a root folder.",
+          400,
+          undefined,
+          "/scan",
+        );
       }
       const module = moduleRaw;
       const rootFolderId = Number(rootFolderIdRaw);
@@ -42,6 +49,8 @@ export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia 
           "Scan not started",
           "That root folder does not belong to the chosen module.",
           400,
+          undefined,
+          "/scan",
         );
       }
       try {
@@ -56,8 +65,10 @@ export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia 
         return errorPage(
           deps,
           "Scan not started",
-          error instanceof Error ? error.message : "Unknown error.",
+          "Scan could not start. Check the root folder and module, then try again.",
           500,
+          undefined,
+          "/scan",
         );
       }
     })
@@ -71,6 +82,8 @@ export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia 
           "Scan session not found",
           "That scan session no longer exists.",
           404,
+          undefined,
+          "/scan",
         );
       }
       const results = service.listResults(sessionId);
@@ -85,8 +98,10 @@ export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia 
         return errorPage(
           deps,
           "Scan failed",
-          error instanceof Error ? error.message : "Unknown error.",
+          "Scan could not run. Check the root folder and module, then try again.",
           500,
+          undefined,
+          "/scan",
         );
       }
       deps.logger.info("scan completed", { sessionId });
@@ -102,7 +117,14 @@ export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia 
       const results = service.listResults(sessionId);
       const result = results.find((candidate) => candidate.id === resultId);
       if (result === undefined) {
-        return errorPage(deps, "Scan result not found", "That result no longer exists.", 404);
+        return errorPage(
+          deps,
+          "Scan result not found",
+          "That result no longer exists.",
+          404,
+          undefined,
+          "/scan",
+        );
       }
       service.confirmResult({
         resultId,

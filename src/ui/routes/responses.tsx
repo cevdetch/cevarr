@@ -1,0 +1,102 @@
+import type { SettingsService } from "../../core/settings";
+import { asString, escapeHtml } from "../html";
+import { shellPage } from "../layout";
+
+export interface ShellResponseDeps {
+  readonly settings: SettingsService;
+}
+
+export function htmlResponse(body: string, status: number): Response {
+  return new Response(body, {
+    status,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      vary: "Cookie",
+    },
+  });
+}
+
+// eslint-disable-next-line eslint/max-params -- page assembles shell responses; grouping params would add indirection
+export function page(
+  deps: ShellResponseDeps,
+  body: string,
+  title: string,
+  active: string,
+  status = 200,
+  subtitle?: string,
+): Response {
+  return htmlResponse(
+    shellPage(body, {
+      title,
+      active,
+      subtitle,
+      settings: deps.settings,
+    }),
+    status,
+  );
+}
+
+const ACTIVE_PREFIXES = [
+  "/recently-deleted",
+  "/calendar",
+  "/settings",
+  "/history",
+  "/queue",
+  "/movies",
+  "/scan",
+  "/tv",
+] as const;
+
+function activeForHref(href: string): string {
+  const pathname = href.split(/[?#]/u)[0] ?? href;
+  const match = ACTIVE_PREFIXES.find(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+  return match ?? "/";
+}
+
+// eslint-disable-next-line eslint/max-params -- errorPage carries deps, title, message, status, recovery action, and the highlighted section
+export function errorPage(
+  deps: ShellResponseDeps,
+  title: string,
+  message: string,
+  status: number,
+  recovery?: { readonly href: string; readonly label: string },
+  active?: string,
+): Response {
+  const action = recovery ?? { href: "/", label: "Back to dashboard" };
+  return page(
+    deps,
+    asString(
+      <article class="card">
+        <div class="section-head">
+          <h2 class="card__title">{escapeHtml(title)}</h2>
+          <span class="section-head__meta">Frame {String(status)}</span>
+        </div>
+        <p class="error-message">{escapeHtml(message)}</p>
+        <div class="form__actions mt-4">
+          <a class="button button--primary" href={escapeHtml(action.href)}>
+            {escapeHtml(action.label)}
+          </a>
+          {action.href === "/" ? undefined : (
+            <a class="button button--ghost" href="/">
+              Back to dashboard
+            </a>
+          )}
+        </div>
+      </article>,
+    ),
+    title,
+    active ?? activeForHref(action.href),
+    status,
+  );
+}
+
+export function formValue(
+  form: { readonly get: (name: string) => unknown },
+  name: string,
+): string | null {
+  const value = form.get(name);
+  return typeof value === "string" ? value : null;
+}

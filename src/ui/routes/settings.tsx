@@ -339,7 +339,6 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
                 method="post"
                 action={`/settings/indexers/${String(indexer.id)}/delete`}
                 data-confirm={`Remove indexer ${escapeHtml(indexer.name)}?`}
-                data-confirm-label="Remove"
               >
                 <button type="submit" class="button button--small button--danger">
                   Remove
@@ -521,7 +520,6 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
                 method="post"
                 action={`/settings/download-clients/${String(client.id)}/delete`}
                 data-confirm={`Remove download client ${escapeHtml(client.name)}?`}
-                data-confirm-label="Remove"
               >
                 <button type="submit" class="button button--small button--danger">
                   Remove
@@ -1048,7 +1046,6 @@ export function qualityProfilesSettings(db: Database): string {
                 method="post"
                 action={`/settings/quality-profiles/${String(profile.id)}/delete`}
                 data-confirm={`Delete quality profile ${escapeHtml(profile.name)}?`}
-                data-confirm-label="Delete"
               >
                 <button type="submit" class="button button--small button--danger">
                   Delete
@@ -1282,7 +1279,6 @@ export function customFormatsSettings(db: Database): string {
                 method="post"
                 action={`/settings/custom-formats/${String(format.id)}/delete`}
                 data-confirm={`Delete custom format ${escapeHtml(format.name)}? Scores using it will be removed.`}
-                data-confirm-label="Delete"
               >
                 <button type="submit" class="button button--small button--danger">
                   Delete
@@ -1357,7 +1353,6 @@ export function rootFoldersSettings(db: Database): string {
               method="post"
               action={`/settings/root-folders/${String(folder.id)}/delete`}
               data-confirm={`Remove root folder ${escapeHtml(folder.path)}?`}
-              data-confirm-label="Remove"
             >
               <button type="submit" class="button button--small button--danger">
                 Remove
@@ -1575,7 +1570,12 @@ export function blocklistSettings(db: Database): string {
           Failed releases are blocklisted automatically. Remove an entry to let Cevarr try that
           release again.
         </p>
-        <form method="post" action="/settings/blocklist/prune" class="form mt-4">
+        <form
+          method="post"
+          action="/settings/blocklist/prune"
+          class="form mt-4"
+          data-confirm="Prune blocklist entries older than the number of days entered? Pruned entries are deleted and cannot be restored."
+        >
           <div class="form__field">
             <label class="form__label" for="blocklist-prune-days">
               Prune entries older than (days)
@@ -1633,7 +1633,12 @@ export function blocklistSettings(db: Database): string {
           Unmonitor every wanted item — monitored items with no file and nothing downloading — so
           Cevarr stops searching for them. Items can be re-monitored individually any time.
         </p>
-        <form method="post" action="/settings/library/unmonitor-wanted" class="form mt-4">
+        <form
+          method="post"
+          action="/settings/library/unmonitor-wanted"
+          class="form mt-4"
+          data-confirm="Unmonitor all wanted items in the selected scope? They will no longer be searched for or grabbed until re-monitored."
+        >
           <div class="form__field">
             <label class="form__label" for="unmonitor-scope">
               Scope

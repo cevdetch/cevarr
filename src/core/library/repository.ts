@@ -173,6 +173,8 @@ export interface LibraryRepository {
    * number of items unmonitored.
    */
   readonly unmonitorWanted: (module?: string) => number;
+  /** Ids of items that `unmonitorWanted` would flip (monitored, no file, no in-flight download). */
+  readonly findWantedItemIds: (module?: string) => readonly number[];
   readonly updateItemRootFolder: (itemId: number, rootFolderId: number | null) => void;
   readonly upsertMovie: (itemId: number, movie: MovieRow) => void;
   readonly upsertSeries: (
@@ -293,6 +295,26 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         new Date().toISOString(),
         itemId,
       );
+    },
+
+    findWantedItemIds(module?: string): readonly number[] {
+      const conditions = [
+        "monitor = 1",
+        "NOT EXISTS (SELECT 1 FROM media_files mf WHERE mf.item_id = items.id)",
+        `NOT EXISTS (SELECT 1 FROM downloads d WHERE d.item_id = items.id
+                     AND d.status IN ('grabbed', 'downloading', 'completed'))`,
+      ];
+      const values: (string | number)[] = [];
+      if (module !== undefined) {
+        conditions.push("module = ?");
+        values.push(module);
+      }
+      const rows = db
+        .query<{ id: number }, (string | number)[]>(
+          `SELECT id FROM items WHERE ${conditions.join(" AND ")} ORDER BY id`,
+        )
+        .all(...values);
+      return rows.map((row) => row.id);
     },
 
     unmonitorWanted(module?: string): number {

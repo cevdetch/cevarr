@@ -92,7 +92,7 @@ function statusCode(status: unknown): number {
 }
 
 function htmlResponse(status: number, title: string, message: string): Response {
-  return new Response(errorPage(title, message), {
+  return new Response(errorPage(title, message, status), {
     status,
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
   });

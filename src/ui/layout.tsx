@@ -1,0 +1,430 @@
+import type { NavEntry } from "../core/modules";
+import type { SettingsService } from "../core/settings";
+import { flashBanner } from "./flash";
+import { asString, escapeHtml, cx } from "./html";
+import { icon, iconSprite } from "./icons";
+
+export interface ShellOptions {
+  readonly title: string;
+  readonly active: string;
+  readonly subtitle?: string;
+  readonly flash?: {
+    readonly type: "success" | "error" | "info";
+    readonly message: string;
+    readonly action?: { readonly href: string; readonly label: string; readonly method?: "post" };
+  };
+  readonly settings?: SettingsService;
+  readonly nav?: readonly NavEntry[];
+}
+
+const PRIMARY_NAV: readonly (NavEntry & { readonly icon: string })[] = [
+  { href: "/", label: "Dashboard", icon: "dashboard" },
+  { href: "/calendar", label: "Calendar", icon: "calendar" },
+  { href: "/queue", label: "Queue", icon: "queue" },
+  { href: "/history", label: "History", icon: "history" },
+  { href: "/recently-deleted", label: "Undo history", icon: "undo" },
+];
+
+const SYSTEM_NAV: readonly (NavEntry & { readonly icon: string })[] = [
+  { href: "/scan", label: "Scan", icon: "scan" },
+  { href: "/settings", label: "Settings", icon: "settings" },
+];
+
+const moduleNavigation = new WeakMap<SettingsService, readonly NavEntry[]>();
+
+export function registerModuleNavigation(
+  settings: SettingsService,
+  nav: readonly NavEntry[],
+): void {
+  moduleNavigation.set(settings, nav);
+}
+
+function navigationFor(options: ShellOptions): readonly NavEntry[] {
+  if (options.nav !== undefined) {
+    return options.nav;
+  }
+  if (options.settings === undefined) {
+    return [];
+  }
+  return moduleNavigation.get(options.settings) ?? [];
+}
+
+function moduleIcon(entry: NavEntry): string {
+  const value = `${entry.href} ${entry.label}`.toLowerCase();
+  if (value.includes("tv") || value.includes("series") || value.includes("show")) {
+    return "tv";
+  }
+  return "movies";
+}
+
+// First enabled library module in nav order (TV precedes Movies in the module
+// registry: ALL_MODULES = [tvModule, moviesModule]). Lands on that module's
+// add form so the `a` shortcut opens "Add a title" rather than the library
+// list. Falls back to the dashboard ("/") when no library module is enabled.
+function addTargetHref(navigation: readonly NavEntry[]): string {
+  for (const entry of navigation) {
+    if (entry.href === "/tv") {
+      return "/tv/add";
+    }
+    if (entry.href === "/movies") {
+      return "/movies/add";
+    }
+  }
+  return "/";
+}
+
+function isActive(active: string, href: string): boolean {
+  if (href === "/") {
+    return active === "/";
+  }
+  return active === href || active.startsWith(`${href}/`) || active.startsWith(`${href}?`);
+}
+
+function renderLink(entry: NavEntry & { readonly icon: string }, active: string): string {
+  const selected = isActive(active, entry.href);
+  return asString(
+    <li>
+      <a
+        class={cx("nav__link", selected && "nav__link--current")}
+        href={escapeHtml(entry.href)}
+        aria-current={selected ? "page" : undefined}
+        title={escapeHtml(entry.label)}
+      >
+        {icon(entry.icon, "nav__icon")}
+        <span class="nav__text">{escapeHtml(entry.label)}</span>
+      </a>
+    </li>,
+  );
+}
+
+function renderNav(active: string, nav: readonly NavEntry[]): string {
+  const modules = nav.map((entry) => ({ ...entry, icon: moduleIcon(entry) }));
+  return asString(
+    <>
+      <div class="nav__group">
+        <p class="nav__heading" id="nav-library">
+          Library
+        </p>
+        <ul class="nav__list" aria-labelledby="nav-library">
+          {PRIMARY_NAV.map((entry) => renderLink(entry, active))}
+          {modules.map((entry) => renderLink(entry, active))}
+        </ul>
+      </div>
+      <div class="nav__group">
+        <p class="nav__heading" id="nav-system">
+          System
+        </p>
+        <ul class="nav__list" aria-labelledby="nav-system">
+          {SYSTEM_NAV.map((entry) => renderLink(entry, active))}
+        </ul>
+      </div>
+    </>,
+  );
+}
+
+function pageCode(active: string): string {
+  const codes: readonly (readonly [string, string])[] = [
+    ["/movies/add", "Library / Acquire"],
+    ["/movies", "Library / Movies"],
+    ["/tv/add", "Library / Acquire"],
+    ["/tv", "Library / TV"],
+    ["/calendar", "Operations / Calendar"],
+    ["/queue", "Operations / Queue"],
+    ["/history", "Operations / History"],
+    ["/scan", "System / Scan"],
+    ["/settings", "System / Settings"],
+    ["/search", "Operations / Search"],
+    ["/recently-deleted", "Operations / Undo history"],
+    ["/", "Operations / Overview"],
+  ];
+  const match = codes.find(([prefix]) => isActive(active, prefix));
+  return (match?.[1] ?? "Operations").toUpperCase();
+}
+
+function themeBootScript(): string {
+  return `<script src="/js/theme.js"></script>`;
+}
+
+function documentPage(options: {
+  readonly title: string;
+  readonly appName: string;
+  readonly bodyClass: string;
+  readonly body: string;
+  readonly head?: string;
+}): string {
+  const { title, appName, bodyClass, body, head } = options;
+  return `<!DOCTYPE html>
+<html lang="en" data-color-scheme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="theme-color" content="#0d0f0e" />
+  <title>${escapeHtml(title)} — ${escapeHtml(appName)}</title>
+  <link rel="stylesheet" href="/css/app.css" />
+  ${themeBootScript()}
+  ${head ?? ""}
+</head>
+<body class="${escapeHtml(bodyClass)}">
+  <a href="#content" class="skip-link">Skip to content</a>
+  ${iconSprite()}
+  ${body}
+  <script src="/js/app.js" defer></script>
+</body>
+</html>`;
+}
+
+export function shellPage(body: string, options: ShellOptions): string {
+  const { title, active, subtitle, flash, settings } = options;
+  const appName = settings?.get("app.name") ?? "Cevarr";
+  const navigation = navigationFor(options);
+  const addHref = addTargetHref(navigation);
+  const flashHtml = flash ? flashBanner(flash) : "";
+
+  const bodyHtml = asString(
+    <div class="shell" data-add-href={escapeHtml(addHref)}>
+      <header class="topbar">
+        <button
+          type="button"
+          class="icon-button nav-toggle"
+          data-nav-toggle
+          aria-label="Open navigation"
+          aria-controls="site-nav"
+          aria-expanded="false"
+          title="Menu"
+        >
+          {icon("menu")}
+        </button>
+        <a class="brand" href="/" aria-label={`${escapeHtml(appName)} dashboard`}>
+          <span class="brand__mark" aria-hidden="true"></span>
+          <span class="brand__name">{escapeHtml(appName)}</span>
+          <span class="brand__meta">Contact desk</span>
+        </a>
+
+        <form class="search" role="search" action="/search" method="get" data-search-form>
+          <label class="visually-hidden" for="global-search">
+            Search library
+          </label>
+          <span class="search__icon" aria-hidden="true">
+            {icon("search")}
+          </span>
+          <input
+            class="search__input"
+            id="global-search"
+            name="q"
+            type="search"
+            placeholder="Search titles (Q)"
+            autocomplete="off"
+            spellcheck="false"
+            role="combobox"
+            aria-expanded="false"
+            aria-controls="global-search-results"
+            aria-autocomplete="list"
+            data-search-input
+          />
+          <div
+            class="search__results"
+            id="global-search-results"
+            role="listbox"
+            aria-label="Search results"
+            data-search-results
+            hidden
+          ></div>
+          <button type="submit" class="visually-hidden">
+            Search
+          </button>
+        </form>
+
+        <div class="topbar__actions">
+          <button
+            type="button"
+            class="icon-button theme-toggle"
+            data-theme-toggle
+            aria-label="Switch to light theme"
+            title="Switch theme"
+          >
+            {icon("moon", "theme-toggle__moon")}
+            {icon("sun", "theme-toggle__sun")}
+          </button>
+          <a class="icon-button" href="/settings" aria-label="Settings" title="Settings">
+            {icon("settings")}
+          </a>
+          <form method="post" action="/logout" class="inline-form">
+            <button type="submit" class="icon-button" aria-label="Log out" title="Log out">
+              {icon("logout")}
+            </button>
+          </form>
+        </div>
+      </header>
+
+      <aside class="sidebar" id="site-nav">
+        <nav class="nav" aria-label="Main navigation">
+          {renderNav(active, navigation)}
+        </nav>
+        <div class="sidebar__foot">
+          <button
+            type="button"
+            class="sidebar__hint"
+            data-shortcuts-open
+            aria-haspopup="dialog"
+            aria-controls="shortcuts-dialog"
+            title="Keyboard shortcuts (?)"
+          >
+            <kbd class="kbd">?</kbd>
+            <span>Keyboard shortcuts</span>
+          </button>
+          <p class="sidebar__stamp" aria-hidden="true">
+            CEV / 01
+          </p>
+        </div>
+      </aside>
+      <div class="shell__backdrop" data-nav-backdrop aria-hidden="true"></div>
+
+      <main class="content" id="content" tabindex={-1}>
+        <header class="page-head">
+          <p class="page-head__code">{escapeHtml(pageCode(active))}</p>
+          <h1 class="page-head__title">{escapeHtml(title)}</h1>
+          {subtitle === undefined ? undefined : (
+            <p class="page-head__subtitle">{escapeHtml(subtitle)}</p>
+          )}
+        </header>
+        {flashHtml}
+        <div class="page">{body}</div>
+      </main>
+
+      <dialog
+        class="shortcuts"
+        id="shortcuts-dialog"
+        data-shortcuts-dialog
+        aria-labelledby="shortcuts-title"
+      >
+        <div class="section-head">
+          <h2 class="card__title" id="shortcuts-title">
+            Keyboard shortcuts
+          </h2>
+          <span class="section-head__meta">Help</span>
+        </div>
+        <dl class="shortcuts__list">
+          <div class="shortcuts__row">
+            <dt>
+              <kbd class="kbd">Q</kbd>
+            </dt>
+            <dd>Focus search</dd>
+          </div>
+          <div class="shortcuts__row">
+            <dt>
+              <kbd class="kbd">J</kbd>
+            </dt>
+            <dd>Open queue</dd>
+          </div>
+          <div class="shortcuts__row">
+            <dt>
+              <kbd class="kbd">C</kbd>
+            </dt>
+            <dd>Open calendar</dd>
+          </div>
+          <div class="shortcuts__row">
+            <dt>
+              <kbd class="kbd">?</kbd>
+            </dt>
+            <dd>Show this list</dd>
+          </div>
+          <div class="shortcuts__row">
+            <dt>
+              <kbd class="kbd">Esc</kbd>
+            </dt>
+            <dd>Close dialog / cancel</dd>
+          </div>
+          <div class="shortcuts__row">
+            <dt>
+              <kbd class="kbd">f</kbd>
+            </dt>
+            <dd>Filter failed queue</dd>
+          </div>
+          <div class="shortcuts__row">
+            <dt>
+              <kbd class="kbd">a</kbd>
+            </dt>
+            <dd>Add a title</dd>
+          </div>
+        </dl>
+        <form method="dialog" class="shortcuts__close">
+          <button class="button">Close</button>
+        </form>
+      </dialog>
+
+      <dialog
+        class="confirm-dialog"
+        id="confirm-dialog"
+        data-confirm-dialog
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="confirm-text"
+      >
+        <p class="confirm__text" id="confirm-text"></p>
+        <div class="confirm-dialog__actions">
+          <button type="button" class="button button--ghost" data-confirm-cancel>
+            Cancel
+          </button>
+          <span data-confirm-slot></span>
+        </div>
+      </dialog>
+    </div>,
+  );
+
+  return documentPage({ title, appName, bodyClass: "shell-body", body: bodyHtml });
+}
+
+export function htmlPage(body: string, options: ShellOptions): Response {
+  return new Response(shellPage(body, options), {
+    status: 200,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      vary: "Cookie",
+    },
+  });
+}
+
+export function authPage(options: {
+  readonly title: string;
+  readonly body: string;
+  readonly appName?: string;
+  readonly kicker?: string;
+  readonly status?: number;
+}): Response {
+  const appName = options.appName ?? "Cevarr";
+  const kicker = options.kicker ?? "Self-hosted media desk";
+  const bodyHtml = asString(
+    <div class="auth">
+      <main class="auth__panel" id="content" tabindex={-1}>
+        <div class="auth__brand">
+          <span class="brand__mark" aria-hidden="true"></span>
+          <span>{escapeHtml(appName)}</span>
+        </div>
+        <p class="auth__kicker">{escapeHtml(kicker)}</p>
+        <h1 class="auth__title">{escapeHtml(options.title)}</h1>
+        {options.body}
+      </main>
+      <p class="auth__footer">
+        One admin. One library. Runs locally — indexers and TMDB are external services you
+        configure.
+      </p>
+    </div>,
+  );
+  return new Response(
+    documentPage({
+      title: options.title,
+      appName,
+      bodyClass: "auth-body",
+      body: bodyHtml,
+    }),
+    {
+      status: options.status ?? 200,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+      },
+    },
+  );
+}

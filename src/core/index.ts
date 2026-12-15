@@ -118,3 +118,15 @@ export {
   defaultMovieProfile,
 } from "./releases/quality";
 export { rankRelease, rankReleases } from "./releases/ranking";
+export {
+  registerSnapshot,
+  takeSnapshot,
+  purgeSnapshot,
+  snapshotCount,
+  listSnapshots,
+  UNDO_TTL_MINUTES,
+  UNDO_TTL_MS,
+  type UndoSnapshot,
+  type UndoBlocklistPayload,
+  type UndoDownloadPayload,
+} from "./undo";

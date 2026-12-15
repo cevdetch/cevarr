@@ -144,6 +144,39 @@ interface HistoryDbRow {
   readonly created_at: string;
 }
 
+/**
+ * Shared WHERE for listHistory/countHistory so pagination totals always
+ * match the filtered rows. Title search joins `items` by itemId (item
+ * title/sort title) and falls back to the event `data` JSON titles
+ * (`title`, `releaseTitle`, `previous`, `next`) so events whose item was
+ * deleted stay findable by the release title they carry.
+ */
+function historyFilter(options?: { readonly itemId?: number; readonly titleQuery?: string }): {
+  readonly from: string;
+  readonly conditions: readonly string[];
+  readonly values: readonly SQLQueryBindings[];
+} {
+  const from = "FROM history h LEFT JOIN items i ON i.id = h.item_id";
+  const conditions: string[] = [];
+  const values: SQLQueryBindings[] = [];
+
+  if (options?.itemId !== undefined) {
+    conditions.push("h.item_id = ?");
+    values.push(options.itemId);
+  }
+
+  const titleQuery = options?.titleQuery?.trim() ?? "";
+  if (titleQuery !== "") {
+    const pattern = `%${titleQuery.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
+    conditions.push(
+      `(LOWER(i.title) LIKE LOWER(?) ESCAPE '\\' OR LOWER(i.sort_title) LIKE LOWER(?) ESCAPE '\\' OR CAST(json_extract(h.data, '$.title') AS TEXT) LIKE ? ESCAPE '\\' OR CAST(json_extract(h.data, '$.releaseTitle') AS TEXT) LIKE ? ESCAPE '\\' OR CAST(json_extract(h.data, '$.previous') AS TEXT) LIKE ? ESCAPE '\\' OR CAST(json_extract(h.data, '$.next') AS TEXT) LIKE ? ESCAPE '\\')`,
+    );
+    values.push(pattern, pattern, pattern, pattern, pattern, pattern);
+  }
+
+  return { from, conditions, values };
+}
+
 export function createDownloadRepository(db: Database): DownloadRepository {
   return {
     listDownloadClients(): readonly DownloadClientRow[] {
@@ -383,22 +416,16 @@ export function createDownloadRepository(db: Database): DownloadRepository {
 
     listHistory(options?: {
       readonly itemId?: number;
+      readonly titleQuery?: string;
       readonly limit?: number;
       readonly offset?: number;
     }): readonly HistoryRow[] {
-      let sql = "SELECT * FROM history";
-      const conditions: string[] = [];
-      const values: SQLQueryBindings[] = [];
-
-      if (options?.itemId !== undefined) {
-        conditions.push("item_id = ?");
-        values.push(options.itemId);
-      }
-
+      const { from, conditions, values } = historyFilter(options);
+      let sql = `SELECT h.* ${from}`;
       if (conditions.length > 0) {
         sql += ` WHERE ${conditions.join(" AND ")}`;
       }
-      sql += " ORDER BY created_at DESC";
+      sql += " ORDER BY h.created_at DESC, h.id DESC";
 
       if (options?.limit !== undefined) {
         sql += ` LIMIT ${Math.trunc(options.limit)}`;
@@ -409,6 +436,16 @@ export function createDownloadRepository(db: Database): DownloadRepository {
 
       const rows: HistoryDbRow[] = db.prepare(sql).all(...values) as HistoryDbRow[];
       return rows.map((row) => mapHistoryRow(row));
+    },
+
+    countHistory(options?: { readonly itemId?: number; readonly titleQuery?: string }): number {
+      const { from, conditions, values } = historyFilter(options);
+      let sql = `SELECT COUNT(*) AS total ${from}`;
+      if (conditions.length > 0) {
+        sql += ` WHERE ${conditions.join(" AND ")}`;
+      }
+      const row = db.prepare(sql).get(...values) as { total: number } | null;
+      return row?.total ?? 0;
     },
   };
 }

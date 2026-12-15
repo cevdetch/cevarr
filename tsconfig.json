@@ -6,6 +6,8 @@
     "moduleDetection": "force",
     "moduleResolution": "bundler",
     "types": ["bun"],
+    "jsx": "react-jsx",
+    "jsxImportSource": "@kitajs/html",
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,

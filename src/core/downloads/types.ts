@@ -149,7 +149,12 @@ export interface DownloadRepository {
   readonly createHistory: (input: CreateHistoryInput) => HistoryRow;
   readonly listHistory: (options?: {
     readonly itemId?: number;
+    readonly titleQuery?: string;
     readonly limit?: number;
     readonly offset?: number;
   }) => readonly HistoryRow[];
+  readonly countHistory: (options?: {
+    readonly itemId?: number;
+    readonly titleQuery?: string;
+  }) => number;
 }

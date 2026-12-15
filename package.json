@@ -14,6 +14,7 @@
     "verify": "bun test && bunx tsc --noEmit && bunx oxlint --type-aware . && bunx oxfmt --check ."
   },
   "dependencies": {
+    "@elysia/html": "^1.4.1",
     "elysia": "^2.0.0-rc.9"
   },
   "devDependencies": {

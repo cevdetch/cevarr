@@ -143,9 +143,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           asString(
             <div class="card">
               <h2 class="card__title">Could not save</h2>
-              <p class="form__error">
-                {escapeHtml(error instanceof Error ? error.message : "Unknown setting.")}
-              </p>
+              <p class="form__error">Could not save that setting.</p>
               <a class="button" href="/settings">
                 Back to settings
               </a>
@@ -203,14 +201,13 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           rateLimitMs: 0,
         });
       } catch (error) {
+        deps.logger.error("indexer add failed", { name, url, error });
         return page(
           deps,
           asString(
             <div class="card">
               <h2 class="card__title">Indexer not added</h2>
-              <p class="form__error">
-                {escapeHtml(error instanceof Error ? error.message : "Unknown error.")}
-              </p>
+              <p class="form__error">Could not add that indexer.</p>
               <a class="button" href="/settings?section=indexers">
                 Back
               </a>
@@ -232,7 +229,14 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const registry = createIndexerRegistry(deps.db, deps.logger, deps.settings);
       const indexer = registry.findById(id);
       if (indexer === null) {
-        return errorPage(deps, "Indexer not found", "That indexer has already been removed.", 404);
+        return errorPage(
+          deps,
+          "Indexer not found",
+          "That indexer has already been removed.",
+          404,
+          undefined,
+          "/settings",
+        );
       }
       return page(
         deps,
@@ -248,7 +252,14 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const registry = createIndexerRegistry(deps.db, deps.logger, deps.settings);
       const existing = registry.findById(id);
       if (existing === null) {
-        return errorPage(deps, "Indexer not found", "That indexer has already been removed.", 404);
+        return errorPage(
+          deps,
+          "Indexer not found",
+          "That indexer has already been removed.",
+          404,
+          undefined,
+          "/settings",
+        );
       }
 
       const form = await request.formData();
@@ -291,7 +302,14 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const registry = createIndexerRegistry(deps.db, deps.logger, deps.settings);
       const indexer = registry.findById(id);
       if (indexer === null) {
-        return errorPage(deps, "Indexer not found", "That indexer has already been removed.", 404);
+        return errorPage(
+          deps,
+          "Indexer not found",
+          "That indexer has already been removed.",
+          404,
+          undefined,
+          "/settings",
+        );
       }
       const token = registerSnapshot({ kind: "indexer", indexer });
       registry.remove(id);
@@ -307,7 +325,14 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const registry = createIndexerRegistry(deps.db, deps.logger, deps.settings);
       const adapter = registry.adapterFor(id);
       if (adapter === undefined) {
-        return errorPage(deps, "Indexer not found", "That indexer has already been removed.", 404);
+        return errorPage(
+          deps,
+          "Indexer not found",
+          "That indexer has already been removed.",
+          404,
+          undefined,
+          "/settings",
+        );
       }
       try {
         const ok = await registry.test(id, adapter);
@@ -362,14 +387,13 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           deps.settings.set("downloads.defaultClient", String(created.id));
         }
       } catch (error) {
+        deps.logger.error("download client add failed", { name, error });
         return page(
           deps,
           asString(
             <div class="card">
               <h2 class="card__title">Client not added</h2>
-              <p class="form__error">
-                {escapeHtml(error instanceof Error ? error.message : "Unknown error.")}
-              </p>
+              <p class="form__error">Could not add that download client.</p>
               <a class="button" href="/settings?section=download-clients">
                 Back
               </a>
@@ -390,7 +414,14 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const id = Number(params.id);
       const client = createDownloadRepository(deps.db).findDownloadClient(id);
       if (client === null) {
-        return errorPage(deps, "Client not found", "That client has already been removed.", 404);
+        return errorPage(
+          deps,
+          "Client not found",
+          "That client has already been removed.",
+          404,
+          undefined,
+          "/settings",
+        );
       }
       return page(
         deps,
@@ -406,7 +437,14 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const repository = createDownloadRepository(deps.db);
       const existing = repository.findDownloadClient(id);
       if (existing === null) {
-        return errorPage(deps, "Client not found", "That client has already been removed.", 404);
+        return errorPage(
+          deps,
+          "Client not found",
+          "That client has already been removed.",
+          404,
+          undefined,
+          "/settings",
+        );
       }
 
       const form = await request.formData();
@@ -464,7 +502,14 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const id = Number(params.id);
       const client = createDownloadRepository(deps.db).findDownloadClient(id);
       if (client === null) {
-        return errorPage(deps, "Client not found", "That client has already been removed.", 404);
+        return errorPage(
+          deps,
+          "Client not found",
+          "That client has already been removed.",
+          404,
+          undefined,
+          "/settings",
+        );
       }
       deps.settings.set("downloads.defaultClient", String(id));
       return redirectWithFlash("/settings?section=download-clients", {
@@ -476,7 +521,14 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const id = Number(params.id);
       const client = createDownloadRepository(deps.db).findDownloadClient(id);
       if (client === null) {
-        return errorPage(deps, "Client not found", "That client has already been removed.", 404);
+        return errorPage(
+          deps,
+          "Client not found",
+          "That client has already been removed.",
+          404,
+          undefined,
+          "/settings",
+        );
       }
       try {
         const adapter = createQbittorrentAdapter({
@@ -511,6 +563,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           "Download client not found",
           "That client has already been removed.",
           404,
+          undefined,
+          "/settings",
         );
       }
       deps.logger.info("download client deleted", { id });
@@ -546,14 +600,13 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       try {
         createLibraryRepository(deps.db).addRootFolder(module, path);
       } catch (error) {
+        deps.logger.error("root folder add failed", { module, path, error });
         return page(
           deps,
           asString(
             <div class="card">
               <h2 class="card__title">Folder not added</h2>
-              <p class="form__error">
-                {escapeHtml(error instanceof Error ? error.message : "The path may already exist.")}
-              </p>
+              <p class="form__error">Could not add that root folder.</p>
               <a class="button" href="/settings?section=root-folders">
                 Back
               </a>
@@ -581,6 +634,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           "Root folder not found",
           "That root folder has already been removed.",
           404,
+          undefined,
+          "/settings",
         );
       }
       const token = registerSnapshot({ kind: "rootFolder", folder });
@@ -633,7 +688,14 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const id = Number(params.id);
       const profile = createReleasesRepository(deps.db).findQualityProfile(id);
       if (profile === null) {
-        return errorPage(deps, "Quality profile not found", "That profile no longer exists.", 404);
+        return errorPage(
+          deps,
+          "Quality profile not found",
+          "That profile no longer exists.",
+          404,
+          undefined,
+          "/settings",
+        );
       }
       const qualityRows = profile.qualities
         .map((quality, index) =>
@@ -808,7 +870,14 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const cutoffRaw = Number(formValue(form, "cutoff") ?? "1");
       const profile = createReleasesRepository(deps.db).findQualityProfile(id);
       if (profile === null) {
-        return errorPage(deps, "Quality profile not found", "That profile no longer exists.", 404);
+        return errorPage(
+          deps,
+          "Quality profile not found",
+          "That profile no longer exists.",
+          404,
+          undefined,
+          "/settings",
+        );
       }
       if (name === "") {
         return page(
@@ -865,6 +934,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           "Quality profile not found",
           "That profile has already been removed.",
           404,
+          undefined,
+          "/settings",
         );
       }
       deps.logger.info("quality profile deleted", { id });
@@ -910,7 +981,14 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const id = Number(params.id);
       const format = createReleasesRepository(deps.db).findCustomFormat(id);
       if (format === null) {
-        return errorPage(deps, "Custom format not found", "That format no longer exists.", 404);
+        return errorPage(
+          deps,
+          "Custom format not found",
+          "That format no longer exists.",
+          404,
+          undefined,
+          "/settings",
+        );
       }
       const body = asString(
         <div class="settings">
@@ -948,7 +1026,14 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const name = formValue(form, "name")?.trim() ?? "";
       const format = createReleasesRepository(deps.db).findCustomFormat(id);
       if (format === null) {
-        return errorPage(deps, "Custom format not found", "That format no longer exists.", 404);
+        return errorPage(
+          deps,
+          "Custom format not found",
+          "That format no longer exists.",
+          404,
+          undefined,
+          "/settings",
+        );
       }
       if (name === "") {
         return page(
@@ -990,6 +1075,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           "Custom format not found",
           "That format has already been removed.",
           404,
+          undefined,
+          "/settings",
         );
       }
       deps.logger.info("custom format deleted", { id });
@@ -1004,10 +1091,24 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
     .post("/settings/jobs/:name/run", async ({ params }): Promise<Response> => {
       const { name } = params;
       if (typeof name !== "string" || name.length === 0) {
-        return errorPage(deps, "Invalid job", "A job name is required.", 400);
+        return errorPage(
+          deps,
+          "Invalid job",
+          "A job name is required.",
+          400,
+          undefined,
+          "/settings",
+        );
       }
       if (deps.jobs === undefined) {
-        return errorPage(deps, "Jobs unavailable", "The scheduler is not configured.", 500);
+        return errorPage(
+          deps,
+          "Jobs unavailable",
+          "The scheduler is not configured.",
+          500,
+          undefined,
+          "/settings",
+        );
       }
       try {
         await deps.jobs.run(name);
@@ -1015,7 +1116,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         deps.logger.error("manual job run failed", { job: name, error });
         return redirectWithFlash("/settings?section=jobs", {
           type: "error",
-          message: `Job "${name}" failed: ${error instanceof Error ? error.message : "unknown error"}`,
+          message: `Job "${name}" failed. Check the job configuration and logs, then run it again.`,
         });
       }
       deps.logger.info("manual job run triggered", { job: name });
@@ -1034,6 +1135,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           "Blocklist entry not found",
           "That entry has already been removed.",
           404,
+          undefined,
+          "/settings",
         );
       }
       const removed = repository.removeFromBlocklist(id);
@@ -1043,6 +1146,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           "Blocklist entry not found",
           "That entry has already been removed.",
           404,
+          undefined,
+          "/settings",
         );
       }
       deps.logger.info("blocklist entry removed", { id });

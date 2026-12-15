@@ -71,6 +71,7 @@ export interface ModuleContext {
 
 export interface TvDeps {
   readonly db: Database;
+  readonly logger: Logger;
   readonly library: LibraryRepository;
   readonly releases: ReleasesRepository;
   readonly downloads: DownloadRepository;
@@ -85,6 +86,7 @@ export interface TvDeps {
 
 export interface MoviesDeps {
   readonly db: Database;
+  readonly logger: Logger;
   readonly library: LibraryRepository;
   readonly releases: ReleasesRepository;
   readonly downloads: DownloadRepository;
@@ -97,10 +99,16 @@ export interface MoviesDeps {
 }
 
 export interface DownloadsDeps {
+  readonly logger: Logger;
   readonly settings: SettingsService;
   readonly library: LibraryRepository;
   readonly downloads: DownloadRepository;
   readonly downloadsService?: DownloadService;
+  /**
+   * Enabled module manifests (or ids) so the queue empty state can offer the
+   * right library. Optional for test fakes; omitted means both libraries.
+   */
+  readonly modules?: readonly (ModuleManifest | string)[];
 }
 
 export interface JobHandlerDeps {
