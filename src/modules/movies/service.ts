@@ -339,10 +339,15 @@ export function createMovieService(context: MoviesDeps): MovieService {
     try {
       found = await context.indexers.search({ query, mediaType: "movies" });
     } catch (error) {
+      context.logger.error("movie indexer search failed", {
+        itemId,
+        query,
+        error: error instanceof Error ? error.message : String(error),
+      });
       return {
         grabbed: false,
         releaseTitle: null,
-        reason: `Search failed: ${error instanceof Error ? error.message : "unknown error"}.`,
+        reason: "Search failed.",
       };
     }
 
@@ -427,10 +432,16 @@ export function createMovieService(context: MoviesDeps): MovieService {
         indexerId: indexerIdFor(best.release.indexer),
       });
     } catch (error) {
+      context.logger.error("movie grab failed", {
+        itemId,
+        title: best.release.title,
+        indexer: best.release.indexer,
+        error: error instanceof Error ? error.message : String(error),
+      });
       return {
         grabbed: false,
         releaseTitle: null,
-        reason: `Grab failed: ${error instanceof Error ? error.message : "unknown error"}.`,
+        reason: "Grab failed.",
       };
     }
 

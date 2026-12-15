@@ -175,6 +175,7 @@ function boot(options: { readonly tvdb?: TvdbClient; readonly downloadsService?:
   });
   const service = createTvService({
     db: database.db,
+    logger,
     library,
     releases,
     downloads,
@@ -285,8 +286,10 @@ describe("tv episodes from TMDB", () => {
 
     // Swap the downloads service for a recorder via a fresh service instance.
     const grabs: { itemId: number; episodeId?: number | null }[] = [];
+    const log = quietLogger();
     const recorder = createTvService({
       db,
+      logger: log,
       library,
       releases,
       downloads,

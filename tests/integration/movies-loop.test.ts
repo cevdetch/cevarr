@@ -1,4 +1,7 @@
+/* eslint-disable import/max-dependencies -- integration test composes a full app */
 import { afterEach, describe, expect, test } from "bun:test";
+import { tmpdir } from "node:os";
+import nodePath from "node:path";
 import {
   createApp,
   createLogger,
@@ -284,6 +287,7 @@ describe("movies full loop", () => {
     const { createMovieService } = await import("../../src/modules/movies/service");
     const service = createMovieService({
       db,
+      logger,
       settings,
       metadata: createTmdbClient({
         db,
@@ -336,11 +340,14 @@ describe("movies full loop", () => {
     createDownloadRepository(db).updateDownload(downloadId, { status: "completed" });
 
     // 5. Import: need a root folder and a source file on disk.
-    const rootFolder = library.addRootFolder("movies", "/tmp/opencode/cevarr-test-library");
+    const rootFolder = library.addRootFolder(
+      "movies",
+      nodePath.join(tmpdir(), "cevarr-test-library"),
+    );
     library.updateItemRootFolder(itemId, rootFolder.id);
 
     const fs = await import("node:fs");
-    const sourceDir = "/tmp/opencode/cevarr-test-source/The Matrix (1999)";
+    const sourceDir = nodePath.join(tmpdir(), "cevarr-test-source", "The Matrix (1999)");
     fs.mkdirSync(sourceDir, { recursive: true });
     fs.writeFileSync(`${sourceDir}/The.Matrix.1999.1080p.mkv`, "movie-content");
 
@@ -431,6 +438,7 @@ describe("movies full loop", () => {
     expect(detailHtml).toContain("1999");
     expect(detailHtml).toContain("Warner Bros.");
     expect(detailHtml).toContain("Refresh metadata");
+    expect(detailHtml).toContain("button--danger-ghost");
 
     // Edit
     const edit = await getHtml(app, `/movies/${item.id}/edit`);
@@ -448,6 +456,10 @@ describe("movies full loop", () => {
     expect(library.findItemById(item.id)?.monitor).toBe(false);
 
     // Delete
+    const deletePage = await getHtml(app, `/movies/${item.id}/delete`);
+    const deleteHtml = await deletePage.text();
+    expect(deleteHtml).toContain('class="button button--danger">Delete movie');
+
     const deleted = await postForm(app, `/movies/${item.id}/delete`, { deleteFiles: "off" });
     expect(deleted.status).toBe(303);
     expect(library.findItemById(item.id)).toBeNull();

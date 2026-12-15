@@ -47,6 +47,52 @@ describe("shell routes", () => {
     expect(html).toContain("/css/app.css");
   });
 
+  test("GET / renders the mobile navigation controls", async () => {
+    const { app } = shellApp();
+    const response = await app.handle(new Request("http://localhost/"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("data-nav-toggle");
+    expect(html).toContain('aria-label="Open navigation"');
+    expect(html).toContain('aria-controls="site-nav"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('id="site-nav"');
+    expect(html).toContain("data-nav-backdrop");
+  });
+
+  test("GET / renders the keyboard shortcuts help dialog", async () => {
+    const { app } = shellApp();
+    const response = await app.handle(new Request("http://localhost/"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("data-shortcuts-open");
+    expect(html).toContain("data-shortcuts-dialog");
+    expect(html).toContain('id="shortcuts-dialog"');
+    expect(html).toContain('aria-labelledby="shortcuts-title"');
+    expect(html).toContain("Keyboard shortcuts");
+    expect(html).toContain("Focus search");
+    expect(html).toContain("Open queue");
+    expect(html).toContain("Open calendar");
+    expect(html).toContain("Filter failed queue");
+    expect(html).toContain("Add a title");
+    expect(html).toContain('<kbd class="kbd">f</kbd>');
+    expect(html).toContain('<kbd class="kbd">a</kbd>');
+  });
+
+  test("GET / renders the shared destructive-action confirm dialog", async () => {
+    const { app } = shellApp();
+    const response = await app.handle(new Request("http://localhost/"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('id="confirm-dialog"');
+    expect(html).toContain("data-confirm-dialog");
+    expect(html).toContain('role="alertdialog"');
+    expect(html).toContain('aria-labelledby="confirm-text"');
+    expect(html).toContain('id="confirm-text"');
+    expect(html).toContain("data-confirm-cancel");
+    expect(html).toContain("data-confirm-slot");
+  });
+
   test("GET /settings renders general settings", async () => {
     const { app } = shellApp();
     const response = await app.handle(new Request("http://localhost/settings"));
@@ -84,7 +130,7 @@ describe("shell routes", () => {
       }),
     );
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe("/");
+    expect(response.headers.get("location")).toBe("/settings?section=general");
 
     expect(settings.get("app.name")).toBe("Renamed");
 
@@ -99,5 +145,15 @@ describe("shell routes", () => {
     expect(response.status).toBe(404);
     const html = await response.text();
     expect(html).toContain("Not Found");
+  });
+
+  test("the `a` shortcut targets data-add-href with /movies fallback", async () => {
+    const source = await Bun.file("public/js/app.js").text();
+    expect(source).toContain('querySelector("[data-add-href]")');
+    expect(source).toContain("dataset.addHref");
+    expect(source).toContain('?? "/movies"');
+    // No hardcoded navigation except the documented fallback.
+    const assignIndex = source.indexOf('location.assign("/movies")');
+    expect(assignIndex).toBe(-1);
   });
 });

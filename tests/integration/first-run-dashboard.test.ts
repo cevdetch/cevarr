@@ -1,0 +1,354 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import {
+  APP_SETTINGS,
+  createApp,
+  createDownloadRepository,
+  createDownloadService,
+  createImportPipeline,
+  createIndexerRegistry,
+  createLibraryRepository,
+  createLogger,
+  createModuleRegistry,
+  createReleasesRepository,
+  createSeenReleases,
+  createSettingsService,
+  loadConfig,
+  runMigrations,
+  type AppConfig,
+} from "../../src/core";
+import { createTmdbClient } from "../../src/core/metadata/tmdb";
+import { ALL_MODULES } from "../../src/modules";
+import { withShellRoutes } from "../../src/ui/routes";
+import { createTestDatabase } from "../fixtures/database";
+import { loadCoreMigrations } from "../fixtures/migrations";
+import { discardLogLine } from "../fixtures/logs";
+
+const databases: Database[] = [];
+
+afterEach(() => {
+  for (const db of databases.splice(0)) {
+    db.close();
+  }
+});
+
+function bootDashboard(): {
+  app: ReturnType<typeof createApp>;
+  db: Database;
+  library: ReturnType<typeof createLibraryRepository>;
+  indexers: ReturnType<typeof createIndexerRegistry>;
+  downloads: ReturnType<typeof createDownloadRepository>;
+  settings: ReturnType<typeof createSettingsService>;
+} {
+  const { db } = createTestDatabase("cevarr-first-run-dashboard-");
+  databases.push(db);
+  runMigrations(db, loadCoreMigrations());
+  const logger = createLogger({ level: "error", sink: discardLogLine });
+  const settings = createSettingsService(db, APP_SETTINGS);
+  const library = createLibraryRepository(db);
+  const indexers = createIndexerRegistry(db, logger, settings);
+  const downloads = createDownloadRepository(db);
+  const registry = createModuleRegistry({ manifests: ALL_MODULES, activeIds: ["tv", "movies"] });
+  const app = createApp({ db, logger, version: "0.1.0" });
+  app.use(
+    withShellRoutes(app, {
+      db,
+      logger,
+      settings,
+      metadata: {} as never,
+      nav: registry.nav,
+      modules: registry.modules,
+    }),
+  );
+  return { app, db, library, indexers, downloads, settings };
+}
+
+function bootAllModules(): {
+  app: ReturnType<typeof createApp>;
+  library: ReturnType<typeof createLibraryRepository>;
+} {
+  const database = createTestDatabase("cevarr-dashboard-modules-");
+  databases.push(database.db);
+  runMigrations(database.db, loadCoreMigrations());
+  const logger = createLogger({ level: "error", sink: discardLogLine });
+  const settings = createSettingsService(database.db, [
+    { key: "app.name", default: "Cevarr" },
+    { key: "general.timezone", default: "UTC" },
+    { key: "metadata.tmdbApiKey", default: "", secret: true },
+  ]);
+  const library = createLibraryRepository(database.db);
+  const registry = createModuleRegistry({ manifests: ALL_MODULES, activeIds: ["tv", "movies"] });
+  const config: AppConfig = {
+    ...loadConfig({ cwd: database.directory, env: { CEVARR_DATA_DIR: "." } }),
+    modules: ["tv", "movies", "downloads"],
+  };
+  const metadata = createTmdbClient({ db: database.db, settings, logger });
+  const indexers = createIndexerRegistry(database.db, logger, settings);
+  const releases = createReleasesRepository(database.db);
+  const downloads = createDownloadRepository(database.db);
+  const downloadsService = createDownloadService({
+    db: database.db,
+    downloads,
+    library,
+    releases,
+    settings,
+    logger,
+  });
+  const importPipeline = createImportPipeline({
+    db: database.db,
+    downloads,
+    library,
+    settings,
+  });
+  const app = createApp({ db: database.db, logger, version: "0.1.0" });
+  app.use(
+    withShellRoutes(app, {
+      db: database.db,
+      logger,
+      settings,
+      metadata,
+      nav: registry.nav,
+      modules: registry.modules,
+    }),
+  );
+  for (const manifest of registry.modules) {
+    app.use(
+      manifest.routes({
+        db: database.db,
+        config,
+        logger,
+        settings,
+        metadata,
+        library,
+        indexers,
+        releases,
+        downloads,
+        downloadsService,
+        importPipeline,
+        seenReleases: createSeenReleases(database.db),
+      }),
+    );
+  }
+  return { app, library };
+}
+
+async function getDashboard(app: ReturnType<typeof createApp>): Promise<string> {
+  const response = await app.handle(new Request("http://localhost/"));
+  expect(response.status).toBe(200);
+  return response.text();
+}
+
+// eslint-disable-next-line eslint/max-params -- test seed helper
+function seedWantedItem(
+  library: ReturnType<typeof createLibraryRepository>,
+  module: "tv" | "movies",
+  title: string,
+  providerId: string,
+): void {
+  const [existing] = library.findRootFolders(module);
+  const rootFolder = existing ?? library.addRootFolder(module, `/data/media/${module}`);
+  library.upsertItem({
+    module,
+    type: module === "tv" ? "series" : "movie",
+    title,
+    sortTitle: title,
+    year: 2020,
+    overview: "",
+    posterPath: "",
+    provider: "tmdb",
+    providerId,
+    monitor: true,
+    rootFolderId: rootFolder.id,
+    folderPath: "",
+    status: "wanted",
+  });
+}
+
+function expectOrder(html: string, labels: readonly string[]): void {
+  let previousIndex = -1;
+  for (const label of labels) {
+    const index = html.indexOf(label);
+    expect(index, `expected "${label}" to appear`).toBeGreaterThan(previousIndex);
+    previousIndex = index;
+  }
+}
+
+describe("first-run dashboard", () => {
+  test("health band links every item to its settings section when unconfigured", async () => {
+    const harness = bootDashboard();
+    const html = await getDashboard(harness.app);
+
+    expect(html).toContain('href="/settings?section=metadata"');
+    expect(html).toContain("key missing");
+    expect(html).toContain('href="/settings?section=root-folders"');
+    expect(html).toContain("none set");
+    expect(html).toContain(
+      '<a class="health__value--link" href="/settings?section=download-clients">0</a>',
+    );
+    expect(html).toContain(
+      '<a class="health__value--link" href="/settings?section=indexers">0</a>',
+    );
+  });
+
+  test("health band keeps linking every item once configured", async () => {
+    const harness = bootDashboard();
+    harness.settings.set("metadata.tmdbApiKey", "fake-key");
+    harness.library.addRootFolder("movies", "/fake/library/movies");
+    harness.indexers.add({
+      name: "Fake Indexer",
+      url: "http://fake",
+      apiKey: null,
+      enabled: true,
+      priority: 1,
+      mediaScope: "movies",
+      rateLimitMs: 0,
+    });
+    harness.downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+
+    const html = await getDashboard(harness.app);
+
+    expect(html).toContain(
+      '<a class="health__value--link" href="/settings?section=metadata">configured</a>',
+    );
+    expect(html).toContain(
+      '<a class="health__value--link" href="/settings?section=root-folders">1</a>',
+    );
+    expect(html).toContain(
+      '<a class="health__value--link" href="/settings?section=download-clients">1</a>',
+    );
+    expect(html).toContain(
+      '<a class="health__value--link" href="/settings?section=indexers">1</a>',
+    );
+  });
+
+  test("onboarding sequences root folder, indexer, download client, then add buttons", async () => {
+    const harness = bootDashboard();
+    const html = await getDashboard(harness.app);
+
+    expectOrder(html, [
+      "Add a root folder",
+      "Add an indexer",
+      "Add a download client",
+      "Add TV",
+      "Add a film",
+    ]);
+    expect(html).toContain('href="/settings?section=root-folders"');
+    expect(html).toContain('href="/settings?section=indexers"');
+    expect(html).toContain('href="/settings?section=download-clients"');
+    expect(html).toContain('href="/tv/add"');
+    expect(html).toContain('href="/movies/add"');
+  });
+
+  test("onboarding skips satisfied steps and leads with the next missing one", async () => {
+    const harness = bootDashboard();
+    harness.library.addRootFolder("movies", "/fake/library/movies");
+
+    let html = await getDashboard(harness.app);
+    expect(html).not.toContain("Add a root folder");
+    expectOrder(html, ["Add an indexer", "Add a download client", "Add TV", "Add a film"]);
+
+    harness.indexers.add({
+      name: "Fake Indexer",
+      url: "http://fake",
+      apiKey: null,
+      enabled: true,
+      priority: 1,
+      mediaScope: "movies",
+      rateLimitMs: 0,
+    });
+
+    html = await getDashboard(harness.app);
+    expect(html).not.toContain("Add a root folder");
+    expect(html).not.toContain("Add an indexer");
+    expectOrder(html, ["Add a download client", "Add TV", "Add a film"]);
+
+    harness.downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+
+    html = await getDashboard(harness.app);
+    expect(html).not.toContain("Add a root folder");
+    expect(html).not.toContain("Add an indexer");
+    expect(html).not.toContain("Add a download client");
+    expectOrder(html, ["Add TV", "Add a film"]);
+  });
+
+  test("wanted stats split per enabled module and land on monitored libraries, not the calendar", async () => {
+    const harness = bootDashboard();
+    seedWantedItem(harness.library, "tv", "Wanted Show", "wanted-tv-1");
+    seedWantedItem(harness.library, "movies", "Wanted Film", "wanted-movie-1");
+    seedWantedItem(harness.library, "movies", "Second Wanted Film", "wanted-movie-2");
+
+    const html = await getDashboard(harness.app);
+    expect(html).toContain("Wanted episodes");
+    expect(html).toContain('href="/tv?filter=monitored"');
+    expect(html).toContain("Wanted movies");
+    expect(html).toContain('href="/movies?filter=monitored"');
+    expect(html).toContain('stat__value">1</span>');
+    expect(html).toContain('stat__value">2</span>');
+    expect(html).not.toContain("View calendar");
+  });
+
+  test("movies-only dashboard shows only the wanted-movies stat", async () => {
+    const { db } = createTestDatabase("cevarr-dashboard-wanted-movies-only-");
+    databases.push(db);
+    runMigrations(db, loadCoreMigrations());
+    const logger = createLogger({ level: "error", sink: discardLogLine });
+    const settings = createSettingsService(db, APP_SETTINGS);
+    const library = createLibraryRepository(db);
+    const registry = createModuleRegistry({ manifests: ALL_MODULES, activeIds: ["movies"] });
+    const app = createApp({ db, logger, version: "0.1.0" });
+    app.use(
+      withShellRoutes(app, {
+        db,
+        logger,
+        settings,
+        metadata: {} as never,
+        nav: registry.nav,
+        modules: registry.modules,
+      }),
+    );
+    seedWantedItem(library, "movies", "Wanted Film", "wanted-movie-only-1");
+
+    const html = await getDashboard(app);
+    expect(html).toContain("Wanted movies");
+    expect(html).toContain('href="/movies?filter=monitored"');
+    expect(html).toContain('stat__value">1</span>');
+    expect(html).not.toContain("Wanted episodes");
+    expect(html).not.toContain('href="/tv?filter=monitored"');
+  });
+
+  test("monitored library lists badge the counted wanted items", async () => {
+    const harness = bootAllModules();
+    seedWantedItem(harness.library, "tv", "Wanted Show", "wanted-badge-tv-1");
+    seedWantedItem(harness.library, "movies", "Wanted Film", "wanted-badge-movie-1");
+
+    const tvResponse = await harness.app.handle(
+      new Request("http://localhost/tv?filter=monitored"),
+    );
+    expect(tvResponse.status).toBe(200);
+    expect(await tvResponse.text()).toContain("Wanted Show");
+
+    const moviesResponse = await harness.app.handle(
+      new Request("http://localhost/movies?filter=monitored"),
+    );
+    expect(moviesResponse.status).toBe(200);
+    expect(await moviesResponse.text()).toContain("Wanted Film");
+  });
+});

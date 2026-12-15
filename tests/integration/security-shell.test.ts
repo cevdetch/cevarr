@@ -33,6 +33,7 @@ function quietLogger(): Logger {
 interface BootedApp {
   readonly app: ReturnType<typeof createApp>;
   readonly db: Database;
+  readonly databasePath: string;
   readonly settings: ReturnType<typeof createSettingsService>;
 }
 
@@ -42,7 +43,7 @@ async function bootApp(
     readonly onWriteModules?: (modules: readonly string[]) => void;
   } = {},
 ): Promise<BootedApp> {
-  const { db } = createTestDatabase("cevarr-security-");
+  const { db, databasePath } = createTestDatabase("cevarr-security-");
   databases.push(db);
   runMigrations(db, loadCoreMigrations());
   const logger = quietLogger();
@@ -57,6 +58,7 @@ async function bootApp(
   app.use(
     withAuthRoutes(app, {
       db,
+      databasePath,
       logger,
       availableModules: [
         { id: "tv", name: "TV" },
@@ -98,7 +100,7 @@ async function bootApp(
       downloads: createDownloadRepository(db),
     } as unknown as ModuleContext),
   );
-  return { app, db, settings };
+  return { app, db, databasePath, settings };
 }
 
 function setCookies(response: Response): string[] {
@@ -244,6 +246,79 @@ describe("session handling", () => {
     const html = await response.text();
     expect(html).toContain('src="/js/theme.js"');
     expect(html).not.toContain("localStorage.getItem");
+  });
+});
+
+describe("setup recovery", () => {
+  test("pairs the no-reset warning with the database file path", async () => {
+    const { app, databasePath } = await bootApp({ withAdmin: false });
+    const response = await app.handle(new Request("http://localhost/setup"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("There is no password reset");
+    expect(html).toContain("Database file");
+    expect(html).toContain(databasePath);
+    expect(html).toContain("After you create the admin, back up this file.");
+  });
+
+  test("successful setup confirms the recovery path before the dashboard", async () => {
+    const { app, databasePath } = await bootApp({
+      withAdmin: false,
+      onWriteModules: (): void => undefined,
+    });
+
+    const response = await app.handle(
+      new Request("http://localhost/setup", {
+        method: "POST",
+        body: new URLSearchParams({
+          username: "cevdet",
+          password: "correct-horse",
+          modules: "movies",
+        }),
+      }),
+    );
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/setup/complete");
+
+    const confirmation = await app.handle(
+      new Request("http://localhost/setup/complete", {
+        headers: { cookie: cookieHeader(response) },
+      }),
+    );
+    expect(confirmation.status).toBe(200);
+    const html = await confirmation.text();
+    expect(html).toContain("Admin created");
+    expect(html).toContain("There is no password reset");
+    expect(html).toContain(databasePath);
+    expect(html).toContain("Open the dashboard");
+  });
+
+  test("a failed setup re-render keeps the username, modules, and recovery path", async () => {
+    const { app, databasePath } = await bootApp({
+      withAdmin: false,
+      onWriteModules: (): void => {
+        throw new Error("read-only data directory");
+      },
+    });
+
+    const response = await app.handle(
+      new Request("http://localhost/setup", {
+        method: "POST",
+        body: new URLSearchParams({
+          username: "cevdet",
+          password: "correct-horse",
+          modules: "tv",
+        }),
+      }),
+    );
+
+    expect(response.status).toBe(500);
+    const html = await response.text();
+    expect(html).toContain('value="cevdet"');
+    expect(html).toContain('value="tv" checked');
+    expect(html).toContain("There is no password reset");
+    expect(html).toContain(databasePath);
   });
 });
 
@@ -471,5 +546,26 @@ describe("flash messages", () => {
     expect(html).toContain("data-flash");
     expect(html).toContain("Saved from &lt;test&gt;.");
     expect(setCookies(response).join("; ")).toContain("cevarr_flash=;");
+  });
+
+  test("renders a flash action without the ghost variant", async () => {
+    const { app } = await bootApp();
+    const cookies = await login(app);
+    const flash = encodeURIComponent(
+      JSON.stringify({
+        type: "info",
+        message: "Recovery available.",
+        action: { href: "/settings", label: "Open settings" },
+      }),
+    );
+    const response = await app.handle(
+      new Request("http://localhost/", {
+        headers: { cookie: `${cookies}; cevarr_flash=${flash}` },
+      }),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('class="button button--small" href="/settings"');
+    expect(html).not.toContain("button--small button--ghost");
   });
 });

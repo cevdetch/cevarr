@@ -1,0 +1,85 @@
+import { queueErrorCategory } from "../modules/downloads/routes";
+
+function dataString(data: Record<string, unknown>, key: string): string | undefined {
+  const value = data[key];
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  return undefined;
+}
+
+export function historyDetails(
+  event: { readonly eventType: string; readonly data: Record<string, unknown> },
+  title: string,
+  clientNames?: Readonly<Record<string, string>>,
+): string {
+  const { eventType, data } = event;
+  const summary: string[] = [];
+
+  switch (eventType) {
+    case "grab": {
+      const clientHash = dataString(data, "clientId");
+      const storedName = dataString(data, "clientName");
+      const client =
+        storedName ?? (clientHash === undefined ? undefined : clientNames?.[clientHash]);
+      summary.push(
+        client === undefined
+          ? "Grabbed by download client"
+          : `Grabbed by download client “${client}”`,
+      );
+      const release = dataString(data, "title");
+      if (release !== undefined) {
+        summary.push(`“${release}”`);
+      }
+      break;
+    }
+    case "import": {
+      summary.push("Imported");
+      const release = dataString(data, "releaseTitle");
+      if (release !== undefined) {
+        summary.push(`“${release}”`);
+      }
+      break;
+    }
+    case "upgrade": {
+      summary.push("Upgraded");
+      const release = dataString(data, "releaseTitle");
+      if (release !== undefined) {
+        summary.push(`“${release}”`);
+      }
+      break;
+    }
+    case "retry": {
+      summary.push("Retried");
+      const previous = dataString(data, "previous");
+      if (previous !== undefined) {
+        summary.push(`replaced “${previous}”`);
+      }
+      const next = dataString(data, "next");
+      if (next !== undefined) {
+        summary.push(`with “${next}”`);
+      }
+      break;
+    }
+    case "failure": {
+      summary.push("Failed");
+      const reason = dataString(data, "reason");
+      if (reason !== undefined) {
+        summary.push(queueErrorCategory(reason));
+      }
+      break;
+    }
+    default: {
+      summary.push(eventType);
+      if (title !== "" && title !== "—" && !title.startsWith("Item ")) {
+        summary.push(`for “${title}”`);
+      }
+      break;
+    }
+  }
+
+  return summary.join(" ");
+}

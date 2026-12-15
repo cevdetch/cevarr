@@ -1,0 +1,90 @@
+import type { SettingsService } from "../../core/settings";
+import { listSnapshots } from "../../core/undo";
+import { asString, escapeHtml, formatDateTime } from "../html";
+
+export interface RecentlyDeletedOptions {
+  readonly settings: SettingsService;
+  readonly timezone: () => string;
+}
+
+export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
+  readonly body: string;
+  readonly title: string;
+  readonly active: string;
+  readonly subtitle: string;
+} {
+  const { timezone } = options;
+  const entries = listSnapshots();
+
+  const rows = entries
+    .map((entry) => {
+      const remainingMinutes = Math.ceil(entry.remainingMs / 60_000);
+      const age = formatDateTime(new Date(entry.createdAt).toISOString(), timezone());
+      return asString(
+        <tr>
+          <td class="table__mono">
+            {entry.kind === "download" && entry.action !== undefined
+              ? `download · ${escapeHtml(entry.action)}`
+              : escapeHtml(entry.kind)}
+          </td>
+          <td>{escapeHtml(entry.title)}</td>
+          <td class="table__mono">{escapeHtml(age)}</td>
+          <td class="table__mono">
+            expires in {String(remainingMinutes)} minute{remainingMinutes === 1 ? "" : "s"}
+          </td>
+          <td>
+            <form method="post" action={`/undo/${entry.token}`}>
+              <button type="submit" class="button button--small">
+                Undo
+              </button>
+            </form>
+          </td>
+        </tr>,
+      );
+    })
+    .join("");
+
+  const empty =
+    entries.length === 0
+      ? asString(
+          <tr>
+            <td colspan="5" class="text-muted">
+              Nothing to undo. Changes can be undone for up to 15 minutes, until restart.
+            </td>
+          </tr>,
+        )
+      : rows;
+
+  return {
+    body: asString(
+      <article class="card">
+        <div class="section-head">
+          <h2 class="card__title">Undo history</h2>
+          <span class="section-head__meta">13 / safety net</span>
+        </div>
+        <p class="text-muted">
+          Changes made in the last 15 minutes can be undone here — deletions, pauses, resumes and
+          retries. Undo is available until restart; after a restart, or once a change is older than
+          15 minutes, it can no longer be recovered from this page.
+        </p>
+        <div class="table-wrap">
+          <table class="table mt-4">
+            <thead>
+              <tr>
+                <th>Kind</th>
+                <th>Item</th>
+                <th>Changed</th>
+                <th>Expires</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>{empty}</tbody>
+          </table>
+        </div>
+      </article>,
+    ),
+    title: "Undo history",
+    active: "/recently-deleted",
+    subtitle: "Undo changes made in the last 15 minutes, until restart",
+  };
+}

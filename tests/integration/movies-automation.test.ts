@@ -126,6 +126,7 @@ function movieService(
   } as unknown as IndexerRegistry;
   return createMovieService({
     db: harness.db,
+    logger,
     library: harness.library,
     releases: harness.releases,
     downloads: createDownloadRepository(harness.db),
@@ -305,6 +306,7 @@ describe("movie auto-search", () => {
     } as unknown as IndexerRegistry;
     const service = createMovieService({
       db: harness.db,
+      logger,
       library: harness.library,
       releases: harness.releases,
       downloads: createDownloadRepository(harness.db),
@@ -319,7 +321,7 @@ describe("movie auto-search", () => {
     const result = await service.autoSearchMovie(harness.itemId);
 
     expect(result.grabbed).toBe(false);
-    expect(result.reason).toMatch(/search failed: indexer down/iu);
+    expect(result.reason).toBe("Search failed.");
   });
 });
 

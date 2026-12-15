@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createApp } from "../../src/core/app";
+import { createDownloadRepository } from "../../src/core/downloads/repository";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import { createReleasesRepository } from "../../src/core/releases/repository";
 import { createLogger, type Logger } from "../../src/core/logging";
@@ -84,6 +85,19 @@ describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
     const html = await response.text();
     expect(html).toContain('action="/settings/blocklist/prune"');
     expect(html).toContain('action="/settings/library/unmonitor-wanted"');
+  });
+
+  test("blocklist prune and unmonitor-wanted forms render data-confirm", async () => {
+    const { app } = shellApp();
+    const response = await getHtml(app, "/settings?section=blocklist");
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain(
+      'data-confirm="Unmonitor all wanted items in the selected scope? They will no longer be searched for or grabbed until re-monitored."',
+    );
+    expect(html).toContain(
+      'data-confirm="Prune blocklist entries older than the number of days entered? Pruned entries are deleted and cannot be restored."',
+    );
   });
 
   test("POST /settings/blocklist/prune removes entries older than the given days", async () => {
@@ -185,5 +199,33 @@ describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
     expect(response.status).toBe(303);
     expect(library.findItemById(series.id)?.monitor).toBe(false);
     expect(library.findItemById(movieId)?.monitor).toBe(true);
+  });
+
+  test("delete forms render data-confirm", async () => {
+    const { app, db } = shellApp();
+    const library = createLibraryRepository(db);
+    library.addRootFolder("movies", "/data/media/movies");
+    const response = await getHtml(app, "/settings?section=root-folders");
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('data-confirm="Remove root folder /data/media/movies?"');
+  });
+
+  test("GET /settings/download-clients/1/edit keeps the delivery section meta", async () => {
+    const { app, db } = shellApp();
+    createDownloadRepository(db).createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    const response = await getHtml(app, "/settings/download-clients/1/edit");
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("06 / delivery");
   });
 });

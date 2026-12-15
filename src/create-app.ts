@@ -99,6 +99,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   app.use(
     withAuthRoutes(app, {
       db,
+      databasePath: config.databasePath,
       logger,
       appName: settings.get("app.name") ?? "Cevarr",
       availableModules: ALL_MODULES.map((manifest) => ({
@@ -194,10 +195,12 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
 
   app.use(
     downloadsRoutes({
+      logger,
       settings,
       library,
       downloads,
       downloadsService,
+      modules: registry.modules,
     }),
   );
 

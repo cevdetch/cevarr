@@ -1,4 +1,7 @@
+/* eslint-disable import/max-dependencies -- integration test composes a full app */
 import { afterEach, describe, expect, test } from "bun:test";
+import { tmpdir } from "node:os";
+import nodePath from "node:path";
 import {
   createApp,
   createLogger,
@@ -273,10 +276,27 @@ describe("tv full loop", () => {
       qualityProfileId: "",
     });
     expect(configured.status).toBe(303);
-
     const added = library.findItems({ module: "tv", type: "series", limit: 10, offset: 0 });
     expect(added.total).toBe(1);
     const [addedItem] = added.items;
+    expect(addedItem).toBeDefined();
+    if (addedItem === undefined) {
+      throw new Error("expected added series item");
+    }
+    const tvAddFlash = JSON.parse(
+      decodeURIComponent(
+        configured.headers.get("set-cookie")?.split(";")[0]?.replace("cevarr_flash=", "") ?? "",
+      ),
+    ) as { type: string; message: string; action?: { href: string; label: string } };
+    expect(tvAddFlash.type).toBe("info");
+    expect(tvAddFlash.message).toContain(
+      'Added "Game of Thrones". It is monitored — open the series and use Manual search to grab episodes.',
+    );
+    expect(tvAddFlash.action).toEqual({
+      href: `/tv/${addedItem.id}`,
+      label: "Open series",
+    });
+    expect(tvAddFlash.message).not.toContain("grabbed");
     expect(addedItem).toBeDefined();
     if (addedItem === undefined) {
       throw new Error("expected added series item");
@@ -299,6 +319,7 @@ describe("tv full loop", () => {
     const { createTvService } = await import("../../src/modules/tv/service");
     const service = createTvService({
       db,
+      logger,
       settings,
       metadata: createTmdbClient({
         db,
@@ -349,11 +370,19 @@ describe("tv full loop", () => {
     createDownloadRepository(db).updateDownload(downloadId, { status: "completed" });
 
     // 6. Import: need a root folder and a source file on disk.
-    const rootFolder = library.addRootFolder("tv", "/tmp/opencode/cevarr-test-library-tv");
+    const rootFolder = library.addRootFolder(
+      "tv",
+      nodePath.join(tmpdir(), "cevarr-test-library-tv"),
+    );
     library.updateItemRootFolder(itemId, rootFolder.id);
 
     const fs = await import("node:fs");
-    const sourceDir = "/tmp/opencode/cevarr-test-source-tv/Game of Thrones/Season 01";
+    const sourceDir = nodePath.join(
+      tmpdir(),
+      "cevarr-test-source-tv",
+      "Game of Thrones",
+      "Season 01",
+    );
     fs.mkdirSync(sourceDir, { recursive: true });
     fs.writeFileSync(`${sourceDir}/Game.of.Thrones.S01E01.1080p.mkv`, "episode-content");
 
@@ -374,6 +403,48 @@ describe("tv full loop", () => {
     expect(available.total).toBe(1);
     expect(available.items[0]?.status).toBe("available");
     expect(available.items[0]?.mediaFileId).not.toBeNull();
+  });
+
+  test("monitored add flashes info that no auto-search ran (no plain success)", async () => {
+    const { app, library } = bootTv();
+
+    const configurePage = await getHtml(app, "/tv/add/1399/configure");
+    const configureHtml = await configurePage.text();
+    expect(configureHtml).toContain("Configure series");
+
+    const added = await postForm(app, "/tv/add/1399/configure", {
+      title: "Game of Thrones",
+      monitor: "true",
+      rootFolderId: "",
+      qualityProfileId: "",
+    });
+    expect(added.status).toBe(303);
+    expect(added.headers.get("location")).toBe(`/tv/1`);
+
+    const items = library.findItems({ module: "tv", type: "series", limit: 10, offset: 0 });
+    const [item] = items.items;
+    expect(item).toBeDefined();
+    if (item === undefined) {
+      throw new Error("expected tv item");
+    }
+    expect(item.monitor).toBe(true);
+
+    const encoded =
+      added.headers.get("set-cookie")?.split(";")[0]?.replace("cevarr_flash=", "") ?? "";
+    const flash = JSON.parse(decodeURIComponent(encoded)) as {
+      type: string;
+      message: string;
+      action?: { href: string; label: string };
+    };
+    expect(flash.type).toBe("info");
+    expect(flash.message).toContain('Added "Game of Thrones". It is monitored');
+    expect(flash.message).toContain("use Manual search to grab episodes");
+    expect(flash.action).toEqual({
+      href: `/tv/${item.id}`,
+      label: "Open series",
+    });
+    expect(flash.message).not.toContain("grabbed");
+    expect(flash.message).not.toContain("success");
   });
 
   test("monitor toggles on seasons and episodes", async () => {
@@ -488,6 +559,7 @@ describe("tv full loop", () => {
     expect(detailHtml).toContain("2011");
     expect(detailHtml).toContain("HBO");
     expect(detailHtml).toContain("Refresh metadata");
+    expect(detailHtml).toContain("button--danger-ghost");
 
     // Edit
     const edit = await getHtml(app, `/tv/${item.id}/edit`);
@@ -505,6 +577,10 @@ describe("tv full loop", () => {
     expect(library.findItemById(item.id)?.monitor).toBe(false);
 
     // Delete
+    const deletePage = await getHtml(app, `/tv/${item.id}/delete`);
+    const deleteHtml = await deletePage.text();
+    expect(deleteHtml).toContain('class="button button--danger">Delete series');
+
     const deleted = await postForm(app, `/tv/${item.id}/delete`, { deleteFiles: "off" });
     expect(deleted.status).toBe(303);
     expect(library.findItemById(item.id)).toBeNull();

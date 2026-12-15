@@ -75,6 +75,9 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           settings: context.settings,
         });
       } catch (error) {
+        context.logger.error("movie library load failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
         const body = movieListPage({
           title: "Movies",
           filter,
@@ -83,10 +86,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           total: 0,
           limit: PAGE_SIZE,
           offset,
-          error:
-            error instanceof Error
-              ? `Failed to load library: ${error.message}`
-              : "Failed to load library.",
+          error: "Failed to load library.",
         });
         return htmlPage(body, {
           title: "Movies",
@@ -109,12 +109,14 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       try {
         results = await context.metadata.searchMovies(query.trim());
       } catch (error) {
-        return htmlPage(
-          addErrorPage(
-            error instanceof Error ? `TMDB search failed: ${error.message}` : "TMDB search failed.",
-          ),
-          { title: "Add movie", active: "/movies/add", settings: context.settings },
-        );
+        context.logger.error("TMDB movie search failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return htmlPage(addErrorPage("TMDB search failed."), {
+          title: "Add movie",
+          active: "/movies/add",
+          settings: context.settings,
+        });
       }
       const list = results
         .map((result) =>
@@ -198,12 +200,14 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       try {
         movie = await context.metadata.getMovie(providerId);
       } catch (error) {
-        return htmlPage(
-          addErrorPage(
-            error instanceof Error ? `TMDB lookup failed: ${error.message}` : "TMDB lookup failed.",
-          ),
-          { title: "Configure movie", active: "/movies/add", settings: context.settings },
-        );
+        context.logger.error("TMDB movie lookup failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return htmlPage(addErrorPage("TMDB lookup failed."), {
+          title: "Configure movie",
+          active: "/movies/add",
+          settings: context.settings,
+        });
       }
       const rootFolders = context.library.findRootFolders("movies");
       const profiles = context.releases.listQualityProfilesByMediaType("movies");
@@ -285,12 +289,14 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       try {
         movie = await context.metadata.getMovie(providerId);
       } catch (error) {
-        return htmlPage(
-          addErrorPage(
-            error instanceof Error ? `TMDB lookup failed: ${error.message}` : "TMDB lookup failed.",
-          ),
-          { title: "Configure movie", active: "/movies/add", settings: context.settings },
-        );
+        context.logger.error("TMDB movie lookup failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return htmlPage(addErrorPage("TMDB lookup failed."), {
+          title: "Configure movie",
+          active: "/movies/add",
+          settings: context.settings,
+        });
       }
 
       const repository = context.library;
@@ -332,20 +338,50 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         context.releases.setItemQualityProfile(itemId, qualityProfileId);
       }
 
-      let message = `Added "${title}".`;
       if (monitor) {
         const search = await service.autoSearchMovie(itemId);
-        message = search.grabbed
-          ? `Added "${title}" and grabbed ${search.releaseTitle ?? "a release"}.`
-          : `Added "${title}". ${search.reason ?? "No release grabbed."}`;
+        if (search.grabbed) {
+          return redirectWithFlash("/movies", {
+            type: "success",
+            message: `Added "${title}" and grabbed ${search.releaseTitle ?? "a release"}.`,
+          });
+        }
+        context.logger.error("movie auto-search grabbed nothing", {
+          itemId,
+          title,
+          reason: search.reason ?? null,
+        });
+        const configuredIndexers = context.indexers.enabled().length;
+        const configuredClients = context.downloads.listDownloadClients().length;
+        let missing: string | null = null;
+        if (configuredIndexers === 0 && configuredClients === 0) {
+          missing = "indexers and a download client";
+        } else if (configuredIndexers === 0) {
+          missing = "an indexer";
+        } else if (configuredClients === 0) {
+          missing = "a download client";
+        }
+        const remediation =
+          missing === null
+            ? "Check Settings → Indexers and Settings → Download clients, then auto-search again."
+            : `Add ${missing} in Settings, then auto-search again.`;
+        return redirectWithFlash("/movies", {
+          type: "error",
+          message: `Added "${title}", but no release was grabbed. ${remediation}`,
+          action: {
+            href:
+              configuredIndexers === 0
+                ? "/settings?section=indexers"
+                : "/settings?section=download-clients",
+            label: "Open settings",
+          },
+        });
       }
 
-      const response = redirectTo("/movies");
-      response.headers.append(
-        "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
-      );
-      return response;
+      return redirectWithFlash("/movies", {
+        type: "success",
+        message: `Added "${title}".`,
+      });
     })
     .get("/movies/:id", ({ params }): Response => {
       const itemId = Number(params.id);
@@ -358,9 +394,17 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         });
       }
       const derivedStatus = service.deriveItemStatus(itemId);
+      const clientNames: Record<string, string> = {};
+      for (const download of context.downloads.listDownloads({ itemId })) {
+        const client = context.downloads.findDownloadClient(download.downloadClientId);
+        if (client !== null) {
+          clientNames[download.clientId] = client.name;
+        }
+      }
       const body = movieDetailPage({
         detail: { ...detail, item: { ...detail.item, status: derivedStatus } },
         error: null,
+        clientNames,
       });
       return htmlPage(body, {
         title: detail.item.title,
@@ -373,11 +417,14 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       try {
         await service.refreshMovieMetadata(itemId);
       } catch (error) {
-        const detail = error instanceof Error ? error.message : "unknown error";
+        context.logger.error("movie metadata refresh failed", {
+          itemId,
+          error: error instanceof Error ? error.message : String(error),
+        });
         return errorPage(
           { settings: context.settings },
           "Metadata refresh failed",
-          `Cevarr could not refresh this movie from TMDB. ${detail}. Check the TMDB API key in Settings → Metadata, then try the refresh again.`,
+          "Cevarr could not refresh this movie from TMDB. Check the TMDB API key in Settings → Metadata, then try the refresh again.",
           502,
           { href: `/movies/${String(itemId)}`, label: "Back to movie" },
         );
@@ -619,16 +666,18 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           mediaType: "movies",
         });
       } catch (searchError) {
+        context.logger.error("movie manual search failed", {
+          itemId,
+          query: query.trim(),
+          error: searchError instanceof Error ? searchError.message : String(searchError),
+        });
         return htmlPage(
           manualSearchPage({
             itemId,
             itemTitle: item.title,
             query,
             results: [],
-            error:
-              searchError instanceof Error
-                ? `Search failed: ${searchError.message}`
-                : "Search failed.",
+            error: "Search failed. Check your indexers in Settings → Indexers, then try again.",
             profile:
               profile === null
                 ? null
@@ -702,6 +751,12 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       }
       const result = await service.autoSearchMovie(itemId);
       const response = redirectTo(`/movies/${itemId}`);
+      if (!result.grabbed) {
+        context.logger.error("movie manual auto-search grabbed nothing", {
+          itemId,
+          reason: result.reason ?? null,
+        });
+      }
       response.headers.append(
         "Set-Cookie",
         `cevarr_flash=${encodeURIComponent(
@@ -709,7 +764,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
             type: result.grabbed ? "success" : "error",
             message: result.grabbed
               ? `Grabbed ${result.releaseTitle ?? "a release"}.`
-              : (result.reason ?? "No release grabbed."),
+              : "No release grabbed. Check Settings → Indexers, then auto-search again.",
           }),
         )}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
       );
@@ -733,11 +788,15 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       try {
         await service.grabMovie({ itemId, releaseTitle: title, link, indexerId });
       } catch (error) {
-        const message = error instanceof Error ? error.message : "unknown error";
+        context.logger.error("movie grab failed", {
+          itemId,
+          title,
+          error: error instanceof Error ? error.message : String(error),
+        });
         return errorPage(
           { settings: context.settings },
           "Could not send to download client",
-          `Cevarr could not hand "${title}" to your download client. ${message}. Check that the client is reachable in Settings → Download clients, then try the grab again.`,
+          `Cevarr could not hand "${escapeHtml(title)}" to your download client. Check that the client is reachable in Settings → Download clients, then try the grab again.`,
           502,
           { href: `/movies/${String(itemId)}/search`, label: "Back to manual search" },
         );
@@ -799,13 +858,17 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         );
         return response;
       } catch (error) {
+        context.logger.error("movie import failed", {
+          itemId,
+          error: error instanceof Error ? error.message : String(error),
+        });
         const downloads = context.downloads.listDownloads({ itemId, status: "completed" });
         const body = `${importFormPage({
           itemId,
           itemTitle: item.title,
           module: "movies",
           downloads,
-          error: `Import failed: ${error instanceof Error ? error.message : "unknown error"}`,
+          error: "Import failed. Check the download client and source path, then try again.",
         })}${asString(
           <a href={`/movies/${String(itemId)}/import`} class="button">
             Try again

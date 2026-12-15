@@ -19,12 +19,15 @@ import type { JobsBridge } from "./routes/settings";
 import { withSettingsRoutes } from "./routes/settings-routes";
 import { withScanRoutes } from "./routes/scan-routes";
 import { withSearchRoutes } from "./routes/search-routes";
+import { withUndoRoutes } from "./routes/undo-routes";
 import { historyPage } from "./routes/history";
+import { recentlyDeletedPage } from "./routes/recently-deleted";
 
 export interface ShellRoutesDeps {
   readonly db: Database;
   readonly logger: Logger;
   readonly settings: SettingsService;
+  readonly downloadsService?: Parameters<typeof withUndoRoutes>[1]["downloadsService"];
   readonly metadata: Parameters<typeof createScanService>[0]["metadata"];
   readonly nav?: readonly NavEntry[];
   readonly modules?: readonly ModuleManifest[];
@@ -114,7 +117,17 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
         searchParams: new URL(request.url).searchParams,
       });
       return page(deps, result.body, result.title, result.active, 200, result.subtitle);
+    })
+    .get("/recently-deleted", (): Response => {
+      const result = recentlyDeletedPage({
+        settings: deps.settings,
+        timezone,
+      });
+      return page(deps, result.body, result.title, result.active, 200, result.subtitle);
     });
 
-  return withScanRoutes(withSettingsRoutes(withSearchRoutes(shell, deps), deps), deps);
+  const withSearch = withSearchRoutes(shell, deps);
+  const withSettings = withSettingsRoutes(withSearch, deps);
+  const withUndo = withUndoRoutes(withSettings, deps);
+  return withScanRoutes(withUndo, deps);
 }

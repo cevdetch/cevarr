@@ -1,0 +1,368 @@
+/* eslint-disable import/max-dependencies -- integration test composes a full app */
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  createApp,
+  createLogger,
+  createModuleRegistry,
+  createReleasesRepository,
+  createSettingsService,
+  createDownloadRepository,
+  createDownloadService,
+  createImportPipeline,
+  createSeenReleases,
+  loadConfig,
+  runMigrations,
+  type AppConfig,
+  type Logger,
+} from "../../src/core";
+import { createLibraryRepository } from "../../src/core/library/repository";
+import { createTmdbClient } from "../../src/core/metadata/tmdb";
+import { createIndexerRegistry } from "../../src/core/indexers/registry";
+import { ALL_MODULES } from "../../src/modules";
+import { downloadsRoutes } from "../../src/modules/downloads/routes";
+import { withShellRoutes } from "../../src/ui/routes";
+import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { loadCoreMigrations } from "../fixtures/migrations";
+import { discardLogLine } from "../fixtures/logs";
+
+const databases: TestDatabase[] = [];
+
+afterEach(() => {
+  for (const database of databases.splice(0)) {
+    database.close();
+  }
+});
+
+function quietLogger(): Logger {
+  return createLogger({ level: "error", sink: discardLogLine });
+}
+
+function testConfig(directory: string, activeIds: readonly string[]): AppConfig {
+  const config = loadConfig({ cwd: directory, env: { CEVARR_DATA_DIR: "." } });
+  return { ...config, modules: activeIds };
+}
+
+function bootAll(): { app: ReturnType<typeof createApp>; db: TestDatabase["db"] } {
+  const database = createTestDatabase("cevarr-history-details-");
+  databases.push(database);
+
+  const logger = quietLogger();
+  const settings = createSettingsService(database.db, [
+    { key: "app.name", default: "Cevarr" },
+    { key: "general.timezone", default: "UTC" },
+    { key: "metadata.tmdbApiKey", default: "", secret: true },
+  ]);
+  const registry = createModuleRegistry({
+    manifests: ALL_MODULES,
+    activeIds: ["tv", "movies"],
+  });
+  const config = testConfig(database.directory, ["tv", "movies", "downloads"]);
+
+  runMigrations(database.db, loadCoreMigrations());
+
+  const metadata = createTmdbClient({ db: database.db, settings, logger });
+  const library = createLibraryRepository(database.db);
+  const indexers = createIndexerRegistry(database.db, logger, settings);
+  const releases = createReleasesRepository(database.db);
+  const downloads = createDownloadRepository(database.db);
+  const downloadsService = createDownloadService({
+    db: database.db,
+    downloads,
+    library,
+    releases,
+    settings,
+    logger,
+  });
+  const importPipeline = createImportPipeline({
+    db: database.db,
+    downloads,
+    library,
+    settings,
+  });
+  const app = createApp({ db: database.db, logger, version: "0.1.0" });
+  app.use(
+    withShellRoutes(app, {
+      db: database.db,
+      logger,
+      settings,
+      metadata,
+      nav: registry.nav,
+      modules: registry.modules,
+    }),
+  );
+  for (const manifest of registry.modules) {
+    app.use(
+      manifest.routes({
+        db: database.db,
+        config,
+        logger,
+        settings,
+        library,
+        indexers,
+        releases,
+        downloads,
+        downloadsService,
+        importPipeline,
+        metadata,
+        seenReleases: createSeenReleases(database.db),
+      }),
+    );
+  }
+  app.use(downloadsRoutes({ logger, settings, library, downloads }));
+
+  return { app, db: database.db };
+}
+
+// eslint-disable-next-line eslint/max-params -- test seed helper
+function seedClientWithDownload(
+  _db: TestDatabase["db"],
+  downloads: ReturnType<typeof createDownloadRepository>,
+  itemId: number,
+  clientHash: string,
+  releaseTitle: string,
+): void {
+  const client = downloads.createDownloadClient({
+    name: "Main qBittorrent",
+    type: "qbittorrent",
+    baseUrl: "http://localhost:8080",
+    username: "",
+    password: "",
+    categoryMap: [],
+    pathMapping: [],
+    enabled: true,
+  });
+  downloads.createDownload({
+    itemId,
+    episodeId: null,
+    indexerId: null,
+    downloadClientId: client.id,
+    releaseTitle,
+    clientId: clientHash,
+    category: "tv",
+    status: "grabbed",
+    size: 0,
+  });
+}
+
+function createTvItem(
+  db: TestDatabase["db"],
+  downloads: ReturnType<typeof createDownloadRepository>,
+): number {
+  const library = createLibraryRepository(db);
+  const rootFolder = library.addRootFolder("tv", "/data/media/tv");
+  const item = library.upsertItem({
+    module: "tv",
+    type: "series",
+    title: 'Bob\'s Burgers "The" Show',
+    sortTitle: "Bob's Burgers The Show",
+    year: 2011,
+    overview: "",
+    posterPath: "",
+    provider: "tmdb",
+    providerId: "tv-apostrophe",
+    monitor: true,
+    rootFolderId: rootFolder.id,
+    folderPath: "",
+    status: "wanted",
+  });
+  downloads.createHistory({
+    itemId: item.id,
+    episodeId: null,
+    eventType: "grab",
+    data: { title: 'Bob\'s Burgers "The" Show - S01E01', clientId: "hash-1" },
+  });
+  seedClientWithDownload(db, downloads, item.id, "hash-1", 'Bob\'s Burgers "The" Show - S01E01');
+  return item.id;
+}
+
+function createMovieItem(
+  db: TestDatabase["db"],
+  downloads: ReturnType<typeof createDownloadRepository>,
+): number {
+  const library = createLibraryRepository(db);
+  const rootFolder = library.addRootFolder("movies", "/data/media/movies");
+  const item = library.upsertItem({
+    module: "movies",
+    type: "movie",
+    title: 'Bob\'s Burgers "The" Movie',
+    sortTitle: "Bob's Burgers The Movie",
+    year: 2022,
+    overview: "",
+    posterPath: "",
+    provider: "tmdb",
+    providerId: "movie-apostrophe",
+    monitor: true,
+    rootFolderId: rootFolder.id,
+    folderPath: "",
+    status: "wanted",
+  });
+  downloads.createHistory({
+    itemId: item.id,
+    episodeId: null,
+    eventType: "grab",
+    data: { title: 'Bob\'s Burgers "The" Movie', clientId: "hash-2" },
+  });
+  seedClientWithDownload(db, downloads, item.id, "hash-2", 'Bob\'s Burgers "The" Movie');
+  return item.id;
+}
+
+describe("history details cell", () => {
+  test("GET /history renders plain-language summary without double-escaping", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    createTvItem(db, downloads);
+
+    const response = await app.handle(new Request("http://localhost/history"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+
+    // Title single-escaped once in the details cell (correct HTML); no double-escaping
+    // that would leave literal &#039;/&quot; text on screen.
+    expect(html).toContain("&#039;s Burgers");
+    expect(html).toContain("&quot;The&quot;");
+    expect(html).not.toContain("&amp;#039;");
+    expect(html).not.toContain("&amp;quot;");
+    // Download client label is correct, not "indexer".
+    expect(html).not.toContain("unknown indexer");
+    expect(html).toContain("Grabbed by download client “Main qBittorrent”");
+    expect(html).not.toContain("“hash-1”");
+  });
+
+  test("GET /tv/:id history uses the summary, not raw JSON, in the main cell", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const itemId = createTvItem(db, downloads);
+
+    const response = await app.handle(new Request(`http://localhost/tv/${String(itemId)}`));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+
+    expect(html).toContain("Grabbed by download client “Main qBittorrent”");
+    expect(html).toContain("&#039;s Burgers");
+    // Raw JSON is behind a disclosure, not escaped in the main cell.
+    expect(html).toContain("<details><summary>Raw data</summary>");
+    expect(html).toContain("hash-1");
+  });
+
+  test("GET /movies/:id history uses the summary, not raw JSON, in the main cell", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const itemId = createMovieItem(db, downloads);
+
+    const response = await app.handle(new Request(`http://localhost/movies/${String(itemId)}`));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+
+    expect(html).toContain("Grabbed by download client “Main qBittorrent”");
+    expect(html).toContain("&#039;s Burgers");
+    expect(html).toContain("<details><summary>Raw data</summary>");
+  });
+});
+
+function bootFailureItem(
+  db: TestDatabase["db"],
+  downloads: ReturnType<typeof createDownloadRepository>,
+): number {
+  const library = createLibraryRepository(db);
+  const rootFolder = library.addRootFolder("tv", "/data/media/tv");
+  const item = library.upsertItem({
+    module: "tv",
+    type: "series",
+    title: "The Failed Show",
+    sortTitle: "The Failed Show",
+    year: 2020,
+    overview: "",
+    posterPath: "",
+    provider: "tmdb",
+    providerId: "failure-show",
+    monitor: true,
+    rootFolderId: rootFolder.id,
+    folderPath: "",
+    status: "missing",
+  });
+  downloads.createDownloadClient({
+    name: "Main Client",
+    type: "qbittorrent",
+    baseUrl: "http://localhost:8080",
+    username: "",
+    password: "",
+    categoryMap: [],
+    pathMapping: [],
+    enabled: true,
+  });
+  downloads.createDownload({
+    itemId: item.id,
+    episodeId: null,
+    indexerId: null,
+    downloadClientId: 1,
+    releaseTitle: "The.Failed.Release",
+    clientId: "hash-failure",
+    category: "tv",
+    status: "failed",
+    size: 0,
+  });
+  return item.id;
+}
+
+function seedFailureHistory(
+  db: TestDatabase["db"],
+  downloads: ReturnType<typeof createDownloadRepository>,
+  reason: string,
+): void {
+  const item = bootFailureItem(db, downloads);
+  downloads.createHistory({
+    itemId: item,
+    episodeId: null,
+    eventType: "failure",
+    data: { releaseTitle: "The.Failed.Release", reason, attempts: 2 },
+  });
+}
+
+describe("history failure summary", () => {
+  test("GET /history shows failure category, not raw reason", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedFailureHistory(db, downloads, "qBittorrent state: stalled_uploading");
+
+    const response = await app.handle(new Request("http://localhost/history"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+
+    // Plain category word shown; raw reason never surfaces.
+    expect(html).toContain("Download client reports an error");
+    expect(html).not.toContain("qBittorrent state: stalled_uploading");
+    expect(html).not.toContain("stalled_uploading");
+  });
+
+  test("GET /history keeps the raw reason stored in history data", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedFailureHistory(db, downloads, "Torrent no longer present in download client");
+
+    const response = await app.handle(new Request("http://localhost/history"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+
+    expect(html).toContain("Removed in your download client");
+    expect(html).not.toContain("Torrent no longer present in download client");
+
+    // Stored data keeps the full reason (logs/history keep full text).
+    const events = downloads.listHistory();
+    const failure = events.find((event) => event.eventType === "failure");
+    expect(failure).not.toBeUndefined();
+    expect(JSON.stringify(failure?.data)).toContain("Torrent no longer present in download client");
+  });
+
+  test("GET /history shows generic category for an unknown stored reason", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedFailureHistory(db, downloads, "Some odd operator message");
+
+    const response = await app.handle(new Request("http://localhost/history"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+
+    expect(html).toContain("Download error — check the torrent in your download client.");
+    expect(html).not.toContain("Some odd operator message");
+  });
+});

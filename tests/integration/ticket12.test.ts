@@ -1,5 +1,8 @@
+/* eslint-disable import/max-dependencies -- integration test composes a full app */
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
+import { tmpdir } from "node:os";
+import nodePath from "node:path";
 import {
   createApp,
   createIndexerRegistry,
@@ -147,7 +150,10 @@ describe("ticket 12: RSS sync and backlog", () => {
     runMigrations(database.db, loadCoreMigrations());
     const { context } = buildContext(database.db);
 
-    const rootFolder = context.library.addRootFolder("tv", "/tmp/opencode/cevarr-t12-library");
+    const rootFolder = context.library.addRootFolder(
+      "tv",
+      nodePath.join(tmpdir(), "cevarr-t12-library"),
+    );
     context.library.upsertItem({
       module: "tv",
       type: "series",
@@ -177,7 +183,7 @@ describe("ticket 12: RSS sync and backlog", () => {
     runMigrations(database.db, loadCoreMigrations());
     const { context } = buildContext(database.db);
 
-    context.library.addRootFolder("tv", "/tmp/opencode/cevarr-t12-library");
+    context.library.addRootFolder("tv", nodePath.join(tmpdir(), "cevarr-t12-library"));
     context.library.upsertItem({
       module: "tv",
       type: "series",
@@ -205,7 +211,7 @@ describe("ticket 12: RSS sync and backlog", () => {
     runMigrations(database.db, loadCoreMigrations());
     const { context, probe } = buildContext(database.db);
 
-    context.library.addRootFolder("tv", "/tmp/opencode/cevarr-t12-library");
+    context.library.addRootFolder("tv", nodePath.join(tmpdir(), "cevarr-t12-library"));
     const item = context.library.upsertItem({
       module: "tv",
       type: "series",

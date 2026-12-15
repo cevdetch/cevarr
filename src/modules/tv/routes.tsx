@@ -75,6 +75,9 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           settings: context.settings,
         });
       } catch (error) {
+        context.logger.error("tv library load failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
         const body = seriesListPage({
           title: "TV",
           filter,
@@ -83,10 +86,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           total: 0,
           limit: PAGE_SIZE,
           offset,
-          error:
-            error instanceof Error
-              ? `Failed to load library: ${error.message}`
-              : "Failed to load library.",
+          error: "Failed to load library.",
         });
         return htmlPage(body, {
           title: "TV",
@@ -109,12 +109,14 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       try {
         results = await context.metadata.searchSeries(query.trim());
       } catch (error) {
-        return htmlPage(
-          addErrorPage(
-            error instanceof Error ? `TMDB search failed: ${error.message}` : "TMDB search failed.",
-          ),
-          { title: "Add series", active: "/tv/add", settings: context.settings },
-        );
+        context.logger.error("TMDB series search failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return htmlPage(addErrorPage("TMDB search failed."), {
+          title: "Add series",
+          active: "/tv/add",
+          settings: context.settings,
+        });
       }
       const list = results
         .map((result) =>
@@ -198,12 +200,14 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       try {
         series = await context.metadata.getSeries(providerId);
       } catch (error) {
-        return htmlPage(
-          addErrorPage(
-            error instanceof Error ? `TMDB lookup failed: ${error.message}` : "TMDB lookup failed.",
-          ),
-          { title: "Configure series", active: "/tv/add", settings: context.settings },
-        );
+        context.logger.error("TMDB series lookup failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return htmlPage(addErrorPage("TMDB lookup failed."), {
+          title: "Configure series",
+          active: "/tv/add",
+          settings: context.settings,
+        });
       }
       const rootFolders = context.library.findRootFolders("tv");
       const profiles = context.releases.listQualityProfilesByMediaType("tv");
@@ -255,14 +259,15 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         try {
           series = await context.metadata.getSeries(providerId);
         } catch (error) {
-          return htmlPage(
-            addErrorPage(
-              error instanceof Error
-                ? `TMDB lookup failed: ${error.message}`
-                : "TMDB lookup failed.",
-            ),
-            { title: "Configure series", active: "/tv/add", settings: context.settings },
-          );
+          context.logger.error("TMDB series lookup failed", {
+            providerId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          return htmlPage(addErrorPage("TMDB lookup failed."), {
+            title: "Configure series",
+            active: "/tv/add",
+            settings: context.settings,
+          });
         }
         const rootFolders = context.library.findRootFolders("tv");
         const profiles = context.releases.listQualityProfilesByMediaType("tv");
@@ -301,12 +306,15 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       try {
         series = await context.metadata.getSeries(providerId);
       } catch (error) {
-        return htmlPage(
-          addErrorPage(
-            error instanceof Error ? `TMDB lookup failed: ${error.message}` : "TMDB lookup failed.",
-          ),
-          { title: "Configure series", active: "/tv/add", settings: context.settings },
-        );
+        context.logger.error("TMDB series lookup failed", {
+          providerId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return htmlPage(addErrorPage("TMDB lookup failed."), {
+          title: "Configure series",
+          active: "/tv/add",
+          settings: context.settings,
+        });
       }
 
       const year =
@@ -335,6 +343,16 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         seasons,
       });
 
+      if (monitor) {
+        // No TV auto-search runs at add time (unlike movies): searching is
+        // per-episode via Manual search, so say what did not happen instead
+        // of a plain success that implies the loop is running.
+        return redirectWithFlash(`/tv/${itemId}`, {
+          type: "info",
+          message: `Added "${title}". It is monitored — open the series and use Manual search to grab episodes.`,
+          action: { href: `/tv/${itemId}`, label: "Open series" },
+        });
+      }
       const response = redirectTo(`/tv/${itemId}`);
       response.headers.append(
         "Set-Cookie",
@@ -353,9 +371,17 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         });
       }
       const derivedStatus = service.deriveItemStatus(itemId);
+      const clientNames: Record<string, string> = {};
+      for (const download of context.downloads.listDownloads({ itemId })) {
+        const client = context.downloads.findDownloadClient(download.downloadClientId);
+        if (client !== null) {
+          clientNames[download.clientId] = client.name;
+        }
+      }
       const body = seriesDetailPage({
         detail: { ...detail, item: { ...detail.item, status: derivedStatus } },
         error: null,
+        clientNames,
       });
       return htmlPage(body, {
         title: detail.item.title,
@@ -368,11 +394,14 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       try {
         await service.refreshSeriesMetadata(itemId);
       } catch (error) {
-        const detail = error instanceof Error ? error.message : "unknown error";
+        context.logger.error("series metadata refresh failed", {
+          itemId,
+          error: error instanceof Error ? error.message : String(error),
+        });
         return errorPage(
           { settings: context.settings },
           "Metadata refresh failed",
-          `Cevarr could not refresh this series from TMDB. ${detail}. Check the TMDB API key in Settings → Metadata, then try the refresh again.`,
+          "Cevarr could not refresh this series from TMDB. Check the TMDB API key in Settings → Metadata, then try the refresh again.",
           502,
           { href: `/tv/${String(itemId)}`, label: "Back to series" },
         );
@@ -577,8 +606,8 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       return redirectWithFlash("/tv", {
         type: "success",
         message: monitor
-          ? `Monitoring enabled for ${count} ${count === 1 ? "series" : "series"}.`
-          : `Monitoring disabled for ${count} ${count === 1 ? "series" : "series"}.`,
+          ? `Monitoring enabled for ${count} series.`
+          : `Monitoring disabled for ${count} series.`,
         action: { href: `/undo/${token}`, label: "Undo", method: "post" },
       });
     })
@@ -673,16 +702,18 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           mediaType: "tv",
         });
       } catch (searchError) {
+        context.logger.error("tv manual search failed", {
+          itemId,
+          query: query.trim(),
+          error: searchError instanceof Error ? searchError.message : String(searchError),
+        });
         return htmlPage(
           manualSearchPage({
             itemId,
             itemTitle: item.title,
             query,
             results: [],
-            error:
-              searchError instanceof Error
-                ? `Search failed: ${searchError.message}`
-                : "Search failed.",
+            error: "Search failed. Check your indexers in Settings → Indexers, then try again.",
             profile:
               profile === null
                 ? null
@@ -770,25 +801,30 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       try {
         await service.grabSeries({ itemId, releaseTitle: title, link, indexerId });
       } catch (error) {
-        const message = error instanceof Error ? error.message : "Failed to grab.";
-        if (message === "Release already grabbed.") {
+        context.logger.error("tv series grab failed", {
+          itemId,
+          title,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        if (error instanceof Error && error.message === "Release already grabbed.") {
           return errorPage(
             { settings: context.settings },
             "Release already grabbed",
-            `"${title}" is already in the queue. Nothing was sent twice.`,
+            `"${escapeHtml(title)}" is already in the queue. Nothing was sent twice.`,
             409,
             { href: "/queue", label: "Open queue" },
           );
         }
         if (
-          message === "No default download client configured." ||
-          message.startsWith("No download client configured") ||
-          message.startsWith("Download client")
+          error instanceof Error &&
+          (error.message === "No default download client configured." ||
+            error.message.startsWith("No download client configured") ||
+            error.message.startsWith("Download client"))
         ) {
           return errorPage(
             { settings: context.settings },
             "No download client ready",
-            `${message} Add a download client and mark it as the default in Settings → Download clients, then grab the release again.`,
+            "No download client is configured for grabs. Add a download client and mark it as the default in Settings → Download clients, then grab the release again.",
             400,
             { href: "/settings?section=download-clients", label: "Configure download clients" },
           );
@@ -796,7 +832,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         return errorPage(
           { settings: context.settings },
           "Could not send to download client",
-          `Cevarr could not hand "${title}" to your download client. ${message}. Check that the client is reachable in Settings → Download clients, then try the grab again.`,
+          `Cevarr could not hand "${escapeHtml(title)}" to your download client. Check that the client is reachable in Settings → Download clients, then try the grab again.`,
           502,
           { href: `/tv/${String(itemId)}/search`, label: "Back to manual search" },
         );
@@ -872,13 +908,17 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         );
         return response;
       } catch (error) {
+        context.logger.error("tv import failed", {
+          itemId,
+          error: error instanceof Error ? error.message : String(error),
+        });
         const downloads = context.downloads.listDownloads({ itemId, status: "completed" });
         const body = `${importFormPage({
           itemId,
           itemTitle: item.title,
           module: "tv",
           downloads,
-          error: `Import failed: ${error instanceof Error ? error.message : "unknown error"}`,
+          error: "Import failed. Check the download client and source path, then try again.",
         })}${asString(
           <a href={`/tv/${String(itemId)}/import`} class="button">
             Try again

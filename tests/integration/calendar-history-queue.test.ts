@@ -1,6 +1,7 @@
 /* eslint-disable import/max-dependencies -- integration test composes a full app */
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  APP_SETTINGS,
   createApp,
   createLogger,
   createModuleRegistry,
@@ -15,6 +16,9 @@ import {
   type AppConfig,
   type Logger,
 } from "../../src/core";
+import type { DownloadRepository } from "../../src/core/downloads/types";
+import type { DownloadService } from "../../src/core/downloads/service";
+import { listSnapshots } from "../../src/core/undo";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { createIndexerRegistry } from "../../src/core/indexers/registry";
@@ -27,6 +31,99 @@ import { discardLogLine } from "../fixtures/logs";
 
 const databases: TestDatabase[] = [];
 
+// eslint-disable-next-line eslint/max-params -- test seed helper
+function seedHistoryItem(
+  db: TestDatabase["db"],
+  title: string,
+  providerId: string,
+  module: "tv" | "movies" = "tv",
+): number {
+  const library = createLibraryRepository(db);
+  const [existing] = library.findRootFolders(module);
+  const rootFolder = existing ?? library.addRootFolder(module, `/data/media/${module}`);
+  const item = library.upsertItem({
+    module,
+    type: module === "tv" ? "series" : "movie",
+    title,
+    sortTitle: title,
+    year: 2020,
+    overview: "",
+    posterPath: "",
+    provider: "tmdb",
+    providerId,
+    monitor: true,
+    rootFolderId: rootFolder.id,
+    folderPath: "",
+    status: "wanted",
+  });
+  return item.id;
+}
+
+function historyBody(html: string): string {
+  return /<tbody>[\s\S]*?<\/tbody>/u.exec(html)?.[0] ?? "";
+}
+
+function makeRetryService(reason: string): DownloadService {
+  return {
+    retryDownload: async () => ({ grabbed: false, releaseTitle: null, reason }),
+  } as unknown as DownloadService;
+}
+
+function flashFromCookie(response: Response): string {
+  expect(response.status).toBe(303);
+  const setCookie = response.headers.get("set-cookie") ?? "";
+  const cookiePart = setCookie.split(";")[0] ?? "";
+  return decodeURIComponent(cookiePart.slice(cookiePart.indexOf("=") + 1));
+}
+
+function seedFailedDownload(downloads: DownloadRepository): number {
+  downloads.createDownloadClient({
+    name: "Test Client",
+    type: "qbittorrent",
+    baseUrl: "http://localhost:8080",
+    username: "admin",
+    password: "admin",
+    categoryMap: [],
+    pathMapping: [],
+    enabled: true,
+  });
+  return downloads.createDownload({
+    itemId: null,
+    episodeId: null,
+    indexerId: null,
+    downloadClientId: 1,
+    releaseTitle: "Failed Release",
+    clientId: "hash-failed",
+    category: "cevarr",
+    status: "failed",
+    size: 0,
+  }).id;
+}
+
+function seedQueueClients(downloads: DownloadRepository): [number, number] {
+  const client1 = downloads.createDownloadClient({
+    name: "Main Client",
+    type: "qbittorrent",
+    baseUrl: "http://localhost:8080",
+    username: "admin",
+    password: "admin",
+    categoryMap: [],
+    pathMapping: [],
+    enabled: true,
+  });
+  const client2 = downloads.createDownloadClient({
+    name: "Second Client",
+    type: "qbittorrent",
+    baseUrl: "http://localhost:8081",
+    username: "admin",
+    password: "admin",
+    categoryMap: [],
+    pathMapping: [],
+    enabled: true,
+  });
+  return [client1.id, client2.id];
+}
+
 afterEach(() => {
   for (const database of databases.splice(0)) {
     database.close();
@@ -37,12 +134,46 @@ function quietLogger(): Logger {
   return createLogger({ level: "error", sink: discardLogLine });
 }
 
+interface FakeAdapterCalls {
+  readonly resumed: string[];
+  readonly paused: string[];
+}
+
+function fakeDownloadsService(calls: FakeAdapterCalls): DownloadService {
+  const adapter = {
+    login: async (): Promise<void> => {
+      // no-op: fake client always reachable
+    },
+    pauseTorrent: async (hash: string): Promise<void> => {
+      calls.paused.push(hash);
+    },
+    resumeTorrent: async (hash: string): Promise<void> => {
+      calls.resumed.push(hash);
+    },
+  };
+  return {
+    clientAdapter: () => adapter as never,
+    retryDownload: async (): Promise<{
+      grabbed: boolean;
+      releaseTitle: string | null;
+      reason: string | null;
+    }> => ({
+      grabbed: false,
+      releaseTitle: null,
+      reason: null,
+    }),
+  } as unknown as DownloadService;
+}
+
 function testConfig(directory: string, activeIds: readonly string[]): AppConfig {
   const config = loadConfig({ cwd: directory, env: { CEVARR_DATA_DIR: "." } });
   return { ...config, modules: activeIds };
 }
 
-function bootAll(): { app: ReturnType<typeof createApp>; db: TestDatabase["db"] } {
+function bootAll(options?: { readonly downloadsService?: DownloadService }): {
+  app: ReturnType<typeof createApp>;
+  db: TestDatabase["db"];
+} {
   const database = createTestDatabase("cevarr-operational-");
   databases.push(database);
 
@@ -69,14 +200,16 @@ function bootAll(): { app: ReturnType<typeof createApp>; db: TestDatabase["db"] 
   const indexers = createIndexerRegistry(database.db, logger, settings);
   const releases = createReleasesRepository(database.db);
   const downloads = createDownloadRepository(database.db);
-  const downloadsService = createDownloadService({
-    db: database.db,
-    downloads,
-    library,
-    releases,
-    settings,
-    logger,
-  });
+  const downloadsService =
+    options?.downloadsService ??
+    createDownloadService({
+      db: database.db,
+      downloads,
+      library,
+      releases,
+      settings,
+      logger,
+    });
   const importPipeline = createImportPipeline({
     db: database.db,
     downloads,
@@ -112,7 +245,17 @@ function bootAll(): { app: ReturnType<typeof createApp>; db: TestDatabase["db"] 
       }),
     );
   }
-  app.use(downloadsRoutes({ settings, library, downloads }));
+  app.use(
+    downloadsRoutes({
+      logger,
+      settings,
+      library,
+      downloads,
+      ...(options?.downloadsService === undefined
+        ? {}
+        : { downloadsService: options.downloadsService }),
+    }),
+  );
 
   return { app, db: database.db };
 }
@@ -165,7 +308,7 @@ describe("calendar, history, and queue retry", () => {
       ],
     });
 
-    const response = await app.handle(new Request("http://localhost/calendar"));
+    const response = await app.handle(new Request("http://localhost/calendar?date=2026-12-08"));
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain("Calendar");
@@ -220,7 +363,9 @@ describe("calendar, history, and queue retry", () => {
       ],
     });
 
-    const response = await app.handle(new Request("http://localhost/calendar?monitored=true"));
+    const response = await app.handle(
+      new Request("http://localhost/calendar?monitored=true&date=2026-12-08"),
+    );
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).not.toContain("Unmonitored Show");
@@ -337,6 +482,177 @@ describe("calendar, history, and queue retry", () => {
     expect(html).toContain("grab");
   });
 
+  test("GET /history filters by visible title, case-insensitively", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const showId = seedHistoryItem(db, "History Show", "history-title-show");
+    const otherId = seedHistoryItem(db, "Other Show", "history-title-other");
+    downloads.createHistory({
+      itemId: showId,
+      episodeId: null,
+      eventType: "grab",
+      data: { title: "History Show - S01E01", clientId: "hash-show" },
+    });
+    downloads.createHistory({
+      itemId: otherId,
+      episodeId: null,
+      eventType: "grab",
+      data: { title: "Other Show - S01E01", clientId: "hash-other" },
+    });
+
+    const response = await app.handle(new Request("http://localhost/history?title=history+show"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(historyBody(html)).toContain("History Show");
+    expect(historyBody(html)).not.toContain("Other Show");
+    expect(html).toContain("Showing 1–1 of 1 · page 1 of 1");
+    // Empty text search is no filter.
+    const allResponse = await app.handle(new Request("http://localhost/history?title="));
+    const all = await allResponse.text();
+    expect(historyBody(all)).toContain("History Show");
+    expect(historyBody(all)).toContain("Other Show");
+  });
+
+  test("GET /history title search falls back to event data when the item is gone", async () => {
+    const { app, db } = bootAll();
+    // History row whose item was deleted (no items row; FKs relaxed for the seed).
+    db.prepare("PRAGMA foreign_keys = OFF").run();
+    db.prepare(
+      `INSERT INTO history (item_id, episode_id, event_type, data, created_at)
+       VALUES (999, NULL, 'import', ?, ?)`,
+    ).run(
+      JSON.stringify({ releaseTitle: "Deleted Film 2020 1080p", downloadId: 9 }),
+      new Date().toISOString(),
+    );
+    db.prepare("PRAGMA foreign_keys = ON").run();
+
+    const response = await app.handle(new Request("http://localhost/history?title=deleted+film"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("Showing 1–1 of 1 · page 1 of 1");
+    expect(html).toContain("Item 999");
+  });
+
+  test("GET /history combines title and itemId filters with AND semantics", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const showId = seedHistoryItem(db, "History Show", "history-and-show");
+    const otherId = seedHistoryItem(db, "Other Show", "history-and-other");
+    downloads.createHistory({
+      itemId: showId,
+      episodeId: null,
+      eventType: "grab",
+      data: { title: "History Show - S01E01", clientId: "hash-show" },
+    });
+    downloads.createHistory({
+      itemId: otherId,
+      episodeId: null,
+      eventType: "grab",
+      data: { title: "Other Show - S01E01", clientId: "hash-other" },
+    });
+
+    // Title of one show + itemId of the other: nothing matches both.
+    const none = await app.handle(
+      new Request(`http://localhost/history?title=History&itemId=${otherId}`),
+    );
+    const noneHtml = await none.text();
+    expect(noneHtml).toContain("Showing 0–0 of 0");
+    expect(historyBody(noneHtml)).not.toContain("History Show");
+    expect(historyBody(noneHtml)).not.toContain("Other Show");
+
+    // Matching pair still finds the row.
+    const some = await app.handle(
+      new Request(`http://localhost/history?title=history&itemId=${showId}`),
+    );
+    const someHtml = await some.text();
+    expect(someHtml).toContain("Showing 1–1 of 1");
+    expect(historyBody(someHtml)).toContain("History Show");
+  });
+
+  test("GET /history filtered-empty page shows 'match your filters' and offers clear-filters link", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const showId = seedHistoryItem(db, "History Show", "history-empty-match");
+    downloads.createHistory({
+      itemId: showId,
+      episodeId: null,
+      eventType: "grab",
+      data: { title: "History Show - S01E01", clientId: "hash-empty" },
+    });
+
+    const response = await app.handle(new Request("http://localhost/history?title=does-not-exist"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("No events match your filters.");
+    expect(html).not.toContain("No history events recorded.");
+    expect(html).toContain("Showing 0–0 of 0 · page 1 of 1");
+    expect(html).toContain('href="/history"');
+    expect(html).toContain("Show all 1 events");
+
+    const reset = await app.handle(new Request("http://localhost/history"));
+    const resetHtml = await reset.text();
+    expect(historyBody(resetHtml)).toContain("History Show");
+  });
+
+  test("GET /history unfiltered-empty page keeps 'No history events recorded.'", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const showId = seedHistoryItem(db, "History Show", "history-empty-none");
+    downloads.createHistory({
+      itemId: showId,
+      episodeId: null,
+      eventType: "grab",
+      data: { title: "History Show - S01E01", clientId: "hash-none" },
+    });
+
+    const response = await app.handle(new Request("http://localhost/history?title=does-not-exist"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("No events match your filters.");
+    expect(html).not.toContain("No history events recorded.");
+  });
+
+  test("GET /history truly-empty history keeps 'No history events recorded.'", async () => {
+    const { app } = bootAll();
+
+    const response = await app.handle(new Request("http://localhost/history"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("No history events recorded.");
+    expect(html).not.toContain("No events match your filters.");
+  });
+
+  test("GET /history pagination shows a real total and prev/next keep the filters", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const showId = seedHistoryItem(db, "Paginated Show", "history-paginated");
+    for (let index = 0; index < 3; index++) {
+      downloads.createHistory({
+        itemId: showId,
+        episodeId: null,
+        eventType: "grab",
+        data: { title: `Paginated Show - EP${String(index)}`, clientId: "hash-page" },
+      });
+    }
+
+    const firstResponse = await app.handle(
+      new Request("http://localhost/history?title=paginated&limit=2&offset=0"),
+    );
+    const first = await firstResponse.text();
+    expect(first).toContain("Showing 1–2 of 3 · page 1 of 2");
+    expect(first).toContain("Next");
+    expect(first).toContain("title=paginated");
+    expect(first).not.toContain("from offset");
+
+    const secondResponse = await app.handle(
+      new Request("http://localhost/history?title=paginated&limit=2&offset=2"),
+    );
+    const second = await secondResponse.text();
+    expect(second).toContain("Showing 3–3 of 3 · page 2 of 2");
+    expect(second).toContain("Previous");
+    expect(second).toContain("title=paginated");
+  });
+
   test("POST /queue/:id/retry resets a failed download", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
@@ -366,13 +682,226 @@ describe("calendar, history, and queue retry", () => {
     const response = await app.handle(
       new Request(`http://localhost/queue/${download.id}/retry`, { method: "POST" }),
     );
-    expect(response.status).toBe(200);
-    const html = await response.text();
-    expect(html).toContain("Failed Release");
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/queue");
 
     const retried = downloads.findDownload(1);
     expect(retried?.status).toBe("grabbed");
     expect(retried?.error).toBe("");
+  });
+
+  test("POST /queue/:id/retry failure shows a generic error page", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    const download = downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Failed Release",
+      clientId: "hash-failed",
+      category: "cevarr",
+      status: "failed",
+      size: 0,
+    });
+
+    const failingDownloadsService: DownloadService = {
+      retryDownload: async () => {
+        throw new Error("injected exception sentinel alpha-9");
+      },
+    } as unknown as DownloadService;
+
+    // Re-mount downloads routes with a failing download service.
+    app.use(
+      downloadsRoutes({
+        logger: quietLogger(),
+        settings: createSettingsService(db, APP_SETTINGS),
+        library: createLibraryRepository(db),
+        downloads,
+        downloadsService: failingDownloadsService,
+      }),
+    );
+
+    const response = await app.handle(
+      new Request(`http://localhost/queue/${download.id}/retry`, { method: "POST" }),
+    );
+    expect(response.status).toBe(502);
+    const body = await response.text();
+    expect(body).not.toContain("injected exception sentinel alpha-9");
+    expect(body).toContain("Retry failed");
+    expect(body).toContain("Check that your download client is reachable");
+  });
+
+  test("POST /queue/:id/retry flash maps the service reason through the error category", async () => {
+    const grabFailed = bootAll({
+      downloadsService: makeRetryService(
+        "The replacement release could not be grabbed; retrying the same release.",
+      ),
+    });
+    const grabId = seedFailedDownload(createDownloadRepository(grabFailed.db));
+    const grabResponse = await grabFailed.app.handle(
+      new Request(`http://localhost/queue/${grabId}/retry`, { method: "POST" }),
+    );
+    const grabFlash = flashFromCookie(grabResponse);
+    expect(grabFlash).toContain("Could not grab the replacement release");
+    expect(grabFlash).not.toContain("retrying the same release");
+
+    const noBetter = bootAll({
+      downloadsService: makeRetryService("No better release found; retrying the same release."),
+    });
+    const noBetterId = seedFailedDownload(createDownloadRepository(noBetter.db));
+    const noBetterResponse = await noBetter.app.handle(
+      new Request(`http://localhost/queue/${noBetterId}/retry`, { method: "POST" }),
+    );
+    const noBetterFlash = flashFromCookie(noBetterResponse);
+    expect(noBetterFlash).toContain("No better release; retrying the same release");
+  });
+
+  test("POST /queue/:id/pause redirects after post", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Pause Redirect Release",
+      clientId: "hash-pause",
+      category: "cevarr",
+      status: "grabbed",
+      size: 0,
+    });
+
+    const response = await app.handle(
+      new Request(`http://localhost/queue/1/pause`, { method: "POST" }),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/queue");
+    expect(downloads.findDownload(1)?.status).toBe("paused");
+  });
+
+  test("POST /queue/:id/resume redirects after post", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Resume Redirect Release",
+      clientId: "hash-resume",
+      category: "cevarr",
+      status: "paused",
+      size: 0,
+    });
+
+    const response = await app.handle(
+      new Request(`http://localhost/queue/1/resume`, { method: "POST" }),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/queue");
+    expect(downloads.findDownload(1)?.status).toBe("downloading");
+  });
+
+  test("POST /queue/:id/delete redirects after post", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Delete Redirect Release",
+      clientId: "hash-delete",
+      category: "cevarr",
+      status: "grabbed",
+      size: 0,
+    });
+
+    const response = await app.handle(
+      new Request(`http://localhost/queue/1/delete`, { method: "POST" }),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/queue");
+    expect(downloads.findDownload(1)?.status).toBe("deleted");
+  });
+
+  test("POST /queue/:id/restore redirects after post", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Restore Redirect Release",
+      clientId: "hash-restore",
+      category: "cevarr",
+      status: "deleted",
+      size: 0,
+    });
+
+    const response = await app.handle(
+      new Request(`http://localhost/queue/1/restore`, { method: "POST" }),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/queue");
+    expect(downloads.findDownload(1)?.status).toBe("grabbed");
   });
 
   test("GET /queue shows attempts for a failed download", async () => {
@@ -407,7 +936,709 @@ describe("calendar, history, and queue retry", () => {
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain("Failed Release");
+    expect(html).toContain("badge badge--danger");
+    expect(html).toContain('data-badge-status="failed"');
+    expect(html).toContain("data-queue-poll-state");
+    expect(html).toContain("data-queue-announcer");
+    expect(html).not.toContain("Queue refreshed.");
     expect(html).toContain("3");
+    expect(html.match(/aria-sort="none"/gu)?.length ?? 0).toBe(2);
+    expect(html).not.toContain("data-sort-direction");
+    expect(/<button[^>]*data-sort-key[^>]*aria-sort/u.test(html)).toBe(false);
+    expect(html.match(/>↕<\/span>/gu)?.length ?? 0).toBe(2);
+  });
+
+  test("GET /queue with an empty queue renders the announcer so a read-once departure lands", async () => {
+    const { app } = bootAll();
+
+    const response = await app.handle(new Request("http://localhost/queue"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("Queue is clear");
+    expect(html).toContain("data-queue-announcer");
+    expect(html).toContain('aria-live="polite"');
+    expect(html.match(/data-queue-announcer/gu)?.length ?? 0).toBe(1);
+  });
+
+  test("GET /queue?status= with no match renders the announcer so a filtered-out departure lands", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedQueueClients(downloads);
+
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Downloading Release",
+      clientId: "hash-downloading",
+      category: "movies",
+      status: "downloading",
+      size: 0,
+    });
+
+    const response = await app.handle(new Request("http://localhost/queue?status=failed"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("No downloads with status Failed.");
+    expect(html).toContain("data-queue-announcer");
+    expect(html).toContain('aria-live="polite"');
+    expect(html.match(/data-queue-announcer/gu)?.length ?? 0).toBe(1);
+  });
+
+  test("GET /queue maps a qBittorrent state error to a plain category, raw text never shown", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Failed Release",
+      clientId: "hash-failed",
+      category: "cevarr",
+      status: "failed",
+      size: 0,
+    });
+    downloads.updateDownload(1, { error: "qBittorrent state: stalled_uploading", attempts: 3 });
+
+    const response = await app.handle(new Request("http://localhost/queue"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+
+    // Plain category word shown; raw operational text never surfaces.
+    expect(html).toContain("Download client reports an error");
+    expect(html).not.toContain("qBittorrent state: stalled_uploading");
+    expect(html).not.toContain("stalled_uploading");
+
+    // Stored error is untouched (logs/history keep the full text).
+    const row = downloads.findDownload(1);
+    expect(row?.error).toBe("qBittorrent state: stalled_uploading");
+  });
+
+  test("GET /queue maps 'Torrent no longer present' to a plain category", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Removed Release",
+      clientId: "hash-removed",
+      category: "cevarr",
+      status: "failed",
+      size: 0,
+    });
+    downloads.updateDownload(1, {
+      error: "Torrent no longer present in download client",
+      attempts: 1,
+    });
+
+    const response = await app.handle(new Request("http://localhost/queue"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+
+    expect(html).toContain("Removed in your download client");
+    expect(html).not.toContain("Torrent no longer present in download client");
+    expect(downloads.findDownload(1)?.error).toBe("Torrent no longer present in download client");
+  });
+
+  test("GET /queue maps an unknown stored error to the generic category", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Odd Failure",
+      clientId: "hash-odd",
+      category: "cevarr",
+      status: "failed",
+      size: 0,
+    });
+    downloads.updateDownload(1, { error: "Some odd operator message", attempts: 2 });
+
+    const response = await app.handle(new Request("http://localhost/queue"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+
+    expect(html).toContain("Download error — check the torrent in your download client.");
+    expect(html).not.toContain("Some odd operator message");
+    expect(downloads.findDownload(1)?.error).toBe("Some odd operator message");
+  });
+
+  test("GET /api/queue maps the stored error to the plain category, raw text never in payload", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Failed Release",
+      clientId: "hash-failed",
+      category: "cevarr",
+      status: "failed",
+      size: 0,
+    });
+    downloads.updateDownload(1, { error: "qBittorrent state: stalled", attempts: 3 });
+
+    const response = await app.handle(new Request("http://localhost/api/queue"));
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as {
+      downloads: readonly { error: string | null }[];
+    };
+    const body = JSON.stringify(payload);
+    expect(payload.downloads).toHaveLength(1);
+    expect(payload.downloads[0]?.error).toBe("Download client reports an error");
+    expect(body).not.toContain("qBittorrent state");
+    expect(body).not.toContain("stalled");
+
+    // Stored error is untouched (logs/history keep the full text).
+    expect(downloads.findDownload(1)?.error).toBe("qBittorrent state: stalled");
+  });
+
+  test("poll script mirrors the server badge tone map and stays silent on no-op polls", async () => {
+    const source = await Bun.file("public/js/app.js").text();
+    expect(source).toContain("queueStatusTone");
+    expect(source).toContain("data-badge-status");
+    expect(source).toContain("badge badge--");
+    expect(source).toContain("(last check ok)");
+    expect(source).toContain("(check failed — retrying)");
+    expect(source).not.toContain('"Queue refreshed."');
+    expect(source).toContain("pollFailed");
+    // Row-set honesty: payload id-set projected onto the active filter's
+    // statuses is compared with the rendered rows; mismatch reloads once.
+    expect(source).toContain("location.reload()");
+    expect(source).toContain("rowSetReloaded");
+    expect(source).toContain("visibleStatuses");
+    expect(source).toContain("expectedIds");
+  });
+
+  test("poll script renders peers/seeders as em-dash when null or undefined", async () => {
+    const source = await Bun.file("public/js/app.js").text();
+    expect(source).toContain("download.numPeers === null || download.numPeers === undefined");
+    expect(source).toContain("download.numSeeders === null || download.numSeeders === undefined");
+    expect(source).toContain('? "—"');
+    expect(source).toContain(": String(download.numPeers)");
+    expect(source).toContain(": String(download.numSeeders)");
+  });
+
+  test("poll script guards queue bulk Apply until an action and a selection are chosen", async () => {
+    // No DOM harness: assert the guard wiring exists in the served script.
+    const source = await Bun.file("public/js/app.js").text();
+    expect(source).toContain("refreshBulk");
+    expect(source).toContain('select[name="action"]');
+    expect(source).toContain("submit.disabled");
+    expect(source).toContain("checked === 0");
+    expect(source).toContain('action.value === ""');
+    expect(source).toContain('input[name="ids"][form="queue-bulk"]');
+  });
+
+  test("poll reload preserves in-progress queue bulk selection across the reload", async () => {
+    const source = await Bun.file("public/js/app.js").text();
+
+    // Mismatch path: checked ids from the queue subtree are written after the
+    // changes flag and immediately before the reload, only when non-empty.
+    const changesWrite = source.indexOf('sessionStorage.setItem("cevarr:queue:changes"');
+    const selectionWrite = source.indexOf('sessionStorage.setItem("cevarr:queue:selection"');
+    const reload = source.indexOf("location.reload()");
+    expect(changesWrite).toBeGreaterThan(-1);
+    expect(selectionWrite).toBeGreaterThan(changesWrite);
+    expect(reload).toBeGreaterThan(selectionWrite);
+    expect(source).toContain('input[name="ids"]:checked');
+    expect(source).toContain("checkedIds.length > 0");
+
+    // Load-time restore is read-once and re-checks matching boxes still in
+    // the DOM (ids for vanished rows are silently dropped), and it runs
+    // before the bulk Apply guard so restored selection enables Apply.
+    expect(source).toContain('sessionStorage.getItem("cevarr:queue:selection")');
+    expect(source).toContain('sessionStorage.removeItem("cevarr:queue:selection")');
+    expect(source).toContain("box.checked = true");
+    expect(source).toContain("submit.disabled = checked === 0");
+    const restore = source.indexOf('sessionStorage.getItem("cevarr:queue:selection")');
+    expect(restore).toBeGreaterThan(-1);
+    expect(restore).toBeLessThan(source.indexOf('form[action="/queue/bulk"]'));
+  });
+
+  test("GET /queue shows client name, not raw hash, with unknown-client fallback", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const [client1, client2] = seedQueueClients(downloads);
+
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: client1,
+      releaseTitle: "Named Client Release",
+      clientId: "abc123def456",
+      category: "tv",
+      status: "downloading",
+      size: 0,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: client2,
+      releaseTitle: "Another Client Release",
+      clientId: "fed654cba321",
+      category: "movies",
+      status: "paused",
+      size: 0,
+    });
+    // Insert a download whose download_client_id references a missing client
+    // (client was deleted after the download was created). Foreign keys block
+    // removing the client through the repo, so insert the row directly.
+    db.prepare("PRAGMA foreign_keys = OFF").run();
+    db.prepare(
+      `INSERT INTO downloads (download_client_id, release_title, client_id, category, status, size, progress, error, attempts, grabbed_at, updated_at)
+       VALUES (999, 'Unknown Client Release', 'deadbeef', 'movies', 'failed', 0, 0, '', 0, ?, ?)`,
+    ).run(new Date().toISOString(), new Date().toISOString());
+    db.prepare("PRAGMA foreign_keys = ON").run();
+
+    const response = await app.handle(new Request("http://localhost/queue"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+
+    // Client names are the primary label.
+    expect(html).toContain("Main Client");
+    expect(html).toContain("Second Client");
+    // Deleted client degrades gracefully.
+    expect(html).toContain("Unknown client");
+
+    // The hash is present only as a muted sub-line under the client name.
+    expect(html).toContain("abc123def456");
+    expect(html).toContain("fed654cba321");
+    expect(html).toContain("deadbeef");
+    expect(html).toContain("Named Client Release");
+    expect(html).toContain("Another Client Release");
+    expect(html).toContain("Unknown Client Release");
+  });
+
+  test("GET /queue counts are honest: Active excludes completed and deleted", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedQueueClients(downloads);
+
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Downloading Release",
+      clientId: "hash-1",
+      category: "tv",
+      status: "downloading",
+      size: 0,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Paused Release",
+      clientId: "hash-2",
+      category: "tv",
+      status: "paused",
+      size: 0,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Failed Release",
+      clientId: "hash-3",
+      category: "movies",
+      status: "failed",
+      size: 0,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Completed Release",
+      clientId: "hash-4",
+      category: "movies",
+      status: "completed",
+      size: 0,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Deleted Release",
+      clientId: "hash-5",
+      category: "movies",
+      status: "deleted",
+      size: 0,
+    });
+
+    const response = await app.handle(new Request("http://localhost/queue"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+
+    // Counts live only on the filter chips now — no stat cards on the queue page.
+    expect(html).not.toContain("stat__value");
+    expect(html).not.toContain('class="stat"');
+    // Active = downloading + paused + failed = 3; completed and deleted excluded.
+    expect(html).toContain(`chip__count" data-queue-count="active">3`);
+    expect(html).toContain(`chip__count" data-queue-count="downloading">1`);
+    expect(html).toContain(`chip__count" data-queue-count="paused">1`);
+    expect(html).toContain(`chip__count" data-queue-count="failed">1`);
+    expect(html).toContain(`chip__count" data-queue-count="completed">1`);
+    expect(html).toContain(`chip__count" data-queue-count="all">4`);
+    // Deleted rows never reach the queue listing (QUEUE_STATUSES), so total
+    // excludes the deleted download: downloading+paused+failed+completed = 4.
+    expect(html).toContain("4 in the queue");
+  });
+
+  test("GET /queue?status= renders filter chips without JS, aria-current on active chip", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedQueueClients(downloads);
+
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Downloaded Release",
+      clientId: "hash-1",
+      category: "tv",
+      status: "downloading",
+      size: 0,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Failed Release",
+      clientId: "hash-2",
+      category: "movies",
+      status: "failed",
+      size: 0,
+    });
+
+    const response = await app.handle(new Request("http://localhost/queue?status=failed"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+
+    // Chips link like dashboard stats: /queue and /queue?status=...
+    // "All" chip clears the filter to /queue (no ?status param).
+    expect(html).toContain('href="/queue"');
+    expect(html).toContain('href="/queue?status=failed"');
+
+    // aria-current on the active (filtered) chip only (scoped to the chips nav).
+    const chipsNav =
+      /<nav class="chips" aria-label="Queue status filters">[\s\S]*?<\/nav>/u.exec(html)?.[0] ?? "";
+    expect(chipsNav.match(/aria-current="page"/gu)).toHaveLength(1);
+    // Chip label text renders.
+    expect(chipsNav).toContain(">Failed ");
+
+    // Active chip page: aria-current on "Active" chip within the chips nav.
+    const activeResponse = await app.handle(new Request("http://localhost/queue?status=active"));
+    const activeHtml = await activeResponse.text();
+    const activeChipsNav =
+      /<nav class="chips" aria-label="Queue status filters">[\s\S]*?<\/nav>/u.exec(
+        activeHtml,
+      )?.[0] ?? "";
+    expect(activeHtml).toContain('href="/queue?status=active"');
+    const activeChip = /<a[^>]*aria-current="page"[^>]*>Active[\s\S]*?<\/a>/u.exec(activeChipsNav);
+    expect(activeChip).not.toBeNull();
+  });
+
+  test("GET /queue heading follows the active filter chip", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedQueueClients(downloads);
+
+    // Seed one row per status so every filter renders the table (and its heading).
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Downloading Release",
+      clientId: "hash-1",
+      category: "tv",
+      status: "downloading",
+      size: 0,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Paused Release",
+      clientId: "hash-2",
+      category: "tv",
+      status: "paused",
+      size: 0,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Failed Release",
+      clientId: "hash-3",
+      category: "movies",
+      status: "failed",
+      size: 0,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Completed Release",
+      clientId: "hash-4",
+      category: "movies",
+      status: "completed",
+      size: 0,
+    });
+
+    const allResponse = await app.handle(new Request("http://localhost/queue"));
+    expect(allResponse.status).toBe(200);
+    expect(await allResponse.text()).toContain(`<h2 class="card__title">All downloads</h2>`);
+
+    const activeResponse = await app.handle(new Request("http://localhost/queue?status=active"));
+    expect(activeResponse.status).toBe(200);
+    expect(await activeResponse.text()).toContain(`<h2 class="card__title">Active downloads</h2>`);
+
+    const downloadingResponse = await app.handle(
+      new Request("http://localhost/queue?status=downloading"),
+    );
+    expect(downloadingResponse.status).toBe(200);
+    expect(await downloadingResponse.text()).toContain(
+      `<h2 class="card__title">Downloading downloads</h2>`,
+    );
+
+    const pausedResponse = await app.handle(new Request("http://localhost/queue?status=paused"));
+    expect(pausedResponse.status).toBe(200);
+    expect(await pausedResponse.text()).toContain(`<h2 class="card__title">Paused downloads</h2>`);
+
+    const failedResponse = await app.handle(new Request("http://localhost/queue?status=failed"));
+    expect(failedResponse.status).toBe(200);
+    expect(await failedResponse.text()).toContain(`<h2 class="card__title">Failed downloads</h2>`);
+
+    const completedResponse = await app.handle(
+      new Request("http://localhost/queue?status=completed"),
+    );
+    expect(completedResponse.status).toBe(200);
+    expect(await completedResponse.text()).toContain(
+      `<h2 class="card__title">Completed downloads</h2>`,
+    );
+  });
+
+  test("GET /queue?status= filters the listing server-side", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedQueueClients(downloads);
+
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Downloaded Release",
+      clientId: "hash-1",
+      category: "tv",
+      status: "downloading",
+      size: 0,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Failed Release",
+      clientId: "hash-2",
+      category: "movies",
+      status: "failed",
+      size: 0,
+    });
+
+    const failedResponse = await app.handle(new Request("http://localhost/queue?status=failed"));
+    const failedHtml = await failedResponse.text();
+    const failedBody = /<tbody>[\s\S]*?<\/tbody>/u.exec(failedHtml)?.[0] ?? "";
+    expect(failedBody).toContain("Failed Release");
+    expect(failedBody).not.toContain("Downloaded Release");
+
+    const downloadingResponse = await app.handle(
+      new Request("http://localhost/queue?status=downloading"),
+    );
+    const downloadingHtml = await downloadingResponse.text();
+    const downloadingBody = /<tbody>[\s\S]*?<\/tbody>/u.exec(downloadingHtml)?.[0] ?? "";
+    expect(downloadingBody).toContain("Downloaded Release");
+    expect(downloadingBody).not.toContain("Failed Release");
+
+    const allResponse = await app.handle(new Request("http://localhost/queue"));
+    const allHtml = await allResponse.text();
+    expect(allHtml).toContain("Downloaded Release");
+    expect(allHtml).toContain("Failed Release");
+  });
+
+  test("unknown status param falls back to all without error", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedQueueClients(downloads);
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Fallback Release",
+      clientId: "hash-1",
+      category: "tv",
+      status: "downloading",
+      size: 0,
+    });
+
+    const response = await app.handle(new Request("http://localhost/queue?status=nonsense"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("Fallback Release");
+    // Active chip is current (status=all default) within the chips nav.
+    const fallbackChipsNav =
+      /<nav class="chips" aria-label="Queue status filters">[\s\S]*?<\/nav>/u.exec(html)?.[0] ?? "";
+    expect(fallbackChipsNav.match(/aria-current="page"/gu)).toHaveLength(1);
+    // The current chip is "All" (status=all default), scoped to the chips nav.
+    expect(fallbackChipsNav).toContain('href="/queue" aria-current="page">All ');
+  });
+
+  test("GET /queue empty state derives action from enabled modules (tv only)", async () => {
+    const database = createTestDatabase("cevarr-empty-tv-");
+    databases.push(database);
+    runMigrations(database.db, loadCoreMigrations());
+
+    const logger = quietLogger();
+    const settings = createSettingsService(database.db, [
+      { key: "app.name", default: "Cevarr" },
+      { key: "general.timezone", default: "UTC" },
+      { key: "metadata.tmdbApiKey", default: "", secret: true },
+    ]);
+    const library = createLibraryRepository(database.db);
+    const indexers = createIndexerRegistry(database.db, logger, settings);
+    const releases = createReleasesRepository(database.db);
+    const downloads = createDownloadRepository(database.db);
+    const downloadsService = createDownloadService({
+      db: database.db,
+      downloads,
+      library,
+      releases,
+      settings,
+      logger,
+    });
+    const importPipeline = createImportPipeline({
+      db: database.db,
+      downloads,
+      library,
+      settings,
+    });
+    const registry = createModuleRegistry({
+      manifests: ALL_MODULES,
+      activeIds: ["tv", "movies"],
+    });
+    const app = createApp({ db: database.db, logger, version: "0.1.0" });
+    app.use(
+      withShellRoutes(app, {
+        db: database.db,
+        logger,
+        settings,
+        metadata: createTmdbClient({ db: database.db, settings, logger }),
+        nav: registry.nav,
+        modules: registry.modules,
+      }),
+    );
+    for (const manifest of registry.modules) {
+      app.use(
+        manifest.routes({
+          db: database.db,
+          config: testConfig(database.directory, ["tv"]),
+          logger,
+          settings,
+          metadata: createTmdbClient({ db: database.db, settings, logger }),
+          library,
+          indexers,
+          releases,
+          downloads,
+          downloadsService,
+          importPipeline,
+          seenReleases: createSeenReleases(database.db),
+        }),
+      );
+    }
+    // downloadsRoutes receives modules=[tv] manifest -> tv-only empty action.
+    app.use(
+      downloadsRoutes({
+        logger,
+        settings,
+        library,
+        downloads,
+        downloadsService,
+        modules: registry.modules.filter((m) => m.id === "tv"),
+      }),
+    );
+
+    const response = await app.handle(new Request("http://localhost/queue"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("Queue is clear");
+    expect(html).toContain('href="/tv"');
+    expect(html).toContain("Browse TV");
   });
 
   test("failDownload blocklists the release and increments attempts", () => {
@@ -472,5 +1703,708 @@ describe("calendar, history, and queue retry", () => {
     expect(
       releases.listBlocklist().filter((e) => e.release_title === "Blocklisted Release").length,
     ).toBe(1);
+  });
+
+  test("POST /queue/bulk pauses downloads", async () => {
+    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
+    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const downloads = createDownloadRepository(db);
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Bulk Pause Release 1",
+      clientId: "hash-bulk-pause-1",
+      category: "tv",
+      status: "grabbed",
+      size: 0,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Bulk Pause Release 2",
+      clientId: "hash-bulk-pause-2",
+      category: "tv",
+      status: "grabbed",
+      size: 0,
+    });
+
+    const form = new FormData();
+    form.append("action", "pause");
+    form.append("ids", "1");
+    form.append("ids", "2");
+
+    const response = await app.handle(
+      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/queue");
+
+    expect(downloads.findDownload(1)?.status).toBe("paused");
+    expect(downloads.findDownload(2)?.status).toBe("paused");
+    expect(calls.paused).toEqual(["hash-bulk-pause-1", "hash-bulk-pause-2"]);
+
+    const snapshots = listSnapshots().filter((entry) => entry.kind === "download");
+    const pausedTitles = snapshots
+      .filter((entry) => entry.action === "paused")
+      .map((entry) => entry.title);
+    expect(pausedTitles).toContain("Bulk Pause Release 1");
+    expect(pausedTitles).toContain("Bulk Pause Release 2");
+    expect(snapshots.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test("POST /queue/bulk resumes downloads", async () => {
+    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
+    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const downloads = createDownloadRepository(db);
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Bulk Resume Release",
+      clientId: "hash-bulk-resume",
+      category: "tv",
+      status: "paused",
+      size: 0,
+    });
+
+    const form = new FormData();
+    form.append("action", "resume");
+    form.append("ids", "1");
+
+    const response = await app.handle(
+      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
+    );
+    expect(response.status).toBe(303);
+
+    const downloaded = downloads.findDownload(1);
+    expect(downloaded?.status).toBe("downloading");
+    expect(calls.resumed).toContain("hash-bulk-resume");
+  });
+
+  test("POST /queue/bulk removes downloads", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Bulk Remove Release",
+      clientId: "hash-bulk-remove",
+      category: "tv",
+      status: "grabbed",
+      size: 0,
+    });
+
+    const form = new FormData();
+    form.append("action", "remove");
+    form.append("ids", "1");
+
+    const response = await app.handle(
+      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
+    );
+    expect(response.status).toBe(303);
+    expect(downloads.findDownload(1)?.status).toBe("deleted");
+  });
+
+  test("GET /queue renders bulk checkbox column and bulk form", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Checkbox Release",
+      clientId: "hash-checkbox",
+      category: "tv",
+      status: "grabbed",
+      size: 0,
+    });
+
+    const response = await app.handle(new Request("http://localhost/queue"));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+
+    expect(html).toContain('action="/queue/bulk"');
+    expect(html).toContain("data-confirm");
+    expect(html).toContain("Apply to selected:");
+    expect(html).toContain('for="queue-bulk-action"');
+    expect(html).toContain('id="queue-bulk-action"');
+    expect(html).toContain('name="action"');
+    expect(html).toContain('<option value="" disabled selected>');
+    expect(html).toContain("Choose action…");
+    expect(html).toContain('class="button button--small queue__action"');
+    expect(html).toContain('<option value="pause">Pause</option>');
+    expect(html).toContain('name="select-all"');
+    expect(html).toContain('aria-label="Select all shown"');
+    expect(html).toContain('<label class="queue__select"');
+    expect(html).toContain('name="ids"');
+    expect(html).toContain('value="1"');
+    expect(html).toContain('aria-label="Select Checkbox Release"');
+    expect(html).toContain("Checkbox Release");
+    expect(html).toContain('name="status"');
+    expect(html).toContain("data-details-toggle");
+    expect(html).toContain('aria-controls="queue-details"');
+    expect(html).toContain('<table class="table" id="queue-details">');
+    expect(html).toContain('<th class="table__detail">Error</th>');
+    expect(html).toContain(
+      '<th class="table__num table__detail" title="Number of grab attempts for this release">Tries</th>',
+    );
+    expect(html).toContain('<td class="table__mono table__detail" data-field="error">');
+    expect(html).toContain('<td class="table__num table__detail" data-field="attempts">');
+  });
+
+  test("POST /queue/bulk pause skips ineligible rows", async () => {
+    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
+    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const downloads = createDownloadRepository(db);
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Bulk Eligibility Grabbed",
+      clientId: "hash-elig-grabbed",
+      category: "tv",
+      status: "grabbed",
+      size: 0,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Bulk Eligibility Completed",
+      clientId: "hash-elig-completed",
+      category: "tv",
+      status: "completed",
+      size: 0,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Bulk Eligibility Paused",
+      clientId: "hash-elig-paused",
+      category: "tv",
+      status: "paused",
+      size: 0,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Bulk Eligibility Failed",
+      clientId: "hash-elig-failed",
+      category: "tv",
+      status: "failed",
+      size: 0,
+    });
+
+    const form = new FormData();
+    form.append("action", "pause");
+    form.append("ids", "1");
+    form.append("ids", "2");
+    form.append("ids", "3");
+    form.append("ids", "4");
+
+    const response = await app.handle(
+      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
+    );
+    expect(response.status).toBe(303);
+    expect(downloads.findDownload(1)?.status).toBe("paused");
+    expect(downloads.findDownload(2)?.status).toBe("completed");
+    expect(downloads.findDownload(3)?.status).toBe("paused");
+    expect(downloads.findDownload(4)?.status).toBe("failed");
+    expect(calls.paused).toEqual(["hash-elig-grabbed"]);
+    expect(
+      listSnapshots().filter(
+        (entry) => entry.kind === "download" && entry.title === "Bulk Eligibility Completed",
+      ),
+    ).toHaveLength(0);
+    expect(
+      listSnapshots().filter(
+        (entry) => entry.kind === "download" && entry.title === "Bulk Eligibility Failed",
+      ),
+    ).toHaveLength(0);
+    const setCookie = response.headers.get("set-cookie") ?? "";
+    const cookiePart = setCookie.split(";")[0] ?? "";
+    const decoded = decodeURIComponent(cookiePart.slice(cookiePart.indexOf("=") + 1));
+    expect(decoded).toContain("Paused 1 downloads");
+    expect(decoded).toContain("3 skipped (not eligible for pause)");
+  });
+
+  test("POST /queue/bulk resume skips ineligible rows", async () => {
+    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
+    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const downloads = createDownloadRepository(db);
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Bulk Eligibility Resume Grabbed",
+      clientId: "hash-elig-resume-grabbed",
+      category: "tv",
+      status: "grabbed",
+      size: 0,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Bulk Eligibility Resume Failed",
+      clientId: "hash-elig-resume-failed",
+      category: "tv",
+      status: "failed",
+      size: 0,
+    });
+
+    const form = new FormData();
+    form.append("action", "resume");
+    form.append("ids", "1");
+    form.append("ids", "2");
+
+    const response = await app.handle(
+      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
+    );
+    expect(response.status).toBe(303);
+    expect(downloads.findDownload(1)?.status).toBe("grabbed");
+    expect(downloads.findDownload(2)?.status).toBe("downloading");
+    expect(calls.resumed).toEqual(["hash-elig-resume-failed"]);
+    expect(
+      listSnapshots().filter(
+        (entry) => entry.kind === "download" && entry.title === "Bulk Eligibility Resume Grabbed",
+      ),
+    ).toHaveLength(0);
+    const setCookie = response.headers.get("set-cookie") ?? "";
+    const cookiePart = setCookie.split(";")[0] ?? "";
+    const decoded = decodeURIComponent(cookiePart.slice(cookiePart.indexOf("=") + 1));
+    expect(decoded).toContain("1 skipped (not eligible for resume)");
+  });
+
+  test("POST /queue/bulk remove skips completed rows", async () => {
+    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
+    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const downloads = createDownloadRepository(db);
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Bulk Eligibility Remove Completed",
+      clientId: "hash-elig-remove-completed",
+      category: "tv",
+      status: "completed",
+      size: 0,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Bulk Eligibility Remove Grabbed",
+      clientId: "hash-elig-remove-grabbed",
+      category: "tv",
+      status: "grabbed",
+      size: 0,
+    });
+
+    const form = new FormData();
+    form.append("action", "remove");
+    form.append("ids", "1");
+    form.append("ids", "2");
+
+    const response = await app.handle(
+      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
+    );
+    expect(response.status).toBe(303);
+    expect(downloads.findDownload(1)?.status).toBe("completed");
+    expect(downloads.findDownload(2)?.status).toBe("deleted");
+    expect(
+      listSnapshots().filter(
+        (entry) => entry.kind === "download" && entry.title === "Bulk Eligibility Remove Completed",
+      ),
+    ).toHaveLength(0);
+    const setCookie = response.headers.get("set-cookie") ?? "";
+    const cookiePart = setCookie.split(";")[0] ?? "";
+    const decoded = decodeURIComponent(cookiePart.slice(cookiePart.indexOf("=") + 1));
+    expect(decoded).toContain("Removed 1 downloads");
+    expect(decoded).toContain("1 skipped (not eligible for remove)");
+  });
+
+  test("POST /queue/bulk all skipped flash is honest", async () => {
+    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
+    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const downloads = createDownloadRepository(db);
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Bulk Eligibility All Skipped",
+      clientId: "hash-elig-all-skipped",
+      category: "tv",
+      status: "completed",
+      size: 0,
+    });
+
+    const form = new FormData();
+    form.append("action", "pause");
+    form.append("ids", "1");
+
+    const response = await app.handle(
+      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
+    );
+    expect(response.status).toBe(303);
+    expect(downloads.findDownload(1)?.status).toBe("completed");
+    expect(calls.paused).toEqual([]);
+    const setCookie = response.headers.get("set-cookie") ?? "";
+    const cookiePart = setCookie.split(";")[0] ?? "";
+    const decoded = decodeURIComponent(cookiePart.slice(cookiePart.indexOf("=") + 1));
+    expect(decoded).toContain("No selected downloads could be paused.");
+    expect(decoded).toContain("1 skipped (not eligible for pause)");
+  });
+
+  test("POST /queue/bulk preserves status filter from form field", async () => {
+    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
+    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const downloads = createDownloadRepository(db);
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Bulk Eligibility Filter Failed",
+      clientId: "hash-elig-filter-failed",
+      category: "tv",
+      status: "failed",
+      size: 0,
+    });
+
+    const form = new FormData();
+    form.append("action", "pause");
+    form.append("status", "failed");
+    form.append("ids", "1");
+
+    const response = await app.handle(
+      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toContain("?status=failed");
+    expect(downloads.findDownload(1)?.status).toBe("failed");
+  });
+
+  test("POST /queue/bulk shortfall: unreachable client marks locally in Cevarr", async () => {
+    const shortfallService = {
+      clientAdapter: () =>
+        ({
+          login: async (): Promise<void> => {
+            throw new Error("client unreachable");
+          },
+          pauseTorrent: async (): Promise<void> => {
+            // shortfall case: client unreachable, never reached
+          },
+          resumeTorrent: async (): Promise<void> => {
+            // shortfall case: client unreachable, never reached
+          },
+        }) as never,
+      retryDownload: async (): Promise<{
+        grabbed: boolean;
+        releaseTitle: string | null;
+        reason: string | null;
+      }> => ({
+        grabbed: false,
+        releaseTitle: null,
+        reason: null,
+      }),
+    } as unknown as DownloadService;
+    const { app, db } = bootAll({ downloadsService: shortfallService });
+    const downloads = createDownloadRepository(db);
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Shortfall Pause Release",
+      clientId: "hash-shortfall",
+      category: "tv",
+      status: "grabbed",
+      size: 0,
+    });
+
+    const form = new FormData();
+    form.append("action", "pause");
+    form.append("ids", "1");
+
+    const response = await app.handle(
+      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
+    );
+    expect(response.status).toBe(303);
+    expect(downloads.findDownload(1)?.status).toBe("paused");
+    const setCookie = response.headers.get("set-cookie") ?? "";
+    const cookiePart = setCookie.split(";")[0] ?? "";
+    const decoded = decodeURIComponent(cookiePart.slice(cookiePart.indexOf("=") + 1));
+    expect(decoded).toContain("marked locally in Cevarr");
+    expect(decoded).toContain("Check the torrent in your download client.");
+  });
+
+  test("POST /queue/bulk with a valid action and no ids makes no changes", async () => {
+    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
+    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const downloads = createDownloadRepository(db);
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Bulk Guard No Ids Release",
+      clientId: "hash-bulk-guard-noids",
+      category: "tv",
+      status: "grabbed",
+      size: 0,
+    });
+
+    const form = new FormData();
+    form.append("action", "pause");
+
+    const response = await app.handle(
+      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/queue");
+    expect(downloads.findDownload(1)?.status).toBe("grabbed");
+    expect(calls.paused).toEqual([]);
+    expect(calls.resumed).toEqual([]);
+
+    const setCookie = response.headers.get("set-cookie") ?? "";
+    const cookiePart = setCookie.split(";")[0] ?? "";
+    const decoded = decodeURIComponent(cookiePart.slice(cookiePart.indexOf("=") + 1));
+    expect(decoded).toContain("Choose an action");
+    // Snapshots are a process-wide store shared across tests, so assert no
+    // snapshot was registered for this download rather than an empty store.
+    expect(
+      listSnapshots().filter(
+        (entry) => entry.kind === "download" && entry.title === "Bulk Guard No Ids Release",
+      ),
+    ).toHaveLength(0);
+  });
+
+  test("POST /queue/bulk with ids and an empty action makes no changes", async () => {
+    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
+    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const downloads = createDownloadRepository(db);
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Bulk Guard Empty Action Release",
+      clientId: "hash-bulk-guard-empty",
+      category: "tv",
+      status: "grabbed",
+      size: 0,
+    });
+
+    const form = new FormData();
+    form.append("action", "");
+    form.append("ids", "1");
+
+    const response = await app.handle(
+      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/queue");
+    expect(downloads.findDownload(1)?.status).toBe("grabbed");
+    expect(calls.paused).toEqual([]);
+    expect(calls.resumed).toEqual([]);
+
+    const setCookie = response.headers.get("set-cookie") ?? "";
+    const cookiePart = setCookie.split(";")[0] ?? "";
+    const decoded = decodeURIComponent(cookiePart.slice(cookiePart.indexOf("=") + 1));
+    expect(decoded).toContain("Choose an action");
+    expect(
+      listSnapshots().filter(
+        (entry) => entry.kind === "download" && entry.title === "Bulk Guard Empty Action Release",
+      ),
+    ).toHaveLength(0);
+  });
+
+  test("POST /queue/bulk with an unknown action makes no changes", async () => {
+    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
+    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const downloads = createDownloadRepository(db);
+    downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Bulk Guard Unknown Action Release",
+      clientId: "hash-bulk-guard-unknown",
+      category: "tv",
+      status: "grabbed",
+      size: 0,
+    });
+
+    const form = new FormData();
+    form.append("action", "explode");
+    form.append("ids", "1");
+
+    const response = await app.handle(
+      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
+    );
+    expect(response.status).toBe(303);
+    expect(downloads.findDownload(1)?.status).toBe("grabbed");
+    expect(calls.paused).toEqual([]);
+    expect(calls.resumed).toEqual([]);
+
+    const setCookie = response.headers.get("set-cookie") ?? "";
+    const cookiePart = setCookie.split(";")[0] ?? "";
+    const decoded = decodeURIComponent(cookiePart.slice(cookiePart.indexOf("=") + 1));
+    expect(decoded).toContain("Choose an action");
+    expect(
+      listSnapshots().filter(
+        (entry) => entry.kind === "download" && entry.title === "Bulk Guard Unknown Action Release",
+      ),
+    ).toHaveLength(0);
   });
 });

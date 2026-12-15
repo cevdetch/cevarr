@@ -99,7 +99,7 @@ function boot(): {
       }),
     );
   }
-  app.use(downloadsRoutes({ settings, library, downloads }));
+  app.use(downloadsRoutes({ logger, settings, library, downloads }));
 
   const tvFolder = library.addRootFolder("tv", "/data/media/tv");
   const movieFolder = library.addRootFolder("movies", "/data/media/movies");

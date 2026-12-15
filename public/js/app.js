@@ -1,5 +1,28 @@
 /* eslint-disable import/unambiguous -- served directly to the browser as a classic script */
 
+/* Mirror of STATUS_TONES in src/ui/html.tsx; queue badges carry
+   data-badge-status so a poll can keep the tone class in sync. */
+const queueStatusTone = (status) => {
+  const tones = {
+    available: "success",
+    imported: "success",
+    completed: "success",
+    confirmed: "success",
+    downloading: "info",
+    grabbed: "info",
+    running: "info",
+    wanted: "warning",
+    missing: "warning",
+    pending: "warning",
+    paused: "warning",
+    skipped: "neutral",
+    failed: "danger",
+    error: "danger",
+    deleted: "neutral",
+  };
+  return tones[String(status || "").toLowerCase()] || "neutral";
+};
+
 const labelTables = (scope) => {
   const tables = (scope || document).querySelectorAll("table.table");
   for (const table of tables) {
@@ -31,10 +54,300 @@ const labelTables = (scope) => {
   }
 };
 
+const isTypingTarget = (target) => {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  return target.matches("input, textarea, select") || target.isContentEditable;
+};
+
+const restoreConfirmForm = (armed) => {
+  delete armed.form.dataset.confirmed;
+  delete armed.form.dataset.confirmArmed;
+  if (armed.placeholder?.isConnected) {
+    armed.placeholder.replaceWith(armed.form);
+  }
+};
+const focusConfirmReturn = (armed) => {
+  if (armed.returnFocus instanceof HTMLElement) {
+    armed.returnFocus.focus();
+  } else if (armed.submitter instanceof HTMLElement) {
+    armed.submitter.focus();
+  }
+};
+const restoreArmed = (armed) => {
+  restoreConfirmForm(armed);
+  focusConfirmReturn(armed);
+};
+const openConfirmDialog = (dialog) => {
+  if (typeof dialog.showModal === "function") {
+    dialog.showModal();
+  } else {
+    dialog.setAttribute("open", "");
+  }
+};
+
 labelTables();
+
+/* Bulk monitor selection ----------------------------------------------- */
+
+for (const form of document.querySelectorAll('form[action$="/monitor"]')) {
+  const checkboxes = form.querySelectorAll('input[name="ids"]:not([disabled])');
+  const countNode = form.querySelector(".selection-count");
+  const selectAll = form.querySelector("[data-select-all]");
+  const selectNone = form.querySelector("[data-select-none]");
+
+  const refresh = () => {
+    let checked = 0;
+    for (const box of checkboxes) {
+      if (box.checked) checked += 1;
+    }
+    if (countNode) {
+      countNode.textContent = `${String(checked)} selected`;
+    }
+    for (const button of form.querySelectorAll('button[name="monitor"]')) {
+      button.disabled = checked === 0;
+    }
+    selectAll?.toggleAttribute(
+      "aria-pressed",
+      String(checkboxes.length === checked && checkboxes.length > 0),
+    );
+    selectNone?.toggleAttribute("aria-pressed", String(checked === 0));
+  };
+
+  for (const box of checkboxes) {
+    box.addEventListener("change", refresh);
+  }
+  selectAll?.addEventListener("click", () => {
+    for (const box of checkboxes) {
+      box.checked = true;
+    }
+    refresh();
+  });
+  selectNone?.addEventListener("click", () => {
+    for (const box of checkboxes) {
+      box.checked = false;
+    }
+    refresh();
+  });
+  refresh();
+}
+
+/* Queue bulk selection restore -------------------------------------------
+   The poll writes `cevarr:queue:selection` before a row-set reload.
+   Restore it here, before the bulk Apply guard below evaluates, so the
+   guard reflects the restored selection (Apply enabled when > 0).
+   Read-once: the key is always removed; ids for rows that left are
+   silently dropped. Focus/scroll are intentionally not restored. */
+{
+  const rawSelection = sessionStorage.getItem("cevarr:queue:selection");
+  if (rawSelection) {
+    sessionStorage.removeItem("cevarr:queue:selection");
+    let savedIds = null;
+    try {
+      savedIds = JSON.parse(rawSelection);
+    } catch {
+      savedIds = null;
+    }
+    if (Array.isArray(savedIds)) {
+      const restoredIds = new Set(savedIds.map(String));
+      for (const box of document.querySelectorAll('input[name="ids"][form="queue-bulk"]')) {
+        if (restoredIds.has(box.value)) {
+          box.checked = true;
+        }
+      }
+    }
+  }
+}
+
+/* Scroll restore across the poll row-set reload ---------------------------
+   The poll writes `cevarr:queue:scroll` before a row-set reload.
+   Restore it here, once, so the user's place on a long queue survives.
+   Key is always removed; missing/invalid values are silently ignored. */
+{
+  const rawScroll = sessionStorage.getItem("cevarr:queue:scroll");
+  if (rawScroll) {
+    sessionStorage.removeItem("cevarr:queue:scroll");
+    let scroll = null;
+    try {
+      scroll = JSON.parse(rawScroll);
+    } catch {
+      scroll = null;
+    }
+    if (scroll && typeof scroll.x === "number" && typeof scroll.y === "number") {
+      window.scrollTo(scroll.x, scroll.y);
+    }
+  }
+}
+
+/* Queue bulk select-all + Apply guard ---------------------------------- */
+
+for (const form of document.querySelectorAll('form[action="/queue/bulk"]')) {
+  const selectAll = document.querySelector('input[name="select-all"][form="queue-bulk"]');
+  const boxes = document.querySelectorAll('input[name="ids"][form="queue-bulk"]');
+  const action = form.querySelector('select[name="action"]');
+  const submit =
+    form.querySelector('button[type="submit"]') || form.querySelector('input[type="submit"]');
+
+  const refreshBulk = () => {
+    let checked = 0;
+    for (const box of boxes) {
+      if (box.checked) checked += 1;
+    }
+    if (submit) {
+      submit.disabled = checked === 0 || !action || action.value === "";
+    }
+    if (selectAll) {
+      selectAll.indeterminate = checked > 0 && checked < boxes.length;
+    }
+  };
+
+  selectAll?.addEventListener("change", () => {
+    for (const box of boxes) {
+      box.checked = selectAll.checked;
+    }
+    refreshBulk();
+  });
+  for (const box of boxes) {
+    box.addEventListener("change", refreshBulk);
+  }
+  action?.addEventListener("change", refreshBulk);
+  refreshBulk();
+}
+
+/* Flash dismiss -------------------------------------------------------- */
+
+for (const dismiss of document.querySelectorAll("[data-flash-dismiss]")) {
+  dismiss.addEventListener("click", () => {
+    dismiss.closest("[data-flash]")?.remove();
+  });
+}
+
+/* Table details disclosure --------------------------------------------- */
+
+for (const toggle of document.querySelectorAll("[data-details-toggle]")) {
+  const table = toggle.closest(".table-wrap")?.querySelector("table.table");
+  if (!table) {
+    continue;
+  }
+  toggle.addEventListener("click", () => {
+    const expanded = toggle.getAttribute("aria-expanded") === "true";
+    toggle.setAttribute("aria-expanded", String(!expanded));
+    toggle.textContent = expanded ? "Show details" : "Hide details";
+    table.classList.toggle("table--details", !expanded);
+  });
+}
+
+/* Busy state for POST forms -------------------------------------------- */
+
+const formSubmitButtons = (form) =>
+  form.querySelectorAll('button[type="submit"], input[type="submit"]');
+
+const clearBusy = (form) => {
+  delete form.dataset.busy;
+  form.removeAttribute("aria-busy");
+  for (const button of formSubmitButtons(form)) {
+    button.removeAttribute("aria-disabled");
+    button.classList.remove("is-busy");
+    if (Object.hasOwn(button.dataset, "busyLabel")) {
+      button.textContent = button.dataset.busyLabel;
+      delete button.dataset.busyLabel;
+    }
+  }
+  for (const status of form.querySelectorAll("[data-busy-status]")) {
+    status.remove();
+  }
+};
+
+document.addEventListener("submit", (event) => {
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement)) {
+    return;
+  }
+  if (event.defaultPrevented) {
+    return;
+  }
+  if ((form.getAttribute("method") ?? "").toLowerCase() !== "post") {
+    return;
+  }
+  if (form.dataset.busy === "true") {
+    event.preventDefault();
+    return;
+  }
+
+  form.dataset.busy = "true";
+  form.setAttribute("aria-busy", "true");
+
+  const fallback = form.querySelector('button[type="submit"], input[type="submit"]');
+  const submitter = event.submitter instanceof HTMLElement ? event.submitter : fallback;
+  for (const button of formSubmitButtons(form)) {
+    button.setAttribute("aria-disabled", "true");
+    button.classList.add("is-busy");
+  }
+
+  if (submitter instanceof HTMLButtonElement && submitter.textContent.trim() !== "") {
+    submitter.dataset.busyLabel = submitter.textContent;
+    submitter.textContent = "Working…";
+  }
+
+  const status = document.createElement("span");
+  status.className = "visually-hidden";
+  status.setAttribute("role", "status");
+  status.dataset.busyStatus = "";
+  status.textContent = "Working…";
+  form.append(status);
+});
+
+globalThis.addEventListener("pageshow", () => {
+  for (const form of document.querySelectorAll("form[data-busy]")) {
+    clearBusy(form);
+  }
+});
 
 (() => {
   const root = document.documentElement;
+
+  /* Queue arrival/departure announcement across a reload ------------------
+     The poll writes `cevarr:queue:changes` to sessionStorage before a
+     row-set reload (see poll block below). Read it once here so a
+     screen-reader user hears arrivals/departures even though the reload
+     would otherwise lose a live-announcement utterance. The flag is
+     always cleared; it is only announced when a queue announcer exists,
+     so non-queue pages clear it silently and never announce out of
+     context. */
+  (() => {
+    const raw = sessionStorage.getItem("cevarr:queue:changes");
+    if (!raw) {
+      return;
+    }
+    sessionStorage.removeItem("cevarr:queue:changes");
+    let changes;
+    try {
+      changes = JSON.parse(raw);
+    } catch {
+      changes = null;
+    }
+    if (!changes || !Array.isArray(changes.added) || !Array.isArray(changes.removed)) {
+      return;
+    }
+    const announcer = document.querySelector("[data-queue-announcer]");
+    if (!announcer) {
+      return;
+    }
+    const added = changes.added.length;
+    const removed = changes.removed.length;
+    let text;
+    if (added && removed) {
+      text = `${String(added)} added, ${String(removed)} left.`;
+    } else if (added) {
+      text = `${String(added)} item${added === 1 ? "" : "s"} added to the queue.`;
+    } else if (removed) {
+      text = `${String(removed)} item${removed === 1 ? "" : "s"} left the queue.`;
+    }
+    if (text) {
+      announcer.textContent = text;
+    }
+  })();
 
   /* Theme ------------------------------------------------------------- */
 
@@ -70,6 +383,42 @@ labelTables();
     });
   }
   syncThemeToggle();
+
+  /* Off-canvas navigation ---------------------------------------------- */
+
+  const navToggle = document.querySelector("[data-nav-toggle]");
+  const shell = document.querySelector(".shell");
+  if (navToggle && shell) {
+    const navBackdrop = document.querySelector("[data-nav-backdrop]");
+    const navOpen = () => shell.dataset.navOpen === "true";
+    const setNavOpen = (open, restoreFocus = false) => {
+      shell.dataset.navOpen = open ? "true" : "false";
+      navToggle.setAttribute("aria-expanded", String(open));
+      navToggle.setAttribute("aria-label", open ? "Close navigation" : "Open navigation");
+      document.body.classList.toggle("shell-nav-open", open);
+      if (!open && restoreFocus) {
+        navToggle.focus();
+      }
+    };
+
+    navToggle.addEventListener("click", () => {
+      setNavOpen(!navOpen());
+    });
+    navBackdrop?.addEventListener("click", () => {
+      setNavOpen(false, true);
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && navOpen()) {
+        setNavOpen(false, true);
+      }
+    });
+    globalThis.matchMedia("(min-width: 900px)").addEventListener("change", (event) => {
+      if (event.matches) {
+        setNavOpen(false);
+      }
+    });
+    setNavOpen(false);
+  }
 
   /* Combobox search ---------------------------------------------------- */
 
@@ -234,25 +583,53 @@ labelTables();
     if (!tbody) {
       continue;
     }
+    let sortStatus = null;
+    const getSortStatus = () => {
+      if (sortStatus && sortStatus.isConnected) {
+        return { el: sortStatus, isNew: false };
+      }
+      const existing = table.parentElement?.querySelector("[data-sort-status]");
+      if (existing) {
+        sortStatus = existing;
+        return { el: existing, isNew: false };
+      }
+      sortStatus = document.createElement("span");
+      sortStatus.className = "visually-hidden";
+      sortStatus.setAttribute("role", "status");
+      sortStatus.setAttribute("aria-live", "polite");
+      sortStatus.dataset.sortStatus = "";
+      table.before(sortStatus);
+      return { el: sortStatus, isNew: true };
+    };
     for (const button of sortButtons) {
       button.addEventListener("click", () => {
-        const key = button.dataset.sortKey;
-        const direction = button.dataset.sortDirection === "asc" ? "desc" : "asc";
-        button.dataset.sortDirection = direction;
+        const key = button.dataset.sortKey || "";
+        const headerCell = button.closest("th");
+        const currentSort = headerCell?.getAttribute("aria-sort") || "none";
+        const direction = currentSort === "descending" ? "asc" : "desc";
         const arrow = button.querySelector(".sort-arrow");
         if (arrow) {
           arrow.textContent = direction === "asc" ? "↑" : "↓";
         }
+        button.removeAttribute("aria-sort");
+        delete button.dataset.sortDirection;
+        if (headerCell) {
+          headerCell.setAttribute("aria-sort", direction === "asc" ? "ascending" : "descending");
+        }
         for (const other of sortButtons) {
           if (other !== button) {
-            other.dataset.sortDirection = "desc";
+            other.removeAttribute("aria-sort");
+            delete other.dataset.sortDirection;
+            const otherHeader = other.closest("th");
+            if (otherHeader) {
+              otherHeader.setAttribute("aria-sort", "none");
+            }
             const otherArrow = other.querySelector(".sort-arrow");
             if (otherArrow) {
-              otherArrow.textContent = "↓";
+              otherArrow.textContent = "↕";
             }
           }
         }
-        button.setAttribute("aria-sort", direction === "asc" ? "ascending" : "descending");
         const rows = Array.from(tbody.rows);
         const cellIndex = Array.from(table.tHead.rows.item(0).cells).findIndex(
           (cell) => cell.querySelector("[data-sort-key]") === button,
@@ -273,9 +650,19 @@ labelTables();
         for (const row of rows) {
           tbody.append(row);
         }
-        const announcer = document.querySelector("[data-sort-announcer]");
-        if (announcer) {
-          announcer.textContent = `Sorted by ${key} ${direction === "asc" ? "ascending" : "descending"}.`;
+        const rawLabel = (button.textContent || "")
+          .replaceAll(/[↑↓↕]/gu, "")
+          .trim()
+          .replaceAll(/\s+/gu, " ");
+        const label = rawLabel || key.charAt(0).toUpperCase() + key.slice(1);
+        const { el: announcer, isNew } = getSortStatus();
+        const text = `Sorted by ${label}, ${direction === "asc" ? "ascending" : "descending"}. ${rows.length} rows.`;
+        if (isNew) {
+          queueMicrotask(() => {
+            announcer.textContent = text;
+          });
+        } else {
+          announcer.textContent = text;
         }
       });
     }
@@ -285,10 +672,49 @@ labelTables();
 
   const queue = document.querySelector("[data-queue-live]");
   if (queue) {
-    const queueUrl = queue.dataset.queueUrl || "/api/queue";
+    const queueUrl = `${queue.dataset.queueUrl || "/api/queue"}${
+      queue.dataset.queueFilter === undefined || queue.dataset.queueFilter === "all"
+        ? ""
+        : `?status=${encodeURIComponent(queue.dataset.queueFilter)}`
+    }`;
     const updatedNode = document.querySelector("[data-queue-updated]");
+    const pollStateNode = document.querySelector("[data-queue-poll-state]");
     const announcer = document.querySelector("[data-queue-announcer]");
     let polling = false;
+    let pollFailed = false;
+    let rowSetReloaded = false;
+
+    // Mirrors the server STATUS_FILTERS map (downloads/routes.tsx): chip
+    // value -> statuses that filter selects. The /api/queue payload is
+    // unfiltered, so the rows this page should show are the payload rows
+    // whose status is in the active filter's set. Unknown filter = "all",
+    // mirroring normalizeStatusFilter on the server.
+    const statusSets = {
+      all: ["grabbed", "downloading", "paused", "failed", "completed"],
+      active: ["grabbed", "downloading", "paused", "failed"],
+      downloading: ["grabbed", "downloading"],
+      paused: ["paused"],
+      failed: ["failed"],
+      completed: ["completed"],
+    };
+    const activeFilter = queue.dataset.queueFilter || "all";
+    const visibleStatuses = new Set(statusSets[activeFilter] || statusSets.all);
+
+    const statusSnapshot = () => {
+      const snapshot = new Map();
+      for (const row of queue.querySelectorAll("[data-download-id]")) {
+        const statusCell = row.querySelector('[data-field="status"]');
+        const badgeEl = statusCell?.querySelector("[data-badge-status], .badge");
+        const previous = badgeEl?.dataset.badgeStatus || badgeEl?.textContent || "";
+        const titleCell = row.querySelector("td");
+        const titleLink = titleCell?.querySelector("a");
+        snapshot.set(String(row.dataset.downloadId || ""), {
+          status: previous.trim().toLowerCase(),
+          title: (titleLink?.textContent || titleCell?.textContent || "").trim(),
+        });
+      }
+      return snapshot;
+    };
 
     const updateRow = (download) => {
       const row = queue.querySelector(`[data-download-id="${String(download.id)}"]`);
@@ -297,11 +723,10 @@ labelTables();
       }
       const status = row.querySelector('[data-field="status"]');
       if (status && download.status) {
-        if (status.firstElementChild) {
-          status.firstElementChild.textContent = download.status;
-        } else {
-          status.textContent = download.status;
-        }
+        const badgeEl = status.querySelector("[data-badge-status], .badge, span") || status;
+        badgeEl.dataset.badgeStatus = String(download.status).toLowerCase();
+        badgeEl.className = `badge badge--${queueStatusTone(download.status)}`;
+        badgeEl.textContent = download.status;
       }
       const progress = row.querySelector('[data-field="progress"]');
       if (progress) {
@@ -325,12 +750,18 @@ labelTables();
         attempts.textContent = String(download.attempts);
       }
       const peers = row.querySelector('[data-field="numPeers"]');
-      if (peers && download.numPeers !== undefined) {
-        peers.textContent = String(download.numPeers);
+      if (peers) {
+        peers.textContent =
+          download.numPeers === null || download.numPeers === undefined
+            ? "—"
+            : String(download.numPeers);
       }
       const seeders = row.querySelector('[data-field="numSeeders"]');
-      if (seeders && download.numSeeders !== undefined) {
-        seeders.textContent = String(download.numSeeders);
+      if (seeders) {
+        seeders.textContent =
+          download.numSeeders === null || download.numSeeders === undefined
+            ? "—"
+            : String(download.numSeeders);
       }
     };
 
@@ -346,7 +777,62 @@ labelTables();
         }
         const payload = await response.json();
         const downloads = payload.downloads || [];
+        const before = statusSnapshot();
+        // Row-set honesty: cell updates alone can't show arrivals, drop
+        // departures, or hide a row whose new status left the active
+        // filter (e.g. a "Failed"-filtered row now completed still shows
+        // as failed). Project the payload onto the statuses this filter
+        // shows and compare id-sets with the rendered rows; any mismatch
+        // (arrival, departure, filter-inconsistent status) reloads once
+        // so the server renders the true row set. The reload is silent:
+        // announcing then navigating instantly would lose the utterance,
+        // and a delayed/storage-mediated announcement is fragile timing
+        // for a rare event — the fresh page state is the honest signal,
+        // and new failures become visible on reload even if unannounced.
+        const expectedIds = new Set();
         for (const download of downloads) {
+          if (visibleStatuses.has(String(download.status || "").toLowerCase())) {
+            expectedIds.add(String(download.id));
+          }
+        }
+        const rowSetChanged =
+          expectedIds.size !== before.size || [...expectedIds].some((id) => !before.has(id));
+        if (rowSetChanged && !rowSetReloaded) {
+          rowSetReloaded = true;
+          // Record arrivals/departures so the next page load can announce
+          // them once (reload loses a live-announcement utterance).
+          const added = [...expectedIds].filter((id) => !before.has(id));
+          const removed = [...before.keys()].filter((id) => !expectedIds.has(id));
+          if (added.length > 0 || removed.length > 0) {
+            sessionStorage.setItem("cevarr:queue:changes", JSON.stringify({ added, removed }));
+          }
+          // Preserve an in-progress bulk selection across the reload;
+          // restored on the next load before the bulk Apply guard runs.
+          // Selection is the harm here; scroll is restored separately below.
+          const checkedIds = [...queue.querySelectorAll('input[name="ids"]:checked')].map(
+            (el) => el.value,
+          );
+          if (checkedIds.length > 0) {
+            sessionStorage.setItem("cevarr:queue:selection", JSON.stringify(checkedIds));
+          }
+          sessionStorage.setItem(
+            "cevarr:queue:scroll",
+            JSON.stringify({ x: window.scrollX, y: window.scrollY }),
+          );
+          location.reload();
+          return;
+        }
+        const changes = [];
+        for (const download of downloads) {
+          const previous = before.get(String(download.id));
+          const nextStatus = String(download.status || "").toLowerCase();
+          if (previous && nextStatus && previous.status !== nextStatus) {
+            changes.push({
+              title: previous.title || String(download.id),
+              from: previous.status,
+              to: nextStatus,
+            });
+          }
           updateRow(download);
         }
         const counts = payload.counts || {};
@@ -356,16 +842,65 @@ labelTables();
             node.textContent = String(value);
           }
         }
+        // The "All" chip count is the total of the per-status counts.
+        const allNode = document.querySelector('[data-queue-count="all"]');
+        if (allNode) {
+          const total = Object.values(counts)
+            .map((value) => Number(value) || 0)
+            .reduce((sum, value) => sum + value, 0);
+          allNode.textContent = String(total);
+        }
         if (updatedNode) {
-          updatedNode.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+          const timeText = `Updated ${new Date().toLocaleTimeString()}`;
+          if (pollStateNode && updatedNode.contains(pollStateNode)) {
+            let sibling = updatedNode.firstChild;
+            while (sibling) {
+              const next = sibling.nextSibling;
+              if (sibling !== pollStateNode) {
+                sibling.remove();
+              }
+              sibling = next;
+            }
+            pollStateNode.before(document.createTextNode(timeText));
+          } else {
+            updatedNode.textContent = timeText;
+          }
+        }
+        if (pollStateNode) {
+          pollStateNode.textContent = " (last check ok)";
         }
         if (announcer) {
-          announcer.textContent = "Queue refreshed.";
+          if (pollFailed) {
+            pollFailed = false;
+            if (changes.length === 0) {
+              announcer.textContent = "Queue updates resumed.";
+            } else if (changes.length === 1) {
+              const [change] = changes;
+              announcer.textContent =
+                change.to === "failed"
+                  ? `Queue updates resumed. 1 download failed: ${change.title}.`
+                  : `Queue updates resumed. 1 status change in queue: ${change.title} is now ${change.to}.`;
+            } else {
+              announcer.textContent = `Queue updates resumed. ${String(changes.length)} status changes in queue.`;
+            }
+          } else if (changes.length === 1) {
+            const [change] = changes;
+            announcer.textContent =
+              change.to === "failed"
+                ? `1 download failed: ${change.title}.`
+                : `1 status change in queue: ${change.title} is now ${change.to}.`;
+          } else if (changes.length > 1) {
+            announcer.textContent = `${String(changes.length)} status changes in queue.`;
+          }
         }
       } catch {
-        if (announcer) {
+        if (pollStateNode) {
+          pollStateNode.textContent = " (check failed — retrying)";
+        }
+        if (announcer && !pollFailed) {
           announcer.textContent = "Queue refresh failed. Will retry.";
         }
+        pollFailed = true;
       } finally {
         polling = false;
       }
@@ -381,4 +916,196 @@ labelTables();
     });
     updateQueue();
   }
+
+  /* Destructive-action confirmation (honours data-confirm) ------------- */
+
+  const confirmDialog = document.querySelector("[data-confirm-dialog]");
+  const confirmText = confirmDialog?.querySelector("#confirm-text");
+  const confirmSlot = confirmDialog?.querySelector("[data-confirm-slot]");
+  const confirmCancel =
+    confirmDialog instanceof HTMLDialogElement
+      ? confirmDialog.querySelector("[data-confirm-cancel]")
+      : null;
+
+  if (confirmDialog instanceof HTMLDialogElement && confirmText && confirmSlot) {
+    let armedForm = null;
+    let armedSubmitter = null;
+    let armedPlaceholder = null;
+    let armedReturnValue = null;
+
+    const takeArmed = () => {
+      const armed = {
+        form: armedForm,
+        placeholder: armedPlaceholder,
+        submitter: armedSubmitter,
+        returnFocus: armedReturnValue,
+      };
+      armedForm = null;
+      armedSubmitter = null;
+      armedPlaceholder = null;
+      armedReturnValue = null;
+      return armed;
+    };
+    const closeDialogIfOpen = () => {
+      if (confirmDialog.open || confirmDialog.hasAttribute("open")) {
+        confirmDialog.close();
+      }
+    };
+
+    const closeConfirm = (submit = false) => {
+      if (!armedForm) {
+        return;
+      }
+      const armed = takeArmed();
+      if (submit) {
+        armed.form.dataset.confirmed = "";
+        delete armed.form.dataset.confirmArmed;
+        closeDialogIfOpen();
+        armed.form.requestSubmit(
+          armed.submitter instanceof HTMLElement ? armed.submitter : undefined,
+        );
+        return;
+      }
+      restoreConfirmForm(armed);
+      closeDialogIfOpen();
+      focusConfirmReturn(armed);
+    };
+
+    confirmCancel?.addEventListener("click", () => {
+      closeConfirm(false);
+    });
+    confirmDialog.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || !armedForm) {
+        return;
+      }
+      event.preventDefault();
+      closeConfirm(false);
+    });
+    confirmDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeConfirm(false);
+    });
+    confirmDialog.addEventListener("close", () => {
+      if (!armedForm) {
+        return;
+      }
+      restoreArmed(takeArmed());
+    });
+    confirmDialog.addEventListener("click", (event) => {
+      if (event.target === confirmDialog) {
+        closeConfirm(false);
+      }
+    });
+
+    const armForm = (form, message, event) => {
+      if (Object.hasOwn(form.dataset, "confirmed")) {
+        return;
+      }
+      if (armedForm === form) {
+        form.dataset.confirmed = "";
+        takeArmed();
+        return;
+      }
+      event.preventDefault();
+      if (armedForm) {
+        return;
+      }
+      const submitter =
+        event.submitter instanceof HTMLElement
+          ? event.submitter
+          : form.querySelector('[type="submit"]');
+      if (!(submitter instanceof HTMLElement)) {
+        return;
+      }
+      const placeholder = document.createComment("confirm-dialog-slot");
+      form.before(placeholder);
+      confirmText.textContent = message;
+      confirmSlot.replaceChildren(form);
+      armedForm = form;
+      armedSubmitter = submitter;
+      armedPlaceholder = placeholder;
+      armedReturnValue = submitter;
+      form.dataset.confirmArmed = "";
+      openConfirmDialog(confirmDialog);
+      if (confirmCancel instanceof HTMLElement) {
+        confirmCancel.focus();
+      }
+    };
+
+    for (const form of document.querySelectorAll("form[data-confirm]")) {
+      if (!(form instanceof HTMLFormElement)) {
+        continue;
+      }
+      const message = form.dataset.confirm;
+      if (!message) {
+        continue;
+      }
+      form.addEventListener("submit", (event) => {
+        armForm(form, message, event);
+      });
+    }
+  }
+
+  /* Keyboard shortcuts ----------------------------------------------------- */
+
+  const shortcutsDialog = document.querySelector("[data-shortcuts-dialog]");
+  const shortcutsTrigger = document.querySelector("[data-shortcuts-open]");
+
+  const openShortcuts = () => {
+    if (!(shortcutsDialog instanceof HTMLElement) || shortcutsDialog.hasAttribute("open")) {
+      return;
+    }
+    if (typeof shortcutsDialog.showModal === "function") {
+      shortcutsDialog.showModal();
+      return;
+    }
+    shortcutsDialog.setAttribute("open", "");
+  };
+
+  if (shortcutsTrigger instanceof HTMLElement) {
+    shortcutsTrigger.addEventListener("click", openShortcuts);
+  }
+
+  document.addEventListener("keydown", (event) => {
+    if (shortcutsDialog instanceof HTMLElement && shortcutsDialog.hasAttribute("open")) {
+      return;
+    }
+    if (
+      (confirmDialog instanceof HTMLDialogElement &&
+        (confirmDialog.open || confirmDialog.hasAttribute("open"))) ||
+      document.querySelector("[data-confirm-armed]")
+    ) {
+      return;
+    }
+    if (event.ctrlKey || event.altKey || event.metaKey || isTypingTarget(event.target)) {
+      return;
+    }
+    if (event.key === "?") {
+      event.preventDefault();
+      openShortcuts();
+      return;
+    }
+    const search = document.querySelector("[data-search-input]");
+    if (event.key === "q" && search) {
+      event.preventDefault();
+      search.focus();
+    }
+    if (event.key === "j") {
+      event.preventDefault();
+      globalThis.location.assign("/queue");
+    }
+    if (event.key === "c") {
+      event.preventDefault();
+      globalThis.location.assign("/calendar");
+    }
+    if (event.key === "f") {
+      event.preventDefault();
+      location.assign("/queue?status=failed");
+    }
+    if (event.key === "a") {
+      event.preventDefault();
+      const addTarget = document.querySelector("[data-add-href]")?.dataset.addHref;
+      location.assign(addTarget ?? "/movies");
+    }
+  });
 })();
