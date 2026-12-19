@@ -2,14 +2,26 @@
 #
 # Cevarr — multi-stage Docker image.
 #
-# Stage 1 (deps): install production dependencies only.
+# Stage 1 (builder): full install (dev deps included so `bun compile` can
+# resolve the JSX runtime), then AOT-compile into a native executable.
 # Stage 2 (runner): non-root user, /data volume, port 3000, healthcheck.
+# The compiled binary is self-contained — no node_modules needed at runtime.
 
-FROM oven/bun:1.5.0 AS deps
+FROM oven/bun:1.5.0 AS builder
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package.json bun.lock ./
-RUN bun install --frozen-lockfile --production
+RUN bun install --frozen-lockfile
+
+COPY src ./src
+COPY migrations ./migrations
+COPY public ./public
+COPY tsconfig.json ./
+
+# Ahead-of-time compile for faster cold starts, less memory, no JIT.
+# Bun 1.5 compiles TypeScript + dependencies into a native executable.
+# --production omits dev-only paths; --trim drops unused Bun/Node APIs.
+RUN bun compile ./src/index.ts --production --trim --outfile ./cevarr
 
 FROM oven/bun:1.5.0 AS runner
 WORKDIR /app
@@ -20,16 +32,9 @@ ENV NODE_ENV=production \
     CEVARR_PORT=3000 \
     CEVARR_LOG_LEVEL=info
 
-COPY --from=deps /app/node_modules ./node_modules
-COPY package.json ./
-COPY src ./src
-COPY migrations ./migrations
-COPY public ./public
-
-# Ahead-of-time compile for faster cold starts, less memory, no JIT.
-# Bun 1.5 compiles TypeScript + dependencies into a native executable.
-# --production omits dev-only paths; --trim drops unused Bun/Node APIs.
-RUN bun compile ./src/index.ts --production --trim --outfile ./cevarr
+COPY --from=builder /app/cevarr ./cevarr
+COPY --from=builder /app/migrations ./migrations
+COPY --from=builder /app/public ./public
 
 RUN chown -R bun:bun /app
 
