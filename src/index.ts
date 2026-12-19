@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import pkg from "../package.json";
 import {
@@ -14,7 +15,21 @@ import {
 } from "./core";
 import { createCevarrApp } from "./create-app";
 
-const CORE_MIGRATIONS_DIR = path.join(import.meta.dir, "../migrations/core");
+const CORE_MIGRATIONS_DIR: string = ((): string => {
+  // When compiled with `bun compile`, import.meta.dir points into the
+  // bundled filesystem ($bunfs) and the migrations files aren't there.
+  // Resolve them relative to the executable so the compiled binary can
+  // load its shipped migrations directory.
+  const [exe] = process.argv;
+  const fromExecutable =
+    exe === undefined
+      ? path.join(import.meta.dir, "../migrations/core")
+      : path.join(path.dirname(exe), "migrations", "core");
+  if (existsSync(fromExecutable)) {
+    return fromExecutable;
+  }
+  return path.join(import.meta.dir, "../migrations/core");
+})();
 
 type ShutdownSignal = "SIGINT" | "SIGTERM";
 

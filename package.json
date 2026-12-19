@@ -6,23 +6,24 @@
   "scripts": {
     "start": "bun run src/index.ts",
     "dev": "bun --watch src/index.ts",
+    "build": "bun compile ./src/index.ts --outfile ./cevarr",
     "test": "bun test",
-    "typecheck": "bunx tsc --noEmit",
-    "lint": "bunx oxlint --type-aware .",
-    "format": "bunx oxfmt .",
-    "format:check": "bunx oxfmt --check .",
-    "verify": "bun test && bunx tsc --noEmit && bunx oxlint --type-aware . && bunx oxfmt --check ."
+    "typecheck": "bun check --no-pretty",
+    "lint": "bun lint --type-aware .",
+    "format": "bun fmt .",
+    "format:check": "bun fmt --check .",
+    "verify": "bun test && bun check --no-pretty && bun lint --type-aware . && bun fmt --check ."
   },
   "dependencies": {
-    "@elysia/html": "^1.4.1",
-    "elysia": "^2.0.0-rc.9"
+    "@elysia/html": "^2.0.0-rc.0",
+    "elysia": "^2.0.0-rc.10"
   },
   "devDependencies": {
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2"
   },
-  "packageManager": "bun@1.4.5"
+  "packageManager": "bun@1.5.0"
 }
