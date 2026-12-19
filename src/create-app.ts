@@ -72,6 +72,43 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   const indexers = createIndexerRegistry(db, logger, settings);
   const releases = createReleasesRepository(db);
   const downloads = createDownloadRepository(db);
+
+  // Seed a default qBittorrent download client from env vars on a fresh
+  // install, so the stack works out of the box without visiting Settings.
+  const clientName = Bun.env.CEVARR_DOWNLOAD_CLIENT_NAME ?? "qBittorrent";
+  const clientBaseUrl = Bun.env.CEVARR_DOWNLOAD_CLIENT_BASE_URL;
+  const clientUsername = Bun.env.CEVARR_DOWNLOAD_CLIENT_USERNAME ?? "admin";
+  const clientPassword = Bun.env.CEVARR_DOWNLOAD_CLIENT_PASSWORD ?? "";
+  if (
+    clientBaseUrl !== undefined &&
+    clientBaseUrl !== "" &&
+    downloads.listDownloadClients().length === 0
+  ) {
+    const categoryMap = [
+      { module: "movies", category: Bun.env.CEVARR_DOWNLOAD_CLIENT_CATEGORY_MOVIES ?? "movies" },
+      { module: "tv", category: Bun.env.CEVARR_DOWNLOAD_CLIENT_CATEGORY_TV ?? "tv" },
+    ].filter((entry) => entry.category !== "");
+    try {
+      const created = downloads.createDownloadClient({
+        name: clientName,
+        type: "qbittorrent",
+        baseUrl: clientBaseUrl,
+        username: clientUsername,
+        password: clientPassword,
+        categoryMap,
+        pathMapping: [],
+        enabled: true,
+      });
+      settings.set("downloads.defaultClient", String(created.id));
+      logger.info("download client seeded", {
+        name: clientName,
+        baseUrl: clientBaseUrl,
+      });
+    } catch (error) {
+      logger.error("failed to seed default download client", { error, name: clientName });
+    }
+  }
+
   const importPipeline = createImportPipeline({
     db,
     downloads,

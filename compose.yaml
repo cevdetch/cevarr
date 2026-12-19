@@ -15,6 +15,15 @@ services:
       CEVARR_PORT: "3000"
       CEVARR_LOG_LEVEL: info
       TZ: ${TZ:-Europe/Zurich}
+      # Default qBittorrent download client seeded on a fresh install.
+      # Set a fixed WebUI password in qBittorrent first (Tools > Options > Web UI),
+      # then pass it here. Defaults: name=qBittorrent, user=admin, password="".
+      CEVARR_DOWNLOAD_CLIENT_NAME: "qBittorrent"
+      CEVARR_DOWNLOAD_CLIENT_BASE_URL: "http://qbittorrent:9999"
+      CEVARR_DOWNLOAD_CLIENT_USERNAME: "admin"
+      CEVARR_DOWNLOAD_CLIENT_PASSWORD: "${QBT_PASSWORD:-}"
+      CEVARR_DOWNLOAD_CLIENT_CATEGORY_MOVIES: "movies"
+      CEVARR_DOWNLOAD_CLIENT_CATEGORY_TV: "tv"
     volumes:
       - ${CEVARR_ROOT:-~/cevarr}/data:/data
       # Library roots are the qBittorrent category folders inside the shared
