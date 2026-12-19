@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "bun run src/index.ts",
+    "start": "./cevarr",
     "dev": "bun --watch src/index.ts",
-    "build": "bun compile ./src/index.ts --outfile ./cevarr",
+    "build": "bun compile ./src/index.ts --production --trim --outfile ./cevarr",
     "test": "bun test",
     "typecheck": "bun check --no-pretty",
     "lint": "bun lint --type-aware .",

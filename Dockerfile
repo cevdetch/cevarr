@@ -28,7 +28,8 @@ COPY public ./public
 
 # Ahead-of-time compile for faster cold starts, less memory, no JIT.
 # Bun 1.5 compiles TypeScript + dependencies into a native executable.
-RUN bun compile ./src/index.ts --outfile ./cevarr
+# --production omits dev-only paths; --trim drops unused Bun/Node APIs.
+RUN bun compile ./src/index.ts --production --trim --outfile ./cevarr
 
 RUN chown -R bun:bun /app
 
