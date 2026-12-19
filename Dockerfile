@@ -4,8 +4,10 @@
 #
 # Stage 1 (builder): full install (dev deps included so `bun compile` can
 # resolve the JSX runtime), then AOT-compile into a native executable.
-# Stage 2 (runner): non-root user, /data volume, port 3000, healthcheck.
-# The compiled binary is self-contained — no node_modules needed at runtime.
+# Stage 2 (runner): Debian trixie-slim, non-root user, /data volume,
+# port 3000, healthcheck. The compiled binary is self-contained — it links
+# against glibc (same as the builder) so no Bun or node_modules needed at
+# runtime.
 
 FROM oven/bun:1.5.0 AS builder
 WORKDIR /app
@@ -23,7 +25,7 @@ COPY tsconfig.json ./
 # --production omits dev-only paths; --trim drops unused Bun/Node APIs.
 RUN bun compile ./src/index.ts --production --trim --outfile ./cevarr
 
-FROM oven/bun:1.5.0 AS runner
+FROM debian:trixie-slim AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production \
@@ -31,6 +33,11 @@ ENV NODE_ENV=production \
     CEVARR_HOST=0.0.0.0 \
     CEVARR_PORT=3000 \
     CEVARR_LOG_LEVEL=info
+
+# curl for the HEALTHCHECK; ca-certificates for TLS to indexers/TMDB.
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --create-home --shell /usr/sbin/nologin bun
 
 COPY --from=builder /app/cevarr ./cevarr
 COPY --from=builder /app/migrations ./migrations
@@ -44,6 +51,6 @@ VOLUME /data
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-  CMD bun -e "fetch('http://127.0.0.1:3000/health').then((r) => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"
+  CMD curl -fsS http://127.0.0.1:3000/health > /dev/null || exit 1
 
 CMD ["./cevarr"]
