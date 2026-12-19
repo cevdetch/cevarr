@@ -15,21 +15,24 @@ import {
 } from "./core";
 import { createCevarrApp } from "./create-app";
 
-const CORE_MIGRATIONS_DIR: string = ((): string => {
-  // When compiled with `bun compile`, import.meta.dir points into the
-  // bundled filesystem ($bunfs) and the migrations files aren't there.
-  // Resolve them relative to the executable so the compiled binary can
-  // load its shipped migrations directory.
+/**
+ * Resolve a directory that ships with the app. When compiled with
+ * `bun compile`, import.meta.dir points into the bundled filesystem
+ * ($bunfs) and the shipped files aren't there, so resolve relative to the
+ * executable instead. Falls back to import.meta.dir for source mode.
+ */
+function resolveDir(relative: string): string {
   const [exe] = process.argv;
-  const fromExecutable =
-    exe === undefined
-      ? path.join(import.meta.dir, "../migrations/core")
-      : path.join(path.dirname(exe), "migrations", "core");
-  if (existsSync(fromExecutable)) {
-    return fromExecutable;
+  if (exe !== undefined) {
+    const fromExecutable = path.join(path.dirname(exe), relative);
+    if (existsSync(fromExecutable)) {
+      return fromExecutable;
+    }
   }
-  return path.join(import.meta.dir, "../migrations/core");
-})();
+  return path.join(import.meta.dir, `../${relative}`);
+}
+
+const CORE_MIGRATIONS_DIR: string = resolveDir("migrations/core");
 
 type ShutdownSignal = "SIGINT" | "SIGTERM";
 
@@ -84,7 +87,7 @@ function run(): void {
       logger,
       db,
       version: pkg.version,
-      publicDir: path.join(import.meta.dir, "../public"),
+      publicDir: resolveDir("public"),
     });
   } catch (error) {
     fatal(logger, "invalid module configuration", { error, configPath: config.configPath });
