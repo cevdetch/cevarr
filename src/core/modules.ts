@@ -112,6 +112,7 @@ export interface DownloadsDeps {
 }
 
 export interface JobHandlerDeps {
+  readonly db: Database;
   readonly indexers: IndexerRegistry;
   readonly releases: ReleasesRepository;
   readonly downloadsService: DownloadService;

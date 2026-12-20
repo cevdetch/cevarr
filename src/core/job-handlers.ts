@@ -33,6 +33,13 @@ export interface JobHandlers {
   readonly rssSync: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
   readonly backlogSearch: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
   readonly metadataRefresh: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
+  readonly indexersHealth: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
+  readonly sessionsCleanup: (
+    context: JobHandlerDeps,
+  ) => Record<string, unknown> | Promise<Record<string, unknown>>;
+  readonly jobsCleanup: (
+    context: JobHandlerDeps,
+  ) => Record<string, unknown> | Promise<Record<string, unknown>>;
 }
 
 function itemType(module: JobModule): string {
@@ -480,6 +487,77 @@ async function metadataRefresh(
   return { itemsRefreshed };
 }
 
+/**
+ * Indexer health check job — tests each enabled indexer via `t=caps` and marks it
+ * healthy or unhealthy based on the result. Runs hourly (spec §11).
+ */
+async function indexersHealth(context: JobHandlerDeps): Promise<Record<string, unknown>> {
+  const { indexers, logger } = context;
+  const enabledIndexers = indexers.enabled();
+  const results = enabledIndexers.map(async (indexer) => {
+    try {
+      const adapter = indexers.adapterFor(indexer.id);
+      if (adapter === undefined) {
+        logger.error("indexer adapter missing", { id: indexer.id, name: indexer.name });
+        return { ok: false, id: indexer.id, name: indexer.name };
+      }
+      await adapter.fetchCaps();
+      indexers.setHealth(indexer.id, 0, true);
+      return { ok: true, id: indexer.id, name: indexer.name };
+    } catch (error_) {
+      logger.error("indexer health check failed", {
+        id: indexer.id,
+        name: indexer.name,
+        error: error_ instanceof Error ? error_.message : String(error_),
+      });
+      const current = indexers.findById(indexer.id);
+      if (current !== null) {
+        const failures = current.consecutiveFailures + 1;
+        indexers.setHealth(indexer.id, failures, false);
+      }
+      return { ok: false, id: indexer.id, name: indexer.name };
+    }
+  });
+
+  const outcomes = await Promise.all(results);
+  let healthy = 0;
+  let unhealthy = 0;
+  for (const outcome of outcomes) {
+    if (outcome.ok) {
+      healthy += 1;
+    } else {
+      unhealthy += 1;
+    }
+  }
+  return { healthy, unhealthy };
+}
+
+/**
+ * Session cleanup job — deletes expired sessions from the database.
+ * Runs hourly (spec §11).
+ */
+function sessionsCleanup(context: JobHandlerDeps): Record<string, unknown> {
+  const { db, logger } = context;
+  const now = new Date().toISOString();
+  const result = db.prepare(`DELETE FROM sessions WHERE expires_at < ?`).run(now);
+  const deleted = result.changes ?? 0;
+  logger.info("sessions cleanup", { deleted });
+  return { deleted };
+}
+
+/**
+ * Jobs cleanup job — deletes job_runs rows older than 30 days so the history
+ * table does not grow unbounded. Runs daily (spec §11).
+ */
+function jobsCleanup(context: JobHandlerDeps): Record<string, unknown> {
+  const { db, logger } = context;
+  const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const result = db.prepare(`DELETE FROM job_runs WHERE started_at < ?`).run(cutoff);
+  const deleted = result.changes ?? 0;
+  logger.info("jobs cleanup", { deleted });
+  return { deleted };
+}
+
 export function createJobHandlers(module: JobModule = "tv"): JobHandlers {
   return {
     // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
@@ -488,5 +566,11 @@ export function createJobHandlers(module: JobModule = "tv"): JobHandlers {
     backlogSearch: (context) => backlogSearch(context, module),
     // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
     metadataRefresh: (context) => metadataRefresh(context, module),
+    // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
+    indexersHealth: (context) => indexersHealth(context),
+    // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
+    sessionsCleanup: (context) => sessionsCleanup(context),
+    // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
+    jobsCleanup: (context) => jobsCleanup(context),
   };
 }

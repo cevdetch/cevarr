@@ -337,6 +337,7 @@ function jobContext(harness: Harness): JobHandlerDeps {
   } as unknown as IndexerRegistry;
 
   return {
+    db: harness.db,
     indexers,
     releases: harness.releases,
     downloadsService: harness.downloadsService,

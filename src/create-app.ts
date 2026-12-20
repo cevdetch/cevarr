@@ -23,6 +23,7 @@ import { createAuthService } from "./core/auth/auth";
 import { withAuthRoutes } from "./core/auth/routes";
 import { APP_SETTINGS, createSettingsService } from "./core/settings";
 import { createScheduler, type JobRegistry } from "./core/scheduler";
+import { createJobHandlers } from "./core/job-handlers";
 import { ALL_MODULES } from "./modules";
 import { downloadsRoutes } from "./modules/downloads/routes";
 import { createEventBus } from "./core/events";
@@ -199,12 +200,37 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   for (const job of registry.jobs) {
     scheduler.register(job);
   }
+  const handlers = createJobHandlers("tv");
   scheduler.register({
     name: "downloads.poll",
     intervalMs: 10_000,
     handler: async (context): Promise<Record<string, unknown>> => {
       await context.downloadsService.poll();
       return {};
+    },
+  });
+  scheduler.register({
+    name: "indexers.health",
+    intervalMs: 60_000,
+    handler: async (context): Promise<Record<string, unknown>> => {
+      const result = await handlers.indexersHealth(context);
+      return result;
+    },
+  });
+  scheduler.register({
+    name: "sessions.cleanup",
+    intervalMs: 60_000,
+    handler: async (context): Promise<Record<string, unknown>> => {
+      const result = await handlers.sessionsCleanup(context);
+      return result;
+    },
+  });
+  scheduler.register({
+    name: "jobs.cleanup",
+    intervalMs: 24 * 60 * 60 * 1000,
+    handler: async (context): Promise<Record<string, unknown>> => {
+      const result = await handlers.jobsCleanup(context);
+      return result;
     },
   });
 
