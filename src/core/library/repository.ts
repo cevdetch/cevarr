@@ -378,6 +378,23 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         return "downloading";
       }
 
+      // Future-dated episodes are not wanted until they air. For TV series,
+      // a monitored series with all episodes in the past is "wanted"; one with
+      // any future episode still airing is "missing" (not yet wanted).
+      if (type === "series") {
+        const future = db
+          .prepare<{ n: number }, [number, string]>(
+            `SELECT COUNT(*) AS n FROM episodes e
+             JOIN series s ON s.item_id = e.series_id
+             WHERE s.item_id = ?
+             AND e.air_date IS NOT NULL AND e.air_date > ?`,
+          )
+          .get(itemId, new Date().toISOString());
+        if ((future?.n ?? 0) > 0) {
+          return "missing";
+        }
+      }
+
       return item.monitor ? "wanted" : "missing";
     },
 

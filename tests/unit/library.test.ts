@@ -453,6 +453,60 @@ describe("LibraryRepository", () => {
     expect(repository.deriveItemStatus(item.id, "tv", "series")).toBe("wanted");
   });
 
+  test("deriveItemStatus reports missing for a monitored series with future episodes until they air", () => {
+    const db = freshDb();
+    const repository = createLibraryRepository(db);
+
+    const item = repository.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "Series",
+      sortTitle: "Series",
+      year: null,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "derive-future",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "/data/media/tv/derive-future",
+      status: "wanted",
+    });
+
+    repository.upsertSeries(item.id, {
+      itemId: item.id,
+      network: "",
+      firstAirDate: "2020-01-01",
+      status: "",
+      seasons: [
+        {
+          seasonNumber: 1,
+          title: "Season 1",
+          overview: "",
+          posterPath: "",
+          monitored: true,
+          episodes: [
+            {
+              episodeNumber: 1,
+              title: "Future Episode",
+              airDate: "2099-01-01",
+              overview: "",
+              stillPath: "",
+              monitored: true,
+              absoluteNumber: null,
+              tvdbSeasonNumber: null,
+              tvdbEpisodeNumber: null,
+              tvdbEpisodeId: null,
+            },
+          ],
+        },
+      ],
+    });
+
+    // Future-dated: not yet wanted.
+    expect(repository.deriveItemStatus(item.id, "tv", "series")).toBe("missing");
+  });
+
   test("deriveItemStatus reports missing when not monitored with no file and no download", () => {
     const db = freshDb();
     const repository = createLibraryRepository(db);
