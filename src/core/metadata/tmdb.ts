@@ -21,6 +21,12 @@ async function sleep(ms: number): Promise<void> {
   return Bun.sleep(ms);
 }
 
+// 30 days: serve a cached entry without revalidation.
+const FRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+// 6 months: after the fresh TTL expires, serve stale while a background job
+// refreshes it; entries older than this are dropped.
+const STALE_TTL_MS = 180 * 24 * 60 * 60 * 1000;
+
 function cacheKey(endpoint: string, params: readonly [string, string][]): string {
   const encoded = params.map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join("&");
   return `tmdb:${endpoint}?${encoded}`;
@@ -61,7 +67,9 @@ interface CacheOptions {
   readonly now: () => number;
 }
 
-function getCached(options: CacheOptions): unknown {
+function getCached(
+  options: CacheOptions,
+): { readonly payload: unknown; readonly stale: boolean } | null {
   const key = cacheKey(options.endpoint, options.params);
   const row = options.db
     .query<{ payload: string; fetched_at: string }, [string]>(
@@ -72,11 +80,15 @@ function getCached(options: CacheOptions): unknown {
     return null;
   }
   const fetchedAt = new Date(row.fetched_at).getTime();
-  if (Number.isNaN(fetchedAt) || options.now() - fetchedAt > 30 * 24 * 60 * 60 * 1000) {
+  if (Number.isNaN(fetchedAt)) {
+    return null;
+  }
+  const ageMs = options.now() - fetchedAt;
+  if (ageMs > STALE_TTL_MS) {
     return null;
   }
   try {
-    return JSON.parse(row.payload);
+    return { payload: JSON.parse(row.payload), stale: ageMs > FRESH_TTL_MS };
   } catch {
     return null;
   }
@@ -207,6 +219,27 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
   const fetch = providedFetch ?? globalThis.fetch;
   const now = providedNow ?? Date.now;
 
+  // Background refresh for stale cache entries — fires once per stale entry
+  // and ignores its result so the UI never blocks on it.
+  async function tmdbFetchAndCache(
+    url: string,
+    path: string,
+    params: readonly [string, string][],
+  ): Promise<void> {
+    try {
+      const response = await fetch(url, {
+        headers: { Accept: "application/json", "Accept-Language": "en-US" },
+      });
+      if (!response.ok) {
+        return;
+      }
+      const payload = await response.json();
+      setCached({ db, endpoint: path, params, payload });
+    } catch {
+      // Best-effort refresh; ignore failures and keep serving stale data.
+    }
+  }
+
   async function tmdbGet(path: string, params: readonly [string, string][]): Promise<unknown> {
     const apiKey = settings.getSecret("metadata.tmdbApiKey") ?? "";
     const searchParams = new URLSearchParams();
@@ -221,7 +254,14 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
     const url = `${BASE_URL}${path}?${searchParams.toString()}`;
     const cached = getCached({ db, endpoint: path, params, now });
     if (cached !== null) {
-      return cached;
+      // Serve fresh entries immediately. Serve stale entries immediately too
+      // and refresh them in the background so the UI never blocks on TMDB.
+      if (cached.stale) {
+        // Fire-and-forget background refresh; never block the UI on TMDB.
+        // eslint-disable-next-line typescript/no-floating-promises -- fire-and-forget
+        tmdbFetchAndCache(url, path, params);
+      }
+      return cached.payload;
     }
 
     let attempts = 0;
