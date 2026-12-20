@@ -94,6 +94,7 @@ export type {
 } from "./import/types";
 export { createImportPipeline } from "./import/service";
 export type { ImportPipeline, ImportSettings } from "./import/service";
+export type { ImportFs } from "./import/executor";
 export { createMediaFilesRepository } from "./import/repository";
 export type { MediaFilesRepository } from "./import/repository";
 export { parseRelease, qualityOf, qualityKey, parseQuality } from "./releases/parser";

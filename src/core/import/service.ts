@@ -250,6 +250,12 @@ interface ImportPipelineOptions {
   readonly downloads: DownloadRepository;
   readonly library: LibraryRepository;
   readonly settings: SettingsService;
+  /**
+   * Optional filesystem abstraction for testing cross-device scenarios
+   * (hardlink → copy fallback) without real filesystem manipulation.
+   * Defaults to node:fs.
+   */
+  readonly fs?: ImportFs;
 }
 
 const nodeFs: ImportFs = {
@@ -266,7 +272,8 @@ const nodeFs: ImportFs = {
 };
 
 export function createImportPipeline(options: ImportPipelineOptions): ImportPipeline {
-  const { db, downloads, library, settings } = options;
+  const { db, downloads, library, settings, fs: providedFs } = options;
+  const fs = providedFs ?? nodeFs;
 
   function importDownload(
     downloadId: number,
@@ -332,7 +339,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
         db,
         downloads,
         library,
-        fs: nodeFs,
+        fs,
         item,
         module,
         mode: importSettings.mode,

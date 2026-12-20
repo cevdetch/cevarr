@@ -1,6 +1,16 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, statSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import {
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  mkdirSync,
+  existsSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createTestDatabase } from "../fixtures/database";
@@ -15,6 +25,7 @@ import {
   createReleasesRepository,
   createSettingsService,
   APP_SETTINGS,
+  type ImportFs,
 } from "../../src/core";
 import { discardLogLine } from "../fixtures/logs";
 
@@ -638,5 +649,149 @@ describe("import pipeline integration", () => {
     } finally {
       await server.stop();
     }
+  });
+
+  test("hardlink falls back to copy when source and destination are on different filesystems", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-copy-"));
+    const database = createTestDatabase("cevarr-import-copy-");
+    databases.push(database.db);
+    runMigrations(database.db, loadCoreMigrations());
+
+    const { id: itemId } = makeItem(database.db, {
+      module: "movies",
+      title: "The Matrix",
+      providerId: "603",
+      libraryDir: path.join(directory, "library", "movies"),
+    });
+    const downloadId = makeDownload(database.db, {
+      itemId,
+      status: "completed",
+      releaseTitle: "The Matrix",
+    });
+
+    const sourceDir = path.join(directory, "The Matrix (1999)");
+    rmSync(sourceDir, { recursive: true, force: true });
+    const sourceFile = path.join(sourceDir, "The.Matrix.1999.1080p.mkv");
+    mkdirSync(sourceDir, { recursive: true });
+    writeFileSync(sourceFile, "movie-content");
+
+    const libraryRoot = path.join(directory, "library", "movies");
+    mkdirSync(libraryRoot, { recursive: true });
+
+    // Fake filesystem: source and destination report different `dev` numbers,
+    // so hardlink is impossible and the executor falls back to copy.
+    const devMap = new Map<string, number>([
+      [directory, 1],
+      [libraryRoot, 2],
+    ]);
+
+    const fs: ImportFs = {
+      stat: (p: string) => {
+        const dir = p.slice(0, p.lastIndexOf("/")) || "/";
+        const dev = devMap.get(dir) ?? 0;
+        return { size: 0, isDirectory: () => false, dev };
+      },
+      readFile: (p: string): Uint8Array => readFileSync(p),
+      writeFile: (p: string, data: Uint8Array): void => {
+        writeFileSync(p, data);
+      },
+      link: () => {
+        throw new Error("EXDEV: cross-device link not permitted");
+      },
+      rename: (oldPath: string, newPath: string): void => {
+        renameSync(oldPath, newPath);
+      },
+      unlink: (p: string): void => {
+        unlinkSync(p);
+      },
+      rm: (
+        p: string,
+        options?: { readonly recursive?: boolean; readonly force?: boolean },
+      ): void => {
+        rmSync(p, options);
+      },
+      mkdir: (p: string, options?: { readonly recursive?: boolean }): void => {
+        mkdirSync(p, options as unknown as { recursive?: boolean });
+      },
+    };
+
+    const settings = createSettingsService(database.db, [
+      { key: "app.name", default: "Cevarr" },
+      { key: "general.timezone", default: "UTC" },
+      { key: "metadata.tmdbApiKey", default: "" },
+      { key: "imports.mode", default: "hardlink" },
+      { key: "imports.template", default: "" },
+    ]);
+    const downloads = createDownloadRepository(database.db);
+    const pipeline = createImportPipeline({
+      db: database.db,
+      downloads,
+      library: createLibraryRepository(database.db),
+      settings,
+      fs,
+    });
+
+    const result = pipeline.importDownload(downloadId, { sourcePath: sourceDir });
+    expect(result.mode).toBe("copy");
+
+    const [destFile] = result.files;
+    if (destFile === undefined) {
+      throw new Error("expected at least one imported file");
+    }
+    const destStat = statSync(destFile.path);
+    expect(destStat.dev).not.toBe(devMap.get(directory));
+    expect(existsSync(destFile.path)).toBe(true);
+  });
+
+  test("upgrade imports new file, deletes old file, and records upgrade event", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-upgrade-"));
+    const database = createTestDatabase("cevarr-import-upgrade-");
+    databases.push(database.db);
+    runMigrations(database.db, loadCoreMigrations());
+
+    const { id: itemId } = makeItem(database.db, {
+      module: "movies",
+      title: "The Matrix",
+      providerId: "603",
+      libraryDir: path.join(directory, "library", "movies"),
+    });
+
+    const sourceDir = path.join(directory, "source");
+    rmSync(sourceDir, { recursive: true, force: true });
+    mkdirSync(sourceDir, { recursive: true });
+    writeFileSync(path.join(sourceDir, "The.Matrix.1999.720p.WEB-DL.mkv"), "old-content");
+
+    const pipeline = bootPipeline(database.db);
+    const oldDownloadId = makeDownload(database.db, {
+      itemId,
+      status: "completed",
+      releaseTitle: "The Matrix (1999) 720p WEB-DL",
+    });
+    const oldResult = pipeline.importDownload(oldDownloadId, { sourcePath: sourceDir });
+    expect(oldResult.mode).toBe("hardlink");
+
+    const oldFiles = database.db.query<{ path: string }, []>("SELECT path FROM media_files").all();
+    expect(oldFiles.length).toBe(1);
+
+    // New download with a better release.
+    writeFileSync(path.join(sourceDir, "The.Matrix.1999.1080p.BluRay.mkv"), "new-content");
+    const newDownloadId = makeDownload(database.db, {
+      itemId,
+      status: "completed",
+      releaseTitle: "The Matrix (1999) 1080p BluRay",
+    });
+    const newResult = pipeline.importDownload(newDownloadId, { sourcePath: sourceDir });
+    expect(newResult.mode).toBe("hardlink");
+
+    // Old library file deleted after new import succeeds.
+    expect(existsSync(oldFiles[0]?.path ?? "")).toBe(false);
+
+    const files = database.db.query<{ path: string }, []>("SELECT path FROM media_files").all();
+    expect(files.length).toBe(1);
+
+    const history = database.db
+      .query<{ event_type: string }, []>("SELECT event_type FROM history ORDER BY id")
+      .all();
+    expect(history.map((row) => row.event_type)).toContain("upgrade");
   });
 });
