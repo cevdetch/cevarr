@@ -22,8 +22,8 @@ export function seriesNotFoundCard(itemId: number): string {
   return libraryNotFoundCard("tv", itemId);
 }
 
-export function seriesAddPage(tmdbApiKeyMasked: string): string {
-  return libraryAddPage("tv", tmdbApiKeyMasked);
+export function seriesAddPage(tmdbApiKeyMasked: string, query?: string | null): string {
+  return libraryAddPage("tv", tmdbApiKeyMasked, query ?? null);
 }
 
 export function addErrorPage(message: string): string {

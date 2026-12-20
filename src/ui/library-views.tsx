@@ -202,7 +202,10 @@ export function libraryListPage(options: LibraryListPageOptions): string {
           </button>
         </form>
         <div class="toolbar__actions">
-          <a class="button button--primary" href={`/${module}/add`}>
+          <a
+            class="button button--primary"
+            href={`/${module}/add?query=${encodeURIComponent(query ?? "")}&filter=${encodeURIComponent(filter)}`}
+          >
             Add a {itemLabel}
           </a>
         </div>
@@ -217,7 +220,10 @@ export function libraryListPage(options: LibraryListPageOptions): string {
               query !== null && query.trim() !== ""
                 ? `Nothing in ${itemLabelPlural} matches "${query.trim()}".`
                 : `Add a ${itemLabel} and Cevarr will track ${itemLabelPlural} against your indexers.`,
-            action: { href: `/${module}/add`, label: `Add a ${itemLabel}` },
+            action: {
+              href: `/${module}/add?query=${encodeURIComponent(query ?? "")}&filter=${encodeURIComponent(filter)}`,
+              label: `Add a ${itemLabel}`,
+            },
           })
         : asString(
             <form method="post" action={`/${module}/${firstId}/monitor`} class="form mt-4">
@@ -268,7 +274,11 @@ export function libraryListPage(options: LibraryListPageOptions): string {
   );
 }
 
-export function libraryAddPage(module: "tv" | "movies", tmdbApiKeyMasked: string): string {
+export function libraryAddPage(
+  module: "tv" | "movies",
+  tmdbApiKeyMasked: string,
+  query: string | null = null,
+): string {
   const itemLabel = module === "tv" ? "series" : "film";
   const itemLabelTitle = itemLabel.charAt(0).toUpperCase() + itemLabel.slice(1);
   return asString(
@@ -295,6 +305,7 @@ export function libraryAddPage(module: "tv" | "movies", tmdbApiKeyMasked: string
             autofocus
             autocomplete="off"
             placeholder={`e.g. ${module === "tv" ? "Breaking Bad" : "The Matrix"}`}
+            value={query ?? ""}
           />
           <p class="form__hint">
             Search is sent to TMDB only. Cevarr stores matches after you add them.

@@ -99,7 +99,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       const url = new URL(request.url);
       const query = url.searchParams.get("query");
       if (query === null || query.trim() === "") {
-        return htmlPage(movieAddPage(context.settings.mask("metadata.tmdbApiKey") ?? ""), {
+        return htmlPage(movieAddPage(context.settings.mask("metadata.tmdbApiKey") ?? "", query), {
           title: "Add movie",
           active: "/movies/add",
           settings: context.settings,

@@ -99,7 +99,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       const url = new URL(request.url);
       const query = url.searchParams.get("query");
       if (query === null || query.trim() === "") {
-        return htmlPage(seriesAddPage(context.settings.mask("metadata.tmdbApiKey") ?? ""), {
+        return htmlPage(seriesAddPage(context.settings.mask("metadata.tmdbApiKey") ?? "", query), {
           title: "Add series",
           active: "/tv/add",
           settings: context.settings,
