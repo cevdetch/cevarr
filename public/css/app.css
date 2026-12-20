@@ -849,6 +849,58 @@
     }
   }
 
+  @media (max-width: 360px) {
+    /* At 360px viewports there must be no horizontal scroll and tap targets
+       must stay reachable. Narrower than the 640px breakpoint: collapse
+       padding, hide secondary chrome, and keep inputs fully tappable. */
+    .content {
+      padding: var(--space-3) var(--space-2) var(--space-10);
+    }
+
+    .topbar {
+      gap: var(--space-2);
+      padding: 0 var(--space-2);
+    }
+
+    .brand__name {
+      display: none;
+    }
+
+    .search__input {
+      padding-left: 34px;
+      font-size: var(--text-base);
+    }
+
+    .page-head__title {
+      font-size: var(--text-lg);
+    }
+
+    .card {
+      padding: var(--space-3);
+    }
+
+    .queue__action,
+    .chip,
+    .queue__select,
+    .queue-bulk__controls select {
+      min-height: 44px;
+    }
+
+    .queue__select {
+      min-width: 44px;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .nav__link {
+      min-height: 44px;
+    }
+
+    .sidebar__hint {
+      min-height: 44px;
+    }
+  }
+
   @media (max-width: 640px) {
     .topbar {
       gap: var(--space-3);
