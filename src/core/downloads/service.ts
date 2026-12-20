@@ -65,6 +65,9 @@ const COMPLETE_TORRENT_STATES = new Set([
   "forcedUP",
   "completed",
 ]);
+
+/** How long a download may remain in a non-failing non-complete state before being marked failed. (24h default) */
+const STALLED_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 const TRANSITIONAL_TORRENT_STATES = new Set(["moving", "checkingUP", "checkingResumeData"]);
 const PAUSED_TORRENT_STATES = new Set(["pausedDL", "stoppedDL"]);
 
@@ -122,6 +125,8 @@ function categoryFor(client: DownloadClientRow, module: string): string {
 export function createDownloadService(options: DownloadServiceOptions): DownloadService {
   const { downloads, library, releases, indexers, settings, logger, importPipeline } = options;
   const importFailures = new Map<number, string>();
+  /** Track when each download entered its current non-failing non-complete state. */
+  const stalledTimeouts = new Map<number, number>();
 
   function clientAdapter(downloadClientId: number): ReturnType<typeof createQbittorrentAdapter> {
     const clientRow = downloads.findDownloadClient(downloadClientId);
@@ -510,6 +515,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
           if (download.status !== "failed") {
             failDownload(download.id, `qBittorrent state: ${torrent.state}`);
           }
+          stalledTimeouts.delete(download.id);
           continue;
         }
         const complete =
@@ -525,7 +531,31 @@ export function createDownloadService(options: DownloadServiceOptions): Download
             // eslint-disable-next-line eslint/no-await-in-loop -- sequential per-client imports avoid double-import races
             await autoImport(updated, torrent, client);
           }
+          stalledTimeouts.delete(download.id);
           continue;
+        }
+
+        /**
+         * Stalled timeout: if a download has been in a non-failing non-complete
+         * state for longer than STALLED_TIMEOUT_MS, mark it as failed.
+         */
+        const downloadStateSince = stalledTimeouts.get(download.id);
+        if (downloadStateSince === undefined) {
+          if (
+            !COMPLETE_TORRENT_STATES.has(torrent.state) &&
+            !FAILED_TORRENT_STATES.has(torrent.state)
+          ) {
+            stalledTimeouts.set(download.id, Date.now());
+          }
+        } else {
+          const ageMs = Date.now() - downloadStateSince;
+          if (ageMs >= STALLED_TIMEOUT_MS) {
+            failDownload(
+              download.id,
+              `Stalled download timeout (${Math.round(ageMs / 60_000)}min)`,
+            );
+            stalledTimeouts.delete(download.id);
+          }
         }
         if (!TRANSITIONAL_TORRENT_STATES.has(torrent.state)) {
           downloads.updateDownload(download.id, {
