@@ -880,6 +880,19 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
         let newStatus: "deleted" | "paused" | "downloading" | "grabbed";
         if (action === "remove") {
           newStatus = "deleted";
+          const service = context.downloadsService;
+          if (service !== undefined) {
+            try {
+              // eslint-disable-next-line eslint/no-await-in-loop -- mirrors per-item handlers
+              await service.delete(id, false);
+              // service.delete already marks the download deleted locally,
+              // even when the client cannot be reached.
+            } catch {
+              // Client unreachable or delete unsupported: the download is
+              // still removed from Cevarr's queue; the torrent remains in
+              // the download client until manually removed there.
+            }
+          }
         } else if (action === "pause") {
           newStatus = "paused";
         } else if (action === "resume") {
@@ -972,7 +985,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
         message,
       });
     })
-    .post("/queue/:id/delete", ({ params }): Response => {
+    .post("/queue/:id/delete", async ({ params }): Promise<Response> => {
       const id = Number(params.id);
       const row = findDownload(id);
       if (row === null) {
@@ -985,7 +998,21 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
         previousStatus: row.status,
         action: "removed",
       });
-      context.downloads.updateDownload(id, { status: "deleted" });
+      const service = context.downloadsService;
+      if (service === undefined) {
+        context.downloads.updateDownload(id, { status: "deleted" });
+      } else {
+        try {
+          // Also remove the torrent from the download client (files are kept).
+          await service.delete(id, false);
+          // service.delete already marks the download deleted locally,
+          // even when the client cannot be reached.
+        } catch {
+          // Client unreachable or delete unsupported: the download is still
+          // removed from Cevarr's queue; the torrent remains in the download
+          // client until manually removed there.
+        }
+      }
       return redirectWithFlash("/queue", {
         type: "info",
         message: `${row.releaseTitle} removed from the queue.`,
