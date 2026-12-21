@@ -93,22 +93,62 @@ function mapRemotePath(mappings: DownloadClientRow["pathMapping"], remotePath: s
 }
 
 /**
- * Return the folder name that actually exists on disk under `dir`, falling back
- * to `folderName` verbatim when the directory can't be read. Handles clients
- * that sanitize names (strip emoji, etc.) between the API report and disk.
+ * Normalize a folder name for fuzzy matching: strip extension-like suffixes,
+ * lowercase, collapse non-alphanumerics to single spaces, trim. Matches
+ * qBittorrent's own `normalizeReleaseName` semantics so emoji/sanitization
+ * differences between the API report and disk don't cause false mismatches.
  */
-function diskFolderName(dir: string): string | null {
+function normalizeFolderName(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/\.[a-z0-9]{2,4}$/u, "")
+    .replaceAll(/[^a-z0-9]+/gu, " ")
+    .trim();
+}
+
+/**
+ * Return the folder name that actually exists on disk under `dir` and best
+ * matches `expectedName` (by normalized form), falling back to `expectedName`
+ * verbatim when no match is found. Handles clients that strip emoji or other
+ * characters between the API report and disk.
+ */
+function matchingDiskFolder(dir: string, expectedName: string): string {
   try {
     const entries = readdirSync(dir, { withFileTypes: true });
-    const folder = entries.find(
-      (entry) => entry.isDirectory() && entry.name !== "." && entry.name !== "..",
-    );
-    if (folder !== undefined) {
-      return folder.name;
+    const expected = normalizeFolderName(expectedName);
+    if (expected === "") {
+      return expectedName;
     }
-    return null;
+    let best: { name: string; score: number } | null = null;
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name === "." || entry.name === "..") {
+        continue;
+      }
+      const actual = normalizeFolderName(entry.name);
+      let score = 0;
+      if (actual === expected) {
+        // exact normalized match
+        score = 3;
+      } else if (actual.includes(expected) || expected.includes(actual)) {
+        // one contains the other
+        score = 2;
+      } else {
+        // shared word overlap as a last-resort tiebreak
+        const aWords = actual.split(/\s+/u);
+        const eWords = expected.split(/\s+/u);
+        for (const w of aWords) {
+          if (w.length > 2 && eWords.includes(w)) {
+            score += 1;
+          }
+        }
+      }
+      if (score > 0 && (best === null || score > best.score)) {
+        best = { name: entry.name, score };
+      }
+    }
+    return best === null ? expectedName : best.name;
   } catch {
-    return null;
+    return expectedName;
   }
 }
 
@@ -116,9 +156,9 @@ function diskFolderName(dir: string): string | null {
  * Build the full remote path to a torrent's files: <savePath>/<name>.
  *
  * qBittorrent's reported `name` can contain characters that never made it onto
- * disk (e.g. an emoji the client strips from the folder name). On disk we
- * always match exactly what `readdirSync` lists under the torrent's folder, so
- * we never pre-fill a path that doesn't exist.
+ * disk (e.g. an emoji the client strips from the folder name). We list the
+ * save-path directory and match the folder by normalized name, so we never
+ * pre-fill a path that doesn't exist.
  */
 function savePathForTorrent(
   pathMapping: DownloadClientRow["pathMapping"],
@@ -128,8 +168,8 @@ function savePathForTorrent(
   if (torrent.name.trim() === "") {
     return root;
   }
-  const diskName = diskFolderName(`${root}/${torrent.name}`);
-  return diskName === null ? root : `${root}/${diskName}`;
+  const diskName = matchingDiskFolder(root, torrent.name);
+  return `${root}/${diskName}`;
 }
 
 function pruneEmptyParents(filePath: string, client: DownloadClientRow): void {
