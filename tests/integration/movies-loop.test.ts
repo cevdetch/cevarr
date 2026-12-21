@@ -370,6 +370,85 @@ describe("movies full loop", () => {
     expect(available.items[0]?.mediaFileId).not.toBeNull();
   });
 
+  test("manual import pre-fills source path from the download's save path", async () => {
+    const { app, db, library } = bootMovies();
+
+    // Add a movie with a root folder.
+    const rootFolder = library.addRootFolder(
+      "movies",
+      nodePath.join(tmpdir(), "cevarr-test-library"),
+    );
+    const item = library.upsertItem({
+      module: "movies",
+      type: "movie",
+      title: "The Matrix",
+      sortTitle: "The Matrix",
+      year: 1999,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "278",
+      monitor: true,
+      rootFolderId: rootFolder.id,
+      folderPath: "",
+      status: "wanted",
+    });
+    library.updateItemRootFolder(item.id, rootFolder.id);
+
+    // A completed download whose files live at a known remote path.
+    const downloads = createDownloadRepository(db);
+    downloads.createDownloadClient({
+      name: "qBittorrent",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:8080",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    const download = downloads.createDownload({
+      itemId: item.id,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "The Matrix (1999)",
+      clientId: "hash-matrix",
+      category: "movies",
+      status: "completed",
+      size: 0,
+      savePath: "/downloads/movies/The Matrix (1999)",
+    });
+
+    // Source file on disk.
+    const fs = await import("node:fs");
+    const sourceDir = nodePath.join(tmpdir(), "cevarr-test-source-manual", "The Matrix (1999)");
+    fs.mkdirSync(sourceDir, { recursive: true });
+    fs.writeFileSync(`${sourceDir}/The.Matrix.1999.1080p.mkv`, "movie-content");
+
+    const importPage = await app.handle(new Request(`http://localhost/movies/${item.id}/import`));
+    const importHtml = await importPage.text();
+    expect(importPage.status).toBe(200);
+    expect(importHtml).toContain('value="/downloads/movies/The Matrix (1999)"');
+
+    const importBody = new URLSearchParams({
+      downloadId: String(download.id),
+      sourcePath: sourceDir,
+    });
+    const importResult = await app.handle(
+      new Request(`http://localhost/movies/${item.id}/import`, {
+        method: "POST",
+        body: importBody,
+      }),
+    );
+    expect(importResult.status).toBe(303);
+
+    const available = library.findItems({ module: "movies", type: "movie", limit: 10, offset: 0 });
+    expect(available.total).toBe(1);
+    expect(available.items[0]?.status).toBe("available");
+    expect(available.items[0]?.mediaFileId).not.toBeNull();
+  });
+
   test("library filters and pagination", async () => {
     const { app, library } = bootMovies();
     const rootFolder = library.addRootFolder("movies", "/fake/library/movies");
