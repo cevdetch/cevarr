@@ -229,7 +229,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       category,
       status: "grabbed",
       size: 0,
-      savePath: `${remoteRoot}/${category}`,
+      savePath: "",
     });
 
     downloads.createHistory({
@@ -563,6 +563,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
           downloads.updateDownload(download.id, {
             status: PAUSED_TORRENT_STATES.has(torrent.state) ? "paused" : "downloading",
             progress: Math.round(torrent.progress * 100) / 100,
+            savePath: mapRemotePath(client.pathMapping, torrent.savePath).replace(/\/+$/u, ""),
           });
         }
       }
