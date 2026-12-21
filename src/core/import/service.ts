@@ -16,6 +16,7 @@ import {
   statSync,
   unlinkSync,
   writeFileSync,
+  copyFileSync,
 } from "node:fs";
 import { planPlacements } from "./planner";
 import { executePlan, type ImportFs } from "./executor";
@@ -262,6 +263,7 @@ const nodeFs: ImportFs = {
   stat: statSync,
   readFile: readFileSync,
   writeFile: writeFileSync,
+  copyFile: copyFileSync,
   link: linkSync,
   rename: renameSync,
   unlink: unlinkSync,

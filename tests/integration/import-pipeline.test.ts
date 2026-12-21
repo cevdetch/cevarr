@@ -10,6 +10,7 @@ import {
   readFileSync,
   renameSync,
   unlinkSync,
+  copyFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -694,6 +695,9 @@ describe("import pipeline integration", () => {
       readFile: (p: string): Uint8Array => readFileSync(p),
       writeFile: (p: string, data: Uint8Array): void => {
         writeFileSync(p, data);
+      },
+      copyFile: (sourcePath: string, destinationPath: string): void => {
+        copyFileSync(sourcePath, destinationPath);
       },
       link: () => {
         throw new Error("EXDEV: cross-device link not permitted");

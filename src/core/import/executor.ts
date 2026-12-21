@@ -18,6 +18,7 @@ export interface ImportFs {
   };
   readonly readFile: (path: string) => Uint8Array;
   readonly writeFile: (path: string, data: Uint8Array) => void;
+  readonly copyFile: (sourcePath: string, destinationPath: string) => void;
   readonly link: (sourcePath: string, destinationPath: string) => void;
   readonly rename: (oldPath: string, newPath: string) => void;
   readonly unlink: (path: string) => void;
@@ -67,10 +68,9 @@ function placeFile(
   }
 
   if (actualMode === "copy") {
-    const content = fs.readFile(sourcePath);
     const tempPath = `${destinationPath}.cevarr-tmp-${crypto.randomUUID()}`;
     try {
-      fs.writeFile(tempPath, content);
+      fs.copyFile(sourcePath, tempPath);
       fs.rename(tempPath, destinationPath);
       return "copy";
     } catch {
