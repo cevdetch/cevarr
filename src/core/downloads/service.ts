@@ -1,6 +1,6 @@
 /* eslint-disable import/max-dependencies -- download service composes client, import and retry */
 import type { Database } from "bun:sqlite";
-import { rmdirSync, unlinkSync } from "node:fs";
+import { readdirSync, rmdirSync, unlinkSync } from "node:fs";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import type { DownloadClientRow, DownloadRepository, DownloadRow, TorrentInfo } from "./types";
@@ -90,6 +90,46 @@ function mapRemotePath(mappings: DownloadClientRow["pathMapping"], remotePath: s
     return remotePath;
   }
   return `${best.local}${remotePath.slice(best.remote.length)}`;
+}
+
+/**
+ * Return the folder name that actually exists on disk under `dir`, falling back
+ * to `folderName` verbatim when the directory can't be read. Handles clients
+ * that sanitize names (strip emoji, etc.) between the API report and disk.
+ */
+function diskFolderName(dir: string): string | null {
+  try {
+    const entries = readdirSync(dir, { withFileTypes: true });
+    const folder = entries.find(
+      (entry) => entry.isDirectory() && entry.name !== "." && entry.name !== "..",
+    );
+    if (folder !== undefined) {
+      return folder.name;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build the full remote path to a torrent's files: <savePath>/<name>.
+ *
+ * qBittorrent's reported `name` can contain characters that never made it onto
+ * disk (e.g. an emoji the client strips from the folder name). On disk we
+ * always match exactly what `readdirSync` lists under the torrent's folder, so
+ * we never pre-fill a path that doesn't exist.
+ */
+function savePathForTorrent(
+  pathMapping: DownloadClientRow["pathMapping"],
+  torrent: TorrentInfo,
+): string {
+  const root = mapRemotePath(pathMapping, torrent.savePath).replace(/\/+$/u, "");
+  if (torrent.name.trim() === "") {
+    return root;
+  }
+  const diskName = diskFolderName(`${root}/${torrent.name}`);
+  return diskName === null ? root : `${root}/${diskName}`;
 }
 
 function pruneEmptyParents(filePath: string, client: DownloadClientRow): void {
@@ -473,8 +513,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       return;
     }
 
-    const downloadRoot = mapRemotePath(client.pathMapping, torrent.savePath).replace(/\/+$/u, "");
-    const sourcePath = `${downloadRoot}/${torrent.name}`;
+    const sourcePath = savePathForTorrent(client.pathMapping, torrent);
     try {
       const result = importPipeline.importDownload(download.id, { sourcePath });
       importFailures.delete(download.id);
@@ -527,7 +566,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
             status: "completed",
             progress: 1,
             completedAt: new Date().toISOString(),
-            savePath: mapRemotePath(client.pathMapping, torrent.savePath).replace(/\/+$/u, ""),
+            savePath: savePathForTorrent(client.pathMapping, torrent),
           });
           if (updated !== null) {
             // eslint-disable-next-line eslint/no-await-in-loop -- sequential per-client imports avoid double-import races
