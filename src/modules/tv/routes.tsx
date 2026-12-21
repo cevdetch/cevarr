@@ -869,7 +869,14 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           { title: "TV", active: "/tv", settings: context.settings },
         );
       }
-      const downloads = context.downloads.listDownloads({ itemId, status: "completed" });
+      const downloads = context.downloads
+        .listDownloads({ itemId, status: "completed" })
+        .map((d) => ({
+          id: d.id,
+          releaseTitle: d.releaseTitle,
+          status: d.status,
+          savePath: d.savePath,
+        }));
       const body = importFormPage({
         itemId,
         itemTitle: item.title,

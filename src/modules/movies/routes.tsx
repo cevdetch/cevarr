@@ -819,7 +819,14 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           settings: context.settings,
         });
       }
-      const downloads = context.downloads.listDownloads({ itemId, status: "completed" });
+      const downloads = context.downloads
+        .listDownloads({ itemId, status: "completed" })
+        .map((d) => ({
+          id: d.id,
+          releaseTitle: d.releaseTitle,
+          status: d.status,
+          savePath: d.savePath,
+        }));
       const body = importFormPage({
         itemId,
         itemTitle: item.title,
@@ -862,7 +869,14 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           itemId,
           error: error instanceof Error ? error.message : String(error),
         });
-        const downloads = context.downloads.listDownloads({ itemId, status: "completed" });
+        const downloads = context.downloads
+          .listDownloads({ itemId, status: "completed" })
+          .map((d) => ({
+            id: d.id,
+            releaseTitle: d.releaseTitle,
+            status: d.status,
+            savePath: d.savePath,
+          }));
         const body = `${importFormPage({
           itemId,
           itemTitle: item.title,

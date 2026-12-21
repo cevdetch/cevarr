@@ -229,6 +229,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       category,
       status: "grabbed",
       size: 0,
+      savePath: `${remoteRoot}/${category}`,
     });
 
     downloads.createHistory({
@@ -526,6 +527,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
             status: "completed",
             progress: 1,
             completedAt: new Date().toISOString(),
+            savePath: mapRemotePath(client.pathMapping, torrent.savePath).replace(/\/+$/u, ""),
           });
           if (updated !== null) {
             // eslint-disable-next-line eslint/no-await-in-loop -- sequential per-client imports avoid double-import races

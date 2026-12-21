@@ -371,6 +371,7 @@ export interface LibraryImportFormPageOptions {
     readonly id: number;
     readonly releaseTitle: string;
     readonly status: string;
+    readonly savePath: string;
   }[];
   readonly error: string | null;
 }
@@ -389,7 +390,7 @@ export function libraryImportFormPage(options: LibraryImportFormPageOptions): st
           <td>
             <form method="post" action={`/${module}/${String(itemId)}/import`}>
               <input name="downloadId" value={String(download.id)} type="hidden" />
-              <input name="sourcePath" value="" type="hidden" />
+              <input name="sourcePath" value={download.savePath} type="hidden" />
               <button type="submit" class="button button--small">
                 Import
               </button>

@@ -86,6 +86,8 @@ export interface DownloadRow {
   readonly grabbedAt: string;
   readonly completedAt: string | null;
   readonly importedAt: string | null;
+  /** Where the torrent's files live on the download client (remote path). */
+  readonly savePath: string;
 }
 
 export interface CreateDownloadInput {
@@ -98,6 +100,8 @@ export interface CreateDownloadInput {
   readonly category: string;
   readonly status: string;
   readonly size: number;
+  /** Where the torrent's files live on the download client (remote path). */
+  readonly savePath?: string;
 }
 
 export interface HistoryRow {
@@ -143,6 +147,7 @@ export interface DownloadRepository {
       readonly attempts?: number;
       readonly completedAt?: string | null;
       readonly importedAt?: string | null;
+      readonly savePath?: string;
     },
   ) => DownloadRow | null;
   readonly markImported: (id: number) => DownloadRow | null;

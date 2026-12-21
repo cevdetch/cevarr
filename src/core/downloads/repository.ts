@@ -101,6 +101,7 @@ function mapDownloadRow(row: DownloadDbRow): DownloadRow {
     grabbedAt: row.grabbed_at,
     completedAt: row.completed_at ?? null,
     importedAt: row.imported_at ?? null,
+    savePath: row.save_path ?? "",
   };
 }
 
@@ -121,6 +122,7 @@ interface DownloadDbRow {
   readonly grabbed_at: string;
   readonly completed_at: string | null;
   readonly imported_at: string | null;
+  readonly save_path: string;
   readonly updated_at: string;
 }
 
@@ -257,8 +259,8 @@ export function createDownloadRepository(db: Database): DownloadRepository {
       const now = new Date().toISOString();
       const result = db
         .prepare(
-          `INSERT INTO downloads (item_id, episode_id, indexer_id, download_client_id, release_title, client_id, category, status, size, progress, error, grabbed_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?)`,
+          `INSERT INTO downloads (item_id, episode_id, indexer_id, download_client_id, release_title, client_id, category, status, size, progress, error, grabbed_at, save_path, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?)`,
         )
         .run(
           input.itemId ?? null,
@@ -271,6 +273,7 @@ export function createDownloadRepository(db: Database): DownloadRepository {
           input.status,
           input.size,
           now,
+          input.savePath ?? "",
           now,
         );
       const row = this.findDownload(Number(result.lastInsertRowid));
@@ -337,6 +340,7 @@ export function createDownloadRepository(db: Database): DownloadRepository {
         readonly attempts?: number;
         readonly completedAt?: string | null;
         readonly importedAt?: string | null;
+        readonly savePath?: string;
       },
     ): DownloadRow | null {
       const existing = this.findDownload(id);
@@ -373,6 +377,10 @@ export function createDownloadRepository(db: Database): DownloadRepository {
       if (input.importedAt !== undefined) {
         fields.push("imported_at = ?");
         values.push(input.importedAt);
+      }
+      if (input.savePath !== undefined) {
+        fields.push("save_path = ?");
+        values.push(input.savePath);
       }
 
       if (fields.length > 0) {

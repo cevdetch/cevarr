@@ -178,6 +178,7 @@ export interface ImportFormPageOptions {
     readonly id: number;
     readonly releaseTitle: string;
     readonly status: string;
+    readonly savePath: string;
   }[];
   readonly error: string | null;
 }

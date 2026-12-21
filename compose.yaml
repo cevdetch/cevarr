@@ -76,3 +76,22 @@ services:
       AUTO_UPDATE: "true"
     volumes:
       - ${CEVARR_ROOT:-~/cevarr}/jackett:/config
+
+  # Optional: Jellyfin media server. Point it at /media/movies and /media/tv so it
+  # can play what Cevarr imports. Add the libraries at http://localhost:8096.
+  jellyfin:
+    image: lscr.io/linuxserver/jellyfin:latest
+    container_name: jellyfin
+    restart: unless-stopped
+    profiles:
+      - jellyfin
+    ports:
+      - "8096:8096"
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Europe/Zurich}
+    volumes:
+      - ${CEVARR_ROOT:-~/cevarr}/jellyfin:/config
+      - ${CEVARR_ROOT:-~/cevarr}/downloads/movies:/media/movies:ro
+      - ${CEVARR_ROOT:-~/cevarr}/downloads/tv:/media/tv:ro
