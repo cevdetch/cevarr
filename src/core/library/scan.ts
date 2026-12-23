@@ -190,13 +190,16 @@ export function createScanService(options: {
     readonly path: string;
     readonly relativePath: string;
     readonly size: number;
-  }): void {
+  }): number {
     const now = new Date().toISOString();
-    db.prepare(
-      `INSERT INTO media_files (item_id, path, relative_path, size, quality, codec, hdr, language,
+    const result = db
+      .prepare(
+        `INSERT INTO media_files (item_id, path, relative_path, size, quality, codec, hdr, language,
                   release_group, source_download_id, imported_at)
        VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?)`,
-    ).run(input.itemId, input.path, input.relativePath, input.size, now);
+      )
+      .run(input.itemId, input.path, input.relativePath, input.size, now);
+    return Number(result.lastInsertRowid);
   }
 
   function listResultFiles(resultId: number): readonly {
@@ -234,6 +237,21 @@ export function createScanService(options: {
     }));
   }
 
+  /** Episode ids of a series by "season:episode". */
+  function knownEpisodes(seriesId: number): ReadonlyMap<string, number> {
+    const seasonNumbers = new Map(
+      library.findSeasonsBySeries(seriesId).map((season) => [season.id, season.seasonNumber]),
+    );
+    return new Map(
+      library
+        .findEpisodesBySeries(seriesId)
+        .map((episode) => [
+          `${String(seasonNumbers.get(episode.seasonId))}:${String(episode.episodeNumber)}`,
+          episode.id,
+        ]),
+    );
+  }
+
   function upsertScanItem(
     module: "movies" | "tv",
     type: "movie" | "series",
@@ -246,21 +264,11 @@ export function createScanService(options: {
   ): number {
     const existing = library.findItemByProvider("tmdb", input.providerId);
     if (existing !== null) {
-      library.upsertItem({
-        module,
-        type,
-        title: input.title,
-        sortTitle: input.title,
-        year: input.year,
-        overview: "",
-        posterPath: "",
-        provider: "tmdb",
-        providerId: input.providerId,
-        monitor: true,
-        rootFolderId: input.rootFolderId,
-        folderPath: "",
-        status: "available",
-      });
+      // Known item: keep its metadata and monitoring, only record the files.
+      if (existing.rootFolderId === null && input.rootFolderId !== null) {
+        library.updateItemRootFolder(existing.id, input.rootFolderId);
+      }
+      library.updateItemStatus(existing.id, "available");
       return existing.id;
     }
     const created = library.upsertItem({
@@ -446,14 +454,29 @@ export function createScanService(options: {
         bySeason.set(seasonNumber, { ...season, episodes });
       }
 
-      const seasons = [...bySeason.entries()].map(([seasonNumber, season]) => ({
-        seasonNumber,
-        title: season.title,
-        overview: season.overview,
-        posterPath: season.posterPath,
-        monitored: true,
-        episodes: season.episodes,
-      }));
+      // Add only what the library does not know yet: file names must not
+      // overwrite the metadata of existing seasons and episodes.
+      const known = knownEpisodes(itemId);
+      const existingSeasons = new Map(
+        library.findSeasonsBySeries(itemId).map((season) => [season.seasonNumber, season]),
+      );
+      const seasons = [...bySeason.entries()].map(([seasonNumber, scanned]) => {
+        const season = {
+          ...scanned,
+          ...existingSeasons.get(seasonNumber),
+          episodes: scanned.episodes.filter(
+            (episode) => !known.has(`${String(seasonNumber)}:${String(episode.episodeNumber)}`),
+          ),
+        };
+        return {
+          seasonNumber,
+          title: season.title,
+          overview: season.overview,
+          posterPath: season.posterPath,
+          monitored: true,
+          episodes: season.episodes,
+        };
+      });
 
       library.upsertSeries(itemId, {
         itemId,
@@ -466,14 +489,23 @@ export function createScanService(options: {
       });
     }
 
+    const episodeIds = knownEpisodes(itemId);
     for (const file of listResultFiles(confirmOptions.resultId)) {
-      if (findMediaFileByPath(file.filePath) === null) {
+      const mediaFileId =
+        findMediaFileByPath(file.filePath)?.id ??
         createMediaFile({
           itemId,
           path: file.filePath,
           relativePath: file.relativePath,
           size: file.size,
         });
+      const episodeId = episodeIds.get(
+        `${String(file.seasonNumber ?? 1)}:${String(file.episodeNumber ?? 0)}`,
+      );
+      if (confirmOptions.matchedType === "series" && episodeId !== undefined) {
+        db.prepare(
+          "INSERT OR IGNORE INTO episode_files (media_file_id, episode_id) VALUES (?, ?)",
+        ).run(mediaFileId, episodeId);
       }
     }
 

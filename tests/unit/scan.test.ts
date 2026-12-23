@@ -264,6 +264,80 @@ describe("scan service", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  test("tv: a known series keeps its metadata and gets its files linked", async () => {
+    const db = freshDb();
+    const library = createLibraryRepository(db);
+    const root = `${tmpdir()}/cevarr-tv-known-${Date.now()}`;
+    makeMediaTree(root, "tv");
+    const rootFolder = library.addRootFolder("tv", root);
+    const { id: itemId } = library.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "The Show",
+      sortTitle: "The Show",
+      year: 2020,
+      overview: "Known overview",
+      posterPath: "/known.jpg",
+      provider: "tmdb",
+      providerId: "1399",
+      monitor: false,
+      rootFolderId: rootFolder.id,
+      folderPath: "",
+      status: "missing",
+    });
+    library.upsertSeries(itemId, {
+      itemId,
+      network: "",
+      firstAirDate: "2020-01-01",
+      status: "",
+      seasons: [
+        {
+          seasonNumber: 1,
+          title: "Season One",
+          overview: "",
+          posterPath: "",
+          monitored: true,
+          episodes: [
+            {
+              episodeNumber: 1,
+              absoluteNumber: null,
+              title: "Pilot",
+              airDate: null,
+              overview: "",
+              stillPath: "",
+              monitored: true,
+            },
+          ],
+        },
+      ],
+    });
+    const metadata = makeMetadata({
+      movies: [],
+      series: [{ id: "1399", name: "The Show", firstAirDate: "2020-01-01" }],
+    });
+    const scanService = createScanService({ db, library, metadata, logger: makeLogger() });
+    const sessionId = scanService.startScan({ rootFolderId: rootFolder.id, module: "tv" });
+    await scanService.executeScan(sessionId);
+    for (const result of scanService.listResults(sessionId)) {
+      scanService.confirmResult({
+        resultId: result.id,
+        matchedProviderId: result.matchedProviderId,
+        matchedTitle: result.matchedTitle,
+        matchedYear: result.matchedYear,
+        matchedType: "series",
+      });
+    }
+
+    const item = library.findItemById(itemId);
+    expect(item?.overview).toBe("Known overview");
+    expect(item?.monitor).toBe(false);
+    expect(library.findSeasonsBySeries(itemId)[0]?.title).toBe("Season One");
+    expect(library.findEpisodesBySeries(itemId).some((row) => row.title === "Pilot")).toBe(true);
+    expect(db.query("SELECT * FROM episode_files").all().length).toBe(3);
+
+    rmSync(root, { recursive: true, force: true });
+  });
+
   test("idempotent re-run does not duplicate items or media files", async () => {
     const db = freshDb();
     const library = createLibraryRepository(db);

@@ -53,6 +53,8 @@ export interface MediaFilesRepository {
   readonly findMediaFilesByItem: (itemId: number) => readonly MediaFileRow[];
   readonly findMediaFilesByDownload: (downloadId: number) => readonly MediaFileRow[];
   readonly findMediaFileByPath: (path: string) => MediaFileRow | null;
+  readonly findEpisodeIds: (mediaFileId: number) => readonly number[];
+  /** Removes the row together with its episode links; the file is untouched. */
   readonly deleteMediaFile: (id: number) => boolean;
 }
 
@@ -123,7 +125,17 @@ export function createMediaFilesRepository(db: Database): MediaFilesRepository {
       return mapMediaFileRow(row);
     },
 
+    findEpisodeIds(mediaFileId: number): readonly number[] {
+      return db
+        .prepare<{ episode_id: number }, [number]>(
+          "SELECT episode_id FROM episode_files WHERE media_file_id = ? ORDER BY episode_id",
+        )
+        .all(mediaFileId)
+        .map((row) => row.episode_id);
+    },
+
     deleteMediaFile(id: number): boolean {
+      db.prepare("DELETE FROM episode_files WHERE media_file_id = ?").run(id);
       const result = db.prepare("DELETE FROM media_files WHERE id = ?").run(id);
       return (result.changes ?? 0) > 0;
     },
