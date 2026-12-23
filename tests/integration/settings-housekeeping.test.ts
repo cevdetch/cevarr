@@ -35,6 +35,7 @@ function shellApp(): {
   const settings = createSettingsService(db, [
     { key: "app.name", default: "Cevarr" },
     { key: "general.timezone", default: "UTC" },
+    { key: "metadata.language", default: "en-US" },
     { key: "metadata.tmdbApiKey", default: "", secret: true },
   ]);
   const app = createApp({ db, logger: quietLogger(), version: "0.1.0" });
@@ -85,6 +86,16 @@ describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
     const html = await response.text();
     expect(html).toContain('action="/settings/blocklist/prune"');
     expect(html).toContain('action="/settings/library/unmonitor-wanted"');
+  });
+
+  test("the metadata language is saved, and only one TMDB knows", async () => {
+    const { app } = shellApp();
+    const fields = { key: "metadata.language", value: "de-DE" };
+    const saved = await postForm(app, "/settings", fields);
+    const refused = await postForm(app, "/settings", { ...fields, value: "UTC" });
+    expect([saved.status, refused.status]).toEqual([303, 400]);
+    const page = await getHtml(app, "/settings?section=metadata");
+    expect(await page.text()).toMatch(/<option value="de-DE" selected/u);
   });
 
   test("blocklist prune and unmonitor-wanted forms render data-confirm", async () => {

@@ -3,6 +3,7 @@
 import type { Elysia, AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../../core/logging";
+import { isMetadataLanguage } from "../../core/metadata/languages";
 import type { ModuleManifest } from "../../core/modules";
 import type { SettingsService } from "../../core/settings";
 import { createDownloadRepository } from "../../core/downloads/repository";
@@ -139,6 +140,9 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
 
       try {
         for (const [pairKey, pairValue] of pairs) {
+          if (pairKey === "metadata.language" && !isMetadataLanguage(pairValue)) {
+            throw new Error(`Unknown metadata language "${pairValue}"`);
+          }
           deps.settings.set(pairKey, pairValue);
         }
       } catch (error) {

@@ -51,7 +51,7 @@ function freshClient(response: Response): {
   runMigrations(db, loadCoreMigrations());
   const settings = createSettingsService(db, [
     { key: "app.name", default: "Cevarr" },
-    { key: "general.timezone", default: "en-US" },
+    { key: "general.timezone", default: "Europe/Berlin" },
     { key: "metadata.tmdbApiKey", default: "test-key", secret: true },
   ]);
   const { lines: logLines, logger } = makeLogger();
@@ -68,6 +68,124 @@ function freshClient(response: Response): {
   });
   return { client, requests, logLines };
 }
+
+/** A client with this language chosen; pages are keyed by path and language. */
+function translatedClient(
+  language: string,
+  pages: Record<string, unknown>,
+): { client: ReturnType<typeof createTmdbClient>; db: Database; requests: string[] } {
+  const { db } = createTestDatabase("cevarr-tmdb-language-");
+  databases.push(db);
+  runMigrations(db, loadCoreMigrations());
+  const settings = createSettingsService(db, [
+    { key: "metadata.language", default: language },
+    { key: "metadata.tmdbApiKey", default: "test-key", secret: true },
+  ]);
+  const requests: string[] = [];
+  const client = createTmdbClient({
+    db,
+    settings,
+    logger: makeLogger().logger,
+    fetch: ((input: string): Response => {
+      const url = new URL(input);
+      const page = `${url.pathname.replace("/3", "")} ${url.searchParams.get("language") ?? ""}`;
+      requests.push(page);
+      return Response.json(pages[page] ?? {});
+    }) as unknown as typeof globalThis.fetch,
+  });
+  return { client, db, requests };
+}
+
+describe("metadata language", () => {
+  test("a movie keeps its English title and takes the translated texts", async () => {
+    const { client } = translatedClient("de-DE", {
+      "/movie/1 en-US": { id: 1, title: "Spirited Away", overview: "A girl", poster_path: "/en" },
+      "/movie/1 de-DE": {
+        id: 1,
+        title: "Chihiros Reise ins Zauberland",
+        overview: "Über Chihiro",
+        poster_path: "/de",
+      },
+    });
+    expect(await client.getMovie("1")).toMatchObject({
+      title: "Spirited Away",
+      overview: "Über Chihiro",
+      posterPath: "/de",
+    });
+  });
+
+  test("a missing translation falls back to English", async () => {
+    const { client } = translatedClient("de-DE", {
+      "/movie/1 en-US": { id: 1, title: "Film", overview: "English", poster_path: "/en" },
+      "/movie/1 de-DE": { id: 1, title: "Film", overview: "", poster_path: null },
+    });
+    expect(await client.getMovie("1")).toMatchObject({ overview: "English", posterPath: "/en" });
+  });
+
+  test("seasons are translated, the series title is not", async () => {
+    const { client } = translatedClient("de-DE", {
+      "/tv/1 en-US": {
+        id: 1,
+        name: "Money Heist",
+        overview: "A heist",
+        seasons: [{ season_number: 1, name: "Season 1", overview: "First" }],
+      },
+      "/tv/1 de-DE": {
+        id: 1,
+        name: "Haus des Geldes",
+        overview: "Großer Raub",
+        seasons: [{ season_number: 1, name: "Staffel 1", overview: "" }],
+      },
+    });
+    const series = await client.getSeries("1");
+    expect(series).toMatchObject({ name: "Money Heist", overview: "Großer Raub" });
+    expect(series.seasons[0]).toMatchObject({ title: "Staffel 1", overview: "First" });
+  });
+
+  test("an episode TMDB only numbers keeps its English title", async () => {
+    const { client } = translatedClient("fr-FR", {
+      "/tv/1/season/1 en-US": {
+        episodes: [
+          { episode_number: 1, name: "Pilot", overview: "One" },
+          { episode_number: 2, name: "Second", overview: "Two" },
+        ],
+      },
+      "/tv/1/season/1 fr-FR": {
+        episodes: [
+          { episode_number: 1, name: "Le pilote", overview: "Un" },
+          { episode_number: 2, name: "Épisode 2", overview: "" },
+        ],
+      },
+    });
+    const episodes = await client.getSeasonEpisodes("1", 1);
+    expect(episodes.map(({ title, overview }) => [title, overview])).toEqual([
+      ["Le pilote", "Un"],
+      ["Second", "Two"],
+    ]);
+  });
+
+  test("another language is not answered from the cache of the first", async () => {
+    const { client, db, requests } = translatedClient("de-DE", {
+      "/movie/1 en-US": { id: 1, title: "Film", overview: "English" },
+      "/movie/1 de-DE": { id: 1, title: "Film", overview: "Deutsch" },
+      "/movie/1 fr-FR": { id: 1, title: "Film", overview: "Français" },
+    });
+    await client.getMovie("1");
+    db.query("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)").run(
+      "metadata.language",
+      "fr-FR",
+      new Date().toISOString(),
+    );
+    expect(await client.getMovie("1")).toMatchObject({ overview: "Français" });
+    expect(requests.toSorted()).toEqual(["/movie/1 de-DE", "/movie/1 en-US", "/movie/1 fr-FR"]);
+  });
+
+  test("searches stay English", async () => {
+    const { client, requests } = translatedClient("de-DE", {});
+    await client.searchMovies("Film");
+    expect(requests).toEqual(["/search/movie en-US"]);
+  });
+});
 
 describe("TMDB client", () => {
   test("maps search movies results", async () => {
