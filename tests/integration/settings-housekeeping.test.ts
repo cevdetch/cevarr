@@ -224,4 +224,18 @@ describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
     const html = await response.text();
     expect(html).toContain("06 / delivery");
   });
+
+  test("a key saved blank keeps the stored one", async () => {
+    const { app, db } = shellApp();
+    const key = "metadata.tmdbApiKey";
+    await postForm(app, "/settings", { key, value: "stored-key" });
+
+    const response = await postForm(app, "/settings", { key, value: " " });
+
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("Nothing to save");
+    expect(db.query("SELECT value FROM settings WHERE key = ?").get(key)).toEqual({
+      value: "stored-key",
+    });
+  });
 });
