@@ -11,6 +11,13 @@ function dataString(data: Record<string, unknown>, key: string): string | undefi
   return undefined;
 }
 
+/** Said only of a copy that replaced a hardlink, not of one that was chosen. */
+function copyNote(data: Record<string, unknown>): string[] {
+  return data["requestedMode"] === "hardlink" && data["mode"] === "copy"
+    ? ["(copied, a hardlink was not possible)"]
+    : [];
+}
+
 export function historyDetails(
   event: { readonly eventType: string; readonly data: Record<string, unknown> },
   title: string,
@@ -42,6 +49,7 @@ export function historyDetails(
       if (release !== undefined) {
         summary.push(`“${release}”`);
       }
+      summary.push(...copyNote(data));
       break;
     }
     case "upgrade": {

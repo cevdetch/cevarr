@@ -588,10 +588,16 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       if (sourcePath === null) {
         throw new Error("The torrent has no folder of its own; import it manually");
       }
-      const result = importPipeline.importDownload(download.id, { sourcePath });
+      const result = await importPipeline.importDownload(download.id, { sourcePath });
       importFailures.delete(download.id);
       if (settings.get("imports.removeTorrentAfterImport") === "true") {
-        await cleanupImportedTorrent(download, client, result.sourceFiles);
+        const placed = new Set(result.files.map((file) => file.path));
+        await cleanupImportedTorrent(
+          download,
+          client,
+          // A release already named like the library file is that file.
+          result.sourceFiles.filter((sourceFile) => !placed.has(sourceFile)),
+        );
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -616,6 +622,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       await adapter.login();
       const torrents = await adapter.listTorrents();
       const seenHashes = new Set(torrents.map((torrent) => torrent.hash.toLowerCase()));
+      const completed: { readonly downloadId: number; readonly torrent: TorrentInfo }[] = [];
       for (const torrent of torrents) {
         const download = downloads.findDownloadByClientId(torrent.hash);
         if (download === null) {
@@ -642,8 +649,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
             savePath: displayedSavePath(client.pathMapping, torrent),
           });
           if (updated !== null) {
-            // eslint-disable-next-line eslint/no-await-in-loop -- sequential per-client imports avoid double-import races
-            await autoImport(updated, torrent, client);
+            completed.push({ downloadId: updated.id, torrent });
           }
           lastProgress.delete(download.id);
           continue;
@@ -695,6 +701,15 @@ export function createDownloadService(options: DownloadServiceOptions): Download
           continue;
         }
         failDownload(download.id, "Torrent no longer present in download client");
+      }
+      // Last, because a copy can take minutes: the torrent list above is out of
+      // date by then, and a release grabbed meanwhile would look missing.
+      for (const { downloadId, torrent } of completed) {
+        const download = downloads.findDownload(downloadId);
+        if (download?.status === "completed") {
+          // eslint-disable-next-line eslint/no-await-in-loop -- sequential per-client imports avoid double-import races
+          await autoImport(download, torrent, client);
+        }
       }
     } catch (error) {
       logger.error("download poller failed", {

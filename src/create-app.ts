@@ -18,6 +18,7 @@ import {
   createTmdbClient,
   writeModules,
   type AppConfig,
+  type ImportPipeline,
   type Logger,
 } from "./core";
 import { createAuthService } from "./core/auth/auth";
@@ -44,6 +45,23 @@ export interface CevarrApp {
   readonly db: Database;
   readonly logger: Logger;
   readonly scheduler: JobRegistry;
+  readonly importPipeline: ImportPipeline;
+}
+
+/** "/downloads:/media": the path the download client reports, then Cevarr's own. */
+function pathMappingFromEnv(
+  value: string | undefined,
+  logger: Logger,
+): { readonly remote: string; readonly local: string }[] {
+  if (value === undefined || value.trim() === "") {
+    return [];
+  }
+  const [remote = "", local = "", ...rest] = value.split(":").map((part) => part.trim());
+  if (!remote.startsWith("/") || !local.startsWith("/") || rest.length > 0) {
+    logger.error("CEVARR_DOWNLOAD_CLIENT_PATH_MAPPING ignored: expected /remote:/local", { value });
+    return [];
+  }
+  return [{ remote, local }];
 }
 
 export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
@@ -102,7 +120,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
         username: clientUsername,
         password: clientPassword,
         categoryMap,
-        pathMapping: [],
+        pathMapping: pathMappingFromEnv(Bun.env.CEVARR_DOWNLOAD_CLIENT_PATH_MAPPING, logger),
         enabled: true,
       });
       settings.set("downloads.defaultClient", String(created.id));
@@ -122,6 +140,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     library,
     settings,
     publish: eventBus.publish,
+    logger,
   });
   const seenReleases = createSeenReleases(db);
   const grabDecision = createGrabDecision({
@@ -280,5 +299,5 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
 
   scheduler.start(moduleContext);
 
-  return { app, db, logger, scheduler };
+  return { app, db, logger, scheduler, importPipeline };
 }

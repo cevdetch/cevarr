@@ -6,7 +6,8 @@ import { parseRelease } from "../releases/parser";
 import type { DownloadRepository } from "../downloads/types";
 import type { ImportMode } from "./types";
 import type { SettingsService } from "../settings";
-import { isLibraryModule, type LibraryModule } from "../libraries";
+import type { Logger } from "../logging";
+import { isLibraryModule, LIBRARY_MODULES, type LibraryModule } from "../libraries";
 import type { PublishEvent } from "../modules";
 import {
   linkSync,
@@ -16,10 +17,10 @@ import {
   rmSync,
   statSync,
   unlinkSync,
-  copyFileSync,
 } from "node:fs";
+import { copyFile, readdir } from "node:fs/promises";
 import { planPlacements } from "./planner";
-import { executePlan, type ImportFs } from "./executor";
+import { executePlan, isTemporaryFile, type ImportFs } from "./executor";
 
 export interface ImportFileCandidate {
   readonly path: string;
@@ -63,7 +64,12 @@ export interface ImportPipeline {
       readonly mode?: ImportMode | null;
       readonly template?: string | null;
     },
-  ) => ImportResult;
+  ) => Promise<ImportResult>;
+  /**
+   * Remove the unfinished files that imports cut off by a restart left in the
+   * root folders. No import runs meanwhile, so none is still being written.
+   */
+  readonly removeLeftovers: () => Promise<readonly string[]>;
 }
 
 const VIDEO_EXTENSIONS = [".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts", ".mpg", ".mpeg"];
@@ -232,11 +238,12 @@ interface ImportPipelineOptions {
    */
   readonly fs?: ImportFs;
   readonly publish?: PublishEvent;
+  readonly logger?: Logger;
 }
 
 const nodeFs: ImportFs = {
   stat: statSync,
-  copyFile: copyFileSync,
+  copyFile,
   link: linkSync,
   rename: renameSync,
   unlink: unlinkSync,
@@ -255,18 +262,51 @@ function isPresent(fs: ImportFs, path: string): boolean {
   }
 }
 
+async function findTemporaryFiles(directory: string): Promise<string[]> {
+  let entries;
+  try {
+    entries = await readdir(directory, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const found: string[] = [];
+  for (const entry of entries) {
+    const entryPath = `${directory.replace(/\/+$/u, "")}/${entry.name}`;
+    if (entry.isDirectory()) {
+      // eslint-disable-next-line eslint/no-await-in-loop -- one folder at a time keeps few handles open
+      found.push(...(await findTemporaryFiles(entryPath)));
+    } else if (entry.isFile() && isTemporaryFile(entry.name)) {
+      found.push(entryPath);
+    }
+  }
+  return found;
+}
+
 export function createImportPipeline(options: ImportPipelineOptions): ImportPipeline {
-  const { db, downloads, library, settings, fs: providedFs, publish } = options;
+  const { db, downloads, library, settings, fs: providedFs, publish, logger } = options;
   const fs = providedFs ?? nodeFs;
 
-  function importDownload(
+  const importing = new Set<number>();
+  let lastTurn: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Imports run one at a time, as each plans from what the one before it left
+   * on disk. Resolves to the function that ends the turn.
+   */
+  async function takeTurn(): Promise<() => void> {
+    const previous = lastTurn;
+    const turn = Promise.withResolvers<null>();
+    lastTurn = turn.promise;
+    await previous;
+    return () => {
+      turn.resolve(null);
+    };
+  }
+
+  async function runImport(
     downloadId: number,
-    input: {
-      readonly sourcePath: string;
-      readonly mode?: ImportMode | null;
-      readonly template?: string | null;
-    },
-  ): ImportResult {
+    input: Parameters<ImportPipeline["importDownload"]>[1],
+  ): Promise<ImportResult> {
     const download = downloads.findDownload(downloadId);
     if (download === null) {
       throw new Error(`Download ${downloadId} not found`);
@@ -321,7 +361,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       releaseTitle: download.releaseTitle,
       exists: (destination) => isPresent(fs, destination),
     });
-    const { importResult, removedPaths } = executePlan(plan, {
+    const { importResult, removedPaths, copyReason } = await executePlan(plan, {
       db,
       downloads,
       library,
@@ -334,6 +374,15 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       episodeId: download.episodeId ?? null,
       settings: { template },
     });
+
+    if (copyReason !== null) {
+      logger?.warn("import copied instead of hardlinking", {
+        downloadId,
+        sourcePath: input.sourcePath,
+        rootFolder,
+        reason: copyReason,
+      });
+    }
 
     publish?.("import.finished", {
       itemId: importResult.itemId,
@@ -357,5 +406,52 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
     };
   }
 
-  return { importDownload };
+  async function importDownload(
+    downloadId: number,
+    input: Parameters<ImportPipeline["importDownload"]>[1],
+  ): Promise<ImportResult> {
+    if (importing.has(downloadId)) {
+      throw new Error(`Download ${String(downloadId)} is already being imported`);
+    }
+    importing.add(downloadId);
+    const endTurn = await takeTurn();
+    try {
+      return await runImport(downloadId, input);
+    } finally {
+      importing.delete(downloadId);
+      endTurn();
+    }
+  }
+
+  async function removeLeftovers(): Promise<readonly string[]> {
+    const roots = LIBRARY_MODULES.flatMap((module) =>
+      library.findRootFolders(module).map((folder) => folder.path),
+    );
+    const removed: string[] = [];
+    const endTurn = await takeTurn();
+    try {
+      for (const root of roots) {
+        // eslint-disable-next-line eslint/no-await-in-loop -- one folder at a time keeps few handles open
+        for (const leftover of await findTemporaryFiles(root)) {
+          try {
+            fs.rm(leftover, { force: true });
+            removed.push(leftover);
+          } catch (error) {
+            logger?.warn("unfinished import file not removed", {
+              path: leftover,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+      }
+    } finally {
+      endTurn();
+    }
+    if (removed.length > 0) {
+      logger?.info("unfinished import files removed", { paths: removed });
+    }
+    return removed;
+  }
+
+  return { importDownload, removeLeftovers };
 }

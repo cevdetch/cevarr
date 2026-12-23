@@ -42,9 +42,11 @@ interface Simulation {
 async function simulate(failing: Failure): Promise<Simulation> {
   const library = createSubtitleLibrary();
   cleanups.push(library.close);
-  const videos = ["Older1", "Older2", "Older3", "Newest"].map((title) =>
-    library.importVideo(library.addMovie(title)),
-  );
+  const videos: string[] = [];
+  for (const title of ["Older1", "Older2", "Older3", "Newest"]) {
+    // eslint-disable-next-line eslint/no-await-in-loop -- the newest has to be imported last
+    videos.push(await library.importVideo(library.addMovie(title)));
+  }
   const newestFolder = path.dirname(videos.at(-1) ?? "");
   cleanups.push(() => {
     chmodSync(newestFolder, 0o755);

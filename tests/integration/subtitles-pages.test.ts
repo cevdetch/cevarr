@@ -132,7 +132,7 @@ describe("subtitle pages", () => {
   test("lists what is missing and what was done", async () => {
     const pages = bootPages();
     pages.wishLanguages("en", "de");
-    pages.importVideo(pages.addMovie("Arrival"));
+    await pages.importVideo(pages.addMovie("Arrival"));
     await pages.service.runSearch();
 
     const missing = await text(pages.send("/subtitles"));
@@ -147,7 +147,7 @@ describe("subtitle pages", () => {
     const pages = bootPages();
     pages.wishLanguages("en");
     const itemId = pages.addMovie("<b>Arrival</b>");
-    pages.importVideo(itemId);
+    await pages.importVideo(itemId);
     const { id } = videoOf(pages.db, itemId);
     pages.provider.results = [candidate({ releaseName: "<script>alert(1)</script>" })];
     await pages.service.manualSearch(id);
@@ -162,7 +162,7 @@ describe("subtitle pages", () => {
   test("a blocked result of a manual search can be allowed again", async () => {
     const pages = bootPages();
     const itemId = pages.addMovie("Arrival");
-    pages.importVideo(itemId);
+    await pages.importVideo(itemId);
     pages.wishLanguages("en");
     const { id } = videoOf(pages.db, itemId);
     const base = `/subtitles/files/${String(id)}`;
@@ -184,7 +184,7 @@ describe("subtitle pages", () => {
   test("the results open on a missing language, with the others one click away", async () => {
     const pages = bootPages();
     const itemId = pages.addMovie("Arrival");
-    const video = pages.importVideo(itemId);
+    const video = await pages.importVideo(itemId);
     pages.wishLanguages("en", "tr");
     writeFileSync(sidecar(video, "en"), "subtitle");
     const base = `/subtitles/files/${String(videoOf(pages.db, itemId).id)}`;
@@ -213,7 +213,7 @@ describe("subtitle pages", () => {
   test("a missing language without results says so", async () => {
     const pages = bootPages();
     const itemId = pages.addMovie("Arrival");
-    const video = pages.importVideo(itemId);
+    const video = await pages.importVideo(itemId);
     pages.wishLanguages("en", "tr");
     writeFileSync(sidecar(video, "en"), "subtitle");
     const base = `/subtitles/files/${String(videoOf(pages.db, itemId).id)}`;
@@ -228,7 +228,7 @@ describe("subtitle pages", () => {
   test("forced results are listed apart and the best match is marked", async () => {
     const pages = bootPages();
     const itemId = pages.addMovie("Arrival");
-    pages.importVideo(itemId);
+    await pages.importVideo(itemId);
     pages.wishLanguages("en");
     const base = `/subtitles/files/${String(videoOf(pages.db, itemId).id)}`;
     pages.provider.results = [
@@ -248,7 +248,7 @@ describe("subtitle pages", () => {
   test("a download keeps the language shown and marks the saved result", async () => {
     const pages = bootPages();
     const itemId = pages.addMovie("Arrival");
-    pages.importVideo(itemId);
+    await pages.importVideo(itemId);
     pages.wishLanguages("en", "tr");
     const base = `/subtitles/files/${String(videoOf(pages.db, itemId).id)}`;
     pages.provider.results = [candidate({ fileId: "2", language: "tr" })];
@@ -269,7 +269,7 @@ describe("subtitle pages", () => {
   test("the file page says until when a file is left alone", async () => {
     const pages = bootPages();
     const itemId = pages.addMovie("Arrival");
-    pages.importVideo(itemId);
+    await pages.importVideo(itemId);
     pages.wishLanguages("en");
     const { id } = videoOf(pages.db, itemId);
     pages.provider.onDownload = (): string => "not a subtitle";
@@ -283,7 +283,7 @@ describe("subtitle pages", () => {
   test("searches, downloads, blocks and excludes one file", async () => {
     const pages = bootPages();
     const itemId = pages.addMovie("Arrival");
-    const video = pages.importVideo(itemId);
+    const video = await pages.importVideo(itemId);
     pages.wishLanguages("en");
     const { id } = videoOf(pages.db, itemId);
     const base = `/subtitles/files/${String(id)}`;
@@ -372,7 +372,7 @@ describe("page wording and layout", () => {
     pages.provider.status = { status: "notConfigured", remaining: null };
     pages.wishLanguages("de", "en", "fr");
     const itemId = pages.addMovie("Arrival");
-    pages.importVideo(itemId);
+    await pages.importVideo(itemId);
     pages.provider.status = { status: "ready", remaining: null };
     await pages.service.runSearch();
     pages.db.query("DELETE FROM subtitle_searches WHERE language = 'de'").run();
@@ -436,7 +436,7 @@ describe("subtitle pages in the application", () => {
   test("deleting and undoing an item keeps the files on disk", async () => {
     const { send, token, library } = await bootApp();
     const itemId = library.addMovie("Arrival");
-    const video = library.importVideo(itemId);
+    const video = await library.importVideo(itemId);
     const { id } = videoOf(library.db, itemId);
     writeFileSync(sidecar(video, "en"), "subtitle");
     library.db

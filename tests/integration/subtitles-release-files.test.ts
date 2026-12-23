@@ -65,7 +65,7 @@ const VIDEO = `${RELEASE}.mkv`;
 
 async function importMovie(app: App, files: Readonly<Record<string, string>>): Promise<string> {
   const itemId = app.addMovie("Arrival");
-  app.importFolder(itemId, RELEASE, { [VIDEO]: "video", ...files });
+  await app.importFolder(itemId, RELEASE, { [VIDEO]: "video", ...files });
   await app.service.idle();
   return videoOf(app.db, itemId).path;
 }
@@ -159,7 +159,7 @@ describe("files in the download", () => {
     const app = boot();
     const { itemId } = addSeries(app);
 
-    app.importFolder(itemId, "The.Show.S01E01.1080p.WEB-DL.x264-GRP", {
+    await app.importFolder(itemId, "The.Show.S01E01.1080p.WEB-DL.x264-GRP", {
       "The.Show.S01E01.1080p.WEB-DL.x264-GRP.mkv": "one",
       "English.srt": subtitleBody("One"),
     });
@@ -174,7 +174,7 @@ describe("files in the download", () => {
     const first = "The.Show.S01E01.1080p.WEB-DL.x264-GRP";
     const second = "The.Show.S01E02.1080p.WEB-DL.x264-GRP";
 
-    app.importFolder(itemId, "The.Show.S01.1080p.WEB-DL.x264-GRP", {
+    await app.importFolder(itemId, "The.Show.S01.1080p.WEB-DL.x264-GRP", {
       [`${first}.mkv`]: "one",
       [`${second}.mkv`]: "two",
       [`Subs/${first}/2_English.srt`]: subtitleBody("One"),
@@ -206,7 +206,7 @@ describe("files in the download", () => {
       size: 0,
     });
 
-    app.importPipeline.importDownload(download.id, { sourcePath: path.join(shared, VIDEO) });
+    await app.importPipeline.importDownload(download.id, { sourcePath: path.join(shared, VIDEO) });
     await app.service.idle();
 
     const video = videoOf(app.db, itemId).path;
@@ -221,7 +221,7 @@ describe("files in the download", () => {
 
     const video = await importMovie(app, files);
     const again = app.addMovie("Arrival");
-    app.importFolder(again, RELEASE, { [VIDEO]: "again", ...files });
+    await app.importFolder(again, RELEASE, { [VIDEO]: "again", ...files });
     await app.service.idle();
 
     expect(existsSync(sidecar(video, "en"))).toBe(false);

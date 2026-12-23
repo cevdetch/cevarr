@@ -60,10 +60,10 @@ docker compose up -d --build
 
 Media layout: qBittorrent categories `movies` and `tv` save to
 `/downloads/movies` and `/downloads/tv` inside the shared `~/cevarr/downloads`
-tree; Cevarr mounts those same folders as `/media/movies` and `/media/tv`, so
-import hardlinks within one tree. The `~/cevarr/movies` and `~/cevarr/tv`
-symlinks let Jellyfin (or any other container) mount the libraries without
-knowing the category layout. Cevarr creates the qBittorrent category (with its
+tree; Cevarr mounts that tree once, as `/media`, so the same folders are its
+libraries `/media/movies` and `/media/tv` and an import is a hardlink. The
+`~/cevarr/movies` and `~/cevarr/tv` symlinks let Jellyfin (or any other
+container) mount the libraries without knowing the category layout. Cevarr creates the qBittorrent category (with its
 save path) automatically on the first grab per module.
 
 The stack tracks `ghcr.io/hotio/qbittorrent:latest`; run `docker compose pull` and
@@ -75,8 +75,8 @@ current `oven/bun` release (1.4.5).
 | Cevarr      | http://localhost:3000 | `~/cevarr/data`                              |
 | qBittorrent | http://localhost:9999 | `~/cevarr/qbittorrent`, `~/cevarr/downloads` |
 
-Cevarr sees the same `~/cevarr/downloads` directory at `/downloads` that qBittorrent
-writes to, and the libraries at `/media/movies` and `/media/tv`. Set
+qBittorrent writes to `~/cevarr/downloads` as `/downloads`; Cevarr sees the same
+directory as `/media`, and a path mapping translates between the two. Set
 `CEVARR_ROOT` (and optionally `PUID`, `PGID`, `TZ`) in a `.env` file to move the
 tree elsewhere:
 
@@ -97,8 +97,22 @@ it. Then:
    Cevarr creates the `movies`/`tv` categories (save paths `/downloads/movies`,
    `/downloads/tv`) automatically on the first grab.
 2. In Cevarr, add the download client with base URL `http://qbittorrent:9999`,
-   the qBittorrent credentials, and categories `movies`/`tv`. No path mapping is
-   needed because both containers use `/downloads`.
+   the qBittorrent credentials, categories `movies`/`tv`, and the path mapping
+   `/downloads` → `/media`. On a new installation `compose.yaml` has already added
+   this client; only the password may be missing.
+
+#### Upgrading from separate mounts
+
+Earlier versions of `compose.yaml` mounted `/downloads`, `/media/movies` and `/media/tv`
+separately. A hardlink cannot cross mounts, so every import was a copy. In this order:
+
+1. In Cevarr, open Settings → Download clients, edit the client, and set
+   **Remote download path** to `/downloads` and **Local download path** to `/media`.
+   This works with the old mounts too.
+2. Update `compose.yaml` and run `docker compose up -d --build`.
+
+Library folders and Jellyfin's paths stay as they are. History says so when an import was
+copied although hardlinks are chosen, and the log has the reason.
 
 ### Indexers and the optional Jackett service
 
