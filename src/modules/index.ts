@@ -1,6 +1,12 @@
 import type { ModuleManifest } from "../core/modules";
+import { jellyfinModule } from "./jellyfin";
 import { moviesModule } from "./movies/manifest";
 import { subtitlesModule } from "./subtitles";
 import { tvModule } from "./tv/manifest";
 
-export const ALL_MODULES: readonly ModuleManifest[] = [tvModule, moviesModule, subtitlesModule];
+export const ALL_MODULES: readonly ModuleManifest[] = [
+  tvModule,
+  moviesModule,
+  subtitlesModule,
+  jellyfinModule,
+];

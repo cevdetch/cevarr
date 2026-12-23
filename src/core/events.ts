@@ -31,6 +31,7 @@ export function createEventBus(): EventBus {
   const subscribers: HandlerSets = {
     "import.finished": new Set(),
     "media.deleted": new Set(),
+    "subtitles.changed": new Set(),
   };
 
   function publish<Name extends AppEventName>(event: Name, payload: AppEvents[Name]): void {

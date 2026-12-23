@@ -2,7 +2,7 @@
 
 Self-hosted media automation that replaces the arr stack (Sonarr/Radarr) for a single admin.
 
-One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series and movies, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. An optional module downloads subtitles.
+One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series and movies, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. Optional modules download subtitles and keep Jellyfin up to date.
 
 ## Stack
 
@@ -196,12 +196,22 @@ A search sends the title, the year, the season of an episode, and the wanted lan
 `$CEVARR_DATA_DIR/cevarr.config.json`:
 
 ```json
-{ "modules": ["tv", "movies", "subtitles"] }
+{ "modules": ["tv", "movies", "subtitles", "jellyfin"] }
 ```
 
-- `modules` lists the activated module ids (`tv`, `movies`, `subtitles`).
+- `modules` lists the activated module ids (`tv`, `movies`, `subtitles`, `jellyfin`).
 - First boot with no admin serves `/setup`; setup creates the admin and writes this file.
 - Changing modules means editing this file and restarting. Settings shows activation and the restart requirement.
+
+## Jellyfin
+
+The Jellyfin module has Jellyfin look at a library again as soon as Cevarr adds, replaces or removes a video or a subtitle in it, instead of after Jellyfin's own wait of a minute or its next scheduled scan.
+
+1. Add `"jellyfin"` to `modules` in `$CEVARR_DATA_DIR/cevarr.config.json` and restart.
+2. In Jellyfin, create a key under Dashboard → API Keys. Such a key gives full access to Jellyfin.
+3. In Cevarr, open Jellyfin, enter the address (`http://jellyfin:8096` with `compose.yaml`) and the key, and save.
+
+Changes within five seconds share one refresh. When Jellyfin does not answer, Cevarr tries again after a minute, then less often, up to once an hour; what is waiting is lost when Cevarr restarts. A file under a path that no Jellyfin library has refreshes all libraries. A video that is already playing lists a new subtitle once it is started again.
 
 ## First-run flow
 

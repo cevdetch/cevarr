@@ -57,6 +57,11 @@ export interface AppEvents {
     readonly itemId: number;
     readonly paths: readonly string[];
   };
+  /** Subtitle files were written beside videos or removed. */
+  readonly "subtitles.changed": {
+    readonly itemId: number;
+    readonly paths: readonly string[];
+  };
 }
 
 export type AppEventName = keyof AppEvents;

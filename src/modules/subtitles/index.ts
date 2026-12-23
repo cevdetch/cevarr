@@ -31,7 +31,7 @@ export function createSubtitlesModule(
   function serviceFor(context: ModuleContext): SubtitleService {
     let service = services.get(context.db);
     if (service === undefined) {
-      const { db, settings, logger, metadata } = context;
+      const { db, settings, logger, metadata, publish } = context;
       const provider =
         options.provider ??
         createOpenSubtitlesClient({
@@ -51,7 +51,15 @@ export function createSubtitlesModule(
           logger,
         }),
       ];
-      service = createSubtitleService({ db, settings, logger, provider, sources, metadata });
+      service = createSubtitleService({
+        db,
+        settings,
+        logger,
+        provider,
+        sources,
+        metadata,
+        publish,
+      });
       services.set(db, service);
     }
     return service;

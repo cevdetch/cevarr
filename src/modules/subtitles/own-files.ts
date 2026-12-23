@@ -31,7 +31,7 @@ export async function removeOwnFile(
   return outcome;
 }
 
-/** Removes the subtitles of a video that went away. */
+/** Removes the subtitles of a video that went away; returns the files removed. */
 export async function removeSubtitlesOf(
   dependencies: OwnFileDependencies,
   options: {
@@ -40,8 +40,9 @@ export async function removeSubtitlesOf(
     /** Only those written up to this time, when the path holds a new video. */
     readonly writtenBy?: string;
   },
-): Promise<void> {
+): Promise<readonly string[]> {
   const { repository, logger } = dependencies;
+  const removed: string[] = [];
   const rows = repository
     .findSubtitleFiles(options.videoPath)
     .filter((row) => options.writtenBy === undefined || row.createdAt <= options.writtenBy);
@@ -49,6 +50,7 @@ export async function removeSubtitlesOf(
     try {
       // eslint-disable-next-line eslint/no-await-in-loop -- a video has few subtitles
       if ((await removeOwnFile(dependencies, row)) === "removed") {
+        removed.push(row.path);
         repository.addHistory({
           ...row,
           itemId: options.itemId,
@@ -60,4 +62,5 @@ export async function removeSubtitlesOf(
       logger.error("subtitle could not be removed", { path: row.path, error });
     }
   }
+  return removed;
 }

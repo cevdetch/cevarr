@@ -58,6 +58,9 @@ function moduleIcon(entry: NavEntry): string {
   if (value.includes("subtitle")) {
     return "subtitles";
   }
+  if (value.includes("jellyfin")) {
+    return "server";
+  }
   return "movies";
 }
 

@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 import path from "node:path";
 import type { Logger } from "../../core/logging";
 import type { MetadataProvider } from "../../core/metadata/types";
-import type { AppEvents } from "../../core/modules";
+import type { AppEvents, PublishEvent } from "../../core/modules";
 import type { SettingsService } from "../../core/settings";
 import { downloadSubtitle, type DownloadOutcome } from "./download";
 import {
@@ -153,6 +153,7 @@ export interface SubtitleServiceOptions {
   /** Where the ids of a title come from. */
   readonly metadata?: MetadataProvider | undefined;
   readonly now?: () => number;
+  readonly publish?: PublishEvent | undefined;
 }
 
 interface Inspected {
@@ -459,8 +460,19 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     return outcome;
   }
 
-  /** Tells running searches about a subtitle written beside a video. */
+  function publishChange(itemId: number, paths: readonly string[]): void {
+    if (paths.length > 0) {
+      options.publish?.("subtitles.changed", { itemId, paths });
+    }
+  }
+
+  async function removeSubtitles(of: Parameters<typeof removeSubtitlesOf>[1]): Promise<void> {
+    publishChange(of.itemId, await removeSubtitlesOf({ repository, logger }, of));
+  }
+
+  /** Tells running searches and other modules about a subtitle written beside a video. */
   function announce(video: VideoFile, name: string): void {
+    publishChange(video.itemId, [path.join(path.dirname(video.path), name)]);
     for (const listings of openListings) {
       listings.add(path.dirname(video.path), name);
     }
@@ -918,7 +930,9 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
         message: "The file was changed after Cevarr wrote it and was left in place.",
       };
     }
-    await removeOwnFile({ repository, logger }, row);
+    if ((await removeOwnFile({ repository, logger }, row)) === "removed") {
+      publishChange(video.itemId, [row.path]);
+    }
     repository.block({
       provider: row.provider,
       fileId: row.providerFileId,
@@ -974,17 +988,14 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
         queue.run(async () => {
           for (const videoPath of removedPaths) {
             // eslint-disable-next-line eslint/no-await-in-loop -- an import replaces few files
-            await removeSubtitlesOf({ repository, logger }, { videoPath, itemId });
+            await removeSubtitles({ videoPath, itemId });
           }
           // A video replaced at the same path is not among the removed ones.
           for (const id of mediaFileIds) {
             const video = repository.findVideo(id);
             if (video !== null) {
               // eslint-disable-next-line eslint/no-await-in-loop -- one file at a time
-              await removeSubtitlesOf(
-                { repository, logger },
-                { videoPath: video.path, itemId, writtenBy: video.importedAt },
-              );
+              await removeSubtitles({ videoPath: video.path, itemId, writtenBy: video.importedAt });
             }
           }
         }),
@@ -1008,7 +1019,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
         queue.run(async () => {
           for (const videoPath of paths) {
             // eslint-disable-next-line eslint/no-await-in-loop -- one file at a time
-            await removeSubtitlesOf({ repository, logger }, { videoPath, itemId });
+            await removeSubtitles({ videoPath, itemId });
           }
         }),
       );
