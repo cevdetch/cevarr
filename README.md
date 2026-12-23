@@ -108,7 +108,7 @@ separately. A hardlink cannot cross mounts, so every import was a copy. In this 
 
 1. In Cevarr, open Settings → Download clients, edit the client, and set
    **Remote download path** to `/downloads` and **Local download path** to `/media`.
-   This works with the old mounts too.
+   Torrents saved directly in `/downloads` wait for the next step; their imports are tried again.
 2. Update `compose.yaml` and run `docker compose up -d --build`.
 
 Library folders and Jellyfin's paths stay as they are. History says so when an import was
