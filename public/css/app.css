@@ -1193,6 +1193,12 @@
     margin-top: var(--space-5);
   }
 
+  /* Keeps its width, so that a narrow search field gives way and not the icons. */
+  .topbar__actions {
+    display: flex;
+    flex: 0 0 auto;
+  }
+
   .icon-button {
     display: inline-flex;
     align-items: center;
