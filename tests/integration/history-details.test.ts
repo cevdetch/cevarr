@@ -22,6 +22,7 @@ import { ALL_MODULES } from "../../src/modules";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
 import { withShellRoutes } from "../../src/ui/routes";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
 
@@ -94,6 +95,7 @@ function bootAll(): { app: ReturnType<typeof createApp>; db: TestDatabase["db"] 
     app.use(
       manifest.routes({
         db: database.db,
+        grabDecision: testGrabDecision(database.db),
         config,
         logger,
         settings,

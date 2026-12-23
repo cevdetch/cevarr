@@ -74,14 +74,16 @@ describe("runMigrations", () => {
       "core:12:quality_delays",
       "core:13:tvdb_numbering",
       "core:14:download_save_path",
+      "core:15:subtitles",
+      "core:16:subtitle_sources",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(14);
+    expect(firstRun).toHaveLength(16);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(14);
+    expect(migrationCount(db)).toBe(16);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);

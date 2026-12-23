@@ -2,7 +2,7 @@
 
 Self-hosted media automation that replaces the arr stack (Sonarr/Radarr) for a single admin.
 
-One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series and movies, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar.
+One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series and movies, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. Optional modules download subtitles and keep Jellyfin up to date.
 
 ## Stack
 
@@ -134,6 +134,52 @@ the reliable way to reach the big sites.
 Tag releases for a movie is searched as "`<title> <year>`", so titles from TMDB
 map onto indexer queries directly.
 
+## Subtitles
+
+The subtitles module puts subtitle files beside the videos of the movie and TV libraries, from [Gestdown](https://api.gestdown.info), [Subf2m](https://subf2m.co) and [OpenSubtitles](https://www.opensubtitles.com), and from the files that come with a download. It does nothing until languages are chosen.
+
+| Source                | Media             | Needs                                  |
+| --------------------- | ----------------- | -------------------------------------- |
+| Files in the download | Movies and series | Nothing; on by default                 |
+| OpenSubtitles         | Movies and series | Your own account and API key; optional |
+| Gestdown              | Series            | Nothing; on by default                 |
+| Subf2m                | Movies and series | Nothing; on by default                 |
+
+Gestdown and Subf2m are unofficial community sites that can change or stop at any time. A source that answers with a challenge or a refusal is paused, and the overview says so.
+
+Many releases bring `.srt` files of their own, often in `Subs/`. As such a download is imported, those in a wanted, missing language are taken before any site is asked and count as an exact match. A file's name has to state its language and, among several videos, which one it belongs to. A download that is a single video file brings none.
+
+A new installation offers it in setup. An existing one adds `"subtitles"` to `modules` in `$CEVARR_DATA_DIR/cevarr.config.json` and restarts.
+
+### Settings
+
+Under Subtitles → Subtitle settings:
+
+| Setting                          | Meaning                                                                                  |
+| -------------------------------- | ---------------------------------------------------------------------------------------- |
+| Languages                        | Most preferred first, each as normal, SDH, or forced.                                    |
+| One language is enough           | A video with any one of the languages needs no others. Off by default.                   |
+| Count subtitles inside the video | Text tracks in Matroska and WebM files count as present. On by default; MP4 is not read. |
+| Minimum match                    | For automatic downloads: this exact file, the same source (default), or any release.     |
+| Sources                          | A switch each for Files in the download, Gestdown and Subf2m.                            |
+| Account                          | Optional: your OpenSubtitles username, password, and API key, with its download quota.   |
+
+Videos are searched after each import and every six hours. Each video's page lists what it has and lets you search, download, block a subtitle, or exclude the title. A file that Cevarr did not write, or that changed since it did, is never overwritten or removed.
+
+If a download gives no subtitle, automatic searches skip that file for seven days; its page shows until when, and a changed file or a search or download there ends the wait. A folder that refuses a write is left alone for the rest of the run. A subtitle is blocklisted when it is not usable text, is too large, or is gone from its source; the page of a manual search offers **Allow again** for it. Trouble with the download host blocks nothing.
+
+### What is sent to OpenSubtitles
+
+A search sends the title's TMDB id, the season and episode numbers of an episode, the wanted languages, and a hash of the video file. A title without a TMDB id is searched by the hash and the languages alone, and only exact-file matches are taken. Signing in sends the account and API key, and requests carry Cevarr's name and version.
+
+### What is sent to Gestdown
+
+A search for an episode sends the series' TVDB id, the season and episode numbers, and the wanted languages; a download sends the subtitle's id. Requests carry Cevarr's name and version. Movies are not searched there.
+
+### What is sent to Subf2m
+
+A search sends the title, the year, the season of an episode, and the wanted languages, as part of page addresses; a download sends the subtitle's address. Requests carry Cevarr's name and version. A title without an IMDb id is not searched there.
+
 ## Configuration
 
 ### Environment variables
@@ -150,12 +196,22 @@ map onto indexer queries directly.
 `$CEVARR_DATA_DIR/cevarr.config.json`:
 
 ```json
-{ "modules": ["tv", "movies"] }
+{ "modules": ["tv", "movies", "subtitles", "jellyfin"] }
 ```
 
-- `modules` lists the activated module ids (`tv`, `movies`).
+- `modules` lists the activated module ids (`tv`, `movies`, `subtitles`, `jellyfin`).
 - First boot with no admin serves `/setup`; setup creates the admin and writes this file.
 - Changing modules means editing this file and restarting. Settings shows activation and the restart requirement.
+
+## Jellyfin
+
+The Jellyfin module has Jellyfin look at a library again as soon as Cevarr adds, replaces or removes a video or a subtitle in it, instead of after Jellyfin's own wait of a minute or its next scheduled scan.
+
+1. Add `"jellyfin"` to `modules` in `$CEVARR_DATA_DIR/cevarr.config.json` and restart.
+2. In Jellyfin, create a key under Dashboard → API Keys. Such a key gives full access to Jellyfin.
+3. In Cevarr, open Jellyfin, enter the address (`http://jellyfin:8096` with `compose.yaml`) and the key, and save.
+
+Changes within five seconds share one refresh. When Jellyfin does not answer, Cevarr tries again after a minute, then less often, up to once an hour; what is waiting is lost when Cevarr restarts. A file under a path that no Jellyfin library has refreshes all libraries. A video that is already playing lists a new subtitle once it is started again.
 
 ## First-run flow
 
@@ -204,7 +260,7 @@ bun run verify     # test + typecheck + lint + format check (the gate)
 ## Architecture summary
 
 - **Core**: shared services — auth, settings, scheduling, indexers, download clients, queue, history, calendar.
-- **Modules**: install-time optional media areas. v1 ships TV and movies; each declares routes, nav, jobs, migrations, settings, and a service through a typed manifest.
+- **Modules**: install-time optional feature areas. v1 ships TV, movies, and subtitles; each declares routes, nav, jobs, events, and settings through a typed manifest.
 - **Automation loop**: add item → search → grab → download → import → upgrade.
 - **Data**: single SQLite file; migrations are raw SQL, applied per `(scope, version)`, idempotent and additive.
 

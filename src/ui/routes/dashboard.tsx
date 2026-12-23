@@ -6,6 +6,13 @@ import { createLibraryRepository } from "../../core/library/repository";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { asString, badge, escapeHtml, frameCode, moduleHref, statusTone } from "../html";
+import {
+  isLibraryModule,
+  LIBRARY_MODULES,
+  libraryFor,
+  NAV_ORDER_MODULES,
+  type LibraryModule,
+} from "../../core/libraries";
 
 export interface DashboardDeps {
   readonly db: Database;
@@ -31,9 +38,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
   const enabledModules = new Set((deps.modules ?? []).map((manifest) => manifest.id));
   const hasTv = enabledModules.has("tv");
   const hasMovies = enabledModules.has("movies");
-  const activeModules = [hasTv ? "tv" : null, hasMovies ? "movies" : null].filter(
-    (module): module is "tv" | "movies" => module !== null,
-  );
+  const activeModules = NAV_ORDER_MODULES.filter((module) => enabledModules.has(module));
 
   const tvTotal = hasTv ? library.findItems({ module: "tv", limit: 1, offset: 0 }).total : 0;
   const moviesTotal = hasMovies
@@ -45,7 +50,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
   // own stat linking to its monitored library list, which badges exactly
   // those items "wanted"; the calendar only ever listed episodes, so it
   // silently dropped wanted movies from the old combined stat.
-  const wantedFor = (module: "tv" | "movies"): number => library.findWantedItemIds(module).length;
+  const wantedFor = (module: LibraryModule): number => library.findWantedItemIds(module).length;
   const wantedTv = hasTv ? wantedFor("tv") : 0;
   const wantedMovies = hasMovies ? wantedFor("movies") : 0;
 
@@ -96,7 +101,12 @@ export function dashboardPage(options: DashboardPageOptions): string {
                   <a class="roll__frame" href={escapeHtml(href)}>
                     <span class="roll__top">
                       <span>
-                        {escapeHtml(item.module === "tv" ? "TV" : "FILM")} / {frameCode(item.id)}
+                        {escapeHtml(
+                          isLibraryModule(item.module)
+                            ? libraryFor(item.module).shortLabel.toUpperCase()
+                            : "FILM",
+                        )}{" "}
+                        / {frameCode(item.id)}
                       </span>
                       <span
                         class={`roll__mark roll__mark--${statusTone(item.status)}`}
@@ -114,8 +124,9 @@ export function dashboardPage(options: DashboardPageOptions): string {
           </section>,
         );
 
-  const rootFolderCount =
-    library.findRootFolders("tv").length + library.findRootFolders("movies").length;
+  const rootFolderCount = LIBRARY_MODULES.flatMap((module) =>
+    library.findRootFolders(module),
+  ).length;
   const clientCount = downloadRepository.listDownloadClients().length;
   const indexerRegistry = createIndexerRegistry(deps.db, deps.logger, deps.settings);
   const indexerCount = indexerRegistry.enabled().length;

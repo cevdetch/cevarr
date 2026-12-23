@@ -1,8 +1,10 @@
 import type { ItemRow, EpisodeRow } from "../library/repository";
 import type { ParsedRelease } from "../releases/types";
 import { translateEpisode } from "../metadata/mapping";
-import { buildDestinationPath, renderName } from "./naming";
+import { namedEpisodes } from "../releases/parser";
+import { buildDestinationPath, renderName, sanitizeComponent } from "./naming";
 import type { ImportMode } from "./types";
+import type { LibraryModule } from "../libraries";
 
 export interface PlacementCandidate {
   readonly path: string;
@@ -18,6 +20,7 @@ export interface Placement {
   readonly destinationPath: string;
   readonly relativePath: string;
   readonly mode: ImportMode;
+  readonly quality: string | null;
   readonly episodeIds: readonly number[];
 }
 
@@ -28,18 +31,32 @@ export interface PlacementPlan {
 interface PlanOptions {
   readonly candidates: readonly PlacementCandidate[];
   readonly item: ItemRow;
-  readonly module: "movies" | "tv";
+  readonly module: LibraryModule;
   readonly episodeId: number | null;
   readonly episodes: readonly EpisodeRow[];
   readonly seasonNumbers: ReadonlyMap<number, number>;
   readonly rootFolder: string;
   readonly mode: ImportMode;
   readonly template: string | null;
+  readonly releaseTitle: string;
+  /** Whether a file is already at a path. */
+  readonly exists: (destination: string) => boolean;
 }
 
-function qualityText(parsed: ParsedRelease): string {
+/** The biggest file is the feature; anything beside it is a leftover. */
+function largestOf(candidates: readonly PlacementCandidate[]): PlacementCandidate | null {
+  let best: PlacementCandidate | null = null;
+  for (const candidate of candidates) {
+    if (best === null || candidate.size > best.size) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+function qualityText(parsed: ParsedRelease): string | null {
   if (parsed.resolution === null || parsed.source === null) {
-    return "unknown";
+    return null;
   }
   return `${parsed.resolution} ${parsed.source}`;
 }
@@ -52,21 +69,16 @@ function extensionOf(name: string): string {
 function planMovie(options: PlanOptions): Placement[] {
   const { candidates, item, mode, template, rootFolder } = options;
 
-  // Pick the largest video file for a movie.
-  let best: PlacementCandidate | null = null;
-  for (const candidate of candidates) {
-    if (best === null || candidate.size > best.size) {
-      best = candidate;
-    }
-  }
+  const best = largestOf(candidates);
   if (best === null) {
     return [];
   }
 
+  const quality = qualityText(best.parsed);
   const relative = renderName({
     item,
     module: "movies",
-    quality: qualityText(best.parsed),
+    quality,
     extension: extensionOf(best.name),
     template,
   });
@@ -77,119 +89,178 @@ function planMovie(options: PlanOptions): Placement[] {
       destinationPath: destination,
       relativePath: relative,
       mode,
+      quality,
       episodeIds: [],
     },
   ];
 }
 
-function planTv(options: PlanOptions): Placement[] {
-  const { candidates, item, episodeId, episodes, seasonNumbers, rootFolder, mode, template } =
-    options;
-
-  if (episodeId !== null) {
-    // A single episode download: link every candidate to that episode and
-    // name the file with the episode's TMDB coordinates.
-    const known = episodes.find((episode) => episode.id === episodeId) ?? null;
-    const knownSeasonNumber = known === null ? null : (seasonNumbers.get(known.seasonId) ?? null);
-    return candidates.map((candidate) => {
-      const relative = renderName({
-        item,
-        module: "tv",
-        season:
-          knownSeasonNumber === null
-            ? { seasonNumber: candidate.parsed.season ?? 0 }
-            : { seasonNumber: knownSeasonNumber },
-        episode: {
-          episodeNumber: known?.episodeNumber ?? candidate.parsed.episode ?? 0,
-          title: known?.title ?? "",
-        },
-        quality: qualityText(candidate.parsed),
-        extension: extensionOf(candidate.name),
-        template,
-      });
-      const destination = buildDestinationPath(rootFolder, relative);
-      return {
-        sourcePath: candidate.path,
-        destinationPath: destination,
-        relativePath: relative,
-        mode,
-        episodeIds: [episodeId],
-      };
+/** The library episodes a release or file name stands for, in order. */
+function mappedEpisodes(name: string, options: PlanOptions): EpisodeRow[] {
+  const { episodes, seasonNumbers } = options;
+  const named = namedEpisodes(name);
+  const mapped = new Map<number, EpisodeRow>();
+  // Release filenames use TVDB numbering; translate to the mapped TMDB episode
+  // so the file is named and linked with library coordinates.
+  for (const releaseEpisode of named?.episodes ?? []) {
+    const episode = translateEpisode({
+      episodes,
+      seasonNumbers,
+      releaseSeason: named?.season ?? 0,
+      releaseEpisode,
     });
+    if (episode !== null) {
+      mapped.set(episode.id, episode);
+    }
   }
+  const seasonOf = (episode: EpisodeRow): number => seasonNumbers.get(episode.seasonId) ?? 0;
+  return [...mapped.values()].toSorted(
+    (left, right) => seasonOf(left) - seasonOf(right) || left.episodeNumber - right.episodeNumber,
+  );
+}
 
-  // Season pack or unassigned TV download: group candidates by season, map to
-  // episodes.
-  const bySeason = new Map<number, PlacementCandidate[]>();
-  const unassigned: PlacementCandidate[] = [];
-  for (const candidate of candidates) {
-    const season = candidate.parsed.season ?? null;
-    const episode = candidate.parsed.episode ?? null;
-    if (season === null || episode === null) {
-      unassigned.push(candidate);
+/** One file holding the given episodes, named by the first or by their run. */
+function episodePlacement(
+  candidate: PlacementCandidate,
+  linked: readonly [EpisodeRow, ...EpisodeRow[]],
+  options: PlanOptions,
+): Placement {
+  const { item, seasonNumbers, rootFolder, mode, template } = options;
+  const [first] = linked;
+  const last = linked.at(-1) ?? first;
+  const isRun =
+    linked.length > 1 &&
+    linked.every(
+      (episode, index) =>
+        episode.seasonId === first.seasonId &&
+        episode.episodeNumber === first.episodeNumber + index,
+    );
+  const quality = qualityText(candidate.parsed);
+  const relative = renderName({
+    item,
+    module: "tv",
+    season: { seasonNumber: seasonNumbers.get(first.seasonId) ?? candidate.parsed.season ?? 0 },
+    episode: {
+      episodeNumber: first.episodeNumber,
+      ...(isRun ? { lastEpisodeNumber: last.episodeNumber } : {}),
+      title: first.title ?? "",
+    },
+    quality,
+    extension: extensionOf(candidate.name),
+    template,
+  });
+  return {
+    sourcePath: candidate.path,
+    destinationPath: buildDestinationPath(rootFolder, relative),
+    relativePath: relative,
+    mode,
+    quality,
+    episodeIds: linked.map((episode) => episode.id),
+  };
+}
+
+/**
+ * A file no episode could be told for keeps its own name in the series folder,
+ * numbered when that name is in use.
+ */
+function unplacedPlacement(
+  candidate: PlacementCandidate,
+  taken: ReadonlySet<string>,
+  options: PlanOptions,
+): Placement {
+  const { item, rootFolder, mode, exists } = options;
+  const folder = sanitizeComponent(item.title);
+  const name = sanitizeComponent(candidate.name);
+  const dot = name.lastIndexOf(".");
+  const stem = dot === -1 ? name : name.slice(0, dot);
+  const suffix = dot === -1 ? "" : name.slice(dot);
+  let relative = `${folder}/${name}`;
+  let destination = buildDestinationPath(rootFolder, relative);
+  for (let copy = 2; taken.has(destination) || exists(destination); copy += 1) {
+    relative = `${folder}/${stem} (${String(copy)})${suffix}`;
+    destination = buildDestinationPath(rootFolder, relative);
+  }
+  return {
+    sourcePath: candidate.path,
+    destinationPath: destination,
+    relativePath: relative,
+    mode,
+    quality: qualityText(candidate.parsed),
+    episodeIds: [],
+  };
+}
+
+/** Places the files left over after the episodes, none over another. */
+function withUnplaced(
+  placed: readonly Placement[],
+  unplaced: readonly PlacementCandidate[],
+  options: PlanOptions,
+): Placement[] {
+  const placements = [...placed];
+  const taken = new Set(placed.map((placement) => placement.destinationPath));
+  for (const candidate of unplaced) {
+    const placement = unplacedPlacement(candidate, taken, options);
+    taken.add(placement.destinationPath);
+    placements.push(placement);
+  }
+  return placements;
+}
+
+/**
+ * A single episode download: the feature file is that episode, plus any others
+ * its name (or else the release title) says it holds along with it.
+ */
+function planEpisode(options: PlanOptions, episodeId: number): Placement[] {
+  const { candidates, episodes, releaseTitle } = options;
+  const candidate = largestOf(candidates);
+  if (candidate === null) {
+    return [];
+  }
+  const namedByFile = (namedEpisodes(candidate.name)?.episodes.length ?? 0) > 0;
+  const mapped = mappedEpisodes(namedByFile ? candidate.name : releaseTitle, options);
+  const [first, ...rest] = mapped.some((episode) => episode.id === episodeId)
+    ? mapped
+    : episodes.filter((episode) => episode.id === episodeId);
+  return first === undefined
+    ? withUnplaced([], [candidate], options)
+    : [episodePlacement(candidate, [first, ...rest], options)];
+}
+
+/** A season pack or unassigned TV download: each file by its own name. */
+function planPack(options: PlanOptions): Placement[] {
+  const byEpisodes = new Map<
+    string,
+    { linked: [EpisodeRow, ...EpisodeRow[]]; copies: PlacementCandidate[] }
+  >();
+  const unplaced: PlacementCandidate[] = [];
+  for (const candidate of options.candidates) {
+    const [first, ...rest] = mappedEpisodes(candidate.name, options);
+    if (first === undefined) {
+      unplaced.push(candidate);
       continue;
     }
-    const list = bySeason.get(season) ?? [];
-    list.push(candidate);
-    bySeason.set(season, list);
+    const linked: [EpisodeRow, ...EpisodeRow[]] = [first, ...rest];
+    const key = linked.map((episode) => episode.id).join(",");
+    const group = byEpisodes.get(key) ?? { linked, copies: [] };
+    group.copies.push(candidate);
+    byEpisodes.set(key, group);
   }
 
-  const placements: Placement[] = [];
-
-  for (const candidate of unassigned) {
-    const relative = renderName({
-      item,
-      module: "tv",
-      quality: qualityText(candidate.parsed),
-      extension: extensionOf(candidate.name),
-      template,
-    });
-    const destination = buildDestinationPath(rootFolder, relative);
-    placements.push({
-      sourcePath: candidate.path,
-      destinationPath: destination,
-      relativePath: relative,
-      mode,
-      episodeIds: [],
-    });
-  }
-
-  for (const [seasonNumber, seasonCandidates] of bySeason) {
-    for (const candidate of seasonCandidates) {
-      // Release filenames use TVDB numbering; translate to the mapped TMDB
-      // episode so the file is named and linked with library coordinates.
-      const mapped = translateEpisode({
-        episodes,
-        seasonNumbers,
-        releaseSeason: seasonNumber,
-        releaseEpisode: candidate.parsed.episode ?? 0,
-      });
-      const mappedSeasonNumber =
-        mapped === null ? seasonNumber : (seasonNumbers.get(mapped.seasonId) ?? seasonNumber);
-      const relative = renderName({
-        item,
-        module: "tv",
-        season: { seasonNumber: mappedSeasonNumber },
-        episode: {
-          episodeNumber: mapped?.episodeNumber ?? candidate.parsed.episode ?? 0,
-          title: mapped?.title ?? "",
-        },
-        quality: qualityText(candidate.parsed),
-        extension: extensionOf(candidate.name),
-        template,
-      });
-      const destination = buildDestinationPath(rootFolder, relative);
-      placements.push({
-        sourcePath: candidate.path,
-        destinationPath: destination,
-        relativePath: relative,
-        mode,
-        episodeIds: mapped === null ? [] : [mapped.id],
-      });
+  // A pack can carry one episode twice (original and proper); keep the biggest
+  // copy, the other one stays where it is.
+  const placed: Placement[] = [];
+  for (const { linked, copies } of byEpisodes.values()) {
+    const best = largestOf(copies);
+    if (best !== null) {
+      placed.push(episodePlacement(best, linked, options));
     }
   }
+  return withUnplaced(placed, unplaced, options);
+}
 
-  return placements;
+function planTv(options: PlanOptions): Placement[] {
+  const { episodeId } = options;
+  return episodeId === null ? planPack(options) : planEpisode(options, episodeId);
 }
 
 /**

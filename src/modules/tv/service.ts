@@ -94,6 +94,7 @@ export interface TvService {
     readonly rootFolderId: number | null;
     readonly qualityProfileId: number | null;
     readonly tvdbId?: number | null;
+    readonly firstAirDate?: string | null;
     readonly seasons: readonly {
       readonly seasonNumber: number;
       readonly title: string;
@@ -220,12 +221,19 @@ export function createTvService(context: TvDeps): TvService {
       { id: number; seasonNumber: number; episodeNumber: number }
     > = new Map();
     if (tvdb?.configured === true) {
-      const { tvdbId: resolvedTvdbId } = await metadata.getSeriesExternalIds(providerId);
-      tvdbId = resolvedTvdbId;
-      if (tvdbId !== null) {
-        const tvdbEpisodes = await tvdb.getSeriesEpisodes(tvdbId);
-        const allTmdbEpisodes = episodesBySeason.flat();
-        tvdbMapping = matchTvdbEpisodes(allTmdbEpisodes, tvdbEpisodes);
+      try {
+        const { tvdbId: resolvedTvdbId } = await metadata.getSeriesExternalIds(providerId);
+        tvdbId = resolvedTvdbId;
+        if (tvdbId !== null) {
+          const tvdbEpisodes = await tvdb.getSeriesEpisodes(tvdbId);
+          tvdbMapping = matchTvdbEpisodes(episodesBySeason.flat(), tvdbEpisodes);
+        }
+      } catch (error) {
+        // The overlay only refines numbering; TMDB data stands without it.
+        context.logger.warn("tvdb overlay unavailable", {
+          providerId,
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
     }
 
@@ -426,6 +434,7 @@ export function createTvService(context: TvDeps): TvService {
     readonly rootFolderId: number | null;
     readonly qualityProfileId: number | null;
     readonly tvdbId?: number | null;
+    readonly firstAirDate?: string | null;
     readonly seasons: readonly {
       readonly seasonNumber: number;
       readonly title: string;
@@ -479,7 +488,7 @@ export function createTvService(context: TvDeps): TvService {
     library.upsertSeries(created.id, {
       itemId: created.id,
       network: "",
-      firstAirDate: null,
+      firstAirDate: options.firstAirDate ?? null,
       status: "",
       tvdbId: tvdbId ?? null,
       seasons: seasons.map((season) => ({
@@ -551,21 +560,28 @@ export function createTvService(context: TvDeps): TvService {
       return false;
     }
 
+    const paths = deleteFiles
+      ? mediaFiles.findMediaFilesByItem(itemId).map((file) => file.path)
+      : [];
     if (deleteFiles) {
       // Torrent files first: the library copies are hardlinks to the same
       // inodes, so qBittorrent deleting its copy drops one link and our
       // unlink below drops the last one.
       await context.downloadsService.deleteForItem(itemId, true);
-      for (const file of mediaFiles.findMediaFilesByItem(itemId)) {
+      for (const path of paths) {
         try {
-          unlinkSyncIfExists(file.path);
+          unlinkSyncIfExists(path);
         } catch {
           // File may already be missing; deleteItem still clears the row.
         }
       }
     }
 
-    return library.deleteItem(itemId);
+    const deleted = library.deleteItem(itemId);
+    if (paths.length > 0) {
+      context.publish?.("media.deleted", { itemId, paths });
+    }
+    return deleted;
   }
 
   async function refreshSeriesMetadata(itemId: number): Promise<void> {

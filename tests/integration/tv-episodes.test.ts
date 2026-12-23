@@ -7,6 +7,7 @@ import { createSettingsService } from "../../src/core/settings";
 import { runMigrations } from "../../src/core/migrations";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
 import { createTvService } from "../../src/modules/tv/service";
@@ -175,6 +176,7 @@ function boot(options: { readonly tvdb?: TvdbClient; readonly downloadsService?:
   });
   const service = createTvService({
     db: database.db,
+    grabDecision: testGrabDecision(database.db),
     logger,
     library,
     releases,
@@ -289,6 +291,7 @@ describe("tv episodes from TMDB", () => {
     const log = quietLogger();
     const recorder = createTvService({
       db,
+      grabDecision: testGrabDecision(db),
       logger: log,
       library,
       releases,

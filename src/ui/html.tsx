@@ -1,3 +1,5 @@
+import { isLibraryModule, libraryFor } from "../core/libraries";
+
 export function escapeHtml(value: unknown): string {
   if (value === null || value === undefined) {
     return "";
@@ -67,23 +69,19 @@ export function badge(status: string, label?: string): string {
   );
 }
 
-const MODULE_LABELS: Record<string, string> = {
-  movies: "Movies",
-  tv: "TV",
-};
-
 export function moduleLabel(module: string | null): string {
   if (module === null) {
     return "—";
   }
-  return MODULE_LABELS[module] ?? module.toUpperCase();
+  return isLibraryModule(module) ? libraryFor(module).longLabel : module.toUpperCase();
 }
 
 export function moduleHref(module: string | null, itemId: number | null): string | null {
   if (module === null || itemId === null) {
     return null;
   }
-  return `/${module}/${String(itemId)}`;
+  const basePath = isLibraryModule(module) ? libraryFor(module).basePath : `/${module}`;
+  return `${basePath}/${String(itemId)}`;
 }
 
 const DATE_FORMATTER_CACHE = new Map<string, Intl.DateTimeFormat>();

@@ -124,12 +124,12 @@ describe("quality ranking", () => {
     const profile = defaultTvProfile();
     const ranked = rankReleases(
       [
-        release("Movie.2023.1080p.WEB-DL.A", { seeders: 5, indexer: "low" }),
-        release("Movie.2023.1080p.WEB-DL.B", { seeders: 50, indexer: "high" }),
+        release("Movie.2023.1080p.WEB-DL.A", { seeders: 50, indexer: "low" }),
+        release("Movie.2023.1080p.WEB-DL.B", { seeders: 5, indexer: "high" }),
       ],
       {
         ...options(profile),
-        indexerPriority: (indexer) => (indexer === "high" ? 0 : 10),
+        indexerPriority: (indexer) => (indexer === "high" ? 10 : 0),
       },
     );
     expect(ranked[0]?.release.title).toContain(".B");

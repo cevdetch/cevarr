@@ -1,5 +1,6 @@
 import type { Quality, QualityProfile } from "./types";
 import { qualityKey } from "./parser";
+import { LIBRARIES, type LibraryModule } from "../libraries";
 
 const RESOLUTION_ORDER: readonly string[] = ["2160p", "1080p", "1080i", "720p", "576p", "480p"];
 
@@ -120,44 +121,21 @@ export function languageMatches(profile: QualityProfile, language: string | null
   return profile.languages.some((required) => required.toLowerCase() === language.toLowerCase());
 }
 
-export function defaultTvProfile(): QualityProfile {
+/** The quality profile a library module uses until one is configured. */
+export function defaultProfileFor(module: LibraryModule): QualityProfile {
   return {
     id: 0,
-    name: "TV Standard",
-    mediaType: "tv",
-    qualities: [
-      { resolution: "1080p", source: "BluRay" },
-      { resolution: "1080p", source: "WEB-DL" },
-      { resolution: "720p", source: "BluRay" },
-      { resolution: "720p", source: "WEB-DL" },
-    ],
-    codecPreference: ["HEVC", "H.264"],
-    hdrPreference: ["Dolby Vision", "HDR10", "HDR"],
-    languages: [],
-    cutoff: 1,
-    qualityDelays: [0, 0, 0, 0],
+    mediaType: module,
+    ...LIBRARIES[module].defaultQualityProfile,
     createdAt: new Date().toISOString(),
     formatScores: [],
   };
 }
 
+export function defaultTvProfile(): QualityProfile {
+  return defaultProfileFor("tv");
+}
+
 export function defaultMovieProfile(): QualityProfile {
-  return {
-    id: 0,
-    name: "Movie Standard",
-    mediaType: "movies",
-    qualities: [
-      { resolution: "2160p", source: "BluRay" },
-      { resolution: "2160p", source: "WEB-DL" },
-      { resolution: "1080p", source: "BluRay" },
-      { resolution: "1080p", source: "WEB-DL" },
-    ],
-    codecPreference: ["HEVC", "H.264"],
-    hdrPreference: ["Dolby Vision", "HDR10+", "HDR10", "HDR"],
-    languages: [],
-    cutoff: 3,
-    qualityDelays: [0, 0, 0, 0],
-    createdAt: new Date().toISOString(),
-    formatScores: [],
-  };
+  return defaultProfileFor("movies");
 }

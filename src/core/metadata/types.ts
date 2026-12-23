@@ -60,7 +60,12 @@ export interface FindResult {
   readonly posterPath: string | null;
 }
 
-export interface SeriesExternalIds {
+export interface MovieExternalIds {
+  /** IMDb id such as "tt0133093", when TMDB knows one. */
+  readonly imdbId: string | null;
+}
+
+export interface SeriesExternalIds extends MovieExternalIds {
   /** TheTVDB series id, when TMDB knows one. */
   readonly tvdbId: number | null;
 }
@@ -71,6 +76,7 @@ export interface MetadataProvider {
   readonly searchSeries: (query: string) => Promise<SeriesSearchResult[]>;
   readonly getSeries: (id: string) => Promise<SeriesDetails>;
   readonly getSeasonEpisodes: (id: string, seasonNumber: number) => Promise<EpisodeDetails[]>;
+  readonly getMovieExternalIds: (id: string) => Promise<MovieExternalIds>;
   readonly getSeriesExternalIds: (id: string) => Promise<SeriesExternalIds>;
   readonly findById: (provider: "tvdb" | "imdb", id: string) => Promise<FindResult>;
 }

@@ -1,6 +1,7 @@
 import type { SettingsService } from "../../core/settings";
 import { asString, escapeHtml } from "../html";
 import { shellPage } from "../layout";
+import { LIBRARY_MODULES, libraryFor } from "../../core/libraries";
 
 export interface ShellResponseDeps {
   readonly settings: SettingsService;
@@ -41,11 +42,11 @@ const ACTIVE_PREFIXES = [
   "/recently-deleted",
   "/calendar",
   "/settings",
+  "/subtitles",
   "/history",
   "/queue",
-  "/movies",
   "/scan",
-  "/tv",
+  ...LIBRARY_MODULES.map((module) => libraryFor(module).basePath),
 ] as const;
 
 function activeForHref(href: string): string {

@@ -24,7 +24,7 @@ export {
   parseCustomFormatConditions,
   type FormatScoreResult,
 } from "./formats";
-export { parseRelease, qualityOf, qualityKey, parseQuality } from "./parser";
+export { namedEpisodes, parseRelease, qualityOf, qualityKey, parseQuality } from "./parser";
 export {
   resolutionRank,
   sourceRank,
@@ -39,6 +39,7 @@ export {
   languageMatches,
   defaultTvProfile,
   defaultMovieProfile,
+  defaultProfileFor,
 } from "./quality";
 export {
   rankRelease,

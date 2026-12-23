@@ -4,7 +4,7 @@ import type { Database } from "bun:sqlite";
 import type { Logger } from "../logging";
 import { redirectTo } from "../errors";
 import { loginRateLimiter } from "./rate-limiter";
-import { authCookie, requestUsesHttps } from "./sessions";
+import { authCookie, parseSessionId, requestUsesHttps } from "./sessions";
 import { authPage } from "../../ui/layout";
 import { asString, escapeHtml } from "../../ui/html";
 
@@ -26,6 +26,16 @@ export interface AuthRoutesDeps {
     readonly sessionId: string;
     readonly csrfToken: string;
   };
+  readonly destroySession: (sessionId: string) => void;
+}
+
+interface AddressLookup {
+  readonly requestIP: (request: Request) => { readonly address: string } | null;
+}
+
+/** The peer address. Behind a reverse proxy all clients share the proxy's. */
+function clientAddress(server: AddressLookup | null | undefined, request: Request): string {
+  return server?.requestIP(request)?.address ?? "unknown";
 }
 
 function formValue(form: { readonly get: (name: string) => unknown }, name: string): string {
@@ -267,7 +277,16 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
         });
       }
 
-      const { sessionId, csrfToken } = await deps.createAdmin(username, password);
+      let created;
+      try {
+        created = await deps.createAdmin(username, password);
+      } catch (error) {
+        if (deps.setupRequired()) {
+          throw error;
+        }
+        return redirectTo("/login");
+      }
+      const { sessionId, csrfToken } = created;
       deps.logger.info("admin created", { username, modules: selectedUnique });
       const secure = requestUsesHttps(request);
       const response = redirectTo("/setup/complete");
@@ -304,11 +323,11 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
         ),
       });
     })
-    .get("/login", (): Response => {
+    .get("/login", ({ request, server }): Response => {
       if (deps.setupRequired()) {
         return redirectTo("/setup");
       }
-      const limited = loginRateLimiter.isLimited("unknown");
+      const limited = loginRateLimiter.isLimited(clientAddress(server, request));
       return authPage({
         title: "Log in",
         kicker: "Return to the darkroom",
@@ -318,15 +337,15 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
           action: "/login",
           submitLabel: "Log in",
           autocomplete: "current-password",
-          error: limited ? "Too many attempts. Wait a minute and try again." : undefined,
+          error: limited ? "Too many attempts. Try again in 15 minutes." : undefined,
         }),
       });
     })
-    .post("/login", async ({ request }): Promise<Response> => {
+    .post("/login", async ({ request, server }): Promise<Response> => {
       if (deps.setupRequired()) {
         return redirectTo("/setup");
       }
-      const ip = "unknown";
+      const ip = clientAddress(server, request);
       if (loginRateLimiter.isLimited(ip)) {
         return authPage({
           title: "Log in",
@@ -337,7 +356,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
             action: "/login",
             submitLabel: "Log in",
             autocomplete: "current-password",
-            error: "Too many attempts. Wait a minute and try again.",
+            error: "Too many attempts. Try again in 15 minutes.",
           }),
         });
       }
@@ -376,6 +395,10 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
       return response;
     })
     .post("/logout", ({ request }): Response => {
+      const sessionId = parseSessionId(request.headers.get("cookie"));
+      if (sessionId !== undefined) {
+        deps.destroySession(sessionId);
+      }
       const secure = requestUsesHttps(request);
       const response = redirectTo("/login");
       response.headers.append(

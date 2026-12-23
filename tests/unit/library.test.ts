@@ -209,6 +209,67 @@ describe("LibraryRepository", () => {
     }
   });
 
+  test("a series update keeps monitoring and the TVDB overlay", () => {
+    const { db } = createTestDatabase("cevarr-library-monitoring-");
+    runMigrations(db, loadCoreMigrations());
+    const library = createLibraryRepository(db);
+    const { id: itemId } = library.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "Show",
+      sortTitle: "Show",
+      year: null,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "keep-monitoring",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "",
+      status: "wanted",
+    });
+    const store = (episodeCount: number, tvdbEpisodeId: number | null): void => {
+      library.upsertSeries(itemId, {
+        itemId,
+        network: "",
+        firstAirDate: null,
+        status: "",
+        seasons: [
+          {
+            seasonNumber: 1,
+            title: "",
+            overview: "",
+            posterPath: "",
+            monitored: true,
+            episodes: Array.from({ length: episodeCount }, (_unused, index) => ({
+              episodeNumber: index + 1,
+              absoluteNumber: null,
+              title: "",
+              airDate: null,
+              overview: "",
+              stillPath: "",
+              monitored: true,
+              tvdbEpisodeId,
+            })),
+          },
+        ],
+      });
+    };
+    store(1, 77);
+    const [season] = library.findSeasonsBySeries(itemId);
+    const [episode] = library.findEpisodesBySeries(itemId);
+    library.updateSeasonMonitor(season?.id ?? 0, false);
+    library.updateEpisodeMonitor(episode?.id ?? 0, false);
+
+    store(2, null);
+
+    expect(library.findSeasonsBySeries(itemId)[0]?.monitored).toBe(false);
+    const episodes = library.findEpisodesBySeries(itemId);
+    expect(episodes.map((row) => row.monitored)).toEqual([false, false]);
+    expect(episodes[0]?.tvdbEpisodeId).toBe(77);
+    db.close();
+  });
+
   test("root folders CRUD", () => {
     const db = freshDb();
     const repository = createLibraryRepository(db);

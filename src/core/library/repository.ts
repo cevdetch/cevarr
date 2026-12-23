@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { libraryFor, type LibraryModule } from "../libraries";
 
 export interface ItemRow {
   readonly id: number;
@@ -203,6 +204,27 @@ export interface LibraryRepository {
   readonly deriveItemStatus: (itemId: number, module: string, type: string) => string;
   readonly updateSeasonMonitor: (seasonId: number, monitored: boolean) => void;
   readonly updateEpisodeMonitor: (episodeId: number, monitored: boolean) => void;
+}
+
+/** Every monitored movie or series of a module. */
+export function findMonitoredItems(
+  library: LibraryRepository,
+  module: LibraryModule,
+): readonly ItemRow[] {
+  const items: ItemRow[] = [];
+  for (;;) {
+    const page = library.findItems({
+      module,
+      type: libraryFor(module).itemType,
+      monitor: true,
+      limit: 1000,
+      offset: items.length,
+    });
+    items.push(...page.items);
+    if (page.items.length < 1000) {
+      return items;
+    }
+  }
 }
 
 export function createLibraryRepository(db: Database): LibraryRepository {
@@ -427,7 +449,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
            network = excluded.network,
            first_air_date = excluded.first_air_date,
            status = excluded.status,
-           tvdb_id = excluded.tvdb_id`,
+           tvdb_id = COALESCE(excluded.tvdb_id, series.tvdb_id)`,
       ).run(
         itemId,
         series.network,
@@ -436,6 +458,8 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         series.tvdbId ?? null,
       );
 
+      // Monitoring belongs to the admin: an update never changes it, and new
+      // episodes of an unmonitored season start unmonitored.
       for (const season of series.seasons) {
         db.prepare(
           `INSERT INTO seasons (series_id, season_number, title, overview, poster_path, monitored)
@@ -443,8 +467,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
            ON CONFLICT(series_id, season_number) DO UPDATE SET
              title = excluded.title,
              overview = excluded.overview,
-             poster_path = excluded.poster_path,
-             monitored = excluded.monitored`,
+             poster_path = excluded.poster_path`,
         ).run(
           itemId,
           season.seasonNumber,
@@ -454,8 +477,8 @@ export function createLibraryRepository(db: Database): LibraryRepository {
           season.monitored ? 1 : 0,
         );
         const seasonRow = db
-          .query<{ id: number }, [number, number]>(
-            "SELECT id FROM seasons WHERE series_id = ? AND season_number = ?",
+          .query<{ id: number; monitored: number }, [number, number]>(
+            "SELECT id, monitored FROM seasons WHERE series_id = ? AND season_number = ?",
           )
           .get(itemId, season.seasonNumber);
         if (seasonRow === undefined || seasonRow === null) {
@@ -473,10 +496,9 @@ export function createLibraryRepository(db: Database): LibraryRepository {
                air_date = excluded.air_date,
                overview = excluded.overview,
                still_path = excluded.still_path,
-               monitored = excluded.monitored,
-               tvdb_season_number = excluded.tvdb_season_number,
-               tvdb_episode_number = excluded.tvdb_episode_number,
-               tvdb_episode_id = excluded.tvdb_episode_id`,
+               tvdb_season_number = COALESCE(excluded.tvdb_season_number, tvdb_season_number),
+               tvdb_episode_number = COALESCE(excluded.tvdb_episode_number, tvdb_episode_number),
+               tvdb_episode_id = COALESCE(excluded.tvdb_episode_id, tvdb_episode_id)`,
           ).run(
             itemId,
             seasonRow.id,
@@ -486,7 +508,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
             episode.airDate ?? null,
             episode.overview,
             episode.stillPath,
-            episode.monitored ? 1 : 0,
+            episode.monitored && (seasonRow.monitored !== 0 || !season.monitored) ? 1 : 0,
             episode.tvdbSeasonNumber ?? null,
             episode.tvdbEpisodeNumber ?? null,
             episode.tvdbEpisodeId ?? null,

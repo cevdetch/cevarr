@@ -42,6 +42,37 @@ describe("passwords", () => {
     expect(await verifyPassword("wrong", hash)).toBe(false);
   });
 
+  test("considers a hash with weaker parameters not current", async () => {
+    const weak = await Bun.password.hash("secret123", { algorithm: "argon2id", memoryCost: 8 });
+
+    expect(isHashCurrent(weak)).toBe(false);
+  });
+
+  test("upgrades a weak hash on login", async () => {
+    const { auth, db } = freshAuthService();
+    seedUser(db, "user-1", "admin");
+    const weak = await Bun.password.hash("secret123", { algorithm: "argon2id", memoryCost: 8 });
+    db.prepare("UPDATE users SET password_hash = ?").run(weak);
+
+    expect(await auth.authenticate(db, "admin", "secret123")).toBe("user-1");
+
+    const row = db.query<{ hash: string }, []>("SELECT password_hash AS hash FROM users").get();
+    expect(isHashCurrent(row?.hash ?? "")).toBe(true);
+    expect(await auth.authenticate(db, "admin", "secret123")).toBe("user-1");
+  });
+
+  test("two concurrent setups create one admin", async () => {
+    const { auth, db } = freshAuthService();
+
+    const results = await Promise.allSettled([
+      auth.createAdmin(db, "first", "secret123"),
+      auth.createAdmin(db, "second", "secret123"),
+    ]);
+
+    expect(results.filter((result) => result.status === "fulfilled").length).toBe(1);
+    expect(db.query("SELECT id FROM users").all().length).toBe(1);
+  });
+
   test("considers non-argon2id hashes not current", () => {
     expect(isHashCurrent("$2b$10$somebcrypthash")).toBe(false);
     expect(isHashCurrent("")).toBe(false);

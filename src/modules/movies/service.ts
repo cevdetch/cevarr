@@ -1,12 +1,8 @@
 import type { MoviesDeps } from "../../core/modules";
 import type { FindItemsOptions, FindItemsResult } from "../../core/library/repository";
 import { createMediaFilesRepository } from "../../core/import/repository";
-import {
-  REASON_BELOW_CUTOFF,
-  defaultMovieProfile,
-  effectiveDelayMinutes,
-  rankReleases,
-} from "../../core/releases";
+import { grabIfStillWanted } from "../../core/downloads/automatic-grab";
+import { releaseGuid } from "../../core/releases/grab-decision";
 import { unlinkSync } from "node:fs";
 
 export interface MovieDetail {
@@ -89,7 +85,7 @@ export interface MovieService {
 }
 
 export function createMovieService(context: MoviesDeps): MovieService {
-  const { db, library, releases, downloads, metadata, seenReleases } = context;
+  const { db, library, releases, downloads, metadata, seenReleases, grabDecision } = context;
   const mediaFiles = createMediaFilesRepository(db);
 
   function listMovies(options: {
@@ -265,21 +261,28 @@ export function createMovieService(context: MoviesDeps): MovieService {
       return false;
     }
 
+    const paths = deleteFiles
+      ? mediaFiles.findMediaFilesByItem(itemId).map((file) => file.path)
+      : [];
     if (deleteFiles) {
       // Torrent files first: the library copies are hardlinks to the same
       // inodes, so qBittorrent deleting its copy drops one link and our
       // unlink below drops the last one.
       await context.downloadsService.deleteForItem(itemId, true);
-      for (const file of mediaFiles.findMediaFilesByItem(itemId)) {
+      for (const path of paths) {
         try {
-          unlinkSync(file.path);
+          unlinkSync(path);
         } catch {
           // File may already be missing; deleteItem still clears the row.
         }
       }
     }
 
-    return library.deleteItem(itemId);
+    const deleted = library.deleteItem(itemId);
+    if (paths.length > 0) {
+      context.publish?.("media.deleted", { itemId, paths });
+    }
+    return deleted;
   }
 
   async function refreshMovieMetadata(itemId: number): Promise<void> {
@@ -328,11 +331,9 @@ export function createMovieService(context: MoviesDeps): MovieService {
       return { grabbed: false, releaseTitle: null, reason: "Movie not found." };
     }
 
-    const profile = releases.findItemQualityProfile(itemId) ?? defaultMovieProfile();
-    const blocklistedTitles = new Set(releases.listBlocklist().map((row) => row.release_title));
-    const indexerRows = context.indexers.enabled();
-    const indexerPriority = (name: string): number =>
-      indexerRows.find((row) => row.name === name)?.priority ?? 0;
+    if (grabDecision.wantedTargets(itemId).length === 0) {
+      return { grabbed: false, releaseTitle: null, reason: "Nothing wanted for this movie." };
+    }
 
     const query = item.year === null ? item.title : `${item.title} ${String(item.year)}`;
     let found;
@@ -359,83 +360,47 @@ export function createMovieService(context: MoviesDeps): MovieService {
       };
     }
 
-    const ranked = rankReleases(found, {
-      profile,
-      blocklistedTitles,
-      indexerPriority,
-      now: () => new Date(),
-    });
-
-    const indexerIdFor = (name: string): number | null =>
-      indexerRows.find((row) => row.name === name)?.id ?? null;
-
-    // Mark every candidate as seen so the delay window below can measure
-    // how long a below-cutoff release has been available.
+    // Mark every candidate as seen so the delay window can measure how long a
+    // below-cutoff release has been available.
     if (seenReleases !== undefined) {
-      for (const entry of ranked) {
-        const indexerId = indexerIdFor(entry.release.indexer);
-        if (indexerId !== null) {
-          seenReleases.mark(indexerId, entry.release.guid ?? entry.release.title);
+      const indexerRows = context.indexers.enabled();
+      for (const release of found) {
+        const indexerId = indexerRows.find((row) => row.name === release.indexer)?.id;
+        if (indexerId !== undefined) {
+          seenReleases.mark(indexerId, releaseGuid(release));
         }
       }
     }
 
-    let best = ranked.find((entry) => entry.accepted && (entry.release.link ?? "") !== "");
-
-    if (best === undefined && seenReleases !== undefined) {
-      // Delay profile: a below-cutoff release (in profile, past the cutoff)
-      // becomes a stopgap grab once it has been available for its effective
-      // delay — the profile's per-rung delay, falling back to the global
-      // downloads.delayMinutes. A better release may still appear meanwhile.
-      const globalDelay = Number(context.settings.get("downloads.delayMinutes") ?? "0");
-      const fallback = ranked.find(
-        (entry) => entry.reason === REASON_BELOW_CUTOFF && (entry.release.link ?? "") !== "",
-      );
-      if (fallback !== undefined) {
-        const delayMinutes = effectiveDelayMinutes(profile, fallback.qualityIndex, globalDelay);
-        if (delayMinutes > 0) {
-          const indexerId = indexerIdFor(fallback.release.indexer);
-          const firstSeen =
-            indexerId === null
-              ? null
-              : seenReleases.firstSeenAt(
-                  indexerId,
-                  fallback.release.guid ?? fallback.release.title,
-                );
-          const ageMs = firstSeen === null ? 0 : Date.now() - new Date(firstSeen).getTime();
-          if (ageMs >= delayMinutes * 60_000) {
-            best = fallback;
-          } else {
-            return {
-              grabbed: false,
-              releaseTitle: null,
-              reason: `Below-cutoff release available; waiting ${String(delayMinutes)} min for a better one.`,
-            };
-          }
-        }
-      }
-    }
-
-    if (best === undefined) {
+    const { grabs, held } = grabDecision.plan("movies", found, { itemId });
+    const [planned] = grabs;
+    if (planned === undefined) {
+      const [waiting] = held;
       return {
         grabbed: false,
         releaseTitle: null,
-        reason: "No release met the quality profile.",
+        reason:
+          waiting === undefined
+            ? "No release met the quality profile."
+            : `Below-cutoff release available; waiting ${String(waiting.delayMinutes)} min for a better one.`,
       };
     }
+    const { release } = planned;
 
     try {
-      await context.downloadsService.grab({
-        itemId,
-        releaseTitle: best.release.title,
-        link: best.release.link ?? "",
-        indexerId: indexerIdFor(best.release.indexer),
-      });
+      const grabbed = await grabIfStillWanted(
+        { grabDecision, downloadsService: context.downloadsService },
+        planned,
+      );
+      if (grabbed === null) {
+        return { grabbed: false, releaseTitle: null, reason: "Nothing wanted for this movie." };
+      }
+      return { grabbed: true, releaseTitle: grabbed.title, reason: null };
     } catch (error) {
       context.logger.error("movie grab failed", {
         itemId,
-        title: best.release.title,
-        indexer: best.release.indexer,
+        title: release.title,
+        indexer: release.indexer,
         error: error instanceof Error ? error.message : String(error),
       });
       return {
@@ -444,8 +409,6 @@ export function createMovieService(context: MoviesDeps): MovieService {
         reason: "Grab failed.",
       };
     }
-
-    return { grabbed: true, releaseTitle: best.release.title, reason: null };
   }
 
   function deriveItemStatus(itemId: number): string {

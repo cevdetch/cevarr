@@ -1,3 +1,5 @@
+import type { LibraryModule } from "../libraries";
+
 export interface IndexerRow {
   readonly id: number;
   readonly name: string;
@@ -5,7 +7,7 @@ export interface IndexerRow {
   readonly apiKey: string | null;
   readonly enabled: boolean;
   readonly priority: number;
-  readonly mediaScope: "movies" | "tv" | "both";
+  readonly mediaScope: LibraryModule | "both";
   readonly rateLimitMs: number;
   readonly consecutiveFailures: number;
   readonly lastTestedAt: string | null;
@@ -27,7 +29,7 @@ export interface CreateIndexerInput {
   readonly apiKey: string | null;
   readonly enabled: boolean;
   readonly priority: number;
-  readonly mediaScope: "movies" | "tv" | "both";
+  readonly mediaScope: LibraryModule | "both";
   readonly rateLimitMs: number;
 }
 
@@ -37,7 +39,7 @@ export interface UpdateIndexerInput {
   readonly apiKey?: string | null;
   readonly enabled?: boolean;
   readonly priority?: number;
-  readonly mediaScope?: "movies" | "tv" | "both";
+  readonly mediaScope?: LibraryModule | "both";
   readonly rateLimitMs?: number;
 }
 
@@ -63,7 +65,7 @@ export interface Release {
 
 export interface SearchOptions {
   readonly query: string;
-  readonly mediaType: "movies" | "tv";
+  readonly mediaType: LibraryModule;
   readonly indexerIds?: readonly number[];
   readonly seasonNumber?: number;
   readonly episodeNumber?: number;
@@ -83,8 +85,8 @@ export interface IndexerAdapter {
   readonly id: string;
   readonly name: string;
   readonly url: string;
-  readonly mediaScope: "movies" | "tv" | "both";
-  readonly supports: (mediaType: "movies" | "tv") => boolean;
+  readonly mediaScope: LibraryModule | "both";
+  readonly supports: (mediaType: LibraryModule) => boolean;
   readonly fetchCaps: () => Promise<IndexerCaps>;
   readonly search: (options: SearchOptions) => Promise<Release[]>;
   readonly rssFeed: (options: { readonly query?: string }) => Promise<Release[]>;

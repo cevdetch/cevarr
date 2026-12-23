@@ -22,6 +22,7 @@ import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { ALL_MODULES } from "../../src/modules";
 import { withShellRoutes } from "../../src/ui/routes";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
 
@@ -216,6 +217,7 @@ function bootTv(): {
     app.use(
       manifest.routes({
         db: database.db,
+        grabDecision: testGrabDecision(database.db),
         config,
         logger,
         settings,
@@ -319,6 +321,7 @@ describe("tv full loop", () => {
     const { createTvService } = await import("../../src/modules/tv/service");
     const service = createTvService({
       db,
+      grabDecision: testGrabDecision(db),
       logger,
       settings,
       metadata: createTmdbClient({

@@ -3,10 +3,10 @@ import type { ItemRow, EpisodeRow } from "../../src/core/library/repository";
 import type { Release } from "../../src/core/indexers/types";
 import {
   normalizeTitle,
-  parseSeasonEpisode,
   matchMovie,
   matchTvRelease,
   matchRelease,
+  matchReplacement,
   sameEpisode,
   translateEpisode,
 } from "../../src/core/releases/matcher";
@@ -70,14 +70,6 @@ describe("normalizeTitle", () => {
   });
 });
 
-describe("parseSeasonEpisode", () => {
-  test("finds SxE anywhere in the title", () => {
-    expect(parseSeasonEpisode("Show.Name.S01E02")).toEqual({ season: 1, episode: 2 });
-    expect(parseSeasonEpisode("S03E04 Title")).toEqual({ season: 3, episode: 4 });
-    expect(parseSeasonEpisode("no numbers here")).toEqual({ season: null, episode: null });
-  });
-});
-
 describe("matchMovie", () => {
   const movie = item({ id: 1, title: "Inception", year: 2010, module: "movies", type: "movie" });
 
@@ -120,6 +112,49 @@ describe("matchTvRelease", () => {
       [show],
     );
     expect(hit?.id).toBe(10);
+  });
+});
+
+const named = (title: string): Release => release({ title, indexer: "x", link: "l" });
+const movieItem = (title: string, year: number | null): ItemRow =>
+  item({ id: 1, title, year, module: "movies", type: "movie" });
+const seriesItem = (title: string, year: number | null = null): ItemRow =>
+  item({ id: 1, title, year, module: "tv", type: "series" });
+
+describe("title matching", () => {
+  test.each([
+    ["Up", 2009, "Up.2009.1080p.BluRay.x264-GRP", true],
+    ["Up", 2009, "Up.in.the.Air.2009.1080p.BluRay.x264-GRP", false],
+    ["Up", 2009, "Coup.2009.1080p.BluRay.x264-GRP", false],
+    ["Blade Runner 2049", 2017, "Blade.Runner.2049.2017.2160p.BluRay-GRP", true],
+    ["1917", 2019, "1917.2019.1080p.WEB-DL-GRP", true],
+    ["Amélie", 2001, "Amelie.2001.1080p.BluRay-GRP", true],
+    ["Fast & Furious", 2009, "Fast.and.Furious.2009.1080p.BluRay-GRP", true],
+    ["Spirited Away", 2001, "[Group] Spirited Away (2001) [1080p]", true],
+    ["千と千尋", 2001, "Some.Other.Film.2001.1080p.BluRay-GRP", false],
+  ])("movie %s (%i) against %s: %p", (...[title, year, name, expected]) => {
+    expect(matchMovie(movieItem(title, year), named(name))).toBe(expected);
+  });
+
+  test.each([
+    ["Dark", null, "Dark.S01E01.1080p.WEB-DL-GRP", true],
+    ["Dark", null, "Dark.Matter.S01E01.1080p.WEB-DL-GRP", false],
+    ["Dark", null, "After.Dark.S01E01.1080p.WEB-DL-GRP", false],
+    ["Ghosts", 2021, "Ghosts.2021.S01E01.1080p.WEB-DL-GRP", true],
+    ["Ghosts", 2021, "Ghosts.2019.S01E01.1080p.WEB-DL-GRP", false],
+    ["Shameless", null, "Shameless.US.S01E01.1080p.WEB-DL-GRP", true],
+    ["進撃の巨人", null, "Any.Show.S01E01.1080p.WEB-DL-GRP", false],
+  ])("series %s (%p) against %s: %p", (...[title, year, name, expected]) => {
+    expect(matchTvRelease(named(name), [seriesItem(title, year)]) !== null).toBe(expected);
+  });
+
+  test("a replacement for an episode comes from the same series", () => {
+    const failed = "Dark.S01E01.1080p.WEB-DL-GRP";
+    const target = seriesItem("Dark");
+
+    expect(matchReplacement(target, failed, named("Dark.S01E01.720p.WEB-DL-GRP"))).toBe(true);
+    expect(matchReplacement(target, failed, named("Lost.S01E01.720p.WEB-DL-GRP"))).toBe(false);
+    expect(matchReplacement(target, failed, named("Dark.S01E02.720p.WEB-DL-GRP"))).toBe(false);
   });
 });
 

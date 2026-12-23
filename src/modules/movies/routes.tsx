@@ -9,7 +9,6 @@ import { asString, escapeHtml } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
 import { redirectTo } from "../../core/errors";
-import { defaultMovieProfile, rankReleases } from "../../core/releases";
 import { createMovieService } from "./service";
 import {
   movieNotFoundCard,
@@ -691,16 +690,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         );
       }
 
-      const blocklistedTitles = new Set(
-        context.releases.listBlocklist().map((row) => row.release_title),
-      );
-
-      const ranked = rankReleases(searched, {
-        profile: profile ?? defaultMovieProfile(),
-        blocklistedTitles,
-        indexerPriority: () => 0,
-        now: () => new Date(),
-      });
+      const ranked = context.grabDecision.rank(itemId, searched);
 
       const results = ranked.map((entry) => ({
         title: entry.release.title,
@@ -793,10 +783,19 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           title,
           error: error instanceof Error ? error.message : String(error),
         });
+        if (error instanceof Error && error.message === "Release already grabbed.") {
+          return errorPage(
+            { settings: context.settings },
+            "Release already grabbed",
+            `"${title}" is already in the queue. Nothing was sent twice.`,
+            409,
+            { href: "/queue", label: "Open queue" },
+          );
+        }
         return errorPage(
           { settings: context.settings },
           "Could not send to download client",
-          `Cevarr could not hand "${escapeHtml(title)}" to your download client. Check that the client is reachable in Settings → Download clients, then try the grab again.`,
+          `Cevarr could not hand "${title}" to your download client. Check that the client is reachable in Settings → Download clients, then try the grab again.`,
           502,
           { href: `/movies/${String(itemId)}/search`, label: "Back to manual search" },
         );

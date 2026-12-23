@@ -4,6 +4,7 @@ import type { MetadataProvider } from "../../core/metadata/types";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createScanService } from "../../core/library/scan";
 import { asString, badge, emptyState, escapeHtml, formatDateTime } from "../html";
+import { isLibraryModule, libraryFor, NAV_ORDER_MODULES } from "../../core/libraries";
 
 export interface ScanPageOptions {
   readonly db: Database;
@@ -22,14 +23,10 @@ export function scanService(deps: ScanPageOptions): ReturnType<typeof createScan
 
 export function scanPage(deps: ScanPageOptions): string {
   const library = createLibraryRepository(deps.db);
-  const folders = [
+  const folders = NAV_ORDER_MODULES.flatMap((module) =>
     // eslint-disable-next-line eslint/prefer-object-spread -- Object.assign needed to satisfy oxc/no-map-spread
-    ...library.findRootFolders("tv").map((folder) => Object.assign({}, folder, { module: "tv" })),
-    ...library
-      .findRootFolders("movies")
-      // eslint-disable-next-line eslint/prefer-object-spread -- same reason
-      .map((folder) => Object.assign({}, folder, { module: "movies" })),
-  ];
+    library.findRootFolders(module).map((folder) => Object.assign({}, folder, { module })),
+  );
 
   const form =
     folders.length === 0
@@ -45,8 +42,9 @@ export function scanPage(deps: ScanPageOptions): string {
                 Module
               </label>
               <select id="scan-module" name="module" class="form__control" required>
-                <option value="tv">TV</option>
-                <option value="movies">Movies</option>
+                {NAV_ORDER_MODULES.map((module) =>
+                  asString(<option value={module}>{libraryFor(module).longLabel}</option>),
+                )}
               </select>
               <p class="form__hint">The chosen root folder must belong to this module.</p>
             </div>
@@ -59,8 +57,7 @@ export function scanPage(deps: ScanPageOptions): string {
                 {folders.map((folder) =>
                   asString(
                     <option value={String(folder.id)} data-module={folder.module}>
-                      {escapeHtml(folder.module === "tv" ? "TV" : "Movies")} —{" "}
-                      {escapeHtml(folder.path)}
+                      {escapeHtml(libraryFor(folder.module).longLabel)} — {escapeHtml(folder.path)}
                     </option>,
                   ),
                 )}
@@ -173,7 +170,11 @@ export function scanSessionPage(
       </div>
       <div class="facts">
         <span class="facts__label">Module</span>
-        <span class="facts__value">{escapeHtml(session.module === "tv" ? "TV" : "Movies")}</span>
+        <span class="facts__value">
+          {escapeHtml(
+            isLibraryModule(session.module) ? libraryFor(session.module).longLabel : "Movies",
+          )}
+        </span>
         <span class="facts__label">Root</span>
         <span class="facts__value mono">{escapeHtml(session.rootFolder)}</span>
         <span class="facts__label">Started</span>

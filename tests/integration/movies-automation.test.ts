@@ -1,3 +1,4 @@
+/* eslint-disable import/max-dependencies -- the test wires the services under test */
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import {
@@ -15,9 +16,11 @@ import {
   type MetadataProvider,
 } from "../../src/core";
 import { createJobHandlers } from "../../src/core/job-handlers";
-import type { JobHandlerDeps } from "../../src/core/modules";
+import type { JobHandlerDeps, ModuleContext } from "../../src/core/modules";
+import { moviesModule } from "../../src/modules/movies/manifest";
 import { createMovieService } from "../../src/modules/movies/service";
 import { createTestDatabase } from "../fixtures/database";
+import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
 
@@ -37,6 +40,7 @@ interface GrabCall {
   readonly link: string;
   readonly indexerId?: number | null;
   readonly episodeId?: number | null;
+  readonly automatic?: boolean;
 }
 
 interface Harness {
@@ -126,6 +130,7 @@ function movieService(
   } as unknown as IndexerRegistry;
   return createMovieService({
     db: harness.db,
+    grabDecision: testGrabDecision(harness.db, indexers),
     logger,
     library: harness.library,
     releases: harness.releases,
@@ -279,6 +284,7 @@ describe("movie auto-search", () => {
         releaseTitle: release.title,
         link: release.link,
         indexerId: harness.indexerId,
+        automatic: true,
       },
     ]);
   });
@@ -306,6 +312,7 @@ describe("movie auto-search", () => {
     } as unknown as IndexerRegistry;
     const service = createMovieService({
       db: harness.db,
+      grabDecision: testGrabDecision(harness.db, indexers),
       logger,
       library: harness.library,
       releases: harness.releases,
@@ -338,6 +345,7 @@ function jobContext(harness: Harness): JobHandlerDeps {
 
   return {
     db: harness.db,
+    grabDecision: testGrabDecision(harness.db, indexers),
     indexers,
     releases: harness.releases,
     downloadsService: harness.downloadsService,
@@ -352,7 +360,36 @@ function jobContext(harness: Harness): JobHandlerDeps {
 describe("movie jobs", () => {
   test("RSS sync grabs a matching movie once", async () => {
     const harness = boot();
-    const context = jobContext(harness);
+    const downloads = createDownloadRepository(harness.db);
+    const clientRow = downloads.createDownloadClient({
+      name: "Client",
+      baseUrl: "http://client.test",
+      username: "u",
+      password: "p",
+      type: "qbittorrent",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    const context = {
+      ...jobContext(harness),
+      downloadsService: {
+        grab: async (options: GrabCall): Promise<void> => {
+          harness.grabs.push(options);
+          downloads.createDownload({
+            itemId: options.itemId,
+            downloadClientId: clientRow.id,
+            episodeId: null,
+            indexerId: null,
+            size: 0,
+            releaseTitle: options.releaseTitle,
+            clientId: "abc",
+            category: "movies",
+            status: "grabbed",
+          });
+        },
+      } as unknown as DownloadService,
+    };
     const handlers = createJobHandlers("movies");
 
     const first = await handlers.rssSync(context);
@@ -376,6 +413,38 @@ describe("movie jobs", () => {
     expect(harness.grabs.length).toBe(1);
   });
 
+  test("RSS sync grabs one release when a feed lists several for the movie", async () => {
+    const harness = boot();
+    const context = jobContext(harness);
+    const other = { ...release, title: release.title.replace(/-[^-]+$/u, "-OTHER") };
+    const indexers = {
+      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+      adapterFor: () => ({
+        supports: (): boolean => true,
+        rssFeed: async (): Promise<(typeof release)[]> => [release, other],
+      }),
+    } as unknown as IndexerRegistry;
+
+    const stats = await createJobHandlers("movies").rssSync({ ...context, indexers });
+
+    expect(stats.grabbed).toBe(1);
+    expect(harness.grabs.length).toBe(1);
+  });
+
+  test("backlog search grabs the best release, not the first one listed", async () => {
+    const harness = boot();
+    const better = { ...release, title: "The.Matrix.1999.2160p.BluRay.x265-BEST" };
+    const worse = { ...release, title: "The.Matrix.1999.1080p.WEB-DL.x264-FIRST" };
+    const indexers = {
+      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+      search: async () => [worse, better],
+    } as unknown as IndexerRegistry;
+
+    await createJobHandlers("movies").backlogSearch({ ...jobContext(harness), indexers });
+
+    expect(harness.grabs.map((grab) => grab.releaseTitle)).toEqual([better.title]);
+  });
+
   test("metadata refresh updates the movie row", async () => {
     const harness = boot();
     const context = jobContext(harness);
@@ -393,12 +462,10 @@ describe("movie jobs", () => {
       }),
     } as unknown as MetadataProvider;
 
-    const stats = await createJobHandlers("movies").metadataRefresh({
-      ...context,
-      metadata,
-    });
+    const refresh = moviesModule.jobs.find((job) => job.name === "movies.metadata-refresh");
+    const stats = await refresh?.handler({ ...context, metadata } as unknown as ModuleContext);
 
-    expect(stats.itemsRefreshed).toBe(1);
+    expect(stats?.itemsRefreshed).toBe(1);
     expect(harness.library.findItemById(harness.itemId)?.overview).toBe(
       "A hacker learns the truth.",
     );

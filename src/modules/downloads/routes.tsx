@@ -1,5 +1,5 @@
-import type { DownloadsDeps } from "../../core/modules";
-import type { DownloadRow } from "../../core/downloads/types";
+import { LIBRARY_MODULES, type DownloadsDeps } from "../../core/modules";
+import { type DownloadRow, RETRY_REFUSED_REASON } from "../../core/downloads/types";
 import { listSnapshots, registerSnapshot } from "../../core/undo";
 import { createQbittorrentAdapter } from "../../core/downloads/qbittorrent";
 import { Elysia, type AnyElysia } from "elysia";
@@ -107,6 +107,9 @@ export function queueErrorCategory(error: string | null): string {
   }
   if (error === "No better release found; retrying the same release.") {
     return "No better release; retrying the same release";
+  }
+  if (error === RETRY_REFUSED_REASON) {
+    return "Not retried; another download for it is in progress";
   }
   return "Download error — check the torrent in your download client.";
 }
@@ -550,7 +553,7 @@ function queueUndoBand(): string {
 
 function enabledModuleIds(context: DownloadsDeps): ReadonlySet<string> {
   if (context.modules === undefined) {
-    return new Set(["tv", "movies"]);
+    return new Set(LIBRARY_MODULES);
   }
   return new Set(context.modules.map((entry) => (typeof entry === "string" ? entry : entry.id)));
 }
@@ -926,7 +929,10 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
           previousStatus: download.status,
           action: snapshotAction,
         });
-        context.downloads.updateDownload(id, { status: newStatus });
+        // A retry writes its own status: the row may be replaced or left failed.
+        if (action !== "retry" || context.downloadsService === undefined) {
+          context.downloads.updateDownload(id, { status: newStatus });
+        }
 
         processed += 1;
         if (clientConfirmed) confirmed += 1;

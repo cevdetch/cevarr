@@ -21,6 +21,7 @@ import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { ALL_MODULES } from "../../src/modules";
 import { withShellRoutes } from "../../src/ui/routes";
 import { createTestDatabase } from "../fixtures/database";
+import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
 
@@ -78,6 +79,7 @@ function bootTv(): { app: ReturnType<typeof createApp>; db: Database } {
     app.use(
       manifest.routes({
         db,
+        grabDecision: testGrabDecision(db),
         config,
         logger,
         settings,

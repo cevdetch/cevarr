@@ -72,6 +72,9 @@ async function bootApp(
       createAdmin: async (username, password) => auth.createAdmin(db, username, password),
       authenticate: async (username, password) => auth.authenticate(db, username, password),
       createSession: (userId) => auth.createSession(db, userId),
+      destroySession: (sessionId) => {
+        auth.destroySession(db, sessionId);
+      },
     }),
   );
   app.use(
@@ -178,6 +181,28 @@ describe("session handling", () => {
     const html = await response.text();
     expect(html).toContain("csrf_token");
     expect(html).toContain("Settings");
+  });
+
+  test("logging out ends the session on the server", async () => {
+    const { app } = await bootApp();
+    const cookies = await login(app);
+    const page = await app.handle(
+      new Request("http://localhost/settings", { headers: { cookie: cookies } }),
+    );
+
+    const token = csrfFrom(await page.text());
+
+    await app.handle(
+      new Request("http://localhost/logout", {
+        method: "POST",
+        headers: { cookie: cookies, "x-csrf-token": token },
+      }),
+    );
+
+    const reused = await app.handle(
+      new Request("http://localhost/settings", { headers: { cookie: cookies } }),
+    );
+    expect(reused.headers.get("location")).toBe("/login");
   });
 
   test("setup writes the selected modules before creating the admin", async () => {

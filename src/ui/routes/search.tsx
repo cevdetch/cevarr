@@ -1,5 +1,6 @@
 import type { ItemSummary } from "../../core/library/repository";
 import { asString, badge, emptyState, escapeHtml, frameCode, moduleHref } from "../html";
+import { libraryFor, NAV_ORDER_MODULES } from "../../core/libraries";
 
 export interface SearchPageOptions {
   readonly query: string;
@@ -51,52 +52,48 @@ export function searchPage(options: SearchPageOptions): string {
     })}`;
   }
 
-  const groups = ["tv", "movies"]
-    .map((module) => {
-      const items = results.filter((item) => item.module === module);
-      if (items.length === 0) {
-        return "";
-      }
-      return asString(
-        <section class="card" aria-labelledby={`search-${module}`}>
-          <div class="section-head">
-            <h2 class="card__title" id={`search-${module}`}>
-              {module === "tv" ? "TV" : "Movies"}
-            </h2>
-            <span class="section-head__meta">{String(items.length)} matches</span>
-          </div>
-          <div class="table-wrap">
-            <table class="table">
-              <thead>
-                <tr>
-                  <th>Frame</th>
-                  <th>Title</th>
-                  <th>Year</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((item) =>
-                  asString(
-                    <tr>
-                      <td class="table__mono">{frameCode(item.id)}</td>
-                      <td>
-                        <a href={moduleHref(item.module, item.id) ?? "/"}>
-                          {escapeHtml(item.title)}
-                        </a>
-                      </td>
-                      <td>{item.year === null ? "—" : String(item.year)}</td>
-                      <td>{badge(item.status)}</td>
-                    </tr>,
-                  ),
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>,
-      );
-    })
-    .join("");
+  const groups = NAV_ORDER_MODULES.map((module) => {
+    const items = results.filter((item) => item.module === module);
+    if (items.length === 0) {
+      return "";
+    }
+    return asString(
+      <section class="card" aria-labelledby={`search-${module}`}>
+        <div class="section-head">
+          <h2 class="card__title" id={`search-${module}`}>
+            {libraryFor(module).longLabel}
+          </h2>
+          <span class="section-head__meta">{String(items.length)} matches</span>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Frame</th>
+                <th>Title</th>
+                <th>Year</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) =>
+                asString(
+                  <tr>
+                    <td class="table__mono">{frameCode(item.id)}</td>
+                    <td>
+                      <a href={moduleHref(item.module, item.id) ?? "/"}>{escapeHtml(item.title)}</a>
+                    </td>
+                    <td>{item.year === null ? "—" : String(item.year)}</td>
+                    <td>{badge(item.status)}</td>
+                  </tr>,
+                ),
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>,
+    );
+  }).join("");
 
   return asString(
     <>

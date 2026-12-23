@@ -9,7 +9,6 @@ import { asString, escapeHtml } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
 import { redirectTo } from "../../core/errors";
-import { defaultTvProfile, rankReleases } from "../../core/releases";
 import { createTvService } from "./service";
 import {
   seriesNotFoundCard,
@@ -328,7 +327,21 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           : Number(qualityProfileIdRaw);
 
       // Seasons/episodes (TVDB overlay applied) come from the service builder.
-      const { tvdbId, seasons } = await service.buildSeriesSeasons(providerId);
+      let built;
+      try {
+        built = await service.buildSeriesSeasons(providerId);
+      } catch (error) {
+        context.logger.error("TMDB season lookup failed", {
+          providerId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return htmlPage(addErrorPage("TMDB lookup failed."), {
+          title: "Configure series",
+          active: "/tv/add",
+          settings: context.settings,
+        });
+      }
+      const { tvdbId, seasons } = built;
       const itemId = service.addSeries({
         providerId,
         title,
@@ -340,6 +353,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         rootFolderId,
         qualityProfileId,
         tvdbId,
+        firstAirDate: series.firstAirDate,
         seasons,
       });
 
@@ -727,16 +741,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         );
       }
 
-      const blocklistedTitles = new Set(
-        context.releases.listBlocklist().map((row) => row.release_title),
-      );
-
-      const ranked = rankReleases(searched, {
-        profile: profile ?? defaultTvProfile(),
-        blocklistedTitles,
-        indexerPriority: () => 0,
-        now: () => new Date(),
-      });
+      const ranked = context.grabDecision.rank(itemId, searched);
 
       const results = ranked.map((entry) => ({
         title: entry.release.title,
@@ -810,7 +815,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           return errorPage(
             { settings: context.settings },
             "Release already grabbed",
-            `"${escapeHtml(title)}" is already in the queue. Nothing was sent twice.`,
+            `"${title}" is already in the queue. Nothing was sent twice.`,
             409,
             { href: "/queue", label: "Open queue" },
           );
@@ -832,7 +837,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         return errorPage(
           { settings: context.settings },
           "Could not send to download client",
-          `Cevarr could not hand "${escapeHtml(title)}" to your download client. Check that the client is reachable in Settings → Download clients, then try the grab again.`,
+          `Cevarr could not hand "${title}" to your download client. Check that the client is reachable in Settings → Download clients, then try the grab again.`,
           502,
           { href: `/tv/${String(itemId)}/search`, label: "Back to manual search" },
         );

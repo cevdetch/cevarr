@@ -11,6 +11,7 @@ import { createReleasesRepository } from "../../core/releases";
 import { takeSnapshot, type UndoDownloadPayload } from "../../core/undo";
 import { redirectWithFlash, type Flash } from "../flash";
 import { errorPage } from "./responses";
+import { libraryFor } from "../../core/libraries";
 
 export interface UndoRoutesDeps {
   readonly db: Database;
@@ -44,7 +45,10 @@ function undoDownloadFlash(
 ): Flash {
   const title = snapshot.releaseTitle;
   if (snapshot.action === "removed") {
-    return { type: "success", message: `${title} restored to the queue.` };
+    return {
+      type: "success",
+      message: `${title} restored to the queue. If its torrent was removed from the download client, retry it to download again.`,
+    };
   }
   if (snapshot.action === "paused") {
     if (snapshot.previousStatus === "paused") {
@@ -182,10 +186,7 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
             })),
           });
         }
-        const backPath =
-          snapshot.module === "tv"
-            ? `/tv/${String(restored.id)}`
-            : `/movies/${String(restored.id)}`;
+        const backPath = `${libraryFor(snapshot.module).basePath}/${String(restored.id)}`;
         return redirectWithFlash(backPath, {
           type: "success",
           message: `Restored "${snapshot.item.title}".`,
@@ -265,7 +266,7 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         for (const [itemId, monitored] of snapshot.previous) {
           library.updateItemMonitor(itemId, monitored);
         }
-        const path = snapshot.module === "movies" ? "/movies" : "/tv";
+        const { basePath: path } = libraryFor(snapshot.module === "both" ? "tv" : snapshot.module);
         return redirectWithFlash(path, {
           type: "success",
           message: "Monitoring restored.",

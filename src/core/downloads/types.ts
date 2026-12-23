@@ -1,3 +1,6 @@
+/** Why a retry leaves a download as it is. */
+export const RETRY_REFUSED_REASON = "Another download for the same title is in progress.";
+
 export interface DownloadClientRow {
   readonly id: number;
   readonly name: string;
@@ -9,42 +12,6 @@ export interface DownloadClientRow {
   readonly pathMapping: readonly { readonly remote: string; readonly local: string }[];
   readonly enabled: boolean;
   readonly createdAt: string;
-}
-
-export interface DownloadClient {
-  readonly id: string;
-  readonly type: string;
-  readonly login: () => Promise<void>;
-  readonly addTorrent: (options: {
-    readonly urls: string;
-    readonly category: string;
-    readonly savePath: string | null;
-  }) => Promise<string>;
-  readonly listTorrents: () => Promise<readonly TorrentInfo[]>;
-  readonly pauseTorrent: (hash: string) => Promise<void>;
-  readonly resumeTorrent: (hash: string) => Promise<void>;
-  readonly deleteTorrent: (hash: string, deleteFiles: boolean) => Promise<void>;
-}
-
-export interface TorrentInfo {
-  readonly hash: string;
-  readonly name: string;
-  readonly state: string;
-  readonly progress: number;
-  readonly size: number;
-  readonly numSeeders: number;
-  readonly numLeechers: number;
-  readonly numPeers: number;
-  readonly savePath: string;
-  readonly category: string;
-  readonly completedOn: string | null;
-}
-
-export interface DownloadRegistry {
-  readonly add: (client: DownloadClient) => void;
-  readonly get: (id: string) => DownloadClient | undefined;
-  readonly list: () => readonly DownloadClient[];
-  readonly remove: (id: string) => void;
 }
 
 export interface CreateDownloadClientInput {

@@ -1,21 +1,21 @@
 /* eslint-disable import/max-dependencies -- import pipeline composes library, downloads, naming and the TVDB overlay */
 import type { Database } from "bun:sqlite";
-import type { EpisodeRow, LibraryRepository, ItemRow } from "../library/repository";
+import type { LibraryRepository } from "../library/repository";
 import type { ParsedRelease } from "../releases/types";
 import { parseRelease } from "../releases/parser";
 import type { DownloadRepository } from "../downloads/types";
 import type { ImportMode } from "./types";
 import type { SettingsService } from "../settings";
+import { isLibraryModule, type LibraryModule } from "../libraries";
+import type { PublishEvent } from "../modules";
 import {
   linkSync,
   mkdirSync,
-  readFileSync,
   readdirSync,
   renameSync,
   rmSync,
   statSync,
   unlinkSync,
-  writeFileSync,
   copyFileSync,
 } from "node:fs";
 import { planPlacements } from "./planner";
@@ -68,7 +68,14 @@ export interface ImportPipeline {
 
 const VIDEO_EXTENSIONS = [".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts", ".mpg", ".mpeg"];
 
-const SAMPLE_KEYWORDS = ["sample", "extras", "extra", "behind", "featurette", "trailer"];
+const EXTRA_WORDS = new Set([
+  "extras",
+  "extra",
+  "featurette",
+  "featurettes",
+  "trailer",
+  "trailers",
+]);
 
 const DEFAULT_MODE: ImportMode = "hardlink";
 
@@ -77,9 +84,31 @@ function isVideoFile(name: string, videoExtensions: readonly string[]): boolean 
   return videoExtensions.some((extension) => lower.endsWith(extension));
 }
 
-function isSampleOrExtra(name: string): boolean {
-  const lower = name.toLowerCase();
-  return SAMPLE_KEYWORDS.some((keyword) => lower.includes(keyword));
+function wordsOf(value: string): string[] {
+  return value
+    .toLowerCase()
+    .split(/[^a-z0-9]+/u)
+    .filter((word) => word !== "");
+}
+
+/**
+ * Samples and extras are recognised by whole words that are not part of the
+ * item's own title, so "Extraction" and "Trailer Park Boys" still import. A
+ * file with episode coordinates is an episode whatever its title says.
+ */
+export function isSampleOrExtra(name: string, parsed: ParsedRelease, itemTitle: string): boolean {
+  const titleWords = new Set(wordsOf(itemTitle));
+  const words = wordsOf(name);
+  if (words.includes("sample") && !titleWords.has("sample")) {
+    return true;
+  }
+  if (parsed.season !== null && parsed.episode !== null) {
+    return false;
+  }
+  return (
+    words.some((word) => EXTRA_WORDS.has(word) && !titleWords.has(word)) ||
+    words.join(" ").includes("behind the scenes")
+  );
 }
 
 function readDirectoryRecursively(directory: string): string[] {
@@ -144,8 +173,8 @@ function parseImportMode(value: string | undefined): ImportMode {
   return DEFAULT_MODE;
 }
 
-function parseModule(module: string): "movies" | "tv" {
-  if (module === "movies" || module === "tv") {
+function parseModule(module: string): LibraryModule {
+  if (isLibraryModule(module)) {
     return module;
   }
   throw new Error(`Unknown module "${module}"`);
@@ -164,7 +193,7 @@ function resolveImportSettings(
   };
 }
 
-function readVideoFiles(sourcePath: string): ImportFileCandidate[] {
+function readVideoFiles(sourcePath: string, itemTitle: string): ImportFileCandidate[] {
   const files = readDirectoryRecursively(sourcePath);
   const candidates: ImportFileCandidate[] = [];
 
@@ -173,7 +202,8 @@ function readVideoFiles(sourcePath: string): ImportFileCandidate[] {
     if (!isVideoFile(name, VIDEO_EXTENSIONS)) {
       continue;
     }
-    if (isSampleOrExtra(name)) {
+    const parsed = parseRelease(name);
+    if (isSampleOrExtra(name, parsed, itemTitle)) {
       continue;
     }
 
@@ -181,69 +211,13 @@ function readVideoFiles(sourcePath: string): ImportFileCandidate[] {
       path: filePath,
       name,
       size: fileSize(filePath),
-      parsed: parseRelease(name),
+      parsed,
       season: null,
       episode: null,
     });
   }
 
   return candidates;
-}
-
-/**
- * Pure planning: given scanned candidates, decide where each file goes and
- * which library episodes it links to. No filesystem or database access —
- * delegates to the pure planner in `./planner`.
- */
-function planImport(options: {
-  readonly candidates: readonly ImportFileCandidate[];
-  readonly item: ItemRow;
-  readonly module: "movies" | "tv";
-  readonly episodeId: number | null;
-  readonly episodes: readonly EpisodeRow[];
-  readonly seasonNumbers: ReadonlyMap<number, number>;
-  readonly rootFolder: string;
-  readonly mode: ImportMode;
-  readonly template: string | null;
-}): {
-  readonly placements: readonly {
-    readonly sourcePath: string;
-    readonly destinationPath: string;
-    readonly relativePath: string;
-    readonly mode: ImportMode;
-    readonly episodeIds: readonly number[];
-  }[];
-} {
-  const {
-    candidates,
-    item,
-    module,
-    episodeId,
-    episodes,
-    seasonNumbers,
-    rootFolder,
-    mode,
-    template,
-  } = options;
-
-  return planPlacements({
-    candidates: candidates.map((candidate) => ({
-      path: candidate.path,
-      name: candidate.name,
-      size: candidate.size,
-      parsed: candidate.parsed,
-      season: candidate.season,
-      episode: candidate.episode,
-    })),
-    item,
-    module,
-    episodeId,
-    episodes,
-    seasonNumbers,
-    rootFolder,
-    mode,
-    template,
-  });
 }
 
 interface ImportPipelineOptions {
@@ -257,12 +231,11 @@ interface ImportPipelineOptions {
    * Defaults to node:fs.
    */
   readonly fs?: ImportFs;
+  readonly publish?: PublishEvent;
 }
 
 const nodeFs: ImportFs = {
   stat: statSync,
-  readFile: readFileSync,
-  writeFile: writeFileSync,
   copyFile: copyFileSync,
   link: linkSync,
   rename: renameSync,
@@ -273,8 +246,17 @@ const nodeFs: ImportFs = {
   },
 };
 
+function isPresent(fs: ImportFs, path: string): boolean {
+  try {
+    fs.stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function createImportPipeline(options: ImportPipelineOptions): ImportPipeline {
-  const { db, downloads, library, settings, fs: providedFs } = options;
+  const { db, downloads, library, settings, fs: providedFs, publish } = options;
   const fs = providedFs ?? nodeFs;
 
   function importDownload(
@@ -302,13 +284,14 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
     }
 
     const module = parseModule(item.module);
-    const candidates = readVideoFiles(input.sourcePath);
+    const candidates = readVideoFiles(input.sourcePath, item.title);
     if (candidates.length === 0) {
       throw new Error(`No importable video files found in ${input.sourcePath}`);
     }
 
     const rootFolders = library.findRootFolders(module);
-    const [rootFolderRow] = rootFolders;
+    const rootFolderRow =
+      rootFolders.find((folder) => folder.id === item.rootFolderId) ?? rootFolders[0];
     if (rootFolderRow === undefined) {
       throw new Error(`No root folder configured for module ${module}`);
     }
@@ -325,32 +308,44 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       ]),
     );
 
-    const { importResult } = executePlan(
-      planImport({
-        candidates,
-        item,
-        module,
-        episodeId: download.episodeId ?? null,
-        episodes,
-        seasonNumbers,
-        rootFolder,
-        mode: importSettings.mode,
-        template,
-      }),
-      {
-        db,
-        downloads,
-        library,
-        fs,
-        item,
-        module,
-        mode: importSettings.mode,
-        downloadId,
-        releaseTitle: download.releaseTitle,
-        episodeId: download.episodeId ?? null,
-        settings: { template },
-      },
-    );
+    const plan = planPlacements({
+      candidates,
+      item,
+      module,
+      episodeId: download.episodeId ?? null,
+      episodes,
+      seasonNumbers,
+      rootFolder,
+      mode: importSettings.mode,
+      template,
+      releaseTitle: download.releaseTitle,
+      exists: (destination) => isPresent(fs, destination),
+    });
+    const { importResult, removedPaths } = executePlan(plan, {
+      db,
+      downloads,
+      library,
+      fs,
+      item,
+      module,
+      mode: importSettings.mode,
+      downloadId,
+      releaseTitle: download.releaseTitle,
+      episodeId: download.episodeId ?? null,
+      settings: { template },
+    });
+
+    publish?.("import.finished", {
+      itemId: importResult.itemId,
+      mediaFileIds: importResult.files.map((file) => file.mediaFileId),
+      removedPaths,
+      sourcePath: input.sourcePath,
+      sources: importResult.files.flatMap((file) =>
+        plan.placements
+          .filter((placement) => placement.destinationPath === file.path)
+          .map((placement) => ({ mediaFileId: file.mediaFileId, path: placement.sourcePath })),
+      ),
+    });
 
     return {
       downloadId: importResult.downloadId,

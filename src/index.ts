@@ -14,6 +14,8 @@ import {
   type LogFields,
 } from "./core";
 import { createCevarrApp } from "./create-app";
+import { stopJellyfin } from "./modules/jellyfin";
+import { stopSubtitles } from "./modules/subtitles";
 
 /**
  * Resolve a directory that ships with the app. When compiled with
@@ -117,6 +119,9 @@ function run(): void {
     shuttingDown = true;
     logger.info("shutting down", { signal });
 
+    // First, so that a running subtitle search ends early.
+    await stopSubtitles(db);
+    stopJellyfin(db);
     await app.scheduler.stop();
 
     try {

@@ -8,6 +8,8 @@ export interface TorrentInfo {
   readonly numLeechers: number;
   readonly numPeers: number;
   readonly savePath: string;
+  /** Exact file or folder holding the torrent's data; empty when not reported. */
+  readonly contentPath: string;
   readonly category: string;
   readonly completedOn: string | null;
 }
@@ -78,9 +80,35 @@ function normalizeReleaseName(value: string): string {
     .trim();
 }
 
-function infoHashFromLink(link: string): string | null {
+const BASE32_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
+
+/** qBittorrent reports hashes as hex; magnets may carry the base32 form. */
+/** The download client turned the release down: nothing was added. */
+export class TorrentRejectedError extends Error {
+  public constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "TorrentRejectedError";
+  }
+}
+
+export function normalizeInfoHash(hash: string): string {
+  const lower = hash.toLowerCase();
+  if (!/^[a-z2-7]{32}$/u.test(lower)) {
+    return lower;
+  }
+  const bits = lower
+    .split("")
+    .map((char) => BASE32_ALPHABET.indexOf(char).toString(2).padStart(5, "0"))
+    .join("");
+  return (bits.match(/.{4}/gu) ?? [])
+    .map((nibble) => Number.parseInt(nibble, 2).toString(16))
+    .join("");
+}
+
+export function infoHashFromLink(link: string): string | null {
   const match = /xt=urn:btih:(?<hash>[a-z0-9]+)/iu.exec(link);
-  return match?.groups?.hash?.toLowerCase() ?? null;
+  const hash = match?.groups?.hash;
+  return hash === undefined ? null : normalizeInfoHash(hash);
 }
 
 function looksLikeInfoHash(value: string): boolean {
@@ -159,6 +187,30 @@ export function createQbittorrentAdapter(
     return sessionCookie === null ? {} : { Cookie: `${sessionCookie.name}=${sessionCookie.value}` };
   }
 
+  async function post(path: string, body: FormData | URLSearchParams): Promise<Response> {
+    await ensureLoggedIn();
+    return fetchFn(joinUrl(baseUrl, path), { method: "POST", headers: cookieHeader(), body });
+  }
+
+  async function command(path: string, body: FormData | URLSearchParams): Promise<void> {
+    const response = await post(path, body);
+    if (!response.ok) {
+      throw new Error(`qBittorrent request failed: ${path} HTTP ${String(response.status)}`);
+    }
+  }
+
+  /** qBittorrent 5 renamed pause/resume to stop/start; 4.x only knows the old names. */
+  async function renamedCommand(current: string, legacy: string, hash: string): Promise<void> {
+    const response = await post(current, torrentHashBody(hash));
+    if (response.status === 404) {
+      await command(legacy, torrentHashBody(hash));
+      return;
+    }
+    if (!response.ok) {
+      throw new Error(`qBittorrent request failed: ${current} HTTP ${String(response.status)}`);
+    }
+  }
+
   async function listTorrents(): Promise<readonly TorrentInfo[]> {
     const payload = await requestJson("/api/v2/torrents/info");
     const torrents = Array.isArray(payload) ? payload : [];
@@ -180,6 +232,7 @@ export function createQbittorrentAdapter(
         numPeers:
           typeof record.num_peers === "number" ? record.num_peers : Number(record.num_peers ?? 0),
         savePath: typeof record.save_path === "string" ? record.save_path : "",
+        contentPath: typeof record.content_path === "string" ? record.content_path : "",
         category: typeof record.category === "string" ? record.category : "",
         completedOn: completedOnFromRaw(record.completed_on),
       };
@@ -248,8 +301,14 @@ export function createQbittorrentAdapter(
       });
       const text = await response.text();
       const trimmed = text.trim();
-      if (!response.ok || /^fails\.?$/iu.test(trimmed)) {
-        throw new Error(`qBittorrent add failed: HTTP ${response.status} ${trimmed}`);
+      // "Fails." and 415 (not a torrent file) say the torrent was not added; any
+      // other error leaves that open.
+      const failure = `qBittorrent add failed: HTTP ${response.status} ${trimmed}`;
+      if (response.status === 415 || /^fails\.?$/iu.test(trimmed)) {
+        throw new TorrentRejectedError(failure);
+      }
+      if (!response.ok) {
+        throw new Error(failure);
       }
 
       const magnetHash = infoHashFromLink(options.urls);
@@ -257,7 +316,7 @@ export function createQbittorrentAdapter(
         return magnetHash;
       }
       if (looksLikeInfoHash(trimmed)) {
-        return trimmed.toLowerCase();
+        return normalizeInfoHash(trimmed);
       }
       const matched = await findAddedTorrent({
         category: options.category,
@@ -292,38 +351,22 @@ export function createQbittorrentAdapter(
       const form = new FormData();
       form.append("category", options.category);
       form.append("savePath", options.savePath);
-      await fetchFn(joinUrl(baseUrl, "/api/v2/torrents/createCategory"), {
-        method: "POST",
-        headers: cookieHeader(),
-        body: form,
-      });
+      await command("/api/v2/torrents/createCategory", form);
     },
 
     async pauseTorrent(hash: string): Promise<void> {
-      await fetchFn(joinUrl(baseUrl, "/api/v2/torrents/pause"), {
-        method: "POST",
-        headers: cookieHeader(),
-        body: torrentHashBody(hash),
-      });
+      await renamedCommand("/api/v2/torrents/stop", "/api/v2/torrents/pause", hash);
     },
 
     async resumeTorrent(hash: string): Promise<void> {
-      await fetchFn(joinUrl(baseUrl, "/api/v2/torrents/resume"), {
-        method: "POST",
-        headers: cookieHeader(),
-        body: torrentHashBody(hash),
-      });
+      await renamedCommand("/api/v2/torrents/start", "/api/v2/torrents/resume", hash);
     },
 
     async deleteTorrent(hash: string, deleteFiles: boolean): Promise<void> {
       const body = new URLSearchParams();
       body.set("hashes", hash);
-      body.set("delete_files", String(deleteFiles));
-      await fetchFn(joinUrl(baseUrl, "/api/v2/torrents/delete"), {
-        method: "POST",
-        headers: cookieHeader(),
-        body,
-      });
+      body.set("deleteFiles", String(deleteFiles));
+      await command("/api/v2/torrents/delete", body);
     },
   };
 }

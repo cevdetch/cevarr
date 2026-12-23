@@ -8,6 +8,7 @@ import { createLibraryRepository } from "../../core/library/repository";
 import { redirectWithFlash } from "../flash";
 import { errorPage, formValue, page } from "./responses";
 import { scanPage, scanService, scanSessionPage } from "./scan";
+import { isLibraryModule } from "../../core/libraries";
 
 export interface ScanRoutesDeps {
   readonly db: Database;
@@ -27,7 +28,7 @@ export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia 
       const moduleRaw = formValue(form, "module");
       const rootFolderIdRaw = formValue(form, "rootFolderId");
       if (
-        (moduleRaw !== "tv" && moduleRaw !== "movies") ||
+        !isLibraryModule(moduleRaw) ||
         rootFolderIdRaw === null ||
         rootFolderIdRaw.trim() === ""
       ) {

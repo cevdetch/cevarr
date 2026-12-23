@@ -11,13 +11,16 @@ export { APP_SETTINGS, createSettingsService } from "./settings";
 export type { SettingDefinition, SettingsService } from "./settings";
 export { createModuleRegistry, ModuleRegistryError } from "./module-registry";
 export type { ModuleRegistry, ModuleRegistryOptions } from "./module-registry";
+export { LIBRARIES, isLibraryModule, libraryFor, moduleForItemType } from "./libraries";
+export type { LibraryDefinition, LibraryModule } from "./libraries";
 export type {
   AppEventName,
+  AppEvents,
+  PublishEvent,
   EventSubscription,
   JobDefinition,
   ModuleContext,
   ModuleManifest,
-  ModuleService,
   NavEntry,
   SettingsSchema,
 } from "./modules";
@@ -28,13 +31,18 @@ export type { TvdbClient, TvdbEpisode } from "./metadata/tvdb";
 export { matchTvdbEpisodes, translateEpisode } from "./metadata/mapping";
 export {
   normalizeTitle,
-  parseSeasonEpisode,
   matchMovie,
   matchTvRelease,
   matchRelease,
   sameEpisode,
-  resolveEpisode,
 } from "./releases/matcher";
+export {
+  createGrabDecision,
+  type GrabDecision,
+  type GrabPlan,
+  type GrabTarget,
+  type PlannedGrab,
+} from "./releases/grab-decision";
 export type { Release } from "./indexers/types";
 export type {
   ItemRow,
@@ -80,10 +88,8 @@ export { createReleasesRepository } from "./releases/repository";
 export { createDownloadService } from "./downloads/service";
 export type { DownloadService } from "./downloads/service";
 export type { DownloadRepository } from "./downloads/types";
-export type { DownloadClient, DownloadRegistry, TorrentInfo } from "./downloads/types";
 export { createDownloadRepository } from "./downloads/repository";
-export { createDownloadRegistry } from "./downloads/registry";
-export type { QbittorrentAdapterOptions } from "./downloads/qbittorrent";
+export type { QbittorrentAdapterOptions, TorrentInfo } from "./downloads/qbittorrent";
 export { createQbittorrentAdapter } from "./downloads/qbittorrent";
 export type {
   ImportMode,
@@ -92,17 +98,24 @@ export type {
   ImportedFile,
   MediaFileRow,
 } from "./import/types";
-export { createImportPipeline } from "./import/service";
+export { createImportPipeline, isSampleOrExtra } from "./import/service";
 export type { ImportPipeline, ImportSettings } from "./import/service";
 export type { ImportFs } from "./import/executor";
 export { createMediaFilesRepository } from "./import/repository";
 export type { MediaFilesRepository } from "./import/repository";
-export { parseRelease, qualityOf, qualityKey, parseQuality } from "./releases/parser";
+export {
+  namedEpisodes,
+  parseRelease,
+  qualityOf,
+  qualityKey,
+  parseQuality,
+} from "./releases/parser";
 export { createSeenReleases } from "./seen-releases";
 export type { SeenReleases } from "./seen-releases";
 export { createScheduler } from "./scheduler";
 export type { JobRegistry, JobRun } from "./scheduler";
-export { createEventBus } from "./events";
+export { connectModuleEvents, createEventBus } from "./events";
+export type { EventBus } from "./events";
 export {
   resolutionRank,
   sourceRank,

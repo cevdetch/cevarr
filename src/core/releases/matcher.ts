@@ -1,6 +1,7 @@
 import type { ItemRow, EpisodeRow } from "../library/repository";
 import type { Release } from "../indexers/types";
 import { parseRelease } from "./parser";
+import type { LibraryModule } from "../libraries";
 
 /**
  * Release → item / release → episode matching.
@@ -13,52 +14,73 @@ import { parseRelease } from "./parser";
  * so the matcher is pure and unit-testable without a DB.
  */
 
-/** Lowercase and strip non-alphanumerics so dot/underscore-separated release
- *  titles match spaced library titles. */
+/** Fold case, accents and "&", then drop everything but letters and digits, so
+ *  dot/underscore-separated release titles compare equal to library titles. */
 export function normalizeTitle(value: string): string {
-  return value.toLowerCase().replaceAll(/[^a-z0-9]+/gu, "");
+  return value
+    .normalize("NFKD")
+    .replaceAll(/\p{M}+/gu, "")
+    .toLowerCase()
+    .replaceAll("&", " and ")
+    .replaceAll(/[^\p{L}\p{N}]+/gu, "");
 }
 
-/** Parse "SxxEyy" coordinates out of a release title, anywhere in the string. */
-export function parseSeasonEpisode(title: string): {
-  readonly season: number | null;
-  readonly episode: number | null;
-} {
-  const seasonMatch = /(?:^|[^\d])S(?<season>\d{1,3})E(?<episode>\d{1,3})(?:[^\d]|$)/iu.exec(title);
-  if (seasonMatch === null) {
-    return { season: null, episode: null };
-  }
-  const { groups } = seasonMatch;
-  return {
-    season: groups?.season === undefined ? null : Number(groups.season),
-    episode: groups?.episode === undefined ? null : Number(groups.episode),
-  };
+/** Leading "[group]" tags are not part of the title. */
+function withoutLeadingTags(title: string): string {
+  return title.replace(/^\s*(?:\[[^\]]*\]\s*)+/u, "");
 }
 
-/** Does this release target this movie? Title must appear (normalized) and
- *  years, when both known, must agree. */
-export function matchMovie(item: ItemRow, release: Release): boolean {
-  const haystack = normalizeTitle(release.title);
-  const title = normalizeTitle(item.title);
-  if (title === "" || !haystack.includes(title)) {
+/** Is `text`, the part of a release name in front of its year or episode
+ *  number, this title? Allows a country suffix and an "AKA" second title. */
+function namesTitle(text: string, title: string): boolean {
+  const name = normalizeTitle(text);
+  const wanted = normalizeTitle(title);
+  if (wanted === "" || !name.startsWith(wanted)) {
     return false;
   }
-  if (item.year === null) {
-    return true;
-  }
-  const parsedYear = parseRelease(release.title).year;
-  return parsedYear === null || parsedYear === item.year;
+  return /^(?:|us|uk|au|ca|nz|aka.+)$/u.test(name.slice(wanted.length));
 }
 
-/** Does this release target any of these TV items? Requires SxE coordinates in
- *  the release title, then a normalized title substring match. */
+const YEAR_TOKEN = /(?<!\d)(?<year>(?:19|20)\d{2})(?!\d)/gu;
+
+/** Does this release target this movie? The text before the movie's year must
+ *  be its title. Without any year in the release, the title must lead it. */
+export function matchMovie(item: ItemRow, release: Release): boolean {
+  const name = withoutLeadingTags(release.title);
+  const years = [...name.matchAll(YEAR_TOKEN)];
+  if (years.length === 0) {
+    const title = normalizeTitle(item.title);
+    return title !== "" && normalizeTitle(name).startsWith(title);
+  }
+  return years.some(
+    (match) =>
+      (item.year === null || Number(match[0]) === item.year) &&
+      namesTitle(name.slice(0, match.index), item.title),
+  );
+}
+
+/** Does this release target any of these TV items? Requires SxE coordinates;
+ *  the text before them must be the series title, optionally with its year. */
 export function matchTvRelease(release: Release, items: readonly ItemRow[]): ItemRow | null {
-  const { season, episode } = parseSeasonEpisode(release.title);
-  if (season === null || episode === null) {
+  const name = withoutLeadingTags(release.title);
+  const coordinates = /(?:^|[^\d])S\d{1,3}E\d{1,3}(?:[^\d]|$)/iu.exec(name);
+  if (coordinates === null) {
     return null;
   }
-  const haystack = normalizeTitle(release.title);
-  return items.find((item) => haystack.includes(normalizeTitle(item.title))) ?? null;
+  const lead = name.slice(0, coordinates.index);
+  const trailingYear = /[^\p{L}\p{N}](?<year>(?:19|20)\d{2})[^\p{L}\p{N}]*$/u.exec(lead);
+  return (
+    items.find((item) => {
+      if (namesTitle(lead, item.title)) {
+        return true;
+      }
+      return (
+        trailingYear !== null &&
+        (item.year === null || Number(trailingYear.groups?.year) === item.year) &&
+        namesTitle(lead.slice(0, trailingYear.index), item.title)
+      );
+    }) ?? null
+  );
 }
 
 /** Match a release against candidate items for a module. Dispatches to movie
@@ -66,7 +88,7 @@ export function matchTvRelease(release: Release, items: readonly ItemRow[]): Ite
 export function matchRelease(
   release: Release,
   candidates: readonly ItemRow[],
-  module: "movies" | "tv",
+  module: LibraryModule,
 ): ItemRow | null {
   if (module === "tv") {
     return matchTvRelease(release, candidates);
@@ -86,15 +108,31 @@ export function sameEpisode(currentTitle: string, release: Release): boolean {
   return parsed.season === current.season && parsed.episode === current.episode;
 }
 
+/** Can this release stand in for a failed one: same movie, same episode, or
+ *  a pack of the same season? */
+export function matchReplacement(item: ItemRow, currentTitle: string, release: Release): boolean {
+  if (item.module === "movies") {
+    return matchMovie(item, release);
+  }
+  const current = parseRelease(currentTitle);
+  if (current.season !== null && current.episode !== null) {
+    return matchTvRelease(release, [item]) !== null && sameEpisode(currentTitle, release);
+  }
+  const parsed = parseRelease(release.title);
+  const title = normalizeTitle(item.title);
+  return (
+    title !== "" &&
+    normalizeTitle(withoutLeadingTags(release.title)).startsWith(title) &&
+    parsed.season === current.season &&
+    parsed.episode === null
+  );
+}
+
 /**
  * Resolve release coordinates (TVDB numbering) to a stored library episode.
  * Exact TVDB match first; identity (TMDB numbers) as fallback so unmapped
  * series behave exactly as before. `seasonNumbers` maps season row id →
  * season number (the library repository's `findSeasonsBySeries` shape).
- *
- * Aliased as `resolveEpisode` in this module; `translateEpisode` remains the
- * established name re-exported from `metadata/mapping` for callers that import
- * it directly during incremental migration.
  */
 export function translateEpisode(options: {
   readonly episodes: readonly EpisodeRow[];
@@ -118,6 +156,3 @@ export function translateEpisode(options: {
     ) ?? null
   );
 }
-
-/** Alias of {@link translateEpisode} — the canonical name in this module. */
-export const resolveEpisode = translateEpisode;

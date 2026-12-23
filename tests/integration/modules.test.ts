@@ -1,3 +1,4 @@
+/* eslint-disable import/max-dependencies -- the test wires the services under test */
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   createApp,
@@ -20,6 +21,7 @@ import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { ALL_MODULES } from "../../src/modules";
 import { withShellRoutes } from "../../src/ui/routes";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
 
@@ -93,6 +95,7 @@ function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof cre
     app.use(
       manifest.routes({
         db: database.db,
+        grabDecision: testGrabDecision(database.db),
         config,
         logger,
         settings,

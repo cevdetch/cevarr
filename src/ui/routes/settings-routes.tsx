@@ -11,8 +11,7 @@ import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createLibraryRepository } from "../../core/library/repository";
 import {
   createReleasesRepository,
-  defaultMovieProfile,
-  defaultTvProfile,
+  defaultProfileFor,
   isCustomFormatCondition,
   type CustomFormatCondition,
 } from "../../core/releases";
@@ -30,6 +29,7 @@ import {
   type JobsBridge,
 } from "./settings";
 import { errorPage, formValue, page } from "./responses";
+import { isLibraryModule, NAV_ORDER_MODULES } from "../../core/libraries";
 
 export interface SettingsRoutesDeps {
   readonly db: Database;
@@ -188,8 +188,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           400,
         );
       }
-      const mediaScope =
-        mediaScopeRaw === "movies" || mediaScopeRaw === "tv" ? mediaScopeRaw : "both";
+      const mediaScope = isLibraryModule(mediaScopeRaw) ? mediaScopeRaw : "both";
       try {
         createIndexerRegistry(deps.db, deps.logger, deps.settings).add({
           name,
@@ -281,8 +280,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           "Indexers",
         );
       }
-      const mediaScope =
-        mediaScopeRaw === "movies" || mediaScopeRaw === "tv" ? mediaScopeRaw : "both";
+      const mediaScope = isLibraryModule(mediaScopeRaw) ? mediaScopeRaw : "both";
       registry.update(id, {
         name,
         url,
@@ -580,7 +578,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const form = await request.formData();
       const module = formValue(form, "module");
       const path = formValue(form, "path")?.trim() ?? "";
-      if ((module !== "tv" && module !== "movies") || path === "") {
+      if (!isLibraryModule(module) || path === "") {
         return page(
           deps,
           asString(
@@ -626,7 +624,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
     .post("/settings/root-folders/:id/delete", ({ params }): Response => {
       const id = Number(params.id);
       const library = createLibraryRepository(deps.db);
-      const folders = [...library.findRootFolders("tv"), ...library.findRootFolders("movies")];
+      const folders = NAV_ORDER_MODULES.flatMap((module) => library.findRootFolders(module));
       const folder = folders.find((candidate) => candidate.id === id);
       if (folder === undefined) {
         return errorPage(
@@ -651,7 +649,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const form = await request.formData();
       const name = formValue(form, "name")?.trim() ?? "";
       const mediaType = formValue(form, "mediaType");
-      if (name === "" || (mediaType !== "tv" && mediaType !== "movies")) {
+      if (name === "" || !isLibraryModule(mediaType)) {
         return page(
           deps,
           asString(
@@ -668,7 +666,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           400,
         );
       }
-      const template = mediaType === "movies" ? defaultMovieProfile() : defaultTvProfile();
+      const template = defaultProfileFor(mediaType);
       createReleasesRepository(deps.db).createQualityProfile({
         name,
         mediaType,
@@ -1187,7 +1185,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
     .post("/settings/library/unmonitor-wanted", async ({ request }): Promise<Response> => {
       const form = await request.formData();
       const moduleField = formValue(form, "module")?.trim() ?? "";
-      const scope = moduleField === "movies" || moduleField === "tv" ? moduleField : undefined;
+      const scope = isLibraryModule(moduleField) ? moduleField : undefined;
       const library = createLibraryRepository(deps.db);
       const wantedIds = library.findWantedItemIds(scope);
       const previous = new Map<number, boolean>(wantedIds.map((id) => [id, true]));

@@ -2,6 +2,7 @@ import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import { parseXml, findChildren, findChild, childText, type XmlNode } from "./xml";
 import type { IndexerAdapter, IndexerCaps, IndexerCategory, Release, SearchOptions } from "./types";
+import type { LibraryModule } from "../libraries";
 
 function parseInt(value: string, fallback = 0): number {
   const parsed = Number(value);
@@ -122,19 +123,21 @@ function mapRelease(item: XmlNode, label: string): Release | null {
   };
 }
 
+const DEFAULT_TIMEOUT_MS = 15_000;
+
 export interface TorznabAdapterOptions {
   readonly id: string;
   readonly adapterName: string;
   readonly url: string;
   readonly apiKey: string | null;
-  readonly mediaScope: "movies" | "tv" | "both";
+  readonly mediaScope: LibraryModule | "both";
   readonly logger: Logger;
   readonly settings: SettingsService;
   readonly fetch?: typeof globalThis.fetch;
 }
 
 export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAdapter {
-  const { id, adapterName, url, apiKey, mediaScope, fetch: providedFetch } = options;
+  const { id, adapterName, url, apiKey, mediaScope, settings, fetch: providedFetch } = options;
   const fetch = providedFetch ?? globalThis.fetch;
 
   function buildUrl(params: readonly [string, string][]): string {
@@ -150,7 +153,10 @@ export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAda
 
   async function getXml(queryParams: readonly [string, string][]): Promise<XmlNode | null> {
     const requestUrl = buildUrl(queryParams);
-    const response = await fetch(requestUrl);
+    const timeoutMs = Number(settings.get("indexers.searchTimeoutMs") ?? DEFAULT_TIMEOUT_MS);
+    const response = await fetch(requestUrl, {
+      signal: AbortSignal.timeout(timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS),
+    });
     if (!response.ok) {
       throw new Error(`Torznab request failed: ${response.status}`);
     }
@@ -231,7 +237,9 @@ export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAda
       return releases;
     },
     rssFeed: async (params?: { readonly query?: string }): Promise<Release[]> => {
-      const feedParams: [string, string][] = [["t", "rss"]];
+      // Torznab has no separate feed function: a search without a query
+      // returns the newest releases.
+      const feedParams: [string, string][] = [["t", "search"]];
       if (params?.query !== undefined && params.query !== "") {
         feedParams.push(["q", params.query]);
       }

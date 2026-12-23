@@ -8,6 +8,7 @@ import {
   createModuleRegistry,
   createDownloadRepository,
   createDownloadService,
+  createGrabDecision,
   createImportPipeline,
   createIndexerRegistry,
   createLibraryRepository,
@@ -23,10 +24,11 @@ import { createAuthService } from "./core/auth/auth";
 import { withAuthRoutes } from "./core/auth/routes";
 import { APP_SETTINGS, createSettingsService } from "./core/settings";
 import { createScheduler, type JobRegistry } from "./core/scheduler";
-import { createJobHandlers } from "./core/job-handlers";
+import { indexersHealth, jobsCleanup, sessionsCleanup } from "./core/job-handlers";
+import { LIBRARY_MODULES, libraryFor } from "./core/libraries";
 import { ALL_MODULES } from "./modules";
 import { downloadsRoutes } from "./modules/downloads/routes";
-import { createEventBus } from "./core/events";
+import { connectModuleEvents, createEventBus } from "./core/events";
 import { withShellRoutes } from "./ui/routes";
 
 export interface CreateCevarrAppDeps {
@@ -53,19 +55,21 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     config.modules.length === 0 && !existsSync(config.configPath)
       ? ALL_MODULES.map((manifest) => manifest.id)
       : config.modules;
-  const registry = createModuleRegistry({
-    manifests: ALL_MODULES,
-    activeIds,
-  });
-
-  const auth = createAuthService();
-  const settings = createSettingsService(db, [
+  const appSettings = [
     ...APP_SETTINGS,
     { key: "indexers.maxConcurrentSearches", default: "3" },
     { key: "indexers.searchTimeoutMs", default: "15000" },
     { key: "indexers.disableAfterFailures", default: "3" },
     { key: "indexers.resultCacheMs", default: "60000" },
-  ]);
+  ];
+  const registry = createModuleRegistry({
+    manifests: ALL_MODULES,
+    activeIds,
+    appSettings,
+  });
+
+  const auth = createAuthService();
+  const settings = createSettingsService(db, [...appSettings, ...registry.settings]);
 
   const metadata = createTmdbClient({ db, settings, logger });
   const tvdb = createTvdbClient({ db, settings, logger });
@@ -85,10 +89,11 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     clientBaseUrl !== "" &&
     downloads.listDownloadClients().length === 0
   ) {
-    const categoryMap = [
-      { module: "movies", category: Bun.env.CEVARR_DOWNLOAD_CLIENT_CATEGORY_MOVIES ?? "movies" },
-      { module: "tv", category: Bun.env.CEVARR_DOWNLOAD_CLIENT_CATEGORY_TV ?? "tv" },
-    ].filter((entry) => entry.category !== "");
+    const categoryMap = LIBRARY_MODULES.map((module) => {
+      const definition = libraryFor(module);
+      const category = Bun.env[definition.downloadCategoryEnv] ?? definition.downloadCategory;
+      return { module, category };
+    }).filter((entry) => entry.category !== "");
     try {
       const created = downloads.createDownloadClient({
         name: clientName,
@@ -110,13 +115,27 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     }
   }
 
+  const eventBus = createEventBus();
   const importPipeline = createImportPipeline({
     db,
     downloads,
     library,
     settings,
+    publish: eventBus.publish,
+  });
+  const seenReleases = createSeenReleases(db);
+  const grabDecision = createGrabDecision({
+    db,
+    library,
+    releases,
+    downloads,
+    indexers,
+    seenReleases,
+    settings,
+    logger,
   });
   const downloadsService = createDownloadService({
+    grabDecision,
     db,
     downloads,
     library,
@@ -154,6 +173,9 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       // eslint-disable-next-line eslint/require-await -- returns a promise; Elysia awaits it
       authenticate: async (username, password) => auth.authenticate(db, username, password),
       createSession: (userId) => auth.createSession(db, userId),
+      destroySession: (sessionId) => {
+        auth.destroySession(db, sessionId);
+      },
     }),
   );
 
@@ -176,9 +198,6 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     }),
   );
 
-  const seenReleases = createSeenReleases(db);
-  const eventBus = createEventBus();
-
   const moduleContext = {
     db,
     config,
@@ -193,14 +212,15 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     downloadsService,
     importPipeline,
     seenReleases,
+    grabDecision,
     publish: eventBus.publish,
   };
+  connectModuleEvents({ bus: eventBus, modules: registry.modules, context: moduleContext });
 
   const scheduler = createScheduler({ db, logger });
   for (const job of registry.jobs) {
     scheduler.register(job);
   }
-  const handlers = createJobHandlers("tv");
   scheduler.register({
     name: "downloads.poll",
     intervalMs: 10_000,
@@ -211,27 +231,18 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   });
   scheduler.register({
     name: "indexers.health",
-    intervalMs: 60_000,
-    handler: async (context): Promise<Record<string, unknown>> => {
-      const result = await handlers.indexersHealth(context);
-      return result;
-    },
+    intervalMs: 60 * 60 * 1000,
+    handler: indexersHealth,
   });
   scheduler.register({
     name: "sessions.cleanup",
-    intervalMs: 60_000,
-    handler: async (context): Promise<Record<string, unknown>> => {
-      const result = await handlers.sessionsCleanup(context);
-      return result;
-    },
+    intervalMs: 60 * 60 * 1000,
+    handler: sessionsCleanup,
   });
   scheduler.register({
     name: "jobs.cleanup",
     intervalMs: 24 * 60 * 60 * 1000,
-    handler: async (context): Promise<Record<string, unknown>> => {
-      const result = await handlers.jobsCleanup(context);
-      return result;
-    },
+    handler: jobsCleanup,
   });
 
   app.use(

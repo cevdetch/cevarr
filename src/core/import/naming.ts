@@ -1,20 +1,23 @@
+import { libraryFor, type LibraryModule } from "../libraries";
 import type { ItemRow } from "../library/repository";
 
 const ILLEGAL_WINDOWS_CHARS = /[<>:"|?*]/gu;
 const ILLEGAL_RESERVED_NAMES =
   /^(?<reserved>CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.(?<ext>.*))?$/iu;
+const PATH_SEPARATORS = /[/\\]/gu;
 const TRAILING_DOTS_OR_SPACES = /[. ]+$/u;
 const MULTI_SPACE = /\s+/gu;
 
-const DEFAULT_MOVIE_TEMPLATE = "{{title}} ({{year}})/{{title}} ({{year}}) - {{quality}}.{{ext}}";
-const DEFAULT_TV_TEMPLATE =
-  "{{series}}/Season {{seasonNumber}}/{{series}} - S{{seasonNumber:2}}E{{episodeNumber:2}} - {{episodeTitle}}.{{ext}}";
-
 interface NamingOptions {
   readonly item: ItemRow;
-  readonly module: "movies" | "tv";
+  readonly module: LibraryModule;
   readonly season?: { readonly seasonNumber: number } | null;
-  readonly episode?: { readonly episodeNumber: number; readonly title: string } | null;
+  readonly episode?: {
+    readonly episodeNumber: number;
+    /** Set when one file holds a run of episodes, from episodeNumber on. */
+    readonly lastEpisodeNumber?: number;
+    readonly title: string;
+  } | null;
   readonly quality: string | null;
   readonly extension: string;
   readonly template?: string | null;
@@ -22,6 +25,7 @@ interface NamingOptions {
 
 function sanitizeComponent(component: string): string {
   let sanitized = component
+    .replaceAll(PATH_SEPARATORS, "-")
     .replaceAll(ILLEGAL_WINDOWS_CHARS, "")
     .replaceAll(MULTI_SPACE, " ")
     .trim();
@@ -37,10 +41,6 @@ function sanitizeComponent(component: string): string {
   }
 
   return sanitized;
-}
-
-function defaultTemplate(module: "movies" | "tv"): string {
-  return module === "movies" ? DEFAULT_MOVIE_TEMPLATE : DEFAULT_TV_TEMPLATE;
 }
 
 function formatToken(
@@ -68,7 +68,7 @@ export function renderName(options: NamingOptions): string {
   const { item, module, season, episode, quality, extension, template: customTemplate } = options;
   const template: string =
     customTemplate === null || customTemplate === undefined || customTemplate === ""
-      ? defaultTemplate(module)
+      ? libraryFor(module).namingTemplate
       : customTemplate;
 
   const title = sanitizeComponent(item.title);
@@ -78,6 +78,7 @@ export function renderName(options: NamingOptions): string {
   let seasonNumber = 0;
   let episodeNumber = 0;
   let episodeTitle = "";
+  let lastEpisodeNumber: number | null = null;
 
   if (season !== undefined && season !== null) {
     ({ seasonNumber } = season);
@@ -85,6 +86,7 @@ export function renderName(options: NamingOptions): string {
   if (episode !== undefined && episode !== null) {
     const { episodeNumber: num, title: epTitle } = episode;
     episodeNumber = num;
+    lastEpisodeNumber = episode.lastEpisodeNumber ?? null;
     episodeTitle = sanitizeComponent(epTitle);
   }
 
@@ -99,9 +101,14 @@ export function renderName(options: NamingOptions): string {
     episodeTitle,
   };
 
-  return template.replaceAll(/\{\{(?<token>[^{}]+)\}\}/gu, (_match, token: string) =>
-    formatToken(token.trim(), context),
-  );
+  return template.replaceAll(/\{\{(?<token>[^{}]+)\}\}/gu, (_match, token: string) => {
+    const name = token.trim();
+    const text = formatToken(name, context);
+    // A run of episodes reads 01-E02.
+    return lastEpisodeNumber !== null && name.split(":")[0] === "episodeNumber"
+      ? `${text}-E${formatToken(name, { ...context, episodeNumber: lastEpisodeNumber })}`
+      : text;
+  });
 }
 
 export function buildDestinationPath(rootFolder: string, relativeName: string): string {
@@ -110,4 +117,4 @@ export function buildDestinationPath(rootFolder: string, relativeName: string): 
     : `${rootFolder}/${relativeName}`;
 }
 
-export { DEFAULT_MOVIE_TEMPLATE, DEFAULT_TV_TEMPLATE, sanitizeComponent };
+export { sanitizeComponent };

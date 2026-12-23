@@ -26,6 +26,7 @@ import { ALL_MODULES } from "../../src/modules";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
 import { withShellRoutes } from "../../src/ui/routes";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
 
@@ -231,6 +232,7 @@ function bootAll(options?: { readonly downloadsService?: DownloadService }): {
     app.use(
       manifest.routes({
         db: database.db,
+        grabDecision: testGrabDecision(database.db),
         config,
         logger,
         settings,
@@ -1607,6 +1609,7 @@ describe("calendar, history, and queue retry", () => {
       app.use(
         manifest.routes({
           db: database.db,
+          grabDecision: testGrabDecision(database.db),
           config: testConfig(database.directory, ["tv"]),
           logger,
           settings,

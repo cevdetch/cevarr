@@ -1,0 +1,54 @@
+import type { Release } from "../indexers/types";
+import type { GrabDecision, PlannedGrab } from "../releases/grab-decision";
+import { AlreadyGrabbedError } from "./already-grabbed-error";
+import { TorrentRejectedError } from "./qbittorrent";
+import { type DownloadService, GrabReservedError } from "./service";
+
+interface GrabContext {
+  readonly grabDecision: GrabDecision;
+  readonly downloadsService: DownloadService;
+}
+
+/**
+ * The one way an automatic search grabs what it planned. Returns the release
+ * grabbed, or null when the target is no longer wanted or another grab holds
+ * it; other failures are thrown. The fallbacks are tried in order, moving on
+ * only when nothing can have been added.
+ */
+export async function grabIfStillWanted(
+  context: GrabContext,
+  planned: PlannedGrab,
+): Promise<Release | null> {
+  const { target, release, indexerId, fallbacks } = planned;
+  const wanted = context.grabDecision
+    .wantedTargets(target.itemId)
+    .some(
+      (entry) => entry.episodeId === target.episodeId && entry.upgradeFrom === target.upgradeFrom,
+    );
+  if (!wanted) {
+    return null;
+  }
+  // No await between the check above and this call: grab reserves the target first.
+  try {
+    await context.downloadsService.grab({
+      itemId: target.itemId,
+      releaseTitle: release.title,
+      link: release.link ?? "",
+      indexerId,
+      ...(target.episodeId === null ? {} : { episodeId: target.episodeId }),
+      automatic: true,
+    });
+    return release;
+  } catch (error) {
+    if (error instanceof GrabReservedError) {
+      return null;
+    }
+    const turnedDown =
+      error instanceof TorrentRejectedError || error instanceof AlreadyGrabbedError;
+    const [next, ...rest] = fallbacks;
+    if (turnedDown && next !== undefined) {
+      return grabIfStillWanted(context, { target, ...next, fallbacks: rest });
+    }
+    throw error;
+  }
+}
