@@ -181,6 +181,91 @@ describe("subtitle pages", () => {
     expect(pages.db.query("SELECT 1 FROM subtitle_blocklist").all()).toEqual([]);
   });
 
+  test("the results open on a missing language, with the others one click away", async () => {
+    const pages = bootPages();
+    const itemId = pages.addMovie("Arrival");
+    const video = pages.importVideo(itemId);
+    pages.wishLanguages("en", "tr");
+    writeFileSync(sidecar(video, "en"), "subtitle");
+    const base = `/subtitles/files/${String(videoOf(pages.db, itemId).id)}`;
+    pages.provider.results = [
+      candidate({ fileId: "1", releaseName: "English.Release" }),
+      candidate({ fileId: "2", language: "tr", releaseName: "Turkish.Release" }),
+    ];
+    await pages.send(`${base}/search`, {});
+
+    const missing = await text(pages.send(base));
+    const english = await text(pages.send(`${base}?language=en`));
+    const all = await text(pages.send(`${base}?language=all`));
+    const unknown = await text(pages.send(`${base}?language=%3Cb%3E`));
+
+    expect(missing).toContain("Turkish.Release");
+    expect(missing).not.toContain("English.Release");
+    expect(missing).toContain("?language=en#results");
+    expect(english).toContain("English.Release");
+    expect(english).not.toContain("Turkish.Release");
+    expect(all).toContain("English.Release");
+    expect(all).toContain("Turkish.Release");
+    expect(unknown).toContain("Turkish.Release");
+    expect(unknown).not.toContain("English.Release");
+  });
+
+  test("a missing language without results says so", async () => {
+    const pages = bootPages();
+    const itemId = pages.addMovie("Arrival");
+    const video = pages.importVideo(itemId);
+    pages.wishLanguages("en", "tr");
+    writeFileSync(sidecar(video, "en"), "subtitle");
+    const base = `/subtitles/files/${String(videoOf(pages.db, itemId).id)}`;
+    await pages.send(`${base}/search`, {});
+
+    const html = await text(pages.send(base));
+
+    expect(html).toContain("No Turkish subtitles were found.");
+    expect(html).toContain("?language=en#results");
+  });
+
+  test("forced results are listed apart and the best match is marked", async () => {
+    const pages = bootPages();
+    const itemId = pages.addMovie("Arrival");
+    pages.importVideo(itemId);
+    pages.wishLanguages("en");
+    const base = `/subtitles/files/${String(videoOf(pages.db, itemId).id)}`;
+    pages.provider.results = [
+      candidate({ fileId: "1", forced: true, releaseName: "Forced.Release" }),
+      candidate({ fileId: "2" }),
+      candidate({ fileId: "3" }),
+    ];
+    await pages.send(`${base}/search`, {});
+
+    const html = await text(pages.send(base));
+
+    expect(html.match(/>Best match</gu)).toHaveLength(1);
+    expect(html.indexOf("Forced.Release")).toBeGreaterThan(html.indexOf("<details"));
+    expect(html).toContain('data-sort-key="release"');
+  });
+
+  test("a download keeps the language shown and marks the saved result", async () => {
+    const pages = bootPages();
+    const itemId = pages.addMovie("Arrival");
+    pages.importVideo(itemId);
+    pages.wishLanguages("en", "tr");
+    const base = `/subtitles/files/${String(videoOf(pages.db, itemId).id)}`;
+    pages.provider.results = [candidate({ fileId: "2", language: "tr" })];
+    await pages.send(`${base}/search`, {});
+
+    const response = await pages.send(`${base}/download`, {
+      key: "opensubtitles:2",
+      shown: "tr",
+    });
+    const location = response.headers.get("location") ?? "";
+    const html = await text(pages.send(location));
+
+    expect(location).toBe(`${base}?language=tr`);
+    expect(html).toContain(">Saved<");
+    expect(html).not.toContain(">Download<");
+  });
+
   test("the file page says until when a file is left alone", async () => {
     const pages = bootPages();
     const itemId = pages.addMovie("Arrival");

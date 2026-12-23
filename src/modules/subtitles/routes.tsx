@@ -17,7 +17,7 @@ import {
   VARIANTS,
 } from "./settings";
 import type { SubtitleWish } from "./types";
-import { historyView, overviewPage, settingsView, videoPage } from "./views";
+import { ALL_LANGUAGES, historyView, overviewPage, settingsView, videoPage } from "./views";
 
 const PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 200;
@@ -85,6 +85,13 @@ function saveSettings(settings: SettingsService, form: Form): boolean {
   return true;
 }
 
+/** The result language a page or form asks for; null for none or an unknown one. */
+function shownLanguage(value: string | null | undefined): string | null {
+  return value === ALL_LANGUAGES || (typeof value === "string" && isSubtitleLanguage(value))
+    ? value
+    : null;
+}
+
 function report(location: string, result: ActionResult): Response {
   return redirectWithFlash(location, {
     type: result.ok ? "success" : "error",
@@ -112,12 +119,14 @@ export function subtitlesRoutes(context: ModuleContext, service: SubtitleService
   async function onFile(
     id: string,
     action: (mediaFileId: number) => Promise<ActionResult>,
+    shown: string | null = null,
   ): Promise<Response> {
     const mediaFileId = Number(id);
     if (service.repository.findVideo(mediaFileId) === null) {
       return notFound();
     }
-    return report(`/subtitles/files/${String(mediaFileId)}`, await action(mediaFileId));
+    const query = shown === null ? "" : `?language=${encodeURIComponent(shown)}`;
+    return report(`/subtitles/files/${String(mediaFileId)}${query}`, await action(mediaFileId));
   }
 
   return (
@@ -186,11 +195,20 @@ export function subtitlesRoutes(context: ModuleContext, service: SubtitleService
           message: started ? "Search started." : "A search is already running.",
         });
       })
-      .get("/subtitles/files/:mediaFileId", async ({ params }): Promise<Response> => {
+      .get("/subtitles/files/:mediaFileId", async ({ params, request }): Promise<Response> => {
         const view = await service.view(Number(params.mediaFileId));
+        const requested = shownLanguage(new URL(request.url).searchParams.get("language"));
         return view === null
           ? notFound()
-          : render(videoPage(view, service.sources(), timezone()), view.video.title);
+          : render(
+              videoPage({
+                view,
+                sources: service.sources(),
+                timezone: timezone(),
+                requested,
+              }),
+              view.video.title,
+            );
       })
       // eslint-disable-next-line eslint/require-await -- returns onFile's promise, which Elysia awaits
       .post("/subtitles/files/:mediaFileId/search", async ({ params }): Promise<Response> =>
@@ -199,17 +217,27 @@ export function subtitlesRoutes(context: ModuleContext, service: SubtitleService
       .post(
         "/subtitles/files/:mediaFileId/download",
         async ({ params, request }): Promise<Response> => {
-          const key = formValue(await request.formData(), "key") ?? "";
-          // eslint-disable-next-line typescript/promise-function-async -- forwards to an async call
-          return onFile(params.mediaFileId, (id) => service.manualDownload(id, key));
+          const form = await request.formData();
+          const key = formValue(form, "key") ?? "";
+          return onFile(
+            params.mediaFileId,
+            // eslint-disable-next-line typescript/promise-function-async -- forwards to an async call
+            (id) => service.manualDownload(id, key),
+            shownLanguage(formValue(form, "shown")),
+          );
         },
       )
       .post(
         "/subtitles/files/:mediaFileId/allow",
         async ({ params, request }): Promise<Response> => {
-          const key = formValue(await request.formData(), "key") ?? "";
-          // eslint-disable-next-line eslint/require-await -- onFile takes an asynchronous action
-          return onFile(params.mediaFileId, async (id) => service.allowAgain(id, key));
+          const form = await request.formData();
+          const key = formValue(form, "key") ?? "";
+          return onFile(
+            params.mediaFileId,
+            // eslint-disable-next-line eslint/require-await -- onFile takes an asynchronous action
+            async (id) => service.allowAgain(id, key),
+            shownLanguage(formValue(form, "shown")),
+          );
         },
       )
       .post(

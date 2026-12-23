@@ -41,6 +41,9 @@ const REASON_LABELS: Record<ChoiceReason, string> = {
   belowMinimumMatch: "Below the minimum match",
 };
 
+/** The choice that shows the results of every language. */
+export const ALL_LANGUAGES = "all";
+
 /** Blank rows offered below the chosen languages. */
 const SPARE_ROWS = 2;
 
@@ -320,41 +323,210 @@ function existingRows(view: VideoView, sources: readonly SourceStatus[]): string
   });
 }
 
+/** Results a wanted language cannot take as they are, listed apart from the rest. */
+function isUnsuitable({ choice }: SearchResult): boolean {
+  return (
+    choice.reason !== null &&
+    choice.reason !== "needsHash" &&
+    choice.reason !== "belowMinimumMatch" &&
+    choice.reason !== "blocklisted"
+  );
+}
+
+function languageLabel(language: string): string {
+  return languageName(language) ?? language;
+}
+
+interface ResultList {
+  readonly view: VideoView;
+  readonly sources: readonly SourceStatus[];
+  /** The language shown, or `ALL_LANGUAGES`. */
+  readonly shown: string;
+}
+
 function resultRow(
-  mediaFileId: number,
+  { view, sources, shown }: ResultList,
   { wish, choice }: SearchResult,
-  sources: readonly SourceStatus[],
+  { rank, best }: { readonly rank: number; readonly best: boolean },
 ): string {
   const { candidate } = choice;
+  const saved = view.own.some(
+    (row) => row.provider === candidate.provider && row.providerFileId === candidate.fileId,
+  );
   const [action, label] =
     choice.reason === "blocklisted" ? ["allow", "Allow again"] : ["download", "Download"];
   const flags = [
     candidate.hearingImpaired ? "SDH" : null,
-    candidate.forced ? "Forced" : null,
-    choice.reason === null ? null : REASON_LABELS[choice.reason],
+    candidate.forced ? "Forced: foreign parts only" : null,
+    choice.reason === null || choice.reason === "forced" ? null : REASON_LABELS[choice.reason],
   ].filter((flag) => flag !== null);
   const url = candidate.url?.startsWith("https://") === true ? candidate.url : null;
+  const source = sourceName(sources, candidate.provider);
   return asString(
     <tr>
-      <td>{escapeHtml(languageName(wish.language) ?? wish.language)}</td>
+      {shown === ALL_LANGUAGES ? <td>{escapeHtml(languageLabel(wish.language))}</td> : undefined}
       <td class="table__mono">
-        {url === null ? (
-          escapeHtml(candidate.releaseName)
-        ) : (
-          <a href={escapeHtml(url)} rel="noreferrer noopener">
-            {escapeHtml(candidate.releaseName)}
-          </a>
-        )}
+        <span data-sort-value={escapeHtml(candidate.releaseName)}>
+          {url === null ? (
+            escapeHtml(candidate.releaseName)
+          ) : (
+            <a href={escapeHtml(url)} rel="noreferrer noopener">
+              {escapeHtml(candidate.releaseName)}
+            </a>
+          )}
+        </span>
       </td>
-      <td class="nowrap">{escapeHtml(sourceName(sources, candidate.provider))}</td>
-      <td>{LEVEL_LABELS[choice.level]}</td>
+      <td class="nowrap">{escapeHtml(source)}</td>
+      <td class="nowrap">
+        <span data-sort-value={String(rank)}>
+          {LEVEL_LABELS[choice.level]}{" "}
+          {best ? <span class="badge badge--success">Best match</span> : undefined}
+        </span>
+      </td>
       <td>{escapeHtml(flags.join(", "))}</td>
       <td>
-        {postButton(`${filePath(mediaFileId)}/${action}`, label, {
-          key: candidateKey(candidate),
-        })}
+        {saved ? (
+          <span class="badge badge--info">Saved</span>
+        ) : (
+          postButton(`${filePath(view.video.mediaFileId)}/${action}`, label, {
+            key: candidateKey(candidate),
+            shown,
+          })
+        )}
       </td>
     </tr>,
+  );
+}
+
+function sortHeading(
+  key: string,
+  label: string,
+  { text = true, sorted = false }: { readonly text?: boolean; readonly sorted?: boolean } = {},
+): string {
+  return asString(
+    <th aria-sort={sorted ? "descending" : "none"}>
+      <button
+        type="button"
+        class="sort-button"
+        data-sort-key={key}
+        data-sort-type={text ? "text" : undefined}
+      >
+        {label}{" "}
+        <span class="sort-arrow" aria-hidden="true">
+          {sorted ? "↓" : "↕"}
+        </span>
+      </button>
+    </th>,
+  );
+}
+
+/** A table of results in the order given, best first. */
+function resultTable(list: ResultList, results: readonly SearchResult[]): string {
+  const praised = new Set<string>();
+  const rows = results.map((result, index) => {
+    const { language, variant } = result.wish;
+    const key = `${language}:${variant}`;
+    const best = result.choice.automatic && !praised.has(key);
+    if (best) {
+      praised.add(key);
+    }
+    return resultRow(list, result, { rank: results.length - index, best });
+  });
+  return asString(
+    <div class="table-wrap">
+      <table class="table mt-4">
+        <thead>
+          <tr>
+            {list.shown === ALL_LANGUAGES ? sortHeading("language", "Language") : undefined}
+            {sortHeading("release", "Release")}
+            {sortHeading("source", "Source")}
+            {sortHeading("match", "Match", { text: false, sorted: true })}
+            <th>Notes</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>{rows.join("")}</tbody>
+      </table>
+    </div>,
+  );
+}
+
+/** The languages to pick from: the missing ones first, then the others found. */
+function languageChips(
+  { view, shown }: ResultList,
+  results: readonly SearchResult[],
+  languages: readonly string[],
+): string {
+  const chip = (value: string, label: string, count: number): string =>
+    asString(
+      <a
+        class={value === shown ? "chip chip--current" : "chip"}
+        href={escapeHtml(
+          `${filePath(view.video.mediaFileId)}?language=${encodeURIComponent(value)}#results`,
+        )}
+        aria-current={value === shown ? "page" : undefined}
+      >
+        {escapeHtml(label)} <span class="chip__count">{String(count)}</span>
+      </a>,
+    );
+  return asString(
+    <nav id="results" class="chips mt-4" aria-label="Result languages">
+      {languages
+        .map((language) =>
+          chip(
+            language,
+            languageLabel(language),
+            results.filter(({ wish }) => wish.language === language).length,
+          ),
+        )
+        .join("")}
+      {languages.length > 1 ? chip(ALL_LANGUAGES, "All", results.length) : undefined}
+    </nav>,
+  );
+}
+
+/** The results of the last search, for the requested language or else a missing one. */
+function resultsCard(
+  view: VideoView,
+  results: readonly SearchResult[],
+  { sources, requested }: { sources: readonly SourceStatus[]; requested: string | null },
+): string {
+  const languages = [
+    ...new Set([...view.missing, ...results.map(({ wish }) => wish)].map((wish) => wish.language)),
+  ];
+  const known =
+    requested !== null && (requested === ALL_LANGUAGES || languages.includes(requested));
+  const shown = known ? requested : (view.missing[0]?.language ?? ALL_LANGUAGES);
+  const list: ResultList = { view, sources, shown };
+  const listed = results.filter(({ wish }) => shown === ALL_LANGUAGES || wish.language === shown);
+  const suitable = listed.filter((result) => !isUnsuitable(result));
+  const unsuitable = listed.filter((result) => isUnsuitable(result));
+  const what = shown === ALL_LANGUAGES ? "" : `${languageLabel(shown)} `;
+  return card(
+    "Search results",
+    String(listed.length),
+    asString(
+      <>
+        {languages.length > 0 ? languageChips(list, results, languages) : undefined}
+        {suitable.length > 0 ? (
+          resultTable(list, suitable)
+        ) : (
+          <p class="text-muted mt-4">
+            {listed.length === 0
+              ? escapeHtml(`No ${what}subtitles were found.`)
+              : escapeHtml(`No ${what}subtitle fits what you chose.`)}
+          </p>
+        )}
+        {unsuitable.length === 0 ? undefined : (
+          <details class="mt-4" open={suitable.length === 0}>
+            <summary>
+              Other results, such as forced or machine translated ({String(unsuitable.length)})
+            </summary>
+            {resultTable(list, unsuitable)}
+          </details>
+        )}
+      </>,
+    ),
   );
 }
 
@@ -377,11 +549,14 @@ function exclusionForm(view: VideoView): string {
   );
 }
 
-export function videoPage(
-  view: VideoView,
-  sources: readonly SourceStatus[],
-  timezone: string,
-): string {
+export function videoPage(options: {
+  readonly view: VideoView;
+  readonly sources: readonly SourceStatus[];
+  readonly timezone: string;
+  /** The language whose results are asked for; null picks one that is missing. */
+  readonly requested: string | null;
+}): string {
+  const { view, sources, timezone } = options;
   const { video } = view;
   const href = moduleHref(video.module, video.itemId);
   const episodes = episodeLabel(video.episodes);
@@ -459,15 +634,7 @@ export function videoPage(
   const results =
     view.results === null
       ? stale
-      : card(
-          "Search results",
-          String(view.results.length),
-          table(
-            ["Language", "Release", "Source", "Match", "Notes", "Actions"],
-            view.results.map((result) => resultRow(video.mediaFileId, result, sources)),
-            "No subtitles were found.",
-          ),
-        );
+      : resultsCard(view, view.results, { sources, requested: options.requested });
   return header + existing + missing + results;
 }
 

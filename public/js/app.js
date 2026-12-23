@@ -571,7 +571,7 @@ globalThis.addEventListener("pageshow", () => {
     });
   }
 
-  /* Table sorting (search results: seeders/peers) ----------------------- */
+  /* Table sorting (search results) -------------------------------------- */
 
   const sortTables = document.querySelectorAll("table.table");
   for (const table of sortTables) {
@@ -606,7 +606,10 @@ globalThis.addEventListener("pageshow", () => {
         const key = button.dataset.sortKey || "";
         const headerCell = button.closest("th");
         const currentSort = headerCell?.getAttribute("aria-sort") || "none";
-        const direction = currentSort === "descending" ? "asc" : "desc";
+        const isText = button.dataset.sortType === "text";
+        // Text starts at A, numbers start at the highest.
+        const ascending = isText ? currentSort !== "ascending" : currentSort === "descending";
+        const direction = ascending ? "asc" : "desc";
         const arrow = button.querySelector(".sort-arrow");
         if (arrow) {
           arrow.textContent = direction === "asc" ? "↑" : "↓";
@@ -634,19 +637,21 @@ globalThis.addEventListener("pageshow", () => {
         const cellIndex = Array.from(table.tHead.rows.item(0).cells).findIndex(
           (cell) => cell.querySelector("[data-sort-key]") === button,
         );
-        const numeric = (row) => {
+        const rawValue = (row) => {
           const cell = row.cells.item(cellIndex);
-          if (!cell) {
-            return 0;
-          }
-          const tagged = cell.querySelector("[data-sort-value]");
-          const raw = tagged ? tagged.dataset.sortValue : cell.textContent;
+          const tagged = cell?.querySelector("[data-sort-value]");
+          return (tagged ? tagged.dataset.sortValue : cell?.textContent) || "";
+        };
+        const numeric = (row) => {
+          const raw = rawValue(row);
           const parsed = Number.parseFloat(String(raw || "").replaceAll(",", ""));
           return Number.isFinite(parsed) ? parsed : 0;
         };
-        rows.sort((a, b) =>
-          direction === "asc" ? numeric(a) - numeric(b) : numeric(b) - numeric(a),
-        );
+        const compare = isText
+          ? (a, b) =>
+              rawValue(a).trim().localeCompare(rawValue(b).trim(), undefined, { numeric: true })
+          : (a, b) => numeric(a) - numeric(b);
+        rows.sort((a, b) => (direction === "asc" ? compare(a, b) : compare(b, a)));
         for (const row of rows) {
           tbody.append(row);
         }
