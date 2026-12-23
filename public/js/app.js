@@ -238,6 +238,29 @@ for (const toggle of document.querySelectorAll("[data-details-toggle]")) {
   });
 }
 
+/* Language filter (search results) -------------------------------------- */
+
+for (const filter of document.querySelectorAll("[data-language-filter]")) {
+  const table = document.querySelector(`#${filter.dataset.languageFilter}`);
+  const chips = [...filter.querySelectorAll("[data-language]")];
+  const status = filter.querySelector("[data-language-status]");
+  const rows = table ? [...table.tBodies[0].rows] : [];
+  filter.hidden = rows.length === 0;
+  for (const chip of chips) {
+    chip.addEventListener("click", () => {
+      const { language } = chip.dataset;
+      for (const other of chips) {
+        other.setAttribute("aria-pressed", String(other === chip));
+      }
+      for (const row of rows) {
+        row.hidden = language !== "" && !row.dataset.languages.split(" ").includes(language);
+      }
+      const shown = rows.filter((row) => !row.hidden).length;
+      status.textContent = `Showing ${shown} of ${rows.length} releases.`;
+    });
+  }
+}
+
 /* Busy state for POST forms -------------------------------------------- */
 
 const formSubmitButtons = (form) =>
@@ -661,7 +684,7 @@ globalThis.addEventListener("pageshow", () => {
           .replaceAll(/\s+/gu, " ");
         const label = rawLabel || key.charAt(0).toUpperCase() + key.slice(1);
         const { el: announcer, isNew } = getSortStatus();
-        const text = `Sorted by ${label}, ${direction === "asc" ? "ascending" : "descending"}. ${rows.length} rows.`;
+        const text = `Sorted by ${label}, ${direction === "asc" ? "ascending" : "descending"}. ${rows.filter((row) => !row.hidden).length} rows.`;
         if (isNew) {
           queueMicrotask(() => {
             announcer.textContent = text;

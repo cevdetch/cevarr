@@ -484,6 +484,10 @@ export interface LibraryManualSearchPageOptions {
     readonly codec: string | null;
     readonly hdr: string | null;
     readonly language: string | null;
+    /** The languages it is shown under. */
+    readonly languageKeys: readonly string[];
+    /** Languages it may have, though its title does not name them. */
+    readonly maybeLanguages: readonly string[];
     readonly releaseGroup: string | null;
     readonly accepted: boolean;
     readonly reason: string | null;
@@ -497,6 +501,12 @@ export interface LibraryManualSearchPageOptions {
     readonly indexerId?: number | null;
     readonly link: string | null;
   }[];
+  /** Languages to filter the results by, best first; empty for no filter. */
+  readonly languages: readonly {
+    readonly key: string;
+    readonly label: string;
+    readonly count: number;
+  }[];
   readonly error: string | null;
   readonly profile: {
     readonly name: string;
@@ -505,17 +515,58 @@ export interface LibraryManualSearchPageOptions {
   } | null;
 }
 
+/** Works in the browser, as another request would ask the indexers again. */
+function languageFilter({
+  languages,
+  results,
+}: Pick<LibraryManualSearchPageOptions, "languages" | "results">): string | undefined {
+  if (languages.length === 0) {
+    return undefined;
+  }
+  const chips = [{ key: "", label: "All", count: results.length }, ...languages];
+  return asString(
+    <div class="language-filter" data-language-filter="release-details" hidden>
+      <div class="chips" role="group" aria-label="Filter by language">
+        {chips.map(({ key, label, count }) =>
+          asString(
+            <button
+              type="button"
+              class="chip"
+              data-language={escapeHtml(key)}
+              aria-pressed={key === "" ? "true" : "false"}
+            >
+              {escapeHtml(label)} <span class="chip__count">{String(count)}</span>
+            </button>,
+          ),
+        )}
+      </div>
+      <p class="form__hint" role="status" data-language-status></p>
+    </div>,
+  );
+}
+
+function languageLine(language: string | null, maybe: readonly string[]): string | undefined {
+  const parts = [
+    ...(language === null ? [] : [language]),
+    ...(maybe.length === 0 ? [] : [`maybe ${maybe.join(", ")}`]),
+  ];
+  return parts.length === 0
+    ? undefined
+    : asString(<span class="table__sub">{escapeHtml(parts.join(" · "))}</span>);
+}
+
 export function libraryManualSearchPage(options: LibraryManualSearchPageOptions): string {
   const { module, itemId, itemTitle, query, results, error, profile } = options;
 
   const rows = results
     .map((release) =>
       asString(
-        <tr>
+        <tr data-languages={escapeHtml(release.languageKeys.join(" "))}>
           <td>
             <span class="table__truncate" title={escapeHtml(release.title)}>
               {escapeHtml(release.title)}
             </span>
+            {languageLine(release.language, release.maybeLanguages)}
           </td>
           <td>
             <span data-sort-value={release.resolution ?? ""}>
@@ -562,7 +613,6 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
               <span class="table__sub">{escapeHtml(release.hdr)}</span>
             )}
           </td>
-          <td class="table__detail">{escapeHtml(release.language ?? "—")}</td>
           <td class="table__detail">{escapeHtml(release.releaseGroup ?? "—")}</td>
           <td>
             {release.accepted
@@ -672,6 +722,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
       </h3>
       {qualityLadder}
       <h3 class="form__legend mt-4">Releases</h3>
+      {languageFilter(options)}
       {results.length === 0
         ? emptyState({
             title: query === null || query.trim() === "" ? "No search yet" : "No releases found",
@@ -731,7 +782,6 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
                       </button>
                     </th>
                     <th class="table__detail">Codec</th>
-                    <th class="table__detail">Language</th>
                     <th class="table__detail">Group</th>
                     <th></th>
                   </tr>
