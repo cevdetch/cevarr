@@ -508,7 +508,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       }
       const result = importPipeline.importDownload(download.id, { sourcePath });
       importFailures.delete(download.id);
-      if (settings.get("imports.removeTorrentAfterImport") !== "false") {
+      if (settings.get("imports.removeTorrentAfterImport") === "true") {
         await cleanupImportedTorrent(download, client, result.sourceFiles);
       }
     } catch (error) {

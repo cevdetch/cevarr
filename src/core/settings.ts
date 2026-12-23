@@ -14,7 +14,7 @@ export const APP_SETTINGS: readonly SettingDefinition[] = [
   { key: "metadata.tvdbPin", default: "", secret: true },
   { key: "imports.mode", default: "hardlink" },
   { key: "imports.template", default: "" },
-  { key: "imports.removeTorrentAfterImport", default: "true" },
+  { key: "imports.removeTorrentAfterImport", default: "false" },
   { key: "blocklist.maxRetries", default: "3" },
   { key: "downloads.defaultClient", default: "" },
   { key: "downloads.autoImport", default: "true" },

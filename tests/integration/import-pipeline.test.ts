@@ -121,6 +121,127 @@ function countRows(db: Database, sql: string): number {
   return row?.count ?? 0;
 }
 
+async function pollCompletedTorrent(removeTorrentSetting?: string): Promise<{
+  readonly status: string | undefined;
+  readonly files: { path: string }[];
+  readonly sourceFile: string;
+  readonly sourceDir: string;
+  readonly deleted: readonly string[];
+}> {
+  const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-cleanup-"));
+  const database = createTestDatabase("cevarr-import-cleanup-");
+  databases.push(database.db);
+  runMigrations(database.db, loadCoreMigrations());
+
+  const library = createLibraryRepository(database.db);
+  const rootFolder = library.addRootFolder("movies", path.join(directory, "library"));
+  const item = library.upsertItem({
+    module: "movies",
+    type: "movie",
+    title: "The Matrix",
+    sortTitle: "The Matrix",
+    year: 1999,
+    overview: "",
+    posterPath: "",
+    provider: "tmdb",
+    providerId: "603",
+    monitor: true,
+    rootFolderId: rootFolder.id,
+    folderPath: "",
+    status: "downloading",
+  });
+
+  const sourceRoot = path.join(directory, "downloads");
+  const sourceDir = path.join(sourceRoot, "The.Matrix.1999.1080p.BluRay.x264-GROUP");
+  mkdirSync(sourceDir, { recursive: true });
+  const sourceFile = path.join(sourceDir, "The.Matrix.1999.1080p.mkv");
+  writeFileSync(sourceFile, "movie-content");
+
+  const deleted: string[] = [];
+  const server = Bun.serve({
+    port: 0,
+    async fetch(request): Promise<Response> {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/v2/auth/login") {
+        return new Response("Ok.", { headers: { "set-cookie": "SID=session; Path=/" } });
+      }
+      if (url.pathname === "/api/v2/torrents/info") {
+        return new Response(
+          JSON.stringify([
+            {
+              hash: "cleanuphash",
+              name: "The.Matrix.1999.1080p.BluRay.x264-GROUP",
+              state: "stalledUP",
+              progress: 1,
+              size: 12,
+              save_path: "/downloads",
+              category: "movies",
+            },
+          ]),
+          { headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.pathname === "/api/v2/torrents/delete") {
+        deleted.push(await request.text());
+        return new Response("", { status: 200 });
+      }
+      return new Response("Not found", { status: 404 });
+    },
+  });
+
+  try {
+    const downloads = createDownloadRepository(database.db);
+    const client = downloads.createDownloadClient({
+      name: "qBittorrent",
+      type: "qbittorrent",
+      baseUrl: `http://localhost:${String(server.port)}`,
+      username: "admin",
+      password: "secret",
+      categoryMap: [],
+      pathMapping: [{ remote: "/downloads", local: sourceRoot }],
+      enabled: true,
+    });
+    const download = downloads.createDownload({
+      itemId: item.id,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: client.id,
+      releaseTitle: "The.Matrix.1999.1080p.BluRay.x264-GROUP",
+      clientId: "cleanuphash",
+      category: "movies",
+      status: "downloading",
+      size: 0,
+    });
+
+    const settings = createSettingsService(database.db, APP_SETTINGS);
+    if (removeTorrentSetting !== undefined) {
+      settings.set("imports.removeTorrentAfterImport", removeTorrentSetting);
+    }
+    const pipeline = createImportPipeline({ db: database.db, downloads, library, settings });
+    const service = createDownloadService({
+      db: database.db,
+      downloads,
+      library,
+      releases: createReleasesRepository(database.db),
+      settings,
+      logger: createLogger({ level: "error", sink: discardLogLine }),
+      importPipeline: pipeline,
+    });
+
+    await service.poll();
+
+    return {
+      status: downloads.findDownload(download.id)?.status,
+      files: database.db.query<{ path: string }, []>("SELECT path FROM media_files").all(),
+      sourceFile,
+      sourceDir,
+      deleted,
+    };
+  } finally {
+    await server.stop();
+  }
+}
+
 describe("import pipeline integration", () => {
   test("movie imports as hardlink with matching inode", () => {
     const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-movie-"));
@@ -433,118 +554,27 @@ describe("import pipeline integration", () => {
   });
 
   test("poll auto-import removes the torrent and its source files", async () => {
-    const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-cleanup-"));
-    const database = createTestDatabase("cevarr-import-cleanup-");
-    databases.push(database.db);
-    runMigrations(database.db, loadCoreMigrations());
+    const result = await pollCompletedTorrent("true");
 
-    const library = createLibraryRepository(database.db);
-    const rootFolder = library.addRootFolder("movies", path.join(directory, "library"));
-    const item = library.upsertItem({
-      module: "movies",
-      type: "movie",
-      title: "The Matrix",
-      sortTitle: "The Matrix",
-      year: 1999,
-      overview: "",
-      posterPath: "",
-      provider: "tmdb",
-      providerId: "603",
-      monitor: true,
-      rootFolderId: rootFolder.id,
-      folderPath: "",
-      status: "downloading",
-    });
+    expect(result.status).toBe("imported");
+    expect(result.files.length).toBe(1);
+    expect(existsSync(result.files[0]?.path ?? "")).toBe(true);
+    // Torrent source is gone, its empty folder pruned, torrent removed.
+    expect(existsSync(result.sourceFile)).toBe(false);
+    expect(existsSync(result.sourceDir)).toBe(false);
+    expect(result.deleted.length).toBe(1);
+    expect(result.deleted[0]).toContain("cleanuphash");
+    expect(result.deleted[0]).toContain("deleteFiles=false");
+  });
 
-    const sourceRoot = path.join(directory, "downloads");
-    const sourceDir = path.join(sourceRoot, "The.Matrix.1999.1080p.BluRay.x264-GROUP");
-    mkdirSync(sourceDir, { recursive: true });
-    const sourceFile = path.join(sourceDir, "The.Matrix.1999.1080p.mkv");
-    writeFileSync(sourceFile, "movie-content");
+  test("poll auto-import keeps the torrent and its source files by default", async () => {
+    const result = await pollCompletedTorrent();
 
-    const deleted: string[] = [];
-    const server = Bun.serve({
-      port: 0,
-      async fetch(request): Promise<Response> {
-        const url = new URL(request.url);
-        if (url.pathname === "/api/v2/auth/login") {
-          return new Response("Ok.", { headers: { "set-cookie": "SID=session; Path=/" } });
-        }
-        if (url.pathname === "/api/v2/torrents/info") {
-          return new Response(
-            JSON.stringify([
-              {
-                hash: "cleanuphash",
-                name: "The.Matrix.1999.1080p.BluRay.x264-GROUP",
-                state: "stalledUP",
-                progress: 1,
-                size: 12,
-                save_path: "/downloads",
-                category: "movies",
-              },
-            ]),
-            { headers: { "content-type": "application/json" } },
-          );
-        }
-        if (url.pathname === "/api/v2/torrents/delete") {
-          deleted.push(await request.text());
-          return new Response("", { status: 200 });
-        }
-        return new Response("Not found", { status: 404 });
-      },
-    });
-
-    try {
-      const downloads = createDownloadRepository(database.db);
-      const client = downloads.createDownloadClient({
-        name: "qBittorrent",
-        type: "qbittorrent",
-        baseUrl: `http://localhost:${String(server.port)}`,
-        username: "admin",
-        password: "secret",
-        categoryMap: [],
-        pathMapping: [{ remote: "/downloads", local: sourceRoot }],
-        enabled: true,
-      });
-      const download = downloads.createDownload({
-        itemId: item.id,
-        episodeId: null,
-        indexerId: null,
-        downloadClientId: client.id,
-        releaseTitle: "The.Matrix.1999.1080p.BluRay.x264-GROUP",
-        clientId: "cleanuphash",
-        category: "movies",
-        status: "downloading",
-        size: 0,
-      });
-
-      const settings = createSettingsService(database.db, APP_SETTINGS);
-      const pipeline = createImportPipeline({ db: database.db, downloads, library, settings });
-      const service = createDownloadService({
-        db: database.db,
-        downloads,
-        library,
-        releases: createReleasesRepository(database.db),
-        settings,
-        logger: createLogger({ level: "error", sink: discardLogLine }),
-        importPipeline: pipeline,
-      });
-
-      await service.poll();
-
-      expect(downloads.findDownload(download.id)?.status).toBe("imported");
-      const files = database.db.query<{ path: string }, []>("SELECT path FROM media_files").all();
-      expect(files.length).toBe(1);
-      expect(existsSync(files[0]?.path ?? "")).toBe(true);
-      // Torrent source is gone, its empty folder pruned, torrent removed.
-      expect(existsSync(sourceFile)).toBe(false);
-      expect(existsSync(sourceDir)).toBe(false);
-      expect(deleted.length).toBe(1);
-      expect(deleted[0]).toContain("cleanuphash");
-      expect(deleted[0]).toContain("deleteFiles=false");
-    } finally {
-      await server.stop();
-    }
+    expect(result.status).toBe("imported");
+    expect(result.files.length).toBe(1);
+    expect(existsSync(result.files[0]?.path ?? "")).toBe(true);
+    expect(existsSync(result.sourceFile)).toBe(true);
+    expect(result.deleted).toEqual([]);
   });
 
   test("download polling auto-imports a completed torrent", async () => {

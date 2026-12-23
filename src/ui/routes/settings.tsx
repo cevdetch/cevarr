@@ -566,15 +566,14 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
               name="removeTorrentAfterImport"
               type="checkbox"
               checked={
-                settings.get("imports.removeTorrentAfterImport") === "false" ? undefined : true
+                settings.get("imports.removeTorrentAfterImport") === "true" ? true : undefined
               }
             />
             <span>Remove torrent after import</span>
           </label>
           <p class="form__hint">
-            After a successful import the torrent's files are unlinked and the torrent is removed
-            from qBittorrent, so no release folder is left in the download tree. Turn off to keep
-            seeding from the download folder.
+            Off by default. After a successful import the torrent's files are unlinked and the
+            torrent is removed from qBittorrent, which stops seeding.
           </p>
         </div>
         <div class="form__field">
