@@ -359,7 +359,8 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
       </div>
       <p class="text-muted">
         Torznab indexers supply release candidates. Scope limits which library an indexer is
-        searched for. Priority breaks ties when several indexers return the same release.
+        searched for. Priority breaks ties when several indexers return the same release; the higher
+        number wins.
       </p>
       <form method="post" action="/settings/indexers" class="form form--wide mt-4">
         <div class="form__field">

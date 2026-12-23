@@ -38,11 +38,11 @@ function compareRanked(left: RankedRelease, right: RankedRelease, options: Ranki
     return right.customFormatScore - left.customFormatScore;
   }
 
-  // Tie-break by indexer priority (lower number = higher priority).
+  // Tie-break by indexer priority (higher number wins).
   const leftPriority = options.indexerPriority(left.release.indexer);
   const rightPriority = options.indexerPriority(right.release.indexer);
   if (leftPriority !== rightPriority) {
-    return leftPriority - rightPriority;
+    return rightPriority - leftPriority;
   }
 
   // Tie-break by seeders (descending).
