@@ -36,7 +36,6 @@ export {
   effectiveDelayMinutes,
   codecPreferenceRank,
   hdrPreferenceRank,
-  languageMatches,
   defaultTvProfile,
   defaultMovieProfile,
   defaultProfileFor,

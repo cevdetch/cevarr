@@ -1,5 +1,6 @@
 import type { MoviesDeps } from "../../core/modules";
 import { createWanted } from "../../core/releases/wanted";
+import { readFileLanguages } from "../../core/import/file-languages";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { grabIfStillWanted } from "../../core/downloads/automatic-grab";
 import { releaseGuid } from "../../core/releases/grab-decision";
@@ -219,6 +220,7 @@ export function createMovieService(context: MoviesDeps): MovieService {
       return { grabbed: false, releaseTitle: null, reason: "Movie not found." };
     }
 
+    await readFileLanguages(db, itemId);
     if (grabDecision.wantedTargets(itemId).length === 0) {
       return { grabbed: false, releaseTitle: null, reason: "Nothing wanted for this movie." };
     }

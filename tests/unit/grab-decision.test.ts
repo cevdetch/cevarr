@@ -48,6 +48,7 @@ interface EpisodeSeed {
 interface FileSeed {
   readonly name: string;
   readonly quality?: string | null;
+  readonly language?: string;
   /** Episode numbers of season 1 the file is linked to; none for an unlinked file. */
   readonly episodes?: readonly number[];
   readonly sourceDownloadId?: number;
@@ -214,7 +215,7 @@ function addFile(h: Harness, itemId: number, seed: FileSeed): void {
     quality: seed.quality ?? null,
     codec: null,
     hdr: null,
-    language: null,
+    language: seed.language ?? null,
     releaseGroup: null,
     sourceDownloadId: seed.sourceDownloadId ?? null,
   });
@@ -604,7 +605,7 @@ describe("grab decision: repeats and ambiguity", () => {
     const h = boot();
     const id = addItem(h, "movies", "The Film");
     h.settings.set("downloads.delayMinutes", "30");
-    strictMovieProfile(h.releases, { itemId: id, languages: ["English"] });
+    strictMovieProfile(h.releases, { itemId: id, languages: ["en"] });
     const german = release("The.Film.1999.German.1080p.WEB-DL");
     h.seenReleases.mark(h.lowId, german.title);
     age(h, german.title, 60);
@@ -612,5 +613,63 @@ describe("grab decision: repeats and ambiguity", () => {
     const plan = h.decision.plan("movies", [german]);
 
     expect(plan).toEqual({ grabs: [], held: [] });
+  });
+});
+
+/** An English film whose profile looks for a French dub first. */
+function dubbed(language: string, quality = "2160p BluRay"): { h: Harness; id: number } {
+  const h = boot();
+  const id = addItem(h, "movies", "The Film");
+  h.db.query("UPDATE items SET original_language = 'en' WHERE id = ?").run(id);
+  strictMovieProfile(h.releases, { itemId: id, languages: ["fr", "original"] });
+  addFile(h, id, { name: "film.mkv", quality, language });
+  return { h, id };
+}
+
+function plannedFilms(h: Harness, ...names: string[]): string[] {
+  const found = names.map((name) => release(`The.Film.1999.${name}`));
+  return titles(h.decision.plan("movies", found));
+}
+
+describe("grab decision: audio languages", () => {
+  test("the original is replaced once the dub appears, and then kept", () => {
+    const { h } = dubbed("en");
+    expect(plannedFilms(h, "2160p.BluRay")).toEqual([]);
+    expect(plannedFilms(h, "FRENCH.2160p.BluRay")).toEqual(["The.Film.1999.FRENCH.2160p.BluRay"]);
+
+    const { h: done, id } = dubbed("en,fr");
+    expect(done.decision.wantedTargets(id)).toEqual([]);
+  });
+
+  test("a release that may hold the dub is no reason to replace a file", () => {
+    const { h } = dubbed("en");
+    expect(plannedFilms(h, "MULTi.2160p.BluRay")).toEqual([]);
+    expect(plannedFilms(h, "MULTi.VFF.2160p.BluRay")).toHaveLength(1);
+  });
+
+  test("a better quality never costs the dub", () => {
+    const { h } = dubbed("fr", "1080p WEB-DL");
+    expect(plannedFilms(h, "2160p.BluRay")).toEqual([]);
+    expect(plannedFilms(h, "FRENCH.2160p.BluRay")).toHaveLength(1);
+  });
+
+  test("a dub below the cutoff does not replace a file", () => {
+    const { h } = dubbed("en");
+    h.settings.set("downloads.delayMinutes", "30");
+    const dub = release("The.Film.1999.FRENCH.1080p.WEB-DL");
+    h.seenReleases.mark(h.lowId, dub.title);
+    age(h, dub.title, 60);
+    expect(h.decision.plan("movies", [dub])).toEqual({ grabs: [], held: [] });
+  });
+
+  test("a stand-in for a failed dub is no original again", () => {
+    const { h, id } = dubbed("en");
+    const failed = "The.Film.1999.FRENCH.2160p.BluRay-A";
+    addDownload(h, id, { title: failed, status: "failed" });
+    const original = release("The.Film.1999.2160p.BluRay-B");
+    const dub = release("The.Film.1999.FRENCH.2160p.BluRay-C");
+    const options = { currentTitle: failed, excludeTitles: new Set<string>() };
+    expect(h.decision.replacement(id, { ...options, releases: [original] })).toBeNull();
+    expect(h.decision.replacement(id, { ...options, releases: [original, dub] })).toBe(dub);
   });
 });

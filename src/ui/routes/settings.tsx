@@ -1078,8 +1078,8 @@ export function qualityProfilesSettings(db: Database): string {
         <span class="section-head__meta">02 / standards</span>
       </div>
       <p class="text-muted">
-        A profile is an ordered ladder of qualities plus codec, HDR and language preferences. The
-        cutoff stops upgrades once a file reaches that rank.
+        A profile is an ordered ladder of qualities plus the audio languages to look for. The cutoff
+        stops upgrades once a file reaches that rank.
       </p>
       <form method="post" action="/settings/quality-profiles" class="form form--wide mt-4">
         <div class="form__field">

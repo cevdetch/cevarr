@@ -127,7 +127,6 @@ export {
   effectiveDelayMinutes,
   codecPreferenceRank,
   hdrPreferenceRank,
-  languageMatches,
   defaultTvProfile,
   defaultMovieProfile,
 } from "./releases/quality";

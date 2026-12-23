@@ -7,6 +7,7 @@ import { libraryFor, type LibraryModule } from "../core/libraries";
 import { removeItem } from "../core/library/removal";
 import type { ItemRow } from "../core/library/repository";
 import type { ModuleContext } from "../core/modules";
+import { releaseAudioLabel } from "../core/releases/release-audio";
 import { registerSnapshot } from "../core/undo";
 import { redirectWithFlash, undoAction } from "./flash";
 import { asString, escapeHtml } from "./html";
@@ -205,7 +206,7 @@ function rankedResults(
     source: parsed.source,
     codec: parsed.codec,
     hdr: parsed.hdr,
-    language: parsed.language,
+    language: releaseAudioLabel(parsed.audio) ?? parsed.language,
     releaseGroup: parsed.releaseGroup,
     accepted: verdict.accepted,
     reason: verdict.reason,

@@ -1,4 +1,5 @@
 import { grabIfStillWanted } from "./downloads/automatic-grab";
+import { readFileLanguages } from "./import/file-languages";
 import { isLibraryModule, libraryFor, type LibraryModule } from "./libraries";
 import type { JobHandlerDeps } from "./modules";
 import type { Release } from "./indexers/types";
@@ -184,7 +185,7 @@ async function backlogSearch(
   module: LibraryModule,
   cursor: { lastItemId: number },
 ): Promise<Record<string, unknown>> {
-  const { library, grabDecision } = context;
+  const { db, library, releases, grabDecision } = context;
   let itemsSearched = 0;
   let releasesFound = 0;
   let grabbed = 0;
@@ -198,6 +199,9 @@ async function backlogSearch(
   for (const item of ordered) {
     if (itemsSearched >= BACKLOG_ITEM_LIMIT || grabbed >= BACKLOG_GRAB_LIMIT) {
       break;
+    }
+    if ((releases.findItemQualityProfile(item.id)?.languages.length ?? 0) > 0) {
+      await readFileLanguages(db, item.id);
     }
     const targets = grabDecision.wantedTargets(item.id);
     if (targets.length === 0) {

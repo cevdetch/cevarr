@@ -22,6 +22,7 @@ import {
 import { copyFile, readdir } from "node:fs/promises";
 import type { AlbumChoice, AlbumImporter } from "./audio/album";
 import { planPlacements, type PlacementPlan } from "./planner";
+import { readFileLanguages } from "./file-languages";
 import { executePlan, isTemporaryFile, type ImportFs } from "./executor";
 
 export interface ImportFileCandidate {
@@ -417,6 +418,9 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       });
     }
 
+    if (libraryFor(module).media === "video") {
+      await readFileLanguages(db, item.id);
+    }
     await plan.finish?.();
     publish?.("import.finished", {
       itemId: importResult.itemId,

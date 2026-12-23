@@ -31,6 +31,7 @@ import {
   settingsPage,
   type JobsBridge,
 } from "./settings";
+import { audioLanguageFields, readAudioLanguages } from "./audio-languages";
 import { ladderFields, readLadder } from "./quality-ladder";
 import { errorPage, formValue, page } from "./responses";
 import {
@@ -779,15 +780,17 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
                   />
                   <p class="form__hint">
                     Stops upgrades once a file reaches this rank. Rank 1 is the top of the ladder.
+                    Only a better audio language still replaces such a file.
                   </p>
                 </div>
                 <h3 class="card__title">Qualities</h3>
                 {ladderFields(profile)}
                 <p class="form__hint">
-                  Codec, HDR and language preferences are kept from the media-type template. A
-                  rung's delay holds below-cutoff releases of that quality as stopgaps until they
-                  have been seen that long — 0 falls back to the global delay in Download clients.
+                  Codec and HDR preferences are kept from the media-type template. A rung's delay
+                  holds below-cutoff releases of that quality as stopgaps until they have been seen
+                  that long — 0 falls back to the global delay in Download clients.
                 </p>
+                {audioLanguageFields(profile)}
                 <h3 class="card__title">Custom format scores</h3>
                 <div class="table-wrap">
                   <table class="table">
@@ -869,7 +872,13 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         ? Math.max(0, Math.min(qualities.length - 1, Math.trunc(cutoffRaw) - 1))
         : Math.min(profile.cutoff, qualities.length - 1);
       const repository = createReleasesRepository(deps.db);
-      repository.updateQualityProfile(id, { name, cutoff, qualities, qualityDelays });
+      repository.updateQualityProfile(id, {
+        name,
+        cutoff,
+        qualities,
+        qualityDelays,
+        languages: readAudioLanguages(form, profile),
+      });
       const scores = repository
         .listCustomFormats()
         .map((format) => {

@@ -113,3 +113,31 @@ describe("editing the ladder of a quality profile", () => {
     expect(names(app.profile("Lossless"))).toEqual(names(before));
   });
 });
+
+describe("editing the audio languages of a quality profile", () => {
+  test("are kept in order, once each and only when known", async () => {
+    const app = boot();
+    const { id, name } = app.profile("Movie Standard");
+    await app.save(id, {
+      name,
+      cutoff: "4",
+      audioLanguage_0: "fr",
+      audioLanguage_1: "",
+      audioLanguage_2: "original",
+      audioLanguage_3: "fr",
+      audioLanguage_4: "klingon",
+    });
+    expect(app.profile(name).languages).toEqual(["fr", "original"]);
+    expect(await app.open(id)).toMatch(/value="fr" selected/u);
+
+    await app.save(id, { name, cutoff: "4" });
+    expect(app.profile(name).languages).toEqual(["fr", "original"]);
+    await app.save(id, { name, cutoff: "4", audioLanguage_0: "" });
+    expect(app.profile(name).languages).toEqual([]);
+  });
+
+  test("are not offered for music", async () => {
+    const app = boot();
+    expect(await app.open(app.profile("MP3").id)).not.toContain("audioLanguage_");
+  });
+});

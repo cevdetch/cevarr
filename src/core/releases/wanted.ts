@@ -7,12 +7,13 @@ import type { MediaFileRow } from "../import/types";
 import { isLibraryModule, LIBRARY_MODULES, libraryFor, type LibraryModule } from "../libraries";
 import type { EpisodeRow, ItemRow, LibraryRepository } from "../library/repository";
 import type { Logger } from "../logging";
+import { filesStanding } from "./audio-standing";
 import { translateEpisode } from "./matcher";
 import { namedEpisodes, qualityOf } from "./parser";
 import { defaultProfileFor, findQuality } from "./quality";
 import { createReleasesRepository } from "./repository";
 import { parseQualityFor, parseReleaseFor } from "./rules";
-import type { QualityProfile } from "./types";
+import type { QualityProfile, RankedRelease } from "./types";
 
 /**
  * Wanted: monitored and missing. Missing: aired or released, and without a
@@ -30,10 +31,36 @@ export interface MissingTarget {
 export interface GrabTarget extends MissingTarget {
   /** Ladder index of the current file, null when missing. */
   readonly upgradeFrom: number | null;
+  /** Standing of its audio languages; null when missing or unknown. */
+  readonly languageFrom: number | null;
+}
+
+/** Whether a release is worth replacing what the target has. */
+export function improves(
+  { qualityIndex, audio }: Pick<RankedRelease, "qualityIndex" | "audio">,
+  { upgradeFrom, languageFrom }: GrabTarget,
+  { cutoff }: QualityProfile,
+): boolean {
+  if (upgradeFrom === null) {
+    return true;
+  }
+  // A language that is only possible is no reason: the file could turn out the same.
+  const proven = audio?.proven ?? Number.POSITIVE_INFINITY;
+  if (languageFrom !== null && proven < languageFrom) {
+    return true;
+  }
+  return (
+    (languageFrom === null || proven === languageFrom) &&
+    upgradeFrom > cutoff &&
+    (qualityIndex ?? upgradeFrom) < upgradeFrom
+  );
 }
 
 export interface Wanted {
-  /** What may be grabbed for one item: what is missing, and files below the cutoff. */
+  /**
+   * What may be grabbed for one item: what is missing, and files below the cutoff
+   * or not in the first audio language of the profile.
+   */
   readonly targets: (itemId: number) => readonly GrabTarget[];
   /** Everything wanted that has no file, of one library or of all. */
   readonly missing: (module?: LibraryModule) => readonly MissingTarget[];
@@ -62,7 +89,7 @@ export interface Series {
 
 interface LibraryFile extends Pick<
   MediaFileRow,
-  "id" | "relativePath" | "quality" | "sourceDownloadId"
+  "id" | "relativePath" | "quality" | "language" | "sourceDownloadId"
 > {
   readonly episodeIds: readonly number[];
 }
@@ -74,6 +101,7 @@ interface LoadedItem {
   readonly id: number;
   readonly module: LibraryModule;
   readonly monitor: boolean;
+  readonly originalLanguage: string | null;
   /** The day an album comes out, or the year or month when no more is known. */
   readonly releaseDate: string;
   readonly series: Series | null;
@@ -342,10 +370,18 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
   const ids = JSON.stringify(itemIds);
   const items = db
     .query<
-      { id: number; module: string; type: string; monitor: number; releaseDate: string | null },
+      {
+        id: number;
+        module: string;
+        type: string;
+        monitor: number;
+        originalLanguage: string | null;
+        releaseDate: string | null;
+      },
       [string]
     >(
-      `SELECT i.id, i.module, i.type, i.monitor, a.release_date AS releaseDate
+      `SELECT i.id, i.module, i.type, i.monitor, i.original_language AS originalLanguage,
+              a.release_date AS releaseDate
        FROM items i LEFT JOIN albums a ON a.item_id = i.id
        WHERE i.id IN ${LISTED} ORDER BY i.id`,
     )
@@ -369,11 +405,12 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
           itemId: number;
           relativePath: string;
           quality: string | null;
+          language: string | null;
           sourceDownloadId: number | null;
         },
         [string]
       >(
-        `SELECT id, item_id AS itemId, relative_path AS relativePath, quality,
+        `SELECT id, item_id AS itemId, relative_path AS relativePath, quality, language,
                 source_download_id AS sourceDownloadId
          FROM media_files WHERE item_id IN ${LISTED} ORDER BY path`,
       )
@@ -420,7 +457,7 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
     (row): Episode => ({ ...row, monitored: row.monitored !== 0 }),
   );
 
-  return items.flatMap(({ id, module, type, monitor, releaseDate }) => {
+  return items.flatMap(({ id, module, type, monitor, originalLanguage, releaseDate }) => {
     if (!isLibraryModule(module) || libraryFor(module).itemType !== type) {
       return [];
     }
@@ -430,6 +467,7 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
         id,
         module,
         monitor: monitor !== 0,
+        originalLanguage,
         releaseDate: releaseDate ?? "",
         series:
           libraryFor(module).wantedAs === "episodes"
@@ -503,14 +541,31 @@ export function createWanted(options: {
     return indexes.length === 0 || indexes.includes(-1) ? -1 : Math.min(...indexes);
   }
 
-  /** Ladder index to upgrade from, or null when these files must be kept. */
-  function upgradeableIndex(files: readonly LibraryFile[], profile: QualityProfile): number | null {
+  /** The target that replaces these files, or null when they must be kept. */
+  function upgradeOf(
+    { id: itemId, originalLanguage }: LoadedItem,
+    [episodeId, files]: readonly [number | null, readonly LibraryFile[]],
+    profile: QualityProfile,
+  ): GrabTarget | null {
     const indexes = files.map((file) => ladderIndex(file, profile));
     if (indexes.includes(-1)) {
       return null;
     }
-    const best = Math.min(...indexes);
-    return best > profile.cutoff ? best : null;
+    const upgradeFrom = Math.min(...indexes);
+    const languageFrom = filesStanding(
+      { languages: profile.languages, original: originalLanguage },
+      files.map(({ language, relativePath, sourceDownloadId }) => ({
+        language,
+        name: path.basename(relativePath),
+        releaseTitle:
+          sourceDownloadId === null
+            ? null
+            : (downloads.findDownload(sourceDownloadId)?.releaseTitle ?? null),
+      })),
+    );
+    return upgradeFrom > profile.cutoff || (languageFrom ?? 0) > 0
+      ? { itemId, episodeId, upgradeFrom, languageFrom }
+      : null;
   }
 
   return {
@@ -521,12 +576,17 @@ export function createWanted(options: {
       }
       const { missing, replaceable } = standing(item);
       const profile = releases.findItemQualityProfile(itemId) ?? defaultProfileFor(item.module);
-      const upgrades = [...replaceable].flatMap(([episodeId, files]) => {
-        const upgradeFrom = upgradeableIndex(files, profile);
-        return upgradeFrom === null ? [] : [{ itemId, episodeId, upgradeFrom }];
+      const upgrades = [...replaceable].flatMap((files) => {
+        const upgrade = upgradeOf(item, files, profile);
+        return upgrade === null ? [] : [upgrade];
       });
       return [
-        ...missing.map((episodeId) => ({ itemId, episodeId, upgradeFrom: null })),
+        ...missing.map((episodeId) => ({
+          itemId,
+          episodeId,
+          upgradeFrom: null,
+          languageFrom: null,
+        })),
         ...upgrades,
       ];
     },

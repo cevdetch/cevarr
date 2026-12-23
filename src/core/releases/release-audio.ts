@@ -1,3 +1,5 @@
+import { languageName } from "../languages";
+
 /** What a release title says can be heard. */
 export interface ReleaseAudio {
   /** Languages named, by code without a region. */
@@ -156,4 +158,10 @@ export function readReleaseAudio(title: string): ReleaseAudio {
     dubbed ||= DUBBED.test(word);
   }
   return { languages: [...languages], multi, dubbed: dubbed && languages.size === 0 && !multi };
+}
+
+/** The languages for a page, such as "French, English, Multi"; null when none is named. */
+export function releaseAudioLabel({ languages, multi }: ReleaseAudio): string | null {
+  const names = languages.map((code) => languageName(code) ?? code);
+  return names.length > 0 || multi ? [...names, ...(multi ? ["Multi"] : [])].join(", ") : null;
 }

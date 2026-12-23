@@ -13,11 +13,18 @@ import { createMusicRepository } from "../music/repository";
 import { translateEpisode } from "./matcher";
 import { createReleaseMatcher, type ReleaseMatcher } from "./matching";
 import { namedEpisodes, parseRelease } from "./parser";
-import { defaultProfileFor, effectiveDelayMinutes, languageMatches } from "./quality";
+import { defaultProfileFor, effectiveDelayMinutes } from "./quality";
 import { REASON_BELOW_CUTOFF, rankReleases } from "./ranking";
 import type { ReleasesRepository } from "./repository";
 import type { QualityProfile, RankedRelease } from "./types";
-import { createWanted, type GrabTarget, isByEpisode, loadSeries, type Series } from "./wanted";
+import {
+  createWanted,
+  type GrabTarget,
+  improves,
+  isByEpisode,
+  loadSeries,
+  type Series,
+} from "./wanted";
 import { isLibraryModule, libraryFor, type LibraryModule } from "../libraries";
 
 export interface GrabCandidate {
@@ -81,8 +88,8 @@ function isMultiEpisode(title: string): boolean {
   return (namedEpisodes(title)?.episodes.length ?? 0) > 1;
 }
 
-function episodeIdFor(series: Series, release: Release): number | null {
-  const { season, episode } = parseRelease(release.title);
+function episodeIdFor(series: Series, title: string): number | null {
+  const { season, episode } = parseRelease(title);
   if (season === null || episode === null) {
     return null;
   }
@@ -129,12 +136,13 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
   }
 
   function rankUnder(
-    profile: QualityProfile,
+    item: ItemRow,
     found: readonly Release[],
     ranking: { readonly blocklisted: Set<string>; readonly rows: readonly IndexerRow[] },
   ): readonly RankedRelease[] {
     return rankReleases(found, {
-      profile,
+      profile: profileFor(item),
+      originalLanguage: item.originalLanguage,
       blocklistedTitles: ranking.blocklisted,
       indexerPriority: (name) => ranking.rows.find((row) => row.name === name)?.priority ?? 0,
       now,
@@ -179,7 +187,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       if (state.used.has(release.title) || (hash !== undefined && state.usedHashes.has(hash))) {
         continue;
       }
-      const episodeId = state.series === null ? null : episodeIdFor(state.series, release);
+      const episodeId = state.series === null ? null : episodeIdFor(state.series, release.title);
       const target = state.targets.find((entry) => entry.episodeId === episodeId);
       if (target === undefined) {
         continue;
@@ -236,12 +244,9 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     for (const group of groupByTarget(module, usable, { candidates, matcher })) {
       const { item, target } = group;
       const profile = profileFor(item);
-      const ranked = rankUnder(profile, group.found, { blocklisted, rows });
-      const { upgradeFrom } = target;
+      const ranked = rankUnder(item, group.found, { blocklisted, rows });
       const acceptable = ranked.filter(
-        (entry) =>
-          entry.accepted &&
-          (upgradeFrom === null || (entry.qualityIndex ?? upgradeFrom) < upgradeFrom),
+        (entry) => entry.accepted && improves(entry, target, profile),
       );
       const planned = grab(
         target,
@@ -253,16 +258,13 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
               Number(matcher.yearFits(item, right)) - Number(matcher.yearFits(item, left)),
           ),
       );
-      if (planned || upgradeFrom !== null) {
+      if (planned || target.upgradeFrom !== null) {
         continue;
       }
 
       // Stopgap: a below-cutoff release for a missing file, once delayed long enough.
       const stopgaps = ranked
-        .filter(
-          (entry) =>
-            entry.reason === REASON_BELOW_CUTOFF && languageMatches(profile, entry.parsed.language),
-        )
+        .filter((entry) => entry.reason === REASON_BELOW_CUTOFF && entry.audio !== null)
         .map((entry) => ({
           release: entry.release,
           delayMinutes: effectiveDelayMinutes(profile, entry.qualityIndex, globalDelay),
@@ -289,7 +291,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       return [];
     }
     const matcher = createReleaseMatcher(music);
-    return rankUnder(profileFor(item), found, {
+    return rankUnder(item, found, {
       blocklisted: blocklist(),
       rows: indexers.enabled(),
     })
@@ -309,7 +311,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     const excluded = new Set([...blocklist(), currentTitle, ...excludeTitles]);
     const matcher = createReleaseMatcher(music);
     const ranked = rankUnder(
-      profileFor(item),
+      item,
       found.filter(
         (release) =>
           matcher.replaces(item, currentTitle, release) &&
@@ -317,7 +319,18 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       ),
       { blocklisted: excluded, rows: indexers.enabled() },
     );
-    const best = ranked.find((entry) => entry.accepted && (entry.release.link ?? "") !== "");
+    // A failed upgrade has a file that the stand-in must improve on as well.
+    const profile = profileFor(item);
+    const episodeId = isByEpisode(item)
+      ? episodeIdFor(loadSeries(library, item.id), currentTitle)
+      : null;
+    const target = wanted.targets(item.id).find((entry) => entry.episodeId === episodeId);
+    const best = ranked.find(
+      (entry) =>
+        entry.accepted &&
+        (entry.release.link ?? "") !== "" &&
+        (target === undefined || improves(entry, target, profile)),
+    );
     return best?.release ?? null;
   }
 
