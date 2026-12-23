@@ -27,6 +27,8 @@ export interface SubtitleCandidate {
   readonly season: number | null;
   readonly episode: number | null;
   readonly releaseName: string;
+  /** Every release the file is offered for, when there are several. */
+  readonly releaseNames?: readonly string[];
   readonly hashMatch: boolean;
   readonly downloadCount: number;
   /** The provider's page for this subtitle. */

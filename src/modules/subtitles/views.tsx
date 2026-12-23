@@ -1,10 +1,10 @@
 import path from "node:path";
 import { asString, emptyState, escapeHtml, formatDateTime, moduleHref } from "../../ui/html";
 import { languageName, SUBTITLE_LANGUAGES } from "./languages";
-import type { OpenSubtitlesState } from "./opensubtitles-types";
 import { candidateKey, type ChoiceReason } from "./release-match";
 import type { HistoryRow, MissingRow, Page, PageRequest } from "./repository";
 import type { SearchResult, VideoView } from "./service";
+import type { SourceStatus } from "./sources";
 import { MATCH_LEVELS, VARIANTS, type SubtitleSettings } from "./settings";
 import type { SubtitleMatchLevel, SubtitleVariant, SubtitleWish } from "./types";
 
@@ -42,12 +42,6 @@ const REASON_LABELS: Record<ChoiceReason, string> = {
 
 /** Blank rows offered below the chosen languages. */
 const SPARE_ROWS = 2;
-
-const STATE_LABELS: Record<OpenSubtitlesState["status"], string> = {
-  notConfigured: "Not set up",
-  ready: "Ready",
-  parked: "Paused",
-};
 
 function wishLabel({ language, variant }: SubtitleWish): string {
   const name = languageName(language) ?? language;
@@ -146,49 +140,81 @@ function postButton(action: string, label: string, fields: Record<string, string
   );
 }
 
-function providerLine(state: OpenSubtitlesState, timezone: string): string {
+function sourceName(sources: readonly SourceStatus[], id: string): string {
+  return sources.find((source) => source.id === id)?.name ?? id;
+}
+
+function stateLabel({ enabled, state }: SourceStatus, timezone: string): string {
   if (state.status === "notConfigured") {
-    return "The account is not set up. Add it in the subtitle settings.";
+    return "Not set up";
+  }
+  if (!enabled) {
+    return "Off";
+  }
+  if (state.status === "ready") {
+    return "Ready";
+  }
+  return state.until === null
+    ? "Paused"
+    : `Paused until ${formatDateTime(new Date(state.until).toISOString(), timezone)}`;
+}
+
+function stateDetails({ enabled, state }: SourceStatus): string {
+  if (state.status === "notConfigured") {
+    return "The account is optional. Add it in the subtitle settings.";
+  }
+  if (!enabled) {
+    return "Switched off in the subtitle settings.";
   }
   if (state.status === "parked") {
-    const until =
-      state.until === null
-        ? "until the account settings change"
-        : `until ${formatDateTime(new Date(state.until).toISOString(), timezone)}`;
-    return `${state.reason}. Paused ${until}.`;
+    return state.until === null
+      ? `${state.reason}. Paused until the account settings change.`
+      : `${state.reason}.`;
   }
-  return state.remaining === null
-    ? "Ready."
-    : `Ready. ${String(state.remaining)} downloads left today.`;
+  return state.remaining === null ? "" : `${String(state.remaining)} downloads left today.`;
+}
+
+function sourceRow(source: SourceStatus, timezone: string): string {
+  return asString(
+    <tr>
+      <td>{escapeHtml(source.name)}</td>
+      <td>
+        <span class="badge">{escapeHtml(stateLabel(source, timezone))}</span>
+      </td>
+      <td>{escapeHtml(stateDetails(source))}</td>
+    </tr>,
+  );
 }
 
 export function overviewPage(options: {
   readonly settings: SubtitleSettings;
-  readonly state: OpenSubtitlesState;
+  readonly sources: readonly SourceStatus[];
   readonly missing: Page<MissingRow>;
   readonly request: PageRequest;
   readonly timezone: string;
 }): string {
-  const { settings, state, missing, request, timezone } = options;
-  const configured = state.status !== "notConfigured";
-  let action: string | undefined;
-  if (!configured) {
-    action = asString(
-      <a class="button button--small button--primary" href="/subtitles/settings">
-        Set up account
-      </a>,
-    );
-  } else if (settings.languages.length > 0) {
-    action = postButton("/subtitles/search", "Search now");
-  }
-  const provider = card(
-    "OpenSubtitles",
-    STATE_LABELS[state.status],
+  const { settings, sources, missing, request, timezone } = options;
+  const usable = sources.some((source) => source.enabled && source.state.status === "ready");
+  const noAccount = sources.some((source) => source.state.status === "notConfigured");
+  const overview = card(
+    "Subtitle sources",
+    "",
     asString(
       <>
-        <p>{escapeHtml(providerLine(state, timezone))}</p>
+        {table(
+          ["Source", "State", "Details"],
+          sources.map((source) => sourceRow(source, timezone)),
+          "None.",
+        )}
         <div class="form__actions mt-3">
-          {action}
+          {usable && settings.languages.length > 0
+            ? postButton("/subtitles/search", "Search now")
+            : undefined}
+          {noAccount ? (
+            <a class="button button--small" href="/subtitles/settings">
+              Set up account
+            </a>
+          ) : undefined}
           <a class="button button--small button--ghost" href="/subtitles/history">
             Subtitle history
           </a>
@@ -201,14 +227,11 @@ export function overviewPage(options: {
   );
   if (settings.languages.length === 0) {
     return (
-      provider +
+      overview +
       emptyState({
         title: "No languages chosen",
         description: "Nothing is searched until you choose the subtitle languages you want.",
-        // Without an account the card above has the one main action.
-        ...(configured
-          ? { action: { href: "/subtitles/settings", label: "Choose languages" } }
-          : {}),
+        action: { href: "/subtitles/settings", label: "Choose languages" },
       })
     );
   }
@@ -248,7 +271,7 @@ export function overviewPage(options: {
     );
   });
   return (
-    provider +
+    overview +
     card(
       "Missing subtitles",
       `${String(missing.total)} files`,
@@ -267,7 +290,7 @@ export function overviewPage(options: {
   );
 }
 
-function existingRows(view: VideoView): string[] {
+function existingRows(view: VideoView, sources: readonly SourceStatus[]): string[] {
   const action = filePath(view.video.mediaFileId);
   return view.existing.map((found) => {
     const own = found.embedded
@@ -281,6 +304,7 @@ function existingRows(view: VideoView): string[] {
         <td>{VARIANT_LABELS[found.variant]}</td>
         <td>{found.embedded ? "Inside the video" : "File beside the video"}</td>
         <td class="table__mono">{escapeHtml(found.name ?? "—")}</td>
+        <td>{own === undefined ? "—" : escapeHtml(sourceName(sources, own.provider))}</td>
         <td>
           {own === undefined
             ? undefined
@@ -291,7 +315,11 @@ function existingRows(view: VideoView): string[] {
   });
 }
 
-function resultRow(mediaFileId: number, { wish, choice }: SearchResult): string {
+function resultRow(
+  mediaFileId: number,
+  { wish, choice }: SearchResult,
+  sources: readonly SourceStatus[],
+): string {
   const { candidate } = choice;
   const [action, label] =
     choice.reason === "blocklisted" ? ["allow", "Allow again"] : ["download", "Download"];
@@ -313,6 +341,7 @@ function resultRow(mediaFileId: number, { wish, choice }: SearchResult): string 
           </a>
         )}
       </td>
+      <td>{escapeHtml(sourceName(sources, candidate.provider))}</td>
       <td>{LEVEL_LABELS[choice.level]}</td>
       <td>{escapeHtml(flags.join(", "))}</td>
       <td>
@@ -343,7 +372,11 @@ function exclusionForm(view: VideoView): string {
   );
 }
 
-export function videoPage(view: VideoView, timezone: string): string {
+export function videoPage(
+  view: VideoView,
+  sources: readonly SourceStatus[],
+  timezone: string,
+): string {
   const { video } = view;
   const href = moduleHref(video.module, video.itemId);
   const episodes = episodeLabel(video.episodes);
@@ -375,7 +408,11 @@ export function videoPage(view: VideoView, timezone: string): string {
   const existing = card(
     "Subtitles present",
     String(view.existing.length),
-    table(["Language", "Variant", "Where", "Name", "Actions"], existingRows(view), "None."),
+    table(
+      ["Language", "Variant", "Where", "Name", "Source", "Actions"],
+      existingRows(view, sources),
+      "None.",
+    ),
   );
   const missing = card(
     "Missing",
@@ -421,8 +458,8 @@ export function videoPage(view: VideoView, timezone: string): string {
           "Search results",
           String(view.results.length),
           table(
-            ["Language", "Release", "Match", "Notes", "Actions"],
-            view.results.map((result) => resultRow(video.mediaFileId, result)),
+            ["Language", "Release", "Source", "Match", "Notes", "Actions"],
+            view.results.map((result) => resultRow(video.mediaFileId, result, sources)),
             "No subtitles were found.",
           ),
         );
@@ -431,10 +468,11 @@ export function videoPage(view: VideoView, timezone: string): string {
 
 export function historyView(options: {
   readonly history: Page<HistoryRow>;
+  readonly sources: readonly SourceStatus[];
   readonly request: PageRequest;
   readonly timezone: string;
 }): string {
-  const { history, request, timezone } = options;
+  const { history, sources, request, timezone } = options;
   const rows = history.rows.map((row) => {
     const href = moduleHref(row.module, row.itemId);
     return asString(
@@ -448,6 +486,7 @@ export function historyView(options: {
         </td>
         <td>{escapeHtml(wishLabel(row))}</td>
         <td class="table__mono">{escapeHtml(row.releaseName)}</td>
+        <td>{escapeHtml(sourceName(sources, row.provider))}</td>
         <td>
           {row.mediaFileId === null ? undefined : (
             <a
@@ -471,7 +510,7 @@ export function historyView(options: {
           <a href="/subtitles">Back to subtitles</a>
         </p>
         {table(
-          ["When", "Event", "Item", "Language", "Release", "Actions"],
+          ["When", "Event", "Item", "Language", "Release", "Source", "Actions"],
           rows,
           "No history events recorded.",
         )}
@@ -587,8 +626,9 @@ export function settingsView(options: {
   readonly username: string;
   readonly maskedPassword: string | null;
   readonly maskedApiKey: string | null;
+  readonly gestdown: boolean;
 }): string {
-  const { settings, username, maskedPassword, maskedApiKey } = options;
+  const { settings, username, maskedPassword, maskedApiKey, gestdown } = options;
   const rows = [...settings.languages, ...Array.from<null>({ length: SPARE_ROWS }).fill(null)].map(
     (wish, index) => wishRow(wish, index),
   );
@@ -625,6 +665,16 @@ export function settingsView(options: {
           )}
         </select>
       </div>
+      <fieldset class="form__field">
+        <legend class="form__label">Sources</legend>
+        {checkbox({
+          name: "gestdown",
+          label: "Gestdown",
+          checked: gestdown,
+          hint: "A community service with subtitles for TV episodes. It needs no account.",
+        })}
+      </fieldset>
+      <h3>OpenSubtitles account (optional)</h3>
       <div class="form__field">
         <label class="form__label" for="subtitle-username">
           OpenSubtitles username

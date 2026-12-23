@@ -39,6 +39,8 @@ export interface Choice {
 }
 
 const LEVEL_RANK: Record<SubtitleMatchLevel, number> = { hash: 2, source: 1, any: 0 };
+/** Which source comes first among otherwise equal candidates. */
+const PROVIDER_ORDER = ["opensubtitles", "gestdown"];
 
 export function candidateKey({
   provider,
@@ -102,12 +104,24 @@ function sameSource(left: string | null, right: string | null): boolean {
   );
 }
 
+/** Whether the text holds the release group as a whole word. */
+function namesGroup(text: string, group: string | null): boolean {
+  // A group is letters and digits only, so it needs no escaping.
+  return group !== null && new RegExp(`(?<![\\p{L}\\d])${group}(?![\\p{L}\\d])`, "iu").test(text);
+}
+
 export function matchLevel(candidate: SubtitleCandidate, videoRelease: string): SubtitleMatchLevel {
   if (candidate.hashMatch) {
     return "hash";
   }
   const release = parseName(candidate.releaseName);
-  return sameSource(release.source, parseName(videoRelease).source) ? "source" : "any";
+  const video = parseName(videoRelease);
+  if (sameSource(release.source, video.source)) {
+    return "source";
+  }
+  return release.source === null && namesGroup(candidate.releaseName, video.releaseGroup)
+    ? "source"
+    : "any";
 }
 
 function sameText(left: string | null, right: string | null): boolean {
@@ -123,8 +137,26 @@ function scores(candidate: SubtitleCandidate, context: ChoiceContext): number[] 
     Number(context.wish.variant === "normal" && !candidate.hearingImpaired),
     Number(sameText(release.releaseGroup, video.releaseGroup)),
     Number(sameText(release.resolution, video.resolution)),
+    -PROVIDER_ORDER.indexOf(candidate.provider),
     candidate.downloadCount,
   ];
+}
+
+/** Higher first. */
+function compareScores(left: readonly number[], right: readonly number[]): number {
+  const index = left.findIndex((score, position) => score !== right[position]);
+  return index === -1 ? 0 : (right[index] ?? 0) - (left[index] ?? 0);
+}
+
+/** The candidate under the release name that fits the video best. */
+function bestRelease(candidate: SubtitleCandidate, context: ChoiceContext): SubtitleCandidate {
+  const [best] = (candidate.releaseNames ?? [])
+    .map((releaseName) => {
+      const named = { ...candidate, releaseName };
+      return { named, order: scores(named, context) };
+    })
+    .toSorted((left, right) => compareScores(left.order, right.order));
+  return best?.named ?? candidate;
 }
 
 /**
@@ -136,16 +168,14 @@ export function chooseSubtitles(
   context: ChoiceContext,
 ): Choice[] {
   return candidates
-    .flatMap((candidate) => {
+    .flatMap((offered) => {
+      const candidate = bestRelease(offered, context);
       const rejected = rejectReason(candidate, context);
       return rejected === "language"
         ? []
         : [{ candidate, rejected, order: scores(candidate, context) }];
     })
-    .toSorted((left, right) => {
-      const index = left.order.findIndex((score, position) => score !== right.order[position]);
-      return index === -1 ? 0 : (right.order[index] ?? 0) - (left.order[index] ?? 0);
-    })
+    .toSorted((left, right) => compareScores(left.order, right.order))
     .map(({ candidate, rejected }) => {
       const level = matchLevel(candidate, context.videoRelease);
       let reason: ChoiceReason | null = rejected;

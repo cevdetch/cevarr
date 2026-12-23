@@ -136,7 +136,14 @@ map onto indexer queries directly.
 
 ## Subtitles
 
-The subtitles module puts subtitle files beside the videos of the movie and TV libraries, from [OpenSubtitles](https://www.opensubtitles.com). It does nothing until languages are chosen.
+The subtitles module puts subtitle files beside the videos of the movie and TV libraries, from [Gestdown](https://api.gestdown.info) and [OpenSubtitles](https://www.opensubtitles.com). It does nothing until languages are chosen.
+
+| Source        | Media             | Needs                                  |
+| ------------- | ----------------- | -------------------------------------- |
+| OpenSubtitles | Movies and series | Your own account and API key; optional |
+| Gestdown      | Series            | Nothing; on by default                 |
+
+Gestdown is an unofficial community service that can change or stop at any time. A source that answers with a challenge or a refusal is paused, and the overview says so.
 
 A new installation offers it in setup. An existing one adds `"subtitles"` to `modules` in `$CEVARR_DATA_DIR/cevarr.config.json` and restarts.
 
@@ -150,15 +157,20 @@ Under Subtitles → Subtitle settings:
 | One language is enough           | A video with any one of the languages needs no others. Off by default.                   |
 | Count subtitles inside the video | Text tracks in Matroska and WebM files count as present. On by default; MP4 is not read. |
 | Minimum match                    | For automatic downloads: this exact file, the same source (default), or any release.     |
-| Account                          | Your OpenSubtitles username, password, and API key. Downloads count against its quota.   |
+| Sources                          | A switch for Gestdown.                                                                   |
+| Account                          | Optional: your OpenSubtitles username, password, and API key, with its download quota.   |
 
 Videos are searched after each import and every six hours. Each video's page lists what it has and lets you search, download, block a subtitle, or exclude the title. A file that Cevarr did not write, or that changed since it did, is never overwritten or removed.
 
-If a download gives no subtitle, automatic searches skip that file for seven days; its page shows until when, and a changed file or a search or download there ends the wait. A folder that refuses a write is left alone for the rest of the run. A subtitle is blocklisted when it is not usable text, is too large, or is gone from OpenSubtitles; the page of a manual search offers **Allow again** for it. Trouble with the download host blocks nothing.
+If a download gives no subtitle, automatic searches skip that file for seven days; its page shows until when, and a changed file or a search or download there ends the wait. A folder that refuses a write is left alone for the rest of the run. A subtitle is blocklisted when it is not usable text, is too large, or is gone from its source; the page of a manual search offers **Allow again** for it. Trouble with the download host blocks nothing.
 
 ### What is sent to OpenSubtitles
 
 A search sends the title's TMDB id, the season and episode numbers of an episode, the wanted languages, and a hash of the video file. A title without a TMDB id is searched by the hash and the languages alone, and only exact-file matches are taken. Signing in sends the account and API key, and requests carry Cevarr's name and version.
+
+### What is sent to Gestdown
+
+A search for an episode sends the series' TVDB id, the season and episode numbers, and the wanted languages; a download sends the subtitle's id. Requests carry Cevarr's name and version. Movies are not searched there.
 
 ## Configuration
 

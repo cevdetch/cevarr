@@ -2,6 +2,7 @@
 import type { Database } from "bun:sqlite";
 import path from "node:path";
 import type { Logger } from "../../core/logging";
+import type { MetadataProvider } from "../../core/metadata/types";
 import type { AppEvents } from "../../core/modules";
 import type { SettingsService } from "../../core/settings";
 import { downloadSubtitle, type DownloadOutcome } from "./download";
@@ -14,12 +15,9 @@ import {
 } from "./examine";
 import { fileHash, isWritable } from "./files";
 import { missingLanguages } from "./missing";
-import {
-  SubtitleProviderError,
-  type OpenSubtitlesClient,
-  type OpenSubtitlesState,
-} from "./opensubtitles-types";
+import type { OpenSubtitlesClient } from "./opensubtitles-types";
 import { removeOwnFile, removeSubtitlesOf } from "./own-files";
+import { type SubtitleProvider, SubtitleProviderError } from "./provider";
 import { createSerialQueue } from "./queue";
 import { candidateKey, chooseSubtitles, type Choice } from "./release-match";
 import {
@@ -29,17 +27,31 @@ import {
   type VideoFile,
 } from "./repository";
 import { readSubtitleSettings, type SubtitleSettings } from "./settings";
+import {
+  askSources,
+  blockedReason,
+  isUsable,
+  type SourceAnswers,
+  type SourceStatus,
+  sourceStatus,
+} from "./sources";
+import { createTitleIds } from "./title-ids";
 import type { SubtitleCandidate, SubtitleWish } from "./types";
 
 /** Files searched in one run of the job; later runs continue. */
 const FILES_PER_RUN = 100;
-/** Download requests spent on one missing language in one run. */
-const DOWNLOADS_PER_WISH = 2;
+/** Download requests spent on one missing language in one run, in all. */
+const DOWNLOADS_PER_WISH = 4;
+/** Of those, the ones that may go to the account with a quota. */
+const ACCOUNT_DOWNLOADS_PER_WISH = 2;
 /** Write errors that every further file would meet too. */
 const STORAGE_ERRORS = new Set(["ENOSPC", "EDQUOT", "EROFS"]);
 /** Manual search results kept for the download buttons. */
 const KEPT_SEARCHES = 20;
 /** Failures after which asking again in the same run is pointless. */
+/** A source that will deliver later, so what it might have is not yet a miss. */
+const HOLDS_BACK_MISS = new Set(["quota", "rateLimited"]);
+
 const STOPPING = new Set([
   "notConfigured",
   "credentials",
@@ -47,6 +59,7 @@ const STOPPING = new Set([
   "linkHost",
   "rateLimited",
   "unavailable",
+  "blocked",
 ]);
 
 export interface RunStats extends Record<string, unknown> {
@@ -101,7 +114,8 @@ export interface VideoView {
 export interface SubtitleService {
   readonly repository: SubtitleRepository;
   readonly settings: () => SubtitleSettings;
-  readonly providerState: () => OpenSubtitlesState;
+  /** Every source, in the order of preference. */
+  readonly sources: () => readonly SourceStatus[];
   readonly testLogin: () => Promise<ActionResult>;
   readonly importFinished: (payload: AppEvents["import.finished"]) => void;
   readonly mediaDeleted: (payload: AppEvents["media.deleted"]) => void;
@@ -126,7 +140,12 @@ export interface SubtitleServiceOptions {
   readonly db: Database;
   readonly settings: SettingsService;
   readonly logger: Logger;
+  /** OpenSubtitles, asked first. */
   readonly provider: OpenSubtitlesClient;
+  /** The further sources, in the order of preference. */
+  readonly sources?: readonly SubtitleProvider[];
+  /** Where the ids of a title come from. */
+  readonly metadata?: MetadataProvider | undefined;
   readonly now?: () => number;
 }
 
@@ -160,7 +179,7 @@ function searchId(video: VideoFile): string | null {
 }
 
 function searchBlocker(video: VideoFile, examined: ExaminedVideo): string | null {
-  return searchId(video) === null && examined.probe.moviehash === null
+  return searchId(video) === null && video.tvdbId === null && examined.probe.moviehash === null
     ? "This title has no TMDB id and the video has no file hash, so there is nothing to search by."
     : null;
 }
@@ -171,6 +190,12 @@ function isCurrent(search: ManualSearch, video: VideoFile, examined: ExaminedVid
     search.size === examined.stamp.size &&
     search.mtimeMs === examined.stamp.mtimeMs
   );
+}
+
+/** Paused only until it delivers again, such as for a used up quota. */
+function isHeld(source: SubtitleProvider): boolean {
+  const state = source.state();
+  return source.enabled() && state.status === "parked" && HOLDS_BACK_MISS.has(state.kind);
 }
 
 /** Whether a wish was tried and not met, so that the due rules apply to it. */
@@ -201,9 +226,8 @@ function fitness({ choice }: SearchResult): number {
   return choice.reason === "needsHash" || choice.reason === "belowMinimumMatch" ? 1 : 0;
 }
 
-const OUTCOME_MESSAGES: Record<Exclude<DownloadOutcome["status"], "written">, string> = {
+const OUTCOME_MESSAGES: Record<Exclude<DownloadOutcome["status"], "written" | "failed">, string> = {
   refused: "The downloaded file is not a usable subtitle. It has been blocked.",
-  failed: "OpenSubtitles did not deliver this subtitle.",
   exists: "A subtitle file with this name already exists. Remove that file first.",
   ownExists: 'A subtitle file with this name already exists. Use "Remove and block" on it first.',
   gone: "The video changed during the download. Search again.",
@@ -220,17 +244,36 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
   const repository = createSubtitleRepository(options.db, now);
   const queue = createSerialQueue();
   const searches = new Map<number, ManualSearch>();
+  const sources: readonly SubtitleProvider[] = [provider, ...(options.sources ?? [])];
+  const titleIds = createTitleIds({ db: options.db, metadata: options.metadata, now });
+  /** A failed id lookup ends lookups until the next run, import or search. */
+  let idLookupFailed = false;
   const openListings = new Set<FolderListings>();
   let run: Promise<RunStats> | null = null;
 
   const settings = (): SubtitleSettings => readSubtitleSettings(options.settings, logger);
 
-  function stateReason(): string | null {
-    const state = provider.state();
-    if (state.status === "ready") {
+  function sourceOf(id: string): SubtitleProvider {
+    return sources.find((source) => source.id === id) ?? provider;
+  }
+
+  /**
+   * Why a run ends after a file: every source that was usable for it has since
+   * been paused, or failed in a way that asking again will not mend.
+   */
+  function endReason(
+    usable: readonly SubtitleProvider[],
+    failures: ReadonlyMap<string, SubtitleProviderError>,
+  ): string | null {
+    const ended = usable.every((source) => {
+      const kind = failures.get(source.id)?.kind;
+      return (kind !== undefined && STOPPING.has(kind)) || !isUsable(source);
+    });
+    if (!ended) {
       return null;
     }
-    return state.status === "parked" ? state.kind : state.status;
+    const [first] = usable;
+    return blockedReason(sources) ?? failures.get(first?.id ?? "")?.kind ?? null;
   }
 
   async function background(task: Promise<unknown>): Promise<void> {
@@ -295,21 +338,42 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
   async function askProvider(
     video: VideoFile,
     examined: ExaminedVideo,
-    wishes: readonly SubtitleWish[],
-  ): Promise<SubtitleCandidate[]> {
+    {
+      wishes,
+      asked,
+    }: {
+      readonly wishes: readonly SubtitleWish[];
+      readonly asked: readonly SubtitleProvider[];
+    },
+  ): Promise<SourceAnswers> {
     const [first] = video.episodes;
     const tmdbId = searchId(video);
-    const candidates = await provider.search({
-      tmdbId,
-      episode:
-        first === undefined || tmdbId === null
-          ? null
-          : { season: first.season, episode: first.episode },
-      languages: [...new Set(wishes.map((wish) => wish.language))],
-      moviehash: examined.probe.moviehash,
-    });
-    // Without an id only the hash says that a result is for this video.
-    return tmdbId === null ? candidates.filter((candidate) => candidate.hashMatch) : candidates;
+    const { ids, error } = await titleIds(video, !idLookupFailed);
+    if (error !== null) {
+      idLookupFailed = true;
+      logger.warn("title ids could not be looked up", { itemId: video.itemId, error });
+    }
+    const answers = await askSources(
+      asked,
+      {
+        tmdbId,
+        episode: first === undefined ? null : { season: first.season, episode: first.episode },
+        languages: [...new Set(wishes.map((wish) => wish.language))],
+        moviehash: examined.probe.moviehash,
+        title: video.title,
+        year: video.year,
+        ...ids,
+      },
+      logger,
+    );
+    if (tmdbId !== null) {
+      return answers;
+    }
+    // Without a TMDB id only the hash says that an OpenSubtitles result is for this video.
+    const candidates = answers.candidates.filter(
+      (candidate) => candidate.provider !== provider.id || candidate.hashMatch,
+    );
+    return { ...answers, candidates };
   }
 
   /** The results of a manual search, ranked against the blocklist as it is now. */
@@ -329,20 +393,49 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     );
   }
 
-  /** Tries the automatic candidates of one wish until one is written. */
+  /**
+   * Tries the automatic candidates of one wish until one is written. A source
+   * that turns out paused is put in `failures` and its candidates are passed over.
+   */
   async function fillWish(
     inspected: Inspected,
     { wish, sending }: { readonly wish: SubtitleWish; readonly sending: () => void },
-    candidates: readonly SubtitleCandidate[],
+    {
+      candidates,
+      failures,
+    }: {
+      readonly candidates: readonly SubtitleCandidate[];
+      readonly failures: Map<string, SubtitleProviderError>;
+    },
   ): Promise<DownloadOutcome | null> {
     let outcome: DownloadOutcome | null = null;
-    const choices = choose(inspected, wish, candidates).filter((entry) => entry.automatic);
-    for (const choice of choices.slice(0, DOWNLOADS_PER_WISH)) {
-      // eslint-disable-next-line eslint/no-await-in-loop -- the next candidate is tried only when this one fails
-      outcome = await downloadSubtitle(
-        { repository, provider, logger },
-        { ...inspected, wish, choice, settings: settings(), automatic: true, sending },
-      );
+    let total = 0;
+    let fromAccount = 0;
+    for (const choice of choose(inspected, wish, candidates).filter((entry) => entry.automatic)) {
+      const source = sourceOf(choice.candidate.provider);
+      const account = source.id === provider.id;
+      if (total >= DOWNLOADS_PER_WISH) {
+        break;
+      }
+      if (failures.has(source.id) || (account && fromAccount >= ACCOUNT_DOWNLOADS_PER_WISH)) {
+        continue;
+      }
+      try {
+        // eslint-disable-next-line eslint/no-await-in-loop -- the next candidate is tried only when this one fails
+        outcome = await downloadSubtitle(
+          { repository, provider: source, logger },
+          { ...inspected, wish, choice, settings: settings(), automatic: true, sending },
+        );
+      } catch (error) {
+        if (!(error instanceof SubtitleProviderError) || !STOPPING.has(error.kind)) {
+          throw error;
+        }
+        logger.warn("subtitle source stopped delivering", { source: source.id, kind: error.kind });
+        failures.set(source.id, error);
+        continue;
+      }
+      total += 1;
+      fromAccount += account ? 1 : 0;
       if (outcome.status !== "refused" && outcome.status !== "failed") {
         break;
       }
@@ -372,7 +465,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     const due = repository
       .dueSearches(mediaFileId)
       .filter((wish) => inspected?.missing.some((missing) => sameWish(missing, wish)) === true);
-    const blocked = stateReason();
+    const blocked = blockedReason(sources);
     if (due.length === 0 || blocked !== null) {
       return { ...NOTHING, stoppedBy: due.length === 0 ? null : blocked };
     }
@@ -385,18 +478,40 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
       }
     };
     repository.recordAttempt(mediaFileId);
+    const usable = sources.filter((source) => isUsable(source));
+    const held = sources.some((source) => isHeld(source));
+    let failures = new Map<string, SubtitleProviderError>();
     try {
-      const candidates = await askProvider(inspected.video, inspected.examined, due);
-      searched = true;
+      const answers = await askProvider(inspected.video, inspected.examined, {
+        wishes: due,
+        asked: usable,
+      });
+      failures = new Map(answers.failures);
+      for (const [source, error] of failures) {
+        logger.warn("subtitle search failed", { mediaFileId, source, kind: error.kind });
+      }
+      searched = answers.answered > 0;
+      // Whether a source that answered is still delivering, or one must be waited for.
+      const holdsBackMiss = (): boolean =>
+        held ||
+        [...failures.values()].some((error) => HOLDS_BACK_MISS.has(error.kind)) ||
+        failures.size - answers.failures.size >= answers.answered;
       // In the configured order of preference.
       for (const wish of preferences.languages.filter((entry) =>
         due.some((other) => sameWish(entry, other)),
       )) {
-        if (!inspected.missing.some((missing) => sameWish(missing, wish))) {
+        if (!searched || !inspected.missing.some((missing) => sameWish(missing, wish))) {
           continue;
         }
         // eslint-disable-next-line eslint/no-await-in-loop -- one download decides what the next wish still needs
-        const outcome = await fillWish(inspected, { wish, sending }, candidates);
+        const outcome = await fillWish(
+          inspected,
+          { wish, sending },
+          {
+            candidates: answers.candidates,
+            failures,
+          },
+        );
         if (outcome?.status === "written") {
           downloaded += 1;
           repository.clearWait(mediaFileId);
@@ -411,7 +526,9 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
           }
           inspected = after;
         } else if (isMiss(outcome)) {
-          repository.recordMiss(mediaFileId, wish);
+          if (outcome?.status === "writeFailed" || !holdsBackMiss()) {
+            repository.recordMiss(mediaFileId, wish);
+          }
           if (outcome?.status === "writeFailed") {
             refusing.add(path.dirname(inspected.video.path));
             const stoppedBy = isStorageFull(outcome) ? "storage" : null;
@@ -426,7 +543,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
       logger.warn("subtitle search failed", { mediaFileId, kind: error.kind });
       return { searched, downloaded, stoppedBy: STOPPING.has(error.kind) ? error.kind : null };
     }
-    return { searched, downloaded, stoppedBy: null };
+    return { searched, downloaded, stoppedBy: endReason(usable, failures) };
   }
 
   /** Records what one file is missing and says whether a run can search it. */
@@ -489,6 +606,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
         stoppedBy: null,
       };
     }
+    idLookupFailed = false;
     const listings = createFolderListings();
     openListings.add(listings);
     let searched = 0;
@@ -498,7 +616,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     try {
       const { checked, unwritable, due } = await inspectAll(listings);
       for (const id of due) {
-        stoppedBy = stateReason();
+        stoppedBy = blockedReason(sources);
         if (stoppedBy !== null || searched >= FILES_PER_RUN || queue.stopped()) {
           break;
         }
@@ -623,11 +741,19 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     }
     repository.clearWait(mediaFileId);
     const wishes = settings().languages;
-    let candidates: SubtitleCandidate[];
-    try {
-      candidates = await askProvider(loaded.video, loaded.examined, wishes);
-    } catch (error) {
-      return failure(error);
+    idLookupFailed = false;
+    const enabled = sources.filter((source) => source.enabled());
+    // With nothing enabled, OpenSubtitles says what it lacks.
+    const { candidates, answered, failures } = await askProvider(loaded.video, loaded.examined, {
+      wishes,
+      asked: enabled.length > 0 ? enabled : [provider],
+    });
+    if (answered === 0) {
+      const [first] = failures.values();
+      return {
+        ok: false,
+        message: first?.message ?? "No enabled source can search for this file.",
+      };
     }
     const kept = { path: loaded.video.path, ...loaded.examined.stamp, wishes, candidates };
     searches.delete(mediaFileId);
@@ -659,10 +785,11 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
       return { ok: false, message: GONE_RESULT };
     }
     repository.clearWait(mediaFileId);
+    const source = sourceOf(result.choice.candidate.provider);
     let outcome: DownloadOutcome;
     try {
       outcome = await downloadSubtitle(
-        { repository, provider, logger },
+        { repository, provider: source, logger },
         { ...loaded, ...result, settings: settings(), automatic: false },
       );
     } catch (error) {
@@ -670,6 +797,9 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     }
     if (outcome.status === "writeFailed") {
       repository.recordMiss(mediaFileId, result.wish);
+    }
+    if (outcome.status === "failed") {
+      return { ok: false, message: `${source.name} did not deliver this subtitle.` };
     }
     if (outcome.status !== "written") {
       return { ok: false, message: OUTCOME_MESSAGES[outcome.status] };
@@ -728,7 +858,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
   return {
     repository,
     settings,
-    providerState: () => provider.state(),
+    sources: () => sources.map((source) => sourceStatus(source)),
     async testLogin(): Promise<ActionResult> {
       try {
         await provider.testLogin();
@@ -758,6 +888,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
         }),
       );
       if (settings().languages.length > 0) {
+        idLookupFailed = false;
         const refusing = new Set<string>();
         for (const id of mediaFileIds) {
           // eslint-disable-next-line typescript/promise-function-async -- forwards to an async call

@@ -98,6 +98,9 @@ function makeMetadata(results: {
     getSeriesExternalIds: async (): Promise<never> => {
       throw new Error("not implemented");
     },
+    getMovieExternalIds: async (): Promise<never> => {
+      throw new Error("not implemented");
+    },
   };
   return provider;
 }

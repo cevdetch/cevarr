@@ -74,6 +74,9 @@ export function candidate(overrides: Partial<SubtitleCandidate> = {}): SubtitleC
 
 export function createFakeProvider(): FakeProvider {
   const provider: FakeProvider = {
+    id: "opensubtitles",
+    name: "OpenSubtitles",
+    enabled: () => provider.status.status !== "notConfigured",
     searches: [],
     downloads: [],
     results: [candidate()],

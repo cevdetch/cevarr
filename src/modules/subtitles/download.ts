@@ -13,7 +13,7 @@ import {
   writeNewFile,
 } from "./files";
 import { missingLanguages } from "./missing";
-import { SubtitleProviderError, type SubtitleProvider } from "./opensubtitles-types";
+import { SubtitleProviderError, type SubtitleProvider } from "./provider";
 import type { Choice } from "./release-match";
 import type { SubtitleRepository, VideoFile } from "./repository";
 import { sidecarName } from "./sidecars";
@@ -151,13 +151,13 @@ async function write(
     language: wish.language,
     variant,
     releaseName: choice.candidate.releaseName,
+    provider: choice.candidate.provider,
     providerFileId: choice.candidate.fileId,
   };
   dependencies.repository.addSubtitleFile({
     ...written,
     videoPath: video.path,
     path: target,
-    provider: choice.candidate.provider,
     match: choice.level,
     sha256: sha256(text),
   });
@@ -179,6 +179,7 @@ function refuse(
     language: wish.language,
     variant: variantOf(choice),
     releaseName: choice.candidate.releaseName,
+    provider: choice.candidate.provider,
     providerFileId: choice.candidate.fileId,
   });
   logger.warn("subtitle refused", { fileId: choice.candidate.fileId, reason });

@@ -8,6 +8,7 @@ import {
   type MovieSearchResult,
   type SeasonDetails,
   type SeriesDetails,
+  type MovieExternalIds,
   type SeriesExternalIds,
   type SeriesSearchResult,
   TmdbError,
@@ -58,6 +59,11 @@ function optionalNumber(value: unknown): number | null {
     return value;
   }
   return null;
+}
+
+/** Null as well for the empty string TMDB sends when it knows no id. */
+function parseImdbId(value: unknown): string | null {
+  return typeof value === "string" && value !== "" ? value : null;
 }
 
 interface CacheOptions {
@@ -344,11 +350,20 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
       return episodes.map((episode) => mapEpisode(episode, seasonNumber));
     },
 
+    getMovieExternalIds: async (id: string): Promise<MovieExternalIds> => {
+      const payload = await tmdbGet(`/movie/${id}/external_ids`, []);
+      const item = isObject(payload) ? payload : {};
+      return { imdbId: parseImdbId(item.imdb_id) };
+    },
+
     getSeriesExternalIds: async (id: string): Promise<SeriesExternalIds> => {
       const payload = await tmdbGet(`/tv/${id}/external_ids`, []);
       const item = isObject(payload) ? payload : {};
       const tvdbId = optionalNumber(item.thetvdb_id);
-      return { tvdbId: tvdbId !== null && tvdbId > 0 ? tvdbId : null };
+      return {
+        imdbId: parseImdbId(item.imdb_id),
+        tvdbId: tvdbId !== null && tvdbId > 0 ? tvdbId : null,
+      };
     },
 
     findById: async (provider: "tvdb" | "imdb", id: string): Promise<FindResult> => {

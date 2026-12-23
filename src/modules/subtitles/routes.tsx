@@ -8,7 +8,7 @@ import { errorPage, formValue, page } from "../../ui/routes/responses";
 import { isSubtitleLanguage } from "./languages";
 import type { PageRequest } from "./repository";
 import type { ActionResult, SubtitleService } from "./service";
-import { MATCH_LEVELS, SETTING_KEYS, VARIANTS } from "./settings";
+import { isGestdownEnabled, MATCH_LEVELS, SETTING_KEYS, VARIANTS } from "./settings";
 import type { SubtitleWish } from "./types";
 import { historyView, overviewPage, settingsView, videoPage } from "./views";
 
@@ -62,6 +62,7 @@ function saveSettings(settings: SettingsService, form: Form): boolean {
   settings.set(SETTING_KEYS.onlyFirst, String(formValue(form, "onlyFirst") === "true"));
   settings.set(SETTING_KEYS.useEmbedded, String(formValue(form, "useEmbedded") === "true"));
   settings.set(SETTING_KEYS.minimumMatch, minimumMatch);
+  settings.set(SETTING_KEYS.gestdown, String(formValue(form, "gestdown") === "true"));
   settings.set(SETTING_KEYS.username, formValue(form, "username")?.trim() ?? "");
   for (const [field, key] of [
     ["password", SETTING_KEYS.password],
@@ -117,7 +118,7 @@ export function subtitlesRoutes(context: ModuleContext, service: SubtitleService
         return render(
           overviewPage({
             settings: service.settings(),
-            state: service.providerState(),
+            sources: service.sources(),
             missing: service.repository.listMissing(requested),
             request: requested,
             timezone: timezone(),
@@ -130,6 +131,7 @@ export function subtitlesRoutes(context: ModuleContext, service: SubtitleService
         return render(
           historyView({
             history: service.repository.listHistory(requested),
+            sources: service.sources(),
             request: requested,
             timezone: timezone(),
           }),
@@ -143,6 +145,7 @@ export function subtitlesRoutes(context: ModuleContext, service: SubtitleService
             username: settings.get(SETTING_KEYS.username) ?? "",
             maskedPassword: settings.mask(SETTING_KEYS.password) ?? null,
             maskedApiKey: settings.mask(SETTING_KEYS.apiKey) ?? null,
+            gestdown: isGestdownEnabled(settings),
           }),
           "Subtitle settings",
         ),
@@ -174,7 +177,9 @@ export function subtitlesRoutes(context: ModuleContext, service: SubtitleService
       })
       .get("/subtitles/files/:mediaFileId", async ({ params }): Promise<Response> => {
         const view = await service.view(Number(params.mediaFileId));
-        return view === null ? notFound() : render(videoPage(view, timezone()), view.video.title);
+        return view === null
+          ? notFound()
+          : render(videoPage(view, service.sources(), timezone()), view.video.title);
       })
       // eslint-disable-next-line eslint/require-await -- returns onFile's promise, which Elysia awaits
       .post("/subtitles/files/:mediaFileId/search", async ({ params }): Promise<Response> =>

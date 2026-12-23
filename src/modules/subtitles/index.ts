@@ -1,11 +1,13 @@
 import type { Database } from "bun:sqlite";
 import pkg from "../../../package.json";
 import type { ModuleContext, ModuleManifest } from "../../core/modules";
+import { createGestdownClient } from "./gestdown";
 import { createOpenSubtitlesClient } from "./opensubtitles";
 import type { OpenSubtitlesClient } from "./opensubtitles-types";
+import type { SubtitleProvider } from "./provider";
 import { subtitlesRoutes } from "./routes";
 import { createSubtitleService, type RunStats, type SubtitleService } from "./service";
-import { readCredentials, SUBTITLE_SETTINGS } from "./settings";
+import { isGestdownEnabled, readCredentials, SUBTITLE_SETTINGS } from "./settings";
 
 const SEARCH_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
@@ -18,12 +20,16 @@ export async function stopSubtitles(db: Database): Promise<void> {
 }
 
 export function createSubtitlesModule(
-  options: { readonly provider?: OpenSubtitlesClient } = {},
+  options: {
+    readonly provider?: OpenSubtitlesClient;
+    /** The sources asked after OpenSubtitles. */
+    readonly sources?: readonly SubtitleProvider[];
+  } = {},
 ): ModuleManifest {
   function serviceFor(context: ModuleContext): SubtitleService {
     let service = services.get(context.db);
     if (service === undefined) {
-      const { db, settings, logger } = context;
+      const { db, settings, logger, metadata } = context;
       const provider =
         options.provider ??
         createOpenSubtitlesClient({
@@ -31,7 +37,14 @@ export function createSubtitlesModule(
           version: pkg.version,
           logger,
         });
-      service = createSubtitleService({ db, settings, logger, provider });
+      const sources = options.sources ?? [
+        createGestdownClient({
+          enabled: () => isGestdownEnabled(settings),
+          version: pkg.version,
+          logger,
+        }),
+      ];
+      service = createSubtitleService({ db, settings, logger, provider, sources, metadata });
       services.set(db, service);
     }
     return service;

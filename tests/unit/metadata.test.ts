@@ -250,7 +250,10 @@ describe("TMDB client", () => {
         status: 200,
       }),
     );
-    expect(await client.getSeriesExternalIds("1399")).toEqual({ tvdbId: 121_361 });
+    expect(await client.getSeriesExternalIds("1399")).toEqual({
+      tvdbId: 121_361,
+      imdbId: "tt0944947",
+    });
     expect(requests[0]).toContain("/tv/1399/external_ids");
   });
 
@@ -258,7 +261,15 @@ describe("TMDB client", () => {
     const { client } = freshClient(
       new Response(JSON.stringify({ id: 1399, thetvdb_id: null }), { status: 200 }),
     );
-    expect(await client.getSeriesExternalIds("1399")).toEqual({ tvdbId: null });
+    expect(await client.getSeriesExternalIds("1399")).toEqual({ tvdbId: null, imdbId: null });
+  });
+
+  test("maps the external ids of a movie", async () => {
+    const { client, requests } = freshClient(
+      new Response(JSON.stringify({ id: 329_865, imdb_id: "tt2543164" }), { status: 200 }),
+    );
+    expect(await client.getMovieExternalIds("329865")).toEqual({ imdbId: "tt2543164" });
+    expect(requests[0]).toContain("/movie/329865/external_ids");
   });
 
   test("findById maps a TVDB movie result", async () => {

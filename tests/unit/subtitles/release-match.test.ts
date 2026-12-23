@@ -107,6 +107,29 @@ describe("web sources", () => {
   });
 });
 
+describe("release group alone", () => {
+  test.each([
+    ["GRP", "source"],
+    ["Version grp, fixed", "source"],
+    ["GRPX", "any"],
+    ["HDTV GRP", "any"],
+  ] as const)("a subtitle named %s is %s", (releaseName, level) => {
+    expect(matchLevel(candidate({ releaseName }), "Show.1080p.WEB-DL-GRP.mkv")).toBe(level);
+  });
+
+  test("the best of several release names counts and is shown", () => {
+    const releaseNames = ["Show.HDTV-OTHER", "Show.WEB-DL-GRP"];
+    const [choice] = chooseSubtitles(
+      [candidate({ releaseName: "Show.HDTV-OTHER", releaseNames })],
+      context({ videoRelease: "Show.WEB-DL-GRP" }),
+    );
+    expect(choice).toMatchObject({
+      level: "source",
+      candidate: { releaseName: "Show.WEB-DL-GRP" },
+    });
+  });
+});
+
 describe("ranking", () => {
   test("orders by level, then plain before SDH, group, resolution and downloads", () => {
     const candidates = [
@@ -120,12 +143,12 @@ describe("ranking", () => {
     ];
     expect(order(candidates)).toEqual([
       "hash",
-      "source",
       "group",
+      "sdh",
+      "source",
       "resolution",
       "downloads",
       "plain",
-      "sdh",
     ]);
   });
 

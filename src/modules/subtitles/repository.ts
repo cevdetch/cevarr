@@ -27,6 +27,9 @@ export interface VideoFile {
   readonly module: string;
   readonly type: string;
   readonly title: string;
+  readonly year: number | null;
+  /** The TVDB id the library stores for a series. */
+  readonly tvdbId: number | null;
   /** Which catalogue the id below belongs to. */
   readonly idProvider: string;
   readonly providerId: string;
@@ -75,6 +78,7 @@ export interface HistoryInput {
   readonly language: string;
   readonly variant: SubtitleVariant;
   readonly releaseName: string;
+  readonly provider: string;
   readonly providerFileId: string;
 }
 
@@ -125,7 +129,8 @@ interface MissingDbRow extends Omit<MissingRow, "episodes" | "wishes"> {
 
 const MODULE_LIST = LIBRARY_MODULES.map((module) => `'${module}'`).join(", ");
 
-const VIDEO_SELECT = `SELECT mf.id AS mediaFileId, i.id AS itemId, i.module, i.type, i.title,
+const VIDEO_SELECT = `SELECT mf.id AS mediaFileId, i.id AS itemId, i.module, i.type, i.title, i.year,
+    (SELECT sr.tvdb_id FROM series sr WHERE sr.item_id = i.id) AS tvdbId,
     i.provider AS idProvider, i.provider_id AS providerId, mf.path, mf.relative_path AS relativePath,
     mf.imported_at AS importedAt, d.release_title AS releaseTitle, i.monitor AS monitored,
     EXISTS (SELECT 1 FROM subtitle_exclusions x WHERE x.item_id = i.id) AS excluded
@@ -486,8 +491,8 @@ export function createSubtitleRepository(db: Database, now: () => number): Subti
     addHistory(entry: HistoryInput): void {
       db.prepare(
         `INSERT INTO subtitle_history (item_id, media_file_id, event, language, variant,
-           release_name, provider_file_id, created_at)
-         SELECT id, (SELECT id FROM media_files WHERE id = ?), ?, ?, ?, ?, ?, ?
+           release_name, provider, provider_file_id, created_at)
+         SELECT id, (SELECT id FROM media_files WHERE id = ?), ?, ?, ?, ?, ?, ?, ?
          FROM items WHERE id = ?`,
       ).run(
         entry.mediaFileId,
@@ -495,6 +500,7 @@ export function createSubtitleRepository(db: Database, now: () => number): Subti
         entry.language,
         entry.variant,
         entry.releaseName,
+        entry.provider,
         entry.providerFileId,
         timestamp(),
         entry.itemId,
@@ -508,7 +514,8 @@ export function createSubtitleRepository(db: Database, now: () => number): Subti
       const rows = db
         .prepare<HistoryRow, [number, number]>(
           `SELECT h.id, h.item_id AS itemId, h.media_file_id AS mediaFileId, h.event, h.language,
-             h.variant, h.release_name AS releaseName, h.provider_file_id AS providerFileId,
+             h.variant, h.release_name AS releaseName, h.provider,
+             h.provider_file_id AS providerFileId,
              h.created_at AS createdAt, i.module, i.title
            FROM subtitle_history h JOIN items i ON i.id = h.item_id
            ORDER BY h.id DESC LIMIT ? OFFSET ?`,
