@@ -793,10 +793,19 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           title,
           error: error instanceof Error ? error.message : String(error),
         });
+        if (error instanceof Error && error.message === "Release already grabbed.") {
+          return errorPage(
+            { settings: context.settings },
+            "Release already grabbed",
+            `"${title}" is already in the queue. Nothing was sent twice.`,
+            409,
+            { href: "/queue", label: "Open queue" },
+          );
+        }
         return errorPage(
           { settings: context.settings },
           "Could not send to download client",
-          `Cevarr could not hand "${escapeHtml(title)}" to your download client. Check that the client is reachable in Settings → Download clients, then try the grab again.`,
+          `Cevarr could not hand "${title}" to your download client. Check that the client is reachable in Settings → Download clients, then try the grab again.`,
           502,
           { href: `/movies/${String(itemId)}/search`, label: "Back to manual search" },
         );

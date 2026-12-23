@@ -94,6 +94,7 @@ export interface TvService {
     readonly rootFolderId: number | null;
     readonly qualityProfileId: number | null;
     readonly tvdbId?: number | null;
+    readonly firstAirDate?: string | null;
     readonly seasons: readonly {
       readonly seasonNumber: number;
       readonly title: string;
@@ -220,12 +221,19 @@ export function createTvService(context: TvDeps): TvService {
       { id: number; seasonNumber: number; episodeNumber: number }
     > = new Map();
     if (tvdb?.configured === true) {
-      const { tvdbId: resolvedTvdbId } = await metadata.getSeriesExternalIds(providerId);
-      tvdbId = resolvedTvdbId;
-      if (tvdbId !== null) {
-        const tvdbEpisodes = await tvdb.getSeriesEpisodes(tvdbId);
-        const allTmdbEpisodes = episodesBySeason.flat();
-        tvdbMapping = matchTvdbEpisodes(allTmdbEpisodes, tvdbEpisodes);
+      try {
+        const { tvdbId: resolvedTvdbId } = await metadata.getSeriesExternalIds(providerId);
+        tvdbId = resolvedTvdbId;
+        if (tvdbId !== null) {
+          const tvdbEpisodes = await tvdb.getSeriesEpisodes(tvdbId);
+          tvdbMapping = matchTvdbEpisodes(episodesBySeason.flat(), tvdbEpisodes);
+        }
+      } catch (error) {
+        // The overlay only refines numbering; TMDB data stands without it.
+        context.logger.warn("tvdb overlay unavailable", {
+          providerId,
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
     }
 
@@ -426,6 +434,7 @@ export function createTvService(context: TvDeps): TvService {
     readonly rootFolderId: number | null;
     readonly qualityProfileId: number | null;
     readonly tvdbId?: number | null;
+    readonly firstAirDate?: string | null;
     readonly seasons: readonly {
       readonly seasonNumber: number;
       readonly title: string;
@@ -479,7 +488,7 @@ export function createTvService(context: TvDeps): TvService {
     library.upsertSeries(created.id, {
       itemId: created.id,
       network: "",
-      firstAirDate: null,
+      firstAirDate: options.firstAirDate ?? null,
       status: "",
       tvdbId: tvdbId ?? null,
       seasons: seasons.map((season) => ({
