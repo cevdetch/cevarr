@@ -4,6 +4,7 @@ import { translateEpisode } from "../metadata/mapping";
 import { namedEpisodes } from "../releases/parser";
 import { buildDestinationPath, renderName, sanitizeComponent } from "./naming";
 import type { ImportMode } from "./types";
+import type { LibraryModule } from "../libraries";
 
 export interface PlacementCandidate {
   readonly path: string;
@@ -30,7 +31,7 @@ export interface PlacementPlan {
 interface PlanOptions {
   readonly candidates: readonly PlacementCandidate[];
   readonly item: ItemRow;
-  readonly module: "movies" | "tv";
+  readonly module: LibraryModule;
   readonly episodeId: number | null;
   readonly episodes: readonly EpisodeRow[];
   readonly seasonNumbers: ReadonlyMap<number, number>;

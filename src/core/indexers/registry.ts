@@ -11,6 +11,7 @@ import type {
   SearchOptions,
   IndexerAdapter,
 } from "./types";
+import { isLibraryModule, type LibraryModule } from "../libraries";
 
 export interface IndexerRegistry {
   readonly add: (input: CreateIndexerInput) => IndexerRow;
@@ -22,7 +23,7 @@ export interface IndexerRegistry {
   readonly adapterFor: (id: number) => IndexerAdapter | undefined;
   readonly setHealth: (id: number, consecutiveFailures: number, lastTestOk: boolean) => void;
   readonly test: (id: number, adapter: IndexerAdapter) => Promise<boolean>;
-  readonly select: (mediaType: "movies" | "tv") => readonly IndexerRow[];
+  readonly select: (mediaType: LibraryModule) => readonly IndexerRow[];
   readonly search: (options: SearchOptions) => Promise<Release[]>;
 }
 
@@ -45,7 +46,7 @@ interface IndexerDbRow {
 }
 
 function parseMediaScope(value: string): IndexerRow["mediaScope"] {
-  if (value === "movies" || value === "tv" || value === "both") {
+  if (isLibraryModule(value) || value === "both") {
     return value;
   }
   return "both";
@@ -260,7 +261,7 @@ export function createIndexerRegistry(
       return adapterForRow(row);
     },
 
-    select(mediaType: "movies" | "tv"): readonly IndexerRow[] {
+    select(mediaType: LibraryModule): readonly IndexerRow[] {
       return this.enabled().filter((row) => {
         const adapter = adapterForRow(row);
         return adapter.supports(mediaType);

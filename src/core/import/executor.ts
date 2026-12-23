@@ -124,6 +124,8 @@ export interface ExecutePlanResult {
     readonly files: readonly ImportedFile[];
     readonly sourceFiles: readonly string[];
   };
+  /** Earlier library files this import took off the disk. */
+  readonly removedPaths: readonly string[];
 }
 
 /**
@@ -227,12 +229,10 @@ export function executePlan(plan: PlacementPlan, options: ExecutePlanOptions): E
   })();
 
   // Old versions leave the disk last, once the new rows are committed.
-  for (const file of superseded) {
-    if (placedPaths.has(file.path)) {
-      continue;
-    }
+  const removedPaths = superseded.map((file) => file.path).filter((path) => !placedPaths.has(path));
+  for (const path of removedPaths) {
     try {
-      fs.unlink(file.path);
+      fs.unlink(path);
     } catch {
       // Already missing.
     }
@@ -254,5 +254,5 @@ export function executePlan(plan: PlacementPlan, options: ExecutePlanOptions): E
     sourceFiles,
   };
 
-  return { importResult };
+  return { importResult, removedPaths };
 }

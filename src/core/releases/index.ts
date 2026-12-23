@@ -39,6 +39,7 @@ export {
   languageMatches,
   defaultTvProfile,
   defaultMovieProfile,
+  defaultProfileFor,
 } from "./quality";
 export {
   rankRelease,

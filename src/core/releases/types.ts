@@ -1,6 +1,7 @@
 import type { Release } from "../indexers/types";
+import type { LibraryModule } from "../libraries";
 
-export type MediaType = "movies" | "tv";
+export type MediaType = LibraryModule;
 
 export interface Quality {
   readonly resolution: string;

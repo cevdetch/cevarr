@@ -1,4 +1,4 @@
-import type { DownloadsDeps } from "../../core/modules";
+import { LIBRARY_MODULES, type DownloadsDeps } from "../../core/modules";
 import { type DownloadRow, RETRY_REFUSED_REASON } from "../../core/downloads/types";
 import { listSnapshots, registerSnapshot } from "../../core/undo";
 import { createQbittorrentAdapter } from "../../core/downloads/qbittorrent";
@@ -553,7 +553,7 @@ function queueUndoBand(): string {
 
 function enabledModuleIds(context: DownloadsDeps): ReadonlySet<string> {
   if (context.modules === undefined) {
-    return new Set(["tv", "movies"]);
+    return new Set(LIBRARY_MODULES);
   }
   return new Set(context.modules.map((entry) => (typeof entry === "string" ? entry : entry.id)));
 }

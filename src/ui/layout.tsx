@@ -3,6 +3,7 @@ import type { SettingsService } from "../core/settings";
 import { flashBanner } from "./flash";
 import { asString, escapeHtml, cx } from "./html";
 import { icon, iconSprite } from "./icons";
+import { LIBRARY_MODULES, libraryFor } from "../core/libraries";
 
 export interface ShellOptions {
   readonly title: string;
@@ -62,15 +63,10 @@ function moduleIcon(entry: NavEntry): string {
 // add form so the `a` shortcut opens "Add a title" rather than the library
 // list. Falls back to the dashboard ("/") when no library module is enabled.
 function addTargetHref(navigation: readonly NavEntry[]): string {
-  for (const entry of navigation) {
-    if (entry.href === "/tv") {
-      return "/tv/add";
-    }
-    if (entry.href === "/movies") {
-      return "/movies/add";
-    }
-  }
-  return "/";
+  const library = navigation.find((entry) =>
+    LIBRARY_MODULES.some((module) => libraryFor(module).basePath === entry.href),
+  );
+  return library === undefined ? "/" : `${library.href}/add`;
 }
 
 function isActive(active: string, href: string): boolean {

@@ -1,24 +1,20 @@
-import type { Migration } from "./migrations";
-import type {
-  EventSubscription,
-  JobDefinition,
-  ModuleManifest,
-  ModuleService,
-  NavEntry,
-} from "./modules";
+import type { EventSubscription, JobDefinition, ModuleManifest, NavEntry } from "./modules";
+import type { SettingDefinition } from "./settings";
 
 export interface ModuleRegistryOptions {
   readonly manifests: readonly ModuleManifest[];
   readonly activeIds: readonly string[];
+  /** Settings the app defines itself; module settings must not reuse their keys. */
+  readonly appSettings?: readonly SettingDefinition[];
 }
 
 export interface ModuleRegistry {
   readonly modules: readonly ModuleManifest[];
-  readonly migrations: readonly Migration[];
   readonly nav: readonly NavEntry[];
   readonly jobs: readonly JobDefinition[];
   readonly events: readonly EventSubscription[];
-  readonly services: ReadonlyMap<string, ModuleService>;
+  /** Definitions of every module, active or not. */
+  readonly settings: readonly SettingDefinition[];
 }
 
 export class ModuleRegistryError extends Error {
@@ -105,6 +101,29 @@ function validateNavigation(byId: ReadonlyMap<string, ModuleManifest>): void {
   }
 }
 
+function mergeSettings(
+  manifests: readonly ModuleManifest[],
+  appSettings: readonly SettingDefinition[],
+): SettingDefinition[] {
+  const owners = new Map<string, string>(appSettings.map(({ key }) => [key, "the app settings"]));
+  const definitions: SettingDefinition[] = [];
+
+  for (const manifest of manifests) {
+    for (const definition of manifest.settings.definitions) {
+      const owner = owners.get(definition.key);
+      if (owner !== undefined) {
+        throw new ModuleRegistryError(
+          `Duplicate setting key "${definition.key}" in ${owner} and module "${manifest.id}"`,
+        );
+      }
+      owners.set(definition.key, `module "${manifest.id}"`);
+      definitions.push(definition);
+    }
+  }
+
+  return definitions;
+}
+
 function resolveActiveModules(
   byId: ReadonlyMap<string, ModuleManifest>,
   activeIds: readonly string[],
@@ -143,16 +162,15 @@ export function createModuleRegistry(options: ModuleRegistryOptions): ModuleRegi
   validateNoCycles(byId);
   validateNavigation(byId);
 
+  const settings = mergeSettings(options.manifests, options.appSettings ?? []);
+
   const modules = resolveActiveModules(byId, options.activeIds);
 
   return {
     modules,
-    migrations: options.manifests.flatMap((manifest) => manifest.migrations),
     nav: modules.flatMap((manifest) => manifest.nav),
     jobs: modules.flatMap((manifest) => manifest.jobs),
     events: modules.flatMap((manifest) => manifest.events),
-    services: new Map<string, ModuleService>(
-      modules.map((manifest) => [manifest.id, manifest.service]),
-    ),
+    settings,
   };
 }

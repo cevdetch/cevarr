@@ -1,6 +1,7 @@
 import type { IndexerRegistry } from "../indexers/registry";
 import type { ItemRow } from "../library/repository";
 import type { GrabDecision } from "../releases/grab-decision";
+import { isLibraryModule } from "../libraries";
 
 export interface NextRelease {
   readonly title: string;
@@ -20,7 +21,7 @@ export async function findNextRelease(
   options: FindNextReleaseOptions,
 ): Promise<NextRelease | null> {
   const { indexers, grabDecision, item, currentTitle, excludeTitles } = options;
-  if (item.module !== "movies" && item.module !== "tv") {
+  if (!isLibraryModule(item.module)) {
     return null;
   }
 

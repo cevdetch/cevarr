@@ -11,13 +11,16 @@ export { APP_SETTINGS, createSettingsService } from "./settings";
 export type { SettingDefinition, SettingsService } from "./settings";
 export { createModuleRegistry, ModuleRegistryError } from "./module-registry";
 export type { ModuleRegistry, ModuleRegistryOptions } from "./module-registry";
+export { LIBRARIES, isLibraryModule, libraryFor, moduleForItemType } from "./libraries";
+export type { LibraryDefinition, LibraryModule } from "./libraries";
 export type {
   AppEventName,
+  AppEvents,
+  PublishEvent,
   EventSubscription,
   JobDefinition,
   ModuleContext,
   ModuleManifest,
-  ModuleService,
   NavEntry,
   SettingsSchema,
 } from "./modules";
@@ -105,7 +108,8 @@ export { createSeenReleases } from "./seen-releases";
 export type { SeenReleases } from "./seen-releases";
 export { createScheduler } from "./scheduler";
 export type { JobRegistry, JobRun } from "./scheduler";
-export { createEventBus } from "./events";
+export { connectModuleEvents, createEventBus } from "./events";
+export type { EventBus } from "./events";
 export {
   resolutionRank,
   sourceRank,

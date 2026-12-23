@@ -1,6 +1,7 @@
 import type { ItemRow, EpisodeRow } from "../library/repository";
 import type { Release } from "../indexers/types";
 import { parseRelease } from "./parser";
+import type { LibraryModule } from "../libraries";
 
 /**
  * Release → item / release → episode matching.
@@ -87,7 +88,7 @@ export function matchTvRelease(release: Release, items: readonly ItemRow[]): Ite
 export function matchRelease(
   release: Release,
   candidates: readonly ItemRow[],
-  module: "movies" | "tv",
+  module: LibraryModule,
 ): ItemRow | null {
   if (module === "tv") {
     return matchTvRelease(release, candidates);

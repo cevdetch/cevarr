@@ -10,13 +10,15 @@ import type {
   GrabDecision,
   Logger,
   MetadataProvider,
-  Migration,
   ReleasesRepository,
   SettingDefinition,
   SettingsService,
   TvdbClient,
 } from "./index";
+import type { LibraryDefinition } from "./libraries";
 import type { SeenReleases } from "./seen-releases";
+
+export { LIBRARY_MODULES } from "./libraries";
 
 export interface NavEntry {
   readonly href: string;
@@ -25,10 +27,6 @@ export interface NavEntry {
 
 export interface SettingsSchema {
   readonly definitions: readonly SettingDefinition[];
-}
-
-export interface ModuleService {
-  readonly moduleId: string;
 }
 
 export interface JobDefinition {
@@ -41,12 +39,35 @@ export interface JobDefinition {
   ) => Record<string, unknown> | Promise<Record<string, unknown>>;
 }
 
-export type AppEventName = "item.updated" | "download.completed" | "import.finished" | "job.failed";
-
-export interface EventSubscription {
-  readonly event: AppEventName;
-  readonly handler: (payload: unknown) => void | Promise<void>;
+/** Payload of every published event, by event name. */
+export interface AppEvents {
+  /** An import's rows are committed and its files are in the library. */
+  readonly "import.finished": {
+    readonly itemId: number;
+    readonly mediaFileIds: readonly number[];
+    /** Old library files the import replaced. */
+    readonly removedPaths: readonly string[];
+  };
+  /** Library files were deleted, with their item or on their own. */
+  readonly "media.deleted": {
+    readonly itemId: number;
+    readonly paths: readonly string[];
+  };
 }
+
+export type AppEventName = keyof AppEvents;
+
+export type PublishEvent = <Name extends AppEventName>(
+  event: Name,
+  payload: AppEvents[Name],
+) => void;
+
+export type EventSubscription<Name extends AppEventName = AppEventName> = {
+  [Event in Name]: {
+    readonly event: Event;
+    readonly handler: (payload: AppEvents[Event], context: ModuleContext) => void | Promise<void>;
+  };
+}[Name];
 
 export interface ModuleContext {
   readonly db: Database;
@@ -63,7 +84,7 @@ export interface ModuleContext {
   readonly downloadsService: DownloadService;
   readonly importPipeline: ImportPipeline;
   readonly seenReleases: SeenReleases;
-  readonly publish?: (event: AppEventName, payload: unknown) => void;
+  readonly publish?: PublishEvent;
   readonly grabDecision: GrabDecision;
 }
 
@@ -85,6 +106,7 @@ export interface TvDeps {
   readonly importPipeline: ImportPipeline;
   readonly settings: SettingsService;
   readonly grabDecision: GrabDecision;
+  readonly publish?: PublishEvent;
 }
 
 export interface MoviesDeps {
@@ -100,6 +122,7 @@ export interface MoviesDeps {
   readonly settings: SettingsService;
   readonly seenReleases?: SeenReleases;
   readonly grabDecision: GrabDecision;
+  readonly publish?: PublishEvent;
 }
 
 export interface DownloadsDeps {
@@ -125,7 +148,7 @@ export interface JobHandlerDeps {
   readonly logger: Logger;
   readonly metadata: MetadataProvider;
   readonly settings: SettingsService;
-  readonly publish?: (event: AppEventName, payload: unknown) => void;
+  readonly publish?: PublishEvent;
   readonly grabDecision: GrabDecision;
 }
 
@@ -133,11 +156,11 @@ export interface ModuleManifest {
   readonly id: string;
   readonly name: string;
   readonly requires?: readonly string[];
-  readonly migrations: readonly Migration[];
+  /** Absent for modules without library items. */
+  readonly library?: LibraryDefinition;
   readonly routes: (context: ModuleContext) => AnyElysia;
   readonly nav: readonly NavEntry[];
   readonly jobs: readonly JobDefinition[];
   readonly events: readonly EventSubscription[];
   readonly settings: SettingsSchema;
-  readonly service: ModuleService;
 }

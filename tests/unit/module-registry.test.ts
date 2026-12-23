@@ -1,50 +1,19 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import type { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
 import { Elysia } from "elysia";
 import { createModuleRegistry, ModuleRegistryError } from "../../src/core/module-registry";
-import { runMigrations, type Migration } from "../../src/core/migrations";
 import type { ModuleManifest } from "../../src/core/modules";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
-
-const databases: TestDatabase[] = [];
-
-afterEach(() => {
-  for (const database of databases.splice(0)) {
-    database.close();
-  }
-});
 
 function manifest(id: string, overrides: Partial<ModuleManifest> = {}): ModuleManifest {
   return {
     id,
     name: `${id} module`,
-    migrations: [],
     routes: () => new Elysia(),
     nav: [{ href: `/${id}`, label: id }],
     jobs: [],
     events: [],
     settings: { definitions: [] },
-    service: { moduleId: id },
     ...overrides,
   };
-}
-
-function migration(scope: string, table: string): Migration {
-  return {
-    scope,
-    version: 1,
-    name: `${scope}_one`,
-    sql: `CREATE TABLE ${table} (id INTEGER)`,
-  };
-}
-
-function tableExists(db: Database, name: string): boolean {
-  const row = db
-    .query<{ name: string }, [string]>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
-    )
-    .get(name);
-  return row !== null;
 }
 
 describe("createModuleRegistry", () => {
@@ -54,13 +23,13 @@ describe("createModuleRegistry", () => {
       intervalMs: 60_000,
       handler: (): Record<string, unknown> => ({}),
     };
-    const tvEvent = { event: "item.updated" as const, handler: (): void => undefined };
+    const tvEvent = { event: "import.finished" as const, handler: (): void => undefined };
     const moviesJob = {
       name: "movies.sync",
       intervalMs: 60_000,
       handler: (): Record<string, unknown> => ({}),
     };
-    const moviesEvent = { event: "download.completed" as const, handler: (): void => undefined };
+    const moviesEvent = { event: "media.deleted" as const, handler: (): void => undefined };
     const tv = manifest("tv", {
       nav: [{ href: "/tv", label: "TV" }],
       jobs: [tvJob],
@@ -78,8 +47,6 @@ describe("createModuleRegistry", () => {
     expect(registry.nav).toEqual([{ href: "/movies", label: "Movies" }]);
     expect(registry.jobs).toEqual([moviesJob]);
     expect(registry.events).toEqual([moviesEvent]);
-    expect(registry.services.get("movies")).toBe(movies.service);
-    expect(registry.services.has("tv")).toBe(false);
   });
 
   test("keeps activation order for mounted modules and navigation", () => {
@@ -95,34 +62,52 @@ describe("createModuleRegistry", () => {
     expect(registry.nav.map((entry) => entry.href)).toEqual(["/movies", "/tv"]);
   });
 
-  test("collects migrations from every registered module, including disabled ones", () => {
-    const tvMigration = migration("tv", "tv_only");
-    const moviesMigration = migration("movies", "movies_only");
-
+  test("merges the settings of every module, including inactive ones", () => {
     const registry = createModuleRegistry({
       manifests: [
-        manifest("tv", { migrations: [tvMigration] }),
-        manifest("movies", { migrations: [moviesMigration] }),
+        manifest("tv", { settings: { definitions: [{ key: "tv.sample", default: "a" }] } }),
+        manifest("movies", { settings: { definitions: [{ key: "movies.sample", default: "b" }] } }),
       ],
       activeIds: ["movies"],
     });
 
-    expect(registry.migrations).toEqual([tvMigration, moviesMigration]);
+    expect(registry.settings.map((definition) => definition.key)).toEqual([
+      "tv.sample",
+      "movies.sample",
+    ]);
   });
 
-  test("runs a disabled module migration", () => {
-    const database = createTestDatabase("cevarr-module-migrations-");
-    databases.push(database);
+  test("rejects a setting key declared by two modules", () => {
+    const settings = { definitions: [{ key: "shared.key", default: "" }] };
 
+    expect(() =>
+      createModuleRegistry({
+        manifests: [manifest("tv", { settings }), manifest("movies", { settings })],
+        activeIds: [],
+      }),
+    ).toThrow(/duplicate setting key "shared.key" in module "tv" and module "movies"/iu);
+  });
+
+  test("rejects a module setting key the app already defines", () => {
+    expect(() =>
+      createModuleRegistry({
+        manifests: [
+          manifest("tv", { settings: { definitions: [{ key: "app.name", default: "" }] } }),
+        ],
+        activeIds: [],
+        appSettings: [{ key: "app.name", default: "Cevarr" }],
+      }),
+    ).toThrow(/duplicate setting key "app.name" in the app settings and module "tv"/iu);
+  });
+
+  test("accepts a module without a library", () => {
     const registry = createModuleRegistry({
-      manifests: [manifest("tv", { migrations: [migration("tv", "tv_only")] }), manifest("movies")],
-      activeIds: ["movies"],
+      manifests: [manifest("subtitles")],
+      activeIds: ["subtitles"],
     });
 
-    const applied = runMigrations(database.db, registry.migrations);
-
-    expect(applied.map((entry) => `${entry.scope}:${entry.version}`)).toEqual(["tv:1"]);
-    expect(tableExists(database.db, "tv_only")).toBe(true);
+    expect(registry.modules.map((module) => module.id)).toEqual(["subtitles"]);
+    expect(registry.modules[0]?.library).toBeUndefined();
   });
 
   test("rejects a duplicate module id", () => {

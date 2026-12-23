@@ -560,21 +560,28 @@ export function createTvService(context: TvDeps): TvService {
       return false;
     }
 
+    const paths = deleteFiles
+      ? mediaFiles.findMediaFilesByItem(itemId).map((file) => file.path)
+      : [];
     if (deleteFiles) {
       // Torrent files first: the library copies are hardlinks to the same
       // inodes, so qBittorrent deleting its copy drops one link and our
       // unlink below drops the last one.
       await context.downloadsService.deleteForItem(itemId, true);
-      for (const file of mediaFiles.findMediaFilesByItem(itemId)) {
+      for (const path of paths) {
         try {
-          unlinkSyncIfExists(file.path);
+          unlinkSyncIfExists(path);
         } catch {
           // File may already be missing; deleteItem still clears the row.
         }
       }
     }
 
-    return library.deleteItem(itemId);
+    const deleted = library.deleteItem(itemId);
+    if (paths.length > 0) {
+      context.publish?.("media.deleted", { itemId, paths });
+    }
+    return deleted;
   }
 
   async function refreshSeriesMetadata(itemId: number): Promise<void> {

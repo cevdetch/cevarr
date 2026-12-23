@@ -1,10 +1,9 @@
 import { grabIfStillWanted } from "./downloads/automatic-grab";
+import { libraryFor, type LibraryModule } from "./libraries";
 import type { JobHandlerDeps } from "./modules";
 import type { Release } from "./indexers/types";
 import { findMonitoredItems, type ItemRow } from "./library/repository";
 import { type GrabTarget, type PlannedGrab, releaseGuid } from "./releases/grab-decision";
-
-export type JobModule = "tv" | "movies";
 
 export interface RssSyncStats {
   readonly indexersPolled: number;
@@ -29,17 +28,6 @@ export interface MetadataRefreshStats {
 export interface JobHandlers {
   readonly rssSync: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
   readonly backlogSearch: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
-  readonly indexersHealth: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
-  readonly sessionsCleanup: (
-    context: JobHandlerDeps,
-  ) => Record<string, unknown> | Promise<Record<string, unknown>>;
-  readonly jobsCleanup: (
-    context: JobHandlerDeps,
-  ) => Record<string, unknown> | Promise<Record<string, unknown>>;
-}
-
-function itemType(module: JobModule): string {
-  return module === "tv" ? "series" : "movie";
 }
 
 function markSeen(context: JobHandlerDeps, found: readonly Release[]): void {
@@ -54,7 +42,7 @@ function markSeen(context: JobHandlerDeps, found: readonly Release[]): void {
 
 async function grabPlanned(
   context: JobHandlerDeps,
-  module: JobModule,
+  module: LibraryModule,
   planned: PlannedGrab,
 ): Promise<Release | null> {
   try {
@@ -71,7 +59,7 @@ async function grabPlanned(
 
 async function rssSync(
   context: JobHandlerDeps,
-  module: JobModule,
+  module: LibraryModule,
 ): Promise<Record<string, unknown>> {
   const { indexers, seenReleases, logger, grabDecision } = context;
   let releasesSeen = 0;
@@ -169,7 +157,7 @@ function backlogQueries(
 /** Run an item's searches; a failed one is logged and the rest still count. */
 async function searchBacklog(
   context: JobHandlerDeps,
-  module: JobModule,
+  module: LibraryModule,
   item: ItemRow & { readonly queries: readonly string[] },
 ): Promise<readonly Release[]> {
   const found = new Map<string, Release>();
@@ -192,7 +180,7 @@ async function searchBacklog(
 
 async function backlogSearch(
   context: JobHandlerDeps,
-  module: JobModule,
+  module: LibraryModule,
   cursor: { lastItemId: number },
 ): Promise<Record<string, unknown>> {
   const { library, grabDecision } = context;
@@ -245,7 +233,7 @@ const REFRESH_PAGE_SIZE = 200;
  */
 export async function refreshLibrary(
   context: Pick<JobHandlerDeps, "library" | "logger">,
-  module: JobModule,
+  module: LibraryModule,
   refreshItem: (itemId: number) => Promise<void>,
 ): Promise<Record<string, unknown>> {
   const { library, logger } = context;
@@ -255,7 +243,7 @@ export async function refreshLibrary(
   for (;;) {
     const page = library.findItems({
       module,
-      type: itemType(module),
+      type: libraryFor(module).itemType,
       limit: REFRESH_PAGE_SIZE,
       offset: items.length,
     });
@@ -286,7 +274,7 @@ export async function refreshLibrary(
  * Indexer health check job — tests each enabled indexer via `t=caps` and marks it
  * healthy or unhealthy based on the result. Runs hourly (spec §11).
  */
-async function indexersHealth(context: JobHandlerDeps): Promise<Record<string, unknown>> {
+export async function indexersHealth(context: JobHandlerDeps): Promise<Record<string, unknown>> {
   const { indexers, logger } = context;
   const enabledIndexers = indexers.enabled();
   const results = enabledIndexers.map(async (indexer) => {
@@ -331,7 +319,7 @@ async function indexersHealth(context: JobHandlerDeps): Promise<Record<string, u
  * Session cleanup job — deletes expired sessions from the database.
  * Runs hourly (spec §11).
  */
-function sessionsCleanup(context: JobHandlerDeps): Record<string, unknown> {
+export function sessionsCleanup(context: JobHandlerDeps): Record<string, unknown> {
   const { db, logger } = context;
   const now = new Date().toISOString();
   const result = db.prepare(`DELETE FROM sessions WHERE expires_at < ?`).run(now);
@@ -344,7 +332,7 @@ function sessionsCleanup(context: JobHandlerDeps): Record<string, unknown> {
  * Jobs cleanup job — deletes job_runs rows older than 30 days so the history
  * table does not grow unbounded. Runs daily (spec §11).
  */
-function jobsCleanup(context: JobHandlerDeps): Record<string, unknown> {
+export function jobsCleanup(context: JobHandlerDeps): Record<string, unknown> {
   const { db, logger } = context;
   const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
   const result = db.prepare(`DELETE FROM job_runs WHERE started_at < ?`).run(cutoff);
@@ -353,7 +341,7 @@ function jobsCleanup(context: JobHandlerDeps): Record<string, unknown> {
   return { deleted };
 }
 
-export function createJobHandlers(module: JobModule = "tv"): JobHandlers {
+export function createJobHandlers(module: LibraryModule = "tv"): JobHandlers {
   // Where the next backlog run resumes; kept for the life of the handlers.
   const backlogCursor = { lastItemId: 0 };
   return {
@@ -361,11 +349,5 @@ export function createJobHandlers(module: JobModule = "tv"): JobHandlers {
     rssSync: (context) => rssSync(context, module),
     // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
     backlogSearch: (context) => backlogSearch(context, module, backlogCursor),
-    // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
-    indexersHealth: (context) => indexersHealth(context),
-    // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
-    sessionsCleanup: (context) => sessionsCleanup(context),
-    // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
-    jobsCleanup: (context) => jobsCleanup(context),
   };
 }

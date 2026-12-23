@@ -1,5 +1,6 @@
 import type { ModuleManifest } from "../../core/modules";
 import { createJobHandlers, refreshLibrary } from "../../core/job-handlers";
+import { LIBRARIES } from "../../core/libraries";
 import { moviesRoutes } from "./routes";
 import { createMovieService } from "./service";
 
@@ -8,7 +9,7 @@ const jobHandlers = createJobHandlers("movies");
 export const moviesModule: ModuleManifest = {
   id: "movies",
   name: "Movies",
-  migrations: [],
+  library: LIBRARIES.movies,
   routes: moviesRoutes,
   nav: [{ href: "/movies", label: "Movies" }],
   jobs: [
@@ -34,5 +35,4 @@ export const moviesModule: ModuleManifest = {
   ],
   events: [],
   settings: { definitions: [] },
-  service: { moduleId: "movies" },
 };

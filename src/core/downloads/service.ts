@@ -22,6 +22,7 @@ import {
 } from "./qbittorrent";
 import { AlreadyGrabbedError } from "./already-grabbed-error";
 import { findNextRelease } from "./retry";
+import { isLibraryModule } from "../libraries";
 
 export interface RetryResult {
   readonly grabbed: boolean;
@@ -224,7 +225,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   async function send(input: Parameters<DownloadService["grab"]>[0]): Promise<void> {
     const { itemId, releaseTitle, link, indexerId = null, episodeId = null } = input;
     const item = library.findItemById(itemId);
-    if (item === null || (item.module !== "movies" && item.module !== "tv")) {
+    if (item === null || !isLibraryModule(item.module)) {
       return;
     }
     if (link.trim() === "") {

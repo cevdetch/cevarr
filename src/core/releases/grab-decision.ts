@@ -18,16 +18,11 @@ import type { SeenReleases } from "../seen-releases";
 import type { SettingsService } from "../settings";
 import { matchRelease, matchReplacement, translateEpisode } from "./matcher";
 import { namedEpisodes, parseQuality, parseRelease, qualityOf } from "./parser";
-import {
-  defaultMovieProfile,
-  defaultTvProfile,
-  effectiveDelayMinutes,
-  findQuality,
-  languageMatches,
-} from "./quality";
+import { defaultProfileFor, effectiveDelayMinutes, findQuality, languageMatches } from "./quality";
 import { REASON_BELOW_CUTOFF, rankReleases } from "./ranking";
 import type { ReleasesRepository } from "./repository";
 import type { QualityProfile, RankedRelease } from "./types";
+import type { LibraryModule } from "../libraries";
 
 export interface GrabTarget {
   readonly itemId: number;
@@ -63,7 +58,7 @@ export interface GrabDecision {
   readonly wantedTargets: (itemId: number) => readonly GrabTarget[];
   /** Best release per wanted target, over all monitored items or only `itemId`. */
   readonly plan: (
-    module: "movies" | "tv",
+    module: LibraryModule,
     releases: readonly Release[],
     options?: { readonly itemId?: number },
   ) => GrabPlan;
@@ -252,7 +247,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
   function profileFor(item: ItemRow): QualityProfile {
     return (
       releases.findItemQualityProfile(item.id) ??
-      (item.module === "movies" ? defaultMovieProfile() : defaultTvProfile())
+      defaultProfileFor(item.module === "movies" ? "movies" : "tv")
     );
   }
 
@@ -436,7 +431,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
 
   /** Releases grouped by the wanted target each would fill. */
   function groupByTarget(
-    module: "movies" | "tv",
+    module: LibraryModule,
     found: readonly Release[],
     candidates: readonly ItemRow[],
   ): Iterable<{ readonly item: ItemRow; readonly target: GrabTarget; readonly found: Release[] }> {
@@ -473,7 +468,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
   }
 
   function plan(
-    module: "movies" | "tv",
+    module: LibraryModule,
     found: readonly Release[],
     planOptions: { readonly itemId?: number } = {},
   ): GrabPlan {

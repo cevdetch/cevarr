@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { libraryFor, type LibraryModule } from "../libraries";
 
 export interface ItemRow {
   readonly id: number;
@@ -208,13 +209,13 @@ export interface LibraryRepository {
 /** Every monitored movie or series of a module. */
 export function findMonitoredItems(
   library: LibraryRepository,
-  module: "movies" | "tv",
+  module: LibraryModule,
 ): readonly ItemRow[] {
   const items: ItemRow[] = [];
   for (;;) {
     const page = library.findItems({
       module,
-      type: module === "tv" ? "series" : "movie",
+      type: libraryFor(module).itemType,
       monitor: true,
       limit: 1000,
       offset: items.length,

@@ -7,6 +7,13 @@ import { createDownloadRepository } from "../../core/downloads/repository";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createReleasesRepository } from "../../core/releases/repository";
 import { asString, badge, emptyState, escapeHtml } from "../html";
+import {
+  isLibraryModule,
+  LIBRARIES,
+  LIBRARY_MODULES,
+  libraryFor,
+  NAV_ORDER_MODULES,
+} from "../../core/libraries";
 
 export interface SettingsDeps {
   readonly db: Database;
@@ -406,8 +413,9 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
           </label>
           <select id="indexer-scope" name="mediaScope" class="form__control">
             <option value="both">Movies and TV</option>
-            <option value="movies">Movies only</option>
-            <option value="tv">TV only</option>
+            {LIBRARY_MODULES.map((module) =>
+              asString(<option value={module}>{`${libraryFor(module).longLabel} only`}</option>),
+            )}
           </select>
         </div>
         <div class="form__field">
@@ -658,7 +666,7 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
             id="download-client-category-movies"
             name="categoryMovies"
             class="form__control"
-            placeholder="movies"
+            placeholder={LIBRARIES.movies.downloadCategory}
           />
         </div>
         <div class="form__field">
@@ -669,7 +677,7 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
             id="download-client-category-tv"
             name="categoryTv"
             class="form__control"
-            placeholder="tv"
+            placeholder={LIBRARIES.tv.downloadCategory}
           />
         </div>
         <div class="form__field">
@@ -828,7 +836,7 @@ export function downloadClientEditPage(options: {
             name="categoryMovies"
             class="form__control"
             value={movieCategory}
-            placeholder="movies"
+            placeholder={LIBRARIES.movies.downloadCategory}
           />
         </div>
         <div class="form__field">
@@ -840,7 +848,7 @@ export function downloadClientEditPage(options: {
             name="categoryTv"
             class="form__control"
             value={tvCategory}
-            placeholder="tv"
+            placeholder={LIBRARIES.tv.downloadCategory}
           />
         </div>
         <div class="form__field">
@@ -971,12 +979,13 @@ export function indexerEditPage(options: {
             <option value="both" selected={indexer.mediaScope === "both" ? true : undefined}>
               Movies and TV
             </option>
-            <option value="movies" selected={indexer.mediaScope === "movies" ? true : undefined}>
-              Movies only
-            </option>
-            <option value="tv" selected={indexer.mediaScope === "tv" ? true : undefined}>
-              TV only
-            </option>
+            {LIBRARY_MODULES.map((module) =>
+              asString(
+                <option value={module} selected={indexer.mediaScope === module ? true : undefined}>
+                  {`${libraryFor(module).longLabel} only`}
+                </option>,
+              ),
+            )}
           </select>
         </div>
         <div class="form__field">
@@ -1086,8 +1095,9 @@ export function qualityProfilesSettings(db: Database): string {
             Media type
           </label>
           <select id="quality-profile-media-type" name="mediaType" class="form__control" required>
-            <option value="movies">Movies</option>
-            <option value="tv">TV</option>
+            {LIBRARY_MODULES.map((module) =>
+              asString(<option value={module}>{libraryFor(module).longLabel}</option>),
+            )}
           </select>
         </div>
         <div class="form__actions">
@@ -1338,7 +1348,7 @@ export function customFormatsSettings(db: Database): string {
 
 export function rootFoldersSettings(db: Database): string {
   const repository = createLibraryRepository(db);
-  const folders = [...repository.findRootFolders("movies"), ...repository.findRootFolders("tv")];
+  const folders = LIBRARY_MODULES.flatMap((module) => repository.findRootFolders(module));
   const rows = folders
     .map((folder) =>
       asString(
@@ -1346,7 +1356,11 @@ export function rootFoldersSettings(db: Database): string {
           <td>
             <span class="table__mono">{String(folder.id)}</span>
           </td>
-          <td>{escapeHtml(folder.module === "movies" ? "Movies" : "TV")}</td>
+          <td>
+            {escapeHtml(
+              isLibraryModule(folder.module) ? libraryFor(folder.module).longLabel : "TV",
+            )}
+          </td>
           <td class="table__mono">{escapeHtml(folder.path)}</td>
           <td>
             <form
@@ -1380,8 +1394,9 @@ export function rootFoldersSettings(db: Database): string {
             Module
           </label>
           <select id="root-folder-module" name="module" class="form__control" required>
-            <option value="tv">TV</option>
-            <option value="movies">Movies</option>
+            {NAV_ORDER_MODULES.map((module) =>
+              asString(<option value={module}>{libraryFor(module).longLabel}</option>),
+            )}
           </select>
         </div>
         <div class="form__field">
@@ -1647,8 +1662,9 @@ export function blocklistSettings(db: Database): string {
               <option value="both" selected>
                 Movies and TV
               </option>
-              <option value="movies">Movies only</option>
-              <option value="tv">TV only</option>
+              {LIBRARY_MODULES.map((module) =>
+                asString(<option value={module}>{`${libraryFor(module).longLabel} only`}</option>),
+              )}
             </select>
           </div>
           <button type="submit" class="button">

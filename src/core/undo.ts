@@ -15,6 +15,7 @@ import type { DownloadClientRow } from "./downloads/types";
 import type { CustomFormat, QualityProfile } from "./releases/types";
 import type { IndexerRow } from "./indexers/types";
 import type { ItemRow, MovieRow, RootFolderRow, SeriesRow } from "./library/repository";
+import type { LibraryModule } from "./libraries";
 
 export const UNDO_TTL_MINUTES = 15;
 export const UNDO_TTL_MS = UNDO_TTL_MINUTES * 60 * 1000;
@@ -43,7 +44,7 @@ export interface UndoSeasonSnapshot {
 
 export interface UndoItemPayload {
   readonly kind: "item";
-  readonly module: "tv" | "movies";
+  readonly module: LibraryModule;
   readonly item: ItemRow;
   readonly movie: MovieRow | null;
   readonly series: SeriesRow | null;
@@ -77,7 +78,7 @@ export interface UndoRootFolderPayload {
 
 export interface UndoMonitorPayload {
   readonly kind: "monitor";
-  readonly module: "tv" | "movies" | "both";
+  readonly module: LibraryModule | "both";
   /** item id => previous monitor state (true = monitored). */
   readonly previous: ReadonlyMap<number, boolean>;
 }

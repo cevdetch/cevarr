@@ -1,5 +1,6 @@
 import type { ModuleManifest } from "../../core/modules";
 import { createJobHandlers, refreshLibrary } from "../../core/job-handlers";
+import { LIBRARIES } from "../../core/libraries";
 import { tvRoutes } from "./routes";
 import { createTvService } from "./service";
 
@@ -8,7 +9,7 @@ const jobHandlers = createJobHandlers("tv");
 export const tvModule: ModuleManifest = {
   id: "tv",
   name: "TV",
-  migrations: [],
+  library: LIBRARIES.tv,
   routes: tvRoutes,
   nav: [{ href: "/tv", label: "TV" }],
   jobs: [
@@ -34,5 +35,4 @@ export const tvModule: ModuleManifest = {
   ],
   events: [],
   settings: { definitions: [] },
-  service: { moduleId: "tv" },
 };

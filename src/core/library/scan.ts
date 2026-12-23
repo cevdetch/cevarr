@@ -4,6 +4,7 @@ import type { MetadataProvider } from "../metadata/types";
 import type { LibraryRepository } from "./repository";
 import { parseRelease } from "../releases/parser";
 import { readdirSync, statSync } from "node:fs";
+import { isLibraryModule, moduleForItemType, type LibraryModule } from "../libraries";
 
 const VIDEO_EXTENSIONS = [".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts", ".mpg", ".mpeg"];
 
@@ -43,7 +44,7 @@ interface ScanResult {
 interface ScanService {
   readonly startScan: (options: {
     readonly rootFolderId: number;
-    readonly module: "movies" | "tv";
+    readonly module: LibraryModule;
   }) => number;
   readonly getSession: (sessionId: number) => ScanSessionRow | null;
   readonly listResults: (sessionId: number) => ScanResult[];
@@ -56,10 +57,6 @@ interface ScanService {
   }) => void;
   readonly skipResult: (resultId: number) => void;
   readonly executeScan: (sessionId: number) => Promise<void>;
-}
-
-function isScanModule(module: string): module is "movies" | "tv" {
-  return module === "movies" || module === "tv";
 }
 
 function isVideoFile(name: string): boolean {
@@ -253,7 +250,7 @@ export function createScanService(options: {
   }
 
   function upsertScanItem(
-    module: "movies" | "tv",
+    module: LibraryModule,
     type: "movie" | "series",
     input: {
       readonly providerId: string;
@@ -291,7 +288,7 @@ export function createScanService(options: {
 
   function startScan(scanOptions: {
     readonly rootFolderId: number;
-    readonly module: "movies" | "tv";
+    readonly module: LibraryModule;
   }): number {
     const rootFolder = library
       .findRootFolders(scanOptions.module)
@@ -391,14 +388,13 @@ export function createScanService(options: {
     }
 
     const rootFolderId =
-      (session.module === "movies" && confirmOptions.matchedType === "movie") ||
-      (session.module === "tv" && confirmOptions.matchedType === "series")
+      session.module === moduleForItemType(confirmOptions.matchedType)
         ? findRootFolderId(session.rootFolder, session.module)
         : null;
 
     const itemId = upsertScanItem(
-      confirmOptions.matchedType === "movie" ? "movies" : "tv",
-      confirmOptions.matchedType === "movie" ? "movie" : "series",
+      moduleForItemType(confirmOptions.matchedType),
+      confirmOptions.matchedType,
       {
         providerId: confirmOptions.matchedProviderId,
         title: confirmOptions.matchedTitle,
@@ -696,7 +692,7 @@ export function createScanService(options: {
     }
 
     const { rootFolder } = session;
-    if (!isScanModule(session.module)) {
+    if (!isLibraryModule(session.module)) {
       throw new Error(`Unknown scan module ${session.module}`);
     }
     const { module } = session;

@@ -10,6 +10,7 @@ import type {
   QualityProfileFormatScore,
   UpdateQualityProfileInput,
 } from "./types";
+import { isLibraryModule, type LibraryModule } from "../libraries";
 
 interface QualityProfileDbRow {
   readonly id: number;
@@ -80,10 +81,6 @@ function parseQualities(value: string): readonly Quality[] {
   return qualities;
 }
 
-function isMediaType(value: unknown): value is "movies" | "tv" {
-  return value === "movies" || value === "tv";
-}
-
 /** Normalize delays to one entry per quality rung (truncated, >= 0, padded). */
 function normalizeDelays(
   delays: readonly number[] | undefined,
@@ -136,7 +133,7 @@ function mapRow(
   return {
     id: row.id,
     name: row.name,
-    mediaType: isMediaType(row.media_type) ? row.media_type : "movies",
+    mediaType: isLibraryModule(row.media_type) ? row.media_type : "movies",
     qualities,
     codecPreference: parseJsonArray(row.codec_preference),
     hdrPreference: parseJsonArray(row.hdr_preference),
@@ -160,9 +157,7 @@ function mapCustomFormatRow(row: CustomFormatDbRow): CustomFormat {
 export interface ReleasesRepository {
   readonly createQualityProfile: (input: CreateQualityProfileInput) => QualityProfile;
   readonly listQualityProfiles: () => readonly QualityProfile[];
-  readonly listQualityProfilesByMediaType: (
-    mediaType: "movies" | "tv",
-  ) => readonly QualityProfile[];
+  readonly listQualityProfilesByMediaType: (mediaType: LibraryModule) => readonly QualityProfile[];
   readonly findQualityProfile: (id: number) => QualityProfile | null;
   readonly updateQualityProfile: (
     id: number,
@@ -255,7 +250,7 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
       return rows.map((row) => mapRow(row, loadProfileFormatScores(db, row.id)));
     },
 
-    listQualityProfilesByMediaType(mediaType: "movies" | "tv"): readonly QualityProfile[] {
+    listQualityProfilesByMediaType(mediaType: LibraryModule): readonly QualityProfile[] {
       const rows = db
         .prepare<QualityProfileDbRow, [string]>(
           "SELECT * FROM quality_profiles WHERE media_type = ? ORDER BY name",

@@ -6,6 +6,8 @@ import { parseRelease } from "../releases/parser";
 import type { DownloadRepository } from "../downloads/types";
 import type { ImportMode } from "./types";
 import type { SettingsService } from "../settings";
+import { isLibraryModule, type LibraryModule } from "../libraries";
+import type { PublishEvent } from "../modules";
 import {
   linkSync,
   mkdirSync,
@@ -171,8 +173,8 @@ function parseImportMode(value: string | undefined): ImportMode {
   return DEFAULT_MODE;
 }
 
-function parseModule(module: string): "movies" | "tv" {
-  if (module === "movies" || module === "tv") {
+function parseModule(module: string): LibraryModule {
+  if (isLibraryModule(module)) {
     return module;
   }
   throw new Error(`Unknown module "${module}"`);
@@ -229,6 +231,7 @@ interface ImportPipelineOptions {
    * Defaults to node:fs.
    */
   readonly fs?: ImportFs;
+  readonly publish?: PublishEvent;
 }
 
 const nodeFs: ImportFs = {
@@ -253,7 +256,7 @@ function isPresent(fs: ImportFs, path: string): boolean {
 }
 
 export function createImportPipeline(options: ImportPipelineOptions): ImportPipeline {
-  const { db, downloads, library, settings, fs: providedFs } = options;
+  const { db, downloads, library, settings, fs: providedFs, publish } = options;
   const fs = providedFs ?? nodeFs;
 
   function importDownload(
@@ -305,7 +308,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       ]),
     );
 
-    const { importResult } = executePlan(
+    const { importResult, removedPaths } = executePlan(
       planPlacements({
         candidates,
         item,
@@ -333,6 +336,12 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
         settings: { template },
       },
     );
+
+    publish?.("import.finished", {
+      itemId: importResult.itemId,
+      mediaFileIds: importResult.files.map((file) => file.mediaFileId),
+      removedPaths,
+    });
 
     return {
       downloadId: importResult.downloadId,

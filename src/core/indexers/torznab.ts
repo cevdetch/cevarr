@@ -2,6 +2,7 @@ import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import { parseXml, findChildren, findChild, childText, type XmlNode } from "./xml";
 import type { IndexerAdapter, IndexerCaps, IndexerCategory, Release, SearchOptions } from "./types";
+import type { LibraryModule } from "../libraries";
 
 function parseInt(value: string, fallback = 0): number {
   const parsed = Number(value);
@@ -129,7 +130,7 @@ export interface TorznabAdapterOptions {
   readonly adapterName: string;
   readonly url: string;
   readonly apiKey: string | null;
-  readonly mediaScope: "movies" | "tv" | "both";
+  readonly mediaScope: LibraryModule | "both";
   readonly logger: Logger;
   readonly settings: SettingsService;
   readonly fetch?: typeof globalThis.fetch;

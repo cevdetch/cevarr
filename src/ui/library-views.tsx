@@ -1,4 +1,5 @@
 import { asString, badge, cx, emptyState, escapeHtml, formatBytes, frameCode } from "./html";
+import { libraryFor, type LibraryModule } from "../core/libraries";
 
 const FILTER_LABELS: Record<string, string> = {
   all: "All",
@@ -8,7 +9,7 @@ const FILTER_LABELS: Record<string, string> = {
 };
 
 export function libraryFilterUrl(options: {
-  readonly module: "tv" | "movies";
+  readonly module: LibraryModule;
   readonly filter: string;
   readonly query: string | null;
   readonly offset: number;
@@ -31,7 +32,7 @@ export function librarySectionHead(title: string, meta: string): string {
 }
 
 export function libraryFilterChips(
-  module: "tv" | "movies",
+  module: LibraryModule,
   filter: string,
   query: string | null,
 ): string {
@@ -53,7 +54,7 @@ export function libraryFilterChips(
 }
 
 export function libraryPagination(options: {
-  readonly module: "tv" | "movies";
+  readonly module: LibraryModule;
   readonly filter: string;
   readonly query: string | null;
   readonly offset: number;
@@ -109,7 +110,7 @@ export interface LibraryListPageOptions {
   readonly title: string;
   readonly itemLabel: string;
   readonly itemLabelPlural: string;
-  readonly module: "tv" | "movies";
+  readonly module: LibraryModule;
   readonly filter: string;
   readonly query: string | null;
   readonly items: readonly LibraryListPageItem[];
@@ -275,7 +276,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
 }
 
 export function libraryAddPage(
-  module: "tv" | "movies",
+  module: LibraryModule,
   tmdbApiKeyMasked: string,
   query: string | null = null,
 ): string {
@@ -283,10 +284,7 @@ export function libraryAddPage(
   const itemLabelTitle = itemLabel.charAt(0).toUpperCase() + itemLabel.slice(1);
   return asString(
     <article class="card">
-      {librarySectionHead(
-        `Add ${itemLabelTitle}`,
-        `Acquire / ${module === "tv" ? "TV" : "Movies"}`,
-      )}
+      {librarySectionHead(`Add ${itemLabelTitle}`, `Acquire / ${libraryFor(module).longLabel}`)}
       <p class="text-muted">
         Search TMDB for a {itemLabel}. You choose the root folder, quality profile and
         {module === "tv" ? " seasons" : ""} on the next step before anything is written to disk.
@@ -328,11 +326,11 @@ export function libraryAddPage(
   );
 }
 
-export function libraryAddErrorPage(module: "tv" | "movies", message: string): string {
+export function libraryAddErrorPage(module: LibraryModule, message: string): string {
   const itemLabel = module === "tv" ? "series" : "film";
   return asString(
     <article class="card">
-      {librarySectionHead(`Add ${itemLabel}`, `Acquire / ${module === "tv" ? "TV" : "Movies"}`)}
+      {librarySectionHead(`Add ${itemLabel}`, `Acquire / ${libraryFor(module).longLabel}`)}
       <p class="form__error" role="alert">
         {escapeHtml(message)}
       </p>
@@ -348,7 +346,7 @@ export function libraryAddErrorPage(module: "tv" | "movies", message: string): s
   );
 }
 
-export function libraryNotFoundCard(module: "tv" | "movies", itemId: number): string {
+export function libraryNotFoundCard(module: LibraryModule, itemId: number): string {
   const itemLabel = module === "tv" ? "Series" : "Movie";
   const backLabel = module === "tv" ? "Back to TV" : "Back to movies";
   return asString(
@@ -366,7 +364,7 @@ export function libraryNotFoundCard(module: "tv" | "movies", itemId: number): st
 export interface LibraryImportFormPageOptions {
   readonly itemId: number;
   readonly itemTitle: string;
-  readonly module: "tv" | "movies";
+  readonly module: LibraryModule;
   readonly downloads: readonly {
     readonly id: number;
     readonly releaseTitle: string;
@@ -471,7 +469,7 @@ export function libraryImportFormPage(options: LibraryImportFormPageOptions): st
 }
 
 export interface LibraryManualSearchPageOptions {
-  readonly module: "tv" | "movies";
+  readonly module: LibraryModule;
   readonly itemId: number;
   readonly itemTitle: string;
   readonly query: string | null;

@@ -5,6 +5,7 @@ import { createLibraryRepository, type ItemSummary } from "../../core/library/re
 import { moduleHref } from "../html";
 import { page } from "./responses";
 import { searchPage } from "./search";
+import { isLibraryModule, libraryFor, NAV_ORDER_MODULES } from "../../core/libraries";
 
 export interface SearchRoutesDeps {
   readonly db: Database;
@@ -21,10 +22,9 @@ export function withSearchRoutes(app: AnyElysia, deps: SearchRoutesDeps): AnyEly
       let results: readonly ItemSummary[] = [];
       if (trimmed.length >= 2) {
         const library = createLibraryRepository(deps.db);
-        results = [
-          ...library.findItems({ module: "tv", query: trimmed, limit: 50, offset: 0 }).items,
-          ...library.findItems({ module: "movies", query: trimmed, limit: 50, offset: 0 }).items,
-        ];
+        results = NAV_ORDER_MODULES.flatMap(
+          (module) => library.findItems({ module, query: trimmed, limit: 50, offset: 0 }).items,
+        );
       }
       return page(
         deps,
@@ -42,17 +42,16 @@ export function withSearchRoutes(app: AnyElysia, deps: SearchRoutesDeps): AnyEly
         return Response.json({ results: [] }, { headers: { "cache-control": "no-store" } });
       }
       const library = createLibraryRepository(deps.db);
-      const items = [
-        ...library.findItems({ module: "tv", query, limit: 10, offset: 0 }).items,
-        ...library.findItems({ module: "movies", query, limit: 10, offset: 0 }).items,
-      ].slice(0, 10);
+      const items = NAV_ORDER_MODULES.flatMap(
+        (module) => library.findItems({ module, query, limit: 10, offset: 0 }).items,
+      ).slice(0, 10);
       return Response.json(
         {
           results: items.map((item) => ({
             id: item.id,
             title: item.title,
             year: item.year,
-            module: item.module === "tv" ? "TV" : "Film",
+            module: isLibraryModule(item.module) ? libraryFor(item.module).shortLabel : "Film",
             href: moduleHref(item.module, item.id) ?? "/",
           })),
         },
