@@ -25,6 +25,7 @@ import {
 import { ALL_MODULES } from "../../src/modules";
 import { tvModule } from "../../src/modules/tv/manifest";
 import { createJobHandlers } from "../../src/core/job-handlers";
+import { jobsSettings } from "../../src/ui/routes/settings";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { runMigrations } from "../../src/core/migrations";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
@@ -507,5 +508,35 @@ describe("ticket 12: Jobs UI", () => {
     expect(runs).toBeDefined();
     expect(runs?.job_name).toBe("tv.backlog-search");
     expect(runs?.status).toBe("success");
+  });
+});
+
+describe("jobs table wording", () => {
+  const html = jobsSettings({
+    list: () => [{ name: "downloads.poll", intervalMs: 30_000 }],
+    isRunning: () => false,
+    listRuns: () => [
+      {
+        jobName: "downloads.poll",
+        startedAt: "2026-01-01T00:00:00.000Z",
+        finishedAt: null,
+        status: "failed",
+        error: "<img src=x onerror=alert(1)>",
+      },
+    ],
+  } as unknown as Parameters<typeof jobsSettings>[0]);
+
+  test("an interval under a minute is shown in seconds", () => {
+    expect(html).toContain("30 sec");
+    expect(html).not.toContain("0 min");
+  });
+
+  test("idle is neutral, not a warning", () => {
+    expect(html).toContain('<span class="badge badge--neutral" data-badge-status="idle">');
+  });
+
+  test("a run error is escaped", () => {
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
   });
 });

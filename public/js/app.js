@@ -756,11 +756,10 @@ globalThis.addEventListener("pageshow", () => {
         const statusCell = row.querySelector('[data-field="status"]');
         const badgeEl = statusCell?.querySelector("[data-badge-status], .badge");
         const previous = badgeEl?.dataset.badgeStatus || badgeEl?.textContent || "";
-        const titleCell = row.querySelector("td");
-        const titleLink = titleCell?.querySelector("a");
+        const titleLink = row.querySelector('[data-field="title"]');
         snapshot.set(String(row.dataset.downloadId || ""), {
           status: previous.trim().toLowerCase(),
-          title: (titleLink?.textContent || titleCell?.textContent || "").trim(),
+          title: (titleLink?.textContent || "").trim(),
         });
       }
       return snapshot;
@@ -777,6 +776,12 @@ globalThis.addEventListener("pageshow", () => {
         badgeEl.dataset.badgeStatus = String(download.status).toLowerCase();
         badgeEl.className = `badge badge--${queueStatusTone(download.status)}`;
         badgeEl.textContent = download.status;
+      }
+      const reason = row.querySelector('[data-field="reason"]');
+      if (reason && download.status) {
+        const failed = download.status === "failed" && download.error && download.error !== "—";
+        reason.textContent = failed ? download.error : "";
+        reason.hidden = !failed;
       }
       const progress = row.querySelector('[data-field="progress"]');
       if (progress) {
@@ -892,13 +897,16 @@ globalThis.addEventListener("pageshow", () => {
             node.textContent = String(value);
           }
         }
-        // The "All" chip count is the total of the per-status counts.
         const allNode = document.querySelector('[data-queue-count="all"]');
         if (allNode) {
-          const total = Object.values(counts)
-            .map((value) => Number(value) || 0)
-            .reduce((sum, value) => sum + value, 0);
-          allNode.textContent = String(total);
+          allNode.textContent = String(payload.total);
+        }
+        const totalNode = document.querySelector("[data-queue-total]");
+        if (totalNode) {
+          totalNode.textContent = totalNode.textContent.replace(
+            /\d+(?= in the queue)/u,
+            String(payload.total),
+          );
         }
         if (updatedNode) {
           const timeText = `Updated ${new Date().toLocaleTimeString()}`;

@@ -2331,3 +2331,85 @@ describe("calendar, history, and queue retry", () => {
     ).toHaveLength(0);
   });
 });
+
+const QUEUE_STATUS_FIXTURE = ["downloading", "paused", "failed", "completed"] as const;
+
+function seedQueueStatuses(db: TestDatabase["db"]): DownloadRepository {
+  const downloads = createDownloadRepository(db);
+  seedQueueClients(downloads);
+  for (const status of QUEUE_STATUS_FIXTURE) {
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: `${status} Release`,
+      clientId: `hash-${status}`,
+      category: "movies",
+      status,
+      size: 0,
+    });
+  }
+  return downloads;
+}
+
+async function queueHtml(app: ReturnType<typeof createApp>): Promise<string> {
+  const response = await app.handle(new Request("http://localhost/queue"));
+  return response.text();
+}
+
+describe("queue status at a glance", () => {
+  test("GET /api/queue sends the real total, not a sum of overlapping counts", async () => {
+    const { app, db } = bootAll();
+    seedQueueStatuses(db);
+
+    const response = await app.handle(new Request("http://localhost/api/queue"));
+    const payload = (await response.json()) as { total: number };
+
+    expect(payload.total).toBe(QUEUE_STATUS_FIXTURE.length);
+    const source = await Bun.file("public/js/app.js").text();
+    expect(source).toContain("payload.total");
+    expect(source).not.toContain("Object.values(counts)");
+    const page = await queueHtml(app);
+    expect(page).toContain("data-queue-total>4 in the queue</span>");
+  });
+
+  test("a failed row shows its reason category under the status", async () => {
+    const { app, db } = bootAll();
+    const downloads = seedQueueStatuses(db);
+    downloads.updateDownload(3, { error: "qBittorrent state: stalled" });
+    downloads.updateDownload(2, { error: "qBittorrent state: stalled" });
+
+    const html = await queueHtml(app);
+
+    expect(html).toContain(
+      '<span class="table__sub table__reason" data-field="reason">Download client reports an error</span>',
+    );
+    expect(html.match(/data-field="reason" hidden/gu)?.length).toBe(3);
+    expect(html).not.toContain("stalled");
+    const source = await Bun.file("public/js/app.js").text();
+    expect(source).toContain('[data-field="reason"]');
+  });
+
+  test("the torrent hash sits behind the details toggle", async () => {
+    const { app, db } = bootAll();
+    seedQueueStatuses(db);
+
+    const html = await queueHtml(app);
+
+    expect(html).toMatch(
+      /<span class="table__sub table__mono table__break table__detail"[^>]*>\s*hash-failed/u,
+    );
+  });
+
+  test("the live update announcement takes its title from the release link", async () => {
+    const { app, db } = bootAll();
+    seedQueueStatuses(db);
+
+    const html = await queueHtml(app);
+
+    expect(html).toMatch(/<a href="\/queue" data-field="title">\s*failed Release/u);
+    const source = await Bun.file("public/js/app.js").text();
+    expect(source).toContain("row.querySelector('[data-field=\"title\"]')");
+  });
+});

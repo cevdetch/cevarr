@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { Logger } from "../../core/logging";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createLibraryRepository } from "../../core/library/repository";
-import { asString, escapeHtml, formatDateTime, moduleHref } from "../html";
+import { asString, badge, escapeHtml, formatDateTime, moduleHref } from "../html";
 import { historyDetails } from "../history-details";
 
 export interface HistoryPageOptions {
@@ -58,9 +58,7 @@ export function historyPage(options: HistoryPageOptions): {
       return asString(
         <tr>
           <td class="nowrap">{escapeHtml(formatDateTime(event.createdAt, timezone()))}</td>
-          <td>
-            <span class="badge">{escapeHtml(event.eventType)}</span>
-          </td>
+          <td>{badge(event.eventType)}</td>
           <td>{href === null ? escapeHtml(title) : <a href={href}>{escapeHtml(title)}</a>}</td>
           <td class="table__mono">
             <div class="table__long">{escapeHtml(details === "" ? "—" : details)}</div>

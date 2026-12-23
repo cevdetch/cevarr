@@ -1451,6 +1451,12 @@ export function rootFoldersSettings(db: Database): string {
   );
 }
 
+function cadence(intervalMs: number): string {
+  return intervalMs < 60_000
+    ? `${String(Math.trunc(intervalMs / 1000))} sec`
+    : `${String(Math.trunc(intervalMs / 1000 / 60))} min`;
+}
+
 export function jobsSettings(jobs?: JobsBridge): string {
   const jobDefinitions = jobs?.list() ?? [];
   const rows = jobDefinitions
@@ -1459,12 +1465,8 @@ export function jobsSettings(jobs?: JobsBridge): string {
       return asString(
         <tr>
           <td class="table__mono">{escapeHtml(job.name)}</td>
-          <td>
-            {job.intervalMs === undefined
-              ? "Manual only"
-              : `${String(Math.trunc(job.intervalMs / 1000 / 60))} min`}
-          </td>
-          <td>{running ? badge("running") : badge("pending", "idle")}</td>
+          <td>{job.intervalMs === undefined ? "Manual only" : cadence(job.intervalMs)}</td>
+          <td>{running ? badge("running") : badge("idle")}</td>
           <td class="table__actions">
             <form method="post" action={`/settings/jobs/${job.name}/run`}>
               <button
@@ -1490,7 +1492,7 @@ export function jobsSettings(jobs?: JobsBridge): string {
           <td class="table__mono">{escapeHtml(run.startedAt)}</td>
           <td class="table__mono">{escapeHtml(run.finishedAt ?? "—")}</td>
           <td>{escapeHtml(run.status)}</td>
-          <td>{run.error ?? "—"}</td>
+          <td>{escapeHtml(run.error ?? "—")}</td>
         </tr>,
       ),
     )

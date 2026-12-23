@@ -122,6 +122,13 @@ export function queueErrorCategory(error: string | null): string {
   return "Download error — check the torrent in your download client.";
 }
 
+function failureReason(download: QueueRow): string | null {
+  if (download.status !== "failed" || download.error === null || download.error === "") {
+    return null;
+  }
+  return queueErrorCategory(download.error);
+}
+
 function toQueueRow(
   download: DownloadRow,
   options: {
@@ -424,6 +431,7 @@ function queueTable(options: {
                             ? "/queue"
                             : `/${download.module ?? "movies"}/${String(download.itemId)}`
                         }
+                        data-field="title"
                       >
                         {escapeHtml(download.releaseTitle)}
                       </a>
@@ -435,7 +443,7 @@ function queueTable(options: {
                   <td>
                     <span>{escapeHtml(download.clientName ?? "Unknown client")}</span>
                     <span
-                      class="table__sub table__mono table__break"
+                      class="table__sub table__mono table__break table__detail"
                       title="Download client's torrent identifier (hash)"
                     >
                       {escapeHtml(download.clientId)}
@@ -443,6 +451,13 @@ function queueTable(options: {
                   </td>
                   <td>
                     <span data-field="status">{badge(download.status)}</span>
+                    <span
+                      class="table__sub table__reason"
+                      data-field="reason"
+                      hidden={failureReason(download) === null ? true : undefined}
+                    >
+                      {failureReason(download) ?? ""}
+                    </span>
                   </td>
                   <td>{progressCell(download)}</td>
                   <td
@@ -592,7 +607,7 @@ function queuePage(options: {
       {queueUndoBand()}
       <div class="flex gap-2 items-center">
         {icon("queue")}
-        <span class="section-head__meta">
+        <span class="section-head__meta" data-queue-total>
           {filter === "all"
             ? `${String(options.downloads.length)} in the queue`
             : `${String(visible.length)} shown · ${String(options.downloads.length)} in the queue`}
@@ -641,6 +656,7 @@ function apiPayload(downloads: readonly QueueRow[]): string {
       numSeeders: download.numSeeders,
     })),
     counts: summary,
+    total: downloads.length,
   });
 }
 

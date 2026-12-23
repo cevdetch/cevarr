@@ -366,3 +366,30 @@ describe("history failure summary", () => {
     expect(html).not.toContain("Some odd operator message");
   });
 });
+
+describe("history failure tone", () => {
+  test("a failure badge carries the failure tone on the page and detail pages", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const itemId = bootFailureItem(db, downloads);
+    downloads.createHistory({
+      itemId,
+      episodeId: null,
+      eventType: "failure",
+      data: { releaseTitle: "The.Failed.Release", reason: "x", attempts: 1 },
+    });
+    downloads.createHistory({ itemId, episodeId: null, eventType: "import", data: {} });
+
+    const paths = ["/history", `/tv/${String(itemId)}`];
+    const pages = await Promise.all(
+      paths.map(async (path) => {
+        const response = await app.handle(new Request(`http://localhost${path}`));
+        return response.text();
+      }),
+    );
+    for (const html of pages) {
+      expect(html).toContain('<span class="badge badge--danger" data-badge-status="failure">');
+      expect(html).toContain('<span class="badge badge--neutral" data-badge-status="import">');
+    }
+  });
+});

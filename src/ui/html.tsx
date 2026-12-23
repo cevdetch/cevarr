@@ -53,6 +53,7 @@ const STATUS_TONES: Record<string, BadgeTone> = {
   paused: "warning",
   skipped: "neutral",
   failed: "danger",
+  failure: "danger",
   error: "danger",
   deleted: "neutral",
 };

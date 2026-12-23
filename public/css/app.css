@@ -1645,6 +1645,38 @@
     margin: -4px;
   }
 
+  .table__sub[hidden] {
+    display: none;
+  }
+
+  /* A failed download's reason wraps instead of widening its column. */
+  .table__reason {
+    min-width: 9rem;
+    max-width: 14rem;
+    white-space: normal;
+  }
+
+  /* Between the card layout and a wide screen, the queue table tightens so
+     that the row actions stay in view. */
+  @media (min-width: 761px) and (max-width: 1280px) {
+    #queue-details th,
+    #queue-details td {
+      padding-inline: var(--space-1);
+    }
+
+    #queue-details .table__long {
+      min-width: 9.5rem;
+    }
+
+    #queue-details .table__reason {
+      min-width: 7rem;
+    }
+
+    #queue-details .progress {
+      min-width: 3rem;
+    }
+  }
+
   .table-wrap > [data-details-toggle] {
     position: sticky;
     left: 0;
@@ -1675,6 +1707,10 @@
 
   .js .table--details .table__detail {
     display: table-cell;
+  }
+
+  .js .table--details .table__sub.table__detail {
+    display: block;
   }
 
   @media (max-width: 760px) {
@@ -2219,6 +2255,30 @@
 
   .ops-grid > .card + .card {
     margin-top: 0;
+  }
+
+  .attention__list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .attention__item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2) 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .attention__item:last-child {
+    padding-bottom: 0;
+  }
+
+  .attention__message {
+    flex: 1 1 14rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .health {
