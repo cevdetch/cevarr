@@ -363,6 +363,14 @@ describe("language filter of the manual search", () => {
     expect(html).toContain("Multi · maybe Turkish");
   });
 
+  test("shows release names whole and marks only the grab cell as actions", async () => {
+    const { html } = await searchPage("movies", "?query=film");
+
+    expect(html).toMatch(/<div class="table__long">\s*Film\.2020\./u);
+    expect(html).not.toContain("table__truncate");
+    expect(html.match(/<td class="table__actions">/gu)).toHaveLength(4);
+  });
+
   test("is not there before a search, nor for music", async () => {
     const before = await searchPage("movies", "");
     const music = await searchPage("music", "?query=film");

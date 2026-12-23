@@ -258,7 +258,9 @@ export function overviewPage(options: {
           {href === null ? escapeHtml(row.title) : <a href={href}>{escapeHtml(row.title)}</a>}{" "}
           {episodes}
         </td>
-        <td class="table__mono">{escapeHtml(row.relativePath)}</td>
+        <td class="table__mono">
+          <div class="table__long">{escapeHtml(row.relativePath)}</div>
+        </td>
         <td>
           {escapeHtml(
             row.wishes
@@ -268,7 +270,7 @@ export function overviewPage(options: {
           )}
         </td>
         <td>{escapeHtml(formatDateTime(row.lastSearchedAt, timezone))}</td>
-        <td>
+        <td class="table__actions">
           <a
             class="button button--small"
             href={filePath(row.mediaFileId)}
@@ -313,9 +315,11 @@ function existingRows(view: VideoView, sources: readonly SourceStatus[]): string
         <td>{escapeHtml(language)}</td>
         <td>{VARIANT_LABELS[found.variant]}</td>
         <td>{found.embedded ? "Inside the video" : "File beside the video"}</td>
-        <td class="table__mono">{escapeHtml(found.name ?? "—")}</td>
+        <td class="table__mono">
+          <div class="table__long">{escapeHtml(found.name ?? "—")}</div>
+        </td>
         <td>{own === undefined ? "—" : escapeHtml(sourceName(sources, own.provider))}</td>
-        <td>
+        <td class="table__actions">
           {own === undefined
             ? undefined
             : postButton(`${action}/remove`, "Remove and block", { id: String(own.id) })}
@@ -374,15 +378,17 @@ function resultRow(
     <tr>
       {shown === ALL_LANGUAGES ? <td>{escapeHtml(languageLabel(wish.language))}</td> : undefined}
       <td class="table__mono">
-        <span data-sort-value={escapeHtml(candidate.releaseName)}>
-          {url === null ? (
-            escapeHtml(candidate.releaseName)
-          ) : (
-            <a href={escapeHtml(url)} rel="noreferrer noopener">
-              {escapeHtml(candidate.releaseName)}
-            </a>
-          )}
-        </span>
+        <div class="table__long">
+          <span data-sort-value={escapeHtml(candidate.releaseName)}>
+            {url === null ? (
+              escapeHtml(candidate.releaseName)
+            ) : (
+              <a href={escapeHtml(url)} rel="noreferrer noopener">
+                {escapeHtml(candidate.releaseName)}
+              </a>
+            )}
+          </span>
+        </div>
       </td>
       <td class="nowrap">{escapeHtml(source)}</td>
       <td class="nowrap">
@@ -392,7 +398,7 @@ function resultRow(
         </span>
       </td>
       <td>{escapeHtml(flags.join(", "))}</td>
-      <td>
+      <td class="table__actions">
         {saved ? (
           <span class="badge badge--info">Saved</span>
         ) : (
@@ -666,9 +672,11 @@ export function historyView(options: {
           {href === null ? escapeHtml(row.title) : <a href={href}>{escapeHtml(row.title)}</a>}
         </td>
         <td>{escapeHtml(wishLabel(row))}</td>
-        <td class="table__mono">{escapeHtml(row.releaseName)}</td>
+        <td class="table__mono">
+          <div class="table__long">{escapeHtml(row.releaseName)}</div>
+        </td>
         <td class="nowrap">{escapeHtml(sourceName(sources, row.provider))}</td>
-        <td>
+        <td class="table__actions">
           {row.mediaFileId === null ? undefined : (
             <a
               class="button button--small"

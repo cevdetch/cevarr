@@ -416,22 +416,26 @@ function queueTable(options: {
                     </label>
                   </td>
                   <td>
-                    <span class="table__mono">{frameCode(download.id)}</span>
-                    <a
-                      href={
-                        download.itemId === null
-                          ? "/queue"
-                          : `/${download.module ?? "movies"}/${String(download.itemId)}`
-                      }
-                    >
-                      {escapeHtml(download.releaseTitle)}
-                    </a>
-                    <span class="table__sub">{escapeHtml(formatDateTime(download.grabbedAt))}</span>
+                    <div class="table__long">
+                      <span class="table__mono">{frameCode(download.id)}</span>{" "}
+                      <a
+                        href={
+                          download.itemId === null
+                            ? "/queue"
+                            : `/${download.module ?? "movies"}/${String(download.itemId)}`
+                        }
+                      >
+                        {escapeHtml(download.releaseTitle)}
+                      </a>
+                      <span class="table__sub">
+                        {escapeHtml(formatDateTime(download.grabbedAt))}
+                      </span>
+                    </div>
                   </td>
                   <td>
                     <span>{escapeHtml(download.clientName ?? "Unknown client")}</span>
                     <span
-                      class="table__sub table__mono"
+                      class="table__sub table__mono table__break"
                       title="Download client's torrent identifier (hash)"
                     >
                       {escapeHtml(download.clientId)}
@@ -459,7 +463,7 @@ function queueTable(options: {
                   <td class="table__num table__detail" data-field="attempts">
                     {String(download.attempts)}
                   </td>
-                  <td>
+                  <td class="table__actions">
                     <div class="flex gap-2 flex-wrap">{actionButtons(download)}</div>
                   </td>
                 </tr>,

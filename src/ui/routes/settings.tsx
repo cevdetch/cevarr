@@ -370,7 +370,7 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
           <td>
             <span class="table__mono">{String(indexer.id)}</span>
             <strong>{escapeHtml(indexer.name)}</strong>
-            <span class="table__sub table__mono">{escapeHtml(indexer.url)}</span>
+            <span class="table__sub table__mono table__break">{escapeHtml(indexer.url)}</span>
           </td>
           <td>
             {badge(
@@ -381,7 +381,7 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
           <td>{escapeHtml(indexer.mediaScope)}</td>
           <td>{String(indexer.priority)}</td>
           <td>{testStatus(indexer.lastTestOk)}</td>
-          <td>
+          <td class="table__actions">
             <div class="flex gap-2">
               <a
                 class="button button--small"
@@ -546,7 +546,7 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
           <td class="table__mono">{escapeHtml(client.baseUrl)}</td>
           <td>
             {escapeHtml(categories)}
-            <span class="table__sub table__mono">{escapeHtml(mapping)}</span>
+            <span class="table__sub table__mono table__break">{escapeHtml(mapping)}</span>
           </td>
           <td>{isDefault ? badge("available", "default") : undefined}</td>
           <td>
@@ -555,7 +555,7 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
               client.enabled ? "enabled" : "disabled",
             )}
           </td>
-          <td>
+          <td class="table__actions">
             <div class="flex gap-2 flex-wrap">
               <a
                 class="button button--small"
@@ -1047,7 +1047,7 @@ export function qualityProfilesSettings(db: Database): string {
           <td>{libraryFor(profile.mediaType).longLabel}</td>
           <td class="table__num">{String(profile.qualities.length)}</td>
           <td class="table__num">{String(profile.cutoff + 1)}</td>
-          <td>
+          <td class="table__actions">
             <div class="flex gap-2">
               <a
                 class="button button--small"
@@ -1281,7 +1281,7 @@ export function customFormatsSettings(db: Database): string {
                   )
                   .join(" AND ")}
           </td>
-          <td>
+          <td class="table__actions">
             <div class="flex gap-2">
               <a
                 class="button button--small"
@@ -1365,8 +1365,10 @@ export function rootFoldersSettings(db: Database): string {
               isLibraryModule(folder.module) ? libraryFor(folder.module).longLabel : "TV",
             )}
           </td>
-          <td class="table__mono">{escapeHtml(folder.path)}</td>
-          <td>
+          <td class="table__mono">
+            <div class="table__long">{escapeHtml(folder.path)}</div>
+          </td>
+          <td class="table__actions">
             <form
               method="post"
               action={`/settings/root-folders/${String(folder.id)}/delete`}
@@ -1463,7 +1465,7 @@ export function jobsSettings(jobs?: JobsBridge): string {
               : `${String(Math.trunc(job.intervalMs / 1000 / 60))} min`}
           </td>
           <td>{running ? badge("running") : badge("pending", "idle")}</td>
-          <td>
+          <td class="table__actions">
             <form method="post" action={`/settings/jobs/${job.name}/run`}>
               <button
                 type="submit"
@@ -1562,11 +1564,13 @@ export function blocklistSettings(db: Database): string {
     .map((entry) =>
       asString(
         <tr>
-          <td>{escapeHtml(entry.release_title)}</td>
+          <td>
+            <div class="table__long">{escapeHtml(entry.release_title)}</div>
+          </td>
           <td class="table__mono">{entry.item_id === null ? "—" : String(entry.item_id)}</td>
           <td class="table__mono">{entry.indexer_id === null ? "—" : String(entry.indexer_id)}</td>
           <td>{escapeHtml(entry.reason)}</td>
-          <td>
+          <td class="table__actions">
             <form method="post" action={`/settings/blocklist/${String(entry.id)}/remove`}>
               <button type="submit" class="button button--small">
                 Allow again

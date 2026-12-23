@@ -238,6 +238,28 @@ for (const toggle of document.querySelectorAll("[data-details-toggle]")) {
   });
 }
 
+/* Scrollable tables ---------------------------------------------------- */
+
+// A table wrapper joins the tab order only while it has something to scroll to.
+const scrollObserver = new ResizeObserver((entries) => {
+  for (const { target } of entries) {
+    const wrap = target.closest(".table-wrap");
+    if (wrap.scrollWidth > wrap.clientWidth) {
+      wrap.tabIndex = 0;
+      wrap.setAttribute("role", "region");
+      wrap.setAttribute("aria-label", "Table, scrolls sideways");
+    } else {
+      wrap.removeAttribute("tabindex");
+      wrap.removeAttribute("role");
+      wrap.removeAttribute("aria-label");
+    }
+  }
+});
+
+for (const element of document.querySelectorAll(".table-wrap, .table-wrap > table")) {
+  scrollObserver.observe(element);
+}
+
 /* Language filter (search results) -------------------------------------- */
 
 for (const filter of document.querySelectorAll("[data-language-filter]")) {

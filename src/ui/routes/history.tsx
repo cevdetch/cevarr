@@ -57,12 +57,14 @@ export function historyPage(options: HistoryPageOptions): {
       const details = historyDetails(event, title, clientNames);
       return asString(
         <tr>
-          <td>{escapeHtml(formatDateTime(event.createdAt, timezone()))}</td>
+          <td class="nowrap">{escapeHtml(formatDateTime(event.createdAt, timezone()))}</td>
           <td>
             <span class="badge">{escapeHtml(event.eventType)}</span>
           </td>
           <td>{href === null ? escapeHtml(title) : <a href={href}>{escapeHtml(title)}</a>}</td>
-          <td class="table__mono">{escapeHtml(details === "" ? "—" : details)}</td>
+          <td class="table__mono">
+            <div class="table__long">{escapeHtml(details === "" ? "—" : details)}</div>
+          </td>
         </tr>,
       );
     })

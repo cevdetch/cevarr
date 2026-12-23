@@ -256,7 +256,9 @@ export function movieDetailPage(options: {
     .map((file) =>
       asString(
         <tr>
-          <td class="table__mono">{escapeHtml(file.relativePath)}</td>
+          <td class="table__mono">
+            <div class="table__long">{escapeHtml(file.relativePath)}</div>
+          </td>
           <td>{escapeHtml(file.quality ?? "unknown")}</td>
           <td class="table__num table__mono">{formatBytes(file.size)}</td>
           <td>{escapeHtml(formatDateTime(file.importedAt))}</td>
@@ -273,11 +275,13 @@ export function movieDetailPage(options: {
           <td>{escapeHtml(formatDateTime(event.createdAt))}</td>
           <td>{badge(event.eventType, event.eventType)}</td>
           <td class="table__mono">
-            {escapeHtml(historyDetails(event, item.title, options.clientNames))}
-            <details>
-              <summary>Raw data</summary>
-              {escapeHtml(JSON.stringify(event.data))}
-            </details>
+            <div class="table__long">
+              {escapeHtml(historyDetails(event, item.title, options.clientNames))}
+              <details>
+                <summary>Raw data</summary>
+                {escapeHtml(JSON.stringify(event.data))}
+              </details>
+            </div>
           </td>
         </tr>,
       ),

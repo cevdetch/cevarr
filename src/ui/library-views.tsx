@@ -51,7 +51,7 @@ export function subtitlesCell(file: {
   readonly relativePath: string;
 }): string {
   return asString(
-    <td>
+    <td class="table__actions">
       <a
         class="button button--small"
         href={`/subtitles/files/${String(file.id)}`}
@@ -207,7 +207,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
           </td>
           <td>{badge(item.status)}</td>
           <td>{escapeHtml(item.quality ?? "—")}</td>
-          <td class="table__num">
+          <td class="table__num table__actions">
             <a href={`/${module}/${String(item.id)}`} class="button button--small">
               Open
             </a>
@@ -565,10 +565,10 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
       asString(
         <tr data-languages={escapeHtml(release.languageKeys.join(" "))}>
           <td>
-            <span class="table__truncate" title={escapeHtml(release.title)}>
+            <div class="table__long">
               {escapeHtml(release.title)}
-            </span>
-            {languageLine(release.language, release.maybeLanguages)}
+              {languageLine(release.language, release.maybeLanguages)}
+            </div>
           </td>
           <td>
             <span data-sort-value={release.resolution ?? ""}>
@@ -616,7 +616,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             )}
           </td>
           <td class="table__detail">{escapeHtml(release.releaseGroup ?? "—")}</td>
-          <td>
+          <td class="table__actions">
             {release.accepted
               ? asString(
                   <form method="post" action={`/${module}/grab`}>

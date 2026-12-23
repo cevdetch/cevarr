@@ -123,7 +123,9 @@ export function scanSessionPage(
     .map((result) =>
       asString(
         <tr>
-          <td class="table__mono">{escapeHtml(result.relativePath)}</td>
+          <td class="table__mono">
+            <div class="table__long">{escapeHtml(result.relativePath)}</div>
+          </td>
           <td>
             {escapeHtml(result.matchedTitle)}
             <span class="table__sub">
@@ -132,7 +134,7 @@ export function scanSessionPage(
             </span>
           </td>
           <td>{badge(result.status)}</td>
-          <td>
+          <td class="table__actions">
             {result.status === "pending" ? (
               <div class="flex gap-2">
                 <form

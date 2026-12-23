@@ -114,7 +114,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
                 <span class="table__sub">{escapeHtml(result.overview)}</span>
               </td>
               <td>{result.year === null ? "—" : String(result.year)}</td>
-              <td class="table__num">
+              <td class="table__num table__actions">
                 <a
                   href={`/movies/add/${result.id}/configure`}
                   class="button button--small button--primary"

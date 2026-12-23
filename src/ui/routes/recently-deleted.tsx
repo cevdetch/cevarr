@@ -27,12 +27,24 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
               ? `download · ${escapeHtml(entry.action)}`
               : escapeHtml(entry.kind)}
           </td>
-          <td>{escapeHtml(entry.title)}</td>
+          <td>
+            <div
+              class={
+                entry.kind === "download" ||
+                entry.kind === "blocklist" ||
+                entry.kind === "rootFolder"
+                  ? "table__long"
+                  : undefined
+              }
+            >
+              {escapeHtml(entry.title)}
+            </div>
+          </td>
           <td class="table__mono">{escapeHtml(age)}</td>
           <td class="table__mono">
             expires in {String(remainingMinutes)} minute{remainingMinutes === 1 ? "" : "s"}
           </td>
-          <td>
+          <td class="table__actions">
             <form method="post" action={`/undo/${entry.token}`}>
               <button type="submit" class="button button--small">
                 Undo

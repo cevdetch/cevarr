@@ -1102,6 +1102,18 @@ describe("calendar, history, and queue retry", () => {
     expect(source).toContain("expectedIds");
   });
 
+  test("a table wrapper takes focus only while its table scrolls sideways", async () => {
+    const script = await Bun.file("public/js/app.js").text();
+    const styles = await Bun.file("public/css/app.css").text();
+
+    expect(styles).toMatch(/\.table-wrap \{\s*overflow-x: auto;/u);
+    expect(styles).not.toContain(".table td:last-child {\n    white-space: nowrap;");
+    expect(script).toContain("new ResizeObserver");
+    expect(script).toContain("wrap.scrollWidth > wrap.clientWidth");
+    expect(script).toContain("wrap.tabIndex = 0");
+    expect(script).toContain('wrap.removeAttribute("tabindex")');
+  });
+
   test("poll script renders peers/seeders as em-dash when null or undefined", async () => {
     const source = await Bun.file("public/js/app.js").text();
     expect(source).toContain("download.numPeers === null || download.numPeers === undefined");

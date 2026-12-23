@@ -231,7 +231,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
               return asString(
                 <li class="list__item">
                   <div style="min-width:0;flex:1 1 220px">
-                    <p class="list__title">{escapeHtml(row.releaseTitle)}</p>
+                    <p class="list__title list__title--release">{escapeHtml(row.releaseTitle)}</p>
                     <div
                       class="progress mt-2"
                       role="progressbar"

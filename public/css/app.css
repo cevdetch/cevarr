@@ -1581,7 +1581,7 @@
     text-align: left;
     vertical-align: top;
     border-bottom: 1px solid var(--color-border);
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .table th {
@@ -1612,7 +1612,7 @@
     margin: 1px 2px 1px 0;
   }
 
-  .table td:last-child {
+  .table__actions {
     white-space: nowrap;
   }
 
@@ -1638,11 +1638,27 @@
     color: var(--color-text-muted);
   }
 
-  .table__truncate {
-    max-width: 28rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  /* The padding leaves room for focus outlines, which a scroll box would clip. */
+  .table-wrap {
+    overflow-x: auto;
+    padding: 4px;
+    margin: -4px;
+  }
+
+  .table-wrap > [data-details-toggle] {
+    position: sticky;
+    left: 0;
+  }
+
+  /* Release names, paths and hashes may break anywhere; the floor keeps them readable. */
+  .table__long {
+    min-width: 13rem;
+    overflow-wrap: anywhere;
+  }
+
+  .table__break {
+    min-width: 7rem;
+    overflow-wrap: anywhere;
   }
 
   [data-details-toggle] {
@@ -1706,7 +1722,11 @@
 
     .js .table td:last-child {
       border-bottom: 0;
-      white-space: normal;
+    }
+
+    .js .table .table__long,
+    .js .table .table__break {
+      min-width: 0;
     }
 
     .js .table td::before {
@@ -2278,7 +2298,12 @@
   }
 
   .list__title {
+    overflow-wrap: break-word;
     font-weight: 560;
+  }
+
+  .list__title--release {
+    overflow-wrap: anywhere;
   }
 
   .list__meta {

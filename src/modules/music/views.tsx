@@ -201,7 +201,7 @@ export function searchPage(options: {
           <strong>{escapeHtml(hit.name)}</strong>
           <span class="table__sub">{escapeHtml(aboutHit(hit))}</span>
         </td>
-        <td class="table__num">
+        <td class="table__num table__actions">
           {id === undefined ? (
             <a class="button button--small button--primary" href={`/music/add/${hit.id}`}>
               Choose
@@ -551,7 +551,11 @@ export function albumPage(options: AlbumPageOptions): string {
       <tr>
         <td>{escapeHtml(formatDateTime(event.createdAt))}</td>
         <td>{badge(event.eventType, event.eventType)}</td>
-        <td class="table__mono">{escapeHtml(historyDetails(event, item.title, clientNames))}</td>
+        <td class="table__mono">
+          <div class="table__long">
+            {escapeHtml(historyDetails(event, item.title, clientNames))}
+          </div>
+        </td>
       </tr>,
     ),
   );
@@ -697,7 +701,7 @@ export function editionsPage(options: {
             )}
           </td>
           <td>{escapeHtml(edition.status ?? "—")}</td>
-          <td class="table__num">
+          <td class="table__num table__actions">
             {edition.id === album.editionId ? (
               badge("available", "Current")
             ) : (
