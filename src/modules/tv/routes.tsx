@@ -2,11 +2,12 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { TvDeps } from "../../core/modules";
 import type { Release } from "../../core/indexers/types";
+import { removeItem } from "../../core/library/removal";
 import { registerSnapshot } from "../../core/undo";
 import { hasModulePage, htmlPage } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
 import { asString, escapeHtml } from "../../ui/html";
-import { redirectWithFlash } from "../../ui/flash";
+import { redirectWithFlash, undoAction } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
 import { redirectTo } from "../../core/errors";
 import { createTvService } from "./service";
@@ -528,75 +529,22 @@ export function tvRoutes(context: TvDeps): AnyElysia {
     .post("/tv/:id/delete", async ({ request, params }): Promise<Response> => {
       const itemId = Number(params.id);
       const form = await request.formData();
-      const deleteFilesRaw = form.get("deleteFiles");
-      const deleteFiles = deleteFilesRaw === "on";
-
-      const detail = service.getSeriesDetail(itemId);
-      if (detail === null) {
+      const removed = await removeItem(context, {
+        module: "tv",
+        itemId,
+        deleteFiles: form.get("deleteFiles") === "on",
+      });
+      if (removed === null) {
         return htmlPage(seriesNotFoundCard(itemId), {
           title: "TV",
           active: "/tv",
           settings: context.settings,
         });
       }
-
-      const itemRow = context.library.findItemById(itemId);
-      const seasonRows = context.library.findSeasonsBySeries(itemId);
-      const episodeRows = context.library.findEpisodesBySeries(itemId);
-      const token =
-        itemRow !== null && !deleteFiles
-          ? registerSnapshot({
-              kind: "item",
-              module: "tv",
-              item: itemRow,
-              movie: null,
-              series: detail.series,
-              seasons: seasonRows.map((season) => ({
-                seasonNumber: season.seasonNumber,
-                title: season.title,
-                overview: season.overview,
-                posterPath: season.posterPath,
-                monitored: season.monitored,
-                episodes: episodeRows
-                  .filter((episode) => episode.seasonId === season.id)
-                  .map((episode) => ({
-                    episodeNumber: episode.episodeNumber,
-                    absoluteNumber: episode.absoluteNumber,
-                    title: episode.title,
-                    airDate: episode.airDate,
-                    overview: episode.overview,
-                    stillPath: episode.stillPath,
-                    monitored: episode.monitored,
-                    tvdbSeasonNumber: episode.tvdbSeasonNumber,
-                    tvdbEpisodeNumber: episode.tvdbEpisodeNumber,
-                    tvdbEpisodeId: episode.tvdbEpisodeId,
-                  })),
-              })),
-            })
-          : undefined;
-
-      const removed = await service.deleteSeries({ itemId, deleteFiles });
-      if (!removed) {
-        return htmlPage(
-          asString(
-            <article class="card">
-              <h2 class="card__title">Delete series</h2>
-              <p class="form__error">Item {String(itemId)} could not be deleted.</p>
-              <a href="/tv" class="button">
-                Back
-              </a>
-            </article>,
-          ),
-          { title: "TV", active: "/tv", settings: context.settings },
-        );
-      }
-
       return redirectWithFlash("/tv", {
         type: "success",
-        message: `Deleted "${detail.item.title}".`,
-        ...(token === undefined
-          ? {}
-          : { action: { href: `/undo/${token}`, label: "Undo", method: "post" as const } }),
+        message: `Deleted "${removed.title}".`,
+        ...undoAction(removed.undoToken),
       });
     })
     .post("/tv/:id/monitor", async ({ request, params }): Promise<Response> => {

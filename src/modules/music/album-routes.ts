@@ -4,11 +4,12 @@ import { Elysia, type AnyElysia } from "elysia";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import type { Release } from "../../core/indexers/types";
 import { libraryFor } from "../../core/libraries";
+import { removeItem } from "../../core/library/removal";
 import type { FindItemsOptions, ItemRow } from "../../core/library/repository";
 import type { MusicDeps } from "../../core/modules";
 import type { AlbumRow } from "../../core/music/repository";
 import { registerSnapshot } from "../../core/undo";
-import { redirectWithFlash } from "../../ui/flash";
+import { redirectWithFlash, undoAction } from "../../ui/flash";
 import { htmlPage } from "../../ui/layout";
 import {
   libraryListPage,
@@ -276,39 +277,18 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
     })
     .post("/music/:id/delete", async ({ request, params }): Promise<Response> => {
       const form = await request.formData();
-      const found = find(params.id);
-      if (found === null) {
-        return notFound();
-      }
-      const { item, album } = found;
-      const deleteFiles = form.get("deleteFiles") === "on";
-      const snapshot = {
-        kind: "item",
+      const removed = await removeItem(context, {
         module: "music",
-        item,
-        movie: null,
-        series: null,
-        seasons: [],
-        album: {
-          ...album,
-          tracks: music.listTracks(item.id),
-          qualityProfileId: releases.findItemQualityProfile(item.id)?.id ?? null,
-        },
-      } as const;
-      await service.deleteAlbum(item.id, deleteFiles);
-      return redirectWithFlash("/music", {
-        type: "success",
-        message: `Deleted "${item.title}".`,
-        ...(deleteFiles
-          ? {}
-          : {
-              action: {
-                href: `/undo/${registerSnapshot(snapshot)}`,
-                label: "Undo",
-                method: "post" as const,
-              },
-            }),
+        itemId: Number(params.id),
+        deleteFiles: form.get("deleteFiles") === "on",
       });
+      return removed === null
+        ? notFound()
+        : redirectWithFlash("/music", {
+            type: "success",
+            message: `Deleted "${removed.title}".`,
+            ...undoAction(removed.undoToken),
+          });
     })
     .get("/music/:id/editions", async ({ params, request, server }): Promise<Response> => {
       waitFor(server, request);

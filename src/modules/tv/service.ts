@@ -4,7 +4,6 @@ import { parseRelease } from "../../core/releases/parser";
 import type { EpisodeDetails } from "../../core/metadata/types";
 import type { FindItemsOptions, FindItemsResult } from "../../core/library/repository";
 import { createMediaFilesRepository } from "../../core/import/repository";
-import { unlinkSync } from "node:fs";
 
 export interface SeasonDetail {
   readonly id: number;
@@ -123,10 +122,6 @@ export interface TvService {
   }) => void;
   readonly toggleSeasonMonitor: (seasonId: number, monitored: boolean) => void;
   readonly toggleEpisodeMonitor: (episodeId: number, monitored: boolean) => void;
-  readonly deleteSeries: (options: {
-    readonly itemId: number;
-    readonly deleteFiles?: boolean;
-  }) => Promise<boolean>;
   readonly refreshSeriesMetadata: (itemId: number) => Promise<void>;
   readonly grabSeries: (options: {
     readonly itemId: number;
@@ -161,14 +156,6 @@ export interface TvService {
       }[];
     }[];
   }>;
-}
-
-function unlinkSyncIfExists(path: string): void {
-  try {
-    unlinkSync(path);
-  } catch {
-    // Ignore missing files.
-  }
 }
 
 export function createTvService(context: TvDeps): TvService {
@@ -550,40 +537,6 @@ export function createTvService(context: TvDeps): TvService {
     library.updateEpisodeMonitor(episodeId, monitored);
   }
 
-  async function deleteSeries(options: {
-    readonly itemId: number;
-    readonly deleteFiles?: boolean;
-  }): Promise<boolean> {
-    const { itemId, deleteFiles = false } = options;
-    const item = library.findItemById(itemId);
-    if (item === null || item.module !== "tv" || item.type !== "series") {
-      return false;
-    }
-
-    const paths = deleteFiles
-      ? mediaFiles.findMediaFilesByItem(itemId).map((file) => file.path)
-      : [];
-    if (deleteFiles) {
-      // Torrent files first: the library copies are hardlinks to the same
-      // inodes, so qBittorrent deleting its copy drops one link and our
-      // unlink below drops the last one.
-      await context.downloadsService.deleteForItem(itemId, true);
-      for (const path of paths) {
-        try {
-          unlinkSyncIfExists(path);
-        } catch {
-          // File may already be missing; deleteItem still clears the row.
-        }
-      }
-    }
-
-    const deleted = library.deleteItem(itemId);
-    if (paths.length > 0) {
-      context.publish?.("media.deleted", { itemId, paths });
-    }
-    return deleted;
-  }
-
   async function refreshSeriesMetadata(itemId: number): Promise<void> {
     const item = library.findItemById(itemId);
     if (item === null || item.module !== "tv" || item.type !== "series") {
@@ -661,7 +614,6 @@ export function createTvService(context: TvDeps): TvService {
     updateSeries,
     toggleSeasonMonitor,
     toggleEpisodeMonitor,
-    deleteSeries,
     refreshSeriesMetadata,
     grabSeries,
     deriveItemStatus,

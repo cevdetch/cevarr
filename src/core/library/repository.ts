@@ -183,7 +183,6 @@ export interface LibraryRepository {
     series: SeriesRow & { readonly seasons: readonly SeriesSeasonInput[] },
   ) => void;
   readonly findItems: (options: FindItemsOptions) => FindItemsResult;
-  readonly deleteItem: (itemId: number) => boolean;
   readonly updateItemStatus: (itemId: number, status: string) => void;
   readonly findRootFolders: (module: string) => readonly RootFolderRow[];
   readonly addRootFolder: (module: string, path: string) => RootFolderRow;
@@ -620,33 +619,6 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         })),
         total,
       };
-    },
-
-    deleteItem(itemId: number): boolean {
-      // Child rows first: foreign_keys = ON with no ON DELETE CASCADE means
-      // deleting items directly violates the FKs from downloads, media_files,
-      // seasons/episodes, blocklist, history and scan_results. Deleting the
-      // leaves-to-root keeps the FK graph valid inside one transaction.
-      const txn = db.transaction(() => {
-        db.prepare(
-          "DELETE FROM episode_files WHERE episode_id IN (SELECT id FROM episodes WHERE series_id = ?)",
-        ).run(itemId);
-        db.prepare("DELETE FROM episodes WHERE series_id = ?").run(itemId);
-        db.prepare("DELETE FROM seasons WHERE series_id = ?").run(itemId);
-        db.prepare(
-          "DELETE FROM episode_files WHERE media_file_id IN (SELECT id FROM media_files WHERE item_id = ?)",
-        ).run(itemId);
-        db.prepare("DELETE FROM media_files WHERE item_id = ?").run(itemId);
-        db.prepare("DELETE FROM downloads WHERE item_id = ?").run(itemId);
-        db.prepare("DELETE FROM history WHERE item_id = ?").run(itemId);
-        db.prepare("DELETE FROM blocklist WHERE item_id = ?").run(itemId);
-        db.prepare("UPDATE scan_results SET item_id = NULL WHERE item_id = ?").run(itemId);
-        db.prepare("DELETE FROM movies WHERE item_id = ?").run(itemId);
-        db.prepare("DELETE FROM series WHERE item_id = ?").run(itemId);
-        const result = db.prepare("DELETE FROM items WHERE id = ?").run(itemId);
-        return (result.changes ?? 0) > 0;
-      });
-      return txn();
     },
 
     findSeasonsBySeries(seriesId: number): readonly SeasonRow[] {

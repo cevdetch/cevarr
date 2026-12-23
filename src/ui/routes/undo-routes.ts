@@ -7,14 +7,9 @@ import type { DownloadService, RestoreResult } from "../../core/downloads/servic
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createLibraryRepository } from "../../core/library/repository";
-import { createMusicRepository } from "../../core/music/repository";
 import { createReleasesRepository } from "../../core/releases";
-import {
-  registerSnapshot,
-  takeSnapshot,
-  type UndoAlbumSnapshot,
-  type UndoDownloadPayload,
-} from "../../core/undo";
+import { restoreRows } from "../../core/removed-rows";
+import { registerSnapshot, takeSnapshot, type UndoDownloadPayload } from "../../core/undo";
 import { redirectWithFlash, type Flash } from "../flash";
 import { errorPage } from "./responses";
 import { libraryFor } from "../../core/libraries";
@@ -158,20 +153,6 @@ async function replayDownloadClientAction(
   }
 }
 
-function restoreAlbum(db: Database, itemId: number, album: UndoAlbumSnapshot): void {
-  const music = createMusicRepository(db);
-  music.saveAlbum(itemId, album);
-  music.saveEditionYears(itemId, album.editionYears);
-  if (album.editionId !== null) {
-    music.saveEdition(
-      itemId,
-      { id: album.editionId, tracks: [...album.tracks] },
-      { label: album.editionLabel, pinned: album.editionPinned },
-    );
-  }
-  createReleasesRepository(db).setItemQualityProfile(itemId, album.qualityProfileId);
-}
-
 export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
   return app.post("/undo/:token", async ({ params }): Promise<Response> => {
     const snapshot = takeSnapshot(params.token);
@@ -189,69 +170,28 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
 
     switch (snapshot.kind) {
       case "item": {
-        const library = createLibraryRepository(deps.db);
-        const { album } = snapshot;
-        if (
-          album !== undefined &&
-          createMusicRepository(deps.db).findArtist(album.artistId) === null
-        ) {
-          return errorPage(
-            deps,
-            "Undo unavailable",
-            "The artist of this album was removed as well. Add the artist again, then the album.",
-            410,
-            { href: "/music/add", label: "Add an artist" },
-          );
+        const result = restoreRows(deps.db, snapshot.removed);
+        const { basePath, noun } = libraryFor(snapshot.module);
+        if ("refused" in result) {
+          return result.refused === "taken"
+            ? errorPage(
+                deps,
+                "Undo unavailable",
+                `"${snapshot.title}" cannot come back, because the same ${noun} or one of its files was added again meanwhile.`,
+                409,
+                { href: basePath, label: "Open the library" },
+              )
+            : errorPage(
+                deps,
+                "Undo unavailable",
+                "The artist of this album was removed as well. Add the artist again, then the album.",
+                410,
+                { href: "/music/add", label: "Add an artist" },
+              );
         }
-        const restored = library.upsertItem({
-          module: snapshot.item.module,
-          type: snapshot.item.type,
-          title: snapshot.item.title,
-          sortTitle: snapshot.item.sortTitle,
-          year: snapshot.item.year,
-          overview: snapshot.item.overview,
-          posterPath: snapshot.item.posterPath,
-          provider: snapshot.item.provider,
-          providerId: snapshot.item.providerId,
-          monitor: snapshot.item.monitor,
-          rootFolderId: snapshot.item.rootFolderId,
-          folderPath: snapshot.item.folderPath,
-          status: snapshot.item.status,
-        });
-        if (snapshot.module === "movies" && snapshot.movie !== null) {
-          library.upsertMovie(restored.id, snapshot.movie);
-        }
-        if (snapshot.module === "tv" && snapshot.series !== null) {
-          library.upsertSeries(restored.id, {
-            ...snapshot.series,
-            seasons: snapshot.seasons.map((season) => ({
-              seasonNumber: season.seasonNumber,
-              title: season.title,
-              overview: season.overview,
-              posterPath: season.posterPath,
-              monitored: season.monitored,
-              episodes: season.episodes.map((episode) => ({
-                episodeNumber: episode.episodeNumber,
-                absoluteNumber: episode.absoluteNumber,
-                title: episode.title,
-                airDate: episode.airDate,
-                overview: episode.overview,
-                stillPath: episode.stillPath,
-                monitored: episode.monitored,
-                tvdbSeasonNumber: episode.tvdbSeasonNumber,
-                tvdbEpisodeNumber: episode.tvdbEpisodeNumber,
-                tvdbEpisodeId: episode.tvdbEpisodeId,
-              })),
-            })),
-          });
-        }
-        if (album !== undefined) {
-          restoreAlbum(deps.db, restored.id, album);
-        }
-        const backPath = `${libraryFor(snapshot.module).basePath}/${String(restored.id)}`;
-        return redirectWithFlash(backPath, {
+        return redirectWithFlash(`${basePath}/${String(result.id)}`, {
           type: "success",
-          message: `Restored "${snapshot.item.title}".`,
+          message: `Restored "${snapshot.title}".`,
         });
       }
       case "indexer": {
@@ -288,20 +228,19 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         });
       }
       case "qualityProfile": {
-        const repository = createReleasesRepository(deps.db);
-        repository.createQualityProfile({
-          name: snapshot.profile.name,
-          mediaType: snapshot.profile.mediaType,
-          qualities: snapshot.profile.qualities,
-          cutoff: snapshot.profile.cutoff,
-          codecPreference: snapshot.profile.codecPreference,
-          hdrPreference: snapshot.profile.hdrPreference,
-          languages: snapshot.profile.languages,
-          qualityDelays: snapshot.profile.qualityDelays,
-        });
+        const result = restoreRows(deps.db, snapshot.removed);
+        if ("refused" in result) {
+          return errorPage(
+            deps,
+            "Undo unavailable",
+            `Quality profile "${snapshot.name}" cannot come back.`,
+            409,
+            { href: "/settings?section=quality-profiles", label: "Back to quality profiles" },
+          );
+        }
         return redirectWithFlash("/settings?section=quality-profiles", {
           type: "success",
-          message: `Quality profile "${snapshot.profile.name}" restored.`,
+          message: `Quality profile "${snapshot.name}" restored.`,
         });
       }
       case "customFormat": {

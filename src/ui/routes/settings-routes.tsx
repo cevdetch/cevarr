@@ -887,10 +887,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const id = Number(params.id);
       const repository = createReleasesRepository(deps.db);
       const profile = repository.findQualityProfile(id);
-      const token =
-        profile === null ? undefined : registerSnapshot({ kind: "qualityProfile", profile });
       const removed = repository.deleteQualityProfile(id);
-      if (!removed) {
+      if (profile === null || removed === null) {
         return errorPage(
           deps,
           "Quality profile not found",
@@ -900,13 +898,12 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           "/settings",
         );
       }
+      const token = registerSnapshot({ kind: "qualityProfile", name: profile.name, removed });
       deps.logger.info("quality profile deleted", { id });
       return redirectWithFlash("/settings?section=quality-profiles", {
         type: "success",
         message: "Quality profile deleted.",
-        ...(token === undefined
-          ? {}
-          : { action: { href: `/undo/${token}`, label: "Undo", method: "post" as const } }),
+        action: { href: `/undo/${token}`, label: "Undo", method: "post" },
       });
     })
     .post("/settings/custom-formats", async ({ request }): Promise<Response> => {

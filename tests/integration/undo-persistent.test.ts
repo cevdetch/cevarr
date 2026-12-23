@@ -7,6 +7,7 @@ import {
   createDownloadService,
   createImportPipeline,
   createIndexerRegistry,
+  createMediaFilesRepository,
   createLogger,
   createModuleRegistry,
   createReleasesRepository,
@@ -206,6 +207,60 @@ function undoTokenFromCookie(setCookie: string): string {
   }
   return match.groups.token;
 }
+
+describe("undo of a removal", () => {
+  test("a movie keeps its file and profile, and is not wanted again", async () => {
+    const { app, db } = bootAll();
+    const library = createLibraryRepository(db);
+    const releases = createReleasesRepository(db);
+    const files = createMediaFilesRepository(db);
+    const { id } = library.upsertItem({
+      module: "movies",
+      type: "movie",
+      title: "Kept",
+      sortTitle: "Kept",
+      year: 2020,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "kept",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "",
+      status: "available",
+    });
+    releases.setItemQualityProfile(id, 2);
+    files.createMediaFile({
+      itemId: id,
+      path: "/movies/Kept.1080p.BluRay.mkv",
+      relativePath: "Kept.1080p.BluRay.mkv",
+      size: 1,
+      quality: "1080p BluRay",
+      codec: null,
+      hdr: null,
+      language: null,
+      releaseGroup: null,
+      sourceDownloadId: null,
+    });
+
+    const deleted = await app.handle(
+      new Request(`http://localhost/movies/${String(id)}/delete`, {
+        method: "POST",
+        body: new URLSearchParams(),
+      }),
+    );
+    expect(library.findItemById(id)).toBeNull();
+    const token = undoTokenFromCookie(deleted.headers.get("set-cookie") ?? "");
+    const undone = await app.handle(
+      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
+    );
+
+    expect(undone.headers.get("location")).toBe(`/movies/${String(id)}`);
+    expect(files.findMediaFilesByItem(id)).toHaveLength(1);
+    expect(releases.findItemQualityProfile(id)?.id).toBe(2);
+    expect(testGrabDecision(db).wantedTargets(id)).toEqual([]);
+  });
+});
 
 describe("undo persistent safety net", () => {
   test("TTL expiry: snapshot disappears from store and undo returns 410", async () => {

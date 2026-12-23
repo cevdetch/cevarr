@@ -1,3 +1,4 @@
+import { removeRows, type RemovedRows } from "../removed-rows";
 import type { Database } from "bun:sqlite";
 import { parseCustomFormatConditions } from "./formats";
 import type {
@@ -170,7 +171,8 @@ export interface ReleasesRepository {
     id: number,
     input: UpdateQualityProfileInput,
   ) => QualityProfile | null;
-  readonly deleteQualityProfile: (id: number) => boolean;
+  /** Items that used the profile fall back to the default one. */
+  readonly deleteQualityProfile: (id: number) => RemovedRows | null;
   readonly addToBlocklist: (input: {
     readonly itemId: number | null;
     readonly releaseTitle: string;
@@ -326,9 +328,8 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
       return this.findQualityProfile(id);
     },
 
-    deleteQualityProfile(id: number): boolean {
-      const result = db.prepare("DELETE FROM quality_profiles WHERE id = ?").run(id);
-      return (result.changes ?? 0) > 0;
+    deleteQualityProfile(id: number): RemovedRows | null {
+      return removeRows(db, "quality_profiles", id);
     },
 
     addToBlocklist(input: {

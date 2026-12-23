@@ -18,14 +18,13 @@ import {
   type PublishEvent,
 } from "../../src/core";
 import { connectModuleEvents, createEventBus } from "../../src/core/events";
+import { removeItem } from "../../src/core/library/removal";
 import type {
   EventSubscription,
   ModuleContext,
   ModuleManifest,
   TvDeps,
 } from "../../src/core/modules";
-import { createMovieService } from "../../src/modules/movies/service";
-import { createTvService } from "../../src/modules/tv/service";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { discardLogLine } from "../fixtures/logs";
@@ -327,12 +326,9 @@ describe("published events", () => {
       const paths = harness.mediaPaths();
       expect(paths).toHaveLength(1);
 
-      const deleted =
-        module === "movies"
-          ? await createMovieService(harness.deps).deleteMovie({ itemId, deleteFiles: true })
-          : await createTvService(harness.deps).deleteSeries({ itemId, deleteFiles: true });
+      const removed = await removeItem(harness.deps, { module, itemId, deleteFiles: true });
 
-      expect(deleted).toBe(true);
+      expect(removed?.undoToken).toBeNull();
       expect(harness.published.at(-1)).toEqual({
         event: "media.deleted",
         payload: { itemId, paths },

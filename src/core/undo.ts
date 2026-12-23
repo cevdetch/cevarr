@@ -13,50 +13,20 @@
 
 import type { RemovedTorrent } from "./downloads/qbittorrent";
 import type { DownloadClientRow } from "./downloads/types";
-import type { CustomFormat, QualityProfile } from "./releases/types";
+import type { CustomFormat } from "./releases/types";
 import type { IndexerRow } from "./indexers/types";
-import type { ItemRow, MovieRow, RootFolderRow, SeriesRow } from "./library/repository";
+import type { RootFolderRow } from "./library/repository";
 import type { LibraryModule } from "./libraries";
-import type { AlbumRow, TrackRow } from "./music/repository";
+import type { RemovedRows } from "./removed-rows";
 
 export const UNDO_TTL_MINUTES = 15;
 export const UNDO_TTL_MS = UNDO_TTL_MINUTES * 60 * 1000;
 
-export interface UndoEpisodeSnapshot {
-  readonly episodeNumber: number;
-  readonly absoluteNumber: number | null;
-  readonly title: string;
-  readonly airDate: string | null;
-  readonly overview: string;
-  readonly stillPath: string;
-  readonly monitored: boolean;
-  readonly tvdbSeasonNumber: number | null;
-  readonly tvdbEpisodeNumber: number | null;
-  readonly tvdbEpisodeId: number | null;
-}
-
-export interface UndoSeasonSnapshot {
-  readonly seasonNumber: number;
-  readonly title: string;
-  readonly overview: string;
-  readonly posterPath: string;
-  readonly monitored: boolean;
-  readonly episodes: readonly UndoEpisodeSnapshot[];
-}
-
-export interface UndoAlbumSnapshot extends AlbumRow {
-  readonly tracks: readonly TrackRow[];
-  readonly qualityProfileId: number | null;
-}
-
 export interface UndoItemPayload {
   readonly kind: "item";
   readonly module: LibraryModule;
-  readonly item: ItemRow;
-  readonly movie: MovieRow | null;
-  readonly series: SeriesRow | null;
-  readonly seasons: readonly UndoSeasonSnapshot[];
-  readonly album?: UndoAlbumSnapshot;
+  readonly title: string;
+  readonly removed: RemovedRows;
 }
 
 export interface UndoIndexerPayload {
@@ -71,7 +41,9 @@ export interface UndoDownloadClientPayload {
 
 export interface UndoQualityProfilePayload {
   readonly kind: "qualityProfile";
-  readonly profile: QualityProfile;
+  readonly name: string;
+  /** The profile with its format scores, and the items that used it. */
+  readonly removed: RemovedRows;
 }
 
 export interface UndoCustomFormatPayload {
@@ -195,7 +167,7 @@ export interface UndoListingEntry {
 function snapshotTitle(snapshot: UndoSnapshot): string {
   switch (snapshot.kind) {
     case "item": {
-      return snapshot.item.title;
+      return snapshot.title;
     }
     case "indexer": {
       return snapshot.indexer.name;
@@ -204,7 +176,7 @@ function snapshotTitle(snapshot: UndoSnapshot): string {
       return snapshot.client.name;
     }
     case "qualityProfile": {
-      return snapshot.profile.name;
+      return snapshot.name;
     }
     case "customFormat": {
       return snapshot.format.name;

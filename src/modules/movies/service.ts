@@ -3,7 +3,6 @@ import type { FindItemsOptions, FindItemsResult } from "../../core/library/repos
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { grabIfStillWanted } from "../../core/downloads/automatic-grab";
 import { releaseGuid } from "../../core/releases/grab-decision";
-import { unlinkSync } from "node:fs";
 
 export interface MovieDetail {
   readonly item: {
@@ -69,10 +68,6 @@ export interface MovieService {
     readonly rootFolderId?: number | null;
     readonly qualityProfileId?: number | null;
   }) => void;
-  readonly deleteMovie: (options: {
-    readonly itemId: number;
-    readonly deleteFiles?: boolean;
-  }) => Promise<boolean>;
   readonly refreshMovieMetadata: (itemId: number) => Promise<void>;
   readonly grabMovie: (options: {
     readonly itemId: number;
@@ -251,40 +246,6 @@ export function createMovieService(context: MoviesDeps): MovieService {
     }
   }
 
-  async function deleteMovie(options: {
-    readonly itemId: number;
-    readonly deleteFiles?: boolean;
-  }): Promise<boolean> {
-    const { itemId, deleteFiles = false } = options;
-    const item = library.findItemById(itemId);
-    if (item === null || item.module !== "movies" || item.type !== "movie") {
-      return false;
-    }
-
-    const paths = deleteFiles
-      ? mediaFiles.findMediaFilesByItem(itemId).map((file) => file.path)
-      : [];
-    if (deleteFiles) {
-      // Torrent files first: the library copies are hardlinks to the same
-      // inodes, so qBittorrent deleting its copy drops one link and our
-      // unlink below drops the last one.
-      await context.downloadsService.deleteForItem(itemId, true);
-      for (const path of paths) {
-        try {
-          unlinkSync(path);
-        } catch {
-          // File may already be missing; deleteItem still clears the row.
-        }
-      }
-    }
-
-    const deleted = library.deleteItem(itemId);
-    if (paths.length > 0) {
-      context.publish?.("media.deleted", { itemId, paths });
-    }
-    return deleted;
-  }
-
   async function refreshMovieMetadata(itemId: number): Promise<void> {
     const item = library.findItemById(itemId);
     if (item === null || item.module !== "movies" || item.type !== "movie") {
@@ -420,7 +381,6 @@ export function createMovieService(context: MoviesDeps): MovieService {
     listMovies,
     getMovieDetail,
     updateMovie,
-    deleteMovie,
     refreshMovieMetadata,
     grabMovie,
     autoSearchMovie,

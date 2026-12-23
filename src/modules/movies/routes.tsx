@@ -2,11 +2,12 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { MoviesDeps } from "../../core/modules";
 import type { Release } from "../../core/indexers/types";
+import { removeItem } from "../../core/library/removal";
 import { registerSnapshot } from "../../core/undo";
 import { hasModulePage, htmlPage } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
 import { asString, escapeHtml } from "../../ui/html";
-import { redirectWithFlash } from "../../ui/flash";
+import { redirectWithFlash, undoAction } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
 import { redirectTo } from "../../core/errors";
 import { createMovieService } from "./service";
@@ -563,64 +564,22 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
     .post("/movies/:id/delete", async ({ request, params }): Promise<Response> => {
       const itemId = Number(params.id);
       const form = await request.formData();
-      const deleteFilesRaw = form.get("deleteFiles");
-      const deleteFiles = deleteFilesRaw === "on";
-
-      const detail = service.getMovieDetail(itemId);
-      if (detail === null) {
+      const removed = await removeItem(context, {
+        module: "movies",
+        itemId,
+        deleteFiles: form.get("deleteFiles") === "on",
+      });
+      if (removed === null) {
         return htmlPage(movieNotFoundCard(itemId), {
           title: "Movies",
           active: "/movies",
           settings: context.settings,
         });
       }
-
-      const itemRow = context.library.findItemById(itemId);
-      const token =
-        itemRow !== null && !deleteFiles
-          ? registerSnapshot({
-              kind: "item",
-              module: "movies",
-              item: itemRow,
-              movie:
-                detail.movie === null
-                  ? null
-                  : {
-                      itemId,
-                      runtime: detail.movie.runtime,
-                      releaseDate: detail.movie.releaseDate,
-                      studio: detail.movie.studio,
-                      certification: detail.movie.certification,
-                    },
-              series: null,
-              seasons: [],
-            })
-          : undefined;
-
-      const removed = await service.deleteMovie({ itemId, deleteFiles });
-      if (!removed) {
-        return htmlPage(
-          asString(
-            <article class="card">
-              <h2 class="card__title">Delete movie</h2>
-              <p class="form__error">Item {String(itemId)} could not be deleted.</p>
-              <a href="/movies" class="button">
-                Back
-              </a>
-            </article>,
-          ),
-          { title: "Movies", active: "/movies", settings: context.settings },
-        );
-      }
-
-      const flashAction =
-        token === undefined
-          ? undefined
-          : { href: `/undo/${token}`, label: "Undo", method: "post" as const };
       return redirectWithFlash("/movies", {
         type: "success",
-        message: `Deleted "${detail.item.title}".`,
-        ...(flashAction === undefined ? {} : { action: flashAction }),
+        message: `Deleted "${removed.title}".`,
+        ...undoAction(removed.undoToken),
       });
     })
     .get("/movies/:id/search", async ({ request, params }): Promise<Response> => {
