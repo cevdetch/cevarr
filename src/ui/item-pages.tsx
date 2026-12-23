@@ -7,6 +7,7 @@ import { libraryFor, type LibraryModule } from "../core/libraries";
 import { removeItem } from "../core/library/removal";
 import type { ItemRow } from "../core/library/repository";
 import type { ModuleContext } from "../core/modules";
+import { audioFilter } from "../core/releases/audio-filter";
 import { releaseAudioLabel } from "../core/releases/release-audio";
 import { registerSnapshot } from "../core/undo";
 import { redirectWithFlash, undoAction } from "./flash";
@@ -195,18 +196,28 @@ function deletePage(module: LibraryModule, item: ItemRow): string {
 }
 
 function rankedResults(
-  { indexers, grabDecision }: ItemPagesDeps,
-  itemId: number,
+  { indexers, grabDecision, releases }: ItemPagesDeps,
+  { id, module, originalLanguage }: ItemRow,
   found: readonly Release[],
-): LibraryManualSearchPageOptions["results"] {
+): Pick<LibraryManualSearchPageOptions, "results" | "languages"> {
   const ids = new Map(indexers.enabled().map((row) => [row.name, row.id]));
-  return grabDecision.rank(itemId, found).map(({ release, parsed, ...verdict }) => ({
+  const ranked = grabDecision.rank(id, found);
+  const filter = audioFilter(
+    {
+      languages: releases.findItemQualityProfile(id)?.languages ?? [],
+      original: originalLanguage,
+    },
+    ranked.map(({ parsed }) => parsed.audio),
+  );
+  const results = ranked.map(({ release, parsed, ...verdict }, index) => ({
     title: release.title,
     resolution: parsed.resolution,
     source: parsed.source,
     codec: parsed.codec,
     hdr: parsed.hdr,
     language: releaseAudioLabel(parsed.audio) ?? parsed.language,
+    languageKeys: filter.releases[index]?.keys ?? [],
+    maybeLanguages: filter.releases[index]?.maybe ?? [],
     releaseGroup: parsed.releaseGroup,
     accepted: verdict.accepted,
     reason: verdict.reason,
@@ -220,6 +231,8 @@ function rankedResults(
     indexerId: ids.get(release.indexer) ?? null,
     link: release.link ?? null,
   }));
+  // Nobody speaks on an album.
+  return { results, languages: module === "music" ? [] : filter.groups };
 }
 
 function grabFailed(
@@ -354,12 +367,12 @@ export function itemPages(
       }
       const { id, title } = item;
       const query = new URL(request.url).searchParams.get("query")?.trim() ?? "";
-      let results: LibraryManualSearchPageOptions["results"] = [];
+      let ranked: ReturnType<typeof rankedResults> = { results: [], languages: [] };
       let error: string | null = null;
       if (query !== "") {
         try {
           const found = await context.indexers.search({ query, mediaType: module });
-          results = rankedResults(context, id, found);
+          ranked = rankedResults(context, item, found);
         } catch (searchError) {
           logger.error("manual search failed", {
             module,
@@ -375,7 +388,7 @@ export function itemPages(
         itemId: id,
         itemTitle: title,
         query: query === "" ? null : query,
-        results,
+        ...ranked,
         error,
         profile: releases.findItemQualityProfile(id),
       });

@@ -285,3 +285,66 @@ describe("importing a finished download by hand", () => {
     expect(readdirSync(root)).toEqual(["Film (2020)"]);
   });
 });
+
+async function searchPage(
+  module: LibraryModule,
+  query: string,
+): Promise<{ readonly chips: string[]; readonly rows: string[]; readonly html: string }> {
+  const { context, add, get } = boot(module);
+  const id = add(module, "Film");
+  const profile = context.releases.listQualityProfilesByMediaType(module)[0]?.id ?? 0;
+  context.releases.updateQualityProfile(profile, { languages: ["tr", "original"] });
+  context.releases.setItemQualityProfile(id, profile);
+  context.db.run("UPDATE items SET original_language = 'en' WHERE id = ?", [id]);
+  const found = ["", "TURKISH.", "MULTi.", "GERMAN."].map((mark) => ({
+    title: `Film.2020.${mark}1080p.WEB-DL.x264-GRP`,
+    size: 1_000_000_000,
+    seeders: 10,
+    leechers: 0,
+    peers: 10,
+    infohash: null,
+    guid: mark,
+    indexer: "Indexer",
+    category: null,
+    publishDate: null,
+    link: "magnet:?one",
+  }));
+  Object.assign(context.indexers, { search: async () => found });
+  const answer = await get(`${libraryFor(module).basePath}/${String(id)}/search${query}`);
+  const html = await answer.text();
+  return {
+    html,
+    chips: [
+      ...html.matchAll(
+        /data-language="(?<key>[^"]*)"[^>]*>(?<label>[^<]*)<span[^>]*>(?<count>\d+)/gu,
+      ),
+    ].map(({ groups }) => `${groups?.key}: ${groups?.label?.trim()} ${groups?.count}`),
+    rows: [...html.matchAll(/<tr data-languages="(?<keys>[^"]*)"/gu)].map(
+      ({ groups }) => groups?.keys ?? "",
+    ),
+  };
+}
+
+describe("language filter of the manual search", () => {
+  test("offers the languages of the profile in its order", async () => {
+    const { chips, rows, html } = await searchPage("movies", "?query=film");
+
+    expect(chips).toEqual([
+      ": All 4",
+      "tr: Turkish 2",
+      "original: Original (English) 2",
+      "other: Other languages 1",
+    ]);
+    expect(rows.toSorted()).toEqual(["original", "other", "tr", "tr original"]);
+    expect(html).toContain("Multi · maybe Turkish");
+  });
+
+  test("is not there before a search, nor for music", async () => {
+    const before = await searchPage("movies", "");
+    const music = await searchPage("music", "?query=film");
+
+    expect(before.chips).toEqual([]);
+    expect(music.rows).toHaveLength(4);
+    expect(music.chips).toEqual([]);
+  });
+});
