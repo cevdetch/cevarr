@@ -10,6 +10,7 @@ import type { PageRequest } from "./repository";
 import type { ActionResult, SubtitleService } from "./service";
 import {
   isGestdownEnabled,
+  isReleaseEnabled,
   isSubf2mEnabled,
   MATCH_LEVELS,
   SETTING_KEYS,
@@ -68,6 +69,7 @@ function saveSettings(settings: SettingsService, form: Form): boolean {
   settings.set(SETTING_KEYS.onlyFirst, String(formValue(form, "onlyFirst") === "true"));
   settings.set(SETTING_KEYS.useEmbedded, String(formValue(form, "useEmbedded") === "true"));
   settings.set(SETTING_KEYS.minimumMatch, minimumMatch);
+  settings.set(SETTING_KEYS.release, String(formValue(form, "release") === "true"));
   settings.set(SETTING_KEYS.gestdown, String(formValue(form, "gestdown") === "true"));
   settings.set(SETTING_KEYS.subf2m, String(formValue(form, "subf2m") === "true"));
   settings.set(SETTING_KEYS.username, formValue(form, "username")?.trim() ?? "");
@@ -154,6 +156,7 @@ export function subtitlesRoutes(context: ModuleContext, service: SubtitleService
             maskedApiKey: settings.mask(SETTING_KEYS.apiKey) ?? null,
             gestdown: isGestdownEnabled(settings),
             subf2m: isSubf2mEnabled(settings),
+            release: isReleaseEnabled(settings),
           }),
           "Subtitle settings",
         ),

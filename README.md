@@ -136,15 +136,18 @@ map onto indexer queries directly.
 
 ## Subtitles
 
-The subtitles module puts subtitle files beside the videos of the movie and TV libraries, from [Gestdown](https://api.gestdown.info), [Subf2m](https://subf2m.co) and [OpenSubtitles](https://www.opensubtitles.com). It does nothing until languages are chosen.
+The subtitles module puts subtitle files beside the videos of the movie and TV libraries, from [Gestdown](https://api.gestdown.info), [Subf2m](https://subf2m.co) and [OpenSubtitles](https://www.opensubtitles.com), and from the files that come with a download. It does nothing until languages are chosen.
 
-| Source        | Media             | Needs                                  |
-| ------------- | ----------------- | -------------------------------------- |
-| OpenSubtitles | Movies and series | Your own account and API key; optional |
-| Gestdown      | Series            | Nothing; on by default                 |
-| Subf2m        | Movies and series | Nothing; on by default                 |
+| Source                | Media             | Needs                                  |
+| --------------------- | ----------------- | -------------------------------------- |
+| Files in the download | Movies and series | Nothing; on by default                 |
+| OpenSubtitles         | Movies and series | Your own account and API key; optional |
+| Gestdown              | Series            | Nothing; on by default                 |
+| Subf2m                | Movies and series | Nothing; on by default                 |
 
 Gestdown and Subf2m are unofficial community sites that can change or stop at any time. A source that answers with a challenge or a refusal is paused, and the overview says so.
+
+Many releases bring `.srt` files of their own, often in `Subs/`. As such a download is imported, those in a wanted, missing language are taken before any site is asked and count as an exact match. A file's name has to state its language and, among several videos, which one it belongs to. A download that is a single video file brings none.
 
 A new installation offers it in setup. An existing one adds `"subtitles"` to `modules` in `$CEVARR_DATA_DIR/cevarr.config.json` and restarts.
 
@@ -158,7 +161,7 @@ Under Subtitles → Subtitle settings:
 | One language is enough           | A video with any one of the languages needs no others. Off by default.                   |
 | Count subtitles inside the video | Text tracks in Matroska and WebM files count as present. On by default; MP4 is not read. |
 | Minimum match                    | For automatic downloads: this exact file, the same source (default), or any release.     |
-| Sources                          | A switch for each of Gestdown and Subf2m.                                                |
+| Sources                          | A switch each for Files in the download, Gestdown and Subf2m.                            |
 | Account                          | Optional: your OpenSubtitles username, password, and API key, with its download quota.   |
 
 Videos are searched after each import and every six hours. Each video's page lists what it has and lets you search, download, block a subtitle, or exclude the title. A file that Cevarr did not write, or that changed since it did, is never overwritten or removed.

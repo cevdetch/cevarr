@@ -19,6 +19,12 @@ import type { OpenSubtitlesClient } from "./opensubtitles-types";
 import { removeOwnFile, removeSubtitlesOf } from "./own-files";
 import { type SubtitleProvider, SubtitleProviderError } from "./provider";
 import { createSerialQueue } from "./queue";
+import {
+  readReleaseFiles,
+  RELEASE_SOURCE_ID,
+  RELEASE_SOURCE_NAME,
+  type ReleaseSubtitles,
+} from "./release-files";
 import { candidateKey, chooseSubtitles, type Choice } from "./release-match";
 import {
   createSubtitleRepository,
@@ -26,7 +32,7 @@ import {
   type SubtitleRepository,
   type VideoFile,
 } from "./repository";
-import { readSubtitleSettings, type SubtitleSettings } from "./settings";
+import { isReleaseEnabled, readSubtitleSettings, type SubtitleSettings } from "./settings";
 import {
   askSources,
   blockedReason,
@@ -399,20 +405,23 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
    */
   async function fillWish(
     inspected: Inspected,
-    { wish, sending }: { readonly wish: SubtitleWish; readonly sending: () => void },
+    { wish, sending }: { readonly wish: SubtitleWish; readonly sending?: () => void },
     {
       candidates,
       failures,
+      from = sourceOf,
     }: {
       readonly candidates: readonly SubtitleCandidate[];
       readonly failures: Map<string, SubtitleProviderError>;
+      /** Where the candidates are downloaded from. */
+      readonly from?: (id: string) => SubtitleProvider;
     },
   ): Promise<DownloadOutcome | null> {
     let outcome: DownloadOutcome | null = null;
     let total = 0;
     let fromAccount = 0;
     for (const choice of choose(inspected, wish, candidates).filter((entry) => entry.automatic)) {
-      const source = sourceOf(choice.candidate.provider);
+      const source = from(choice.candidate.provider);
       const account = source.id === provider.id;
       if (total >= DOWNLOADS_PER_WISH) {
         break;
@@ -424,7 +433,14 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
         // eslint-disable-next-line eslint/no-await-in-loop -- the next candidate is tried only when this one fails
         outcome = await downloadSubtitle(
           { repository, provider: source, logger },
-          { ...inspected, wish, choice, settings: settings(), automatic: true, sending },
+          {
+            ...inspected,
+            wish,
+            choice,
+            settings: settings(),
+            automatic: true,
+            ...(sending === undefined ? {} : { sending }),
+          },
         );
       } catch (error) {
         if (!(error instanceof SubtitleProviderError) || !STOPPING.has(error.kind)) {
@@ -441,6 +457,86 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
       }
     }
     return outcome;
+  }
+
+  /** Tells running searches about a subtitle written beside a video. */
+  function announce(video: VideoFile, name: string): void {
+    for (const listings of openListings) {
+      listings.add(path.dirname(video.path), name);
+    }
+  }
+
+  /** Writes what the download itself brought for the missing languages of one file. */
+  async function fillFromRelease(
+    mediaFileId: number,
+    release: ReleaseSubtitles,
+    refusing: Set<string>,
+  ): Promise<void> {
+    const listings = createFolderListings();
+    const preferences = settings();
+    let inspected = await inspect(mediaFileId, listings, preferences);
+    if (inspected === null || !(await isWritable(path.dirname(inspected.video.path)))) {
+      return;
+    }
+    for (const wish of inspected.missing) {
+      if (!inspected.missing.some((missing) => sameWish(missing, wish))) {
+        continue;
+      }
+      // eslint-disable-next-line eslint/no-await-in-loop -- one file decides what the next wish still needs
+      const outcome = await fillWish(
+        inspected,
+        { wish },
+        { candidates: release.candidates, failures: new Map(), from: () => release.provider },
+      );
+      if (outcome?.status === "writeFailed") {
+        repository.recordMiss(mediaFileId, wish);
+        refusing.add(path.dirname(inspected.video.path));
+        return;
+      }
+      if (outcome?.status === "written") {
+        listings.add(path.dirname(inspected.video.path), outcome.name);
+        announce(inspected.video, outcome.name);
+        // eslint-disable-next-line eslint/no-await-in-loop -- see above
+        const after = await inspect(mediaFileId, listings, preferences);
+        if (after === null) {
+          return;
+        }
+        inspected = after;
+      }
+    }
+  }
+
+  /**
+   * Reads the subtitle files of an imported download, during the event that
+   * announces it: the download may be removed right after.
+   */
+  function releaseSubtitles({
+    sourcePath,
+    sources: imported,
+  }: AppEvents["import.finished"]): ReadonlyMap<number, ReleaseSubtitles> {
+    const { languages } = settings();
+    if (languages.length === 0 || !isReleaseEnabled(options.settings)) {
+      return new Map();
+    }
+    const videos = imported.flatMap(({ mediaFileId, path: from }) => {
+      const video = repository.findVideo(mediaFileId);
+      return video === null
+        ? []
+        : [
+            {
+              mediaFileId,
+              sourcePath: from,
+              title: video.title,
+              releaseName: video.releaseTitle ?? path.basename(video.path),
+            },
+          ];
+    });
+    try {
+      return readReleaseFiles(sourcePath, { videos, languages, logger });
+    } catch (error) {
+      logger.warn("download could not be read for subtitles", { sourcePath, error });
+      return new Map();
+    }
   }
 
   /** Searches one file for a run; folders in `refusing` took no write earlier in it. */
@@ -516,9 +612,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
           downloaded += 1;
           repository.clearWait(mediaFileId);
           listings.add(path.dirname(inspected.video.path), outcome.name);
-          for (const other of openListings) {
-            other.add(path.dirname(inspected.video.path), outcome.name);
-          }
+          announce(inspected.video, outcome.name);
           // eslint-disable-next-line eslint/no-await-in-loop -- see above
           const after = await inspect(mediaFileId, listings, preferences);
           if (after === null) {
@@ -804,9 +898,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     if (outcome.status !== "written") {
       return { ok: false, message: OUTCOME_MESSAGES[outcome.status] };
     }
-    for (const listings of openListings) {
-      listings.add(path.dirname(loaded.video.path), outcome.name);
-    }
+    announce(loaded.video, outcome.name);
     await inspect(mediaFileId, createFolderListings(), settings());
     return { ok: true, message: `Saved ${outcome.name}.` };
   }
@@ -858,7 +950,15 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
   return {
     repository,
     settings,
-    sources: () => sources.map((source) => sourceStatus(source)),
+    sources: () => [
+      {
+        id: RELEASE_SOURCE_ID,
+        name: RELEASE_SOURCE_NAME,
+        enabled: isReleaseEnabled(options.settings),
+        state: { status: "ready", remaining: null },
+      },
+      ...sources.map((source) => sourceStatus(source)),
+    ],
     async testLogin(): Promise<ActionResult> {
       try {
         await provider.testLogin();
@@ -867,7 +967,9 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
         return failure(error);
       }
     },
-    importFinished({ itemId, mediaFileIds, removedPaths }): void {
+    importFinished(payload): void {
+      const { itemId, mediaFileIds, removedPaths } = payload;
+      const releases = releaseSubtitles(payload);
       detach(
         queue.run(async () => {
           for (const videoPath of removedPaths) {
@@ -891,6 +993,11 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
         idLookupFailed = false;
         const refusing = new Set<string>();
         for (const id of mediaFileIds) {
+          const release = releases.get(id);
+          if (release !== undefined) {
+            // eslint-disable-next-line typescript/promise-function-async -- forwards to an async call
+            detach(queue.run(() => fillFromRelease(id, release, refusing)));
+          }
           // eslint-disable-next-line typescript/promise-function-async -- forwards to an async call
           detach(queue.run(() => searchFile(id, createFolderListings(), refusing)));
         }

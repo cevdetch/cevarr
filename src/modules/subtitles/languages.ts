@@ -227,6 +227,16 @@ export function isSubtitleLanguage(code: string): boolean {
   return names.has(code) && !REGION_REQUIRED.has(code);
 }
 
+/** English names as written in file names: lower case, words apart by one space. */
+const byName = new Map<string, string>([["brazilian portuguese", "pt-br"]]);
+for (const [code, name] of names) {
+  byName.set(name.toLowerCase().replaceAll(/[()]/gu, "").replaceAll("-", " "), code);
+}
+
+export function toLanguageCodeByName(name: string): string | null {
+  return byName.get(name.toLowerCase()) ?? null;
+}
+
 const CHINESE_SCRIPTS: Readonly<Record<string, string>> = { hans: "zh-cn", hant: "zh-tw" };
 
 export function languageName(code: string): string | null {

@@ -16,6 +16,7 @@ export const SETTING_KEYS = {
   apiKey: `${ACCOUNT}.apiKey`,
   gestdown: "subtitles.gestdown.enabled",
   subf2m: "subtitles.subf2m.enabled",
+  release: "subtitles.release.enabled",
 } as const;
 
 export const SUBTITLE_SETTINGS: readonly SettingDefinition[] = [
@@ -28,6 +29,7 @@ export const SUBTITLE_SETTINGS: readonly SettingDefinition[] = [
   { key: SETTING_KEYS.apiKey, default: "", secret: true },
   { key: SETTING_KEYS.gestdown, default: "true" },
   { key: SETTING_KEYS.subf2m, default: "true" },
+  { key: SETTING_KEYS.release, default: "true" },
 ];
 
 export const VARIANTS: readonly SubtitleVariant[] = ["normal", "sdh", "forced"];
@@ -83,6 +85,10 @@ export function isGestdownEnabled(settings: SettingsService): boolean {
 
 export function isSubf2mEnabled(settings: SettingsService): boolean {
   return settings.get(SETTING_KEYS.subf2m) !== "false";
+}
+
+export function isReleaseEnabled(settings: SettingsService): boolean {
+  return settings.get(SETTING_KEYS.release) !== "false";
 }
 
 export function readCredentials(settings: SettingsService): OpenSubtitlesCredentials {

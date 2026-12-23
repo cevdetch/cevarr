@@ -4,6 +4,7 @@ import { languageName, SUBTITLE_LANGUAGES } from "./languages";
 import { candidateKey, type ChoiceReason } from "./release-match";
 import type { HistoryRow, MissingRow, Page, PageRequest } from "./repository";
 import type { SearchResult, VideoView } from "./service";
+import { RELEASE_SOURCE_ID } from "./release-files";
 import type { SourceStatus } from "./sources";
 import { MATCH_LEVELS, VARIANTS, type SubtitleSettings } from "./settings";
 import type { SubtitleMatchLevel, SubtitleVariant, SubtitleWish } from "./types";
@@ -194,7 +195,11 @@ export function overviewPage(options: {
   readonly timezone: string;
 }): string {
   const { settings, sources, missing, request, timezone } = options;
-  const usable = sources.some((source) => source.enabled && source.state.status === "ready");
+  // Files in the download are only read during an import, so a run cannot search them.
+  const usable = sources.some(
+    (source) =>
+      source.id !== RELEASE_SOURCE_ID && source.enabled && source.state.status === "ready",
+  );
   const noAccount = sources.some((source) => source.state.status === "notConfigured");
   const overview = card(
     "Subtitle sources",
@@ -628,8 +633,9 @@ export function settingsView(options: {
   readonly maskedApiKey: string | null;
   readonly gestdown: boolean;
   readonly subf2m: boolean;
+  readonly release: boolean;
 }): string {
-  const { settings, username, maskedPassword, maskedApiKey, gestdown, subf2m } = options;
+  const { settings, username, maskedPassword, maskedApiKey, gestdown, subf2m, release } = options;
   const rows = [...settings.languages, ...Array.from<null>({ length: SPARE_ROWS }).fill(null)].map(
     (wish, index) => wishRow(wish, index),
   );
@@ -668,6 +674,12 @@ export function settingsView(options: {
       </div>
       <fieldset class="form__field">
         <legend class="form__label">Sources</legend>
+        {checkbox({
+          name: "release",
+          label: "Files in the download",
+          checked: release,
+          hint: "Subtitle files that come from the release itself. They are read as it is imported.",
+        })}
         {checkbox({
           name: "gestdown",
           label: "Gestdown",

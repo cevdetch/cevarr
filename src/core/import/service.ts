@@ -96,7 +96,7 @@ function wordsOf(value: string): string[] {
  * item's own title, so "Extraction" and "Trailer Park Boys" still import. A
  * file with episode coordinates is an episode whatever its title says.
  */
-function isSampleOrExtra(name: string, parsed: ParsedRelease, itemTitle: string): boolean {
+export function isSampleOrExtra(name: string, parsed: ParsedRelease, itemTitle: string): boolean {
   const titleWords = new Set(wordsOf(itemTitle));
   const words = wordsOf(name);
   if (words.includes("sample") && !titleWords.has("sample")) {
@@ -308,39 +308,43 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       ]),
     );
 
-    const { importResult, removedPaths } = executePlan(
-      planPlacements({
-        candidates,
-        item,
-        module,
-        episodeId: download.episodeId ?? null,
-        episodes,
-        seasonNumbers,
-        rootFolder,
-        mode: importSettings.mode,
-        template,
-        releaseTitle: download.releaseTitle,
-        exists: (destination) => isPresent(fs, destination),
-      }),
-      {
-        db,
-        downloads,
-        library,
-        fs,
-        item,
-        module,
-        mode: importSettings.mode,
-        downloadId,
-        releaseTitle: download.releaseTitle,
-        episodeId: download.episodeId ?? null,
-        settings: { template },
-      },
-    );
+    const plan = planPlacements({
+      candidates,
+      item,
+      module,
+      episodeId: download.episodeId ?? null,
+      episodes,
+      seasonNumbers,
+      rootFolder,
+      mode: importSettings.mode,
+      template,
+      releaseTitle: download.releaseTitle,
+      exists: (destination) => isPresent(fs, destination),
+    });
+    const { importResult, removedPaths } = executePlan(plan, {
+      db,
+      downloads,
+      library,
+      fs,
+      item,
+      module,
+      mode: importSettings.mode,
+      downloadId,
+      releaseTitle: download.releaseTitle,
+      episodeId: download.episodeId ?? null,
+      settings: { template },
+    });
 
     publish?.("import.finished", {
       itemId: importResult.itemId,
       mediaFileIds: importResult.files.map((file) => file.mediaFileId),
       removedPaths,
+      sourcePath: input.sourcePath,
+      sources: importResult.files.flatMap((file) =>
+        plan.placements
+          .filter((placement) => placement.destinationPath === file.path)
+          .map((placement) => ({ mediaFileId: file.mediaFileId, path: placement.sourcePath })),
+      ),
     });
 
     return {

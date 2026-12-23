@@ -98,7 +98,7 @@ export type {
   ImportedFile,
   MediaFileRow,
 } from "./import/types";
-export { createImportPipeline } from "./import/service";
+export { createImportPipeline, isSampleOrExtra } from "./import/service";
 export type { ImportPipeline, ImportSettings } from "./import/service";
 export type { ImportFs } from "./import/executor";
 export { createMediaFilesRepository } from "./import/repository";

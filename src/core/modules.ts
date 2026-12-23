@@ -47,6 +47,10 @@ export interface AppEvents {
     readonly mediaFileIds: readonly number[];
     /** Old library files the import replaced. */
     readonly removedPaths: readonly string[];
+    /** The file or folder that was imported; it may be gone after this event. */
+    readonly sourcePath: string;
+    /** Where each new library file was taken from. */
+    readonly sources: readonly { readonly mediaFileId: number; readonly path: string }[];
   };
   /** Library files were deleted, with their item or on their own. */
   readonly "media.deleted": {

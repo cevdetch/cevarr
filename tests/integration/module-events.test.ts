@@ -273,6 +273,23 @@ describe("published events", () => {
     expect(second.mediaFileIds).toHaveLength(1);
   });
 
+  test("import.finished says what was imported and where each video came from", () => {
+    const harness = boot();
+    const itemId = harness.addItem("movies");
+    const file = "Sample.2020.1080p.WEB-DL.x264-GRP.mkv";
+    const sourcePath = harness.source(file);
+
+    harness.deps.importPipeline.importDownload(harness.addDownload(itemId, path.parse(file).name), {
+      sourcePath,
+    });
+
+    const payload = harness.published[0]?.payload as AppEvents["import.finished"];
+    expect(payload.sourcePath).toBe(sourcePath);
+    expect(payload.sources).toEqual([
+      { mediaFileId: payload.mediaFileIds[0] ?? 0, path: path.join(sourcePath, file) },
+    ]);
+  });
+
   test("nothing is published when the import fails", () => {
     const harness = boot();
     const itemId = harness.addItem("movies");

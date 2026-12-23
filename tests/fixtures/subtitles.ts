@@ -111,6 +111,12 @@ export interface SubtitleLibrary extends TestDatabase {
   readonly addMovie: (title: string) => number;
   /** Imports a release for the item and returns the path of the library file. */
   readonly importVideo: (itemId: number, release?: string) => string;
+  /** Imports a folder holding these files and returns the folder. */
+  readonly importFolder: (
+    itemId: number,
+    release: string,
+    files: Readonly<Record<string, string>>,
+  ) => string;
   readonly wishLanguages: (...languages: string[]) => void;
 }
 
@@ -173,7 +179,11 @@ export function createSubtitleLibrary(publish?: PublishEvent): SubtitleLibrary {
     }).id;
   }
 
-  function importVideo(itemId: number, release: string = RELEASE): string {
+  function importFolder(
+    itemId: number,
+    release: string,
+    files: Readonly<Record<string, string>>,
+  ): string {
     const download = downloads.createDownload({
       itemId,
       episodeId: null,
@@ -187,9 +197,17 @@ export function createSubtitleLibrary(publish?: PublishEvent): SubtitleLibrary {
     });
     sources += 1;
     const folder = path.join(directory, "downloads", String(sources));
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(path.join(folder, `${release}.mkv`), `${release} ${String(sources)}`);
+    for (const [name, content] of Object.entries(files)) {
+      const file = path.join(folder, name);
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, content);
+    }
     importPipeline.importDownload(download.id, { sourcePath: folder });
+    return folder;
+  }
+
+  function importVideo(itemId: number, release: string = RELEASE): string {
+    importFolder(itemId, release, { [`${release}.mkv`]: `${release} ${String(sources + 1)}` });
     return videoOf(db, itemId).path;
   }
 
@@ -209,6 +227,7 @@ export function createSubtitleLibrary(publish?: PublishEvent): SubtitleLibrary {
     importPipeline,
     addMovie,
     importVideo,
+    importFolder,
     wishLanguages,
   };
 }
