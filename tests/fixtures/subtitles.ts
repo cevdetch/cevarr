@@ -110,13 +110,13 @@ export interface SubtitleLibrary extends TestDatabase {
   readonly importPipeline: ImportPipeline;
   readonly addMovie: (title: string) => number;
   /** Imports a release for the item and returns the path of the library file. */
-  readonly importVideo: (itemId: number, release?: string) => string;
+  readonly importVideo: (itemId: number, release?: string) => Promise<string>;
   /** Imports a folder holding these files and returns the folder. */
   readonly importFolder: (
     itemId: number,
     release: string,
     files: Readonly<Record<string, string>>,
-  ) => string;
+  ) => Promise<string>;
   readonly wishLanguages: (...languages: string[]) => void;
 }
 
@@ -179,11 +179,11 @@ export function createSubtitleLibrary(publish?: PublishEvent): SubtitleLibrary {
     }).id;
   }
 
-  function importFolder(
+  async function importFolder(
     itemId: number,
     release: string,
     files: Readonly<Record<string, string>>,
-  ): string {
+  ): Promise<string> {
     const download = downloads.createDownload({
       itemId,
       episodeId: null,
@@ -202,12 +202,14 @@ export function createSubtitleLibrary(publish?: PublishEvent): SubtitleLibrary {
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, content);
     }
-    importPipeline.importDownload(download.id, { sourcePath: folder });
+    await importPipeline.importDownload(download.id, { sourcePath: folder });
     return folder;
   }
 
-  function importVideo(itemId: number, release: string = RELEASE): string {
-    importFolder(itemId, release, { [`${release}.mkv`]: `${release} ${String(sources + 1)}` });
+  async function importVideo(itemId: number, release: string = RELEASE): Promise<string> {
+    await importFolder(itemId, release, {
+      [`${release}.mkv`]: `${release} ${String(sources + 1)}`,
+    });
     return videoOf(db, itemId).path;
   }
 

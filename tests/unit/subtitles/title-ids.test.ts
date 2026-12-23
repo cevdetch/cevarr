@@ -24,11 +24,11 @@ interface Setup {
   readonly lookup: (video: VideoFile) => Promise<TitleIdLookup>;
 }
 
-function setup(): Setup {
+async function setup(): Promise<Setup> {
   const library = createSubtitleLibrary();
   cleanups.push(library.close);
   const itemId = library.addMovie("Arrival");
-  library.importVideo(itemId);
+  await library.importVideo(itemId);
   const clock = { now: Date.now() };
   const video = createSubtitleRepository(library.db, () => clock.now).findVideo(
     videoOf(library.db, itemId).id,
@@ -64,7 +64,7 @@ function setup(): Setup {
 
 describe("title ids", () => {
   test.each([["tt2543164"], [null]])("keeps the answer %p for 30 days", async (imdbId) => {
-    const { video, asked, clock, answer, lookup } = setup();
+    const { video, asked, clock, answer, lookup } = await setup();
     answer.imdbId = imdbId;
 
     const first = await lookup(video);
@@ -79,7 +79,7 @@ describe("title ids", () => {
   });
 
   test("prefers the TVDB id of the library", async () => {
-    const { video, asked, answer, lookup } = setup();
+    const { video, asked, answer, lookup } = await setup();
     answer.tvdbId = 1;
 
     const found = await lookup({ ...video, type: "series", tvdbId: 81_189 });
@@ -89,7 +89,7 @@ describe("title ids", () => {
   });
 
   test("gives what is at hand when TMDB cannot be asked, and asks again", async () => {
-    const { video, asked, answer, lookup } = setup();
+    const { video, asked, answer, lookup } = await setup();
     answer.fails = true;
 
     const found = await lookup({ ...video, tvdbId: 81_189 });

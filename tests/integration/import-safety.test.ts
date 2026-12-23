@@ -218,12 +218,13 @@ async function pollWith(
 }
 
 describe("import keeps unrelated library files", () => {
-  test("importing the next episode keeps the previous one", () => {
+  test("importing the next episode keeps the previous one", async () => {
     const harness = boot();
     const { itemId, episodes } = addShow(harness);
     for (const [index, episodeId] of episodes.entries()) {
       const name = `The.Show.S01E0${String(index + 1)}.1080p.WEB-DL.x264-GRP`;
-      harness.pipeline.importDownload(addDownload(harness, name, { itemId, episodeId }), {
+      // eslint-disable-next-line eslint/no-await-in-loop -- the order of the imports matters
+      await harness.pipeline.importDownload(addDownload(harness, name, { itemId, episodeId }), {
         sourcePath: writeSource(harness, name, { file: `${name}.mkv` }),
       });
     }
@@ -233,7 +234,7 @@ describe("import keeps unrelated library files", () => {
     expect(files.every((file) => existsSync(file))).toBe(true);
   });
 
-  test("a second release of the same episode replaces only that episode", () => {
+  test("a second release of the same episode replaces only that episode", async () => {
     const harness = boot();
     const { itemId, episodes } = addShow(harness);
     const releases = [
@@ -242,7 +243,8 @@ describe("import keeps unrelated library files", () => {
       ["The.Show.S01E01.1080p.WEB-DL.x264-GRP", episodes[0], "new"],
     ] as const;
     for (const [name, episodeId, content] of releases) {
-      harness.pipeline.importDownload(addDownload(harness, name, { itemId, episodeId }), {
+      // eslint-disable-next-line eslint/no-await-in-loop -- the order of the imports matters
+      await harness.pipeline.importDownload(addDownload(harness, name, { itemId, episodeId }), {
         sourcePath: writeSource(harness, name, { file: `${name}.mkv`, content }),
       });
     }
@@ -253,13 +255,14 @@ describe("import keeps unrelated library files", () => {
     ]);
   });
 
-  test("a movie upgrade that renders the same path keeps the new file", () => {
+  test("a movie upgrade that renders the same path keeps the new file", async () => {
     const harness = boot();
     const root = harness.library.addRootFolder("movies", path.join(harness.directory, "movies"));
     const itemId = addItem(harness, { module: "movies", title: "Film", rootFolderId: root.id });
     for (const group of ["OLD", "NEW"]) {
       const name = `Film.2020.1080p.WEB-DL.x264-${group}`;
-      harness.pipeline.importDownload(addDownload(harness, name, { itemId }), {
+      // eslint-disable-next-line eslint/no-await-in-loop -- the order of the imports matters
+      await harness.pipeline.importDownload(addDownload(harness, name, { itemId }), {
         sourcePath: writeSource(harness, name, { file: `${name}.mkv`, content: group }),
       });
     }
@@ -271,13 +274,13 @@ describe("import keeps unrelated library files", () => {
 });
 
 describe("import placement", () => {
-  test("uses the root folder chosen for the item", () => {
+  test("uses the root folder chosen for the item", async () => {
     const harness = boot();
     harness.library.addRootFolder("movies", path.join(harness.directory, "a"));
     const chosen = harness.library.addRootFolder("movies", path.join(harness.directory, "b"));
     const itemId = addItem(harness, { module: "movies", title: "Film", rootFolderId: chosen.id });
     const name = "Film.2020.1080p.WEB-DL.x264-GRP";
-    harness.pipeline.importDownload(addDownload(harness, name, { itemId }), {
+    await harness.pipeline.importDownload(addDownload(harness, name, { itemId }), {
       sourcePath: writeSource(harness, name, { file: `${name}.mkv` }),
     });
 
@@ -286,14 +289,14 @@ describe("import placement", () => {
 
   test.each(["Extraction", "Behind Enemy Lines", "Trailer Park Boys"])(
     "imports %s although its title resembles an extra",
-    (title) => {
+    async (title) => {
       const harness = boot();
       const root = harness.library.addRootFolder("movies", path.join(harness.directory, "movies"));
       const itemId = addItem(harness, { module: "movies", title, rootFolderId: root.id });
       const name = `${title.replaceAll(" ", ".")}.2020.1080p.WEB-DL.x264-GRP`;
       const folder = writeSource(harness, name, { file: `${name}.mkv` });
       writeSource(harness, name, { file: `${name}-sample.mkv` });
-      harness.pipeline.importDownload(addDownload(harness, name, { itemId }), {
+      await harness.pipeline.importDownload(addDownload(harness, name, { itemId }), {
         sourcePath: folder,
       });
 
@@ -302,12 +305,12 @@ describe("import placement", () => {
     },
   );
 
-  test("a slash in the title does not create a nested folder", () => {
+  test("a slash in the title does not create a nested folder", async () => {
     const harness = boot();
     const root = harness.library.addRootFolder("movies", path.join(harness.directory, "movies"));
     const itemId = addItem(harness, { module: "movies", title: "Face/Off", rootFolderId: root.id });
     const name = "Face.Off.2020.1080p.WEB-DL.x264-GRP";
-    harness.pipeline.importDownload(addDownload(harness, name, { itemId }), {
+    await harness.pipeline.importDownload(addDownload(harness, name, { itemId }), {
       sourcePath: writeSource(harness, name, { file: `${name}.mkv` }),
     });
 

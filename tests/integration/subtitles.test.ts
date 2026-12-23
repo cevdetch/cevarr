@@ -74,7 +74,7 @@ function boot(): App {
 
   async function movie(title = "Arrival"): Promise<{ itemId: number; video: string }> {
     const itemId = library.addMovie(title);
-    const video = library.importVideo(itemId);
+    const video = await library.importVideo(itemId);
     await service.idle();
     return { itemId, video };
   }
@@ -136,7 +136,7 @@ describe("searching", () => {
         announced.push(["import.finished", payload]);
       },
     });
-    const video = library.importVideo(itemId);
+    const video = await library.importVideo(itemId);
     connectModuleEvents({ bus, context, modules: [module] });
 
     const [event] = announced;
@@ -189,8 +189,8 @@ describe("searching", () => {
     const app = boot();
     const first = app.addMovie("First");
     const second = app.addMovie("Second");
-    app.importVideo(first);
-    app.importVideo(second);
+    await app.importVideo(first);
+    await app.importVideo(second);
     app.wishLanguages("en");
     app.provider.onDownload = (): string => {
       app.provider.status = {
@@ -217,7 +217,7 @@ describe("files on disk", () => {
   test("a subtitle that is already there is left alone", async () => {
     const app = boot();
     const itemId = app.addMovie("Arrival");
-    const video = app.importVideo(itemId);
+    const video = await app.importVideo(itemId);
     writeFileSync(sidecar(video, "en"), "from the admin");
     app.wishLanguages("en");
 
@@ -230,7 +230,7 @@ describe("files on disk", () => {
   test("a file that appears during an automatic download is kept", async () => {
     const app = boot();
     const itemId = app.addMovie("Arrival");
-    const video = app.importVideo(itemId);
+    const video = await app.importVideo(itemId);
     app.wishLanguages("en");
     app.provider.onDownload = (): string => {
       writeFileSync(sidecar(video, "en"), "from the admin");
@@ -267,12 +267,12 @@ describe("files on disk", () => {
     const app = boot();
     app.wishLanguages("en");
     const itemId = app.addMovie("Arrival");
-    const old = app.importVideo(itemId, "Arrival.2020.720p.WEB-DL.x264-GRP");
+    const old = await app.importVideo(itemId, "Arrival.2020.720p.WEB-DL.x264-GRP");
     await app.service.idle();
     writeFileSync(sidecar(old, "de"), "from the admin");
     expect(existsSync(sidecar(old, "en"))).toBe(true);
 
-    const upgraded = app.importVideo(itemId, "Arrival.2020.1080p.WEB-DL.x264-GRP");
+    const upgraded = await app.importVideo(itemId, "Arrival.2020.1080p.WEB-DL.x264-GRP");
     await app.service.idle();
 
     expect(upgraded).not.toBe(old);
@@ -288,7 +288,7 @@ describe("files on disk", () => {
     await Bun.sleep(5);
     app.provider.onDownload = (): string => subtitleBody("For the new video");
 
-    expect(app.importVideo(itemId)).toBe(video);
+    expect(await app.importVideo(itemId)).toBe(video);
     await app.service.idle();
 
     expect(readFileSync(sidecar(video, "en"), "utf8")).toBe(subtitleBody("For the new video"));
@@ -322,8 +322,8 @@ function ioError(code: string): Error {
 describe("failures that repeat", () => {
   test("a file that ends a run goes to the back", async () => {
     const app = boot();
-    app.importVideo(app.addMovie("First"));
-    app.importVideo(app.addMovie("Second"));
+    await app.importVideo(app.addMovie("First"));
+    await app.importVideo(app.addMovie("Second"));
     app.wishLanguages("en");
     const search = spyOn(app.provider, "search").mockImplementation(async (request) => {
       if (String(request.tmdbId) === providerIdFor("Second")) {
@@ -393,10 +393,10 @@ describe("failures that repeat", () => {
 
   test("a refused write leaves the rest of that folder for later", async () => {
     const app = boot();
-    const first = app.importVideo(app.addMovie("First"));
+    const first = await app.importVideo(app.addMovie("First"));
     const second = app.addMovie("Second");
     const moved = path.join(path.dirname(first), "second.mkv");
-    renameSync(app.importVideo(second), moved);
+    renameSync(await app.importVideo(second), moved);
     app.db.query("UPDATE media_files SET path = ? WHERE item_id = ?").run(moved, second);
     app.wishLanguages("en");
     const fsPromises = await import("node:fs/promises");
@@ -427,7 +427,7 @@ describe("limits and failures", () => {
   test("a name that is too long costs no download and counts as a miss", async () => {
     const app = boot();
     const itemId = app.addMovie("Arrival");
-    const video = app.importVideo(itemId);
+    const video = await app.importVideo(itemId);
     const long = path.join(path.dirname(video), `${"x".repeat(249)}.mkv`);
     renameSync(video, long);
     app.db.query("UPDATE media_files SET path = ?").run(long);
@@ -443,8 +443,8 @@ describe("limits and failures", () => {
 
   test("a full disk counts as a miss and ends the run", async () => {
     const app = boot();
-    app.importVideo(app.addMovie("First"));
-    app.importVideo(app.addMovie("Second"));
+    await app.importVideo(app.addMovie("First"));
+    await app.importVideo(app.addMovie("Second"));
     app.wishLanguages("en");
     // The module object itself, so that a spy reaches the named imports of the code under test.
     const fsPromises = await import("node:fs/promises");
@@ -477,7 +477,7 @@ describe("limits and failures", () => {
   test("without a usable id only a file hash is searched", async () => {
     const app = boot();
     const itemId = app.addMovie("");
-    const video = app.importVideo(itemId);
+    const video = await app.importVideo(itemId);
     const { id } = videoOf(app.db, itemId);
     app.wishLanguages("en");
     await app.service.runSearch();
@@ -503,7 +503,7 @@ describe("limits and failures", () => {
     const app = boot();
     app.wishLanguages("de");
     const first = app.addMovie("First");
-    app.importVideo(first);
+    await app.importVideo(first);
     await app.service.idle();
     const { id } = videoOf(app.db, first);
     app.provider.results = [candidate({ language: "de" })];
@@ -511,7 +511,7 @@ describe("limits and failures", () => {
     createMediaFilesRepository(app.db).deleteMediaFile(id);
     const second = app.addMovie("Second");
     app.wishLanguages();
-    const video = app.importVideo(second);
+    const video = await app.importVideo(second);
     await app.service.idle();
     app.wishLanguages("de");
     expect(videoOf(app.db, second).id).toBe(id);
@@ -526,11 +526,13 @@ describe("limits and failures", () => {
 
   test("never searched files come first and unwritable folders are skipped", async () => {
     const app = boot();
-    const imported = ["Older", "Oldest", "Locked", "New"].map((title) => {
+    const imported: { title: string; video: string; id: number }[] = [];
+    for (const title of ["Older", "Oldest", "Locked", "New"]) {
       const itemId = app.addMovie(title);
-      const video = app.importVideo(itemId);
-      return { title, video, id: videoOf(app.db, itemId).id };
-    });
+      // eslint-disable-next-line eslint/no-await-in-loop -- in this order
+      const video = await app.importVideo(itemId);
+      imported.push({ title, video, id: videoOf(app.db, itemId).id });
+    }
     app.wishLanguages("en");
     app.provider.results = [];
     const tried = (days: number): string => new Date(app.clock.now - days * DAY_MS).toISOString();
@@ -561,7 +563,7 @@ describe("limits and failures", () => {
   test("a copy that fails leaves no partial file", async () => {
     const app = boot();
     const itemId = app.addMovie("Arrival");
-    const video = app.importVideo(itemId);
+    const video = await app.importVideo(itemId);
     app.wishLanguages("en");
     const fsPromises = await import("node:fs/promises");
     const link = spyOn(fsPromises, "link").mockRejectedValue(ioError("EPERM"));

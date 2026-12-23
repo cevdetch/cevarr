@@ -88,12 +88,12 @@ interface App extends SubtitleLibrary {
   readonly missed: () => number;
 }
 
-function boot(metadata?: MetadataProvider, logger?: Logger): App {
+async function boot(metadata?: MetadataProvider, logger?: Logger): Promise<App> {
   const library = createSubtitleLibrary();
   cleanups.push(library.close);
   library.wishLanguages("en");
   const itemId = library.addMovie("Arrival");
-  library.importVideo(itemId);
+  await library.importVideo(itemId);
   const account = createFakeProvider();
   const second = secondSource();
   const service = createSubtitleService({
@@ -138,7 +138,7 @@ function quota(): never {
 
 describe("several sources", () => {
   test("one that fails to search hides nothing of the other", async () => {
-    const app = boot();
+    const app = await boot();
     app.second.onSearch = (): never => {
       throw new SubtitleProviderError("unavailable", "Gestdown is not available");
     };
@@ -153,7 +153,7 @@ describe("several sources", () => {
   test.each(["quota", "rateLimited"] as const)(
     "a source held by %s leaves no miss",
     async (kind) => {
-      const app = boot();
+      const app = await boot();
       app.account.results = [];
       app.second.onSearch = (): never => {
         throw new SubtitleProviderError(kind, "Later");
@@ -167,7 +167,7 @@ describe("several sources", () => {
   );
 
   test("a source paused out of quota before the search leaves no miss", async () => {
-    const app = boot();
+    const app = await boot();
     app.account.results = [];
     app.second.status = {
       status: "parked",
@@ -185,7 +185,7 @@ describe("several sources", () => {
   test.each(["blocked", "unavailable", "linkHost", "credentials", "badResponse"] as const)(
     "a source that fails as %s does not hold back a miss",
     async (kind) => {
-      const app = boot();
+      const app = await boot();
       app.account.results = [];
       app.second.onSearch = (): never => {
         throw new SubtitleProviderError(kind, "No");
@@ -198,7 +198,7 @@ describe("several sources", () => {
   );
 
   test("the only source that answered failing to deliver leaves no miss", async () => {
-    const app = boot();
+    const app = await boot();
     app.second.on = false;
     app.account.results = [candidate()];
     app.account.onDownload = (): never => {
@@ -212,7 +212,7 @@ describe("several sources", () => {
   });
 
   test("a source that is off is not asked and does not count against a miss", async () => {
-    const app = boot();
+    const app = await boot();
     app.account.results = [];
     app.second.on = false;
 
@@ -223,7 +223,7 @@ describe("several sources", () => {
   });
 
   test("works without an account", async () => {
-    const app = boot();
+    const app = await boot();
     app.account.status = { status: "notConfigured", remaining: null };
 
     const stats = await app.service.runSearch();
@@ -234,7 +234,7 @@ describe("several sources", () => {
   });
 
   test("a source out of quota is passed over without using up attempts", async () => {
-    const app = boot();
+    const app = await boot();
     app.account.results = [candidate(), candidate({ fileId: "2" })];
     app.account.onDownload = quota;
 
@@ -247,7 +247,7 @@ describe("several sources", () => {
   });
 
   test("takes at most two from the account and four in all", async () => {
-    const app = boot();
+    const app = await boot();
     app.account.results = ["1", "2", "3"].map((fileId) => candidate({ fileId }));
     app.second.results = ["g1", "g2", "g3"].map((fileId) => other(fileId));
     app.account.onDownload = (): string => "not a subtitle";
@@ -260,8 +260,8 @@ describe("several sources", () => {
   });
 
   test("the run ends once no source is usable", async () => {
-    const app = boot();
-    app.importVideo(app.addMovie("Dune"));
+    const app = await boot();
+    await app.importVideo(app.addMovie("Dune"));
     app.account.status = { status: "notConfigured", remaining: null };
     app.second.onSearch = (): never => {
       app.second.status = {
@@ -281,7 +281,7 @@ describe("several sources", () => {
   });
 
   test("prefers OpenSubtitles among equal results", async () => {
-    const app = boot();
+    const app = await boot();
     app.account.results = [candidate()];
 
     await app.service.runSearch();
@@ -293,7 +293,7 @@ describe("several sources", () => {
   test("stops looking up ids for the rest of a run after a failure", async () => {
     const lines: string[] = [];
     let asked = 0;
-    const app = boot(
+    const app = await boot(
       {
         // eslint-disable-next-line eslint/require-await -- the provider is asynchronous
         getMovieExternalIds: async () => {
@@ -303,7 +303,7 @@ describe("several sources", () => {
       } as unknown as MetadataProvider,
       createLogger({ level: "warn", sink: collectingSink(lines) }),
     );
-    app.importVideo(app.addMovie("Dune"));
+    await app.importVideo(app.addMovie("Dune"));
     app.second.results = [];
 
     const stats = await app.service.runSearch();
@@ -319,7 +319,7 @@ describe("several sources", () => {
   });
 
   test("shows history from before there were several sources as OpenSubtitles", async () => {
-    const app = boot();
+    const app = await boot();
     app.db
       .query(
         `INSERT INTO subtitle_history
@@ -333,7 +333,7 @@ describe("several sources", () => {
   });
 
   test("searches with the ids TMDB knows", async () => {
-    const app = boot({
+    const app = await boot({
       // eslint-disable-next-line eslint/require-await -- the provider is asynchronous
       getMovieExternalIds: async () => ({ imdbId: "tt2543164" }),
     } as unknown as MetadataProvider);
@@ -354,7 +354,7 @@ describe("several sources", () => {
 
 describe("source pages", () => {
   test("show one state for each source", async () => {
-    const app = boot();
+    const app = await boot();
     app.account.status = { status: "notConfigured", remaining: null };
 
     const ready = await app.page("/subtitles");
@@ -378,7 +378,7 @@ describe("source pages", () => {
   });
 
   test("start with choosing languages, account or not", async () => {
-    const app = boot();
+    const app = await boot();
     app.account.status = { status: "notConfigured", remaining: null };
     app.wishLanguages();
 
@@ -386,7 +386,7 @@ describe("source pages", () => {
   });
 
   test("switch Gestdown off and on", async () => {
-    const app = boot();
+    const app = await boot();
     const form = { minimumMatch: "source" };
 
     expect(await app.page("/subtitles/settings")).toContain('name="gestdown" value="true" checked');
@@ -397,7 +397,7 @@ describe("source pages", () => {
   });
 
   test("switch Subf2m off and on", async () => {
-    const app = boot();
+    const app = await boot();
     const form = { minimumMatch: "source" };
 
     expect(await app.page("/subtitles/settings")).toContain('name="subf2m" value="true" checked');

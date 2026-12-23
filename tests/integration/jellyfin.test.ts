@@ -226,7 +226,7 @@ describe("what reaches Jellyfin", () => {
     cleanups.push(service.stop);
     library.wishLanguages("en");
     const itemId = library.addMovie("Arrival");
-    const video = library.importVideo(itemId);
+    const video = await library.importVideo(itemId);
     const { id } = videoOf(library.db, itemId);
 
     await service.runSearch();
@@ -262,7 +262,7 @@ describe("what reaches Jellyfin", () => {
     };
 
     const before = page();
-    library.importVideo(library.addMovie("Arrival"));
+    await library.importVideo(library.addMovie("Arrival"));
     const after = page();
 
     return Promise.all([

@@ -891,7 +891,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       });
       return htmlPage(body, { title: "Import", active: "/tv", settings: context.settings });
     })
-    .post("/tv/:id/import", async ({ request, params }): Promise<Response> => {
+    .post("/tv/:id/import", async ({ request, params, server }): Promise<Response> => {
       const itemId = Number(params.id);
       const item = context.library.findItemById(itemId);
       if (item === null) {
@@ -912,7 +912,9 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       }
 
       try {
-        context.importPipeline.importDownload(downloadId, { sourcePath });
+        // A copy can take longer than the server keeps a silent request open.
+        server?.timeout(request, 0);
+        await context.importPipeline.importDownload(downloadId, { sourcePath });
         const response = redirectTo(`/tv/${itemId}`);
         response.headers.append(
           "Set-Cookie",

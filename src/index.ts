@@ -96,6 +96,11 @@ function run(): void {
     db.close();
     return;
   }
+  // Asked for before the first poll, so that it comes before the first import.
+  app.importPipeline.removeLeftovers().catch((error: unknown) => {
+    logger.error("removing unfinished import files failed", { error });
+  });
+
   try {
     app.app.listen({ hostname: config.host, port: config.port });
   } catch (error) {

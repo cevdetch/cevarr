@@ -18,6 +18,7 @@ import {
   createTmdbClient,
   writeModules,
   type AppConfig,
+  type ImportPipeline,
   type Logger,
 } from "./core";
 import { createAuthService } from "./core/auth/auth";
@@ -44,6 +45,7 @@ export interface CevarrApp {
   readonly db: Database;
   readonly logger: Logger;
   readonly scheduler: JobRegistry;
+  readonly importPipeline: ImportPipeline;
 }
 
 export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
@@ -122,6 +124,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     library,
     settings,
     publish: eventBus.publish,
+    logger,
   });
   const seenReleases = createSeenReleases(db);
   const grabDecision = createGrabDecision({
@@ -280,5 +283,5 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
 
   scheduler.start(moduleContext);
 
-  return { app, db, logger, scheduler };
+  return { app, db, logger, scheduler, importPipeline };
 }

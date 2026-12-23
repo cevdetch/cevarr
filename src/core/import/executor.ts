@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { LibraryRepository, ItemRow } from "../library/repository";
 import type { DownloadRepository } from "../downloads/types";
-import type { ImportedFile, MediaFileRow } from "./types";
+import type { ImportedFile, ImportMode, MediaFileRow } from "./types";
 import type { PlacementPlan } from "./planner";
 import { createMediaFilesRepository, type MediaFilesRepository } from "./repository";
 
@@ -16,7 +16,7 @@ export interface ImportFs {
     readonly isDirectory: () => boolean;
     readonly dev: number;
   };
-  readonly copyFile: (sourcePath: string, destinationPath: string) => void;
+  readonly copyFile: (sourcePath: string, destinationPath: string) => Promise<void>;
   readonly link: (sourcePath: string, destinationPath: string) => void;
   readonly rename: (oldPath: string, newPath: string) => void;
   readonly unlink: (path: string) => void;
@@ -41,63 +41,100 @@ function ensureDirectory(fs: ImportFs, directory: string): void {
   fs.mkdir(directory, { recursive: true });
 }
 
-function placeFile(
+/** The name a file has in the library folder until it is complete. */
+const TEMPORARY_FILE = /.\.cevarr-tmp-[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u;
+
+export function isTemporaryFile(name: string): boolean {
+  return TEMPORARY_FILE.test(name);
+}
+
+interface StagedFile {
+  readonly sourcePath: string;
+  readonly destinationPath: string;
+  /** Null when the source itself is renamed into place. */
+  readonly tempPath: string | null;
+  readonly mode: ImportMode;
+  /** Why a hardlink became a copy. */
+  readonly copyReason: string | null;
+}
+
+function discardFile(fs: ImportFs, path: string): void {
+  try {
+    fs.rm(path, { force: true });
+  } catch {
+    // Removed at the next start.
+  }
+}
+
+/** Put the file beside its destination under a temporary name. */
+async function stageFile(
   fs: ImportFs,
-  args: {
+  file: {
     readonly sourcePath: string;
     readonly destinationPath: string;
-    readonly mode: "hardlink" | "copy" | "move";
+    readonly mode: ImportMode;
   },
-): "hardlink" | "copy" | "move" {
-  const { sourcePath, destinationPath, mode } = args;
+): Promise<StagedFile> {
+  const { sourcePath, destinationPath, mode } = file;
   ensureDirectory(fs, destinationPath.slice(0, destinationPath.lastIndexOf("/")));
 
-  const actualMode =
-    mode === "hardlink" && !sameFilesystem(fs, sourcePath, destinationPath) ? "copy" : mode;
+  const linkable = sameFilesystem(fs, sourcePath, destinationPath);
+  if (mode === "move" && linkable) {
+    return { sourcePath, destinationPath, tempPath: null, mode, copyReason: null };
+  }
 
   const tempPath = `${destinationPath}.cevarr-tmp-${crypto.randomUUID()}`;
+  let copyReason: string | null = null;
+  if (mode === "hardlink") {
+    if (linkable) {
+      try {
+        fs.link(sourcePath, tempPath);
+        return { sourcePath, destinationPath, tempPath, mode, copyReason: null };
+      } catch (error) {
+        copyReason = error instanceof Error ? error.message : String(error);
+      }
+    } else {
+      copyReason = "The download and the library are on different filesystems";
+    }
+  }
 
-  if (actualMode === "hardlink") {
-    try {
-      fs.link(sourcePath, tempPath);
-      fs.rename(tempPath, destinationPath);
+  try {
+    await fs.copyFile(sourcePath, tempPath);
+  } catch (error) {
+    discardFile(fs, tempPath);
+    const action = mode === "move" ? "move" : "copy";
+    throw new Error(`Failed to ${action} ${sourcePath} to ${destinationPath}`, { cause: error });
+  }
+  return {
+    sourcePath,
+    destinationPath,
+    tempPath,
+    mode: mode === "move" ? "move" : "copy",
+    copyReason,
+  };
+}
+
+function discardStaged(fs: ImportFs, files: readonly StagedFile[]): void {
+  for (const { tempPath } of files) {
+    if (tempPath !== null) {
+      discardFile(fs, tempPath);
+    }
+  }
+}
+
+function placeStaged(fs: ImportFs, file: StagedFile): void {
+  const { sourcePath, destinationPath, tempPath, mode } = file;
+  try {
+    fs.rename(tempPath ?? sourcePath, destinationPath);
+    if (tempPath !== null) {
       // Renaming a link onto another link of the same inode leaves both names.
       fs.rm(tempPath, { force: true });
-      return "hardlink";
-    } catch {
-      // Fall through to copy.
-    }
-    return placeFile(fs, { sourcePath, destinationPath, mode: "copy" });
-  }
-
-  if (actualMode === "copy") {
-    try {
-      fs.copyFile(sourcePath, tempPath);
-      fs.rename(tempPath, destinationPath);
-      return "copy";
-    } catch {
-      try {
-        fs.rm(tempPath, { force: true });
-      } catch {
-        // Ignore cleanup errors.
+      if (mode === "move") {
+        fs.rm(sourcePath, { force: true });
       }
-      throw new Error(`Failed to copy ${sourcePath} to ${destinationPath}`);
     }
-  }
-
-  // move
-  try {
-    if (sameFilesystem(fs, sourcePath, destinationPath)) {
-      fs.rename(sourcePath, destinationPath);
-      return "move";
-    }
-    fs.copyFile(sourcePath, tempPath);
-    fs.rename(tempPath, destinationPath);
-    fs.rm(sourcePath, { force: true });
-    return "move";
-  } catch {
-    fs.rm(tempPath, { force: true });
-    throw new Error(`Failed to move ${sourcePath} to ${destinationPath}`);
+  } catch (error) {
+    throw new Error(`Failed to ${mode} ${sourcePath} to ${destinationPath}`, { cause: error });
   }
 }
 
@@ -126,6 +163,8 @@ export interface ExecutePlanResult {
   };
   /** Earlier library files this import took off the disk. */
   readonly removedPaths: readonly string[];
+  /** Why files were copied although hardlinks were asked for, else null. */
+  readonly copyReason: string | null;
 }
 
 /**
@@ -150,23 +189,45 @@ function assertDestinationsFree(
   }
 }
 
-export function executePlan(plan: PlacementPlan, options: ExecutePlanOptions): ExecutePlanResult {
+/** Copying takes time, in which the download or its item can be removed. */
+function assertStillWanted(options: ExecutePlanOptions): void {
+  const { downloads, library, item, downloadId } = options;
+  const status = downloads.findDownload(downloadId)?.status;
+  if (status === undefined || status === "deleted" || library.findItemById(item.id) === null) {
+    throw new Error(`Download ${String(downloadId)} was removed during its import`);
+  }
+}
+
+/**
+ * Everything slow happens on temporary names first. From the last check to
+ * the committed rows nothing else runs, so the library never shows half an import.
+ */
+export async function executePlan(
+  plan: PlacementPlan,
+  options: ExecutePlanOptions,
+): Promise<ExecutePlanResult> {
   const { fs, db, downloads, library, item, module, mode, downloadId, releaseTitle, episodeId } =
     options;
   const mediaFiles = createMediaFilesRepository(db);
   assertDestinationsFree(plan, item.id, mediaFiles);
 
-  let usedMode: "hardlink" | "copy" | "move" = mode;
-  for (const placement of plan.placements) {
-    const actualMode = placeFile(fs, {
-      sourcePath: placement.sourcePath,
-      destinationPath: placement.destinationPath,
-      mode: placement.mode,
-    });
-    if (actualMode !== mode) {
-      usedMode = actualMode;
+  const staged: StagedFile[] = [];
+  try {
+    for (const placement of plan.placements) {
+      // eslint-disable-next-line eslint/no-await-in-loop -- one copy at a time is easier on the disk
+      staged.push(await stageFile(fs, placement));
     }
+    assertStillWanted(options);
+    assertDestinationsFree(plan, item.id, mediaFiles);
+    for (const file of staged) {
+      placeStaged(fs, file);
+    }
+  } catch (error) {
+    discardStaged(fs, staged);
+    throw error;
   }
+  const usedMode = staged.find((file) => file.mode !== mode)?.mode ?? mode;
+  const copyReason = staged.find((file) => file.copyReason !== null)?.copyReason ?? null;
 
   const sourceFiles = plan.placements.map((placement) => placement.sourcePath);
   const placedPaths = new Set(plan.placements.map((placement) => placement.destinationPath));
@@ -215,7 +276,13 @@ export function executePlan(plan: PlacementPlan, options: ExecutePlanOptions): E
       itemId: item.id,
       episodeId: episodeId ?? null,
       eventType: "import",
-      data: { downloadId, releaseTitle, mode: usedMode, fileCount: plan.placements.length },
+      data: {
+        downloadId,
+        releaseTitle,
+        mode: usedMode,
+        requestedMode: mode,
+        fileCount: plan.placements.length,
+      },
     });
     if (replaced.length > 0) {
       downloads.createHistory({
@@ -254,5 +321,5 @@ export function executePlan(plan: PlacementPlan, options: ExecutePlanOptions): E
     sourceFiles,
   };
 
-  return { importResult, removedPaths };
+  return { importResult, removedPaths, copyReason };
 }

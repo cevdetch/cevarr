@@ -5,11 +5,11 @@ import {
   rmSync,
   statSync,
   writeFileSync,
+  copyFileSync,
   mkdirSync,
   existsSync,
   renameSync,
   unlinkSync,
-  copyFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -243,7 +243,7 @@ async function pollCompletedTorrent(removeTorrentSetting?: string): Promise<{
 }
 
 describe("import pipeline integration", () => {
-  test("movie imports as hardlink with matching inode", () => {
+  test("movie imports as hardlink with matching inode", async () => {
     const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-movie-"));
     const database = createTestDatabase("cevarr-import-movie-");
     databases.push(database.db);
@@ -268,7 +268,7 @@ describe("import pipeline integration", () => {
     writeFileSync(sourceFile, "movie-content");
 
     const pipeline = bootPipeline(database.db);
-    const result = pipeline.importDownload(downloadId, { sourcePath: sourceDir });
+    const result = await pipeline.importDownload(downloadId, { sourcePath: sourceDir });
 
     expect(result.module).toBe("movies");
     expect(result.mode).toBe("hardlink");
@@ -284,7 +284,7 @@ describe("import pipeline integration", () => {
     expect(destStat.dev).toBe(sourceStat.dev);
   });
 
-  test("sample file is ignored and import throws", () => {
+  test("sample file is ignored and import throws", async () => {
     const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-sample-"));
     const database = createTestDatabase("cevarr-import-sample-");
     databases.push(database.db);
@@ -309,12 +309,12 @@ describe("import pipeline integration", () => {
     writeFileSync(sourceFile, "sample");
 
     const pipeline = bootPipeline(database.db);
-    expect(() => pipeline.importDownload(downloadId, { sourcePath: sourceDir })).toThrow(
+    await expect(pipeline.importDownload(downloadId, { sourcePath: sourceDir })).rejects.toThrow(
       /No importable video files/u,
     );
   });
 
-  test("idempotent re-run does not duplicate media file rows", () => {
+  test("idempotent re-run does not duplicate media file rows", async () => {
     const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-idempotent-"));
     const database = createTestDatabase("cevarr-import-idempotent-");
     databases.push(database.db);
@@ -339,19 +339,19 @@ describe("import pipeline integration", () => {
     writeFileSync(sourceFile, "movie-content");
 
     const pipeline = bootPipeline(database.db);
-    pipeline.importDownload(downloadId, { sourcePath: sourceDir });
+    await pipeline.importDownload(downloadId, { sourcePath: sourceDir });
 
     expect(countRows(database.db, "SELECT COUNT(*) AS count FROM media_files")).toBe(1);
 
     // Re-run on same download should fail since download is now imported.
-    expect(() => pipeline.importDownload(downloadId, { sourcePath: sourceDir })).toThrow(
+    await expect(pipeline.importDownload(downloadId, { sourcePath: sourceDir })).rejects.toThrow(
       /already imported/u,
     );
 
     expect(countRows(database.db, "SELECT COUNT(*) AS count FROM media_files")).toBe(1);
   });
 
-  test("tv pack file translates TVDB numbers to the mapped TMDB episode", () => {
+  test("tv pack file translates TVDB numbers to the mapped TMDB episode", async () => {
     const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-tvdb-"));
     const database = createTestDatabase("cevarr-import-tvdb-");
     databases.push(database.db);
@@ -424,7 +424,7 @@ describe("import pipeline integration", () => {
     writeFileSync(sourceFile, "episode-content");
 
     const pipeline = bootPipeline(database.db);
-    const result = pipeline.importDownload(downloadId, { sourcePath: sourceDir });
+    const result = await pipeline.importDownload(downloadId, { sourcePath: sourceDir });
 
     // TVDB S01E03 is TMDB S01E02 ("The Kingsroad") — named with TMDB numbers.
     expect(result.files.length).toBe(1);
@@ -452,7 +452,7 @@ describe("import pipeline integration", () => {
     expect(links.map((link) => link.episode_id)).toEqual([kingsroad.id]);
   });
 
-  test("single-episode download names the file with the downloaded episode", () => {
+  test("single-episode download names the file with the downloaded episode", async () => {
     const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-tvep-"));
     const database = createTestDatabase("cevarr-import-tvep-");
     databases.push(database.db);
@@ -539,7 +539,7 @@ describe("import pipeline integration", () => {
     );
 
     const pipeline = bootPipeline(database.db);
-    const result = pipeline.importDownload(downloadId, { sourcePath: sourceDir });
+    const result = await pipeline.importDownload(downloadId, { sourcePath: sourceDir });
 
     // The file is named with the downloaded episode's TMDB numbers, not S00E00.
     expect(result.files.length).toBe(1);
@@ -681,7 +681,7 @@ describe("import pipeline integration", () => {
     }
   });
 
-  test("hardlink falls back to copy when source and destination are on different filesystems", () => {
+  test("hardlink falls back to copy when source and destination are on different filesystems", async () => {
     const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-copy-"));
     const database = createTestDatabase("cevarr-import-copy-");
     databases.push(database.db);
@@ -721,7 +721,7 @@ describe("import pipeline integration", () => {
         const dev = devMap.get(dir) ?? 0;
         return { size: 0, isDirectory: () => false, dev };
       },
-      copyFile: (sourcePath: string, destinationPath: string): void => {
+      copyFile: async (sourcePath: string, destinationPath: string): Promise<void> => {
         copyFileSync(sourcePath, destinationPath);
       },
       link: () => {
@@ -760,7 +760,7 @@ describe("import pipeline integration", () => {
       fs,
     });
 
-    const result = pipeline.importDownload(downloadId, { sourcePath: sourceDir });
+    const result = await pipeline.importDownload(downloadId, { sourcePath: sourceDir });
     expect(result.mode).toBe("copy");
 
     const [destFile] = result.files;
@@ -772,7 +772,7 @@ describe("import pipeline integration", () => {
     expect(existsSync(destFile.path)).toBe(true);
   });
 
-  test("upgrade imports new file, deletes old file, and records upgrade event", () => {
+  test("upgrade imports new file, deletes old file, and records upgrade event", async () => {
     const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-upgrade-"));
     const database = createTestDatabase("cevarr-import-upgrade-");
     databases.push(database.db);
@@ -796,7 +796,7 @@ describe("import pipeline integration", () => {
       status: "completed",
       releaseTitle: "The Matrix (1999) 720p WEB-DL",
     });
-    const oldResult = pipeline.importDownload(oldDownloadId, { sourcePath: sourceDir });
+    const oldResult = await pipeline.importDownload(oldDownloadId, { sourcePath: sourceDir });
     expect(oldResult.mode).toBe("hardlink");
 
     const oldFiles = database.db.query<{ path: string }, []>("SELECT path FROM media_files").all();
@@ -809,7 +809,7 @@ describe("import pipeline integration", () => {
       status: "completed",
       releaseTitle: "The Matrix (1999) 1080p BluRay",
     });
-    const newResult = pipeline.importDownload(newDownloadId, { sourcePath: sourceDir });
+    const newResult = await pipeline.importDownload(newDownloadId, { sourcePath: sourceDir });
     expect(newResult.mode).toBe("hardlink");
 
     // Old library file deleted after new import succeeds.
