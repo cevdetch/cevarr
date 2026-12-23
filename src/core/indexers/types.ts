@@ -105,7 +105,8 @@ export interface IndexerSettings {
 
 export const INDEXER_SETTINGS: readonly { readonly key: string; readonly default: string }[] = [
   { key: "indexers.maxConcurrentSearches", default: "3" },
-  { key: "indexers.searchTimeoutMs", default: "15000" },
+  // Jackett gives FlareSolverr 55 seconds for a challenge.
+  { key: "indexers.searchTimeoutMs", default: "70000" },
   { key: "indexers.disableAfterFailures", default: "3" },
   { key: "indexers.resultCacheMs", default: "60000" },
 ] as const;

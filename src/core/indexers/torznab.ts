@@ -128,7 +128,7 @@ function categoryParams(mediaType: LibraryModule): [string, string][] {
   return categories.length === 0 ? [] : [["cat", categories.join(",")]];
 }
 
-const DEFAULT_TIMEOUT_MS = 15_000;
+const DEFAULT_TIMEOUT_MS = 70_000;
 
 export interface TorznabAdapterOptions {
   readonly id: string;

@@ -34,6 +34,9 @@ function resolveDir(relative: string): string {
   return path.join(import.meta.dir, `../${relative}`);
 }
 
+/** The longest Bun allows. A search is silent until the slowest indexer has answered. */
+const IDLE_TIMEOUT_SECONDS = 255;
+
 const CORE_MIGRATIONS_DIR: string = resolveDir("migrations/core");
 
 type ShutdownSignal = "SIGINT" | "SIGTERM";
@@ -102,7 +105,11 @@ function run(): void {
   });
 
   try {
-    app.app.listen({ hostname: config.host, port: config.port });
+    app.app.listen({
+      hostname: config.host,
+      port: config.port,
+      idleTimeout: IDLE_TIMEOUT_SECONDS,
+    });
   } catch (error) {
     db.close();
     fatal(logger, "failed to start the server", { error, host: config.host, port: config.port });

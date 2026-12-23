@@ -27,6 +27,7 @@ import { withAuthRoutes } from "./core/auth/routes";
 import { APP_SETTINGS, createSettingsService } from "./core/settings";
 import { createScheduler, type JobRegistry } from "./core/scheduler";
 import { indexersHealth, jobsCleanup, sessionsCleanup } from "./core/job-handlers";
+import { INDEXER_SETTINGS } from "./core/indexers/types";
 import { LIBRARY_MODULES, libraryFor } from "./core/libraries";
 import { createCoverArt } from "./core/metadata/cover-art";
 import { createMusicBrainz } from "./core/music/client";
@@ -78,13 +79,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     config.modules.length === 0 && !existsSync(config.configPath)
       ? ALL_MODULES.map((manifest) => manifest.id)
       : config.modules;
-  const appSettings = [
-    ...APP_SETTINGS,
-    { key: "indexers.maxConcurrentSearches", default: "3" },
-    { key: "indexers.searchTimeoutMs", default: "15000" },
-    { key: "indexers.disableAfterFailures", default: "3" },
-    { key: "indexers.resultCacheMs", default: "60000" },
-  ];
+  const appSettings = [...APP_SETTINGS, ...INDEXER_SETTINGS];
   const registry = createModuleRegistry({
     manifests: ALL_MODULES,
     activeIds,
