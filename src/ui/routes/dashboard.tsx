@@ -11,7 +11,6 @@ import {
   LIBRARY_MODULES,
   libraryFor,
   NAV_ORDER_MODULES,
-  type LibraryModule,
 } from "../../core/libraries";
 
 export interface DashboardDeps {
@@ -36,23 +35,21 @@ export function dashboardPage(options: DashboardPageOptions): string {
   const downloadRepository = createDownloadRepository(deps.db);
   const timezone = deps.settings.get("general.timezone") ?? "UTC";
   const enabledModules = new Set((deps.modules ?? []).map((manifest) => manifest.id));
-  const hasTv = enabledModules.has("tv");
-  const hasMovies = enabledModules.has("movies");
   const activeModules = NAV_ORDER_MODULES.filter((module) => enabledModules.has(module));
 
-  const tvTotal = hasTv ? library.findItems({ module: "tv", limit: 1, offset: 0 }).total : 0;
-  const moviesTotal = hasMovies
-    ? library.findItems({ module: "movies", limit: 1, offset: 0 }).total
-    : 0;
   // "Wanted" uses the library's derived definition (monitored, no media
   // file, no download in flight — the same set "unmonitor all wanted"
   // flips), not the stored status column. Each enabled module gets its
   // own stat linking to its monitored library list, which badges exactly
   // those items "wanted"; the calendar only ever listed episodes, so it
   // silently dropped wanted movies from the old combined stat.
-  const wantedFor = (module: LibraryModule): number => library.findWantedItemIds(module).length;
-  const wantedTv = hasTv ? wantedFor("tv") : 0;
-  const wantedMovies = hasMovies ? wantedFor("movies") : 0;
+  const libraries = activeModules.map((module) => ({
+    ...libraryFor(module),
+    module,
+    total: library.findItems({ module, limit: 1, offset: 0 }).total,
+    wanted: library.findWantedItemIds(module).length,
+  }));
+  const libraryTotal = libraries.reduce((sum, entry) => sum + entry.total, 0);
 
   const downloads = downloadRepository.listDownloads();
   const queue = downloads.filter((row) => ACTIVE_QUEUE_STATUSES.has(row.status));
@@ -91,7 +88,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
                 Recent frames
               </h2>
               <span class="section-head__meta">
-                {String(recentItems.length)} of {String(tvTotal + moviesTotal)}
+                {String(recentItems.length)} of {String(libraryTotal)}
               </span>
             </div>
             <div class="roll__strip">
@@ -138,7 +135,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
   const anyPrerequisiteMissing = needsRootFolder || needsIndexer || needsClient;
 
   const onboarding =
-    tvTotal + moviesTotal === 0
+    libraryTotal === 0
       ? asString(
           <article class="card">
             <p class="page-head__code">FIRST FRAME</p>
@@ -169,22 +166,18 @@ export function dashboardPage(options: DashboardPageOptions): string {
                   Add a download client
                 </a>
               ) : undefined}
-              {hasTv ? (
-                <a
-                  class={anyPrerequisiteMissing ? "button" : "button button--primary"}
-                  href="/tv/add"
-                >
-                  Add TV
-                </a>
-              ) : undefined}
-              {hasMovies ? (
-                <a
-                  class={anyPrerequisiteMissing || hasTv ? "button" : "button button--primary"}
-                  href="/movies/add"
-                >
-                  Add a film
-                </a>
-              ) : undefined}
+              {libraries.map((entry, index) =>
+                asString(
+                  <a
+                    class={
+                      anyPrerequisiteMissing || index > 0 ? "button" : "button button--primary"
+                    }
+                    href={`${entry.basePath}/add`}
+                  >
+                    {entry.addLabel}
+                  </a>,
+                ),
+              )}
             </div>
           </article>,
         )
@@ -192,50 +185,28 @@ export function dashboardPage(options: DashboardPageOptions): string {
 
   const stats = asString(
     <div class="stat-grid">
-      {hasTv
-        ? asString(
-            <div class="stat">
-              <span class="stat__label">Series</span>
-              <span class="stat__value">{String(tvTotal)}</span>
-              <a class="stat__link" href="/tv">
-                Open library
-              </a>
-            </div>,
-          )
-        : undefined}
-      {hasMovies
-        ? asString(
-            <div class="stat">
-              <span class="stat__label">Movies</span>
-              <span class="stat__value">{String(moviesTotal)}</span>
-              <a class="stat__link" href="/movies">
-                Open library
-              </a>
-            </div>,
-          )
-        : undefined}
-      {hasTv
-        ? asString(
-            <div class="stat">
-              <span class="stat__label">Wanted episodes</span>
-              <span class="stat__value">{String(wantedTv)}</span>
-              <a class="stat__link" href="/tv?filter=monitored">
-                View wanted series
-              </a>
-            </div>,
-          )
-        : undefined}
-      {hasMovies
-        ? asString(
-            <div class="stat">
-              <span class="stat__label">Wanted movies</span>
-              <span class="stat__value">{String(wantedMovies)}</span>
-              <a class="stat__link" href="/movies?filter=monitored">
-                View wanted movies
-              </a>
-            </div>,
-          )
-        : undefined}
+      {libraries.map((entry) =>
+        asString(
+          <div class="stat">
+            <span class="stat__label">{entry.countLabel}</span>
+            <span class="stat__value">{String(entry.total)}</span>
+            <a class="stat__link" href={entry.basePath}>
+              Open library
+            </a>
+          </div>,
+        ),
+      )}
+      {libraries.map((entry) =>
+        asString(
+          <div class="stat">
+            <span class="stat__label">Wanted {entry.wantedNoun}</span>
+            <span class="stat__value">{String(entry.wanted)}</span>
+            <a class="stat__link" href={`${entry.basePath}?filter=monitored`}>
+              View wanted {entry.pluralNoun}
+            </a>
+          </div>,
+        ),
+      )}
       <div class="stat">
         <span class="stat__label">Downloading</span>
         <span class="stat__value" data-queue-count="downloading">

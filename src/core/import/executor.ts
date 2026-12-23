@@ -1,3 +1,4 @@
+import { libraryFor, type LibraryModule } from "../libraries";
 import type { Database } from "bun:sqlite";
 import type { LibraryRepository, ItemRow } from "../library/repository";
 import type { DownloadRepository } from "../downloads/types";
@@ -144,7 +145,7 @@ export interface ExecutePlanOptions {
   readonly library: LibraryRepository;
   readonly fs: ImportFs;
   readonly item: ItemRow;
-  readonly module: string;
+  readonly module: LibraryModule;
   readonly mode: "hardlink" | "copy" | "move";
   readonly downloadId: number;
   readonly releaseTitle: string;
@@ -234,11 +235,11 @@ export async function executePlan(
   const importedEpisodeIds = new Set(plan.placements.flatMap((placement) => placement.episodeIds));
 
   /**
-   * A movie has one current file, so every earlier file is superseded. A
-   * series file is superseded only when this import covers all its episodes.
+   * An item wanted as a whole is imported as a whole, so every earlier file is
+   * superseded. A series file is superseded only when this import covers all its episodes.
    */
   const isSuperseded = (file: MediaFileRow): boolean => {
-    if (placedPaths.has(file.path) || module === "movies") {
+    if (placedPaths.has(file.path) || libraryFor(module).wantedAs === "item") {
       return true;
     }
     const linked = mediaFiles.findEpisodeIds(file.id);

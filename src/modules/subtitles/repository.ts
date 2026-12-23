@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { LIBRARY_MODULES } from "../../core/libraries";
+import { VIDEO_MODULES } from "../../core/libraries";
 import { candidateKey } from "./release-match";
 import type { EmbeddedSubtitle } from "./matroska";
 import { VARIANTS } from "./settings";
@@ -127,7 +127,7 @@ interface MissingDbRow extends Omit<MissingRow, "episodes" | "wishes"> {
   readonly wishes: string;
 }
 
-const MODULE_LIST = LIBRARY_MODULES.map((module) => `'${module}'`).join(", ");
+const MODULE_LIST = VIDEO_MODULES.map((module) => `'${module}'`).join(", ");
 
 const VIDEO_SELECT = `SELECT mf.id AS mediaFileId, i.id AS itemId, i.module, i.type, i.title, i.year,
     (SELECT sr.tvdb_id FROM series sr WHERE sr.item_id = i.id) AS tvdbId,

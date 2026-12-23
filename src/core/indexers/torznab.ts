@@ -2,7 +2,7 @@ import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import { parseXml, findChildren, findChild, childText, type XmlNode } from "./xml";
 import type { IndexerAdapter, IndexerCaps, IndexerCategory, Release, SearchOptions } from "./types";
-import type { LibraryModule } from "../libraries";
+import { libraryFor, type LibraryModule } from "../libraries";
 
 function parseInt(value: string, fallback = 0): number {
   const parsed = Number(value);
@@ -123,6 +123,11 @@ function mapRelease(item: XmlNode, label: string): Release | null {
   };
 }
 
+function categoryParams(mediaType: LibraryModule): [string, string][] {
+  const categories = libraryFor(mediaType).searchCategories;
+  return categories.length === 0 ? [] : [["cat", categories.join(",")]];
+}
+
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 export interface TorznabAdapterOptions {
@@ -214,6 +219,7 @@ export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAda
       const params: [string, string][] = [
         ["t", mode],
         ["q", searchOptions.query],
+        ...categoryParams(searchOptions.mediaType),
       ];
       if (mode === "tvsearch") {
         params.push(
@@ -236,12 +242,18 @@ export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAda
       }
       return releases;
     },
-    rssFeed: async (params?: { readonly query?: string }): Promise<Release[]> => {
+    rssFeed: async (params?: {
+      readonly query?: string;
+      readonly mediaType?: LibraryModule;
+    }): Promise<Release[]> => {
       // Torznab has no separate feed function: a search without a query
       // returns the newest releases.
       const feedParams: [string, string][] = [["t", "search"]];
       if (params?.query !== undefined && params.query !== "") {
         feedParams.push(["q", params.query]);
+      }
+      if (params?.mediaType !== undefined) {
+        feedParams.push(...categoryParams(params.mediaType));
       }
       const root = await getXml(feedParams);
       const releases: Release[] = [];

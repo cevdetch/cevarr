@@ -4,7 +4,7 @@ import type { MetadataProvider } from "../../core/metadata/types";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createScanService } from "../../core/library/scan";
 import { asString, badge, emptyState, escapeHtml, formatDateTime } from "../html";
-import { isLibraryModule, libraryFor, NAV_ORDER_MODULES } from "../../core/libraries";
+import { isLibraryModule, libraryFor, VIDEO_MODULES } from "../../core/libraries";
 
 export interface ScanPageOptions {
   readonly db: Database;
@@ -23,7 +23,7 @@ export function scanService(deps: ScanPageOptions): ReturnType<typeof createScan
 
 export function scanPage(deps: ScanPageOptions): string {
   const library = createLibraryRepository(deps.db);
-  const folders = NAV_ORDER_MODULES.flatMap((module) =>
+  const folders = VIDEO_MODULES.flatMap((module) =>
     // eslint-disable-next-line eslint/prefer-object-spread -- Object.assign needed to satisfy oxc/no-map-spread
     library.findRootFolders(module).map((folder) => Object.assign({}, folder, { module })),
   );
@@ -42,7 +42,7 @@ export function scanPage(deps: ScanPageOptions): string {
                 Module
               </label>
               <select id="scan-module" name="module" class="form__control" required>
-                {NAV_ORDER_MODULES.map((module) =>
+                {VIDEO_MODULES.map((module) =>
                   asString(<option value={module}>{libraryFor(module).longLabel}</option>),
                 )}
               </select>

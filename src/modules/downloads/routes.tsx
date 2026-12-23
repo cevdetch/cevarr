@@ -1,4 +1,9 @@
-import { LIBRARY_MODULES, type DownloadsDeps } from "../../core/modules";
+import {
+  LIBRARY_MODULES,
+  libraryFor,
+  NAV_ORDER_MODULES,
+  type DownloadsDeps,
+} from "../../core/modules";
 import { type DownloadRow, RETRY_REFUSED_REASON } from "../../core/downloads/types";
 import { listSnapshots, registerSnapshot } from "../../core/undo";
 import { createQbittorrentAdapter, type RemovedTorrent } from "../../core/downloads/qbittorrent";
@@ -264,13 +269,12 @@ function queueEmptyAction(enabledModules: ReadonlySet<string>): {
   readonly href: string;
   readonly label: string;
 } {
-  if (enabledModules.has("tv")) {
-    return { href: "/tv", label: "Browse TV" };
+  const module = NAV_ORDER_MODULES.find((key) => enabledModules.has(key));
+  if (module === undefined) {
+    return { href: "/settings", label: "Open Settings" };
   }
-  if (enabledModules.has("movies")) {
-    return { href: "/movies", label: "Browse Movies" };
-  }
-  return { href: "/settings", label: "Open Settings" };
+  const { basePath, longLabel } = libraryFor(module);
+  return { href: basePath, label: `Browse ${longLabel}` };
 }
 
 function queueTable(options: {

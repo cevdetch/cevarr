@@ -89,7 +89,11 @@ export interface IndexerAdapter {
   readonly supports: (mediaType: LibraryModule) => boolean;
   readonly fetchCaps: () => Promise<IndexerCaps>;
   readonly search: (options: SearchOptions) => Promise<Release[]>;
-  readonly rssFeed: (options: { readonly query?: string }) => Promise<Release[]>;
+  /** The newest releases, of one library's categories when it has any. */
+  readonly rssFeed: (options: {
+    readonly query?: string;
+    readonly mediaType?: LibraryModule;
+  }) => Promise<Release[]>;
 }
 
 export interface IndexerSettings {

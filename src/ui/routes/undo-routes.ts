@@ -292,7 +292,7 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         for (const [itemId, monitored] of snapshot.previous) {
           library.updateItemMonitor(itemId, monitored);
         }
-        const { basePath: path } = libraryFor(snapshot.module === "both" ? "tv" : snapshot.module);
+        const path = snapshot.module === "both" ? "/" : libraryFor(snapshot.module).basePath;
         return redirectWithFlash(path, {
           type: "success",
           message: "Monitoring restored.",

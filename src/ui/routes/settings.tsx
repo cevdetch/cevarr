@@ -8,12 +8,36 @@ import { createLibraryRepository } from "../../core/library/repository";
 import { createReleasesRepository } from "../../core/releases/repository";
 import { asString, badge, emptyState, escapeHtml } from "../html";
 import {
+  categoryField,
   isLibraryModule,
-  LIBRARIES,
   LIBRARY_MODULES,
   libraryFor,
   NAV_ORDER_MODULES,
 } from "../../core/libraries";
+
+/** One field per library for the category its downloads get. */
+function categoryFields(
+  current: readonly { readonly module: string; readonly category: string }[],
+): string {
+  return LIBRARY_MODULES.map((module) => {
+    const { downloadCategory, downloadCategoryLabel } = libraryFor(module);
+    const id = `download-client-category-${module}`;
+    return asString(
+      <div class="form__field">
+        <label class="form__label" for={id}>
+          {downloadCategoryLabel}
+        </label>
+        <input
+          id={id}
+          name={categoryField(module)}
+          class="form__control"
+          value={escapeHtml(current.find((entry) => entry.module === module)?.category ?? "")}
+          placeholder={downloadCategory}
+        />
+      </div>,
+    );
+  }).join("");
+}
 
 export interface SettingsDeps {
   readonly db: Database;
@@ -412,7 +436,7 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
             Scope
           </label>
           <select id="indexer-scope" name="mediaScope" class="form__control">
-            <option value="both">Movies and TV</option>
+            <option value="both">All libraries</option>
             {LIBRARY_MODULES.map((module) =>
               asString(<option value={module}>{`${libraryFor(module).longLabel} only`}</option>),
             )}
@@ -658,28 +682,7 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
             autocomplete="new-password"
           />
         </div>
-        <div class="form__field">
-          <label class="form__label" for="download-client-category-movies">
-            Movie category
-          </label>
-          <input
-            id="download-client-category-movies"
-            name="categoryMovies"
-            class="form__control"
-            placeholder={LIBRARIES.movies.downloadCategory}
-          />
-        </div>
-        <div class="form__field">
-          <label class="form__label" for="download-client-category-tv">
-            TV category
-          </label>
-          <input
-            id="download-client-category-tv"
-            name="categoryTv"
-            class="form__control"
-            placeholder={LIBRARIES.tv.downloadCategory}
-          />
-        </div>
+        {categoryFields([])}
         <div class="form__field">
           <label class="form__label" for="download-client-remote-path">
             Remote download path
@@ -752,9 +755,6 @@ export function downloadClientEditPage(options: {
   readonly error: string | null;
 }): string {
   const { client, error } = options;
-  const movieCategory =
-    client.categoryMap.find((entry) => entry.module === "movies")?.category ?? "";
-  const tvCategory = client.categoryMap.find((entry) => entry.module === "tv")?.category ?? "";
   const mapping = client.pathMapping.at(0);
 
   return asString(
@@ -827,30 +827,7 @@ export function downloadClientEditPage(options: {
             placeholder="Leave blank to keep the current password"
           />
         </div>
-        <div class="form__field">
-          <label class="form__label" for="download-client-category-movies">
-            Movie category
-          </label>
-          <input
-            id="download-client-category-movies"
-            name="categoryMovies"
-            class="form__control"
-            value={movieCategory}
-            placeholder={LIBRARIES.movies.downloadCategory}
-          />
-        </div>
-        <div class="form__field">
-          <label class="form__label" for="download-client-category-tv">
-            TV category
-          </label>
-          <input
-            id="download-client-category-tv"
-            name="categoryTv"
-            class="form__control"
-            value={tvCategory}
-            placeholder={LIBRARIES.tv.downloadCategory}
-          />
-        </div>
+        {categoryFields(client.categoryMap)}
         <div class="form__field">
           <label class="form__label" for="download-client-remote-path">
             Remote download path
@@ -977,7 +954,7 @@ export function indexerEditPage(options: {
           </label>
           <select id="indexer-scope" name="mediaScope" class="form__control">
             <option value="both" selected={indexer.mediaScope === "both" ? true : undefined}>
-              Movies and TV
+              All libraries
             </option>
             {LIBRARY_MODULES.map((module) =>
               asString(
@@ -1660,7 +1637,7 @@ export function blocklistSettings(db: Database): string {
             </label>
             <select id="unmonitor-scope" name="module" class="form__control">
               <option value="both" selected>
-                Movies and TV
+                All libraries
               </option>
               {LIBRARY_MODULES.map((module) =>
                 asString(<option value={module}>{`${libraryFor(module).longLabel} only`}</option>),

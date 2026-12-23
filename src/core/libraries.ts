@@ -5,6 +5,9 @@
 
 export type LibraryItemType = "movie" | "series";
 
+/** Whether an item is downloaded as one thing, or episode by episode. */
+export type WantedAs = "item" | "episodes";
+
 export interface LibraryQualityProfile {
   readonly name: string;
   readonly qualities: readonly { readonly resolution: string; readonly source: string }[];
@@ -21,8 +24,18 @@ export interface LibraryDefinition {
   readonly pluralNoun: string;
   readonly shortLabel: string;
   readonly longLabel: string;
+  /** Heading of the number of items on the dashboard. */
+  readonly countLabel: string;
+  /** What is counted as wanted. */
+  readonly wantedNoun: string;
+  readonly addLabel: string;
+  readonly media: "video" | "audio";
+  readonly wantedAs: WantedAs;
+  /** Torznab categories a search asks for; empty asks for everything. */
+  readonly searchCategories: readonly string[];
   readonly basePath: string;
   readonly downloadCategory: string;
+  readonly downloadCategoryLabel: string;
   readonly downloadCategoryEnv: string;
   readonly namingTemplate: string;
   readonly defaultQualityProfile: LibraryQualityProfile;
@@ -34,8 +47,15 @@ const movies: LibraryDefinition = Object.freeze({
   pluralNoun: "movies",
   shortLabel: "Film",
   longLabel: "Movies",
+  countLabel: "Movies",
+  wantedNoun: "movies",
+  addLabel: "Add a film",
+  media: "video",
+  wantedAs: "item",
+  searchCategories: [],
   basePath: "/movies",
   downloadCategory: "movies",
+  downloadCategoryLabel: "Movie category",
   downloadCategoryEnv: "CEVARR_DOWNLOAD_CLIENT_CATEGORY_MOVIES",
   namingTemplate: "{{title}} ({{year}})/{{title}} ({{year}}) - {{quality}}.{{ext}}",
   defaultQualityProfile: {
@@ -60,8 +80,15 @@ const tv: LibraryDefinition = Object.freeze({
   pluralNoun: "series",
   shortLabel: "TV",
   longLabel: "TV",
+  countLabel: "Series",
+  wantedNoun: "episodes",
+  addLabel: "Add TV",
+  media: "video",
+  wantedAs: "episodes",
+  searchCategories: [],
   basePath: "/tv",
   downloadCategory: "tv",
+  downloadCategoryLabel: "TV category",
   downloadCategoryEnv: "CEVARR_DOWNLOAD_CLIENT_CATEGORY_TV",
   namingTemplate:
     "{{series}}/Season {{seasonNumber}}/{{series}} - S{{seasonNumber:2}}E{{episodeNumber:2}} - {{episodeTitle}}.{{ext}}",
@@ -97,10 +124,24 @@ export const LIBRARY_MODULES: readonly LibraryModule[] = Object.keys(LIBRARIES).
 /** Every library module in navigation order, TV first. */
 export const NAV_ORDER_MODULES: readonly LibraryModule[] = LIBRARY_MODULES.toReversed();
 
+/** The library modules whose files are videos, in navigation order. */
+export const VIDEO_MODULES: readonly LibraryModule[] = NAV_ORDER_MODULES.filter(
+  (module) => LIBRARIES[module].media === "video",
+);
+
 export function libraryFor(module: LibraryModule): LibraryDefinition {
   return LIBRARIES[module];
 }
 
+/** The form field that holds a library's download category. */
+export function categoryField(module: LibraryModule): string {
+  return `category${module.charAt(0).toUpperCase()}${module.slice(1)}`;
+}
+
 export function moduleForItemType(itemType: LibraryItemType): LibraryModule {
-  return itemType === "movie" ? "movies" : "tv";
+  const module = LIBRARY_MODULES.find((key) => LIBRARIES[key].itemType === itemType);
+  if (module === undefined) {
+    throw new Error(`No library holds ${itemType} items`);
+  }
+  return module;
 }
