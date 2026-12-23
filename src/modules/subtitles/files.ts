@@ -6,6 +6,7 @@ import {
   lstat,
   readdir,
   readFile,
+  rename,
   stat,
   unlink,
   writeFile,
@@ -105,6 +106,17 @@ async function claim(temporary: string, target: string): Promise<void> {
       }
       throw copyError;
     }
+  }
+}
+
+/** Puts new content in place of the file as a whole, or leaves it as it is. */
+export async function replaceFile(target: string, content: string): Promise<void> {
+  const temporary = path.join(path.dirname(target), `.cevarr-tmp-${crypto.randomUUID()}`);
+  try {
+    await writeFile(temporary, content, { flag: "wx" });
+    await rename(temporary, target);
+  } finally {
+    await removeQuietly(temporary);
   }
 }
 

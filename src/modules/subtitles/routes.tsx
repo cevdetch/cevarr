@@ -219,10 +219,11 @@ export function subtitlesRoutes(context: ModuleContext, service: SubtitleService
         async ({ params, request }): Promise<Response> => {
           const form = await request.formData();
           const key = formValue(form, "key") ?? "";
+          const replace = formValue(form, "replace") === "true";
           return onFile(
             params.mediaFileId,
             // eslint-disable-next-line typescript/promise-function-async -- forwards to an async call
-            (id) => service.manualDownload(id, key),
+            (id) => service.manualDownload(id, key, replace),
             shownLanguage(formValue(form, "shown")),
           );
         },

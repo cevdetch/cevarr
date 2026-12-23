@@ -108,7 +108,7 @@ separately. A hardlink cannot cross mounts, so every import was a copy. In this 
 
 1. In Cevarr, open Settings → Download clients, edit the client, and set
    **Remote download path** to `/downloads` and **Local download path** to `/media`.
-   This works with the old mounts too.
+   Torrents saved directly in `/downloads` wait for the next step; their imports are tried again.
 2. Update `compose.yaml` and run `docker compose up -d --build`.
 
 Library folders and Jellyfin's paths stay as they are. History says so when an import was
@@ -178,7 +178,7 @@ Under Subtitles → Subtitle settings:
 | Sources                          | A switch each for Files in the download, Gestdown and Subf2m.                            |
 | Account                          | Optional: your OpenSubtitles username, password, and API key, with its download quota.   |
 
-Videos are searched after each import and every six hours. Each video's page lists what it has and lets you search, download, block a subtitle, or exclude the title. A file that Cevarr did not write, or that changed since it did, is never overwritten or removed.
+Videos are searched after each import and every six hours. Each video's page lists what it has and lets you search, download, replace or block a subtitle, or exclude the title. A file that Cevarr did not write, or that changed since it did, is never overwritten or removed.
 
 If a download gives no subtitle, automatic searches skip that file for seven days; its page shows until when, and a changed file or a search or download there ends the wait. A folder that refuses a write is left alone for the rest of the run. A subtitle is blocklisted when it is not usable text, is too large, or is gone from its source; the page of a manual search offers **Allow again** for it. Trouble with the download host blocks nothing.
 

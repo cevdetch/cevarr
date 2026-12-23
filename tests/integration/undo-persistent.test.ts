@@ -655,29 +655,6 @@ describe("undo persistent safety net", () => {
     expect(flash.message).not.toContain("resumed (was paused)");
   });
 
-  test("queue delete undo restores status without a client call", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
-    const { id } = seedDownload(db);
-
-    const del: Response = await app.handle(
-      new Request(`http://localhost/queue/${String(id)}/delete`, { method: "POST" }),
-    );
-    expect(del.status).toBe(303);
-
-    const token = undoTokenFromCookie(del.headers.get("set-cookie") ?? "");
-    const undo: Response = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-    );
-    expect(undo.status).toBe(303);
-    const downloads = createDownloadRepository(db);
-    expect(downloads.findDownload(id)?.status).toBe("grabbed");
-    expect(calls.paused).toHaveLength(0);
-    expect(calls.resumed).toHaveLength(0);
-    const flash = flashMessageFromCookie(undo.headers.get("set-cookie") ?? "");
-    expect(flash.message).toContain("restored to the queue");
-  });
-
   test("queue retry undo restores previous status without a client call", async () => {
     const calls: FakeAdapterCalls = { resumed: [], paused: [] };
     const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });

@@ -1,6 +1,6 @@
 import { parseRelease, type ParsedRelease } from "../../core";
 import { languageMeets, toLanguageCode } from "./languages";
-import type { SubtitleCandidate, SubtitleMatchLevel, SubtitleWish } from "./types";
+import type { SubtitleCandidate, SubtitleMatchLevel, SubtitleVariant, SubtitleWish } from "./types";
 
 export type RejectReason =
   | "language"
@@ -187,4 +187,12 @@ export function chooseSubtitles(
       }
       return { candidate, level, reason, automatic: reason === null };
     });
+}
+
+/** The variant a result is saved as. */
+export function variantOf({ candidate }: Choice): SubtitleVariant {
+  if (candidate.forced) {
+    return "forced";
+  }
+  return candidate.hearingImpaired ? "sdh" : "normal";
 }

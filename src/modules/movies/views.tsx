@@ -16,6 +16,7 @@ import {
   libraryManualSearchPage,
   libraryNotFoundCard,
   librarySectionHead,
+  subtitlesCell,
 } from "../../ui/library-views";
 
 export function movieNotFoundCard(itemId: number): string {
@@ -304,8 +305,10 @@ export function movieDetailPage(options: {
   readonly detail: MovieDetailPage;
   readonly error: string | null;
   readonly clientNames?: Readonly<Record<string, string>>;
+  /** Set while the subtitles module is active. */
+  readonly subtitles?: boolean;
 }): string {
-  const { detail, error } = options;
+  const { detail, error, subtitles = false } = options;
   const { item, movie, qualityProfile, mediaFiles, history } = detail;
 
   const fileRows = mediaFiles
@@ -316,6 +319,7 @@ export function movieDetailPage(options: {
           <td>{escapeHtml(file.quality ?? "unknown")}</td>
           <td class="table__num table__mono">{formatBytes(file.size)}</td>
           <td>{escapeHtml(formatDateTime(file.importedAt))}</td>
+          {subtitles ? subtitlesCell(file) : undefined}
         </tr>,
       ),
     )
@@ -419,6 +423,7 @@ export function movieDetailPage(options: {
                       <th>Quality</th>
                       <th class="table__num">Size</th>
                       <th>Imported</th>
+                      {subtitles ? <th>Subtitles</th> : undefined}
                     </tr>
                   </thead>
                   <tbody>{fileRows}</tbody>

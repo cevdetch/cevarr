@@ -13,6 +13,7 @@ import {
   createSubtitleLibrary,
   providerIdFor,
   sidecar,
+  subtitleBody,
   videoOf,
   type FakeProvider,
   type SubtitleLibrary,
@@ -210,6 +211,25 @@ describe("subtitle pages", () => {
     expect(unknown).not.toContain("English.Release");
   });
 
+  test("a result for a saved language is offered as its replacement", async () => {
+    const pages = bootPages();
+    pages.wishLanguages("en");
+    const itemId = pages.addMovie("Arrival");
+    const video = await pages.importVideo(itemId);
+    await pages.service.runSearch();
+    const base = `/subtitles/files/${String(videoOf(pages.db, itemId).id)}`;
+    pages.provider.results = [candidate(), candidate({ fileId: "2" })];
+    pages.provider.onDownload = (): string => subtitleBody("Better");
+    await pages.send(`${base}/search`, {});
+
+    const html = await text(pages.send(`${base}?language=en`));
+    await pages.send(`${base}/download`, { key: "opensubtitles:2", replace: "true" });
+
+    expect(html).toContain("Saved");
+    expect(html).toMatch(/name="replace" value="true"[^]*?Replace/u);
+    expect(readFileSync(sidecar(video, "en"), "utf8")).toBe(subtitleBody("Better"));
+  });
+
   test("a missing language without results says so", async () => {
     const pages = bootPages();
     const itemId = pages.addMovie("Arrival");
@@ -323,7 +343,7 @@ interface Admin {
 }
 
 /** The whole application with a signed-in administrator. */
-async function bootApp(): Promise<Admin> {
+async function bootApp(modules = ["tv", "movies", "subtitles"]): Promise<Admin> {
   const library = createLibrary();
   const { db, databasePath, directory, logger } = library;
   const app = createCevarrApp({
@@ -334,7 +354,7 @@ async function bootApp(): Promise<Admin> {
       host: "127.0.0.1",
       port: 0,
       logLevel: "error",
-      modules: ["tv", "movies", "subtitles"],
+      modules,
     },
     logger,
     db,
@@ -353,7 +373,7 @@ async function bootApp(): Promise<Admin> {
     .map((value) => value.split(";")[0] ?? "")
     .join("; ");
   const send: Send = async (url, form) => app.app.handle(request(url, form, cookie));
-  const settingsPage = await text(send("/subtitles/settings"));
+  const settingsPage = await text(send("/settings"));
   const token = /name="csrf_token" value="(?<token>[^"]+)"/u.exec(settingsPage)?.groups?.["token"];
   if (token === undefined) {
     throw new Error("expected a form token");
@@ -431,6 +451,27 @@ describe("subtitle pages in the application", () => {
       const refused = await send(url, {});
       expect(refused.status).toBe(403);
     }
+  });
+
+  test("a title's page links the subtitles of its files", async () => {
+    const { send, library } = await bootApp();
+    const itemId = library.addMovie("Arrival");
+    await library.importVideo(itemId);
+
+    const html = await text(send(`/movies/${String(itemId)}`));
+
+    const { id } = videoOf(library.db, itemId);
+    expect(html).toContain(`href="/subtitles/files/${String(id)}"`);
+  });
+
+  test("a title's page has no such link without the module", async () => {
+    const { send, library } = await bootApp(["tv", "movies"]);
+    const itemId = library.addMovie("Arrival");
+    await library.importVideo(itemId);
+
+    const html = await text(send(`/movies/${String(itemId)}`));
+
+    expect(html).not.toContain("/subtitles/files/");
   });
 
   test("deleting and undoing an item keeps the files on disk", async () => {

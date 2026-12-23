@@ -470,8 +470,64 @@ describe("limits and failures", () => {
 
     const result = await app.service.manualDownload(id, "opensubtitles:1");
 
-    expect(result.message).toContain('"Remove and block"');
+    expect(result.message).toContain('"Replace"');
     expect(app.provider.downloads).toHaveLength(1);
+  });
+
+  test("another result replaces the saved subtitle without blocking it", async () => {
+    const app = boot();
+    app.wishLanguages("en");
+    const { itemId, video } = await app.movie();
+    const { id } = videoOf(app.db, itemId);
+    app.provider.results = [candidate(), candidate({ fileId: "2" })];
+    app.provider.onDownload = (): string => subtitleBody("Better");
+    await app.service.manualSearch(id);
+
+    const result = await app.service.manualDownload(id, "opensubtitles:2", true);
+
+    expect(result.ok).toBe(true);
+    expect(readFileSync(sidecar(video, "en"), "utf8")).toBe(subtitleBody("Better"));
+    expect(app.db.query("SELECT provider_file_id FROM subtitle_files").values()).toEqual([["2"]]);
+    expect(app.count("subtitle_blocklist")).toBe(0);
+    expect(app.db.query("SELECT event FROM subtitle_history ORDER BY id").values()).toEqual([
+      ["downloaded"],
+      ["removed"],
+      ["downloaded"],
+    ]);
+  });
+
+  test("a replacement that cannot be used leaves the saved subtitle", async () => {
+    const app = boot();
+    app.wishLanguages("en");
+    const { itemId, video } = await app.movie();
+    const { id } = videoOf(app.db, itemId);
+    app.provider.results = [candidate({ fileId: "2" })];
+    app.provider.onDownload = (): string => "not a subtitle";
+    await app.service.manualSearch(id);
+
+    const result = await app.service.manualDownload(id, "opensubtitles:2", true);
+
+    expect(result.ok).toBe(false);
+    expect(readFileSync(sidecar(video, "en"), "utf8")).toBe(subtitleBody("Downloaded"));
+    expect(app.count("subtitle_files")).toBe(1);
+  });
+
+  test("a file edited while its replacement is fetched is kept", async () => {
+    const app = boot();
+    app.wishLanguages("en");
+    const { itemId, video } = await app.movie();
+    const { id } = videoOf(app.db, itemId);
+    app.provider.results = [candidate({ fileId: "2" })];
+    app.provider.onDownload = (): string => {
+      writeFileSync(sidecar(video, "en"), "edited by the admin");
+      return subtitleBody("Better");
+    };
+    await app.service.manualSearch(id);
+
+    const result = await app.service.manualDownload(id, "opensubtitles:2", true);
+
+    expect(result.ok).toBe(false);
+    expect(readFileSync(sidecar(video, "en"), "utf8")).toBe("edited by the admin");
   });
 
   test("without a usable id only a file hash is searched", async () => {

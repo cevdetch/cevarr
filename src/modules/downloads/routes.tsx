@@ -1,7 +1,7 @@
 import { LIBRARY_MODULES, type DownloadsDeps } from "../../core/modules";
 import { type DownloadRow, RETRY_REFUSED_REASON } from "../../core/downloads/types";
 import { listSnapshots, registerSnapshot } from "../../core/undo";
-import { createQbittorrentAdapter } from "../../core/downloads/qbittorrent";
+import { createQbittorrentAdapter, type RemovedTorrent } from "../../core/downloads/qbittorrent";
 import { Elysia, type AnyElysia } from "elysia";
 import {
   asString,
@@ -869,6 +869,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
           }
         }
 
+        let torrent: RemovedTorrent | null = null;
         let snapshotAction: "removed" | "paused" | "resumed" | "retried";
         if (action === "remove") {
           snapshotAction = "removed";
@@ -887,8 +888,8 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
           if (service !== undefined) {
             try {
               // eslint-disable-next-line eslint/no-await-in-loop -- mirrors per-item handlers
-              await service.delete(id, false);
-              // service.delete already marks the download deleted locally,
+              torrent = await service.remove(id);
+              // service.remove already marks the download deleted locally,
               // even when the client cannot be reached.
             } catch {
               // Client unreachable or delete unsupported: the download is
@@ -928,6 +929,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
           releaseTitle: download.releaseTitle,
           previousStatus: download.status,
           action: snapshotAction,
+          torrent,
         });
         // A retry writes its own status: the row may be replaced or left failed.
         if (action !== "retry" || context.downloadsService === undefined) {
@@ -997,21 +999,15 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       if (row === null) {
         return new Response("Download not found.", { status: 404 });
       }
-      const token = registerSnapshot({
-        kind: "download",
-        downloadId: id,
-        releaseTitle: row.releaseTitle,
-        previousStatus: row.status,
-        action: "removed",
-      });
+      let torrent: RemovedTorrent | null = null;
       const service = context.downloadsService;
       if (service === undefined) {
         context.downloads.updateDownload(id, { status: "deleted" });
       } else {
         try {
           // Also remove the torrent from the download client (files are kept).
-          await service.delete(id, false);
-          // service.delete already marks the download deleted locally,
+          torrent = await service.remove(id);
+          // service.remove already marks the download deleted locally,
           // even when the client cannot be reached.
         } catch {
           // Client unreachable or delete unsupported: the download is still
@@ -1019,6 +1015,14 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
           // client until manually removed there.
         }
       }
+      const token = registerSnapshot({
+        kind: "download",
+        downloadId: id,
+        releaseTitle: row.releaseTitle,
+        previousStatus: row.status,
+        action: "removed",
+        torrent,
+      });
       return redirectWithFlash("/queue", {
         type: "info",
         message: `${row.releaseTitle} removed from the queue.`,
