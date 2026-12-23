@@ -8,6 +8,7 @@ import type { Logger } from "../../logging";
 import type { CoverArt } from "../../metadata/cover-art";
 import {
   audioTrackCount,
+  isCensored,
   type Edition,
   type EditionDetails,
   type MusicBrainzClient,
@@ -180,7 +181,9 @@ export function createAlbumImporter(deps: AlbumImporterDeps): AlbumImporter {
     const editions = await musicbrainz.listEditions(providerId, { urgent: true });
     const tagged = new Set(files.map((file) => file.tags.releaseId));
     const rank = (edition: Edition): number =>
-      (tagged.has(edition.id) ? 0 : 2) + (edition.status === "Official" ? 0 : 1);
+      (tagged.has(edition.id) ? 0 : 4) +
+      (edition.status === "Official" ? 0 : 2) +
+      (isCensored(edition) ? 1 : 0);
     const candidates = editions
       .filter((edition) => edition.id !== stored.id)
       .filter((edition) => tagged.has(edition.id) || audioTrackCount(edition) === files.length)

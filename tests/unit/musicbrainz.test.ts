@@ -242,6 +242,16 @@ describe("choosing an edition", () => {
     expect(chooseEdition([deluxe, vinyl, later, sacd])?.id).toBe("sacd");
   });
 
+  test("takes a clean edition only when there is no other", () => {
+    const clean = edition("clean", [["Digital Media", 9]], {
+      date: "1990",
+      disambiguation: "clean",
+    });
+    const uncensored = edition("uncensored", [["CD", 9]], { disambiguation: "uncensored" });
+    expect(chooseEdition([clean, uncensored])?.id).toBe("uncensored");
+    expect(chooseEdition([clean])?.id).toBe("clean");
+  });
+
   test("ignores editions that are not official", () => {
     expect(chooseEdition([edition("boot", [["CD", 9]], { status: "Bootleg" })])).toBeNull();
     expect(chooseEdition([])).toBeNull();

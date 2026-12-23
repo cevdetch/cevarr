@@ -302,6 +302,11 @@ function readEditionDetails(value: unknown): EditionDetails {
   return { ...edition, artistCredit: joinCredit(item["artist-credit"]), tracks };
 }
 
+/** Whether words were cut from the songs; the track list does not tell. */
+export function isCensored(edition: Edition): boolean {
+  return /\b(?:clean|censored|edited)\b/iu.test(edition.disambiguation);
+}
+
 interface Candidate {
   readonly edition: Edition;
   readonly trackCount: number;
@@ -339,7 +344,8 @@ function toCandidate(edition: Edition): Candidate {
 
 /**
  * The official edition with the most common number of audio tracks, so that a
- * deluxe one is not taken by default; then digital before CD, then the earliest.
+ * deluxe one is not taken by default; then an uncut one, digital before CD, and the
+ * earliest.
  */
 export function chooseEdition(editions: readonly Edition[]): Edition | null {
   const candidates = editions
@@ -356,7 +362,12 @@ export function chooseEdition(editions: readonly Edition[]): Edition | null {
   );
   const [best] = candidates
     .filter((candidate) => candidate.trackCount === common?.[0])
-    .toSorted((a, b) => a.formatRank - b.formatRank || a.date.localeCompare(b.date));
+    .toSorted(
+      (a, b) =>
+        Number(isCensored(a.edition)) - Number(isCensored(b.edition)) ||
+        a.formatRank - b.formatRank ||
+        a.date.localeCompare(b.date),
+    );
   return best?.edition ?? null;
 }
 
