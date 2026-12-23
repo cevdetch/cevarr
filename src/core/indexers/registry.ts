@@ -269,7 +269,6 @@ export function createIndexerRegistry(
 
     async search(options: SearchOptions): Promise<Release[]> {
       const maxConcurrent = Number(settings.get("indexers.maxConcurrentSearches") ?? "3");
-      const timeoutMs = Number(settings.get("indexers.searchTimeoutMs") ?? "15000");
       const candidates = this.select(options.mediaType);
       if (candidates.length === 0) {
         return [];
@@ -306,16 +305,11 @@ export function createIndexerRegistry(
 
         await waitForRateLimit(row);
 
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => {
-          controller.abort();
-        }, timeoutMs);
         try {
           const results = await adapter.search({
             query: options.query,
             mediaType: options.mediaType,
           });
-          clearTimeout(timeoutId);
           for (const release of results) {
             const key = release.infohash ?? release.guid;
             if (key !== null && seenKeys.has(key)) {
@@ -327,7 +321,6 @@ export function createIndexerRegistry(
             releases.push(release);
           }
         } catch (error) {
-          clearTimeout(timeoutId);
           logger.error("indexer search failed", {
             id: row.id,
             name: row.name,

@@ -141,6 +141,28 @@ describe("createTorznabAdapter", () => {
     expect(moviesOnly.supports("tv")).toBe(false);
   });
 
+  test("the RSS feed is a search without a query", async () => {
+    const requests: string[] = [];
+    const recordingFetch = (async (url: string): Promise<Response> => {
+      requests.push(url);
+      return new Response("<rss><channel></channel></rss>");
+    }) as unknown as typeof globalThis.fetch;
+    const adapter = createTorznabAdapter({
+      id: "1",
+      adapterName: "Prowlarr",
+      url: "https://idx.test/api",
+      apiKey: null,
+      mediaScope: "both",
+      logger: testLogger(),
+      settings: testSettings(),
+      fetch: recordingFetch,
+    });
+
+    await adapter.rssFeed({});
+
+    expect(requests).toEqual(["https://idx.test/api?t=search"]);
+  });
+
   test("search parses declared feeds with namespaced torznab attrs", async () => {
     const body =
       '<?xml version="1.0" encoding="UTF-8"?>' +
