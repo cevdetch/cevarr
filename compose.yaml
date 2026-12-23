@@ -24,17 +24,17 @@ services:
       CEVARR_DOWNLOAD_CLIENT_PASSWORD: "${QBT_PASSWORD:-}"
       CEVARR_DOWNLOAD_CLIENT_CATEGORY_MOVIES: "movies"
       CEVARR_DOWNLOAD_CLIENT_CATEGORY_TV: "tv"
+      # qBittorrent's path for the shared tree, then Cevarr's.
+      CEVARR_DOWNLOAD_CLIENT_PATH_MAPPING: "/downloads:/media"
     volumes:
       - ${CEVARR_ROOT:-~/cevarr}/data:/data
-      # Library roots are the qBittorrent category folders inside the shared
-      # downloads tree (created by category ensure on grab, or by hand):
-      #   ~/cevarr/downloads/movies  (category "movies", save path /downloads/movies)
-      #   ~/cevarr/downloads/tv      (category "tv", save path /downloads/tv)
+      # One mount for downloads and libraries: a hardlink cannot cross mounts,
+      # even on the same disk. Library roots are the qBittorrent category folders:
+      #   ~/cevarr/downloads/movies  (/downloads/movies there, /media/movies here)
+      #   ~/cevarr/downloads/tv      (/downloads/tv there, /media/tv here)
       # Symlink ~/cevarr/movies -> downloads/movies and ~/cevarr/tv -> downloads/tv
       # on the host so Jellyfin can mount ~/cevarr/movies etc. directly.
-      - ${CEVARR_ROOT:-~/cevarr}/downloads/movies:/media/movies
-      - ${CEVARR_ROOT:-~/cevarr}/downloads/tv:/media/tv
-      - ${CEVARR_ROOT:-~/cevarr}/downloads:/downloads
+      - ${CEVARR_ROOT:-~/cevarr}/downloads:/media
     depends_on:
       - qbittorrent
 

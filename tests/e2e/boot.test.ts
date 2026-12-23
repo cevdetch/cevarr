@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,7 +14,11 @@ function randomPort(): number {
   return 30_000 + Math.floor(Math.random() * 20_000);
 }
 
-function startServer(dataDir: string, port: number): ServerProcess {
+function startServer(
+  dataDir: string,
+  port: number,
+  env: Readonly<Record<string, string>> = {},
+): ServerProcess {
   return Bun.spawn(["bun", "run", "start"], {
     cwd: repoRoot,
     env: {
@@ -21,6 +26,7 @@ function startServer(dataDir: string, port: number): ServerProcess {
       CEVARR_DATA_DIR: dataDir,
       CEVARR_HOST: "127.0.0.1",
       CEVARR_PORT: String(port),
+      ...env,
     },
     stdin: "ignore",
     stdout: "pipe",
@@ -155,6 +161,29 @@ describe("bun run start", () => {
         proc.kill("SIGKILL");
       }
     }
+  }, 20_000);
+
+  test("seeds the download client with the path mapping", async () => {
+    const dataDir = path.join(tempDir(), "data");
+    const port = randomPort();
+    const proc = startServer(dataDir, port, {
+      CEVARR_DOWNLOAD_CLIENT_BASE_URL: "http://127.0.0.1:1",
+      CEVARR_DOWNLOAD_CLIENT_PATH_MAPPING: "/downloads:/media",
+    });
+
+    try {
+      await waitForHealth(port);
+      await stopServer(proc);
+    } finally {
+      if (proc.exitCode === null) {
+        proc.kill("SIGKILL");
+      }
+    }
+
+    const db = new Database(path.join(dataDir, "cevarr.db"));
+    const mapping = db.query("SELECT path_mapping FROM download_clients").values();
+    db.close();
+    expect(mapping).toEqual([['[{"remote":"/downloads","local":"/media"}]']]);
   }, 20_000);
 
   test("fails to boot when the config file is invalid", async () => {
