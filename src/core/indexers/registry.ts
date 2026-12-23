@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { readCoreSettings } from "../core-settings";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import { createTorznabAdapter } from "./torznab";
@@ -269,7 +270,7 @@ export function createIndexerRegistry(
     },
 
     async search(options: SearchOptions): Promise<Release[]> {
-      const maxConcurrent = Number(settings.get("indexers.maxConcurrentSearches") ?? "3");
+      const { maxConcurrentSearches } = readCoreSettings(settings);
       const candidates = this.select(options.mediaType);
       if (candidates.length === 0) {
         return [];
@@ -284,7 +285,6 @@ export function createIndexerRegistry(
       const releases: Release[] = [];
       const seenKeys = new Set<string>();
 
-      const concurrency = Math.max(1, maxConcurrent);
       const queue = [...filtered];
       let index = 0;
 
@@ -332,7 +332,7 @@ export function createIndexerRegistry(
       };
 
       const workers: Promise<void>[] = [];
-      for (let i = 0; i < concurrency; i += 1) {
+      for (let i = 0; i < maxConcurrentSearches; i += 1) {
         workers.push(runWorker());
       }
       await Promise.all(workers);

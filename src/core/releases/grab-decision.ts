@@ -1,5 +1,6 @@
 /* eslint-disable import/max-dependencies -- the choice draws on library, files, downloads and releases */
 import type { Database } from "bun:sqlite";
+import { readCoreSettings } from "../core-settings";
 import { infoHashFromLink, normalizeInfoHash } from "../downloads/qbittorrent";
 import type { DownloadRepository } from "../downloads/types";
 import type { IndexerRegistry } from "../indexers/registry";
@@ -215,7 +216,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
         !blocklisted.has(release.title) &&
         !(libraryFor(module).wantedAs === "episodes" && isMultiEpisode(release.title)),
     );
-    const globalDelay = Number(settings.get("downloads.delayMinutes") ?? "0");
+    const { delayMinutes: globalDelay } = readCoreSettings(settings);
     const rows = indexers.enabled();
     const indexerIdFor = (name: string): number | null =>
       rows.find((row) => row.name === name)?.id ?? null;

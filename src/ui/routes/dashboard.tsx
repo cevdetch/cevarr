@@ -1,5 +1,6 @@
 /* eslint-disable import/max-dependencies -- the dashboard draws on every core repository */
 import type { Database } from "bun:sqlite";
+import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
 import type { ModuleManifest } from "../../core/modules";
@@ -36,7 +37,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
   const { deps, formatDate, formatDay, formatDateTime } = options;
   const library = createLibraryRepository(deps.db);
   const downloadRepository = createDownloadRepository(deps.db);
-  const timezone = deps.settings.get("general.timezone") ?? "UTC";
+  const { timezone } = readCoreSettings(deps.settings);
   const enabledModules = new Set((deps.modules ?? []).map((manifest) => manifest.id));
   const activeModules = NAV_ORDER_MODULES.filter((module) => enabledModules.has(module));
 
@@ -128,7 +129,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
   const clientCount = downloadRepository.listDownloadClients().length;
   const indexerRegistry = createIndexerRegistry(deps.db, deps.logger, deps.settings);
   const indexerCount = indexerRegistry.enabled().length;
-  const tmdbConfigured = (deps.settings.get("metadata.tmdbApiKey") ?? "") !== "";
+  const tmdbConfigured = (deps.settings.getSecret("metadata.tmdbApiKey") ?? "") !== "";
 
   const needsRootFolder = rootFolderCount === 0;
   const needsIndexer = indexerCount === 0;

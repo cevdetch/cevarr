@@ -2,6 +2,7 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { Elysia, AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
+import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
 import { isMetadataLanguage } from "../../core/metadata/languages";
 import type { ModuleManifest } from "../../core/modules";
@@ -392,7 +393,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           pathMapping: pathMappingFromForm(form),
           enabled: true,
         });
-        if ((deps.settings.get("downloads.defaultClient") ?? "") === "") {
+        if (readCoreSettings(deps.settings).defaultClientId === null) {
           deps.settings.set("downloads.defaultClient", String(created.id));
         }
       } catch (error) {

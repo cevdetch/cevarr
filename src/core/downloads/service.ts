@@ -2,6 +2,7 @@
 import type { Database } from "bun:sqlite";
 import { rmdirSync, unlinkSync } from "node:fs";
 import path from "node:path";
+import { readCoreSettings } from "../core-settings";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import {
@@ -253,13 +254,10 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   }
 
   function resolveClient(): DownloadClientRow {
-    const configured = settings.get("downloads.defaultClient")?.trim() ?? "";
-    if (configured !== "") {
-      const id = Number(configured);
-      const row = Number.isInteger(id) ? downloads.findDownloadClient(id) : null;
-      if (row !== null && row.enabled) {
-        return row;
-      }
+    const { defaultClientId } = readCoreSettings(settings);
+    const chosen = defaultClientId === null ? null : downloads.findDownloadClient(defaultClientId);
+    if (chosen !== null && chosen.enabled) {
+      return chosen;
     }
     const first = downloads.listDownloadClients().find((client) => client.enabled);
     if (first === undefined) {
@@ -730,7 +728,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   }
 
   function removesImportedTorrents(): boolean {
-    return settings.get("imports.removeTorrentAfterImport") === "true";
+    return readCoreSettings(settings).removeTorrentAfterImport;
   }
 
   /** The import went through, so the download no longer waits for one. */
@@ -795,7 +793,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     torrent: TorrentInfo,
     client: DownloadClientRow,
   ): Promise<void> {
-    if (importPipeline === undefined || settings.get("downloads.autoImport") === "false") {
+    if (importPipeline === undefined || !readCoreSettings(settings).autoImport) {
       return;
     }
     const sourcePath = torrentSourcePath(client.pathMapping, torrent);

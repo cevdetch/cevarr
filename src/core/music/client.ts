@@ -1,3 +1,4 @@
+import { readCoreSettings } from "../core-settings";
 import { createMusicBrainzClient, type MusicBrainzClient } from "../metadata/musicbrainz";
 import { createRequestQueue } from "../metadata/request-queue";
 import type { SettingsService } from "../settings";
@@ -18,8 +19,7 @@ export function createMusicBrainz(options: {
 }): MusicBrainzClient {
   const { settings, version } = options;
   return createMusicBrainzClient({
-    userAgent: () =>
-      musicBrainzUserAgent(version, settings.get("metadata.musicbrainzContact") ?? ""),
+    userAgent: () => musicBrainzUserAgent(version, readCoreSettings(settings).musicbrainzContact),
     queue: createRequestQueue({
       spacingMs: SPACING_MS,
       now: () => performance.now(),

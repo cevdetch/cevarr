@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { readCoreSettings } from "../core-settings";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import {
@@ -14,7 +15,7 @@ import {
   TmdbError,
   type MetadataProvider,
 } from "./types";
-import { isMetadataLanguage, TITLE_LANGUAGE } from "./languages";
+import { TITLE_LANGUAGE } from "./languages";
 
 const BASE_URL = "https://api.themoviedb.org/3";
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -355,8 +356,8 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
 
   /** Null when texts are shown in English, which every request returns anyway. */
   function translation(): string | null {
-    const language = settings.get("metadata.language") ?? TITLE_LANGUAGE;
-    return language === TITLE_LANGUAGE || !isMetadataLanguage(language) ? null : language;
+    const { metadataLanguage } = readCoreSettings(settings);
+    return metadataLanguage === TITLE_LANGUAGE ? null : metadataLanguage;
   }
 
   /** One page in English and, when another language is chosen, in that one. */

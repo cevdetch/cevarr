@@ -1,10 +1,11 @@
-import { METADATA_LANGUAGES, TITLE_LANGUAGE } from "../../core/metadata/languages";
+import { readCoreSettings } from "../../core/core-settings";
+import { METADATA_LANGUAGES } from "../../core/metadata/languages";
 import type { SettingsService } from "../../core/settings";
 import { asString } from "../html";
 
 /** The form that chooses the language of descriptions. */
 export function metadataLanguageForm(settings: SettingsService): string {
-  const chosen = settings.get("metadata.language") ?? TITLE_LANGUAGE;
+  const chosen = readCoreSettings(settings).metadataLanguage;
   const options = METADATA_LANGUAGES.map(({ code, name }): string =>
     asString(
       <option value={code} selected={code === chosen ? true : undefined}>

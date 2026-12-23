@@ -1,5 +1,6 @@
 /* eslint-disable import/max-dependencies -- import pipeline composes library, downloads, naming and the TVDB overlay */
 import type { Database } from "bun:sqlite";
+import { readCoreSettings } from "../core-settings";
 import type { ItemRow, LibraryRepository } from "../library/repository";
 import type { ParsedRelease } from "../releases/types";
 import { parseRelease } from "../releases/parser";
@@ -88,8 +89,6 @@ const EXTRA_WORDS = new Set([
   "trailers",
 ]);
 
-const DEFAULT_MODE: ImportMode = "hardlink";
-
 function isVideoFile(name: string, videoExtensions: readonly string[]): boolean {
   const lower = name.toLowerCase();
   return videoExtensions.some((extension) => lower.endsWith(extension));
@@ -172,18 +171,6 @@ function fileName(filePath: string): string {
   return filePath.slice(filePath.lastIndexOf("/") + 1);
 }
 
-function getSetting(settings: SettingsService, key: string, fallback: string): string {
-  const value = settings.get(key);
-  return value === undefined || value === "" ? fallback : value;
-}
-
-function parseImportMode(value: string | undefined): ImportMode {
-  if (value === "hardlink" || value === "copy" || value === "move") {
-    return value;
-  }
-  return DEFAULT_MODE;
-}
-
 function parseModule(module: string): LibraryModule {
   if (isLibraryModule(module)) {
     return module;
@@ -195,11 +182,10 @@ function resolveImportSettings(
   settings: SettingsService,
   requestedMode?: ImportMode | null,
 ): ImportSettings {
-  const requested =
-    requestedMode ?? parseImportMode(getSetting(settings, "imports.mode", DEFAULT_MODE));
+  const { importMode, importTemplate } = readCoreSettings(settings);
   return {
-    mode: requested,
-    template: getSetting(settings, "imports.template", "") || null,
+    mode: requestedMode ?? importMode,
+    template: importTemplate,
     videoExtensions: VIDEO_EXTENSIONS,
   };
 }

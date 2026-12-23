@@ -1,5 +1,6 @@
 /* eslint-disable import/max-dependencies -- the settings page shows every core area */
 import type { Database } from "bun:sqlite";
+import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
 import type { ModuleManifest } from "../../core/modules";
@@ -139,6 +140,7 @@ export function sectionNav(active: SectionId): string {
 }
 
 export function generalSettings(settings: SettingsService): string {
+  const { appName, timezone } = readCoreSettings(settings);
   return asString(
     <article class="card">
       <div class="section-head">
@@ -150,13 +152,7 @@ export function generalSettings(settings: SettingsService): string {
           <label class="form__label" for="app-name">
             App name
           </label>
-          <input
-            id="app-name"
-            name="app.name"
-            class="form__control"
-            value={settings.get("app.name") ?? "Cevarr"}
-            required
-          />
+          <input id="app-name" name="app.name" class="form__control" value={appName} required />
           <p class="form__hint">Shown in the topbar, page titles and browser tab.</p>
         </div>
         <div class="form__field">
@@ -167,7 +163,7 @@ export function generalSettings(settings: SettingsService): string {
             id="general-timezone"
             name="general.timezone"
             class="form__control"
-            value={settings.get("general.timezone") ?? "UTC"}
+            value={timezone}
             required
           />
           <p class="form__hint">
@@ -333,7 +329,7 @@ export function metadataSettings(settings: SettingsService): string {
             name="value"
             class="form__control"
             type="text"
-            value={escapeHtml(settings.get("metadata.musicbrainzContact") ?? "")}
+            value={escapeHtml(readCoreSettings(settings).musicbrainzContact)}
             placeholder="Nothing is sent"
           />
           <p class="form__hint">
@@ -529,10 +525,11 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
 export function downloadClientsSettings(db: Database, settings: SettingsService): string {
   const repository = createDownloadRepository(db);
   const clients = repository.listDownloadClients();
-  const defaultClientId = settings.get("downloads.defaultClient") ?? "";
+  const { autoImport, defaultClientId, delayMinutes, removeTorrentAfterImport } =
+    readCoreSettings(settings);
   const rows = clients
     .map((client) => {
-      const isDefault = defaultClientId === String(client.id);
+      const isDefault = defaultClientId === client.id;
       const categories =
         client.categoryMap
           .map((entry) => `${entry.module}: ${entry.category}`)
@@ -615,7 +612,7 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
               id="download-client-auto-import"
               name="autoImport"
               type="checkbox"
-              checked={settings.get("downloads.autoImport") === "false" ? undefined : true}
+              checked={autoImport ? true : undefined}
             />
             <span>Import completed downloads automatically</span>
           </label>
@@ -629,9 +626,7 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
               id="download-client-remove-torrent"
               name="removeTorrentAfterImport"
               type="checkbox"
-              checked={
-                settings.get("imports.removeTorrentAfterImport") === "true" ? true : undefined
-              }
+              checked={removeTorrentAfterImport ? true : undefined}
             />
             <span>Remove torrent after import</span>
           </label>
@@ -651,7 +646,7 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
             min="0"
             step="1"
             class="form__control"
-            value={settings.get("downloads.delayMinutes") ?? "0"}
+            value={String(delayMinutes)}
           />
           <p class="form__hint">
             0 = off. Fallback wait for below-cutoff releases whose quality rung has no delay of its
