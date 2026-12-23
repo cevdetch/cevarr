@@ -154,6 +154,9 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       // eslint-disable-next-line eslint/require-await -- returns a promise; Elysia awaits it
       authenticate: async (username, password) => auth.authenticate(db, username, password),
       createSession: (userId) => auth.createSession(db, userId),
+      destroySession: (sessionId) => {
+        auth.destroySession(db, sessionId);
+      },
     }),
   );
 

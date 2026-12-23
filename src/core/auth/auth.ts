@@ -73,14 +73,16 @@ export function createAuthService(): AuthService {
       const userId: string = crypto.randomUUID();
       const passwordHash = await hashPassword(password);
       const now = new Date().toISOString();
-      runSql(
-        db,
-        "INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)",
-        userId,
-        username,
-        passwordHash,
-        now,
-      );
+      // Hashing yields, so two setup requests can get here: only one may win.
+      const inserted = db
+        .prepare(
+          `INSERT INTO users (id, username, password_hash, created_at)
+           SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)`,
+        )
+        .run(userId, username, passwordHash, now);
+      if (inserted.changes === 0) {
+        throw new Error("The admin account already exists.");
+      }
       const session = this.createSession(db, userId);
       return { userId, ...session };
     },
@@ -103,7 +105,10 @@ export function createAuthService(): AuthService {
         return null;
       }
       if (!isHashCurrent(row.password_hash)) {
-        // Rehash on next successful login is deferred; accept the valid hash.
+        db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(
+          await hashPassword(password),
+          row.id,
+        );
       }
       return row.id;
     },
