@@ -18,7 +18,7 @@ import type {
 import type { LibraryDefinition } from "./libraries";
 import type { SeenReleases } from "./seen-releases";
 
-export { LIBRARY_MODULES } from "./libraries";
+export { LIBRARY_MODULES, libraryFor, NAV_ORDER_MODULES } from "./libraries";
 
 export interface NavEntry {
   readonly href: string;

@@ -1,5 +1,5 @@
 import { grabIfStillWanted } from "./downloads/automatic-grab";
-import { libraryFor, type LibraryModule } from "./libraries";
+import { isLibraryModule, libraryFor, type LibraryModule } from "./libraries";
 import type { JobHandlerDeps } from "./modules";
 import type { Release } from "./indexers/types";
 import { findMonitoredItems, type ItemRow } from "./library/repository";
@@ -76,7 +76,7 @@ async function rssSync(
     }
     let feed: Release[] = [];
     try {
-      feed = await adapter.rssFeed({ query: undefined });
+      feed = await adapter.rssFeed({ mediaType: module });
     } catch (error) {
       logger.error("rss feed failed", {
         indexer: indexer.id,
@@ -133,7 +133,7 @@ function backlogQueries(
   item: ItemRow,
   targets: readonly GrabTarget[],
 ): readonly string[] {
-  if (item.module === "movies") {
+  if (isLibraryModule(item.module) && libraryFor(item.module).wantedAs === "item") {
     return [item.year === null ? item.title : `${item.title} ${String(item.year)}`];
   }
   if (targets.length > EPISODE_QUERY_LIMIT) {

@@ -1,7 +1,7 @@
 import type { IndexerRegistry } from "../indexers/registry";
 import type { ItemRow } from "../library/repository";
 import type { GrabDecision } from "../releases/grab-decision";
-import { isLibraryModule } from "../libraries";
+import { isLibraryModule, libraryFor } from "../libraries";
 
 export interface NextRelease {
   readonly title: string;
@@ -26,7 +26,7 @@ export async function findNextRelease(
   }
 
   const query =
-    item.module === "movies" && item.year !== null
+    libraryFor(item.module).wantedAs === "item" && item.year !== null
       ? `${item.title} ${String(item.year)}`
       : item.title;
 

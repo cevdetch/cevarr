@@ -22,7 +22,7 @@ import { defaultProfileFor, effectiveDelayMinutes, findQuality, languageMatches 
 import { REASON_BELOW_CUTOFF, rankReleases } from "./ranking";
 import type { ReleasesRepository } from "./repository";
 import type { QualityProfile, RankedRelease } from "./types";
-import type { LibraryModule } from "../libraries";
+import { isLibraryModule, libraryFor, type LibraryModule } from "../libraries";
 
 export interface GrabTarget {
   readonly itemId: number;
@@ -87,6 +87,19 @@ const CANDIDATE_LIMIT = 3;
 
 function isMultiEpisode(title: string): boolean {
   return (namedEpisodes(title)?.episodes.length ?? 0) > 1;
+}
+
+/** Whether the item is of the type its library holds. */
+function belongsToLibrary({ module, type }: ItemRow): boolean {
+  return isLibraryModule(module) && libraryFor(module).itemType === type;
+}
+
+function isByEpisode(item: ItemRow): boolean {
+  return (
+    belongsToLibrary(item) &&
+    isLibraryModule(item.module) &&
+    libraryFor(item.module).wantedAs === "episodes"
+  );
 }
 
 interface Series {
@@ -218,7 +231,8 @@ export function hasOtherDownloadInFlight(
   if (others.length === 0) {
     return false;
   }
-  if (library.findItemById(itemId)?.type !== "series") {
+  const item = library.findItemById(itemId);
+  if (item === null || !isByEpisode(item)) {
     return true;
   }
   const series = loadSeries(library, itemId);
@@ -247,7 +261,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
   function profileFor(item: ItemRow): QualityProfile {
     return (
       releases.findItemQualityProfile(item.id) ??
-      defaultProfileFor(item.module === "movies" ? "movies" : "tv")
+      defaultProfileFor(isLibraryModule(item.module) ? item.module : "tv")
     );
   }
 
@@ -299,7 +313,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     return best > profile.cutoff ? best : null;
   }
 
-  function movieTargets(item: ItemRow): readonly GrabTarget[] {
+  function wholeItemTargets(item: ItemRow): readonly GrabTarget[] {
     const busy = downloads
       .listDownloadsByItem(item.id)
       .some((row) => IN_FLIGHT_STATUSES.has(row.status));
@@ -396,10 +410,10 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     if (!item.monitor) {
       return [];
     }
-    if (item.module === "movies" && item.type === "movie") {
-      return movieTargets(item);
+    if (!belongsToLibrary(item)) {
+      return [];
     }
-    return item.module === "tv" && series !== null ? seriesTargets(item, series) : [];
+    return series === null ? wholeItemTargets(item) : seriesTargets(item, series);
   }
 
   function wantedTargets(itemId: number): readonly GrabTarget[] {
@@ -407,7 +421,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     if (item === null) {
       return [];
     }
-    return targetsOf(item, item.type === "series" ? loadSeries(library, itemId) : null);
+    return targetsOf(item, isByEpisode(item) ? loadSeries(library, itemId) : null);
   }
 
   /** What one plan needs to know about an item, loaded once. */
@@ -419,7 +433,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     /** Torrent hashes of those downloads, lower case. */
     readonly usedHashes: ReadonlySet<string>;
   } {
-    const series = item.type === "series" ? loadSeries(library, item.id) : null;
+    const series = isByEpisode(item) ? loadSeries(library, item.id) : null;
     const rows = downloads.listDownloadsByItem(item.id);
     return {
       series,
@@ -482,7 +496,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       (release) =>
         (release.link ?? "") !== "" &&
         !blocklisted.has(release.title) &&
-        !(module === "tv" && isMultiEpisode(release.title)),
+        !(libraryFor(module).wantedAs === "episodes" && isMultiEpisode(release.title)),
     );
     const globalDelay = Number(settings.get("downloads.delayMinutes") ?? "0");
     const rows = indexers.enabled();
@@ -564,7 +578,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       found.filter(
         (release) =>
           matchReplacement(item, currentTitle, release) &&
-          !(item.module === "tv" && isMultiEpisode(release.title)),
+          !(isByEpisode(item) && isMultiEpisode(release.title)),
       ),
       { blocklisted: excluded, rows: indexers.enabled() },
     );

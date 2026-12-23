@@ -7,7 +7,7 @@ import type { DownloadRepository } from "../downloads/types";
 import type { ImportMode } from "./types";
 import type { SettingsService } from "../settings";
 import type { Logger } from "../logging";
-import { isLibraryModule, LIBRARY_MODULES, type LibraryModule } from "../libraries";
+import { isLibraryModule, LIBRARY_MODULES, libraryFor, type LibraryModule } from "../libraries";
 import type { PublishEvent } from "../modules";
 import {
   linkSync,
@@ -340,9 +340,10 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
     const template = input.template ?? importSettings.template ?? null;
     // TV imports translate release (TVDB) coordinates through the stored
     // episode mapping; movies ignore these.
-    const episodes = module === "tv" ? library.findEpisodesBySeries(item.id) : [];
+    const byEpisode = libraryFor(module).wantedAs === "episodes";
+    const episodes = byEpisode ? library.findEpisodesBySeries(item.id) : [];
     const seasonNumbers = new Map(
-      (module === "tv" ? library.findSeasonsBySeries(item.id) : []).map((season) => [
+      (byEpisode ? library.findSeasonsBySeries(item.id) : []).map((season) => [
         season.id,
         season.seasonNumber,
       ]),

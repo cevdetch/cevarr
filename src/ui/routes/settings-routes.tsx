@@ -29,7 +29,12 @@ import {
   type JobsBridge,
 } from "./settings";
 import { errorPage, formValue, page } from "./responses";
-import { isLibraryModule, NAV_ORDER_MODULES } from "../../core/libraries";
+import {
+  categoryField,
+  isLibraryModule,
+  LIBRARY_MODULES,
+  NAV_ORDER_MODULES,
+} from "../../core/libraries";
 
 export interface SettingsRoutesDeps {
   readonly db: Database;
@@ -42,10 +47,10 @@ export interface SettingsRoutesDeps {
 function categoryMapFromForm(form: {
   readonly get: (name: string) => unknown;
 }): { readonly module: string; readonly category: string }[] {
-  const entries = [
-    { module: "movies", category: formValue(form, "categoryMovies")?.trim() ?? "" },
-    { module: "tv", category: formValue(form, "categoryTv")?.trim() ?? "" },
-  ];
+  const entries = LIBRARY_MODULES.map((module) => ({
+    module,
+    category: formValue(form, categoryField(module))?.trim() ?? "",
+  }));
   return entries.filter((entry) => entry.category !== "");
 }
 
