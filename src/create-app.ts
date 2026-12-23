@@ -8,6 +8,7 @@ import {
   createModuleRegistry,
   createDownloadRepository,
   createDownloadService,
+  createGrabDecision,
   createImportPipeline,
   createIndexerRegistry,
   createLibraryRepository,
@@ -116,7 +117,19 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     library,
     settings,
   });
+  const seenReleases = createSeenReleases(db);
+  const grabDecision = createGrabDecision({
+    db,
+    library,
+    releases,
+    downloads,
+    indexers,
+    seenReleases,
+    settings,
+    logger,
+  });
   const downloadsService = createDownloadService({
+    grabDecision,
     db,
     downloads,
     library,
@@ -179,7 +192,6 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     }),
   );
 
-  const seenReleases = createSeenReleases(db);
   const eventBus = createEventBus();
 
   const moduleContext = {
@@ -196,6 +208,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     downloadsService,
     importPipeline,
     seenReleases,
+    grabDecision,
     publish: eventBus.publish,
   };
 

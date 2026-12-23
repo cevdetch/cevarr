@@ -83,7 +83,15 @@ function normalizeReleaseName(value: string): string {
 const BASE32_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
 
 /** qBittorrent reports hashes as hex; magnets may carry the base32 form. */
-function normalizeInfoHash(hash: string): string {
+/** The download client turned the release down: nothing was added. */
+export class TorrentRejectedError extends Error {
+  public constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "TorrentRejectedError";
+  }
+}
+
+export function normalizeInfoHash(hash: string): string {
   const lower = hash.toLowerCase();
   if (!/^[a-z2-7]{32}$/u.test(lower)) {
     return lower;
@@ -97,7 +105,7 @@ function normalizeInfoHash(hash: string): string {
     .join("");
 }
 
-function infoHashFromLink(link: string): string | null {
+export function infoHashFromLink(link: string): string | null {
   const match = /xt=urn:btih:(?<hash>[a-z0-9]+)/iu.exec(link);
   const hash = match?.groups?.hash;
   return hash === undefined ? null : normalizeInfoHash(hash);
@@ -293,8 +301,14 @@ export function createQbittorrentAdapter(
       });
       const text = await response.text();
       const trimmed = text.trim();
-      if (!response.ok || /^fails\.?$/iu.test(trimmed)) {
-        throw new Error(`qBittorrent add failed: HTTP ${response.status} ${trimmed}`);
+      // "Fails." and 415 (not a torrent file) say the torrent was not added; any
+      // other error leaves that open.
+      const failure = `qBittorrent add failed: HTTP ${response.status} ${trimmed}`;
+      if (response.status === 415 || /^fails\.?$/iu.test(trimmed)) {
+        throw new TorrentRejectedError(failure);
+      }
+      if (!response.ok) {
+        throw new Error(failure);
       }
 
       const magnetHash = infoHashFromLink(options.urls);

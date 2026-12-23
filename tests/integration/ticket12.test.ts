@@ -28,6 +28,7 @@ import { createJobHandlers } from "../../src/core/job-handlers";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { runMigrations } from "../../src/core/migrations";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { testGrabDecision } from "../fixtures/grab-decision";
 import { withShellRoutes } from "../../src/ui/routes";
 
 const databases: TestDatabase[] = [];
@@ -125,6 +126,7 @@ function buildContext(db: Database): {
 
   const context: ModuleContext = {
     db,
+    grabDecision: testGrabDecision(db),
     config: {} as never,
     logger,
     settings,
@@ -155,7 +157,7 @@ describe("ticket 12: RSS sync and backlog", () => {
       "tv",
       nodePath.join(tmpdir(), "cevarr-t12-library"),
     );
-    context.library.upsertItem({
+    const series = context.library.upsertItem({
       module: "tv",
       type: "series",
       title: "The Last of Us",
@@ -169,6 +171,32 @@ describe("ticket 12: RSS sync and backlog", () => {
       rootFolderId: rootFolder.id,
       folderPath: "",
       status: "wanted",
+    });
+    context.library.upsertSeries(series.id, {
+      itemId: series.id,
+      network: "",
+      firstAirDate: "2023-01-15",
+      status: "",
+      seasons: [
+        {
+          seasonNumber: 1,
+          title: "Season 1",
+          overview: "",
+          posterPath: "",
+          monitored: true,
+          episodes: [
+            {
+              episodeNumber: 1,
+              title: "Pilot",
+              airDate: "2023-01-15",
+              overview: "",
+              stillPath: "",
+              monitored: true,
+              absoluteNumber: null,
+            },
+          ],
+        },
+      ],
     });
 
     const handlers = createJobHandlers();
@@ -395,6 +423,7 @@ function bootAppWithJobs(): { app: ReturnType<typeof createApp>; db: TestDatabas
 
   const moduleContext: ModuleContext = {
     db: database.db,
+    grabDecision: testGrabDecision(database.db),
     config,
     logger,
     settings,

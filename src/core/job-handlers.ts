@@ -1,11 +1,8 @@
+import { grabIfStillWanted } from "./downloads/automatic-grab";
 import type { JobHandlerDeps } from "./modules";
 import type { Release } from "./indexers/types";
-import type { ItemRow } from "./library/repository";
-import type { QualityProfile, RankedRelease } from "./releases/types";
-import { matchRelease, resolveEpisode } from "./releases/matcher";
-import { parseRelease } from "./releases/parser";
-import { REASON_BELOW_CUTOFF, rankRelease, rankReleases } from "./releases/ranking";
-import { defaultMovieProfile, defaultTvProfile, effectiveDelayMinutes } from "./releases/quality";
+import { findMonitoredItems, type ItemRow } from "./library/repository";
+import { type GrabTarget, type PlannedGrab, releaseGuid } from "./releases/grab-decision";
 
 export type JobModule = "tv" | "movies";
 
@@ -45,118 +42,30 @@ function itemType(module: JobModule): string {
   return module === "tv" ? "series" : "movie";
 }
 
-function profileFor(context: JobHandlerDeps, item: ItemRow, module: JobModule): QualityProfile {
-  return (
-    context.releases.findItemQualityProfile(item.id) ??
-    (module === "tv" ? defaultTvProfile() : defaultMovieProfile())
-  );
-}
-
-function indexerIdFor(context: JobHandlerDeps, indexerName: string): number | null {
-  return context.indexers.enabled().find((row) => row.name === indexerName)?.id ?? null;
-}
-
-function globalDelayMinutes(context: JobHandlerDeps): number {
-  return Number(context.settings.get("downloads.delayMinutes") ?? "0");
-}
-
-/**
- * Delay state for a below-cutoff release: "held" while under its effective
- * delay, "aged" once it may be grabbed as a stopgap, null when no delay
- * applies. RSS uses this both to re-check held releases instead of skipping
- * them as seen, and to decide the grab.
- */
-function belowCutoffDelayState(options: {
-  readonly context: JobHandlerDeps;
-  readonly profile: QualityProfile;
-  readonly ranked: RankedRelease;
-  readonly indexerId: number;
-  readonly guid: string;
-}): "held" | "aged" | null {
-  const { context, profile, ranked, indexerId, guid } = options;
-  if (ranked.reason !== REASON_BELOW_CUTOFF) {
-    return null;
+function markSeen(context: JobHandlerDeps, found: readonly Release[]): void {
+  const rows = context.indexers.enabled();
+  for (const release of found) {
+    const indexerId = rows.find((row) => row.name === release.indexer)?.id;
+    if (indexerId !== undefined) {
+      context.seenReleases.mark(indexerId, releaseGuid(release));
+    }
   }
-  const delayMinutes = effectiveDelayMinutes(
-    profile,
-    ranked.qualityIndex,
-    globalDelayMinutes(context),
-  );
-  if (delayMinutes <= 0) {
-    return null;
-  }
-  const firstSeen = context.seenReleases.firstSeenAt(indexerId, guid);
-  const ageMs = firstSeen === null ? 0 : Date.now() - new Date(firstSeen).getTime();
-  return ageMs >= delayMinutes * 60_000 ? "aged" : "held";
 }
 
-/** What a release would fill: the movie, or one episode of the series. */
-function targetKey(itemId: number, release: Release, module: JobModule): string {
-  if (module === "movies") {
-    return String(itemId);
-  }
-  const { season, episode } = parseRelease(release.title);
-  return `${String(itemId)}:${String(season)}x${String(episode)}`;
-}
-
-/**
- * Resolve a TV release's (TVDB-numbered) coordinates to the stored library
- * episode, applying the numbering overlay. Movies and series with no
- * matching episode return null (identity fallback handled downstream).
- */
-function episodeIdForRelease(options: {
-  readonly context: JobHandlerDeps;
-  readonly module: JobModule;
-  readonly itemId: number;
-  readonly release: Release;
-}): number | null {
-  const { context, module, itemId, release } = options;
-  if (module !== "tv") {
-    return null;
-  }
-  const parsed = parseRelease(release.title);
-  if (parsed.season === null || parsed.episode === null) {
-    return null;
-  }
-  const episodes = context.library.findEpisodesBySeries(itemId);
-  const seasonNumbers = new Map(
-    context.library.findSeasonsBySeries(itemId).map((season) => [season.id, season.seasonNumber]),
-  );
-  return (
-    resolveEpisode({
-      episodes,
-      seasonNumbers,
-      releaseSeason: parsed.season,
-      releaseEpisode: parsed.episode,
-    })?.id ?? null
-  );
-}
-
-async function grabRelease(
+async function grabPlanned(
   context: JobHandlerDeps,
   module: JobModule,
-  target: { readonly itemId: number; readonly release: Release },
-): Promise<boolean> {
-  const { itemId, release } = target;
-  if ((release.link ?? "") === "") {
-    return false;
-  }
+  planned: PlannedGrab,
+): Promise<Release | null> {
   try {
-    await context.downloadsService.grab({
-      itemId,
-      releaseTitle: release.title,
-      link: release.link ?? "",
-      indexerId: indexerIdFor(context, release.indexer),
-      episodeId: episodeIdForRelease({ context, module, itemId, release }),
-    });
-    return true;
+    return await grabIfStillWanted(context, planned);
   } catch (error) {
     context.logger.error(`${module} grab failed`, {
-      item: itemId,
-      title: release.title,
+      item: planned.target.itemId,
+      title: planned.release.title,
       error: error instanceof Error ? error.message : String(error),
     });
-    return false;
+    return null;
   }
 }
 
@@ -164,34 +73,13 @@ async function rssSync(
   context: JobHandlerDeps,
   module: JobModule,
 ): Promise<Record<string, unknown>> {
-  const { indexers, releases, library, seenReleases, logger } = context;
-  let indexersPolled = 0;
+  const { indexers, seenReleases, logger, grabDecision } = context;
   let releasesSeen = 0;
-  let newReleases = 0;
-  let grabbed = 0;
-  let delayed = 0;
-  let skippedSeen = 0;
 
   const enabledIndexers = indexers.enabled();
-  indexersPolled = enabledIndexers.length;
-
-  const blocklist = new Set(releases.listBlocklist().map((row) => row.release_title));
-  const indexerPriority = (indexer: string): number => {
-    const row = indexers.enabled().find((candidate) => candidate.name === indexer);
-    return row === undefined ? 0 : row.priority;
-  };
-
-  const monitoredItems = library.findItems({
-    module,
-    type: itemType(module),
-    monitor: true,
-    limit: 1000,
-    offset: 0,
-  }).items;
-
-  // The item statuses above are read once, so remember what this run grabbed:
-  // a feed often lists several releases of the same movie or episode.
-  const grabbedTargets = new Set<string>();
+  const indexersPolled = enabledIndexers.length;
+  const found: Release[] = [];
+  const seenBefore: Release[] = [];
 
   for (const indexer of enabledIndexers) {
     const adapter = indexers.adapterFor(indexer.id);
@@ -210,194 +98,137 @@ async function rssSync(
       continue;
     }
 
-    for (const release of feed) {
-      releasesSeen += 1;
-      const guid = release.guid ?? release.infohash ?? release.title;
-      if (guid === null) {
-        continue;
-      }
-
-      // A below-cutoff release held by a stopgap delay stays re-checkable:
-      // it was marked seen when first encountered, so don't skip it for
-      // good — fall through and let the delay check decide below.
-      const alreadySeen = seenReleases.has(indexer.id, guid);
-      if (alreadySeen) {
-        const priorMatch = matchRelease(release, monitoredItems, module);
-        if (priorMatch === null) {
-          skippedSeen += 1;
-          continue;
-        }
-        {
-          const priorProfile = profileFor(context, priorMatch, module);
-          const priorRanked = rankRelease(release, {
-            profile: priorProfile,
-            blocklistedTitles: blocklist,
-            indexerPriority,
-            now: () => new Date(),
-          });
-          const priorState = belowCutoffDelayState({
-            context,
-            profile: priorProfile,
-            ranked: priorRanked,
-            indexerId: indexer.id,
-            guid,
-          });
-          if (priorState === null) {
-            skippedSeen += 1;
-            continue;
-          }
-        }
-      }
-
-      if (blocklist.has(release.title)) {
-        seenReleases.mark(indexer.id, guid);
-        continue;
-      }
-
-      let matchedItem: ItemRow | null = null;
-      matchedItem = matchRelease(release, monitoredItems, module);
-
-      if (matchedItem === null) {
-        seenReleases.mark(indexer.id, guid);
-        continue;
-      }
-
-      if (matchedItem.status === "available" || matchedItem.status === "downloading") {
-        seenReleases.mark(indexer.id, guid);
-        continue;
-      }
-
-      const target = targetKey(matchedItem.id, release, module);
-      if (grabbedTargets.has(target)) {
-        seenReleases.mark(indexer.id, guid);
-        continue;
-      }
-
-      const profile = profileFor(context, matchedItem, module);
-      const ranked = rankRelease(release, {
-        profile,
-        blocklistedTitles: blocklist,
-        indexerPriority,
-        now: () => new Date(),
-      });
-
-      if (!ranked.accepted) {
-        const state = belowCutoffDelayState({
-          context,
-          profile,
-          ranked,
-          indexerId: indexer.id,
-          guid,
-        });
-        if (state === "held") {
-          delayed += 1;
-        } else if (
-          state === "aged" &&
-          (await grabRelease(context, module, { itemId: matchedItem.id, release }))
-        ) {
-          grabbedTargets.add(target);
-          grabbed += 1;
-          newReleases += 1;
-        }
-        seenReleases.mark(indexer.id, guid);
-        continue;
-      }
-
-      if (await grabRelease(context, module, { itemId: matchedItem.id, release })) {
-        grabbedTargets.add(target);
-        grabbed += 1;
-      }
-      seenReleases.mark(indexer.id, guid);
-      newReleases += 1;
-    }
+    releasesSeen += feed.length;
+    seenBefore.push(
+      ...feed.filter((release) => seenReleases.has(indexer.id, releaseGuid(release))),
+    );
+    // Marked before planning so the delay clock is running.
+    seenReleases.markMany(
+      indexer.id,
+      feed.map((release) => releaseGuid(release)),
+    );
+    found.push(...feed);
   }
 
-  return { indexersPolled, releasesSeen, newReleases, grabbed, delayed, skippedSeen };
+  const { grabs, held } = grabDecision.plan(module, found);
+  const grabbed = new Set<Release>();
+  for (const planned of grabs) {
+    const release = await grabPlanned(context, module, planned);
+    if (release !== null) {
+      grabbed.add(release);
+    }
+  }
+  const waiting = new Set(held.map((entry) => entry.release));
+
+  return {
+    indexersPolled,
+    releasesSeen,
+    newReleases: grabs.length,
+    grabbed: grabbed.size,
+    delayed: held.length,
+    skippedSeen: seenBefore.filter((release) => !grabbed.has(release) && !waiting.has(release))
+      .length,
+  };
+}
+
+const BACKLOG_ITEM_LIMIT = 50;
+const BACKLOG_GRAB_LIMIT = 20;
+/** Series with more wanted episodes are searched once by title. */
+const EPISODE_QUERY_LIMIT = 5;
+
+function twoDigits(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+function backlogQueries(
+  context: JobHandlerDeps,
+  item: ItemRow,
+  targets: readonly GrabTarget[],
+): readonly string[] {
+  if (item.module === "movies") {
+    return [item.year === null ? item.title : `${item.title} ${String(item.year)}`];
+  }
+  if (targets.length > EPISODE_QUERY_LIMIT) {
+    return [item.title];
+  }
+  const seasonNumbers = new Map(
+    context.library.findSeasonsBySeries(item.id).map((row) => [row.id, row.seasonNumber]),
+  );
+  const wanted = new Set(targets.map((target) => target.episodeId));
+  return context.library
+    .findEpisodesBySeries(item.id)
+    .filter((episode) => wanted.has(episode.id))
+    .map((episode) => {
+      const mapped = episode.tvdbSeasonNumber !== null && episode.tvdbEpisodeNumber !== null;
+      const season = mapped ? episode.tvdbSeasonNumber : seasonNumbers.get(episode.seasonId);
+      const number = mapped ? episode.tvdbEpisodeNumber : episode.episodeNumber;
+      return `${item.title} S${twoDigits(season ?? 0)}E${twoDigits(number ?? 0)}`;
+    });
+}
+
+/** Run an item's searches; a failed one is logged and the rest still count. */
+async function searchBacklog(
+  context: JobHandlerDeps,
+  module: JobModule,
+  item: ItemRow & { readonly queries: readonly string[] },
+): Promise<readonly Release[]> {
+  const found = new Map<string, Release>();
+  for (const query of item.queries) {
+    try {
+      const results = await context.indexers.search({ query, mediaType: module });
+      for (const release of results) {
+        found.set(JSON.stringify([release.indexer, releaseGuid(release)]), release);
+      }
+    } catch (error) {
+      context.logger.error("backlog search failed", {
+        item: item.id,
+        title: item.title,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return [...found.values()];
 }
 
 async function backlogSearch(
   context: JobHandlerDeps,
   module: JobModule,
+  cursor: { lastItemId: number },
 ): Promise<Record<string, unknown>> {
-  const { indexers, releases, library, logger, seenReleases } = context;
+  const { library, grabDecision } = context;
   let itemsSearched = 0;
   let releasesFound = 0;
   let grabbed = 0;
   let delayed = 0;
 
-  const wantedItems = library.findItems({
-    module,
-    type: itemType(module),
-    status: "wanted",
-    limit: 50,
-    offset: 0,
-  }).items;
+  // Resume after the item the previous run ended on, wrapping around.
+  const items = findMonitoredItems(library, module).toSorted((left, right) => left.id - right.id);
+  const resumeAt = items.findIndex((item) => item.id > cursor.lastItemId);
+  const ordered = resumeAt === -1 ? items : [...items.slice(resumeAt), ...items.slice(0, resumeAt)];
 
-  const blocklist = new Set(releases.listBlocklist().map((row) => row.release_title));
-  const indexerPriority = (indexer: string): number => {
-    const row = indexers.enabled().find((candidate) => candidate.name === indexer);
-    return row === undefined ? 0 : row.priority;
-  };
-
-  for (const item of wantedItems) {
+  for (const item of ordered) {
+    if (itemsSearched >= BACKLOG_ITEM_LIMIT || grabbed >= BACKLOG_GRAB_LIMIT) {
+      break;
+    }
+    const targets = grabDecision.wantedTargets(item.id);
+    if (targets.length === 0) {
+      continue;
+    }
+    cursor.lastItemId = item.id;
     itemsSearched += 1;
-    let found: Release[] = [];
-    try {
-      found = await indexers.search({
-        query: item.title,
-        mediaType: module,
-      });
-    } catch (error) {
-      logger.error("backlog search failed", {
-        item: item.id,
-        title: item.title,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      continue;
-    }
 
-    // Indexers answer loosely: keep only releases of this item.
-    found = found.filter((release) => matchRelease(release, [item], module) !== null);
+    const queries = backlogQueries(context, item, targets);
+    const found = await searchBacklog(context, module, { ...item, queries });
     releasesFound += found.length;
+    markSeen(context, found);
 
-    // Start the delay clock on every candidate, even rejected ones, so a
-    // below-cutoff stopgap ages from its first backlog sighting.
-    for (const release of found) {
-      const indexerId = indexerIdFor(context, release.indexer);
-      if (indexerId !== null) {
-        seenReleases.mark(indexerId, release.guid ?? release.infohash ?? release.title);
+    const plan = grabDecision.plan(module, found, { itemId: item.id });
+    delayed += plan.held.length;
+    for (const planned of plan.grabs) {
+      if (grabbed >= BACKLOG_GRAB_LIMIT) {
+        break;
       }
-    }
-
-    const profile = profileFor(context, item, module);
-    const ranked = rankReleases(
-      found.filter((release) => (release.link ?? "") !== ""),
-      { profile, blocklistedTitles: blocklist, indexerPriority, now: () => new Date() },
-    );
-
-    const best = ranked.find((entry) => entry.accepted);
-    if (best !== undefined) {
-      if (await grabRelease(context, module, { itemId: item.id, release: best.release })) {
-        grabbed += 1;
-      }
-      continue;
-    }
-
-    // No accepted release: a below-cutoff one may be held by its delay.
-    const fallback = ranked.find((entry) => entry.reason === REASON_BELOW_CUTOFF);
-    if (fallback !== undefined) {
-      const indexerId = indexerIdFor(context, fallback.release.indexer);
-      const guid = fallback.release.guid ?? fallback.release.infohash ?? fallback.release.title;
-      const state =
-        indexerId === null
-          ? null
-          : belowCutoffDelayState({ context, profile, ranked: fallback, indexerId, guid });
-      if (state === "held") {
-        delayed += 1;
-      } else if (
-        state === "aged" &&
-        (await grabRelease(context, module, { itemId: item.id, release: fallback.release }))
-      ) {
+      if ((await grabPlanned(context, module, planned)) !== null) {
         grabbed += 1;
       }
     }
@@ -523,11 +354,13 @@ function jobsCleanup(context: JobHandlerDeps): Record<string, unknown> {
 }
 
 export function createJobHandlers(module: JobModule = "tv"): JobHandlers {
+  // Where the next backlog run resumes; kept for the life of the handlers.
+  const backlogCursor = { lastItemId: 0 };
   return {
     // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
     rssSync: (context) => rssSync(context, module),
     // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
-    backlogSearch: (context) => backlogSearch(context, module),
+    backlogSearch: (context) => backlogSearch(context, module, backlogCursor),
     // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
     indexersHealth: (context) => indexersHealth(context),
     // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler

@@ -243,6 +243,15 @@ const nodeFs: ImportFs = {
   },
 };
 
+function isPresent(fs: ImportFs, path: string): boolean {
+  try {
+    fs.stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function createImportPipeline(options: ImportPipelineOptions): ImportPipeline {
   const { db, downloads, library, settings, fs: providedFs } = options;
   const fs = providedFs ?? nodeFs;
@@ -307,6 +316,8 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
         rootFolder,
         mode: importSettings.mode,
         template,
+        releaseTitle: download.releaseTitle,
+        exists: (destination) => isPresent(fs, destination),
       }),
       {
         db,

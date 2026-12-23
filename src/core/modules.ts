@@ -7,6 +7,7 @@ import type {
   IndexerRegistry,
   ImportPipeline,
   LibraryRepository,
+  GrabDecision,
   Logger,
   MetadataProvider,
   Migration,
@@ -63,6 +64,7 @@ export interface ModuleContext {
   readonly importPipeline: ImportPipeline;
   readonly seenReleases: SeenReleases;
   readonly publish?: (event: AppEventName, payload: unknown) => void;
+  readonly grabDecision: GrabDecision;
 }
 
 // Per-module dependency sets. Each module declares only what it actually uses,
@@ -82,6 +84,7 @@ export interface TvDeps {
   readonly indexers: IndexerRegistry;
   readonly importPipeline: ImportPipeline;
   readonly settings: SettingsService;
+  readonly grabDecision: GrabDecision;
 }
 
 export interface MoviesDeps {
@@ -96,6 +99,7 @@ export interface MoviesDeps {
   readonly importPipeline: ImportPipeline;
   readonly settings: SettingsService;
   readonly seenReleases?: SeenReleases;
+  readonly grabDecision: GrabDecision;
 }
 
 export interface DownloadsDeps {
@@ -122,6 +126,7 @@ export interface JobHandlerDeps {
   readonly metadata: MetadataProvider;
   readonly settings: SettingsService;
   readonly publish?: (event: AppEventName, payload: unknown) => void;
+  readonly grabDecision: GrabDecision;
 }
 
 export interface ModuleManifest {

@@ -14,6 +14,7 @@ import {
   type IndexerRegistry,
 } from "../../src/core";
 import { createTestDatabase } from "../fixtures/database";
+import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
 
@@ -286,6 +287,7 @@ describe("DownloadService.retryDownload", () => {
       library,
       releases,
       indexers,
+      grabDecision: testGrabDecision(db, indexers),
       settings,
       logger,
     });

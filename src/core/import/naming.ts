@@ -15,7 +15,12 @@ interface NamingOptions {
   readonly item: ItemRow;
   readonly module: "movies" | "tv";
   readonly season?: { readonly seasonNumber: number } | null;
-  readonly episode?: { readonly episodeNumber: number; readonly title: string } | null;
+  readonly episode?: {
+    readonly episodeNumber: number;
+    /** Set when one file holds a run of episodes, from episodeNumber on. */
+    readonly lastEpisodeNumber?: number;
+    readonly title: string;
+  } | null;
   readonly quality: string | null;
   readonly extension: string;
   readonly template?: string | null;
@@ -80,6 +85,7 @@ export function renderName(options: NamingOptions): string {
   let seasonNumber = 0;
   let episodeNumber = 0;
   let episodeTitle = "";
+  let lastEpisodeNumber: number | null = null;
 
   if (season !== undefined && season !== null) {
     ({ seasonNumber } = season);
@@ -87,6 +93,7 @@ export function renderName(options: NamingOptions): string {
   if (episode !== undefined && episode !== null) {
     const { episodeNumber: num, title: epTitle } = episode;
     episodeNumber = num;
+    lastEpisodeNumber = episode.lastEpisodeNumber ?? null;
     episodeTitle = sanitizeComponent(epTitle);
   }
 
@@ -101,9 +108,14 @@ export function renderName(options: NamingOptions): string {
     episodeTitle,
   };
 
-  return template.replaceAll(/\{\{(?<token>[^{}]+)\}\}/gu, (_match, token: string) =>
-    formatToken(token.trim(), context),
-  );
+  return template.replaceAll(/\{\{(?<token>[^{}]+)\}\}/gu, (_match, token: string) => {
+    const name = token.trim();
+    const text = formatToken(name, context);
+    // A run of episodes reads 01-E02.
+    return lastEpisodeNumber !== null && name.split(":")[0] === "episodeNumber"
+      ? `${text}-E${formatToken(name, { ...context, episodeNumber: lastEpisodeNumber })}`
+      : text;
+  });
 }
 
 export function buildDestinationPath(rootFolder: string, relativeName: string): string {

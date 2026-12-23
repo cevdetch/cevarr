@@ -28,13 +28,18 @@ export type { TvdbClient, TvdbEpisode } from "./metadata/tvdb";
 export { matchTvdbEpisodes, translateEpisode } from "./metadata/mapping";
 export {
   normalizeTitle,
-  parseSeasonEpisode,
   matchMovie,
   matchTvRelease,
   matchRelease,
   sameEpisode,
-  resolveEpisode,
 } from "./releases/matcher";
+export {
+  createGrabDecision,
+  type GrabDecision,
+  type GrabPlan,
+  type GrabTarget,
+  type PlannedGrab,
+} from "./releases/grab-decision";
 export type { Release } from "./indexers/types";
 export type {
   ItemRow,

@@ -3,18 +3,48 @@ import type { Database } from "bun:sqlite";
 import { rmdirSync, unlinkSync } from "node:fs";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
-import type { DownloadClientRow, DownloadRepository, DownloadRow } from "./types";
+import {
+  type DownloadClientRow,
+  type DownloadRepository,
+  type DownloadRow,
+  RETRY_REFUSED_REASON,
+} from "./types";
 import type { ImportPipeline } from "../import/service";
 import type { IndexerRegistry } from "../indexers/registry";
 import type { LibraryRepository } from "../library/repository";
 import type { ReleasesRepository } from "../releases/repository";
-import { createQbittorrentAdapter, type TorrentInfo } from "./qbittorrent";
+import { type GrabDecision, hasOtherDownloadInFlight } from "../releases/grab-decision";
+import {
+  createQbittorrentAdapter,
+  infoHashFromLink,
+  type TorrentInfo,
+  TorrentRejectedError,
+} from "./qbittorrent";
+import { AlreadyGrabbedError } from "./already-grabbed-error";
 import { findNextRelease } from "./retry";
 
 export interface RetryResult {
   readonly grabbed: boolean;
   readonly releaseTitle: string | null;
   readonly reason: string | null;
+}
+
+/** A download row that is in flight or imported, so its release is not added again. */
+function isTaken(row: { readonly status: string } | null): boolean {
+  return row !== null && row.status !== "deleted" && row.status !== "failed";
+}
+
+/** Whether two grabs of one item concern the same target; no episode covers all. */
+function sharesTarget(left: number | null, right: number | null): boolean {
+  return left === null || right === null || left === right;
+}
+
+/** An automatic grab of a target that another grab is working on. */
+export class GrabReservedError extends Error {
+  public constructor() {
+    super("Another grab of this target is in progress.");
+    this.name = "GrabReservedError";
+  }
 }
 
 export interface DownloadService {
@@ -24,6 +54,8 @@ export interface DownloadService {
     readonly link: string;
     readonly indexerId?: number | null;
     readonly episodeId?: number | null;
+    /** Set by automatic searches, which never grab a target another grab holds. */
+    readonly automatic?: boolean;
   }) => Promise<void>;
   readonly retryDownload: (downloadId: number) => Promise<RetryResult>;
   readonly failDownload: (downloadId: number, reason: string) => void;
@@ -50,6 +82,7 @@ interface DownloadServiceOptions {
   readonly library: LibraryRepository;
   readonly releases: ReleasesRepository;
   readonly indexers?: IndexerRegistry;
+  readonly grabDecision?: GrabDecision;
   readonly settings: SettingsService;
   readonly logger: Logger;
   readonly importPipeline?: ImportPipeline;
@@ -152,7 +185,8 @@ function categoryFor(client: DownloadClientRow, module: string): string {
 }
 
 export function createDownloadService(options: DownloadServiceOptions): DownloadService {
-  const { downloads, library, releases, indexers, settings, logger, importPipeline } = options;
+  const { downloads, library, releases, indexers, grabDecision, settings, logger, importPipeline } =
+    options;
   const importFailures = new Map<number, string>();
   /** Last observed progress of each running download, and when it last moved. */
   const lastProgress = new Map<number, { readonly progress: number; readonly at: number }>();
@@ -187,13 +221,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     return first;
   }
 
-  async function grab(input: {
-    readonly itemId: number;
-    readonly releaseTitle: string;
-    readonly link: string;
-    readonly indexerId?: number | null;
-    readonly episodeId?: number | null;
-  }): Promise<void> {
+  async function send(input: Parameters<DownloadService["grab"]>[0]): Promise<void> {
     const { itemId, releaseTitle, link, indexerId = null, episodeId = null } = input;
     const item = library.findItemById(itemId);
     if (item === null || (item.module !== "movies" && item.module !== "tv")) {
@@ -225,6 +253,17 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       // Fall through: addTorrent still works with the default save path.
     }
 
+    // Checked before the client is asked, so a duplicate never reaches it.
+    const hash = infoHashFromLink(link);
+    if (
+      (hash !== null && isTaken(downloads.findDownloadByClientId(hash))) ||
+      downloads
+        .listDownloadsByItem(itemId)
+        .some((row) => row.releaseTitle === releaseTitle && isTaken(row))
+    ) {
+      throw new AlreadyGrabbedError();
+    }
+
     let clientHash: string;
     try {
       clientHash = await adapter.addTorrent({
@@ -234,18 +273,16 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         expectedName: releaseTitle,
       });
     } catch (error) {
-      throw new Error(
-        `Failed to send to download client: ${error instanceof Error ? error.message : "unknown error"}.`,
-        { cause: error },
-      );
+      const message = `Failed to send to download client: ${error instanceof Error ? error.message : "unknown error"}.`;
+      const Failure = error instanceof TorrentRejectedError ? TorrentRejectedError : Error;
+      throw new Failure(message, { cause: error });
     }
     if (clientHash === "") {
       throw new Error("The download client did not report a torrent hash.");
     }
 
-    const existing = downloads.findDownloadByClientId(clientHash);
-    if (existing !== null && existing.status !== "deleted" && existing.status !== "failed") {
-      throw new Error("Release already grabbed.");
+    if (isTaken(downloads.findDownloadByClientId(clientHash))) {
+      throw new AlreadyGrabbedError();
     }
 
     downloads.createDownload({
@@ -271,13 +308,52 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     library.updateItemStatus(itemId, "downloading");
   }
 
+  /** Grabs under way. */
+  const reserved = new Set<{ readonly itemId: number; readonly episodeId: number | null }>();
+
+  function isReserved(itemId: number, episodeId: number | null): boolean {
+    return [...reserved].some(
+      (held) => held.itemId === itemId && sharesTarget(held.episodeId, episodeId),
+    );
+  }
+
+  async function grab(input: Parameters<DownloadService["grab"]>[0]): Promise<void> {
+    const { itemId, episodeId = null } = input;
+    if (input.automatic === true && isReserved(itemId, episodeId)) {
+      throw new GrabReservedError();
+    }
+    const entry = { itemId, episodeId };
+    reserved.add(entry);
+    try {
+      await send(input);
+    } finally {
+      reserved.delete(entry);
+    }
+  }
+
   async function retryDownload(downloadId: number): Promise<RetryResult> {
     const download = downloads.findDownload(downloadId);
     if (download === null) {
       throw new Error("Download not found.");
     }
 
+    /** A refusal when the target is being downloaded elsewhere, else null. */
+    const refusal = (): RetryResult | null =>
+      (download.itemId !== null && isReserved(download.itemId, download.episodeId ?? null)) ||
+      hasOtherDownloadInFlight({ library, downloads }, download)
+        ? { grabbed: false, releaseTitle: null, reason: RETRY_REFUSED_REASON }
+        : null;
+    const refused = refusal();
+    if (refused !== null) {
+      return refused;
+    }
+
+    // Checked again: a search gives other grabs time to start.
     const reset = (reason: string | null): RetryResult => {
+      const busy = refusal();
+      if (busy !== null) {
+        return busy;
+      }
       downloads.updateDownload(downloadId, {
         status: "grabbed",
         error: "",
@@ -288,7 +364,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     };
 
     const { itemId } = download;
-    if (itemId === null || indexers === undefined) {
+    if (itemId === null || indexers === undefined || grabDecision === undefined) {
       return reset(null);
     }
     const item = library.findItemById(itemId);
@@ -309,7 +385,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     try {
       next = await findNextRelease({
         indexers,
-        releases,
+        grabDecision,
         item,
         currentTitle: download.releaseTitle,
         excludeTitles: activeTitles,
@@ -324,6 +400,11 @@ export function createDownloadService(options: DownloadServiceOptions): Download
 
     if (next === null) {
       return reset("No better release found; retrying the same release.");
+    }
+
+    const busy = refusal();
+    if (busy !== null) {
+      return busy;
     }
 
     try {

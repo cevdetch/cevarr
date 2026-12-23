@@ -42,22 +42,6 @@ function namesTitle(text: string, title: string): boolean {
 
 const YEAR_TOKEN = /(?<!\d)(?<year>(?:19|20)\d{2})(?!\d)/gu;
 
-/** Parse "SxxEyy" coordinates out of a release title, anywhere in the string. */
-export function parseSeasonEpisode(title: string): {
-  readonly season: number | null;
-  readonly episode: number | null;
-} {
-  const seasonMatch = /(?:^|[^\d])S(?<season>\d{1,3})E(?<episode>\d{1,3})(?:[^\d]|$)/iu.exec(title);
-  if (seasonMatch === null) {
-    return { season: null, episode: null };
-  }
-  const { groups } = seasonMatch;
-  return {
-    season: groups?.season === undefined ? null : Number(groups.season),
-    episode: groups?.episode === undefined ? null : Number(groups.episode),
-  };
-}
-
 /** Does this release target this movie? The text before the movie's year must
  *  be its title. Without any year in the release, the title must lead it. */
 export function matchMovie(item: ItemRow, release: Release): boolean {
@@ -148,10 +132,6 @@ export function matchReplacement(item: ItemRow, currentTitle: string, release: R
  * Exact TVDB match first; identity (TMDB numbers) as fallback so unmapped
  * series behave exactly as before. `seasonNumbers` maps season row id →
  * season number (the library repository's `findSeasonsBySeries` shape).
- *
- * Aliased as `resolveEpisode` in this module; `translateEpisode` remains the
- * established name re-exported from `metadata/mapping` for callers that import
- * it directly during incremental migration.
  */
 export function translateEpisode(options: {
   readonly episodes: readonly EpisodeRow[];
@@ -175,6 +155,3 @@ export function translateEpisode(options: {
     ) ?? null
   );
 }
-
-/** Alias of {@link translateEpisode} — the canonical name in this module. */
-export const resolveEpisode = translateEpisode;

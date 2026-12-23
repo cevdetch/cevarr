@@ -1,3 +1,6 @@
+/** Why a retry leaves a download as it is. */
+export const RETRY_REFUSED_REASON = "Another download for the same title is in progress.";
+
 export interface DownloadClientRow {
   readonly id: number;
   readonly name: string;

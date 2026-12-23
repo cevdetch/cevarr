@@ -9,7 +9,6 @@ import { asString, escapeHtml } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
 import { redirectTo } from "../../core/errors";
-import { defaultTvProfile, rankReleases } from "../../core/releases";
 import { createTvService } from "./service";
 import {
   seriesNotFoundCard,
@@ -742,16 +741,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         );
       }
 
-      const blocklistedTitles = new Set(
-        context.releases.listBlocklist().map((row) => row.release_title),
-      );
-
-      const ranked = rankReleases(searched, {
-        profile: profile ?? defaultTvProfile(),
-        blocklistedTitles,
-        indexerPriority: () => 0,
-        now: () => new Date(),
-      });
+      const ranked = context.grabDecision.rank(itemId, searched);
 
       const results = ranked.map((entry) => ({
         title: entry.release.title,

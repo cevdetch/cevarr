@@ -205,6 +205,27 @@ export interface LibraryRepository {
   readonly updateEpisodeMonitor: (episodeId: number, monitored: boolean) => void;
 }
 
+/** Every monitored movie or series of a module. */
+export function findMonitoredItems(
+  library: LibraryRepository,
+  module: "movies" | "tv",
+): readonly ItemRow[] {
+  const items: ItemRow[] = [];
+  for (;;) {
+    const page = library.findItems({
+      module,
+      type: module === "tv" ? "series" : "movie",
+      monitor: true,
+      limit: 1000,
+      offset: items.length,
+    });
+    items.push(...page.items);
+    if (page.items.length < 1000) {
+      return items;
+    }
+  }
+}
+
 export function createLibraryRepository(db: Database): LibraryRepository {
   return {
     findItemByProvider(provider: string, providerId: string): ItemRow | null {

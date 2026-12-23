@@ -161,6 +161,54 @@ export function parseRelease(title: string): ParsedRelease {
   };
 }
 
+/** "S01-S05" and the like: more than one season. */
+const SEASON_RANGE = /\bS\d{1,3}[ ._]?-[ ._]?S?\d{1,3}\b/iu;
+
+/** SxxEyy, with any further episodes of a multi-episode name. */
+const EPISODE_NAME =
+  /(?<![\p{L}\d])S(?<season>\d{1,3})[ ._]?E(?<first>\d{1,3})(?<rest>(?:[ ._-]?E\d{1,3}|-(?:\d{1,3}x)?\d{1,3}(?![\dpi]))*)(?!\d)/giu;
+/** The NxNN form, read only when a name has no SxxEyy. */
+const CROSS_NAME =
+  /(?<![\p{L}\d])(?<season>\d{1,3})x(?<first>\d{1,3})(?<rest>(?:[ ._-]?E\d{1,3}|-(?:\d{1,3}x)?\d{1,3}(?![\dpi]))*)(?!\d)/giu;
+
+export interface NamedEpisodes {
+  readonly season: number;
+  /** Empty when only the season is named. */
+  readonly episodes: readonly number[];
+}
+
+/** The season and episodes a release or file name covers; null when unclear. */
+export function namedEpisodes(name: string): NamedEpisodes | null {
+  const seasons = new Set<number>();
+  const episodes = new Set<number>();
+  const tokens = [...name.matchAll(EPISODE_NAME)];
+  for (const match of tokens.length > 0 ? tokens : name.matchAll(CROSS_NAME)) {
+    const { season, first, rest = "" } = match.groups ?? {};
+    seasons.add(Number(season));
+    const numbers = [
+      Number(first),
+      ...[...rest.replaceAll(/\d{1,3}x/giu, "").matchAll(/\d+/gu)].map((found) => Number(found[0])),
+    ];
+    // A hyphen marks a range: every episode between its ends is covered.
+    if (rest.includes("-")) {
+      for (let number = Math.min(...numbers); number <= Math.max(...numbers); number += 1) {
+        episodes.add(number);
+      }
+    }
+    for (const number of numbers) {
+      episodes.add(number);
+    }
+  }
+  if (seasons.size === 0) {
+    const { season, episode } = parseRelease(name);
+    return season === null || episode !== null || SEASON_RANGE.test(name)
+      ? null
+      : { season, episodes: [] };
+  }
+  const [season] = seasons;
+  return seasons.size > 1 || season === undefined ? null : { season, episodes: [...episodes] };
+}
+
 export function qualityOf(parsed: ParsedRelease): { resolution: string; source: string } | null {
   if (parsed.resolution === null || parsed.source === null) {
     return null;

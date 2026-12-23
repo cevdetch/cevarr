@@ -3,7 +3,6 @@ import type { ItemRow, EpisodeRow } from "../../src/core/library/repository";
 import type { Release } from "../../src/core/indexers/types";
 import {
   normalizeTitle,
-  parseSeasonEpisode,
   matchMovie,
   matchTvRelease,
   matchRelease,
@@ -68,14 +67,6 @@ describe("normalizeTitle", () => {
   test("lowercases and strips non-alphanumerics", () => {
     expect(normalizeTitle("The.Show.S01E01.1080p")).toBe("theshows01e011080p");
     expect(normalizeTitle("Some Movie (2020)")).toBe("somemovie2020");
-  });
-});
-
-describe("parseSeasonEpisode", () => {
-  test("finds SxE anywhere in the title", () => {
-    expect(parseSeasonEpisode("Show.Name.S01E02")).toEqual({ season: 1, episode: 2 });
-    expect(parseSeasonEpisode("S03E04 Title")).toEqual({ season: 3, episode: 4 });
-    expect(parseSeasonEpisode("no numbers here")).toEqual({ season: null, episode: null });
   });
 });
 
