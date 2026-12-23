@@ -192,6 +192,8 @@ export function createMovieService(context: MoviesDeps): MovieService {
       monitor: item.monitor,
       rootFolderId: item.rootFolderId,
       folderPath: item.folderPath,
+      originalLanguage: details.originalLanguage,
+      titles: details.titles,
     });
     library.upsertMovie(itemId, {
       itemId,

@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { libraryFor, type LibraryModule } from "../libraries";
+import type { ItemTitle } from "../metadata/types";
 
 export interface ItemRow {
   readonly id: number;
@@ -15,6 +16,8 @@ export interface ItemRow {
   readonly monitor: boolean;
   readonly rootFolderId: number | null;
   readonly folderPath: string;
+  /** ISO 639-1; null when unknown, and for albums. */
+  readonly originalLanguage: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -97,6 +100,7 @@ export interface ItemSummary {
   readonly monitor: boolean;
   readonly rootFolderId: number | null;
   readonly folderPath: string;
+  readonly originalLanguage: string | null;
   readonly quality: string | null;
   readonly mediaFileId: number | null;
   readonly createdAt: string;
@@ -132,6 +136,10 @@ export interface CreateItemInput {
   readonly monitor: boolean;
   readonly rootFolderId: number | null;
   readonly folderPath: string;
+  /** Kept as it is when absent or null. */
+  readonly originalLanguage?: string | null;
+  /** Replaces the known titles; they are kept when absent. */
+  readonly titles?: readonly ItemTitle[];
 }
 
 export interface SeriesSeasonInput {
@@ -164,6 +172,8 @@ export interface LibraryRepository {
   readonly findItemByProvider: (provider: string, providerId: string) => ItemRow | null;
   readonly findItemById: (itemId: number) => ItemRow | null;
   readonly upsertItem: (input: CreateItemInput) => ItemRow;
+  /** What these items are called in every known language. */
+  readonly findTitles: (itemIds: readonly number[]) => ReadonlyMap<number, readonly ItemTitle[]>;
   readonly updateItemMonitor: (itemId: number, monitor: boolean) => void;
   readonly updateItemRootFolder: (itemId: number, rootFolderId: number | null) => void;
   readonly upsertMovie: (itemId: number, movie: MovieRow) => void;
@@ -210,6 +220,21 @@ export function findMonitoredItems(
 }
 
 export function createLibraryRepository(db: Database): LibraryRepository {
+  function replaceTitles(itemId: number, titles: readonly ItemTitle[] | undefined): void {
+    if (titles === undefined) {
+      return;
+    }
+    db.transaction(() => {
+      db.prepare("DELETE FROM item_titles WHERE item_id = ?").run(itemId);
+      const insert = db.prepare(
+        "INSERT OR IGNORE INTO item_titles (item_id, language, title) VALUES (?, ?, ?)",
+      );
+      for (const { language, title } of titles) {
+        insert.run(itemId, language, title);
+      }
+    })();
+  }
+
   return {
     findItemByProvider(provider: string, providerId: string): ItemRow | null {
       const row = db
@@ -217,7 +242,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
           `SELECT id, module, type, title, sort_title AS sortTitle, year, overview,
                   poster_path AS posterPath, provider, provider_id AS providerId,
                   monitor AS monitor, root_folder_id AS rootFolderId, folder_path AS folderPath,
-                  created_at AS createdAt, updated_at AS updatedAt
+                  original_language AS originalLanguage, created_at AS createdAt, updated_at AS updatedAt
            FROM items WHERE provider = ? AND provider_id = ?`,
         )
         .get(provider, providerId);
@@ -233,7 +258,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
           `SELECT id, module, type, title, sort_title AS sortTitle, year, overview,
                   poster_path AS posterPath, provider, provider_id AS providerId,
                   monitor AS monitor, root_folder_id AS rootFolderId, folder_path AS folderPath,
-                  created_at AS createdAt, updated_at AS updatedAt
+                  original_language AS originalLanguage, created_at AS createdAt, updated_at AS updatedAt
            FROM items WHERE id = ?`,
         )
         .get(itemId);
@@ -250,7 +275,8 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         db.prepare(
           `UPDATE items SET title = ?, sort_title = ?, year = ?, overview = ?,
                   poster_path = ?, monitor = ?, root_folder_id = ?, folder_path = ?,
-                  updated_at = ? WHERE id = ?`,
+                  original_language = COALESCE(?, original_language), updated_at = ?
+           WHERE id = ?`,
         ).run(
           input.title,
           input.sortTitle,
@@ -260,17 +286,19 @@ export function createLibraryRepository(db: Database): LibraryRepository {
           input.monitor ? 1 : 0,
           input.rootFolderId ?? null,
           input.folderPath,
+          input.originalLanguage ?? null,
           now,
           existing.id,
         );
+        replaceTitles(existing.id, input.titles);
         return this.findItemById(existing.id)!;
       }
       const result = db
         .prepare(
           `INSERT INTO items (module, type, title, sort_title, year, overview, poster_path,
                     provider, provider_id, monitor, root_folder_id, folder_path,
-                    created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    original_language, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           input.module,
@@ -285,10 +313,23 @@ export function createLibraryRepository(db: Database): LibraryRepository {
           input.monitor ? 1 : 0,
           input.rootFolderId ?? null,
           input.folderPath,
+          input.originalLanguage ?? null,
           now,
           now,
         );
-      return this.findItemById(result.lastInsertRowid as number)!;
+      const itemId = Number(result.lastInsertRowid);
+      replaceTitles(itemId, input.titles);
+      return this.findItemById(itemId)!;
+    },
+
+    findTitles(itemIds: readonly number[]): ReadonlyMap<number, readonly ItemTitle[]> {
+      const rows = db
+        .query<ItemTitle & { itemId: number }, [string]>(
+          `SELECT item_id AS itemId, language, title FROM item_titles
+           WHERE item_id IN (SELECT value FROM json_each(?)) ORDER BY rowid`,
+        )
+        .all(JSON.stringify(itemIds));
+      return Map.groupBy(rows, (row) => row.itemId);
     },
 
     updateItemMonitor(itemId: number, monitor: boolean): void {
@@ -477,6 +518,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
           `SELECT i.id, i.module, i.type, i.title, i.sort_title AS sortTitle, i.year,
                   i.overview, i.poster_path AS posterPath, i.provider, i.provider_id AS providerId,
                   i.monitor AS monitor, i.root_folder_id AS rootFolderId, i.folder_path AS folderPath,
+                  i.original_language AS originalLanguage,
                   i.created_at AS createdAt, i.updated_at AS updatedAt,
                   mf.quality AS quality, mf.media_file_id AS mediaFileId
            FROM items i
@@ -506,6 +548,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
           monitor: Number(row.monitor) !== 0,
           rootFolderId: row.rootFolderId,
           folderPath: row.folderPath,
+          originalLanguage: row.originalLanguage,
           quality: row.quality ?? null,
           mediaFileId: row.mediaFileId ?? null,
           createdAt: row.createdAt,

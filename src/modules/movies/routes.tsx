@@ -303,6 +303,8 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           monitor,
           rootFolderId: Number.isNaN(rootFolderId) ? null : rootFolderId,
           folderPath: "",
+          originalLanguage: movie.originalLanguage,
+          titles: movie.titles,
         });
         itemId = created.id;
       } else {

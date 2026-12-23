@@ -342,6 +342,8 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         qualityProfileId,
         tvdbId,
         firstAirDate: series.firstAirDate,
+        originalLanguage: series.originalLanguage,
+        titles: series.titles,
         seasons,
       });
 

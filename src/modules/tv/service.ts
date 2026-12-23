@@ -1,7 +1,7 @@
 import type { TvDeps } from "../../core/modules";
 import { matchTvdbEpisodes, translateEpisode } from "../../core/metadata/mapping";
 import { parseRelease } from "../../core/releases/parser";
-import type { EpisodeDetails } from "../../core/metadata/types";
+import type { EpisodeDetails, ItemTitle } from "../../core/metadata/types";
 import { createWanted } from "../../core/releases/wanted";
 import { createMediaFilesRepository } from "../../core/import/repository";
 
@@ -88,6 +88,8 @@ export interface TvService {
     readonly qualityProfileId: number | null;
     readonly tvdbId?: number | null;
     readonly firstAirDate?: string | null;
+    readonly originalLanguage?: string | null;
+    readonly titles?: readonly ItemTitle[];
     readonly seasons: readonly {
       readonly seasonNumber: number;
       readonly title: string;
@@ -350,6 +352,8 @@ export function createTvService(context: TvDeps): TvService {
     readonly qualityProfileId: number | null;
     readonly tvdbId?: number | null;
     readonly firstAirDate?: string | null;
+    readonly originalLanguage?: string | null;
+    readonly titles?: readonly ItemTitle[];
     readonly seasons: readonly {
       readonly seasonNumber: number;
       readonly title: string;
@@ -397,6 +401,8 @@ export function createTvService(context: TvDeps): TvService {
       monitor,
       rootFolderId: Number.isNaN(rootFolderId ?? 0) ? null : rootFolderId,
       folderPath: "",
+      originalLanguage: options.originalLanguage ?? null,
+      ...(options.titles === undefined ? {} : { titles: options.titles }),
     });
 
     library.upsertSeries(created.id, {
@@ -484,6 +490,8 @@ export function createTvService(context: TvDeps): TvService {
       monitor: item.monitor,
       rootFolderId: item.rootFolderId,
       folderPath: item.folderPath,
+      originalLanguage: details.originalLanguage,
+      titles: details.titles,
     });
 
     // Seasons + episodes (with the TVDB overlay when configured) come from

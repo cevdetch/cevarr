@@ -63,6 +63,31 @@ describe("LibraryRepository", () => {
     expect(byProvider?.monitor).toBe(false);
   });
 
+  test("an update without titles or language keeps the known ones", () => {
+    const repository = createLibraryRepository(freshDb());
+    const item = {
+      module: "movies",
+      type: "movie",
+      title: "Amelie",
+      sortTitle: "Amelie",
+      year: 2001,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "194",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "",
+    };
+    const title = { language: "fr", title: "Le Fabuleux Destin d'Amélie Poulain" };
+    const { id } = repository.upsertItem({ ...item, originalLanguage: "fr", titles: [title] });
+    expect(repository.upsertItem(item).originalLanguage).toBe("fr");
+    expect(repository.findTitles([id]).get(id)).toMatchObject([title]);
+
+    repository.upsertItem({ ...item, titles: [] });
+    expect(repository.findTitles([id]).size).toBe(0);
+  });
+
   test("movie upsert works alongside item", () => {
     const db = freshDb();
     const repository = createLibraryRepository(db);
