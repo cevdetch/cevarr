@@ -7,8 +7,14 @@ import type { DownloadService, RestoreResult } from "../../core/downloads/servic
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createLibraryRepository } from "../../core/library/repository";
+import { createMusicRepository } from "../../core/music/repository";
 import { createReleasesRepository } from "../../core/releases";
-import { registerSnapshot, takeSnapshot, type UndoDownloadPayload } from "../../core/undo";
+import {
+  registerSnapshot,
+  takeSnapshot,
+  type UndoAlbumSnapshot,
+  type UndoDownloadPayload,
+} from "../../core/undo";
 import { redirectWithFlash, type Flash } from "../flash";
 import { errorPage } from "./responses";
 import { libraryFor } from "../../core/libraries";
@@ -152,6 +158,20 @@ async function replayDownloadClientAction(
   }
 }
 
+function restoreAlbum(db: Database, itemId: number, album: UndoAlbumSnapshot): void {
+  const music = createMusicRepository(db);
+  music.saveAlbum(itemId, album);
+  music.saveEditionYears(itemId, album.editionYears);
+  if (album.editionId !== null) {
+    music.saveEdition(
+      itemId,
+      { id: album.editionId, tracks: [...album.tracks] },
+      { label: album.editionLabel, pinned: album.editionPinned },
+    );
+  }
+  createReleasesRepository(db).setItemQualityProfile(itemId, album.qualityProfileId);
+}
+
 export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
   return app.post("/undo/:token", async ({ params }): Promise<Response> => {
     const snapshot = takeSnapshot(params.token);
@@ -170,6 +190,19 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
     switch (snapshot.kind) {
       case "item": {
         const library = createLibraryRepository(deps.db);
+        const { album } = snapshot;
+        if (
+          album !== undefined &&
+          createMusicRepository(deps.db).findArtist(album.artistId) === null
+        ) {
+          return errorPage(
+            deps,
+            "Undo unavailable",
+            "The artist of this album was removed as well. Add the artist again, then the album.",
+            410,
+            { href: "/music/add", label: "Add an artist" },
+          );
+        }
         const restored = library.upsertItem({
           module: snapshot.item.module,
           type: snapshot.item.type,
@@ -211,6 +244,9 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
               })),
             })),
           });
+        }
+        if (album !== undefined) {
+          restoreAlbum(deps.db, restored.id, album);
         }
         const backPath = `${libraryFor(snapshot.module).basePath}/${String(restored.id)}`;
         return redirectWithFlash(backPath, {

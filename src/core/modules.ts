@@ -139,6 +139,23 @@ export interface MoviesDeps {
   readonly publish?: PublishEvent;
 }
 
+export type MusicDeps = Pick<
+  ModuleContext,
+  | "db"
+  | "logger"
+  | "settings"
+  | "library"
+  | "indexers"
+  | "releases"
+  | "downloads"
+  | "downloadsService"
+  | "seenReleases"
+  | "grabDecision"
+  | "musicbrainz"
+  | "coverArt"
+  | "publish"
+>;
+
 export interface DownloadsDeps {
   readonly logger: Logger;
   readonly settings: SettingsService;

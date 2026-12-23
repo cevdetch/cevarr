@@ -55,7 +55,9 @@ export async function loadAlbum(
   }
   const group = await musicbrainz.getReleaseGroup(item.providerId, options);
   const editions = await musicbrainz.listEditions(item.providerId, options);
-  const editionId = before.editionPinned ? before.editionId : chooseEdition(editions)?.id;
+  // Without an official edition any other one still tells the tracks.
+  const usual = chooseEdition(editions) ?? editions.find((edition) => edition.media.length > 0);
+  const editionId = before.editionPinned ? before.editionId : usual?.id;
   const chosen = editions.find((edition) => edition.id === editionId);
   const details = chosen === undefined ? null : await musicbrainz.getEdition(chosen.id, options);
 

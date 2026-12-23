@@ -60,6 +60,9 @@ function moduleIcon(entry: NavEntry): string {
   if (value.includes("tv") || value.includes("series") || value.includes("show")) {
     return "tv";
   }
+  if (value.includes("music")) {
+    return "music";
+  }
   if (value.includes("subtitle")) {
     return "subtitles";
   }
@@ -135,6 +138,8 @@ function pageCode(active: string): string {
     ["/movies", "Library / Movies"],
     ["/tv/add", "Library / Acquire"],
     ["/tv", "Library / TV"],
+    ["/music/add", "Library / Acquire"],
+    ["/music", "Library / Music"],
     ["/calendar", "Operations / Calendar"],
     ["/queue", "Operations / Queue"],
     ["/history", "Operations / History"],

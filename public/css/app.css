@@ -2615,6 +2615,16 @@
     min-width: 0;
   }
 
+  .cover {
+    float: right;
+    width: clamp(96px, 30%, 220px);
+    height: auto;
+    aspect-ratio: 1;
+    margin: 0 0 var(--space-3) var(--space-4);
+    object-fit: cover;
+    border: 1px solid var(--color-border);
+  }
+
   .detail__title {
     font-size: var(--text-xl);
     font-weight: 660;

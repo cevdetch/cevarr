@@ -86,9 +86,10 @@ export interface MusicRepository {
   /** Makes an edition the one the album is checked against. */
   readonly saveEdition: (
     itemId: number,
-    edition: EditionDetails,
+    edition: Pick<EditionDetails, "id" | "tracks">,
     choice: { readonly label: string; readonly pinned: boolean },
   ) => void;
+  readonly unpinEdition: (itemId: number) => void;
   readonly listTracks: (itemId: number) => readonly TrackRow[];
   readonly linkTrack: (mediaFileId: number, trackId: number) => void;
   /** What release titles are compared with, or null without an album. */
@@ -318,7 +319,7 @@ export function createMusicRepository(db: Database): MusicRepository {
 
   function saveEdition(
     itemId: number,
-    edition: EditionDetails,
+    edition: Pick<EditionDetails, "id" | "tracks">,
     choice: { readonly label: string; readonly pinned: boolean },
   ): void {
     db.transaction((): void => {
@@ -449,6 +450,10 @@ export function createMusicRepository(db: Database): MusicRepository {
         JSON.stringify([...new Set(years)].toSorted((left, right) => left - right)),
         itemId,
       );
+    },
+
+    unpinEdition: (itemId: number): void => {
+      db.query("UPDATE albums SET edition_pinned = 0 WHERE item_id = ?").run(itemId);
     },
 
     linkTrack: (mediaFileId: number, trackId: number): void => {
