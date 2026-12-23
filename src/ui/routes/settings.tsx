@@ -1,3 +1,4 @@
+/* eslint-disable import/max-dependencies -- the settings page shows every core area */
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
@@ -14,6 +15,7 @@ import {
   libraryFor,
   NAV_ORDER_MODULES,
 } from "../../core/libraries";
+import { metadataLanguageForm } from "./metadata-language";
 
 /** One field per library for the category its downloads get. */
 function categoryFields(
@@ -235,6 +237,7 @@ export function metadataSettings(settings: SettingsService): string {
           </a>
         </div>
       </form>
+      {metadataLanguageForm(settings)}
       <h3 class="card__title mt-4">TheTVDB (numbering overlay)</h3>
       <p class="text-muted">
         Optional. When set, Cevarr maps TheTVDB episode numbering onto your TMDB library so releases

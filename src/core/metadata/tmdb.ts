@@ -14,6 +14,7 @@ import {
   TmdbError,
   type MetadataProvider,
 } from "./types";
+import { isMetadataLanguage, TITLE_LANGUAGE } from "./languages";
 
 const BASE_URL = "https://api.themoviedb.org/3";
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -212,6 +213,36 @@ function mapSeriesDetails(payload: unknown): SeriesDetails {
   };
 }
 
+/** The texts of `translated` where it has them, else the English ones. */
+function mergeSeason(english: SeasonDetails, translated: SeasonDetails | undefined): SeasonDetails {
+  return translated === undefined
+    ? english
+    : {
+        ...english,
+        title: translated.title === "" ? english.title : translated.title,
+        overview: translated.overview === "" ? english.overview : translated.overview,
+        posterPath: translated.posterPath ?? english.posterPath,
+      };
+}
+
+/** TMDB names an untranslated episode by its number, such as "Épisode 5". */
+function isPlaceholder({ title, overview, episodeNumber }: EpisodeDetails): boolean {
+  return title === "" || (overview === "" && title.includes(String(episodeNumber)));
+}
+
+function mergeEpisode(
+  english: EpisodeDetails,
+  translated: EpisodeDetails | undefined,
+): EpisodeDetails {
+  return translated === undefined
+    ? english
+    : {
+        ...english,
+        title: isPlaceholder(translated) ? english.title : translated.title,
+        overview: translated.overview === "" ? english.overview : translated.overview,
+      };
+}
+
 export interface TmdbClientOptions {
   readonly db: Database;
   readonly settings: SettingsService;
@@ -246,10 +277,15 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
     }
   }
 
-  async function tmdbGet(path: string, params: readonly [string, string][]): Promise<unknown> {
+  async function tmdbGet(
+    path: string,
+    query: readonly [string, string][],
+    language = TITLE_LANGUAGE,
+  ): Promise<unknown> {
+    // Part of the cache key, so another language is another entry.
+    const params: readonly [string, string][] = [["language", language], ...query];
     const apiKey = settings.getSecret("metadata.tmdbApiKey") ?? "";
     const searchParams = new URLSearchParams();
-    searchParams.set("language", settings.get("general.timezone") ?? "en-US");
     for (const [key, value] of params) {
       searchParams.set(key, value);
     }
@@ -317,6 +353,25 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
     throw lastError ?? new TmdbError("TMDB request failed after retries", 502);
   }
 
+  /** Null when texts are shown in English, which every request returns anyway. */
+  function translation(): string | null {
+    const language = settings.get("metadata.language") ?? TITLE_LANGUAGE;
+    return language === TITLE_LANGUAGE || !isMetadataLanguage(language) ? null : language;
+  }
+
+  /** One page in English and, when another language is chosen, in that one. */
+  async function tmdbGetBoth(
+    path: string,
+    query: readonly [string, string][],
+  ): Promise<{ readonly english: unknown; readonly translated: unknown }> {
+    const language = translation();
+    const [english, translated] = await Promise.all([
+      tmdbGet(path, query),
+      language === null ? null : tmdbGet(path, query, language),
+    ]);
+    return { english, translated };
+  }
+
   return {
     searchMovies: async (query: string, year?: number): Promise<MovieSearchResult[]> => {
       const params: [string, string][] = [["query", query]];
@@ -329,8 +384,19 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
     },
 
     getMovie: async (id: string): Promise<MovieDetails> => {
-      const payload = await tmdbGet(`/movie/${id}`, [["append_to_response", "credits"]]);
-      return mapMovieDetails(payload);
+      const { english, translated } = await tmdbGetBoth(`/movie/${id}`, [
+        ["append_to_response", "credits"],
+      ]);
+      const movie = mapMovieDetails(english);
+      if (translated === null) {
+        return movie;
+      }
+      const { overview, posterPath } = mapMovieDetails(translated);
+      return {
+        ...movie,
+        overview: overview === "" ? movie.overview : overview,
+        posterPath: posterPath ?? movie.posterPath,
+      };
     },
 
     searchSeries: async (query: string): Promise<SeriesSearchResult[]> => {
@@ -340,14 +406,37 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
     },
 
     getSeries: async (id: string): Promise<SeriesDetails> => {
-      const payload = await tmdbGet(`/tv/${id}`, [["append_to_response", "aggregate_credits"]]);
-      return mapSeriesDetails(payload);
+      const { english, translated } = await tmdbGetBoth(`/tv/${id}`, [
+        ["append_to_response", "aggregate_credits"],
+      ]);
+      const series = mapSeriesDetails(english);
+      if (translated === null) {
+        return series;
+      }
+      const { overview, posterPath, seasons } = mapSeriesDetails(translated);
+      return {
+        ...series,
+        overview: overview === "" ? series.overview : overview,
+        posterPath: posterPath ?? series.posterPath,
+        seasons: series.seasons.map((season) =>
+          mergeSeason(
+            season,
+            seasons.find((entry) => entry.seasonNumber === season.seasonNumber),
+          ),
+        ),
+      };
     },
 
     getSeasonEpisodes: async (id: string, seasonNumber: number): Promise<EpisodeDetails[]> => {
-      const payload = await tmdbGet(`/tv/${id}/season/${seasonNumber}`, []);
-      const episodes = isObject(payload) && Array.isArray(payload.episodes) ? payload.episodes : [];
-      return episodes.map((episode) => mapEpisode(episode, seasonNumber));
+      const { english, translated } = await tmdbGetBoth(`/tv/${id}/season/${seasonNumber}`, []);
+      const read = (payload: unknown): EpisodeDetails[] =>
+        isObject(payload) && Array.isArray(payload.episodes)
+          ? payload.episodes.map((episode) => mapEpisode(episode, seasonNumber))
+          : [];
+      const byNumber = new Map(read(translated).map((entry) => [entry.episodeNumber, entry]));
+      return read(english).map((episode) =>
+        mergeEpisode(episode, byNumber.get(episode.episodeNumber)),
+      );
     },
 
     getMovieExternalIds: async (id: string): Promise<MovieExternalIds> => {
