@@ -7,7 +7,6 @@ import {
   writeFileSync,
   mkdirSync,
   existsSync,
-  readFileSync,
   renameSync,
   unlinkSync,
   copyFileSync,
@@ -691,10 +690,6 @@ describe("import pipeline integration", () => {
         const dir = p.slice(0, p.lastIndexOf("/")) || "/";
         const dev = devMap.get(dir) ?? 0;
         return { size: 0, isDirectory: () => false, dev };
-      },
-      readFile: (p: string): Uint8Array => readFileSync(p),
-      writeFile: (p: string, data: Uint8Array): void => {
-        writeFileSync(p, data);
       },
       copyFile: (sourcePath: string, destinationPath: string): void => {
         copyFileSync(sourcePath, destinationPath);

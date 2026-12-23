@@ -18,6 +18,7 @@ export interface Placement {
   readonly destinationPath: string;
   readonly relativePath: string;
   readonly mode: ImportMode;
+  readonly quality: string | null;
   readonly episodeIds: readonly number[];
 }
 
@@ -37,9 +38,20 @@ interface PlanOptions {
   readonly template: string | null;
 }
 
-function qualityText(parsed: ParsedRelease): string {
+/** The biggest file is the feature; anything beside it is a leftover. */
+function largestOf(candidates: readonly PlacementCandidate[]): PlacementCandidate | null {
+  let best: PlacementCandidate | null = null;
+  for (const candidate of candidates) {
+    if (best === null || candidate.size > best.size) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+function qualityText(parsed: ParsedRelease): string | null {
   if (parsed.resolution === null || parsed.source === null) {
-    return "unknown";
+    return null;
   }
   return `${parsed.resolution} ${parsed.source}`;
 }
@@ -52,21 +64,16 @@ function extensionOf(name: string): string {
 function planMovie(options: PlanOptions): Placement[] {
   const { candidates, item, mode, template, rootFolder } = options;
 
-  // Pick the largest video file for a movie.
-  let best: PlacementCandidate | null = null;
-  for (const candidate of candidates) {
-    if (best === null || candidate.size > best.size) {
-      best = candidate;
-    }
-  }
+  const best = largestOf(candidates);
   if (best === null) {
     return [];
   }
 
+  const quality = qualityText(best.parsed);
   const relative = renderName({
     item,
     module: "movies",
-    quality: qualityText(best.parsed),
+    quality,
     extension: extensionOf(best.name),
     template,
   });
@@ -77,6 +84,7 @@ function planMovie(options: PlanOptions): Placement[] {
       destinationPath: destination,
       relativePath: relative,
       mode,
+      quality,
       episodeIds: [],
     },
   ];
@@ -87,35 +95,37 @@ function planTv(options: PlanOptions): Placement[] {
     options;
 
   if (episodeId !== null) {
-    // A single episode download: link every candidate to that episode and
-    // name the file with the episode's TMDB coordinates.
+    // A single episode download: the feature file is that episode, named with
+    // the episode's TMDB coordinates.
+    const candidate = largestOf(candidates);
+    if (candidate === null) {
+      return [];
+    }
     const known = episodes.find((episode) => episode.id === episodeId) ?? null;
     const knownSeasonNumber = known === null ? null : (seasonNumbers.get(known.seasonId) ?? null);
-    return candidates.map((candidate) => {
-      const relative = renderName({
-        item,
-        module: "tv",
-        season:
-          knownSeasonNumber === null
-            ? { seasonNumber: candidate.parsed.season ?? 0 }
-            : { seasonNumber: knownSeasonNumber },
-        episode: {
-          episodeNumber: known?.episodeNumber ?? candidate.parsed.episode ?? 0,
-          title: known?.title ?? "",
-        },
-        quality: qualityText(candidate.parsed),
-        extension: extensionOf(candidate.name),
-        template,
-      });
-      const destination = buildDestinationPath(rootFolder, relative);
-      return {
+    const quality = qualityText(candidate.parsed);
+    const relative = renderName({
+      item,
+      module: "tv",
+      season: { seasonNumber: knownSeasonNumber ?? candidate.parsed.season ?? 0 },
+      episode: {
+        episodeNumber: known?.episodeNumber ?? candidate.parsed.episode ?? 0,
+        title: known?.title ?? "",
+      },
+      quality,
+      extension: extensionOf(candidate.name),
+      template,
+    });
+    return [
+      {
         sourcePath: candidate.path,
-        destinationPath: destination,
+        destinationPath: buildDestinationPath(rootFolder, relative),
         relativePath: relative,
         mode,
+        quality,
         episodeIds: [episodeId],
-      };
-    });
+      },
+    ];
   }
 
   // Season pack or unassigned TV download: group candidates by season, map to
@@ -150,12 +160,20 @@ function planTv(options: PlanOptions): Placement[] {
       destinationPath: destination,
       relativePath: relative,
       mode,
+      quality: qualityText(candidate.parsed),
       episodeIds: [],
     });
   }
 
   for (const [seasonNumber, seasonCandidates] of bySeason) {
-    for (const candidate of seasonCandidates) {
+    // A pack can carry one episode twice (original and proper); keep the
+    // biggest copy, the other one stays where it is.
+    const byEpisode = Map.groupBy(seasonCandidates, (candidate) => candidate.parsed.episode);
+    const chosen = [...byEpisode.values()].map((copies) => largestOf(copies));
+    for (const candidate of chosen) {
+      if (candidate === null) {
+        continue;
+      }
       // Release filenames use TVDB numbering; translate to the mapped TMDB
       // episode so the file is named and linked with library coordinates.
       const mapped = translateEpisode({
@@ -184,6 +202,7 @@ function planTv(options: PlanOptions): Placement[] {
         destinationPath: destination,
         relativePath: relative,
         mode,
+        quality: qualityText(candidate.parsed),
         episodeIds: mapped === null ? [] : [mapped.id],
       });
     }

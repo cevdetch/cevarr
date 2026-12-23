@@ -3,6 +3,7 @@ import type { ItemRow } from "../library/repository";
 const ILLEGAL_WINDOWS_CHARS = /[<>:"|?*]/gu;
 const ILLEGAL_RESERVED_NAMES =
   /^(?<reserved>CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.(?<ext>.*))?$/iu;
+const PATH_SEPARATORS = /[/\\]/gu;
 const TRAILING_DOTS_OR_SPACES = /[. ]+$/u;
 const MULTI_SPACE = /\s+/gu;
 
@@ -22,6 +23,7 @@ interface NamingOptions {
 
 function sanitizeComponent(component: string): string {
   let sanitized = component
+    .replaceAll(PATH_SEPARATORS, "-")
     .replaceAll(ILLEGAL_WINDOWS_CHARS, "")
     .replaceAll(MULTI_SPACE, " ")
     .trim();

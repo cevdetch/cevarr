@@ -57,7 +57,7 @@ describe("naming", () => {
   });
 
   test("sanitizes illegal characters", () => {
-    expect(sanitizeComponent("The/Matrix:1999")).toBe("The/Matrix1999");
+    expect(sanitizeComponent("The/Matrix:1999")).toBe("The-Matrix1999");
     expect(sanitizeComponent("The Matrix")).toBe("The Matrix");
     expect(sanitizeComponent("CON")).toBe("_CON");
     expect(sanitizeComponent("...")).toBe("untitled");
