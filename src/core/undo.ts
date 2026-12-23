@@ -11,6 +11,7 @@
  * the snapshot (consuming it) and performs the inverse operation.
  */
 
+import type { RemovedTorrent } from "./downloads/qbittorrent";
 import type { DownloadClientRow } from "./downloads/types";
 import type { CustomFormat, QualityProfile } from "./releases/types";
 import type { IndexerRow } from "./indexers/types";
@@ -103,6 +104,8 @@ export interface UndoDownloadPayload {
   readonly previousStatus: string;
   /** What changed: "removed" | "paused" | "resumed" | "retried". */
   readonly action: "removed" | "paused" | "resumed" | "retried";
+  /** The torrent a removal took out of the client. */
+  readonly torrent?: RemovedTorrent | null;
 }
 
 export type UndoSnapshot =

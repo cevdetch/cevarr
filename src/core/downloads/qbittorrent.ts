@@ -23,6 +23,10 @@ export interface QbittorrentClient {
     readonly expectedName?: string;
   }) => Promise<string>;
   readonly listTorrents: () => Promise<readonly TorrentInfo[]>;
+  /** Null when the client does not have the torrent. */
+  readonly captureTorrent: (hash: string) => Promise<RemovedTorrent | null>;
+  /** Adds the torrent again and waits until the client lists it. */
+  readonly restoreTorrent: (torrent: RemovedTorrent, stopped: boolean) => Promise<void>;
   readonly ensureCategory: (options: {
     readonly category: string;
     readonly savePath: string;
@@ -30,6 +34,18 @@ export interface QbittorrentClient {
   readonly pauseTorrent: (hash: string) => Promise<void>;
   readonly resumeTorrent: (hash: string) => Promise<void>;
   readonly deleteTorrent: (hash: string, deleteFiles: boolean) => Promise<void>;
+}
+
+/** What it takes to add a torrent again after its removal. */
+export interface RemovedTorrent {
+  readonly hash: string;
+  /** The .torrent file; null when the client cannot export it. */
+  readonly file: Blob | null;
+  readonly magnet: string;
+  readonly category: string;
+  readonly savePath: string;
+  /** Whether the client chooses the folder by category. */
+  readonly automaticFolder: boolean;
 }
 
 export interface QbittorrentAdapterOptions {
@@ -239,6 +255,66 @@ export function createQbittorrentAdapter(
     });
   }
 
+  async function captureTorrent(hash: string): Promise<RemovedTorrent | null> {
+    const query = encodeURIComponent(hash.toLowerCase());
+    const payload = await requestJson(`/api/v2/torrents/info?hashes=${query}`);
+    const wanted = hash.toLowerCase();
+    const listed: readonly unknown[] = Array.isArray(payload) ? payload : [];
+    const record = listed.find(
+      (item) => isRecord(item) && String(item.hash).toLowerCase() === wanted,
+    );
+    if (!isRecord(record)) {
+      return null;
+    }
+    // Unknown before qBittorrent 4.5, and refused while a magnet has no metadata yet.
+    const exported = await fetchFn(joinUrl(baseUrl, `/api/v2/torrents/export?hash=${query}`), {
+      headers: cookieHeader(),
+    });
+    const magnet = typeof record.magnet_uri === "string" ? record.magnet_uri : "";
+    return {
+      hash,
+      file: exported.ok ? await exported.blob() : null,
+      magnet: magnet === "" ? `magnet:?xt=urn:btih:${hash}` : magnet,
+      category: typeof record.category === "string" ? record.category : "",
+      savePath: typeof record.save_path === "string" ? record.save_path : "",
+      automaticFolder: record.auto_tmm === true,
+    };
+  }
+
+  async function restoreTorrent(torrent: RemovedTorrent, stopped: boolean): Promise<void> {
+    const form = new FormData();
+    if (torrent.file === null) {
+      form.append("urls", torrent.magnet);
+    } else {
+      form.append("torrents", torrent.file, `${torrent.hash}.torrent`);
+    }
+    form.append("category", torrent.category);
+    form.append("autoTMM", String(torrent.automaticFolder));
+    if (!torrent.automaticFolder && torrent.savePath !== "") {
+      form.append("savepath", torrent.savePath);
+    }
+    // qBittorrent 5 reads "stopped", 4.x "paused".
+    form.append("stopped", String(stopped));
+    form.append("paused", String(stopped));
+    const response = await post("/api/v2/torrents/add", form);
+    const answer = await response.text();
+    if (!response.ok || /^\s*fails\.?\s*$/iu.test(answer)) {
+      throw new TorrentRejectedError(
+        `qBittorrent add failed: HTTP ${String(response.status)} ${answer}`,
+      );
+    }
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      // eslint-disable-next-line eslint/no-await-in-loop -- retries are intentionally serial
+      const torrents = await listTorrents();
+      if (torrents.some((entry) => entry.hash.toLowerCase() === torrent.hash.toLowerCase())) {
+        return;
+      }
+      // eslint-disable-next-line eslint/no-await-in-loop -- retries are intentionally serial
+      await Bun.sleep(250);
+    }
+    throw new Error("qBittorrent accepted the torrent but does not list it");
+  }
+
   async function findAddedTorrent(options: {
     readonly category: string;
     readonly expectedName?: string;
@@ -331,6 +407,8 @@ export function createQbittorrentAdapter(
     },
 
     listTorrents,
+    captureTorrent,
+    restoreTorrent,
 
     async ensureCategory(options): Promise<void> {
       if (options.category === "") {

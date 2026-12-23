@@ -1,0 +1,249 @@
+/* eslint-disable import/max-dependencies -- the queue and undo routes run over the real services */
+import { afterEach, describe, expect, test } from "bun:test";
+import { Elysia } from "elysia";
+import {
+  APP_SETTINGS,
+  createDownloadRepository,
+  createDownloadService,
+  createLibraryRepository,
+  createLogger,
+  createReleasesRepository,
+  createSettingsService,
+  runMigrations,
+  type DownloadRepository,
+  type DownloadService,
+} from "../../src/core";
+import { listSnapshots } from "../../src/core/undo";
+import { downloadsRoutes } from "../../src/modules/downloads/routes";
+import { withUndoRoutes } from "../../src/ui/routes/undo-routes";
+import { createTestDatabase } from "../fixtures/database";
+import { discardLogLine } from "../fixtures/logs";
+import { loadCoreMigrations } from "../fixtures/migrations";
+
+const HASH = "a".repeat(40);
+const MAGNET = `magnet:?xt=urn:btih:${HASH}&tr=http%3A%2F%2Ftracker`;
+
+const cleanups: (() => Promise<void> | void)[] = [];
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).toReversed()) {
+    // eslint-disable-next-line eslint/no-await-in-loop -- the client stops before its database closes
+    await cleanup();
+  }
+});
+
+interface Client {
+  readonly torrents: Map<string, Record<string, unknown>>;
+  readonly added: Record<string, string>[];
+  exports: boolean;
+  reachable: boolean;
+}
+
+function startClient(): { readonly client: Client; readonly url: string } {
+  const client: Client = { torrents: new Map(), added: [], exports: true, reachable: true };
+  client.torrents.set(HASH, {
+    hash: HASH,
+    name: "Film",
+    state: "downloading",
+    progress: 0.5,
+    magnet_uri: MAGNET,
+    category: "movies",
+    save_path: "/downloads/elsewhere",
+    auto_tmm: false,
+  });
+  const server = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      if (!client.reachable) {
+        return new Response("", { status: 503 });
+      }
+      const { pathname } = new URL(request.url);
+      switch (pathname) {
+        case "/api/v2/auth/login": {
+          return new Response("Ok.", { headers: { "set-cookie": "SID=session; Path=/" } });
+        }
+        case "/api/v2/torrents/info": {
+          return Response.json([...client.torrents.values()]);
+        }
+        case "/api/v2/torrents/export": {
+          return client.exports ? new Response("torrent file") : new Response("", { status: 404 });
+        }
+        case "/api/v2/torrents/delete": {
+          client.torrents.clear();
+          return new Response("");
+        }
+        case "/api/v2/torrents/add": {
+          // eslint-disable-next-line typescript/no-deprecated -- the test server reads the form
+          const form = await request.formData();
+          const fields: Record<string, string> = {};
+          for (const [name, value] of form.entries()) {
+            // eslint-disable-next-line eslint/no-await-in-loop -- one small file
+            fields[name] = typeof value === "string" ? value : await value.text();
+          }
+          client.added.push(fields);
+          client.torrents.set(HASH, { hash: HASH, name: "Film", state: "checkingDL", progress: 0 });
+          return new Response("Ok.");
+        }
+        default: {
+          return new Response("");
+        }
+      }
+    },
+  });
+  cleanups.push(async () => server.stop(true));
+  return { client, url: `http://localhost:${String(server.port)}` };
+}
+
+interface Queue {
+  readonly client: Client;
+  readonly downloads: DownloadRepository;
+  readonly service: DownloadService;
+  readonly id: number;
+  readonly remove: () => Promise<void>;
+  /** Presses the newest undo button and returns the message shown. */
+  readonly undo: () => Promise<string>;
+}
+
+function boot(status = "downloading"): Queue {
+  const { client, url } = startClient();
+  const { db, close } = createTestDatabase("cevarr-queue-undo-");
+  cleanups.push(close);
+  runMigrations(db, loadCoreMigrations());
+  const logger = createLogger({ level: "error", sink: discardLogLine });
+  const settings = createSettingsService(db, APP_SETTINGS);
+  const library = createLibraryRepository(db);
+  const downloads = createDownloadRepository(db);
+  const downloadsService = createDownloadService({
+    db,
+    downloads,
+    library,
+    releases: createReleasesRepository(db),
+    settings,
+    logger,
+  });
+  const { id: downloadClientId } = downloads.createDownloadClient({
+    name: "qBittorrent",
+    type: "qbittorrent",
+    baseUrl: url,
+    username: "admin",
+    password: "secret",
+    categoryMap: [],
+    pathMapping: [],
+    enabled: true,
+  });
+  const releaseTitle = `Film.${crypto.randomUUID()}`;
+  const { id } = downloads.createDownload({
+    itemId: null,
+    episodeId: null,
+    indexerId: null,
+    downloadClientId,
+    releaseTitle,
+    clientId: HASH,
+    category: "movies",
+    status,
+    size: 0,
+  });
+  // Past the time in which a grab may be missing from the client.
+  db.query("UPDATE downloads SET grabbed_at = ?").run(new Date(0).toISOString());
+  const deps = { db, logger, settings, library, downloads, downloadsService };
+  return {
+    client,
+    downloads,
+    service: downloadsService,
+    id,
+    async remove(): Promise<void> {
+      await downloadsRoutes(deps).handle(
+        new Request(`http://localhost/queue/${String(id)}/delete`, { method: "POST" }),
+      );
+    },
+    async undo(): Promise<string> {
+      const snapshot = listSnapshots().findLast((entry) => entry.title === releaseTitle);
+      const response = await withUndoRoutes(new Elysia(), deps).handle(
+        new Request(`http://localhost/undo/${snapshot?.token ?? ""}`, { method: "POST" }),
+      );
+      return decodeURIComponent(response.headers.get("set-cookie") ?? "");
+    },
+  };
+}
+
+describe("undo of a queue removal", () => {
+  test("adds the torrent again where it was", async () => {
+    const queue = boot();
+    await queue.remove();
+    expect(queue.client.torrents.size).toBe(0);
+
+    await queue.undo();
+    await queue.service.poll();
+
+    expect(queue.client.added).toEqual([
+      {
+        torrents: "torrent file",
+        category: "movies",
+        autoTMM: "false",
+        savepath: "/downloads/elsewhere",
+        stopped: "false",
+        paused: "false",
+      },
+    ]);
+    expect(queue.downloads.findDownload(queue.id)?.status).toBe("downloading");
+  });
+
+  test("uses the magnet link when the client cannot export the torrent", async () => {
+    const queue = boot("paused");
+    queue.client.exports = false;
+    await queue.remove();
+
+    await queue.undo();
+
+    expect(queue.client.added[0]).toMatchObject({ urls: MAGNET, stopped: "true", paused: "true" });
+    expect(queue.downloads.findDownload(queue.id)?.status).toBe("paused");
+  });
+
+  test("keeps the download removed when the torrent is gone for good", async () => {
+    const queue = boot();
+    queue.client.torrents.clear();
+    await queue.remove();
+
+    const message = await queue.undo();
+    await queue.service.poll();
+
+    expect(message).toContain("no longer in the download client");
+    expect(queue.downloads.findDownload(queue.id)?.status).toBe("deleted");
+  });
+
+  test("can be tried again when the client did not answer", async () => {
+    const queue = boot();
+    await queue.remove();
+    queue.client.reachable = false;
+
+    const message = await queue.undo();
+    expect(message).toContain("Try again");
+    expect(queue.downloads.findDownload(queue.id)?.status).toBe("deleted");
+    queue.client.reachable = true;
+    await queue.undo();
+
+    expect(queue.downloads.findDownload(queue.id)?.status).toBe("downloading");
+    expect(queue.client.added).toHaveLength(1);
+  });
+
+  test("does not add a release that was grabbed again meanwhile", async () => {
+    const queue = boot();
+    await queue.remove();
+    const removed = queue.downloads.findDownload(queue.id);
+    queue.downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: removed?.downloadClientId ?? 0,
+      releaseTitle: "Again",
+      clientId: HASH,
+      category: "movies",
+      status: "grabbed",
+      size: 0,
+    });
+
+    expect(await queue.undo()).toContain("already in the queue again");
+    expect(queue.client.added).toEqual([]);
+    expect(queue.downloads.findDownload(queue.id)?.status).toBe("deleted");
+  });
+});

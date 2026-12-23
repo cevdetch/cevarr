@@ -3,12 +3,12 @@ import type { Elysia, AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
-import type { DownloadService } from "../../core/downloads/service";
+import type { DownloadService, RestoreResult } from "../../core/downloads/service";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createReleasesRepository } from "../../core/releases";
-import { takeSnapshot, type UndoDownloadPayload } from "../../core/undo";
+import { registerSnapshot, takeSnapshot, type UndoDownloadPayload } from "../../core/undo";
 import { redirectWithFlash, type Flash } from "../flash";
 import { errorPage } from "./responses";
 import { libraryFor } from "../../core/libraries";
@@ -47,7 +47,7 @@ function undoDownloadFlash(
   if (snapshot.action === "removed") {
     return {
       type: "success",
-      message: `${title} restored to the queue. If its torrent was removed from the download client, retry it to download again.`,
+      message: `${title} restored to the queue.`,
     };
   }
   if (snapshot.action === "paused") {
@@ -89,6 +89,32 @@ function undoDownloadFlash(
   return {
     type: "success",
     message: `${title} returned to ${snapshot.previousStatus}.`,
+  };
+}
+
+/** Why a removed download stays removed. */
+function undoRefusedFlash(
+  snapshot: UndoDownloadPayload,
+  result: Exclude<RestoreResult, "restored">,
+): Flash {
+  const title = snapshot.releaseTitle;
+  if (result === "taken") {
+    return { type: "info", message: `${title} is already in the queue again.` };
+  }
+  if (result === "missing") {
+    return {
+      type: "error",
+      message: `${title} stays removed: its torrent is no longer in the download client. Search for the release to download it again.`,
+    };
+  }
+  return {
+    type: "error",
+    message: `${title} stays removed: the download client did not take the torrent back. Check that it is reachable, then try again.`,
+    action: {
+      href: `/undo/${registerSnapshot(snapshot)}`,
+      label: "Try again",
+      method: "post",
+    },
   };
 }
 
@@ -298,6 +324,18 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
             href: "/queue",
             label: "Back to queue",
           });
+        }
+        if (snapshot.action === "removed" && deps.downloadsService !== undefined) {
+          const result = await deps.downloadsService.restore(snapshot.downloadId, {
+            status: snapshot.previousStatus,
+            torrent: snapshot.torrent ?? null,
+          });
+          return redirectWithFlash(
+            "/queue",
+            result === "restored"
+              ? undoDownloadFlash(snapshot, undefined, null)
+              : undoRefusedFlash(snapshot, result),
+          );
         }
         let clientConfirmed: boolean | undefined;
         if (snapshot.action === "paused" && snapshot.previousStatus !== "paused") {

@@ -17,6 +17,7 @@ import { type GrabDecision, hasOtherDownloadInFlight } from "../releases/grab-de
 import {
   createQbittorrentAdapter,
   infoHashFromLink,
+  type RemovedTorrent,
   type TorrentInfo,
   TorrentRejectedError,
 } from "./qbittorrent";
@@ -48,6 +49,12 @@ export class GrabReservedError extends Error {
   }
 }
 
+/**
+ * "taken": the release was grabbed again meanwhile. "missing": there is
+ * nothing to add the torrent from. "failed": the client did not take it back.
+ */
+export type RestoreResult = "restored" | "taken" | "missing" | "failed";
+
 export interface DownloadService {
   readonly grab: (options: {
     readonly itemId: number;
@@ -63,6 +70,12 @@ export interface DownloadService {
   readonly pause: (downloadId: number) => Promise<void>;
   readonly resume: (downloadId: number) => Promise<void>;
   readonly delete: (downloadId: number, deleteFiles: boolean) => Promise<void>;
+  /** Removes the download, keeps its files, and returns what `restore` needs. */
+  readonly remove: (downloadId: number) => Promise<RemovedTorrent | null>;
+  readonly restore: (
+    downloadId: number,
+    options: { readonly status: string; readonly torrent: RemovedTorrent | null },
+  ) => Promise<RestoreResult>;
   /**
    * Remove every torrent belonging to an item from its download client.
    * With deleteFiles=true qBittorrent also deletes the torrent's files;
@@ -104,6 +117,9 @@ const COMPLETE_TORRENT_STATES = new Set([
 const STALLED_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 const TRANSITIONAL_TORRENT_STATES = new Set(["moving", "checkingUP", "checkingResumeData"]);
 const PAUSED_TORRENT_STATES = new Set(["pausedDL", "stoppedDL"]);
+
+/** Statuses of a download that the client has to have. */
+const NEEDS_TORRENT = new Set(["grabbed", "downloading", "paused", "completed"]);
 
 function mapRemotePath(mappings: DownloadClientRow["pathMapping"], remotePath: string): string {
   let best: { readonly remote: string; readonly local: string } | null = null;
@@ -532,6 +548,65 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     downloads.updateDownload(downloadId, { status: "deleted" });
   }
 
+  async function remove(downloadId: number): Promise<RemovedTorrent | null> {
+    const download = downloads.findDownload(downloadId);
+    if (download === null) {
+      return null;
+    }
+    let torrent: RemovedTorrent | null = null;
+    try {
+      torrent = await clientAdapter(download.downloadClientId).captureTorrent(download.clientId);
+    } catch (error) {
+      logger.warn("removed torrent could not be kept for undo", {
+        downloadId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    await del(downloadId, false);
+    return torrent;
+  }
+
+  async function restore(
+    downloadId: number,
+    { status, torrent }: { readonly status: string; readonly torrent: RemovedTorrent | null },
+  ): Promise<RestoreResult> {
+    const download = downloads.findDownload(downloadId);
+    if (download === null) {
+      return "missing";
+    }
+    const newest = downloads.findDownloadByClientId(download.clientId);
+    if (newest !== null && newest.id !== downloadId && isTaken(newest)) {
+      return "taken";
+    }
+    // The poller fails a running download whose torrent the client does not list.
+    if (torrent !== null || NEEDS_TORRENT.has(status)) {
+      try {
+        const adapter = clientAdapter(download.downloadClientId);
+        const torrents = await adapter.listTorrents();
+        const wanted = download.clientId.toLowerCase();
+        const listed = torrents.some((entry) => entry.hash.toLowerCase() === wanted);
+        if (!listed && torrent === null) {
+          return "missing";
+        }
+        if (!listed && torrent !== null) {
+          await adapter.restoreTorrent(torrent, status === "paused");
+        }
+      } catch (error) {
+        logger.error("removed torrent could not be added again", {
+          downloadId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        // Nothing was taken out of a client that could not be asked at the removal either.
+        if (torrent !== null) {
+          return "failed";
+        }
+      }
+    }
+    lastProgress.delete(downloadId);
+    downloads.updateDownload(downloadId, { status });
+    return "restored";
+  }
+
   async function deleteForItem(itemId: number, deleteFiles: boolean): Promise<void> {
     await Promise.all(
       downloads
@@ -735,6 +810,8 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     pause,
     resume,
     delete: del,
+    remove,
+    restore,
     deleteForItem,
     poll,
     clientAdapter,
