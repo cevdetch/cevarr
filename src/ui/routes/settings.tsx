@@ -314,6 +314,35 @@ export function metadataSettings(settings: SettingsService): string {
           </button>
         </div>
       </form>
+      <h3 class="card__title mt-4">MusicBrainz (music)</h3>
+      <p class="text-muted">
+        MusicBrainz needs no key. It asks applications for a way to reach their maintainer; leave
+        this empty and Cevarr sends only its own name and version.
+      </p>
+      <form method="post" action="/settings" class="form mt-4">
+        <input type="hidden" name="key" value="metadata.musicbrainzContact" />
+        <div class="form__field">
+          <label class="form__label" for="musicbrainz-contact">
+            Contact sent to MusicBrainz
+          </label>
+          <input
+            id="musicbrainz-contact"
+            name="value"
+            class="form__control"
+            type="text"
+            value={escapeHtml(settings.get("metadata.musicbrainzContact") ?? "")}
+            placeholder="Nothing is sent"
+          />
+          <p class="form__hint">
+            A web address or an e-mail address. It is sent with every request.
+          </p>
+        </div>
+        <div class="form__actions">
+          <button type="submit" class="button button--primary">
+            Save contact
+          </button>
+        </div>
+      </form>
       <p class="form__hint mt-4">
         Metadata is provided by TMDB. This product uses the TMDB API but is not endorsed or
         certified by TMDB.
@@ -1017,7 +1046,7 @@ export function qualityProfilesSettings(db: Database): string {
             <span class="table__mono">{String(profile.id)}</span>{" "}
             <strong>{escapeHtml(profile.name)}</strong>
           </td>
-          <td>{escapeHtml(profile.mediaType)}</td>
+          <td>{libraryFor(profile.mediaType).longLabel}</td>
           <td class="table__num">{String(profile.qualities.length)}</td>
           <td class="table__num">{String(profile.cutoff + 1)}</td>
           <td>

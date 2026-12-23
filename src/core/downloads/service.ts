@@ -7,6 +7,7 @@ import {
   type DownloadClientRow,
   type DownloadRepository,
   type DownloadRow,
+  IMPORT_WAITS,
   RETRY_REFUSED_REASON,
 } from "./types";
 import type { ImportPipeline } from "../import/service";
@@ -665,6 +666,9 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       }
       const result = await importPipeline.importDownload(download.id, { sourcePath });
       importFailures.delete(download.id);
+      if (download.error.startsWith(IMPORT_WAITS)) {
+        downloads.updateDownload(download.id, { error: "" });
+      }
       if (settings.get("imports.removeTorrentAfterImport") === "true") {
         const placed = new Set(result.files.map((file) => file.path));
         await cleanupImportedTorrent(
@@ -678,6 +682,9 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       const message = error instanceof Error ? error.message : String(error);
       if (importFailures.get(download.id) !== message) {
         importFailures.set(download.id, message);
+        if (message.startsWith(IMPORT_WAITS)) {
+          downloads.updateDownload(download.id, { error: message });
+        }
         logger.warn("auto import failed", {
           downloadId: download.id,
           sourcePath,

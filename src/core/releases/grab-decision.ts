@@ -16,11 +16,14 @@ import {
 import type { Logger } from "../logging";
 import type { SeenReleases } from "../seen-releases";
 import type { SettingsService } from "../settings";
-import { matchRelease, matchReplacement, translateEpisode } from "./matcher";
-import { namedEpisodes, parseQuality, parseRelease, qualityOf } from "./parser";
+import { createMusicRepository } from "../music/repository";
+import { translateEpisode } from "./matcher";
+import { createReleaseMatcher, type ReleaseMatcher } from "./matching";
+import { namedEpisodes, parseRelease, qualityOf } from "./parser";
 import { defaultProfileFor, effectiveDelayMinutes, findQuality, languageMatches } from "./quality";
 import { REASON_BELOW_CUTOFF, rankReleases } from "./ranking";
 import type { ReleasesRepository } from "./repository";
+import { parseQualityFor, parseReleaseFor } from "./rules";
 import type { QualityProfile, RankedRelease } from "./types";
 import { isLibraryModule, libraryFor, type LibraryModule } from "../libraries";
 
@@ -62,8 +65,13 @@ export interface GrabDecision {
     releases: readonly Release[],
     options?: { readonly itemId?: number },
   ) => GrabPlan;
-  /** All releases ranked under the item's profile, for manual search. No matching or wanted check. */
+  /**
+   * All releases ranked under the item's profile, for manual search. No wanted
+   * check; a release that is not the album is turned down with the reason.
+   */
   readonly rank: (itemId: number, releases: readonly Release[]) => readonly RankedRelease[];
+  /** What to search indexers for to find an item that is wanted as a whole. */
+  readonly queries: (item: ItemRow) => readonly string[];
   /** Best stand-in for a failed download, or null. */
   readonly replacement: (itemId: number, options: ReplacementOptions) => Release | null;
 }
@@ -252,10 +260,15 @@ export function releaseGuid(release: Release): string {
   return release.guid ?? release.infohash ?? release.title;
 }
 
+function turnedDown(entry: RankedRelease, reason: string): RankedRelease {
+  return { ...entry, accepted: false, reason };
+}
+
 export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
   const { db, library, releases, downloads, indexers, seenReleases, settings, logger } = options;
   const now = options.now ?? ((): Date => new Date());
   const mediaFiles = createMediaFilesRepository(db);
+  const music = createMusicRepository(db);
   const reportedSeries = new Set<number>();
 
   function profileFor(item: ItemRow): QualityProfile {
@@ -287,13 +300,19 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
    * download's title; -1 when neither is known or either is outside the ladder.
    */
   function ladderIndex(file: MediaFileRow, profile: QualityProfile): number {
+    const { mediaType } = profile;
     const own =
       file.quality === null
-        ? qualityOf(parseRelease(path.basename(file.relativePath)))
-        : parseQuality(file.quality);
+        ? qualityOf(parseReleaseFor(mediaType, path.basename(file.relativePath)))
+        : parseQualityFor(mediaType, file.quality);
+    // The quality of an audio file is measured, so its title cannot know better.
+    if (libraryFor(mediaType).media === "audio" && own !== null) {
+      return findQuality(profile, own);
+    }
     const source =
       file.sourceDownloadId === null ? null : downloads.findDownload(file.sourceDownloadId);
-    const released = source === null ? null : qualityOf(parseRelease(source.releaseTitle));
+    const released =
+      source === null ? null : qualityOf(parseReleaseFor(mediaType, source.releaseTitle));
     const indexes = [own, released].flatMap((quality) =>
       quality === null ? [] : [findQuality(profile, quality)],
     );
@@ -313,11 +332,17 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     return best > profile.cutoff ? best : null;
   }
 
+  /** Whether the day an album comes out is known and still ahead. */
+  function isUnreleased(item: ItemRow): boolean {
+    const date = music.findAlbum(item.id)?.releaseDate ?? "";
+    return date > now().toISOString().slice(0, date.length);
+  }
+
   function wholeItemTargets(item: ItemRow): readonly GrabTarget[] {
     const busy = downloads
       .listDownloadsByItem(item.id)
       .some((row) => IN_FLIGHT_STATUSES.has(row.status));
-    if (busy) {
+    if (busy || isUnreleased(item)) {
       return [];
     }
     const files = mediaFiles.findMediaFilesByItem(item.id);
@@ -447,12 +472,12 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
   function groupByTarget(
     module: LibraryModule,
     found: readonly Release[],
-    candidates: readonly ItemRow[],
+    context: { readonly candidates: readonly ItemRow[]; readonly matcher: ReleaseMatcher },
   ): Iterable<{ readonly item: ItemRow; readonly target: GrabTarget; readonly found: Release[] }> {
     const loaded = new Map<number, ReturnType<typeof loadItem>>();
     const groups = new Map<string, { item: ItemRow; target: GrabTarget; found: Release[] }>();
     for (const release of found) {
-      const item = matchRelease(release, candidates, module);
+      const item = context.matcher.find(release, context.candidates, module);
       if (item === null) {
         continue;
       }
@@ -491,6 +516,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       (item) => itemId === undefined || item.id === itemId,
     );
     const blocklisted = blocklist();
+    const matcher = createReleaseMatcher(music);
     // A multi-episode release could replace files of episodes that are not wanted.
     const usable = found.filter(
       (release) =>
@@ -515,7 +541,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       return first !== undefined;
     };
 
-    for (const group of groupByTarget(module, usable, candidates)) {
+    for (const group of groupByTarget(module, usable, { candidates, matcher })) {
       const { item, target } = group;
       const profile = profileFor(item);
       const ranked = rankUnder(profile, group.found, { blocklisted, rows });
@@ -527,7 +553,13 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       );
       const planned = grab(
         target,
-        acceptable.map((entry) => entry.release),
+        acceptable
+          .map((entry) => entry.release)
+          // A sort keeps the order of equals: a wrong year only comes last.
+          .toSorted(
+            (left, right) =>
+              Number(matcher.yearFits(item, right)) - Number(matcher.yearFits(item, left)),
+          ),
       );
       if (planned || upgradeFrom !== null) {
         continue;
@@ -561,9 +593,19 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
 
   function rank(itemId: number, found: readonly Release[]): readonly RankedRelease[] {
     const item = library.findItemById(itemId);
-    return item === null
-      ? []
-      : rankUnder(profileFor(item), found, { blocklisted: blocklist(), rows: indexers.enabled() });
+    if (item === null) {
+      return [];
+    }
+    const matcher = createReleaseMatcher(music);
+    return rankUnder(profileFor(item), found, {
+      blocklisted: blocklist(),
+      rows: indexers.enabled(),
+    })
+      .map((entry) => {
+        const reason = matcher.refusal(item, entry.release);
+        return reason === null ? entry : turnedDown(entry, reason);
+      })
+      .toSorted((left, right) => Number(right.accepted) - Number(left.accepted));
   }
 
   function replacement(itemId: number, replacementOptions: ReplacementOptions): Release | null {
@@ -573,11 +615,12 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       return null;
     }
     const excluded = new Set([...blocklist(), currentTitle, ...excludeTitles]);
+    const matcher = createReleaseMatcher(music);
     const ranked = rankUnder(
       profileFor(item),
       found.filter(
         (release) =>
-          matchReplacement(item, currentTitle, release) &&
+          matcher.replaces(item, currentTitle, release) &&
           !(isByEpisode(item) && isMultiEpisode(release.title)),
       ),
       { blocklisted: excluded, rows: indexers.enabled() },
@@ -586,5 +629,11 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     return best?.release ?? null;
   }
 
-  return { wantedTargets, plan, rank, replacement };
+  return {
+    wantedTargets,
+    plan,
+    rank,
+    queries: (item) => createReleaseMatcher(music).queries(item),
+    replacement,
+  };
 }

@@ -3,7 +3,7 @@
  * file can depend on it without creating a cycle.
  */
 
-export type LibraryItemType = "movie" | "series";
+export type LibraryItemType = "movie" | "series" | "album";
 
 /** Whether an item is downloaded as one thing, or episode by episode. */
 export type WantedAs = "item" | "episodes";
@@ -29,6 +29,8 @@ export interface LibraryDefinition {
   /** What is counted as wanted. */
   readonly wantedNoun: string;
   readonly addLabel: string;
+  /** What the two halves of a quality are called. */
+  readonly qualityLabels: { readonly resolution: string; readonly source: string };
   readonly media: "video" | "audio";
   readonly wantedAs: WantedAs;
   /** Torznab categories a search asks for; empty asks for everything. */
@@ -50,6 +52,7 @@ const movies: LibraryDefinition = Object.freeze({
   countLabel: "Movies",
   wantedNoun: "movies",
   addLabel: "Add a film",
+  qualityLabels: { resolution: "Resolution", source: "Source" },
   media: "video",
   wantedAs: "item",
   searchCategories: [],
@@ -83,6 +86,7 @@ const tv: LibraryDefinition = Object.freeze({
   countLabel: "Series",
   wantedNoun: "episodes",
   addLabel: "Add TV",
+  qualityLabels: { resolution: "Resolution", source: "Source" },
   media: "video",
   wantedAs: "episodes",
   searchCategories: [],
@@ -108,7 +112,42 @@ const tv: LibraryDefinition = Object.freeze({
   },
 });
 
-export const LIBRARIES = Object.freeze({ movies, tv });
+const music: LibraryDefinition = Object.freeze({
+  itemType: "album",
+  noun: "album",
+  pluralNoun: "albums",
+  shortLabel: "Music",
+  longLabel: "Music",
+  countLabel: "Albums",
+  wantedNoun: "albums",
+  addLabel: "Add music",
+  qualityLabels: { resolution: "Format", source: "Grade" },
+  media: "audio",
+  wantedAs: "item",
+  // The names of albums are too short to search among films and games.
+  searchCategories: ["3000"],
+  basePath: "/music",
+  downloadCategory: "music",
+  downloadCategoryLabel: "Music category",
+  downloadCategoryEnv: "CEVARR_DOWNLOAD_CLIENT_CATEGORY_MUSIC",
+  namingTemplate: "{{artist}}/{{album}} ({{year}})/{{disc}}{{track:2}} - {{title}}.{{ext}}",
+  defaultQualityProfile: {
+    name: "Lossless, MP3 meanwhile",
+    qualities: [
+      { resolution: "FLAC", source: "16bit" },
+      { resolution: "FLAC", source: "24bit" },
+      { resolution: "MP3", source: "320" },
+      { resolution: "MP3", source: "V0" },
+    ],
+    codecPreference: [],
+    hdrPreference: [],
+    languages: [],
+    cutoff: 1,
+    qualityDelays: [0, 0, 1440, 1440],
+  },
+});
+
+export const LIBRARIES = Object.freeze({ movies, tv, music });
 
 export type LibraryModule = keyof typeof LIBRARIES;
 
@@ -121,8 +160,8 @@ export const LIBRARY_MODULES: readonly LibraryModule[] = Object.keys(LIBRARIES).
   (key): key is LibraryModule => isLibraryModule(key),
 );
 
-/** Every library module in navigation order, TV first. */
-export const NAV_ORDER_MODULES: readonly LibraryModule[] = LIBRARY_MODULES.toReversed();
+/** Every library module in navigation order. */
+export const NAV_ORDER_MODULES: readonly LibraryModule[] = ["tv", "movies", "music"];
 
 /** The library modules whose files are videos, in navigation order. */
 export const VIDEO_MODULES: readonly LibraryModule[] = NAV_ORDER_MODULES.filter(

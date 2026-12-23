@@ -1,6 +1,28 @@
 import { asString, badge, cx, emptyState, escapeHtml, formatBytes, frameCode } from "./html";
 import { libraryFor, type LibraryModule } from "../core/libraries";
 
+/** Words of the shared pages that differ between libraries. */
+const WORDS: Record<
+  LibraryModule,
+  { readonly back: string; readonly search: string; readonly path: string }
+> = {
+  movies: {
+    back: "movies",
+    search: "The Matrix 1080p",
+    path: "/downloads/The Matrix (1999)/The.Matrix.1999.1080p.mkv",
+  },
+  tv: {
+    back: "TV",
+    search: "Breaking Bad S01E01",
+    path: "/downloads/Show Name/Show.Name.S01E01.mkv",
+  },
+  music: {
+    back: "music",
+    search: "Radiohead OK Computer FLAC",
+    path: "/downloads/Radiohead - OK Computer (1997) [FLAC]",
+  },
+};
+
 const FILTER_LABELS: Record<string, string> = {
   all: "All",
   monitored: "Monitored",
@@ -117,6 +139,8 @@ export function libraryPagination(options: {
 export interface LibraryListPageItem {
   readonly id: number;
   readonly title: string;
+  /** Who it is by, for libraries where the title does not say it. */
+  readonly by?: string;
   readonly year: number | null;
   readonly status: string;
   readonly monitor: boolean;
@@ -128,6 +152,10 @@ export interface LibraryListPageOptions {
   readonly title: string;
   readonly itemLabel: string;
   readonly itemLabelPlural: string;
+  /** The add button, when it is not "Add a" and the item. */
+  readonly addLabel?: string;
+  /** Links shown above the list. */
+  readonly tabs?: string;
   readonly module: LibraryModule;
   readonly filter: string;
   readonly query: string | null;
@@ -151,6 +179,8 @@ export function libraryListPage(options: LibraryListPageOptions): string {
     limit,
     offset,
     error,
+    tabs,
+    addLabel = `Add a ${itemLabel}`,
   } = options;
 
   const rows = items
@@ -169,6 +199,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
           <td>
             <a href={`/${module}/${String(item.id)}`}>{escapeHtml(item.title)}</a>
             <span class="table__sub">
+              {item.by === undefined ? undefined : `${escapeHtml(item.by)} · `}
               {item.year === null ? "Year unknown" : String(item.year)}
               {item.monitor ? undefined : " · unmonitored"}
             </span>
@@ -193,6 +224,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
   return asString(
     <article class="card">
       {librarySectionHead(title, `${String(total)} ${itemLabelPlural}`)}
+      {tabs}
       {error === null ? undefined : (
         <p class="form__error" role="alert">
           {escapeHtml(error)}
@@ -225,7 +257,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
             class="button button--primary"
             href={`/${module}/add?query=${encodeURIComponent(query ?? "")}&filter=${encodeURIComponent(filter)}`}
           >
-            Add a {itemLabel}
+            {addLabel}
           </a>
         </div>
       </div>
@@ -238,10 +270,10 @@ export function libraryListPage(options: LibraryListPageOptions): string {
             description:
               query !== null && query.trim() !== ""
                 ? `Nothing in ${itemLabelPlural} matches "${query.trim()}".`
-                : `Add a ${itemLabel} and Cevarr will track ${itemLabelPlural} against your indexers.`,
+                : `${addLabel} and Cevarr will track ${itemLabelPlural} against your indexers.`,
             action: {
               href: `/${module}/add?query=${encodeURIComponent(query ?? "")}&filter=${encodeURIComponent(filter)}`,
-              label: `Add a ${itemLabel}`,
+              label: addLabel,
             },
           })
         : asString(
@@ -445,7 +477,7 @@ export function libraryImportFormPage(options: LibraryImportFormPageOptions): st
             required
             aria-invalid={error === null ? undefined : "true"}
             aria-describedby={error === null ? undefined : "import-source-path-error"}
-            placeholder={`e.g. ${module === "tv" ? "/downloads/Show Name/Show.Name.S01E01.mkv" : "/downloads/The Matrix (1999)/The.Matrix.1999.1080p.mkv"}`}
+            placeholder={`e.g. ${WORDS[module].path}`}
           />
           <p class="form__hint">A file or a directory. Directories are imported recursively.</p>
         </div>
@@ -480,7 +512,7 @@ export function libraryImportFormPage(options: LibraryImportFormPageOptions): st
           )}
       <p class="form__hint mt-4">
         <a href={`/${module}/${String(itemId)}`}>Back to {itemLabelTitle}</a> ·{" "}
-        <a href={`/${module}`}>Back to {module === "tv" ? "TV" : "movies"}</a>
+        <a href={`/${module}`}>Back to {WORDS[module].back}</a>
       </p>
     </article>,
   );
@@ -620,8 +652,8 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
                 <thead>
                   <tr>
                     <th class="table__num">#</th>
-                    <th>Resolution</th>
-                    <th>Source</th>
+                    <th>{libraryFor(module).qualityLabels.resolution}</th>
+                    <th>{libraryFor(module).qualityLabels.source}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -671,7 +703,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             aria-describedby={error === null ? undefined : "search-query-error"}
             type="search"
             value={query ?? ""}
-            placeholder={`e.g. ${module === "tv" ? "Breaking Bad S01E01" : "The Matrix 1080p"}`}
+            placeholder={`e.g. ${WORDS[module].search}`}
           />
           <p class="form__hint">Passed to every enabled indexer. Accepted releases sort first.</p>
         </div>
@@ -755,8 +787,8 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             </div>,
           )}
       <p class="form__hint mt-4">
-        <a href={`/${module}/${String(itemId)}`}>Back to {module === "tv" ? "series" : "movie"}</a>{" "}
-        · <a href={`/${module}`}>Back to {module === "tv" ? "TV" : "movies"}</a>
+        <a href={`/${module}/${String(itemId)}`}>Back to {libraryFor(module).noun}</a> ·{" "}
+        <a href={`/${module}`}>Back to {WORDS[module].back}</a>
       </p>
     </article>,
   );

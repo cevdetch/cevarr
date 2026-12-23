@@ -24,6 +24,7 @@ services:
       CEVARR_DOWNLOAD_CLIENT_PASSWORD: "${QBT_PASSWORD:-}"
       CEVARR_DOWNLOAD_CLIENT_CATEGORY_MOVIES: "movies"
       CEVARR_DOWNLOAD_CLIENT_CATEGORY_TV: "tv"
+      CEVARR_DOWNLOAD_CLIENT_CATEGORY_MUSIC: "music"
       # qBittorrent's path for the shared tree, then Cevarr's.
       CEVARR_DOWNLOAD_CLIENT_PATH_MAPPING: "/downloads:/media"
     volumes:
@@ -32,6 +33,8 @@ services:
       # even on the same disk. Library roots are the qBittorrent category folders:
       #   ~/cevarr/downloads/movies  (/downloads/movies there, /media/movies here)
       #   ~/cevarr/downloads/tv      (/downloads/tv there, /media/tv here)
+      # Music has a folder of its own, ~/cevarr/downloads/albums (/media/albums here):
+      # beside the downloads in /media/music, a player would list every album twice.
       # Symlink ~/cevarr/movies -> downloads/movies and ~/cevarr/tv -> downloads/tv
       # on the host so Jellyfin can mount ~/cevarr/movies etc. directly.
       - ${CEVARR_ROOT:-~/cevarr}/downloads:/media
@@ -77,8 +80,8 @@ services:
     volumes:
       - ${CEVARR_ROOT:-~/cevarr}/jackett:/config
 
-  # Optional: Jellyfin media server. Point it at /media/movies and /media/tv so it
-  # can play what Cevarr imports. Add the libraries at http://localhost:8096.
+  # Optional: Jellyfin media server. Point it at /media/movies, /media/tv and
+  # /media/albums so it can play what Cevarr imports. Add the libraries at http://localhost:8096.
   jellyfin:
     image: lscr.io/linuxserver/jellyfin:latest
     container_name: jellyfin
@@ -95,3 +98,4 @@ services:
       - ${CEVARR_ROOT:-~/cevarr}/jellyfin:/config
       - ${CEVARR_ROOT:-~/cevarr}/downloads/movies:/media/movies:ro
       - ${CEVARR_ROOT:-~/cevarr}/downloads/tv:/media/tv:ro
+      - ${CEVARR_ROOT:-~/cevarr}/downloads/albums:/media/albums:ro

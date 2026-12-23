@@ -11,8 +11,12 @@ function dataString(data: Record<string, unknown>, key: string): string | undefi
   return undefined;
 }
 
-/** Said only of a copy that replaced a hardlink, not of one that was chosen. */
+/** Why files were copied; nothing for a copy that was chosen in the settings. */
 function copyNote(data: Record<string, unknown>): string[] {
+  const corrected = Number(data["correctedCount"] ?? 0);
+  if (corrected > 0) {
+    return [`(tags corrected in ${String(corrected)} ${corrected === 1 ? "copy" : "copies"})`];
+  }
   return data["requestedMode"] === "hardlink" && data["mode"] === "copy"
     ? ["(copied, a hardlink was not possible)"]
     : [];

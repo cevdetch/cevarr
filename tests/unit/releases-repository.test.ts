@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
+import { libraryFor } from "../../src/core/libraries";
 import { runMigrations } from "../../src/core/migrations";
 import { createReleasesRepository } from "../../src/core/releases/repository";
 import { defaultMovieProfile, defaultTvProfile } from "../../src/core/releases/quality";
@@ -40,13 +41,21 @@ describe("ReleasesRepository", () => {
     expect(created.mediaType).toBe("tv");
     expect(created.qualities.length).toBeGreaterThan(0);
 
-    // Migration 0005 seeds 2 default profiles plus the created one.
+    // The migrations seed one profile for movies, one for TV and four for music.
     const profiles = repository.listQualityProfiles();
-    expect(profiles.length).toBe(3);
+    expect(profiles.length).toBe(7);
 
     const byMedia = repository.listQualityProfilesByMediaType("tv");
     expect(byMedia.length).toBe(2);
     expect(repository.listQualityProfilesByMediaType("movies").length).toBe(1);
+    const music = repository.listQualityProfilesByMediaType("music");
+    expect(music.map((profile) => profile.name)).toEqual([
+      "Hi-Res",
+      "Lossless",
+      "Lossless, MP3 meanwhile",
+      "MP3",
+    ]);
+    expect(music[2]).toMatchObject(libraryFor("music").defaultQualityProfile);
 
     const found = repository.findQualityProfile(created.id);
     expect(found?.name).toBe("TV Standard");

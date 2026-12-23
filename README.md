@@ -1,8 +1,8 @@
 # Cevarr
 
-Self-hosted media automation that replaces the arr stack (Sonarr/Radarr) for a single admin.
+Self-hosted media automation that replaces the arr stack (Sonarr/Radarr/Lidarr) for a single admin.
 
-One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series and movies, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. Optional modules download subtitles and keep Jellyfin up to date.
+One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series, movies and music albums, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. Optional modules download subtitles and keep Jellyfin up to date.
 
 ## Stack
 
@@ -52,7 +52,7 @@ docker run -d \
 `compose.yaml` runs Cevarr next to qBittorrent and shares one media tree:
 
 ```sh
-mkdir -p ~/cevarr/{data,qbittorrent,downloads/movies,downloads/tv}
+mkdir -p ~/cevarr/{data,qbittorrent,downloads/movies,downloads/tv,downloads/music,downloads/albums}
 ln -sfn downloads/movies ~/cevarr/movies
 ln -sfn downloads/tv ~/cevarr/tv
 docker compose up -d --build
@@ -63,7 +63,8 @@ Media layout: qBittorrent categories `movies` and `tv` save to
 tree; Cevarr mounts that tree once, as `/media`, so the same folders are its
 libraries `/media/movies` and `/media/tv` and an import is a hardlink. The
 `~/cevarr/movies` and `~/cevarr/tv` symlinks let Jellyfin (or any other
-container) mount the libraries without knowing the category layout. Cevarr creates the qBittorrent category (with its
+container) mount the libraries without knowing the category layout. Music is downloaded
+to `/downloads/music` and imported to `/media/albums`, see [Music](#music). Cevarr creates the qBittorrent category (with its
 save path) automatically on the first grab per module.
 
 The stack tracks `ghcr.io/hotio/qbittorrent:latest`; run `docker compose pull` and
@@ -94,10 +95,10 @@ it. Then:
 1. In qBittorrent, set Options → Downloads → Default Save Path to `/downloads`
    (the shared volume) and set
    Options → Connection → Listening Port to `6881` (the port compose publishes).
-   Cevarr creates the `movies`/`tv` categories (save paths `/downloads/movies`,
-   `/downloads/tv`) automatically on the first grab.
+   Cevarr creates the `movies`/`tv`/`music` categories (save paths `/downloads/movies`,
+   `/downloads/tv`, `/downloads/music`) automatically on the first grab.
 2. In Cevarr, add the download client with base URL `http://qbittorrent:9999`,
-   the qBittorrent credentials, categories `movies`/`tv`, and the path mapping
+   the qBittorrent credentials, categories `movies`/`tv`/`music`, and the path mapping
    `/downloads` → `/media`. On a new installation `compose.yaml` has already added
    this client; only the password may be missing.
 
@@ -147,6 +148,45 @@ the reliable way to reach the big sites.
 
 Tag releases for a movie is searched as "`<title> <year>`", so titles from TMDB
 map onto indexer queries directly.
+
+## Music
+
+The music module replaces Lidarr. Artists and albums come from [MusicBrainz](https://musicbrainz.org), covers from the [Cover Art Archive](https://coverartarchive.org); neither needs an account.
+
+A new installation offers it in setup. An existing one:
+
+1. Create the library folder: `mkdir -p ~/cevarr/downloads/{music,albums}`.
+2. Add `"music"` to `modules` in `$CEVARR_DATA_DIR/cevarr.config.json` and restart.
+3. In Settings → Root folders, add `/media/albums` for Music. Do not use `/media/music`: the downloads are there, and a player would list every album twice.
+4. In Jellyfin, add a music library for the same folder. `compose.yaml` mounts it as `/media/albums`.
+5. Open Music → Add music, search for an artist, and choose the albums.
+
+Any Torznab indexer with audio categories works, also through Prowlarr or Jackett. Searches ask for category 3000.
+
+### Quality
+
+An artist has a quality profile for its new albums, and each album can have another one.
+
+| Profile                 | Takes                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------ |
+| Lossless, MP3 meanwhile | FLAC at once. An MP3 only after a day without a FLAC, replaced by a FLAC later |
+| Lossless                | FLAC only                                                                      |
+| Hi-Res                  | 24 bit FLAC; 16 bit after a day, replaced by 24 bit later                      |
+| MP3                     | MP3 320, V0 or 256                                                             |
+
+Settings → Quality profiles changes them or adds others: every quality gets a rank or is left out. After an import the quality is read from the files, not from the release title.
+
+### Import
+
+An album is imported when every track has its file. The files decide which edition it is, unless you chose one on the album page. A download that does not fit waits, and the album page says why; there you choose the edition and the track of each file.
+
+Files whose tags name the right album, artist, title and numbers are hardlinked. Others are copied and the copy gets the right tags, so a file that is being seeded never changes. Tags are written to FLAC, MP3 and M4A; other formats keep theirs. Files are named `Artist/Album (Year)/01 - Title.flac`; the naming template in the settings is for videos.
+
+One file for a whole album with a CUE sheet is not split, and discographies are not taken.
+
+### What is sent to MusicBrainz
+
+Searches send the artist name you type; lookups send MusicBrainz ids. Requests carry Cevarr's name and version, and a contact only if you enter one in Settings → Metadata. Cevarr asks at most once a second, so a large catalogue takes a moment.
 
 ## Subtitles
 
@@ -210,10 +250,10 @@ A search sends the title, the year, the season of an episode, and the wanted lan
 `$CEVARR_DATA_DIR/cevarr.config.json`:
 
 ```json
-{ "modules": ["tv", "movies", "subtitles", "jellyfin"] }
+{ "modules": ["tv", "movies", "music", "subtitles", "jellyfin"] }
 ```
 
-- `modules` lists the activated module ids (`tv`, `movies`, `subtitles`, `jellyfin`).
+- `modules` lists the activated module ids (`tv`, `movies`, `music`, `subtitles`, `jellyfin`).
 - First boot with no admin serves `/setup`; setup creates the admin and writes this file.
 - Changing modules means editing this file and restarting. Settings shows activation and the restart requirement.
 
@@ -274,7 +314,7 @@ bun run verify     # test + typecheck + lint + format check (the gate)
 ## Architecture summary
 
 - **Core**: shared services — auth, settings, scheduling, indexers, download clients, queue, history, calendar.
-- **Modules**: install-time optional feature areas. v1 ships TV, movies, and subtitles; each declares routes, nav, jobs, events, and settings through a typed manifest.
+- **Modules**: install-time optional feature areas. TV, movies, music, subtitles and Jellyfin; each declares routes, nav, jobs, events, and settings through a typed manifest.
 - **Automation loop**: add item → search → grab → download → import → upgrade.
 - **Data**: single SQLite file; migrations are raw SQL, applied per `(scope, version)`, idempotent and additive.
 

@@ -1,0 +1,362 @@
+/* eslint-disable import/max-dependencies -- the test wires the services under test */
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import {
+  createApp,
+  createDownloadRepository,
+  createDownloadService,
+  createImportPipeline,
+  createLogger,
+  createReleasesRepository,
+  createSeenReleases,
+  createSettingsService,
+  runMigrations,
+} from "../../src/core";
+import { createAlbumImporter } from "../../src/core/import/audio/album";
+import { createMusicRepository } from "../../src/core/music/repository";
+import { createIndexerRegistry } from "../../src/core/indexers/registry";
+import { createLibraryRepository } from "../../src/core/library/repository";
+import { createTmdbClient } from "../../src/core/metadata/tmdb";
+import type { MusicDeps } from "../../src/core/modules";
+import type { ReleaseGroup } from "../../src/core/metadata/musicbrainz";
+import { ALL_MODULES } from "../../src/modules";
+import { musicRoutes } from "../../src/modules/music/routes";
+import { createMusicService, type MusicService } from "../../src/modules/music/service";
+import { withShellRoutes } from "../../src/ui/routes";
+import { flac } from "../fixtures/audio";
+import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { testGrabDecision } from "../fixtures/grab-decision";
+import { discardLogLine } from "../fixtures/logs";
+import { loadCoreMigrations } from "../fixtures/migrations";
+import { ARTIST_ID, edition, fakeMusicBrainz, releaseGroup, track } from "../fixtures/music";
+
+const databases: TestDatabase[] = [];
+
+afterEach(() => {
+  for (const database of databases.splice(0)) {
+    database.close();
+  }
+});
+
+const standard = edition("standard", [track(1, "World in My Eyes"), track(2, "Halo")]);
+const deluxe = edition("deluxe", [...standard.tracks, track(3, "Dangerous")], {
+  date: "2016",
+  disambiguation: "deluxe",
+});
+
+interface Boot {
+  readonly get: (path: string) => Promise<Response>;
+  readonly post: (
+    path: string,
+    fields?: readonly (readonly [string, string])[],
+  ) => Promise<Response>;
+  readonly service: MusicService;
+  readonly deps: MusicDeps;
+  readonly groups: ReleaseGroup[];
+}
+
+function boot(): Boot {
+  const database = createTestDatabase("cevarr-music-pages-");
+  databases.push(database);
+  const { db } = database;
+  runMigrations(db, loadCoreMigrations());
+  const logger = createLogger({ level: "error", sink: discardLogLine });
+  const settings = createSettingsService(db, [
+    { key: "app.name", default: "Cevarr" },
+    { key: "general.timezone", default: "UTC" },
+    { key: "metadata.tmdbApiKey", default: "", secret: true },
+    { key: "indexers.maxConcurrentSearches", default: "3" },
+    { key: "indexers.searchTimeoutMs", default: "15000" },
+    { key: "indexers.disableAfterFailures", default: "3" },
+    { key: "indexers.resultCacheMs", default: "60000" },
+  ]);
+  const library = createLibraryRepository(db);
+  const musicFolder = path.join(database.directory, "music");
+  mkdirSync(musicFolder);
+  library.addRootFolder("music", musicFolder);
+  const releases = createReleasesRepository(db);
+  const downloads = createDownloadRepository(db);
+  const groups = [
+    releaseGroup("ultra", "Ultra", { firstReleaseDate: "1997-04-14" }),
+    releaseGroup("violator", "Violator <1990>"),
+    releaseGroup("live", "101", { secondaryTypes: ["Live"], firstReleaseDate: "1989" }),
+  ];
+  const musicbrainz = fakeMusicBrainz({ groups: () => groups, editions: [standard, deluxe] });
+  const deps: MusicDeps = {
+    db,
+    logger,
+    settings,
+    library,
+    releases,
+    downloads,
+    downloadsService: createDownloadService({ db, downloads, library, releases, settings, logger }),
+    indexers: createIndexerRegistry(db, logger, settings),
+    importPipeline: createImportPipeline({
+      db,
+      downloads,
+      library,
+      settings,
+      albums: createAlbumImporter({ library, music: createMusicRepository(db), musicbrainz }),
+    }),
+    seenReleases: createSeenReleases(db),
+    grabDecision: testGrabDecision(db),
+    musicbrainz,
+  };
+  const app = createApp({ db, logger, version: "0.1.0" });
+  app.use(
+    withShellRoutes(app, {
+      db,
+      logger,
+      settings,
+      metadata: createTmdbClient({ db, settings, logger }),
+      nav: [],
+      modules: ALL_MODULES,
+    }),
+  );
+  app.use(musicRoutes(deps));
+  return {
+    deps,
+    groups,
+    service: createMusicService(deps),
+    get: async (address): Promise<Response> => {
+      const response = await app.handle(new Request(`http://localhost${address}`));
+      return response;
+    },
+    post: async (address, fields = []): Promise<Response> => {
+      const body = new URLSearchParams();
+      for (const [name, value] of fields) {
+        body.append(name, value);
+      }
+      const response = await app.handle(
+        new Request(`http://localhost${address}`, { method: "POST", body }),
+      );
+      return response;
+    },
+  };
+}
+
+async function text(response: Promise<Response>): Promise<string> {
+  const answer = await response;
+  return answer.text();
+}
+
+/** The routes read albums in the background; this waits until all have a track list. */
+async function albumsRead({ service }: Boot): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (service.music.listAlbums().every((album) => album.editionId !== null)) {
+      return;
+    }
+    // eslint-disable-next-line no-await-in-loop -- polls work that runs elsewhere
+    await Bun.sleep(5);
+  }
+  throw new Error("The albums were not read");
+}
+
+function undoPath(response: Response): string {
+  const cookie = decodeURIComponent(response.headers.get("set-cookie") ?? "");
+  return /\/undo\/[0-9a-f-]+/u.exec(cookie)?.[0] ?? "";
+}
+
+async function addWith(app: Boot, albums: string): Promise<number> {
+  const response = await app.post(`/music/add/${ARTIST_ID}`, [
+    ["albums", albums],
+    ["follow", "new"],
+    ["rootFolderId", "1"],
+    ["qualityProfileId", "999"],
+  ]);
+  expect(response.headers.get("location")).toBe("/music/artists/1");
+  await albumsRead(app);
+  return 1;
+}
+
+describe("music pages", () => {
+  test("an artist is searched, configured and added", async () => {
+    const app = boot();
+    expect(await text(app.get("/music/artists"))).toContain("No artists yet");
+    expect(await text(app.get("/music/add?query=depeche"))).toContain(`/music/add/${ARTIST_ID}`);
+    expect(await text(app.get(`/music/add/${ARTIST_ID}`))).toContain("All studio albums");
+
+    await addWith(app, "latest");
+    const artist = app.service.music.findArtist(1);
+    // A profile that was never on offer is not stored.
+    expect(artist).toMatchObject({ follow: "new", rootFolderId: 1, qualityProfileId: null });
+    expect(app.service.music.listAlbums()).toHaveLength(1);
+    expect(await text(app.get("/music"))).toContain("Ultra");
+    expect(await text(app.get("/music/add?query=depeche"))).toContain("In library");
+  });
+
+  test("all studio albums leave live records out", async () => {
+    const app = boot();
+    await addWith(app, "albums");
+    const inLibrary = app.service.music.listCatalogue(1).filter((entry) => entry.itemId !== null);
+    expect(inLibrary.map((entry) => entry.providerId)).toEqual(["ultra", "violator"]);
+  });
+
+  test("selected albums become wanted, with escaped titles and tracks", async () => {
+    const app = boot();
+    await addWith(app, "none");
+    const page = await text(app.get("/music/artists/1"));
+    expect(page).toContain("Violator &lt;1990&gt;");
+    // Inside a quoted attribute the angle brackets are harmless.
+    expect(page.replaceAll(/[=]"[^"]*"/gu, "")).not.toContain("Violator <1990>");
+
+    await app.post("/music/artists/1/want", [
+      ["albums", "violator"],
+      ["albums", "live"],
+      ["albums", "unknown"],
+    ]);
+    await albumsRead(app);
+    const [album] = app.service.music.listAlbums();
+    expect(app.service.music.listAlbums()).toHaveLength(2);
+    const html = await text(app.get(`/music/${String(album?.itemId)}`));
+    expect(html).toContain("World in My Eyes");
+    expect(html).toContain("No file");
+  });
+
+  test("a followed artist gets new albums, not old ones that were missing", async () => {
+    const app = boot();
+    await addWith(app, "none");
+    const today = new Date().toISOString().slice(0, 10);
+    app.groups.push(
+      releaseGroup("new", "Memento", { firstReleaseDate: today }),
+      releaseGroup("old", "Forgotten", { firstReleaseDate: "1985" }),
+    );
+    await app.post("/music/artists/1/refresh");
+    await albumsRead(app);
+    const wanted = app.service.music.listCatalogue(1).filter((entry) => entry.itemId !== null);
+    expect(wanted.map((entry) => entry.providerId)).toEqual(["new"]);
+  });
+
+  test("an edition can be chosen and given back", async () => {
+    const app = boot();
+    await addWith(app, "latest");
+    const [album] = app.service.music.listAlbums();
+    const base = `/music/${String(album?.itemId)}`;
+    expect(await text(app.get(`${base}/editions`))).toContain("deluxe");
+    await app.post(`${base}/editions`, [["editionId", "deluxe"]]);
+    expect(await text(app.get(base))).toContain("Dangerous");
+    await app.post(`${base}/editions`, [["editionId", ""]]);
+    expect(await text(app.get(base))).not.toContain("Dangerous");
+  });
+
+  test("a deleted album comes back with its tracks, folder and edition", async () => {
+    const app = boot();
+    await addWith(app, "latest");
+    const { music } = app.service;
+    const [before] = music.listAlbums();
+    const itemId = before?.itemId ?? 0;
+    const profile = app.deps.releases.listQualityProfilesByMediaType("music")[0]?.id ?? 0;
+    app.deps.releases.setItemQualityProfile(itemId, profile);
+    await app.post(`/music/${String(itemId)}/editions`, [["editionId", "deluxe"]]);
+
+    const deleted = await app.post(`/music/${String(itemId)}/delete`);
+    expect(music.listAlbums()).toEqual([]);
+    const restored = await app.post(undoPath(deleted));
+    expect(restored.status).toBe(303);
+    const [after] = music.listAlbums();
+    expect(after).toMatchObject({ editionId: "deluxe", editionPinned: true });
+    expect(music.listTracks(after?.itemId ?? 0)).toHaveLength(3);
+    expect(app.deps.releases.findItemQualityProfile(after?.itemId ?? 0)?.id).toBe(profile);
+  });
+
+  test("an album does not come back without its artist", async () => {
+    const app = boot();
+    await addWith(app, "latest");
+    const refused = await app.post("/music/artists/1/delete");
+    expect(refused.headers.get("location")).toBe("/music/artists/1");
+    const itemId = app.service.music.listAlbums()[0]?.itemId ?? 0;
+    const deleted = await app.post(`/music/${String(itemId)}/delete`);
+    await app.post("/music/artists/1/delete");
+    expect(app.service.music.listArtists()).toEqual([]);
+    const undone = await app.post(undoPath(deleted));
+    expect(undone.status).toBe(410);
+  });
+
+  test("monitoring, editing, searching and covers answer", async () => {
+    const app = boot();
+    await addWith(app, "latest");
+    const itemId = app.service.music.listAlbums()[0]?.itemId ?? 0;
+    const base = `/music/${String(itemId)}`;
+    await app.post(`${base}/monitor`, [
+      ["monitor", "false"],
+      ["ids", String(itemId)],
+    ]);
+    expect(app.deps.library.findItemById(itemId)?.monitor).toBe(false);
+    await app.post(`${base}/edit`, [["monitor", "true"]]);
+    expect(app.deps.library.findItemById(itemId)).toMatchObject({
+      monitor: true,
+      rootFolderId: null,
+    });
+    const pages = ["", "/edit", "/delete", "/search", "/search?query=ultra"];
+    const answers = await Promise.all(pages.map(async (page) => app.get(`${base}${page}`)));
+    expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200, 200, 200]);
+    const cover = await app.get(`${base}/cover`);
+    expect(cover.headers.get("content-type")).toBe("image/svg+xml");
+    const search = await app.post(`${base}/auto-search`);
+    expect(search.headers.get("location")).toBe(base);
+  });
+
+  test("a finished download is given to its tracks by hand", async () => {
+    const app = boot();
+    await addWith(app, "latest");
+    const { deps } = app;
+    const itemId = app.service.music.listAlbums()[0]?.itemId ?? 0;
+    const base = `/music/${String(itemId)}`;
+    expect(await text(app.get(`${base}/import`))).toContain("Nothing to import");
+
+    const root = deps.library.findRootFolders("music")[0]?.path ?? "";
+    const folder = path.join(root, "download");
+    mkdirSync(folder);
+    writeFileSync(path.join(folder, "a <b>.flac"), flac({ seconds: 60 }));
+    const client = deps.downloads.createDownloadClient({
+      name: "client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost",
+      username: "",
+      password: "",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    const download = deps.downloads.createDownload({
+      itemId,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: client.id,
+      releaseTitle: "Depeche Mode - Ultra",
+      clientId: "hash",
+      category: "music",
+      status: "completed",
+      size: 1,
+      savePath: folder,
+    });
+    expect(await text(app.get(base))).toContain("Import by hand");
+    const page = await text(app.get(`${base}/import?edition=deluxe`));
+    expect(page).toContain("Track 2 is missing.");
+    expect(page).toContain("a &lt;b&gt;.flac");
+
+    const imported = await app.post(`${base}/import`, [
+      ["download", String(download.id)],
+      ["edition", "deluxe"],
+      ["file", "a <b>.flac"],
+      ["track", "1-3"],
+    ]);
+    expect(imported.headers.get("location")).toBe(base);
+    const tracks = app.service.music.listTracks(itemId);
+    expect(tracks.map((row) => row.mediaFileId !== null)).toEqual([false, false, true]);
+
+    await app.post(`${base}/delete`, [["deleteFiles", "on"]]);
+    expect(readdirSync(root)).toEqual(["download"]);
+  });
+
+  test("what is not in the library is a 404", async () => {
+    const app = boot();
+    const answers = await Promise.all(
+      ["/music/7", "/music/abc", "/music/artists/7", "/music/7/edit"].map(async (address) =>
+        app.get(address),
+      ),
+    );
+    expect(answers.map((answer) => answer.status)).toEqual([404, 404, 404, 404]);
+  });
+});

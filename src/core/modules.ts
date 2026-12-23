@@ -15,6 +15,8 @@ import type {
   SettingsService,
   TvdbClient,
 } from "./index";
+import type { CoverArt } from "./metadata/cover-art";
+import type { MusicBrainzClient } from "./metadata/musicbrainz";
 import type { LibraryDefinition } from "./libraries";
 import type { SeenReleases } from "./seen-releases";
 
@@ -86,6 +88,9 @@ export interface ModuleContext {
   readonly metadata: MetadataProvider;
   /** TheTVDB client for the numbering overlay; optional so fakes stay small. */
   readonly tvdb?: TvdbClient;
+  /** The sources of the music module; optional so fakes stay small. */
+  readonly musicbrainz?: MusicBrainzClient;
+  readonly coverArt?: CoverArt;
   readonly library: LibraryRepository;
   readonly indexers: IndexerRegistry;
   readonly releases: ReleasesRepository;
@@ -133,6 +138,24 @@ export interface MoviesDeps {
   readonly grabDecision: GrabDecision;
   readonly publish?: PublishEvent;
 }
+
+export type MusicDeps = Pick<
+  ModuleContext,
+  | "db"
+  | "logger"
+  | "settings"
+  | "library"
+  | "indexers"
+  | "releases"
+  | "downloads"
+  | "downloadsService"
+  | "seenReleases"
+  | "grabDecision"
+  | "importPipeline"
+  | "musicbrainz"
+  | "coverArt"
+  | "publish"
+>;
 
 export interface DownloadsDeps {
   readonly logger: Logger;

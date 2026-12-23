@@ -25,13 +25,20 @@ export async function findNextRelease(
     return null;
   }
 
-  const query =
-    libraryFor(item.module).wantedAs === "item" && item.year !== null
-      ? `${item.title} ${String(item.year)}`
-      : item.title;
-
-  const found = await indexers.search({ query, mediaType: item.module });
-  const best = grabDecision.replacement(item.id, { currentTitle, releases: found, excludeTitles });
+  const mediaType = item.module;
+  const queries =
+    libraryFor(mediaType).wantedAs === "item" ? grabDecision.queries(item) : [item.title];
+  const found = await Promise.all(
+    queries.map(async (query) => {
+      const releases = await indexers.search({ query, mediaType });
+      return releases;
+    }),
+  );
+  const best = grabDecision.replacement(item.id, {
+    currentTitle,
+    releases: found.flat(),
+    excludeTitles,
+  });
   if (best === null) {
     return null;
   }

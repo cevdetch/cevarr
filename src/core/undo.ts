@@ -17,6 +17,7 @@ import type { CustomFormat, QualityProfile } from "./releases/types";
 import type { IndexerRow } from "./indexers/types";
 import type { ItemRow, MovieRow, RootFolderRow, SeriesRow } from "./library/repository";
 import type { LibraryModule } from "./libraries";
+import type { AlbumRow, TrackRow } from "./music/repository";
 
 export const UNDO_TTL_MINUTES = 15;
 export const UNDO_TTL_MS = UNDO_TTL_MINUTES * 60 * 1000;
@@ -43,6 +44,11 @@ export interface UndoSeasonSnapshot {
   readonly episodes: readonly UndoEpisodeSnapshot[];
 }
 
+export interface UndoAlbumSnapshot extends AlbumRow {
+  readonly tracks: readonly TrackRow[];
+  readonly qualityProfileId: number | null;
+}
+
 export interface UndoItemPayload {
   readonly kind: "item";
   readonly module: LibraryModule;
@@ -50,6 +56,7 @@ export interface UndoItemPayload {
   readonly movie: MovieRow | null;
   readonly series: SeriesRow | null;
   readonly seasons: readonly UndoSeasonSnapshot[];
+  readonly album?: UndoAlbumSnapshot;
 }
 
 export interface UndoIndexerPayload {

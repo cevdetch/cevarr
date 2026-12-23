@@ -1,7 +1,7 @@
 import type { ParsedRelease, RankedRelease, RankingOptions } from "./types";
 import type { Release } from "../indexers/types";
 import { findQuality, languageMatches } from "./quality";
-import { parseRelease } from "./parser";
+import { parseReleaseFor } from "./rules";
 import { scoreCustomFormats } from "./formats";
 
 const REASON_BLOCKLISTED = "Blocklisted";
@@ -70,7 +70,7 @@ function compareRanked(left: RankedRelease, right: RankedRelease, options: Ranki
 
 export function rankRelease(release: Release, options: RankingOptions): RankedRelease {
   const { profile, blocklistedTitles } = options;
-  const parsed = parseRelease(release.title);
+  const parsed = parseReleaseFor(profile.mediaType, release.title);
   const quality = qualityOfParsed(parsed);
   let reason: string | null = null;
   let accepted = false;

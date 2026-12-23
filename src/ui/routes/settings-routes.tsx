@@ -28,6 +28,7 @@ import {
   settingsPage,
   type JobsBridge,
 } from "./settings";
+import { ladderFields, readLadder } from "./quality-ladder";
 import { errorPage, formValue, page } from "./responses";
 import {
   categoryField,
@@ -680,6 +681,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         hdrPreference: template.hdrPreference,
         languages: template.languages,
         cutoff: template.cutoff,
+        qualityDelays: template.qualityDelays,
       });
       deps.logger.info("quality profile created", { name, mediaType });
       return redirectWithFlash("/settings?section=quality-profiles", {
@@ -700,28 +702,6 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           "/settings",
         );
       }
-      const qualityRows = profile.qualities
-        .map((quality, index) =>
-          asString(
-            <tr>
-              <td class="table__num">{String(index + 1)}</td>
-              <td>{escapeHtml(quality.resolution)}</td>
-              <td>{escapeHtml(quality.source)}</td>
-              <td>
-                <input
-                  id={`quality-delay-${String(index)}`}
-                  name={`qualityDelay_${String(index)}`}
-                  type="number"
-                  min="0"
-                  step="1"
-                  class="form__control"
-                  value={String(profile.qualityDelays[index] ?? 0)}
-                />
-              </td>
-            </tr>,
-          ),
-        )
-        .join("");
       const scoreByFormatId = new Map(
         profile.formatScores.map((entry) => [entry.formatId, entry.score]),
       );
@@ -787,7 +767,6 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
                     name="cutoff"
                     type="number"
                     min="1"
-                    max={String(profile.qualities.length)}
                     class="form__control"
                     value={String(profile.cutoff + 1)}
                     required
@@ -797,29 +776,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
                   </p>
                 </div>
                 <h3 class="card__title">Qualities</h3>
-                <div class="table-wrap">
-                  <table class="table">
-                    <thead>
-                      <tr>
-                        <th class="table__num">#</th>
-                        <th>Resolution</th>
-                        <th>Source</th>
-                        <th>Delay (min)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {qualityRows.length === 0 ? (
-                        <tr>
-                          <td colspan="4" class="text-muted">
-                            No qualities.
-                          </td>
-                        </tr>
-                      ) : (
-                        qualityRows
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                {ladderFields(profile)}
                 <p class="form__hint">
                   Codec, HDR and language preferences are kept from the media-type template. A
                   rung's delay holds below-cutoff releases of that quality as stopgaps until they
@@ -882,13 +839,16 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           "/settings",
         );
       }
-      if (name === "") {
+      const { qualities, qualityDelays } = readLadder(form, profile);
+      if (name === "" || qualities.length === 0) {
         return page(
           deps,
           asString(
             <div class="card">
               <h2 class="card__title">Profile not saved</h2>
-              <p class="form__error">Name is required.</p>
+              <p class="form__error">
+                {name === "" ? "Name is required." : "Give at least one quality a rank."}
+              </p>
               <a class="button" href={`/settings/quality-profiles/${String(id)}`}>
                 Back
               </a>
@@ -900,15 +860,10 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         );
       }
       const cutoff = Number.isFinite(cutoffRaw)
-        ? Math.max(0, Math.min(profile.qualities.length - 1, Math.trunc(cutoffRaw) - 1))
-        : profile.cutoff;
-      const qualityDelays = profile.qualities.map((_quality, index) => {
-        const raw = formValue(form, `qualityDelay_${String(index)}`);
-        const parsed = raw === null ? 0 : Math.trunc(Number(raw));
-        return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-      });
+        ? Math.max(0, Math.min(qualities.length - 1, Math.trunc(cutoffRaw) - 1))
+        : Math.min(profile.cutoff, qualities.length - 1);
       const repository = createReleasesRepository(deps.db);
-      repository.updateQualityProfile(id, { name, cutoff, qualityDelays });
+      repository.updateQualityProfile(id, { name, cutoff, qualities, qualityDelays });
       const scores = repository
         .listCustomFormats()
         .map((format) => {

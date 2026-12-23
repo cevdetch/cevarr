@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Release } from "../../src/core/indexers/types";
 import {
   defaultMovieProfile,
+  defaultProfileFor,
   defaultTvProfile,
   findQuality,
   languageMatches,
@@ -41,6 +42,26 @@ function options(profile = defaultTvProfile()): Parameters<typeof rankReleases>[
     now: () => new Date(),
   };
 }
+
+describe("music ranking", () => {
+  test("reads titles by the media of the profile", () => {
+    const ranked = rankReleases(
+      [
+        release("Artist - Album (1997) [MP3 320]", { seeders: 500 }),
+        release("Artist - Album (1997) [24bit-96kHz] FLAC", { seeders: 5 }),
+        release("Artist - Album (1997) FLAC", { seeders: 1 }),
+        release("Artist - Album (1997)"),
+      ],
+      options(defaultProfileFor("music")),
+    );
+    expect(ranked.map((entry) => [entry.quality?.source ?? null, entry.reason])).toEqual([
+      ["16bit", null],
+      ["24bit", null],
+      ["320", REASON_BELOW_CUTOFF],
+      [null, REASON_NO_QUALITY],
+    ]);
+  });
+});
 
 describe("quality ranking", () => {
   test("ranks 1080p BluRay above 1080p WEB-DL", () => {
