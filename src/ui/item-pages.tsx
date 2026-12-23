@@ -287,7 +287,7 @@ export function itemPages(
   grab: (release: ChosenRelease) => Promise<void> = context.downloadsService.grab,
 ): AnyElysia {
   const { settings, logger, library, releases } = context;
-  const { basePath, noun, pluralNoun } = libraryFor(module);
+  const { basePath, noun, pluralNoun, wantedAs } = libraryFor(module);
   const find = finder(context, module);
   const show = (body: string, title: string): Response => page({ settings }, body, title, basePath);
   const notFound = (): Response => itemNotFound(context, module);
@@ -388,6 +388,9 @@ export function itemPages(
         itemId: id,
         itemTitle: title,
         query: query === "" ? null : query,
+        // The words an automatic search starts with, so that one press is enough.
+        suggestion:
+          context.grabDecision.queries(item, wantedAs === "item" ? undefined : "")[0] ?? title,
         ...ranked,
         error,
         profile: releases.findItemQualityProfile(id),

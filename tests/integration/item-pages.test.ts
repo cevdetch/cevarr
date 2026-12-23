@@ -325,6 +325,30 @@ async function searchPage(
   };
 }
 
+test.each([
+  ["movies", "One 2020"],
+  ["tv", "One"],
+  ["music", "One 2020"],
+] as const)("manual search of %s starts with the title in the field", async (module, words) => {
+  const { context, add, get } = boot(module);
+  let searches = 0;
+  Object.assign(context.indexers, {
+    search: async () => {
+      searches += 1;
+      return [];
+    },
+  });
+  const address = `${libraryFor(module).basePath}/${String(add(module, "One"))}/search`;
+
+  const opened = await get(address);
+  expect(await opened.text()).toContain(`value="${words}"`);
+  expect(searches).toBe(0);
+
+  const searched = await get(`${address}?query=other`);
+  expect(await searched.text()).toContain('value="other"');
+  expect(searches).toBe(1);
+});
+
 describe("language filter of the manual search", () => {
   test("offers the languages of the profile in its order", async () => {
     const { chips, rows, html } = await searchPage("movies", "?query=film");
