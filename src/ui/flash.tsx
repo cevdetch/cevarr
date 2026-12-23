@@ -25,7 +25,11 @@ export function readCookie(cookieHeader: string | null, name: string): string | 
     const [rawName, ...rest] = part.split("=");
     if (rawName?.trim() === name) {
       const value = rest.join("=").trim();
-      return value === "" ? undefined : decodeURIComponent(value);
+      try {
+        return value === "" ? undefined : decodeURIComponent(value);
+      } catch {
+        return undefined;
+      }
     }
   }
   return undefined;
@@ -148,5 +152,6 @@ export function injectFlash(html: string, flash: Flash): string {
   if (!html.includes(marker)) {
     return html;
   }
-  return html.replace(marker, `${flashBanner(flash)}${marker}`);
+  // A replacer function keeps "$" sequences in the message literal.
+  return html.replace(marker, () => `${flashBanner(flash)}${marker}`);
 }
