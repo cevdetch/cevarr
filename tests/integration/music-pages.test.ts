@@ -83,6 +83,13 @@ function boot(): Boot {
     releaseGroup("live", "101", { secondaryTypes: ["Live"], firstReleaseDate: "1989" }),
   ];
   const musicbrainz = fakeMusicBrainz({ groups: () => groups, editions: [standard, deluxe] });
+  const importPipeline = createImportPipeline({
+    db,
+    downloads,
+    library,
+    settings,
+    albums: createAlbumImporter({ library, music: createMusicRepository(db), musicbrainz }),
+  });
   const deps: MusicDeps = {
     db,
     logger,
@@ -90,15 +97,17 @@ function boot(): Boot {
     library,
     releases,
     downloads,
-    downloadsService: createDownloadService({ db, downloads, library, releases, settings, logger }),
-    indexers: createIndexerRegistry(db, logger, settings),
-    importPipeline: createImportPipeline({
+    downloadsService: createDownloadService({
       db,
       downloads,
       library,
+      releases,
       settings,
-      albums: createAlbumImporter({ library, music: createMusicRepository(db), musicbrainz }),
+      logger,
+      importPipeline,
     }),
+    indexers: createIndexerRegistry(db, logger, settings),
+    importPipeline,
     seenReleases: createSeenReleases(db),
     grabDecision: testGrabDecision(db),
     musicbrainz,
@@ -109,6 +118,7 @@ function boot(): Boot {
       db,
       logger,
       settings,
+      downloadsService: deps.downloadsService,
       metadata: createTmdbClient({ db, settings, logger }),
       nav: [],
       modules: ALL_MODULES,

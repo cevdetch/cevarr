@@ -18,89 +18,44 @@ export interface UndoRoutesDeps {
   readonly db: Database;
   readonly logger: Logger;
   readonly settings: SettingsService;
-  /**
-   * Downloads service used to replay pause/resume on the client when a
-   * download undo restores a paused/resumed state. Optional for the same
-   * reason DownloadsDeps.downloadsService is: shell-only boots (tests that
-   * never reach the queue) omit it, and the undo then marks locally with
-   * honest copy.
-   */
-  readonly downloadsService?: DownloadService;
+  readonly downloadsService: Pick<DownloadService, "restore">;
 }
 
-/**
- * A successful retry replaces the old row: status "deleted" with error
- * `Replaced by <next title>` (downloads/service.ts). Undo only resets the
- * old row's status — the grabbed replacement is untouched — so detect the
- * replaced row from its error at restore time and say so.
- */
-function replacedByTitle(error: string): string | null {
-  const prefix = "Replaced by ";
-  return error.startsWith(prefix) ? error.slice(prefix.length) : null;
-}
-
-function undoDownloadFlash(
-  snapshot: UndoDownloadPayload,
-  clientConfirmed: boolean | undefined,
-  replacedBy: string | null,
-): Flash {
-  const title = snapshot.releaseTitle;
-  if (snapshot.action === "removed") {
-    return {
-      type: "success",
-      message: `${title} restored to the queue.`,
-    };
+function undoDownloadFlash(snapshot: UndoDownloadPayload): Flash {
+  const { releaseTitle: title, action, previousStatus, replacedBy = null } = snapshot;
+  if (action === "removed") {
+    return { type: "success", message: `${title} restored to the queue.` };
   }
-  if (snapshot.action === "paused") {
-    if (snapshot.previousStatus === "paused") {
-      return {
-        type: "info",
-        message: `${title} was already paused; it stays paused in Cevarr.`,
-      };
-    }
-    if (clientConfirmed !== true) {
-      return {
-        type: "info",
-        message: `${title} marked ${snapshot.previousStatus} in Cevarr, but the client may still be paused. Check the torrent in your download client.`,
-      };
-    }
-    return { type: "success", message: `${title} resumed (was paused).` };
+  if (action === "paused") {
+    return previousStatus === "paused"
+      ? { type: "info", message: `${title} was already paused; it stays paused.` }
+      : { type: "success", message: `${title} resumed (was paused).` };
   }
-  if (snapshot.action === "resumed") {
-    if (snapshot.previousStatus !== "paused") {
-      return {
-        type: "info",
-        message: `${title} marked ${snapshot.previousStatus} in Cevarr.`,
-      };
-    }
-    if (clientConfirmed !== true) {
-      return {
-        type: "info",
-        message: `${title} marked paused in Cevarr, but the client may still be downloading. Check the torrent in your download client.`,
-      };
-    }
-    return { type: "success", message: `${title} paused again.` };
+  if (action === "resumed") {
+    return previousStatus === "paused"
+      ? { type: "success", message: `${title} paused again.` }
+      : { type: "info", message: `${title} marked ${previousStatus} in Cevarr.` };
   }
-  if (snapshot.action === "retried" && replacedBy !== null) {
+  if (replacedBy !== null) {
     return {
       type: "info",
-      message: `${title} restored to ${snapshot.previousStatus} in Cevarr. The replacement release (${replacedBy}) was not removed — check your download client and remove it there if you don't want it.`,
+      message: `${title} restored to ${previousStatus} in Cevarr. The replacement release (${replacedBy}) was not removed. Remove it from the queue if you don't want it.`,
     };
   }
-  return {
-    type: "success",
-    message: `${title} returned to ${snapshot.previousStatus}.`,
-  };
+  return { type: "success", message: `${title} returned to ${previousStatus}.` };
 }
 
-/** Why a removed download stays removed. */
+/** Why a change to a download was not undone. */
 function undoRefusedFlash(
   snapshot: UndoDownloadPayload,
-  result: Exclude<RestoreResult, "restored">,
+  result: Exclude<RestoreResult, "restored" | "gone">,
 ): Flash {
-  const title = snapshot.releaseTitle;
+  const { releaseTitle: title, action } = snapshot;
   if (result === "taken") {
     return { type: "info", message: `${title} is already in the queue again.` };
+  }
+  if (result === "changed") {
+    return { type: "info", message: `${title} was imported or removed meanwhile.` };
   }
   if (result === "missing") {
     return {
@@ -110,47 +65,13 @@ function undoRefusedFlash(
   }
   return {
     type: "error",
-    message: `${title} stays removed: the download client did not take the torrent back. Check that it is reachable, then try again.`,
+    message: `${title} stays ${action}: the download client could not be reached or refused. Check it, then try again.`,
     action: {
       href: `/undo/${registerSnapshot(snapshot)}`,
       label: "Try again",
       method: "post",
     },
   };
-}
-
-/**
- * Replay a pause/resume inverse on the download client, mirroring the
- * forward routes: login then pause/resumeTorrent, logging and continuing
- * locally on failure. Returns true only when the client confirmed.
- */
-async function replayDownloadClientAction(
-  deps: UndoRoutesDeps,
-  input: {
-    readonly downloadId: number;
-    readonly clientId: string;
-    readonly downloadClientId: number;
-    readonly action: "pause" | "resume";
-  },
-): Promise<boolean> {
-  if (deps.downloadsService === undefined) {
-    return false;
-  }
-  try {
-    const adapter = deps.downloadsService.clientAdapter(input.downloadClientId);
-    await adapter.login();
-    await (input.action === "pause"
-      ? adapter.pauseTorrent(input.clientId)
-      : adapter.resumeTorrent(input.clientId));
-    return true;
-  } catch (error) {
-    deps.logger.error("undo download client sync failed", {
-      downloadId: input.downloadId,
-      action: input.action,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return false;
-  }
 }
 
 export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
@@ -292,52 +213,8 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         });
       }
       case "download": {
-        const repository = createDownloadRepository(deps.db);
-        const existing = repository.findDownload(snapshot.downloadId);
-        if (existing === null) {
-          return errorPage(deps, "Undo unavailable", "That download no longer exists.", 410, {
-            href: "/queue",
-            label: "Back to queue",
-          });
-        }
-        if (snapshot.action === "removed" && deps.downloadsService !== undefined) {
-          const result = await deps.downloadsService.restore(snapshot.downloadId, {
-            status: snapshot.previousStatus,
-            torrent: snapshot.torrent ?? null,
-          });
-          return redirectWithFlash(
-            "/queue",
-            result === "restored"
-              ? undoDownloadFlash(snapshot, undefined, null)
-              : undoRefusedFlash(snapshot, result),
-          );
-        }
-        let clientConfirmed: boolean | undefined;
-        if (snapshot.action === "paused" && snapshot.previousStatus !== "paused") {
-          clientConfirmed = await replayDownloadClientAction(deps, {
-            downloadId: snapshot.downloadId,
-            clientId: existing.clientId,
-            downloadClientId: existing.downloadClientId,
-            action: "resume",
-          });
-        } else if (
-          snapshot.action === "resumed" &&
-          snapshot.previousStatus === "paused" &&
-          existing.status !== "paused"
-        ) {
-          clientConfirmed = await replayDownloadClientAction(deps, {
-            downloadId: snapshot.downloadId,
-            clientId: existing.clientId,
-            downloadClientId: existing.downloadClientId,
-            action: "pause",
-          });
-        }
-        const replacedBy = snapshot.action === "retried" ? replacedByTitle(existing.error) : null;
-        const updated = repository.updateDownload(snapshot.downloadId, {
-          status: snapshot.previousStatus,
-          ...(replacedBy === null ? {} : { error: "" }),
-        });
-        if (updated === null) {
+        const result = await deps.downloadsService.restore(snapshot);
+        if (result === "gone") {
           return errorPage(deps, "Undo unavailable", "That download no longer exists.", 410, {
             href: "/queue",
             label: "Back to queue",
@@ -345,7 +222,7 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         }
         return redirectWithFlash(
           "/queue",
-          undoDownloadFlash(snapshot, clientConfirmed, replacedBy),
+          result === "restored" ? undoDownloadFlash(snapshot) : undoRefusedFlash(snapshot, result),
         );
       }
       default: {

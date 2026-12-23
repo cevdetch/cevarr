@@ -1,3 +1,4 @@
+/* eslint-disable import/max-dependencies -- integration test composes a full app */
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import {
@@ -20,6 +21,7 @@ import {
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { ALL_MODULES } from "../../src/modules";
 import { withShellRoutes } from "../../src/ui/routes";
+import { testDownloadsService } from "../fixtures/downloads-service";
 import { createTestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
@@ -56,6 +58,7 @@ function bootDashboard(): {
       db,
       logger,
       settings,
+      downloadsService: testDownloadsService(db, settings, logger),
       metadata: {} as never,
       nav: registry.nav,
       modules: registry.modules,
@@ -107,6 +110,7 @@ function bootAllModules(): {
       db: database.db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,
@@ -321,6 +325,7 @@ describe("first-run dashboard", () => {
         db,
         logger,
         settings,
+        downloadsService: testDownloadsService(db, settings, logger),
         metadata: {} as never,
         nav: registry.nav,
         modules: registry.modules,

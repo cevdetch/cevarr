@@ -280,6 +280,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,

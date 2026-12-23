@@ -152,6 +152,12 @@ function bootMovies(): {
   const indexers = createIndexerRegistry(database.db, logger, settings);
   const releases = createReleasesRepository(database.db);
   const downloads = createDownloadRepository(database.db);
+  const importPipeline = createImportPipeline({
+    db: database.db,
+    downloads,
+    library,
+    settings,
+  });
   const downloadsService = createDownloadService({
     db: database.db,
     downloads,
@@ -159,12 +165,7 @@ function bootMovies(): {
     releases,
     settings,
     logger,
-  });
-  const importPipeline = createImportPipeline({
-    db: database.db,
-    downloads,
-    library,
-    settings,
+    importPipeline,
   });
 
   indexers.add({
@@ -195,6 +196,7 @@ function bootMovies(): {
       db: database.db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,

@@ -449,6 +449,7 @@ function bootAppWithJobs(): { app: ReturnType<typeof createApp>; db: TestDatabas
       db: database.db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,

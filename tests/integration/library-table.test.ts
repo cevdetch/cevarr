@@ -83,6 +83,7 @@ function bootModule(
       db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,

@@ -166,6 +166,12 @@ function bootTv(): {
   const indexers = createIndexerRegistry(database.db, logger, settings);
   const releases = createReleasesRepository(database.db);
   const downloads = createDownloadRepository(database.db);
+  const importPipeline = createImportPipeline({
+    db: database.db,
+    downloads,
+    library,
+    settings,
+  });
   const downloadsService = createDownloadService({
     db: database.db,
     downloads,
@@ -173,12 +179,7 @@ function bootTv(): {
     releases,
     settings,
     logger,
-  });
-  const importPipeline = createImportPipeline({
-    db: database.db,
-    downloads,
-    library,
-    settings,
+    importPipeline,
   });
 
   indexers.add({
@@ -208,6 +209,7 @@ function bootTv(): {
       db: database.db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,

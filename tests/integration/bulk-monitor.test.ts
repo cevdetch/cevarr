@@ -70,6 +70,7 @@ function bootTv(): { app: ReturnType<typeof createApp>; db: Database } {
       db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,

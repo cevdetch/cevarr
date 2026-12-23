@@ -5,8 +5,7 @@ import {
   type DownloadsDeps,
 } from "../../core/modules";
 import { type DownloadRow, IMPORT_WAITS, RETRY_REFUSED_REASON } from "../../core/downloads/types";
-import { listSnapshots, registerSnapshot } from "../../core/undo";
-import { createQbittorrentAdapter, type RemovedTorrent } from "../../core/downloads/qbittorrent";
+import { listSnapshots } from "../../core/undo";
 import { Elysia, type AnyElysia } from "elysia";
 import {
   asString,
@@ -19,8 +18,9 @@ import {
 } from "../../ui/html";
 import { shellPage } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
-import { redirectWithFlash } from "../../ui/flash";
+import { redirectWithFlash, undoAction } from "../../ui/flash";
 import { icon } from "../../ui/icons";
+import { applyAction, applyToAll, isQueueAction } from "./actions";
 
 interface QueueRow {
   readonly id: number;
@@ -640,6 +640,14 @@ function apiPayload(downloads: readonly QueueRow[]): string {
   });
 }
 
+function retryMessage(reason: string | null): string {
+  if (reason === null) {
+    return "Download queued for another attempt.";
+  }
+  const category = queueErrorCategory(reason);
+  return category.endsWith(".") ? category : `${category}.`;
+}
+
 export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
   const findItemModule = (itemId: number): string | null => {
     const item = context.library.findItemById(itemId);
@@ -657,39 +665,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
   const loadQueue = async (): Promise<QueueRow[]> => {
     const rows = context.downloads.listDownloads().filter((row) => QUEUE_STATUSES.has(row.status));
     const clientNames = clientNameById();
-    // Merge live peer/seed counts from each client's torrent list. Best
-    // effort: a client being unreachable just leaves the cells as "—".
-    const peerByHash = new Map<
-      string,
-      { readonly numSeeders: number; readonly numPeers: number }
-    >();
-    await Promise.all(
-      context.downloads
-        .listDownloadClients()
-        .filter((client) => client.enabled)
-        .map(async (client) => {
-          try {
-            const adapter =
-              context.downloadsService === undefined
-                ? createQbittorrentAdapter({
-                    baseUrl: client.baseUrl,
-                    username: client.username,
-                    password: client.password,
-                  })
-                : context.downloadsService.clientAdapter(client.id);
-            await adapter.login();
-            const torrents = await adapter.listTorrents();
-            for (const torrent of torrents) {
-              peerByHash.set(torrent.hash.toLowerCase(), {
-                numSeeders: torrent.numSeeders,
-                numPeers: torrent.numPeers,
-              });
-            }
-          } catch {
-            // Leave peers unknown when the client cannot be reached.
-          }
-        }),
-    );
+    const peerByHash = await context.downloadsService.peers();
     return rows.map((row) =>
       toQueueRow(row, {
         findItemModule,
@@ -699,15 +675,25 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
     );
   };
 
-  const findDownload = (id: number): QueueRow | null => {
-    const row = context.downloads.findDownload(id);
-    if (row === null) {
-      return null;
+  /** Applies pause or resume to one download; the client has to agree. */
+  const changeInClient = async (id: number, action: "pause" | "resume"): Promise<Response> => {
+    const download = context.downloads.findDownload(id);
+    if (download === null) {
+      return new Response("Download not found.", { status: 404 });
     }
-    const client = context.downloads.findDownloadClient(row.downloadClientId);
-    return toQueueRow(row, {
-      findItemModule,
-      clientName: client?.name ?? null,
+    const { client, undoToken } = await applyAction(context.downloadsService, action, download);
+    const done = action === "pause" ? "paused" : "resumed";
+    if (client === "unreachable") {
+      return redirectWithFlash("/queue", {
+        type: "error",
+        message: `${download.releaseTitle} was not ${done}: the download client could not be reached. Check it in Settings → Download clients, then try again.`,
+        action: { href: `/queue/${String(id)}/${action}`, label: "Try again", method: "post" },
+      });
+    }
+    return redirectWithFlash("/queue", {
+      type: action === "pause" ? "info" : "success",
+      message: `Download ${done}.`,
+      ...undoAction(undoToken),
     });
   };
 
@@ -728,72 +714,12 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       return response;
     })
     .post("/queue/:id/pause", async ({ params }): Promise<Response> => {
-      const id = Number(params.id);
-      const download = context.downloads.findDownload(id);
-      if (download === null) {
-        return new Response("Download not found.", { status: 404 });
-      }
-      let clientConfirmed = false;
-      try {
-        const client = context.downloads.findDownloadClient(download.downloadClientId);
-        if (client !== null && context.downloadsService !== undefined) {
-          const adapter = context.downloadsService.clientAdapter(download.downloadClientId);
-          await adapter.login();
-          await adapter.pauseTorrent(download.clientId);
-          clientConfirmed = true;
-        }
-      } catch {
-        // Mark locally even when the client cannot be reached.
-      }
-      const token = registerSnapshot({
-        kind: "download",
-        downloadId: id,
-        releaseTitle: download.releaseTitle,
-        previousStatus: download.status,
-        action: "paused",
-      });
-      context.downloads.updateDownload(id, { status: "paused" });
-      return redirectWithFlash("/queue", {
-        type: "info",
-        message: clientConfirmed
-          ? "Download paused."
-          : `${download.releaseTitle} marked paused in Cevarr, but your download client may still be downloading. Check the torrent in your download client, then retry.`,
-        action: { href: `/undo/${token}`, label: "Undo", method: "post" },
-      });
+      const response = await changeInClient(Number(params.id), "pause");
+      return response;
     })
     .post("/queue/:id/resume", async ({ params }): Promise<Response> => {
-      const id = Number(params.id);
-      const download = context.downloads.findDownload(id);
-      if (download === null) {
-        return new Response("Download not found.", { status: 404 });
-      }
-      let clientConfirmed = false;
-      try {
-        const client = context.downloads.findDownloadClient(download.downloadClientId);
-        if (client !== null && context.downloadsService !== undefined) {
-          const adapter = context.downloadsService.clientAdapter(download.downloadClientId);
-          await adapter.login();
-          await adapter.resumeTorrent(download.clientId);
-          clientConfirmed = true;
-        }
-      } catch {
-        // Mark locally even when the client cannot be reached.
-      }
-      const token = registerSnapshot({
-        kind: "download",
-        downloadId: id,
-        releaseTitle: download.releaseTitle,
-        previousStatus: download.status,
-        action: "resumed",
-      });
-      context.downloads.updateDownload(id, { status: "downloading" });
-      return redirectWithFlash("/queue", {
-        type: clientConfirmed ? "success" : "info",
-        message: clientConfirmed
-          ? "Download resumed."
-          : `${download.releaseTitle} marked downloading in Cevarr, but your download client may still be paused. Check the torrent in your download client, then retry.`,
-        action: { href: `/undo/${token}`, label: "Undo", method: "post" },
-      });
+      const response = await changeInClient(Number(params.id), "resume");
+      return response;
     })
     .post("/queue/bulk", async ({ request }): Promise<Response> => {
       const url = new URL(request.url);
@@ -806,248 +732,40 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
           : url.searchParams.get("status");
       const normalizedFilter = rawFilter === null ? "all" : normalizeStatusFilter(rawFilter);
       const statusFilter = normalizedFilter === "all" ? null : normalizedFilter;
-      const rawAction = form.get("action");
-      const action = typeof rawAction === "string" ? rawAction : "";
+      const queuePath = statusFilter === null ? "/queue" : `/queue?status=${statusFilter}`;
+      const action = form.get("action");
       const ids = form
         .getAll("ids")
         .map(Number)
         .filter((id): id is number => Number.isInteger(id));
 
-      if (
-        ids.length === 0 ||
-        (action !== "pause" && action !== "resume" && action !== "remove" && action !== "retry")
-      ) {
-        return redirectWithFlash(
-          statusFilter === null ? "/queue" : `/queue?status=${statusFilter}`,
-          {
-            type: "info",
-            message: "Choose an action and at least one download, then Apply.",
-          },
-        );
-      }
-
-      let processed = 0;
-      let confirmed = 0;
-      let skipped = 0;
-      let retriedGrabbed = 0;
-      let retriedQueued = 0;
-      let retriedFailed = 0;
-
-      // Mirror the per-row eligibility in actionButtons above: Pause only
-      // when grabbed|downloading, Resume when paused|failed, Remove when
-      // not completed. Ineligible rows are skipped entirely.
-      const isEligible = (status: string): boolean => {
-        if (action === "pause") {
-          return status === "grabbed" || status === "downloading";
-        }
-        if (action === "resume") {
-          return status === "paused" || status === "failed";
-        }
-        if (action === "retry") {
-          return status === "failed";
-        }
-        return status !== "completed";
-      };
-
-      for (const id of ids) {
-        const download = context.downloads.findDownload(id);
-        if (download === null || !isEligible(download.status)) {
-          skipped += 1;
-          continue;
-        }
-
-        let clientConfirmed = false;
-        if (action === "pause" || action === "resume") {
-          // eslint-disable-next-line eslint/no-await-in-loop -- mirrors per-item handlers
-          try {
-            const client = context.downloads.findDownloadClient(download.downloadClientId);
-            if (client !== null && context.downloadsService !== undefined) {
-              const adapter = context.downloadsService.clientAdapter(download.downloadClientId);
-              // eslint-disable-next-line eslint/no-await-in-loop -- mirrors per-item handlers
-              await adapter.login();
-              // eslint-disable-next-line eslint/no-await-in-loop -- mirrors per-item handlers
-              await (action === "pause"
-                ? adapter.pauseTorrent(download.clientId)
-                : adapter.resumeTorrent(download.clientId));
-              clientConfirmed = true;
-            }
-          } catch {
-            // Mark locally even when the client cannot be reached.
-          }
-        }
-
-        let torrent: RemovedTorrent | null = null;
-        let snapshotAction: "removed" | "paused" | "resumed" | "retried";
-        if (action === "remove") {
-          snapshotAction = "removed";
-        } else if (action === "pause") {
-          snapshotAction = "paused";
-        } else if (action === "resume") {
-          snapshotAction = "resumed";
-        } else {
-          snapshotAction = "retried";
-        }
-
-        let newStatus: "deleted" | "paused" | "downloading" | "grabbed";
-        if (action === "remove") {
-          newStatus = "deleted";
-          const service = context.downloadsService;
-          if (service !== undefined) {
-            try {
-              // eslint-disable-next-line eslint/no-await-in-loop -- mirrors per-item handlers
-              torrent = await service.remove(id);
-              // service.remove already marks the download deleted locally,
-              // even when the client cannot be reached.
-            } catch {
-              // Client unreachable or delete unsupported: the download is
-              // still removed from Cevarr's queue; the torrent remains in
-              // the download client until manually removed there.
-            }
-          }
-        } else if (action === "pause") {
-          newStatus = "paused";
-        } else if (action === "resume") {
-          newStatus = "downloading";
-        } else if (context.downloadsService === undefined) {
-          retriedQueued += 1;
-          newStatus = "grabbed";
-        } else {
-          try {
-            // eslint-disable-next-line eslint/no-await-in-loop -- mirrors per-item handlers
-            const result = await context.downloadsService.retryDownload(id);
-            if (result.grabbed) {
-              retriedGrabbed += 1;
-            } else if (result.reason === null) {
-              retriedQueued += 1;
-            } else {
-              retriedFailed += 1;
-            }
-            newStatus = "grabbed";
-          } catch {
-            // leave status as failed; counted below as skipped-equivalent
-            skipped += 1;
-            continue;
-          }
-        }
-
-        registerSnapshot({
-          kind: "download",
-          downloadId: id,
-          releaseTitle: download.releaseTitle,
-          previousStatus: download.status,
-          action: snapshotAction,
-          torrent,
+      if (ids.length === 0 || !isQueueAction(action)) {
+        return redirectWithFlash(queuePath, {
+          type: "info",
+          message: "Choose an action and at least one download, then Apply.",
         });
-        // A retry writes its own status: the row may be replaced or left failed.
-        if (action !== "retry" || context.downloadsService === undefined) {
-          context.downloads.updateDownload(id, { status: newStatus });
-        }
-
-        processed += 1;
-        if (clientConfirmed) confirmed += 1;
       }
-
-      let actionLabel = "resume";
-      if (action === "remove") {
-        actionLabel = "remove";
-      } else if (action === "pause") {
-        actionLabel = "pause";
-      } else if (action === "retry") {
-        actionLabel = "retry";
-      }
-      let actionVerb = "resumed";
-      if (action === "remove") {
-        actionVerb = "removed";
-      } else if (action === "pause") {
-        actionVerb = "paused";
-      } else if (action === "retry") {
-        actionVerb = "retried";
-      }
-      const skippedClause =
-        skipped > 0 ? ` ${String(skipped)} skipped (not eligible for ${actionLabel}).` : "";
-
-      let message: string;
-      if (processed === 0 && skipped > 0) {
-        message =
-          actionLabel === "remove"
-            ? `No selected downloads could be removed.${skippedClause}`
-            : `No selected downloads could be ${actionVerb}.${skippedClause}`;
-      } else if (processed === 0) {
-        message = "No downloads were selected.";
-      } else if (action === "remove") {
-        message = `Removed ${String(processed)} downloads.${skippedClause}`;
-      } else if (action === "pause") {
-        message =
-          confirmed === processed
-            ? `Paused ${String(processed)} downloads (${String(confirmed)} confirmed in your download client).`
-            : `Paused ${String(processed)} downloads. ${String(processed - confirmed)} could not be reached by your download client — marked locally in Cevarr. Check the torrent in your download client.`;
-        message += skippedClause;
-      } else if (action === "retry") {
-        message =
-          retriedGrabbed === processed
-            ? `Retried ${String(processed)} downloads — ${String(retriedGrabbed)} grabbed a replacement release.`
-            : `Retried ${String(processed)} downloads — ${String(retriedGrabbed)} grabbed a replacement release, ${String(retriedQueued)} queued for another attempt, ${String(retriedFailed)} could not be grabbed now.${skippedClause}`;
-      } else {
-        message =
-          confirmed === processed
-            ? `Resumed ${String(processed)} downloads (${String(confirmed)} confirmed in your download client).`
-            : `Resumed ${String(processed)} downloads. ${String(processed - confirmed)} could not be reached by your download client — marked locally in Cevarr. Check the torrent in your download client.`;
-        message += skippedClause;
-      }
-
-      return redirectWithFlash(statusFilter === null ? "/queue" : `/queue?status=${statusFilter}`, {
-        type: "info",
-        message,
-      });
+      const { message, incomplete } = await applyToAll(
+        context.downloadsService,
+        action,
+        ids.map((id) => context.downloads.findDownload(id)),
+      );
+      return redirectWithFlash(queuePath, { type: incomplete ? "error" : "info", message });
     })
     .post("/queue/:id/delete", async ({ params }): Promise<Response> => {
-      const id = Number(params.id);
-      const row = findDownload(id);
-      if (row === null) {
+      const download = context.downloads.findDownload(Number(params.id));
+      if (download === null) {
         return new Response("Download not found.", { status: 404 });
       }
-      let torrent: RemovedTorrent | null = null;
-      const service = context.downloadsService;
-      if (service === undefined) {
-        context.downloads.updateDownload(id, { status: "deleted" });
-      } else {
-        try {
-          // Also remove the torrent from the download client (files are kept).
-          torrent = await service.remove(id);
-          // service.remove already marks the download deleted locally,
-          // even when the client cannot be reached.
-        } catch {
-          // Client unreachable or delete unsupported: the download is still
-          // removed from Cevarr's queue; the torrent remains in the download
-          // client until manually removed there.
-        }
-      }
-      const token = registerSnapshot({
-        kind: "download",
-        downloadId: id,
-        releaseTitle: row.releaseTitle,
-        previousStatus: row.status,
-        action: "removed",
-        torrent,
-      });
+      const { client, undoToken } = await applyAction(context.downloadsService, "remove", download);
+      const removed = `${download.releaseTitle} removed from the queue.`;
       return redirectWithFlash("/queue", {
         type: "info",
-        message: `${row.releaseTitle} removed from the queue.`,
-        action: { href: `/undo/${token}`, label: "Undo", method: "post" },
-      });
-    })
-    .post("/queue/:id/restore", ({ params }): Response => {
-      const id = Number(params.id);
-      const row = findDownload(id);
-      if (row === null) {
-        return new Response("Download not found.", { status: 404 });
-      }
-      if (row.status === "deleted") {
-        context.downloads.updateDownload(id, { status: "grabbed" });
-      }
-      return redirectWithFlash("/queue", {
-        type: "success",
-        message: `${row.releaseTitle} restored to the queue.`,
+        message:
+          client === "done"
+            ? removed
+            : `${removed} The download client could not be reached, so the torrent is still there. Remove it in the client.`,
+        ...undoAction(undoToken),
       });
     })
     .post("/queue/:id/retry", async ({ params }): Promise<Response> => {
@@ -1056,55 +774,29 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       if (download === null) {
         return new Response("Download not found.", { status: 404 });
       }
-      const token = registerSnapshot({
-        kind: "download",
-        downloadId: id,
-        releaseTitle: download.releaseTitle,
-        previousStatus: download.status,
-        action: "retried",
-      });
-      if (context.downloadsService !== undefined) {
-        try {
-          const result = await context.downloadsService.retryDownload(id);
-          let message: string;
-          if (result.grabbed) {
-            message = `Grabbed ${result.releaseTitle ?? "a replacement release"}.`;
-          } else if (result.reason === null) {
-            message = "Download queued for another attempt.";
-          } else {
-            const category = queueErrorCategory(result.reason);
-            message = category.endsWith(".") ? category : `${category}.`;
-          }
-          return redirectWithFlash("/queue", {
-            type: result.grabbed ? "success" : "info",
-            message,
-            action: { href: `/undo/${token}`, label: "Undo", method: "post" },
-          });
-        } catch (error) {
-          context.logger.error("download retry failed", {
-            downloadId: id,
-            releaseTitle: download.releaseTitle,
-            error: error instanceof Error ? error.message : String(error),
-          });
-          return errorPage(
-            { settings: context.settings },
-            "Retry failed",
-            `Cevarr could not grab a replacement for "${escapeHtml(download.releaseTitle)}". Check that your download client is reachable in Settings → Download clients, then retry from the queue.`,
-            502,
-            { href: "/queue", label: "Back to queue" },
-          );
-        }
+      try {
+        const { retry, undoToken } = await applyAction(context.downloadsService, "retry", download);
+        const grabbed = retry?.grabbed === true;
+        return redirectWithFlash("/queue", {
+          type: grabbed ? "success" : "info",
+          message: grabbed
+            ? `Grabbed ${retry.releaseTitle ?? "a replacement release"}.`
+            : retryMessage(retry?.reason ?? null),
+          ...undoAction(undoToken),
+        });
+      } catch (error) {
+        context.logger.error("download retry failed", {
+          downloadId: id,
+          releaseTitle: download.releaseTitle,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return errorPage(
+          { settings: context.settings },
+          "Retry failed",
+          `Cevarr could not grab a replacement for "${escapeHtml(download.releaseTitle)}". Check that your download client is reachable in Settings → Download clients, then retry from the queue.`,
+          502,
+          { href: "/queue", label: "Back to queue" },
+        );
       }
-      context.downloads.updateDownload(id, {
-        status: "grabbed",
-        error: "",
-        attempts: (download.attempts ?? 0) + 1,
-        completedAt: null,
-      });
-      return redirectWithFlash("/queue", {
-        type: "success",
-        message: "Download queued for another attempt.",
-        action: { href: `/undo/${token}`, label: "Undo", method: "post" },
-      });
     });
 }

@@ -86,6 +86,7 @@ function bootAll(): { app: ReturnType<typeof createApp>; db: TestDatabase["db"] 
       db: database.db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,
@@ -110,7 +111,7 @@ function bootAll(): { app: ReturnType<typeof createApp>; db: TestDatabase["db"] 
       }),
     );
   }
-  app.use(downloadsRoutes({ logger, settings, library, downloads }));
+  app.use(downloadsRoutes({ logger, settings, library, downloads, downloadsService }));
 
   return { app, db: database.db };
 }

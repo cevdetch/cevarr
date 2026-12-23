@@ -77,6 +77,7 @@ function boot(): {
       db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,
@@ -101,7 +102,7 @@ function boot(): {
       }),
     );
   }
-  app.use(downloadsRoutes({ logger, settings, library, downloads }));
+  app.use(downloadsRoutes({ logger, settings, library, downloads, downloadsService }));
 
   const tvFolder = library.addRootFolder("tv", "/data/media/tv");
   const movieFolder = library.addRootFolder("movies", "/data/media/movies");

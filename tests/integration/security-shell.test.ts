@@ -13,6 +13,7 @@ import { runMigrations } from "../../src/core/migrations";
 import { APP_SETTINGS, createSettingsService } from "../../src/core/settings";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
 import { withShellRoutes } from "../../src/ui/routes";
+import { testDownloadsService } from "../fixtures/downloads-service";
 import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
@@ -93,7 +94,15 @@ async function bootApp(
       },
     }),
   );
-  app.use(withShellRoutes(app, { db, logger, settings, metadata: {} as never }));
+  app.use(
+    withShellRoutes(app, {
+      db,
+      logger,
+      settings,
+      downloadsService: testDownloadsService(db, settings, logger),
+      metadata: {} as never,
+    }),
+  );
   app.use(
     downloadsRoutes({
       db,
@@ -101,6 +110,7 @@ async function bootApp(
       settings,
       library: createLibraryRepository(db),
       downloads: createDownloadRepository(db),
+      downloadsService: testDownloadsService(db, settings, logger),
     } as unknown as ModuleContext),
   );
   return { app, db, databasePath, settings };

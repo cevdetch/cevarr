@@ -818,7 +818,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       try {
         // A copy can take longer than the server keeps a silent request open.
         server?.timeout(request, 0);
-        await context.importPipeline.importDownload(downloadId, { sourcePath });
+        await context.downloadsService.importDownload(downloadId, { sourcePath });
         const response = redirectTo(`/movies/${itemId}`);
         response.headers.append(
           "Set-Cookie",

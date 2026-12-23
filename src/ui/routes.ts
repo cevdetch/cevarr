@@ -27,7 +27,7 @@ export interface ShellRoutesDeps {
   readonly db: Database;
   readonly logger: Logger;
   readonly settings: SettingsService;
-  readonly downloadsService?: Parameters<typeof withUndoRoutes>[1]["downloadsService"];
+  readonly downloadsService: Parameters<typeof withUndoRoutes>[1]["downloadsService"];
   readonly metadata: Parameters<typeof createScanService>[0]["metadata"];
   readonly nav?: readonly NavEntry[];
   readonly modules?: readonly ModuleManifest[];
