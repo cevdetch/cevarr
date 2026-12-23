@@ -4,7 +4,7 @@ import type { Elysia, AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../../core/logging";
 import type { ModuleManifest } from "../../core/modules";
-import type { SettingsService } from "../../core/settings";
+import { APP_SETTINGS, type SettingsService } from "../../core/settings";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createQbittorrentAdapter } from "../../core/downloads/qbittorrent";
 import { createIndexerRegistry } from "../../core/indexers/registry";
@@ -43,6 +43,10 @@ export interface SettingsRoutesDeps {
   readonly settings: SettingsService;
   readonly modules?: readonly ModuleManifest[];
   readonly jobs?: JobsBridge;
+}
+
+function isSecret(key: string): boolean {
+  return APP_SETTINGS.some((setting) => setting.key === key && setting.secret === true);
 }
 
 function categoryMapFromForm(form: {
@@ -108,7 +112,10 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const pairs: [string, string][] = [];
 
       if (key !== null && value !== null) {
-        pairs.push([key, value]);
+        // A masked field comes back blank when the stored secret is to be kept.
+        if (value.trim() !== "" || !isSecret(key)) {
+          pairs.push([key, value]);
+        }
       } else {
         for (const name of ["app.name", "general.timezone"] as const) {
           const fieldValue = formValue(form, name);
