@@ -57,6 +57,9 @@ export interface QbittorrentAdapterOptions {
 
 const TRAILING_SLASH = /\/$/u;
 
+const LOOKUP_ATTEMPTS = 140;
+const LOOKUP_INTERVAL_MS = 500;
+
 function joinUrl(base: string, path: string): string {
   return `${base.replace(TRAILING_SLASH, "")}${path}`;
 }
@@ -325,12 +328,12 @@ export function createQbittorrentAdapter(
       return null;
     }
     // qBittorrent registers the torrent asynchronously after the add call. For a
-    // .torrent URL it must fetch and parse the file first, which can take several
-    // seconds. Retry with a longer budget before giving up.
-    for (let attempt = 0; attempt < 20; attempt += 1) {
+    // .torrent URL it must fetch and parse the file first. An indexer that solves a
+    // challenge for it takes up to a minute; giving up earlier loses the download.
+    for (let attempt = 0; attempt < LOOKUP_ATTEMPTS; attempt += 1) {
       if (attempt > 0) {
         // eslint-disable-next-line eslint/no-await-in-loop -- retries are intentionally serial
-        await Bun.sleep(500);
+        await Bun.sleep(LOOKUP_INTERVAL_MS);
       }
       let torrents: readonly TorrentInfo[] = [];
       try {

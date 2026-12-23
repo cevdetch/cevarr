@@ -4,7 +4,12 @@ import { createTestDatabase } from "../fixtures/database";
 import { runMigrations } from "../../src/core/migrations";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { createIndexerRegistry } from "../../src/core/indexers/registry";
-import type { IndexerAdapter, IndexerCaps } from "../../src/core/indexers/types";
+import {
+  INDEXER_SETTINGS,
+  type IndexerAdapter,
+  type IndexerCaps,
+} from "../../src/core/indexers/types";
+import { createSettingsService } from "../../src/core/settings";
 
 function freshDb(): Database {
   const { db } = createTestDatabase("cevarr-indexers-");
@@ -141,5 +146,42 @@ describe("IndexerRegistry", () => {
     const restored = await registry.test(created.id, passing);
     expect(restored).toBe(true);
     expect(registry.findById(created.id)?.consecutiveFailures).toBe(0);
+  });
+
+  test("an indexer that never answers does not lose the results of the others", async () => {
+    const db = freshDb();
+    const settings = createSettingsService(db, INDEXER_SETTINGS);
+    settings.set("indexers.searchTimeoutMs", "200");
+    const registry = createIndexerRegistry(db, testLogger(), settings);
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async (request): Promise<Response> => {
+        if (new URL(request.url).pathname === "/silent") {
+          await Bun.sleep(1000);
+        }
+        return new Response(
+          "<rss><channel><item><title>Found</title><guid>found</guid></item></channel></rss>",
+        );
+      },
+    });
+    for (const name of ["silent", "answers"]) {
+      registry.add({
+        name,
+        url: `http://127.0.0.1:${server.port}/${name}`,
+        apiKey: null,
+        enabled: true,
+        priority: 0,
+        mediaScope: "both",
+        rateLimitMs: 0,
+      });
+    }
+
+    try {
+      const releases = await registry.search({ query: "found", mediaType: "movies" });
+      expect(releases.map((release) => release.indexer)).toEqual(["answers"]);
+    } finally {
+      await server.stop(true);
+    }
   });
 });
