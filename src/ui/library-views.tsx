@@ -477,6 +477,8 @@ export interface LibraryManualSearchPageOptions {
   readonly itemId: number;
   readonly itemTitle: string;
   readonly query: string | null;
+  /** Fills the search field before the first search. */
+  readonly suggestion: string;
   readonly results: readonly {
     readonly title: string;
     readonly resolution: string | null;
@@ -556,7 +558,7 @@ function languageLine(language: string | null, maybe: readonly string[]): string
 }
 
 export function libraryManualSearchPage(options: LibraryManualSearchPageOptions): string {
-  const { module, itemId, itemTitle, query, results, error, profile } = options;
+  const { module, itemId, itemTitle, query, suggestion, results, error, profile } = options;
 
   const rows = results
     .map((release) =>
@@ -706,7 +708,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             aria-invalid={error === null ? undefined : "true"}
             aria-describedby={error === null ? undefined : "search-query-error"}
             type="search"
-            value={query ?? ""}
+            value={query ?? suggestion}
             placeholder={`e.g. ${WORDS[module].search}`}
           />
           <p class="form__hint">Passed to every enabled indexer. Accepted releases sort first.</p>
@@ -728,7 +730,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             title: query === null || query.trim() === "" ? "No search yet" : "No releases found",
             description:
               query === null || query.trim() === ""
-                ? "Enter a query above to ask your indexers for candidates."
+                ? "Search with the words above, or change them first."
                 : `Nothing matched "${query.trim()}". Try a shorter query or check indexer health.`,
           })
         : asString(
