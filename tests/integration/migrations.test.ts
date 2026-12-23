@@ -76,20 +76,49 @@ describe("runMigrations", () => {
       "core:14:download_save_path",
       "core:15:subtitles",
       "core:16:subtitle_sources",
+      "core:17:library_qualities",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(16);
+    expect(firstRun).toHaveLength(17);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(16);
+    expect(migrationCount(db)).toBe(17);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);
     expect(tableExists(db, "download_clients")).toBe(true);
     expect(tableExists(db, "downloads")).toBe(true);
     expect(tableExists(db, "history")).toBe(true);
+  });
+
+  test("keeps profiles, their scores and the items that use them for other libraries", () => {
+    const { db } = tempDatabase();
+    const migrations = loadCoreMigrations();
+    runMigrations(
+      db,
+      migrations.filter((migration) => migration.version < 17),
+    );
+    db.run(
+      "INSERT OR REPLACE INTO quality_profile_formats (profile_id, format_id, score) VALUES (1, 1, 55)",
+    );
+    db.run(
+      "INSERT INTO items (id, module, type, title, provider, provider_id, quality_profile_id, created_at, updated_at) VALUES (9, 'movies', 'movie', 'A', 'tmdb', '1', 1, '', '')",
+    );
+    const read = (sql: string): unknown => db.query(sql).all();
+    const queries = [
+      "SELECT * FROM quality_profiles WHERE media_type <> 'music' ORDER BY id",
+      "SELECT * FROM quality_profile_formats",
+      "SELECT id, quality_profile_id FROM items",
+    ];
+    const before = queries.map((sql) => read(sql));
+
+    runMigrations(db, migrations);
+
+    expect(queries.map((sql) => read(sql))).toEqual(before);
+    expect(read("PRAGMA foreign_key_check")).toEqual([]);
+    expect(() => db.run("UPDATE items SET quality_profile_id = 999")).toThrow();
   });
 
   test("runs core before modules and orders each scope by version", () => {

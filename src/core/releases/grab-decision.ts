@@ -17,10 +17,11 @@ import type { Logger } from "../logging";
 import type { SeenReleases } from "../seen-releases";
 import type { SettingsService } from "../settings";
 import { matchRelease, matchReplacement, translateEpisode } from "./matcher";
-import { namedEpisodes, parseQuality, parseRelease, qualityOf } from "./parser";
+import { namedEpisodes, parseRelease, qualityOf } from "./parser";
 import { defaultProfileFor, effectiveDelayMinutes, findQuality, languageMatches } from "./quality";
 import { REASON_BELOW_CUTOFF, rankReleases } from "./ranking";
 import type { ReleasesRepository } from "./repository";
+import { parseQualityFor, parseReleaseFor } from "./rules";
 import type { QualityProfile, RankedRelease } from "./types";
 import { isLibraryModule, libraryFor, type LibraryModule } from "../libraries";
 
@@ -287,13 +288,19 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
    * download's title; -1 when neither is known or either is outside the ladder.
    */
   function ladderIndex(file: MediaFileRow, profile: QualityProfile): number {
+    const { mediaType } = profile;
     const own =
       file.quality === null
-        ? qualityOf(parseRelease(path.basename(file.relativePath)))
-        : parseQuality(file.quality);
+        ? qualityOf(parseReleaseFor(mediaType, path.basename(file.relativePath)))
+        : parseQualityFor(mediaType, file.quality);
+    // The quality of an audio file is measured, so its title cannot know better.
+    if (libraryFor(mediaType).media === "audio" && own !== null) {
+      return findQuality(profile, own);
+    }
     const source =
       file.sourceDownloadId === null ? null : downloads.findDownload(file.sourceDownloadId);
-    const released = source === null ? null : qualityOf(parseRelease(source.releaseTitle));
+    const released =
+      source === null ? null : qualityOf(parseReleaseFor(mediaType, source.releaseTitle));
     const indexes = [own, released].flatMap((quality) =>
       quality === null ? [] : [findQuality(profile, quality)],
     );

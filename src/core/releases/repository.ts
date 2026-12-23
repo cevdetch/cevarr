@@ -125,6 +125,13 @@ function parseConditions(value: string): readonly CustomFormatCondition[] {
   return parseCustomFormatConditions(parsed) ?? [];
 }
 
+function libraryOf(row: QualityProfileDbRow): LibraryModule {
+  if (!isLibraryModule(row.media_type)) {
+    throw new Error(`Quality profile ${String(row.id)} belongs to no library`);
+  }
+  return row.media_type;
+}
+
 function mapRow(
   row: QualityProfileDbRow,
   formatScores: readonly QualityProfileFormatScore[] = [],
@@ -133,7 +140,7 @@ function mapRow(
   return {
     id: row.id,
     name: row.name,
-    mediaType: isLibraryModule(row.media_type) ? row.media_type : "movies",
+    mediaType: libraryOf(row),
     qualities,
     codecPreference: parseJsonArray(row.codec_preference),
     hdrPreference: parseJsonArray(row.hdr_preference),

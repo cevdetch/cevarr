@@ -1017,7 +1017,7 @@ export function qualityProfilesSettings(db: Database): string {
             <span class="table__mono">{String(profile.id)}</span>{" "}
             <strong>{escapeHtml(profile.name)}</strong>
           </td>
-          <td>{escapeHtml(profile.mediaType)}</td>
+          <td>{libraryFor(profile.mediaType).longLabel}</td>
           <td class="table__num">{String(profile.qualities.length)}</td>
           <td class="table__num">{String(profile.cutoff + 1)}</td>
           <td>

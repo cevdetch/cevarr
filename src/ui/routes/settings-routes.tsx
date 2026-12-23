@@ -32,6 +32,7 @@ import { errorPage, formValue, page } from "./responses";
 import {
   categoryField,
   isLibraryModule,
+  libraryFor,
   LIBRARY_MODULES,
   NAV_ORDER_MODULES,
 } from "../../core/libraries";
@@ -680,6 +681,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         hdrPreference: template.hdrPreference,
         languages: template.languages,
         cutoff: template.cutoff,
+        qualityDelays: template.qualityDelays,
       });
       deps.logger.info("quality profile created", { name, mediaType });
       return redirectWithFlash("/settings?section=quality-profiles", {
@@ -802,8 +804,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
                     <thead>
                       <tr>
                         <th class="table__num">#</th>
-                        <th>Resolution</th>
-                        <th>Source</th>
+                        <th>{libraryFor(profile.mediaType).qualityLabels.resolution}</th>
+                        <th>{libraryFor(profile.mediaType).qualityLabels.source}</th>
                         <th>Delay (min)</th>
                       </tr>
                     </thead>
