@@ -1,11 +1,11 @@
 [files]
-# The list of ISO 639 codes reads as misspelt words.
 extend-exclude = [
   "*.lock",
   "bun.lock*",
   "*.svg",
   "*.min.*",
   "*.map",
+  # The list of ISO 639 codes reads as misspelt words.
   "src/core/languages.ts",
 ]
 
