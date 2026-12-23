@@ -436,7 +436,7 @@ describe("DownloadService.deleteForItem", () => {
     expect(bodies).toContain("cccccccccccccccccccccccccccccccccccccccc");
     expect(bodies).toContain("dddddddddddddddddddddddddddddddddddd");
     expect(bodies).not.toContain("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee");
-    expect(bodies).toContain("delete_files=true");
+    expect(bodies).toContain("deleteFiles=true");
     expect(downloads.findDownload(active.id)?.status).toBe("deleted");
     expect(downloads.findDownload(stale.id)?.status).toBe("deleted");
     expect(downloads.findDownload(gone.id)?.status).toBe("deleted");
@@ -475,6 +475,6 @@ describe("DownloadService.deleteForItem", () => {
     await service.deleteForItem(itemId, false);
 
     expect(deleted.length).toBe(1);
-    expect(deleted[0]?.body).toContain("delete_files=false");
+    expect(deleted[0]?.body).toContain("deleteFiles=false");
   });
 });

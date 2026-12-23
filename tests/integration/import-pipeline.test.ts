@@ -541,7 +541,7 @@ describe("import pipeline integration", () => {
       expect(existsSync(sourceDir)).toBe(false);
       expect(deleted.length).toBe(1);
       expect(deleted[0]).toContain("cleanuphash");
-      expect(deleted[0]).toContain("delete_files=false");
+      expect(deleted[0]).toContain("deleteFiles=false");
     } finally {
       await server.stop();
     }

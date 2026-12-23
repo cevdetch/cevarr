@@ -295,7 +295,12 @@ export function createDownloadRepository(db: Database): DownloadRepository {
 
     findDownloadByClientId(clientId: string): DownloadRow | null {
       const row: DownloadDbRow | null = db
-        .prepare("SELECT * FROM downloads WHERE client_id = ? LIMIT 1")
+        .prepare(
+          // A torrent can be grabbed again after its first row was removed or
+          // failed, so prefer the live row, then the newest.
+          `SELECT * FROM downloads WHERE client_id = ? COLLATE NOCASE
+           ORDER BY status IN ('deleted', 'failed'), id DESC LIMIT 1`,
+        )
         .get(clientId) as DownloadDbRow | null;
       if (row === null || row === undefined) {
         return null;

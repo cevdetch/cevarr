@@ -44,7 +44,10 @@ function undoDownloadFlash(
 ): Flash {
   const title = snapshot.releaseTitle;
   if (snapshot.action === "removed") {
-    return { type: "success", message: `${title} restored to the queue.` };
+    return {
+      type: "success",
+      message: `${title} restored to the queue. If its torrent was removed from the download client, retry it to download again.`,
+    };
   }
   if (snapshot.action === "paused") {
     if (snapshot.previousStatus === "paused") {

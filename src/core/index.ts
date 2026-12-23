@@ -80,10 +80,8 @@ export { createReleasesRepository } from "./releases/repository";
 export { createDownloadService } from "./downloads/service";
 export type { DownloadService } from "./downloads/service";
 export type { DownloadRepository } from "./downloads/types";
-export type { DownloadClient, DownloadRegistry, TorrentInfo } from "./downloads/types";
 export { createDownloadRepository } from "./downloads/repository";
-export { createDownloadRegistry } from "./downloads/registry";
-export type { QbittorrentAdapterOptions } from "./downloads/qbittorrent";
+export type { QbittorrentAdapterOptions, TorrentInfo } from "./downloads/qbittorrent";
 export { createQbittorrentAdapter } from "./downloads/qbittorrent";
 export type {
   ImportMode,
