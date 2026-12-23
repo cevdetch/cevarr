@@ -1,3 +1,6 @@
+/** How the error of a download starts whose import needs a decision by the admin. */
+export const IMPORT_WAITS = "The import waits:";
+
 /** Why a retry leaves a download as it is. */
 export const RETRY_REFUSED_REASON = "Another download for the same title is in progress.";
 

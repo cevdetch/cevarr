@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 import type { LibraryRepository, ItemRow } from "../library/repository";
 import type { DownloadRepository } from "../downloads/types";
 import type { ImportedFile, ImportMode, MediaFileRow } from "./types";
-import type { PlacementPlan } from "./planner";
+import type { Placement, PlacementPlan } from "./planner";
 import { createMediaFilesRepository, type MediaFilesRepository } from "./repository";
 
 /**
@@ -74,19 +74,20 @@ async function stageFile(
     readonly sourcePath: string;
     readonly destinationPath: string;
     readonly mode: ImportMode;
+    readonly correct?: (copyPath: string) => Promise<void>;
   },
 ): Promise<StagedFile> {
-  const { sourcePath, destinationPath, mode } = file;
+  const { sourcePath, destinationPath, mode, correct } = file;
   ensureDirectory(fs, destinationPath.slice(0, destinationPath.lastIndexOf("/")));
 
   const linkable = sameFilesystem(fs, sourcePath, destinationPath);
-  if (mode === "move" && linkable) {
+  if (mode === "move" && linkable && correct === undefined) {
     return { sourcePath, destinationPath, tempPath: null, mode, copyReason: null };
   }
 
   const tempPath = `${destinationPath}.cevarr-tmp-${crypto.randomUUID()}`;
   let copyReason: string | null = null;
-  if (mode === "hardlink") {
+  if (mode === "hardlink" && correct === undefined) {
     if (linkable) {
       try {
         fs.link(sourcePath, tempPath);
@@ -105,6 +106,15 @@ async function stageFile(
     discardFile(fs, tempPath);
     const action = mode === "move" ? "move" : "copy";
     throw new Error(`Failed to ${action} ${sourcePath} to ${destinationPath}`, { cause: error });
+  }
+  try {
+    await correct?.(tempPath);
+  } catch (error) {
+    discardFile(fs, tempPath);
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`The tags of ${sourcePath} could not be corrected: ${reason}`, {
+      cause: error,
+    });
   }
   return {
     sourcePath,
@@ -246,12 +256,15 @@ export async function executePlan(
     return linked.length > 0 && linked.every((id) => importedEpisodeIds.has(id));
   };
 
+  const correctedCount = plan.placements.filter((file) => file.correct !== undefined).length;
+
   const { createdMediaFiles, superseded } = db.transaction(() => {
     const replaced = mediaFiles.findMediaFilesByItem(item.id).filter((file) => isSuperseded(file));
     for (const file of replaced) {
       mediaFiles.deleteMediaFile(file.id);
     }
 
+    const fileIds = new Map<Placement, number>();
     const created = plan.placements.map((placement) => {
       const mediaFile = mediaFiles.createMediaFile({
         itemId: item.id,
@@ -268,8 +281,10 @@ export async function executePlan(
       for (const linkedEpisodeId of placement.episodeIds) {
         mediaFiles.linkEpisode({ mediaFileId: mediaFile.id, episodeId: linkedEpisodeId });
       }
+      fileIds.set(placement, mediaFile.id);
       return mediaFile;
     });
+    plan.record?.(fileIds);
 
     downloads.markImported(downloadId);
     library.updateItemStatus(item.id, "available");
@@ -283,6 +298,7 @@ export async function executePlan(
         mode: usedMode,
         requestedMode: mode,
         fileCount: plan.placements.length,
+        ...(correctedCount === 0 ? {} : { correctedCount }),
       },
     });
     if (replaced.length > 0) {

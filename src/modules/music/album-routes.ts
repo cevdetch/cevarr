@@ -176,6 +176,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         profileName: releases.findItemQualityProfile(item.id)?.name ?? null,
         folder: folder?.path ?? null,
         query: grabDecision.queries(item)[0] ?? item.title,
+        waiting: downloads.listDownloads({ itemId: item.id, status: "completed" }),
       });
       return show(body, item.title);
     })

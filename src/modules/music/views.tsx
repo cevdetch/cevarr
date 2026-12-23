@@ -477,7 +477,7 @@ export interface AlbumFile {
   readonly size: number;
 }
 
-function duration(lengthMs: number | null): string {
+export function duration(lengthMs: number | null): string {
   if (lengthMs === null) {
     return "—";
   }
@@ -547,6 +547,8 @@ export interface AlbumPageOptions {
   readonly profileName: string | null;
   readonly folder: string | null;
   readonly query: string;
+  /** Finished downloads that are not imported, with the reason when one is known. */
+  readonly waiting: readonly { readonly id: number; readonly error: string }[];
 }
 
 export function albumPage(options: AlbumPageOptions): string {
@@ -630,6 +632,25 @@ export function albumPage(options: AlbumPageOptions): string {
           </div>
         </div>
       </article>
+      {options.waiting.length === 0 ? undefined : (
+        <article class="card">
+          {librarySectionHead("Finished download", "Not imported yet")}
+          {options.waiting.map((download) =>
+            asString(
+              <p class="toolbar">
+                <span>
+                  {escapeHtml(
+                    download.error === "" ? "Cevarr imports it in a moment." : download.error,
+                  )}
+                </span>
+                <a class="button" href={`${base}/import?download=${String(download.id)}`}>
+                  Import by hand
+                </a>
+              </p>,
+            ),
+          )}
+        </article>
+      )}
       <article class="card">
         {librarySectionHead(
           "Tracks",

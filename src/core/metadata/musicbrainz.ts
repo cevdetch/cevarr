@@ -309,12 +309,22 @@ interface Candidate {
   readonly date: string;
 }
 
-function toCandidate(edition: Edition): Candidate {
-  const audio = edition.media.filter((medium) => isAudioMedium(medium, edition.media));
-  let trackCount = 0;
-  for (const medium of audio) {
-    trackCount += medium.trackCount;
+function audioMedia(edition: Edition): Medium[] {
+  return edition.media.filter((medium) => isAudioMedium(medium, edition.media));
+}
+
+/** Tracks on the audio discs; a bonus DVD does not count. */
+export function audioTrackCount(edition: Edition): number {
+  let count = 0;
+  for (const medium of audioMedia(edition)) {
+    count += medium.trackCount;
   }
+  return count;
+}
+
+function toCandidate(edition: Edition): Candidate {
+  const audio = audioMedia(edition);
+  const trackCount = audioTrackCount(edition);
   let formatRank = 2;
   if (audio.every((medium) => medium.format === "Digital Media")) {
     formatRank = 0;

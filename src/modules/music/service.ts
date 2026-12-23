@@ -1,5 +1,6 @@
 /* eslint-disable import/max-dependencies -- the service joins the catalogue, the library and grabs */
-import { unlinkSync } from "node:fs";
+import { readdirSync, rmdirSync, unlinkSync } from "node:fs";
+import path from "node:path";
 import { grabIfStillWanted } from "../../core/downloads/automatic-grab";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import type { Release } from "../../core/indexers/types";
@@ -70,6 +71,22 @@ const RECENT_DAYS = 90;
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Removes a folder with nothing but the cover left, and the artist folder once it is empty. */
+function removeAlbumFolder(folder: string): void {
+  try {
+    const names = readdirSync(folder);
+    if (names.every((name) => /^cover\.\w+$/u.test(name))) {
+      for (const name of names) {
+        unlinkSync(path.join(folder, name));
+      }
+      rmdirSync(folder);
+      rmdirSync(path.dirname(folder));
+    }
+  } catch {
+    // The folder is gone or still in use.
+  }
 }
 
 export function createMusicService(context: MusicDeps): MusicService {
@@ -343,12 +360,15 @@ export function createMusicService(context: MusicDeps): MusicService {
       if (deleteFiles) {
         // Torrent first: the library files are links to the same data.
         await context.downloadsService.deleteForItem(itemId, true);
-        for (const path of paths) {
+        for (const file of paths) {
           try {
-            unlinkSync(path);
+            unlinkSync(file);
           } catch {
             // The file is already gone.
           }
+        }
+        for (const folder of new Set(paths.map((file) => path.dirname(file)))) {
+          removeAlbumFolder(folder);
         }
       }
       const deleted = library.deleteItem(itemId);

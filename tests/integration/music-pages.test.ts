@@ -1,15 +1,20 @@
 /* eslint-disable import/max-dependencies -- the test wires the services under test */
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import {
   createApp,
   createDownloadRepository,
   createDownloadService,
+  createImportPipeline,
   createLogger,
   createReleasesRepository,
   createSeenReleases,
   createSettingsService,
   runMigrations,
 } from "../../src/core";
+import { createAlbumImporter } from "../../src/core/import/audio/album";
+import { createMusicRepository } from "../../src/core/music/repository";
 import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
@@ -19,6 +24,7 @@ import { ALL_MODULES } from "../../src/modules";
 import { musicRoutes } from "../../src/modules/music/routes";
 import { createMusicService, type MusicService } from "../../src/modules/music/service";
 import { withShellRoutes } from "../../src/ui/routes";
+import { flac } from "../fixtures/audio";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { discardLogLine } from "../fixtures/logs";
@@ -66,7 +72,9 @@ function boot(): Boot {
     { key: "indexers.resultCacheMs", default: "60000" },
   ]);
   const library = createLibraryRepository(db);
-  library.addRootFolder("music", database.directory);
+  const musicFolder = path.join(database.directory, "music");
+  mkdirSync(musicFolder);
+  library.addRootFolder("music", musicFolder);
   const releases = createReleasesRepository(db);
   const downloads = createDownloadRepository(db);
   const groups = [
@@ -74,6 +82,7 @@ function boot(): Boot {
     releaseGroup("violator", "Violator <1990>"),
     releaseGroup("live", "101", { secondaryTypes: ["Live"], firstReleaseDate: "1989" }),
   ];
+  const musicbrainz = fakeMusicBrainz({ groups: () => groups, editions: [standard, deluxe] });
   const deps: MusicDeps = {
     db,
     logger,
@@ -83,9 +92,16 @@ function boot(): Boot {
     downloads,
     downloadsService: createDownloadService({ db, downloads, library, releases, settings, logger }),
     indexers: createIndexerRegistry(db, logger, settings),
+    importPipeline: createImportPipeline({
+      db,
+      downloads,
+      library,
+      settings,
+      albums: createAlbumImporter({ library, music: createMusicRepository(db), musicbrainz }),
+    }),
     seenReleases: createSeenReleases(db),
     grabDecision: testGrabDecision(db),
-    musicbrainz: fakeMusicBrainz({ groups: () => groups, editions: [standard, deluxe] }),
+    musicbrainz,
   };
   const app = createApp({ db, logger, version: "0.1.0" });
   app.use(
@@ -103,17 +119,17 @@ function boot(): Boot {
     deps,
     groups,
     service: createMusicService(deps),
-    get: async (path): Promise<Response> => {
-      const response = await app.handle(new Request(`http://localhost${path}`));
+    get: async (address): Promise<Response> => {
+      const response = await app.handle(new Request(`http://localhost${address}`));
       return response;
     },
-    post: async (path, fields = []): Promise<Response> => {
+    post: async (address, fields = []): Promise<Response> => {
       const body = new URLSearchParams();
       for (const [name, value] of fields) {
         body.append(name, value);
       }
       const response = await app.handle(
-        new Request(`http://localhost${path}`, { method: "POST", body }),
+        new Request(`http://localhost${address}`, { method: "POST", body }),
       );
       return response;
     },
@@ -281,11 +297,64 @@ describe("music pages", () => {
     expect(search.headers.get("location")).toBe(base);
   });
 
+  test("a finished download is given to its tracks by hand", async () => {
+    const app = boot();
+    await addWith(app, "latest");
+    const { deps } = app;
+    const itemId = app.service.music.listAlbums()[0]?.itemId ?? 0;
+    const base = `/music/${String(itemId)}`;
+    expect(await text(app.get(`${base}/import`))).toContain("Nothing to import");
+
+    const root = deps.library.findRootFolders("music")[0]?.path ?? "";
+    const folder = path.join(root, "download");
+    mkdirSync(folder);
+    writeFileSync(path.join(folder, "a <b>.flac"), flac({ seconds: 60 }));
+    const client = deps.downloads.createDownloadClient({
+      name: "client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost",
+      username: "",
+      password: "",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    const download = deps.downloads.createDownload({
+      itemId,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: client.id,
+      releaseTitle: "Depeche Mode - Ultra",
+      clientId: "hash",
+      category: "music",
+      status: "completed",
+      size: 1,
+      savePath: folder,
+    });
+    expect(await text(app.get(base))).toContain("Import by hand");
+    const page = await text(app.get(`${base}/import?edition=deluxe`));
+    expect(page).toContain("Track 2 is missing.");
+    expect(page).toContain("a &lt;b&gt;.flac");
+
+    const imported = await app.post(`${base}/import`, [
+      ["download", String(download.id)],
+      ["edition", "deluxe"],
+      ["file", "a <b>.flac"],
+      ["track", "1-3"],
+    ]);
+    expect(imported.headers.get("location")).toBe(base);
+    const tracks = app.service.music.listTracks(itemId);
+    expect(tracks.map((row) => row.mediaFileId !== null)).toEqual([false, false, true]);
+
+    await app.post(`${base}/delete`, [["deleteFiles", "on"]]);
+    expect(readdirSync(root)).toEqual(["download"]);
+  });
+
   test("what is not in the library is a 404", async () => {
     const app = boot();
     const answers = await Promise.all(
-      ["/music/7", "/music/abc", "/music/artists/7", "/music/7/edit"].map(async (path) =>
-        app.get(path),
+      ["/music/7", "/music/abc", "/music/artists/7", "/music/7/edit"].map(async (address) =>
+        app.get(address),
       ),
     );
     expect(answers.map((answer) => answer.status)).toEqual([404, 404, 404, 404]);

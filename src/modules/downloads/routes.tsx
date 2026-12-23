@@ -4,7 +4,7 @@ import {
   NAV_ORDER_MODULES,
   type DownloadsDeps,
 } from "../../core/modules";
-import { type DownloadRow, RETRY_REFUSED_REASON } from "../../core/downloads/types";
+import { type DownloadRow, IMPORT_WAITS, RETRY_REFUSED_REASON } from "../../core/downloads/types";
 import { listSnapshots, registerSnapshot } from "../../core/undo";
 import { createQbittorrentAdapter, type RemovedTorrent } from "../../core/downloads/qbittorrent";
 import { Elysia, type AnyElysia } from "elysia";
@@ -100,6 +100,9 @@ export function queueErrorCategory(error: string | null): string {
   }
   if (error === "Torrent no longer present in download client") {
     return "Removed in your download client";
+  }
+  if (error.startsWith(IMPORT_WAITS)) {
+    return "Import waits for you — open the album to finish it";
   }
   if (error.startsWith("qBittorrent state:")) {
     return "Download client reports an error";

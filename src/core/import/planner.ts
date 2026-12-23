@@ -22,10 +22,16 @@ export interface Placement {
   readonly mode: ImportMode;
   readonly quality: string | null;
   readonly episodeIds: readonly number[];
+  /** Changes a copy before it is placed. Such a file is never linked. */
+  readonly correct?: (copyPath: string) => Promise<void>;
 }
 
 export interface PlacementPlan {
   readonly placements: readonly Placement[];
+  /** Stores what belongs to the new files, together with their rows. */
+  readonly record?: (fileIds: ReadonlyMap<Placement, number>) => void;
+  /** Runs once the files are in place; what it adds is not essential. */
+  readonly finish?: () => Promise<void>;
 }
 
 interface PlanOptions {

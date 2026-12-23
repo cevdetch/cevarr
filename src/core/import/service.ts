@@ -1,9 +1,9 @@
 /* eslint-disable import/max-dependencies -- import pipeline composes library, downloads, naming and the TVDB overlay */
 import type { Database } from "bun:sqlite";
-import type { LibraryRepository } from "../library/repository";
+import type { ItemRow, LibraryRepository } from "../library/repository";
 import type { ParsedRelease } from "../releases/types";
 import { parseRelease } from "../releases/parser";
-import type { DownloadRepository } from "../downloads/types";
+import type { DownloadRepository, DownloadRow } from "../downloads/types";
 import type { ImportMode } from "./types";
 import type { SettingsService } from "../settings";
 import type { Logger } from "../logging";
@@ -19,7 +19,8 @@ import {
   unlinkSync,
 } from "node:fs";
 import { copyFile, readdir } from "node:fs/promises";
-import { planPlacements } from "./planner";
+import type { AlbumChoice, AlbumImporter } from "./audio/album";
+import { planPlacements, type PlacementPlan } from "./planner";
 import { executePlan, isTemporaryFile, type ImportFs } from "./executor";
 
 export interface ImportFileCandidate {
@@ -63,6 +64,8 @@ export interface ImportPipeline {
       readonly sourcePath: string;
       readonly mode?: ImportMode | null;
       readonly template?: string | null;
+      /** How the admin gave the files of an album to its tracks. */
+      readonly choice?: AlbumChoice;
     },
   ) => Promise<ImportResult>;
   /**
@@ -70,6 +73,8 @@ export interface ImportPipeline {
    * root folders. No import runs meanwhile, so none is still being written.
    */
   readonly removeLeftovers: () => Promise<readonly string[]>;
+  /** Reads and matches the files of albums; absent where music is not set up. */
+  readonly albums?: AlbumImporter;
 }
 
 const VIDEO_EXTENSIONS = [".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts", ".mpg", ".mpeg"];
@@ -239,6 +244,7 @@ interface ImportPipelineOptions {
   readonly fs?: ImportFs;
   readonly publish?: PublishEvent;
   readonly logger?: Logger;
+  readonly albums?: AlbumImporter;
 }
 
 const nodeFs: ImportFs = {
@@ -283,7 +289,7 @@ async function findTemporaryFiles(directory: string): Promise<string[]> {
 }
 
 export function createImportPipeline(options: ImportPipelineOptions): ImportPipeline {
-  const { db, downloads, library, settings, fs: providedFs, publish, logger } = options;
+  const { db, downloads, library, settings, fs: providedFs, publish, logger, albums } = options;
   const fs = providedFs ?? nodeFs;
 
   const importing = new Set<number>();
@@ -301,6 +307,63 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
     return () => {
       turn.resolve(null);
     };
+  }
+
+  function planVideos(input: {
+    readonly item: ItemRow;
+    readonly module: LibraryModule;
+    readonly download: DownloadRow;
+    readonly sourcePath: string;
+    readonly rootFolder: string;
+    readonly template: string | null;
+    readonly mode: ImportMode;
+  }): PlacementPlan {
+    const { item, module, download, sourcePath, rootFolder, template, mode } = input;
+    const candidates = readVideoFiles(sourcePath, item.title);
+    if (candidates.length === 0) {
+      throw new Error(`No importable video files found in ${sourcePath}`);
+    }
+    // TV imports translate release (TVDB) coordinates through the stored
+    // episode mapping; movies ignore these.
+    const byEpisode = libraryFor(module).wantedAs === "episodes";
+    const episodes = byEpisode ? library.findEpisodesBySeries(item.id) : [];
+    const seasonNumbers = new Map(
+      (byEpisode ? library.findSeasonsBySeries(item.id) : []).map((season) => [
+        season.id,
+        season.seasonNumber,
+      ]),
+    );
+
+    return planPlacements({
+      candidates,
+      item,
+      module,
+      episodeId: download.episodeId ?? null,
+      episodes,
+      seasonNumbers,
+      rootFolder,
+      mode,
+      template,
+      releaseTitle: download.releaseTitle,
+      exists: (destination) => isPresent(fs, destination),
+    });
+  }
+
+  async function planAlbum(
+    item: ItemRow,
+    input: {
+      readonly sourcePath: string;
+      readonly rootFolder: string;
+      readonly mode: ImportMode;
+      readonly choice?: AlbumChoice;
+    },
+  ): Promise<PlacementPlan> {
+    if (albums === undefined) {
+      throw new Error("Music imports are not set up");
+    }
+    // The naming template of the settings is written for videos, so it is not used here.
+    const plan = await albums.plan({ item, ...input });
+    return plan;
   }
 
   async function runImport(
@@ -324,11 +387,6 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
     }
 
     const module = parseModule(item.module);
-    const candidates = readVideoFiles(input.sourcePath, item.title);
-    if (candidates.length === 0) {
-      throw new Error(`No importable video files found in ${input.sourcePath}`);
-    }
-
     const rootFolders = library.findRootFolders(module);
     const rootFolderRow =
       rootFolders.find((folder) => folder.id === item.rootFolderId) ?? rootFolders[0];
@@ -338,30 +396,18 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
     const rootFolder = rootFolderRow.path;
 
     const template = input.template ?? importSettings.template ?? null;
-    // TV imports translate release (TVDB) coordinates through the stored
-    // episode mapping; movies ignore these.
-    const byEpisode = libraryFor(module).wantedAs === "episodes";
-    const episodes = byEpisode ? library.findEpisodesBySeries(item.id) : [];
-    const seasonNumbers = new Map(
-      (byEpisode ? library.findSeasonsBySeries(item.id) : []).map((season) => [
-        season.id,
-        season.seasonNumber,
-      ]),
-    );
-
-    const plan = planPlacements({
-      candidates,
-      item,
-      module,
-      episodeId: download.episodeId ?? null,
-      episodes,
-      seasonNumbers,
-      rootFolder,
-      mode: importSettings.mode,
-      template,
-      releaseTitle: download.releaseTitle,
-      exists: (destination) => isPresent(fs, destination),
-    });
+    const plan =
+      libraryFor(module).media === "audio"
+        ? await planAlbum(item, { ...input, rootFolder, mode: importSettings.mode })
+        : planVideos({
+            item,
+            module,
+            download,
+            sourcePath: input.sourcePath,
+            rootFolder,
+            template,
+            mode: importSettings.mode,
+          });
     const { importResult, removedPaths, copyReason } = await executePlan(plan, {
       db,
       downloads,
@@ -385,6 +431,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       });
     }
 
+    await plan.finish?.();
     publish?.("import.finished", {
       itemId: importResult.itemId,
       mediaFileIds: importResult.files.map((file) => file.mediaFileId),
@@ -454,5 +501,5 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
     return removed;
   }
 
-  return { importDownload, removeLeftovers };
+  return { importDownload, removeLeftovers, ...(albums === undefined ? {} : { albums }) };
 }

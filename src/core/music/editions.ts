@@ -40,7 +40,7 @@ function yearsOf(editions: readonly Edition[]): number[] {
 
 /**
  * Reads what MusicBrainz knows about an album and stores the edition it is
- * checked against. An edition chosen by the admin stays.
+ * checked against. An edition chosen by the admin or proven by files stays.
  */
 export async function loadAlbum(
   deps: EditionDeps,
@@ -57,7 +57,11 @@ export async function loadAlbum(
   const editions = await musicbrainz.listEditions(item.providerId, options);
   // Without an official edition any other one still tells the tracks.
   const usual = chooseEdition(editions) ?? editions.find((edition) => edition.media.length > 0);
-  const editionId = before.editionPinned ? before.editionId : usual?.id;
+  // Files that were imported prove their edition.
+  const settled =
+    before.editionId !== null &&
+    (before.editionPinned || music.listTracks(itemId).some((track) => track.mediaFileId !== null));
+  const editionId = settled ? before.editionId : usual?.id;
   const chosen = editions.find((edition) => edition.id === editionId);
   const details = chosen === undefined ? null : await musicbrainz.getEdition(chosen.id, options);
 

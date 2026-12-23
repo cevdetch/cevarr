@@ -151,6 +151,7 @@ export type MusicDeps = Pick<
   | "downloadsService"
   | "seenReleases"
   | "grabDecision"
+  | "importPipeline"
   | "musicbrainz"
   | "coverArt"
   | "publish"

@@ -1,0 +1,114 @@
+/* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
+import { Elysia, type AnyElysia } from "elysia";
+import type { DownloadRow } from "../../core/downloads/types";
+import type { MusicDeps } from "../../core/modules";
+import { redirectWithFlash } from "../../ui/flash";
+import { htmlPage } from "../../ui/layout";
+import { errorPage, formValue } from "../../ui/routes/responses";
+import { albumImportPage, nothingToImportPage } from "./import-views";
+import type { MusicService } from "./service";
+import { waitFor } from "./wait";
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** The finished downloads of an album by hand: which edition, and which file is which track. */
+export function importRoutes(context: MusicDeps, service: MusicService): AnyElysia {
+  const { settings, logger, library, downloads, importPipeline } = context;
+
+  function finished(itemId: number): readonly DownloadRow[] {
+    return downloads.listDownloads({ itemId, status: "completed" });
+  }
+
+  function failed(error: unknown, itemId: number): Response {
+    logger.error("album import failed", { itemId, error: messageOf(error) });
+    return errorPage(
+      { settings },
+      "Import not possible",
+      messageOf(error),
+      502,
+      { href: `/music/${String(itemId)}`, label: "Back to album" },
+      "/music",
+    );
+  }
+
+  function notFound(): Response {
+    return errorPage(
+      { settings },
+      "Album not found",
+      "This album is not in the library.",
+      404,
+      { href: "/music", label: "Back to music" },
+      "/music",
+    );
+  }
+
+  return new Elysia()
+    .get("/music/:id/import", async ({ request, params, server }): Promise<Response> => {
+      waitFor(server, request);
+      const itemId = service.music.findAlbum(Number(params.id))?.itemId ?? 0;
+      const item = library.findItemById(itemId);
+      if (item === null) {
+        return notFound();
+      }
+      const { searchParams } = new URL(request.url);
+      const waiting = finished(itemId);
+      const asked = Number(searchParams.get("download") ?? "");
+      const download = waiting.find((row) => row.id === asked) ?? waiting[0];
+      const page = { title: "Import album", active: "/music", settings };
+      if (download === undefined || importPipeline.albums === undefined) {
+        return htmlPage(nothingToImportPage(item), page);
+      }
+      try {
+        const editions = await service.listEditions(itemId);
+        // Only editions of this album; anything else in the address is ignored.
+        const edition = editions.find((entry) => entry.id === searchParams.get("edition"));
+        const inspection = await importPipeline.albums.inspect(
+          itemId,
+          download.savePath,
+          edition?.id,
+        );
+        const others = waiting.filter((row) => row !== download);
+        return htmlPage(albumImportPage({ item, download, others, editions, inspection }), page);
+      } catch (error) {
+        return failed(error, itemId);
+      }
+    })
+    .post("/music/:id/import", async ({ request, params, server }): Promise<Response> => {
+      waitFor(server, request);
+      const form = await request.formData();
+      const itemId = service.music.findAlbum(Number(params.id))?.itemId ?? 0;
+      if (itemId === 0) {
+        return notFound();
+      }
+      const asked = Number(formValue(form, "download") ?? "");
+      const download = finished(itemId).find((row) => row.id === asked);
+      if (download === undefined) {
+        return redirectWithFlash(`/music/${String(itemId)}`, {
+          type: "error",
+          message: "That download is no longer waiting for an import.",
+        });
+      }
+      const given = form.getAll("track").map(String);
+      const files = form.getAll("file").map(String);
+      const tracks = new Map(files.map((file, index) => [file, given[index] ?? ""]));
+      try {
+        const editions = await service.listEditions(itemId);
+        const edition = editions.find((entry) => entry.id === formValue(form, "edition"));
+        if (edition === undefined) {
+          throw new Error("MusicBrainz no longer lists that edition.");
+        }
+        const { files: placed } = await importPipeline.importDownload(download.id, {
+          sourcePath: download.savePath,
+          choice: { editionId: edition.id, tracks },
+        });
+        return redirectWithFlash(`/music/${String(itemId)}`, {
+          type: "success",
+          message: `Imported ${String(placed.length)} ${placed.length === 1 ? "file" : "files"}.`,
+        });
+      } catch (error) {
+        return failed(error, itemId);
+      }
+    });
+}

@@ -30,6 +30,8 @@ import { indexersHealth, jobsCleanup, sessionsCleanup } from "./core/job-handler
 import { LIBRARY_MODULES, libraryFor } from "./core/libraries";
 import { createCoverArt } from "./core/metadata/cover-art";
 import { createMusicBrainz } from "./core/music/client";
+import { createAlbumImporter } from "./core/import/audio/album";
+import { createMusicRepository } from "./core/music/repository";
 import { ALL_MODULES } from "./modules";
 import { downloadsRoutes } from "./modules/downloads/routes";
 import { connectModuleEvents, createEventBus } from "./core/events";
@@ -146,6 +148,13 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     settings,
     publish: eventBus.publish,
     logger,
+    albums: createAlbumImporter({
+      library,
+      music: createMusicRepository(db),
+      musicbrainz,
+      coverArt,
+      logger,
+    }),
   });
   const seenReleases = createSeenReleases(db);
   const grabDecision = createGrabDecision({

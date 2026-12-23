@@ -21,6 +21,8 @@ interface NamingOptions {
   readonly quality: string | null;
   readonly extension: string;
   readonly template?: string | null;
+  /** Further names a template may use. */
+  readonly extra?: Readonly<Record<string, string | number | null>>;
 }
 
 function sanitizeComponent(component: string): string {
@@ -99,6 +101,7 @@ export function renderName(options: NamingOptions): string {
     seasonNumber,
     episodeNumber,
     episodeTitle,
+    ...options.extra,
   };
 
   return template.replaceAll(/\{\{(?<token>[^{}]+)\}\}/gu, (_match, token: string) => {
