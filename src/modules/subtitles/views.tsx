@@ -1,7 +1,7 @@
 import path from "node:path";
 import { asString, emptyState, escapeHtml, formatDateTime, moduleHref } from "../../ui/html";
 import { languageName, SUBTITLE_LANGUAGES } from "./languages";
-import { candidateKey, type ChoiceReason } from "./release-match";
+import { candidateKey, type ChoiceReason, variantOf } from "./release-match";
 import type { HistoryRow, MissingRow, Page, PageRequest } from "./repository";
 import type { SearchResult, VideoView } from "./service";
 import { RELEASE_SOURCE_ID } from "./release-files";
@@ -353,8 +353,14 @@ function resultRow(
   const saved = view.own.some(
     (row) => row.provider === candidate.provider && row.providerFileId === candidate.fileId,
   );
-  const [action, label] =
-    choice.reason === "blocklisted" ? ["allow", "Allow again"] : ["download", "Download"];
+  const { language } = wish;
+  const variant = variantOf(choice);
+  // One file per language and variant, so another result takes the place of that one.
+  const replaces = view.own.some((row) => row.language === language && row.variant === variant);
+  let [action, label] = ["download", replaces ? "Replace" : "Download"];
+  if (choice.reason === "blocklisted") {
+    [action, label] = ["allow", "Allow again"];
+  }
   const flags = [
     candidate.hearingImpaired ? "SDH" : null,
     candidate.forced ? "Forced: foreign parts only" : null,
@@ -391,6 +397,7 @@ function resultRow(
           postButton(`${filePath(view.video.mediaFileId)}/${action}`, label, {
             key: candidateKey(candidate),
             shown,
+            ...(label === "Replace" ? { replace: "true" } : {}),
           })
         )}
       </td>

@@ -131,7 +131,12 @@ export interface SubtitleService {
   readonly searchNow: () => "started" | "running";
   readonly view: (mediaFileId: number) => Promise<VideoView | null>;
   readonly manualSearch: (mediaFileId: number) => Promise<ActionResult>;
-  readonly manualDownload: (mediaFileId: number, key: string) => Promise<ActionResult>;
+  /** With `replace`, the result takes the place of the subtitle Cevarr saved. */
+  readonly manualDownload: (
+    mediaFileId: number,
+    key: string,
+    replace?: boolean,
+  ) => Promise<ActionResult>;
   readonly removeAndBlock: (mediaFileId: number, subtitleId: number) => Promise<ActionResult>;
   /** Takes a result of the last manual search off the blocklist. */
   readonly allowAgain: (mediaFileId: number, key: string) => ActionResult;
@@ -236,7 +241,7 @@ function fitness({ choice }: SearchResult): number {
 const OUTCOME_MESSAGES: Record<Exclude<DownloadOutcome["status"], "written" | "failed">, string> = {
   refused: "The downloaded file is not a usable subtitle. It has been blocked.",
   exists: "A subtitle file with this name already exists. Remove that file first.",
-  ownExists: 'A subtitle file with this name already exists. Use "Remove and block" on it first.',
+  ownExists: 'A subtitle file with this name already exists. Use "Replace" on a search result.',
   gone: "The video changed during the download. Search again.",
   unwritable: "The video's folder is not writable.",
   unneeded: "That subtitle is no longer needed.",
@@ -874,7 +879,11 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     };
   }
 
-  async function download(mediaFileId: number, key: string): Promise<ActionResult> {
+  async function download(
+    mediaFileId: number,
+    key: string,
+    replace: boolean,
+  ): Promise<ActionResult> {
     const loaded = await load(mediaFileId);
     if (typeof loaded === "string") {
       return { ok: false, message: loaded };
@@ -896,7 +905,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     try {
       outcome = await downloadSubtitle(
         { repository, provider: source, logger },
-        { ...loaded, ...result, settings: settings(), automatic: false },
+        { ...loaded, ...result, settings: settings(), automatic: false, replace },
       );
     } catch (error) {
       return failure(error);
@@ -1035,9 +1044,9 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     view,
     manualSearch,
     // eslint-disable-next-line typescript/promise-function-async -- forwards to an async call
-    manualDownload: (mediaFileId, key) =>
+    manualDownload: (mediaFileId, key, replace = false) =>
       // eslint-disable-next-line typescript/promise-function-async -- forwards to an async call
-      queued(() => download(mediaFileId, key)),
+      queued(() => download(mediaFileId, key, replace)),
     // eslint-disable-next-line typescript/promise-function-async -- forwards to an async call
     removeAndBlock: (mediaFileId, subtitleId) =>
       // eslint-disable-next-line typescript/promise-function-async -- forwards to an async call

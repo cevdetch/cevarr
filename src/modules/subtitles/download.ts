@@ -9,17 +9,18 @@ import {
   isTaken,
   isWritable,
   listFolder,
+  replaceFile,
   sha256,
   writeNewFile,
 } from "./files";
 import { missingLanguages } from "./missing";
 import { SubtitleProviderError, type SubtitleProvider } from "./provider";
-import type { Choice } from "./release-match";
-import type { SubtitleRepository, VideoFile } from "./repository";
+import { type Choice, variantOf } from "./release-match";
+import type { SubtitleFileRow, SubtitleRepository, VideoFile } from "./repository";
 import { sidecarName } from "./sidecars";
 import type { SubtitleSettings } from "./settings";
 import { decodeSubtitle } from "./subtitle-text";
-import type { SubtitleVariant, SubtitleWish } from "./types";
+import type { SubtitleWish } from "./types";
 
 export interface DownloadDependencies {
   readonly repository: SubtitleRepository;
@@ -35,6 +36,8 @@ export interface DownloadRequest {
   readonly settings: SubtitleSettings;
   /** An automatic download is written only while its wish is still unmet. */
   readonly automatic: boolean;
+  /** Takes the place of a file Cevarr wrote under the same name. */
+  readonly replace?: boolean;
   /** Called when a download is asked of the provider. */
   readonly sending?: () => void;
 }
@@ -50,13 +53,6 @@ export type DownloadOutcome =
 
 /** The longest file name the usual file systems take, in bytes. */
 const MAX_NAME_BYTES = 255;
-
-function variantOf({ candidate }: Choice): SubtitleVariant {
-  if (candidate.forced) {
-    return "forced";
-  }
-  return candidate.hearingImpaired ? "sdh" : "normal";
-}
 
 /** Null when the video was replaced or removed while the provider was asked. */
 async function stillThere(
@@ -99,11 +95,22 @@ function targetOf({ video, wish, choice }: DownloadRequest): {
   return { name, path: path.join(path.dirname(video.path), name) };
 }
 
+/** The row of the file at this path, if it is still as Cevarr wrote it. */
+async function ownFileAt(
+  { repository }: DownloadDependencies,
+  { video }: DownloadRequest,
+  target: string,
+): Promise<SubtitleFileRow | null> {
+  const row = repository.findSubtitleFiles(video.path).find((entry) => entry.path === target);
+  return row !== undefined && (await fileHash(target)) === row.sha256 ? row : null;
+}
+
 /** Why the file could not be kept; null when a download is worth asking for. */
 async function obstacle(
-  { repository, logger }: DownloadDependencies,
+  dependencies: DownloadDependencies,
   request: DownloadRequest,
 ): Promise<DownloadOutcome | null> {
+  const { logger } = dependencies;
   const { video } = request;
   const folder = path.dirname(video.path);
   if (!(await isWritable(folder))) {
@@ -118,9 +125,10 @@ async function obstacle(
   if (!(await isTaken(target.path))) {
     return null;
   }
-  const row = repository.findSubtitleFiles(video.path).find((entry) => entry.path === target.path);
-  const own = row !== undefined && (await fileHash(target.path)) === row.sha256;
-  return { status: own ? "ownExists" : "exists" };
+  if ((await ownFileAt(dependencies, request, target.path)) === null) {
+    return { status: "exists" };
+  }
+  return request.replace === true ? null : { status: "ownExists" };
 }
 
 async function write(
@@ -138,13 +146,26 @@ async function write(
   }
   const variant = variantOf(choice);
   const { name, path: target } = targetOf(request);
+  // Looked up again, as the file can change while the provider is asked.
+  const replaced = request.replace === true ? await ownFileAt(dependencies, request, target) : null;
   try {
-    if ((await writeNewFile(target, text)) === "exists") {
+    if (replaced !== null) {
+      await replaceFile(target, text);
+    } else if ((await writeNewFile(target, text)) === "exists") {
       return { status: "exists" };
     }
   } catch (error) {
     dependencies.logger.warn("subtitle could not be written", { video: video.path, error });
     return { status: "writeFailed", code: errorCode(error) };
+  }
+  if (replaced !== null) {
+    dependencies.repository.deleteSubtitleFile(replaced.id);
+    dependencies.repository.addHistory({
+      ...replaced,
+      itemId: video.itemId,
+      mediaFileId: video.mediaFileId,
+      event: "removed",
+    });
   }
   const written = {
     mediaFileId: video.mediaFileId,
