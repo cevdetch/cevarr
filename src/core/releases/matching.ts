@@ -1,8 +1,11 @@
 import type { Release } from "../indexers/types";
 import { isLibraryModule, libraryFor, type LibraryModule } from "../libraries";
-import type { ItemRow } from "../library/repository";
+import type { ItemRow, LibraryRepository } from "../library/repository";
 import type { MusicRepository } from "../music/repository";
 import { matchRelease, matchReplacement } from "./matcher";
+import { otherTitles } from "./other-titles";
+import { parseRelease } from "./parser";
+import type { ReleasesRepository } from "./repository";
 import { matchMusicRelease, musicSearchQueries, type AlbumFacts, type MusicMatch } from "./music";
 
 /** How the releases of every library are told apart. Album data is read once per matcher. */
@@ -18,9 +21,15 @@ export interface ReleaseMatcher {
   readonly refusal: (item: ItemRow, release: Release) => string | null;
   /** False when the title names a year that no edition has. */
   readonly yearFits: (item: ItemRow, release: Release) => boolean;
-  /** What to ask indexers for to find an item that is wanted as a whole. */
-  readonly queries: (item: ItemRow) => readonly string[];
+  /**
+   * What to ask indexers for to find an item. `about` follows each title of a video,
+   * such as "S01E02"; it is the year when absent.
+   */
+  readonly queries: (item: ItemRow, about?: string) => readonly string[];
 }
+
+/** Titles searched for besides the item's own. */
+const OTHER_TITLE_LIMIT = 2;
 
 const UNKNOWN_ALBUM: MusicMatch = {
   matches: false,
@@ -32,7 +41,17 @@ function isAudio(item: ItemRow): boolean {
   return isLibraryModule(item.module) && libraryFor(item.module).media === "audio";
 }
 
-export function createReleaseMatcher(music: MusicRepository): ReleaseMatcher {
+function withTitle(item: ItemRow, title: string): ItemRow {
+  return { ...item, title };
+}
+
+export function createReleaseMatcher(sources: {
+  readonly music: MusicRepository;
+  readonly library: LibraryRepository;
+  readonly releases: ReleasesRepository;
+}): ReleaseMatcher {
+  const { music } = sources;
+  const aliases = new WeakMap<readonly ItemRow[], readonly ItemRow[]>();
   const facts = new Map<number, AlbumFacts | null>();
 
   function factsOf(item: ItemRow): AlbumFacts | null {
@@ -50,10 +69,39 @@ export function createReleaseMatcher(music: MusicRepository): ReleaseMatcher {
     return album === null ? UNKNOWN_ALBUM : matchMusicRelease(release.title, album);
   }
 
+  /** The items once more under each of their other titles. */
+  function aliasesOf(items: readonly ItemRow[]): readonly ItemRow[] {
+    const known = aliases.get(items);
+    if (known !== undefined) {
+      return known;
+    }
+    const titles = otherTitles(sources, items);
+    const found = items.flatMap((item) =>
+      (titles.get(item.id) ?? []).map((title) => withTitle(item, title)),
+    );
+    aliases.set(items, found);
+    return found;
+  }
+
+  function findVideo(
+    release: Release,
+    candidates: readonly ItemRow[],
+    module: LibraryModule,
+  ): ItemRow | null {
+    const byOwnTitle = matchRelease(release, candidates, module);
+    const { year, season } = parseRelease(release.title);
+    // Without a year or an episode the start of the name would be enough, which asks for mistakes.
+    if (byOwnTitle !== null || (year === null && season === null)) {
+      return byOwnTitle;
+    }
+    const alias = matchRelease(release, aliasesOf(candidates), module);
+    return candidates.find((item) => item.id === alias?.id) ?? null;
+  }
+
   return {
     find: (release, candidates, module): ItemRow | null => {
       if (libraryFor(module).media === "video") {
-        return matchRelease(release, candidates, module);
+        return findVideo(release, candidates, module);
       }
       let found: ItemRow | null = null;
       for (const item of candidates) {
@@ -69,16 +117,22 @@ export function createReleaseMatcher(music: MusicRepository): ReleaseMatcher {
     replaces: (item, currentTitle, release): boolean =>
       isAudio(item)
         ? matchAlbum(item, release).matches
-        : matchReplacement(item, currentTitle, release),
+        : [item, ...aliasesOf([item])].some((entry) =>
+            matchReplacement(entry, currentTitle, release),
+          ),
     refusal: (item, release): string | null =>
       isAudio(item) ? matchAlbum(item, release).reason : null,
     yearFits: (item, release): boolean => !isAudio(item) || matchAlbum(item, release).yearFits,
-    queries: (item): readonly string[] => {
+    queries: (item, about): readonly string[] => {
       const album = isAudio(item) ? factsOf(item) : null;
       if (album !== null) {
         return musicSearchQueries(album);
       }
-      return [item.year === null ? item.title : `${item.title} ${String(item.year)}`];
+      const others = otherTitles(sources, [item]).get(item.id) ?? [];
+      const suffix = about ?? String(item.year ?? "");
+      return [item.title, ...others.slice(0, OTHER_TITLE_LIMIT)].map((title) =>
+        `${title} ${suffix}`.trimEnd(),
+      );
     },
   };
 }

@@ -27,7 +27,9 @@ export async function findNextRelease(
 
   const mediaType = item.module;
   const queries =
-    libraryFor(mediaType).wantedAs === "item" ? grabDecision.queries(item) : [item.title];
+    libraryFor(mediaType).wantedAs === "item"
+      ? grabDecision.queries(item)
+      : grabDecision.queries(item, "");
   const found = await Promise.all(
     queries.map(async (query) => {
       const releases = await indexers.search({ query, mediaType });

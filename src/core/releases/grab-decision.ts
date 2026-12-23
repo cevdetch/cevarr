@@ -63,8 +63,8 @@ export interface GrabDecision {
    * check; a release that is not the album is turned down with the reason.
    */
   readonly rank: (itemId: number, releases: readonly Release[]) => readonly RankedRelease[];
-  /** What to search indexers for to find an item that is wanted as a whole. */
-  readonly queries: (item: ItemRow) => readonly string[];
+  /** What to search indexers for to find an item. */
+  readonly queries: ReleaseMatcher["queries"];
   /** Best stand-in for a failed download, or null. */
   readonly replacement: (itemId: number, options: ReplacementOptions) => Release | null;
 }
@@ -216,9 +216,13 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       (item) => itemId === undefined || item.id === itemId,
     );
     const blocklisted = blocklist();
-    const matcher = createReleaseMatcher(music);
+    const matcher = createReleaseMatcher({ music, library, releases });
+    // Several searches for one item find the same release more than once.
+    const unique = new Map(
+      found.map((release) => [JSON.stringify([release.indexer, releaseGuid(release)]), release]),
+    );
     // A multi-episode release could replace files of episodes that are not wanted.
-    const usable = found.filter(
+    const usable = [...unique.values()].filter(
       (release) =>
         (release.link ?? "") !== "" &&
         !blocklisted.has(release.title) &&
@@ -290,7 +294,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     if (item === null) {
       return [];
     }
-    const matcher = createReleaseMatcher(music);
+    const matcher = createReleaseMatcher({ music, library, releases });
     return rankUnder(item, found, {
       blocklisted: blocklist(),
       rows: indexers.enabled(),
@@ -309,7 +313,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       return null;
     }
     const excluded = new Set([...blocklist(), currentTitle, ...excludeTitles]);
-    const matcher = createReleaseMatcher(music);
+    const matcher = createReleaseMatcher({ music, library, releases });
     const ranked = rankUnder(
       item,
       found.filter(
@@ -338,7 +342,8 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     wantedTargets: wanted.targets,
     plan,
     rank,
-    queries: (item) => createReleaseMatcher(music).queries(item),
+    queries: (item, about) =>
+      createReleaseMatcher({ music, library, releases }).queries(item, about),
     replacement,
   };
 }

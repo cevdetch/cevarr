@@ -225,14 +225,20 @@ export function createMovieService(context: MoviesDeps): MovieService {
       return { grabbed: false, releaseTitle: null, reason: "Nothing wanted for this movie." };
     }
 
-    const query = item.year === null ? item.title : `${item.title} ${String(item.year)}`;
+    const queries = grabDecision.queries(item);
     let found;
     try {
-      found = await context.indexers.search({ query, mediaType: "movies" });
+      const results = await Promise.all(
+        queries.map(async (query) => {
+          const page = await context.indexers.search({ query, mediaType: "movies" });
+          return page;
+        }),
+      );
+      found = results.flat();
     } catch (error) {
       context.logger.error("movie indexer search failed", {
         itemId,
-        query,
+        queries,
         error: error instanceof Error ? error.message : String(error),
       });
       return {

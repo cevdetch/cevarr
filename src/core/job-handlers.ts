@@ -139,7 +139,7 @@ function backlogQueries(
     return context.grabDecision.queries(item);
   }
   if (targets.length > EPISODE_QUERY_LIMIT) {
-    return [item.title];
+    return context.grabDecision.queries(item, "");
   }
   const seasonNumbers = new Map(
     context.library.findSeasonsBySeries(item.id).map((row) => [row.id, row.seasonNumber]),
@@ -148,11 +148,14 @@ function backlogQueries(
   return context.library
     .findEpisodesBySeries(item.id)
     .filter((episode) => wanted.has(episode.id))
-    .map((episode) => {
+    .flatMap((episode) => {
       const mapped = episode.tvdbSeasonNumber !== null && episode.tvdbEpisodeNumber !== null;
       const season = mapped ? episode.tvdbSeasonNumber : seasonNumbers.get(episode.seasonId);
       const number = mapped ? episode.tvdbEpisodeNumber : episode.episodeNumber;
-      return `${item.title} S${twoDigits(season ?? 0)}E${twoDigits(number ?? 0)}`;
+      return context.grabDecision.queries(
+        item,
+        `S${twoDigits(season ?? 0)}E${twoDigits(number ?? 0)}`,
+      );
     });
 }
 

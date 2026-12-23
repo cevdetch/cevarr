@@ -673,3 +673,94 @@ describe("grab decision: audio languages", () => {
     expect(h.decision.replacement(id, { ...options, releases: [original, dub] })).toBe(dub);
   });
 });
+
+/** A Japanese item with titles in four languages, whose profile takes these. */
+function translatedItem(h: Harness, module: "movies" | "tv", languages: readonly string[]): number {
+  const title = module === "tv" ? "The Show" : "Spirited Away";
+  const id = addItem(h, module, title);
+  const item = h.library.findItemById(id);
+  if (item === null) {
+    throw new Error("expected the item");
+  }
+  h.library.upsertItem({
+    ...item,
+    originalLanguage: "ja",
+    titles: [
+      { language: "ja", title: "Sen to Chihiro" },
+      { language: "en", title },
+      { language: "fr", title: "Le Voyage de Chihiro" },
+      { language: "de", title: "Chihiros Reise ins Zauberland" },
+    ],
+  });
+  const profile = h.releases.createQualityProfile({
+    name: `Dubbed ${module}`,
+    mediaType: module,
+    qualities: [
+      { resolution: "2160p", source: "BluRay" },
+      { resolution: "1080p", source: "BluRay" },
+    ],
+    codecPreference: [],
+    hdrPreference: [],
+    languages,
+    cutoff: 1,
+  });
+  h.releases.setItemQualityProfile(id, profile.id);
+  return id;
+}
+
+describe("grab decision: translated titles", () => {
+  test("a film is found by its title in a chosen or the original language", () => {
+    const h = boot();
+    const id = translatedItem(h, "movies", ["de"]);
+    const names = (...found: string[]): string[] =>
+      titles(
+        h.decision.plan(
+          "movies",
+          found.map((name) => release(name)),
+          { itemId: id },
+        ),
+      );
+
+    const german = "Chihiros.Reise.ins.Zauberland.1999.German.2160p.BluRay-A";
+    expect(names(german)).toEqual([german]);
+    expect(names("Sen.to.Chihiro.1999.German.2160p.BluRay-B")).toHaveLength(1);
+    // Neither a language that is not chosen nor a title without its year is enough.
+    expect(names("Le.Voyage.de.Chihiro.1999.German.2160p.BluRay-C")).toEqual([]);
+    expect(names("Sen.to.Chihiro.German.2160p.BluRay-D")).toEqual([]);
+  });
+
+  test("a series is found by its other title, and another one by its own first", () => {
+    const h = boot();
+    const id = addSeries(h, [{ number: 1 }]);
+    translatedItem(h, "tv", ["de"]);
+    const name = "Chihiros.Reise.ins.Zauberland.S01E01.German.1080p.BluRay";
+    expect(h.decision.plan("tv", [release(name)]).grabs[0]?.target.itemId).toBe(id);
+
+    addItem(h, "tv", "Chihiros Reise ins Zauberland");
+    expect(h.decision.plan("tv", [release(name)]).grabs).toEqual([]);
+  });
+
+  test("searches ask for the own title and at most two others", () => {
+    const h = boot();
+    const id = translatedItem(h, "movies", ["de", "fr"]);
+    const item = h.library.findItemById(id);
+    if (item === null) {
+      throw new Error("expected the film");
+    }
+    expect(h.decision.queries(item)).toEqual([
+      "Spirited Away 1999",
+      "Chihiros Reise ins Zauberland 1999",
+      "Le Voyage de Chihiro 1999",
+    ]);
+    expect(h.decision.queries(item, "S01E02")[1]).toBe("Chihiros Reise ins Zauberland S01E02");
+    h.releases.setItemQualityProfile(id, null);
+    expect(h.decision.queries(item, "")).toEqual(["Spirited Away"]);
+  });
+
+  test("a release found by two searches is planned once", () => {
+    const h = boot();
+    addItem(h, "movies", "The Film");
+    const found = release("The.Film.1999.2160p.BluRay");
+    expect(h.decision.plan("movies", [found, { ...found }]).grabs[0]?.fallbacks).toEqual([]);
+  });
+});
