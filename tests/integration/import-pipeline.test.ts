@@ -20,6 +20,7 @@ import {
   createImportPipeline,
   createDownloadRepository,
   createDownloadService,
+  createWanted,
   createLibraryRepository,
   createLogger,
   createReleasesRepository,
@@ -61,7 +62,6 @@ function makeItem(
     monitor: true,
     rootFolderId: rootFolder.id,
     folderPath: "",
-    status: "wanted",
   });
   return { id: item.id };
 }
@@ -148,7 +148,6 @@ async function pollCompletedTorrent(removeTorrentSetting?: string): Promise<{
     monitor: true,
     rootFolderId: rootFolder.id,
     folderPath: "",
-    status: "downloading",
   });
 
   const sourceRoot = path.join(directory, "downloads");
@@ -598,7 +597,6 @@ describe("import pipeline integration", () => {
       monitor: true,
       rootFolderId: rootFolder.id,
       folderPath: "",
-      status: "downloading",
     });
 
     const sourceRoot = path.join(directory, "downloads");
@@ -672,7 +670,7 @@ describe("import pipeline integration", () => {
       await service.poll();
 
       expect(downloads.findDownload(download.id)?.status).toBe("imported");
-      expect(library.findItemById(item.id)?.status).toBe("available");
+      expect(createWanted({ db: database.db }).statuses([item.id]).get(item.id)).toBe("available");
       const files = database.db.query<{ path: string }, []>("SELECT path FROM media_files").all();
       expect(files.length).toBe(1);
       expect(existsSync(files[0]?.path ?? "")).toBe(true);

@@ -12,6 +12,7 @@ import {
   createDownloadService,
   createImportPipeline,
   createSeenReleases,
+  createWanted,
   loadConfig,
   runMigrations,
   type AppConfig,
@@ -278,7 +279,7 @@ describe("movies full loop", () => {
       throw new Error("expected added movie item");
     }
     const itemId = addedItem.id;
-    expect(addedItem.status).toBe("wanted");
+    expect(createWanted({ db }).statuses([itemId]).get(itemId)).toBe("wanted");
     expect(addedItem.monitor).toBe(true);
 
     // 2. Manual search → page loads with query pre-filled.
@@ -325,12 +326,7 @@ describe("movies full loop", () => {
 
     globalThis.fetch = originalFetch;
 
-    const afterGrab = library.findItemById(itemId);
-    if (afterGrab === null) {
-      throw new Error("expected movie item after grab");
-    }
-    expect(afterGrab.status).toBe("downloading");
-    expect(afterGrab?.status).toBe("downloading");
+    expect(createWanted({ db }).statuses([itemId]).get(itemId)).toBe("downloading");
 
     const downloadRows = createDownloadRepository(db).listDownloads({ itemId });
     expect(downloadRows.length).toBe(1);
@@ -371,7 +367,9 @@ describe("movies full loop", () => {
     // 6. Movie should now be "available".
     const available = library.findItems({ module: "movies", type: "movie", limit: 10, offset: 0 });
     expect(available.total).toBe(1);
-    expect(available.items[0]?.status).toBe("available");
+    expect(createWanted({ db }).statuses([available.items[0]?.id ?? 0])).toEqual(
+      new Map([[available.items[0]?.id ?? 0, "available"]]),
+    );
     expect(available.items[0]?.mediaFileId).not.toBeNull();
   });
 
@@ -396,7 +394,6 @@ describe("movies full loop", () => {
       monitor: true,
       rootFolderId: rootFolder.id,
       folderPath: "",
-      status: "wanted",
     });
     library.updateItemRootFolder(item.id, rootFolder.id);
 
@@ -450,7 +447,9 @@ describe("movies full loop", () => {
 
     const available = library.findItems({ module: "movies", type: "movie", limit: 10, offset: 0 });
     expect(available.total).toBe(1);
-    expect(available.items[0]?.status).toBe("available");
+    expect(createWanted({ db }).statuses([available.items[0]?.id ?? 0])).toEqual(
+      new Map([[available.items[0]?.id ?? 0, "available"]]),
+    );
     expect(available.items[0]?.mediaFileId).not.toBeNull();
   });
 
@@ -469,10 +468,10 @@ describe("movies full loop", () => {
         posterPath: "",
         provider: "tmdb",
         providerId: String(i),
-        monitor: true,
+        // Unmonitored without a file is missing, monitored is wanted.
+        monitor: i % 2 === 0,
         rootFolderId: rootFolder.id,
         folderPath: "",
-        status: i % 2 === 0 ? "available" : "missing",
       });
     }
 
@@ -482,6 +481,11 @@ describe("movies full loop", () => {
     expect(missingHtml).toContain("Movie 3");
     expect(missingHtml).toContain("Movie 5");
     expect(missingHtml).not.toContain("Movie 2");
+
+    const wanted = await getHtml(app, "/movies?filter=wanted");
+    const wantedHtml = await wanted.text();
+    expect(wantedHtml).toContain("Movie 2");
+    expect(wantedHtml).not.toContain("Movie 1");
 
     const second = await getHtml(app, "/movies?offset=2");
     const secondHtml = await second.text();
@@ -505,7 +509,6 @@ describe("movies full loop", () => {
       monitor: true,
       rootFolderId: rootFolder.id,
       folderPath: "",
-      status: "missing",
     });
     library.upsertMovie(item.id, {
       itemId: item.id,

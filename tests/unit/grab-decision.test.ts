@@ -157,7 +157,6 @@ function addItem(h: Harness, module: "movies" | "tv", title: string): number {
     monitor: true,
     rootFolderId: null,
     folderPath: "",
-    status: "available",
   }).id;
 }
 

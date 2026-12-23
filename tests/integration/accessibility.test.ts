@@ -119,7 +119,6 @@ function boot(): {
     monitor: true,
     rootFolderId: tvFolder.id,
     folderPath: "",
-    status: "wanted",
   });
   library.upsertSeries(series.id, {
     itemId: series.id,
@@ -160,7 +159,6 @@ function boot(): {
     monitor: true,
     rootFolderId: movieFolder.id,
     folderPath: "",
-    status: "available",
   });
   library.upsertMovie(movie.id, {
     itemId: movie.id,

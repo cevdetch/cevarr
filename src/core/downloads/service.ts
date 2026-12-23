@@ -15,7 +15,8 @@ import type { ImportPipeline, ImportResult } from "../import/service";
 import type { IndexerRegistry } from "../indexers/registry";
 import type { LibraryRepository } from "../library/repository";
 import type { ReleasesRepository } from "../releases/repository";
-import { type GrabDecision, hasOtherDownloadInFlight } from "../releases/grab-decision";
+import type { GrabDecision } from "../releases/grab-decision";
+import { hasOtherDownloadInFlight } from "../releases/wanted";
 import {
   createQbittorrentAdapter,
   infoHashFromLink,
@@ -353,7 +354,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       data: { clientId: clientHash, title: releaseTitle, category },
     });
 
-    library.updateItemStatus(itemId, "downloading");
+    library.touchItem(itemId);
   }
 
   /** Grabs under way. */
@@ -518,10 +519,8 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       });
     }
 
-    const item = itemId === null ? null : library.findItemById(itemId);
-    if (item !== null) {
-      // The item may still have files or another download in flight.
-      library.updateItemStatus(item.id, library.deriveItemStatus(item.id, item.module, item.type));
+    if (itemId !== null) {
+      library.touchItem(itemId);
     }
   }
 

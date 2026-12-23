@@ -65,7 +65,6 @@ function seedHistoryItem(
     monitor: true,
     rootFolderId: rootFolder.id,
     folderPath: "",
-    status: "wanted",
   });
   return item.id;
 }
@@ -259,7 +258,6 @@ describe("calendar, history, and queue retry", () => {
       monitor: true,
       rootFolderId: rootFolder.id,
       folderPath: "",
-      status: "wanted",
     });
     library.upsertSeries(item.id, {
       itemId: item.id,
@@ -314,7 +312,6 @@ describe("calendar, history, and queue retry", () => {
       monitor: true,
       rootFolderId: rootFolder.id,
       folderPath: "",
-      status: "wanted",
     });
     library.upsertSeries(item.id, {
       itemId: item.id,
@@ -370,7 +367,6 @@ describe("calendar, history, and queue retry", () => {
       monitor: true,
       rootFolderId: rootFolder.id,
       folderPath: "",
-      status: "wanted",
     });
     downloads.createDownloadClient({
       name: "Test Client",
@@ -426,7 +422,6 @@ describe("calendar, history, and queue retry", () => {
       monitor: true,
       rootFolderId: rootFolder.id,
       folderPath: "",
-      status: "wanted",
     });
     downloads.createDownloadClient({
       name: "Test Client",

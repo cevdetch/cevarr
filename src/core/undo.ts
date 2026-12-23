@@ -61,6 +61,8 @@ export interface UndoMonitorPayload {
   readonly module: LibraryModule | "both";
   /** item id => previous monitor state (true = monitored). */
   readonly previous: ReadonlyMap<number, boolean>;
+  /** Episodes that were monitored. */
+  readonly episodes?: readonly number[];
 }
 
 export interface UndoBlocklistEntry {

@@ -115,7 +115,6 @@ function seedSeries(db: Database): number[] {
       monitor: false,
       rootFolderId: null,
       folderPath: "",
-      status: "missing",
     });
     ids.push(item.id);
   }

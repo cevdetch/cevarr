@@ -24,6 +24,7 @@ import { withShellRoutes } from "../../src/ui/routes";
 import { testDownloadsService } from "../fixtures/downloads-service";
 import { createTestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
+import { addSeries } from "../fixtures/series";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
 
@@ -151,11 +152,15 @@ function seedWantedItem(
   title: string,
   providerId: string,
 ): void {
+  if (module === "tv") {
+    addSeries(library, title, ["2020-01-01", "2020-01-08", "2020-01-15"]);
+    return;
+  }
   const [existing] = library.findRootFolders(module);
   const rootFolder = existing ?? library.addRootFolder(module, `/data/media/${module}`);
   library.upsertItem({
     module,
-    type: module === "tv" ? "series" : "movie",
+    type: "movie",
     title,
     sortTitle: title,
     year: 2020,
@@ -166,7 +171,6 @@ function seedWantedItem(
     monitor: true,
     rootFolderId: rootFolder.id,
     folderPath: "",
-    status: "wanted",
   });
 }
 
@@ -295,7 +299,7 @@ describe("first-run dashboard", () => {
     expectOrder(html, ["Add TV", "Add a film"]);
   });
 
-  test("wanted stats split per enabled module and land on monitored libraries, not the calendar", async () => {
+  test("wanted stats split per enabled module and count episodes, and link to what is wanted", async () => {
     const harness = bootDashboard();
     seedWantedItem(harness.library, "tv", "Wanted Show", "wanted-tv-1");
     seedWantedItem(harness.library, "movies", "Wanted Film", "wanted-movie-1");
@@ -303,10 +307,10 @@ describe("first-run dashboard", () => {
 
     const html = await getDashboard(harness.app);
     expect(html).toContain("Wanted episodes");
-    expect(html).toContain('href="/tv?filter=monitored"');
+    expect(html).toContain('href="/tv?filter=wanted"');
     expect(html).toContain("Wanted movies");
-    expect(html).toContain('href="/movies?filter=monitored"');
-    expect(html).toContain('stat__value">1</span>');
+    expect(html).toContain('href="/movies?filter=wanted"');
+    expect(html).toContain('stat__value">3</span>');
     expect(html).toContain('stat__value">2</span>');
     expect(html).not.toContain("View calendar");
   });
@@ -335,25 +339,23 @@ describe("first-run dashboard", () => {
 
     const html = await getDashboard(app);
     expect(html).toContain("Wanted movies");
-    expect(html).toContain('href="/movies?filter=monitored"');
+    expect(html).toContain('href="/movies?filter=wanted"');
     expect(html).toContain('stat__value">1</span>');
     expect(html).not.toContain("Wanted episodes");
-    expect(html).not.toContain('href="/tv?filter=monitored"');
+    expect(html).not.toContain('href="/tv?filter=wanted"');
   });
 
-  test("monitored library lists badge the counted wanted items", async () => {
+  test("wanted library lists show the counted wanted items", async () => {
     const harness = bootAllModules();
     seedWantedItem(harness.library, "tv", "Wanted Show", "wanted-badge-tv-1");
     seedWantedItem(harness.library, "movies", "Wanted Film", "wanted-badge-movie-1");
 
-    const tvResponse = await harness.app.handle(
-      new Request("http://localhost/tv?filter=monitored"),
-    );
+    const tvResponse = await harness.app.handle(new Request("http://localhost/tv?filter=wanted"));
     expect(tvResponse.status).toBe(200);
     expect(await tvResponse.text()).toContain("Wanted Show");
 
     const moviesResponse = await harness.app.handle(
-      new Request("http://localhost/movies?filter=monitored"),
+      new Request("http://localhost/movies?filter=wanted"),
     );
     expect(moviesResponse.status).toBe(200);
     expect(await moviesResponse.text()).toContain("Wanted Film");

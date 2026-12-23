@@ -86,7 +86,6 @@ function addSeries(app: App): { itemId: number; episodeIds: number[] } {
     monitor: true,
     rootFolderId: root.id,
     folderPath: "",
-    status: "wanted",
   }).id;
   app.library.upsertSeries(itemId, {
     itemId,

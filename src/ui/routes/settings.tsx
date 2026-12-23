@@ -1654,8 +1654,9 @@ export function blocklistSettings(db: Database): string {
           <span class="section-head__meta">11 / housekeeping</span>
         </div>
         <p class="text-muted">
-          Unmonitor every wanted item — monitored items with no file and nothing downloading — so
-          Cevarr stops searching for them. Items can be re-monitored individually any time.
+          Unmonitor every movie, episode and album that is wanted: monitored, out, without a file
+          and not downloading. Cevarr stops searching for them. Series stay monitored for new
+          episodes.
         </p>
         <form
           method="post"

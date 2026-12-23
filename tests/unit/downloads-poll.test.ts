@@ -101,7 +101,6 @@ async function pollOnce(state: string, progress: number): Promise<PollResult> {
     monitor: true,
     rootFolderId: null,
     folderPath: "",
-    status: "downloading",
   });
 
   const download = downloads.createDownload({

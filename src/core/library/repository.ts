@@ -15,7 +15,6 @@ export interface ItemRow {
   readonly monitor: boolean;
   readonly rootFolderId: number | null;
   readonly folderPath: string;
-  readonly status: string;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -98,7 +97,6 @@ export interface ItemSummary {
   readonly monitor: boolean;
   readonly rootFolderId: number | null;
   readonly folderPath: string;
-  readonly status: string;
   readonly quality: string | null;
   readonly mediaFileId: number | null;
   readonly createdAt: string;
@@ -108,7 +106,8 @@ export interface ItemSummary {
 export interface FindItemsOptions {
   module: string;
   type?: string;
-  status?: string;
+  /** Only these items. */
+  ids?: readonly number[];
   monitor?: boolean;
   query?: string | null;
   limit: number;
@@ -133,7 +132,6 @@ export interface CreateItemInput {
   readonly monitor: boolean;
   readonly rootFolderId: number | null;
   readonly folderPath: string;
-  readonly status: string;
 }
 
 export interface SeriesSeasonInput {
@@ -167,15 +165,6 @@ export interface LibraryRepository {
   readonly findItemById: (itemId: number) => ItemRow | null;
   readonly upsertItem: (input: CreateItemInput) => ItemRow;
   readonly updateItemMonitor: (itemId: number, monitor: boolean) => void;
-  /**
-   * Unmonitor every wanted item (optionally scoped to one module): monitored,
-   * no media file, and no download in flight — the derived "wanted" set.
-   * Items with a file or an in-flight download stay monitored. Returns the
-   * number of items unmonitored.
-   */
-  readonly unmonitorWanted: (module?: string) => number;
-  /** Ids of items that `unmonitorWanted` would flip (monitored, no file, no in-flight download). */
-  readonly findWantedItemIds: (module?: string) => readonly number[];
   readonly updateItemRootFolder: (itemId: number, rootFolderId: number | null) => void;
   readonly upsertMovie: (itemId: number, movie: MovieRow) => void;
   readonly upsertSeries: (
@@ -183,7 +172,8 @@ export interface LibraryRepository {
     series: SeriesRow & { readonly seasons: readonly SeriesSeasonInput[] },
   ) => void;
   readonly findItems: (options: FindItemsOptions) => FindItemsResult;
-  readonly updateItemStatus: (itemId: number, status: string) => void;
+  /** Records that something changed for the item, which moves it up the recent ones. */
+  readonly touchItem: (itemId: number) => void;
   readonly findRootFolders: (module: string) => readonly RootFolderRow[];
   readonly addRootFolder: (module: string, path: string) => RootFolderRow;
   readonly deleteRootFolder: (id: number) => void;
@@ -194,13 +184,6 @@ export interface LibraryRepository {
     readonly to: string;
     readonly monitored?: boolean;
   }) => readonly UpcomingEpisode[];
-  /**
-   * Derive an item's status from its media files and in-flight downloads:
-   * available when it has a media file, downloading when a download is still
-   * in flight (grabbed/downloading/completed but not yet imported), wanted
-   * when monitored with neither, missing otherwise.
-   */
-  readonly deriveItemStatus: (itemId: number, module: string, type: string) => string;
   readonly updateSeasonMonitor: (seasonId: number, monitored: boolean) => void;
   readonly updateEpisodeMonitor: (episodeId: number, monitored: boolean) => void;
 }
@@ -234,7 +217,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
           `SELECT id, module, type, title, sort_title AS sortTitle, year, overview,
                   poster_path AS posterPath, provider, provider_id AS providerId,
                   monitor AS monitor, root_folder_id AS rootFolderId, folder_path AS folderPath,
-                  status, created_at AS createdAt, updated_at AS updatedAt
+                  created_at AS createdAt, updated_at AS updatedAt
            FROM items WHERE provider = ? AND provider_id = ?`,
         )
         .get(provider, providerId);
@@ -250,7 +233,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
           `SELECT id, module, type, title, sort_title AS sortTitle, year, overview,
                   poster_path AS posterPath, provider, provider_id AS providerId,
                   monitor AS monitor, root_folder_id AS rootFolderId, folder_path AS folderPath,
-                  status, created_at AS createdAt, updated_at AS updatedAt
+                  created_at AS createdAt, updated_at AS updatedAt
            FROM items WHERE id = ?`,
         )
         .get(itemId);
@@ -267,7 +250,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         db.prepare(
           `UPDATE items SET title = ?, sort_title = ?, year = ?, overview = ?,
                   poster_path = ?, monitor = ?, root_folder_id = ?, folder_path = ?,
-                  updated_at = ?, status = ? WHERE id = ?`,
+                  updated_at = ? WHERE id = ?`,
         ).run(
           input.title,
           input.sortTitle,
@@ -278,7 +261,6 @@ export function createLibraryRepository(db: Database): LibraryRepository {
           input.rootFolderId ?? null,
           input.folderPath,
           now,
-          input.status,
           existing.id,
         );
         return this.findItemById(existing.id)!;
@@ -286,9 +268,9 @@ export function createLibraryRepository(db: Database): LibraryRepository {
       const result = db
         .prepare(
           `INSERT INTO items (module, type, title, sort_title, year, overview, poster_path,
-                    provider, provider_id, monitor, root_folder_id, folder_path, status,
+                    provider, provider_id, monitor, root_folder_id, folder_path,
                     created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           input.module,
@@ -303,7 +285,6 @@ export function createLibraryRepository(db: Database): LibraryRepository {
           input.monitor ? 1 : 0,
           input.rootFolderId ?? null,
           input.folderPath,
-          input.status,
           now,
           now,
         );
@@ -318,46 +299,6 @@ export function createLibraryRepository(db: Database): LibraryRepository {
       );
     },
 
-    findWantedItemIds(module?: string): readonly number[] {
-      const conditions = [
-        "monitor = 1",
-        "NOT EXISTS (SELECT 1 FROM media_files mf WHERE mf.item_id = items.id)",
-        `NOT EXISTS (SELECT 1 FROM downloads d WHERE d.item_id = items.id
-                     AND d.status IN ('grabbed', 'downloading', 'completed'))`,
-      ];
-      const values: (string | number)[] = [];
-      if (module !== undefined) {
-        conditions.push("module = ?");
-        values.push(module);
-      }
-      const rows = db
-        .query<{ id: number }, (string | number)[]>(
-          `SELECT id FROM items WHERE ${conditions.join(" AND ")} ORDER BY id`,
-        )
-        .all(...values);
-      return rows.map((row) => row.id);
-    },
-
-    unmonitorWanted(module?: string): number {
-      // Mirror of deriveItemStatus's "wanted": monitored, no media file, and
-      // no download still in flight (grabbed/downloading/completed).
-      const conditions = [
-        "monitor = 1",
-        "NOT EXISTS (SELECT 1 FROM media_files mf WHERE mf.item_id = items.id)",
-        `NOT EXISTS (SELECT 1 FROM downloads d WHERE d.item_id = items.id
-                     AND d.status IN ('grabbed', 'downloading', 'completed'))`,
-      ];
-      const values: (string | number)[] = [0, new Date().toISOString()];
-      if (module !== undefined) {
-        conditions.push("module = ?");
-        values.push(module);
-      }
-      const result = db
-        .prepare(`UPDATE items SET monitor = ?, updated_at = ? WHERE ${conditions.join(" AND ")}`)
-        .run(...values);
-      return result.changes ?? 0;
-    },
-
     updateItemRootFolder(itemId: number, rootFolderId: number | null): void {
       db.prepare("UPDATE items SET root_folder_id = ?, updated_at = ? WHERE id = ?").run(
         rootFolderId ?? null,
@@ -366,57 +307,11 @@ export function createLibraryRepository(db: Database): LibraryRepository {
       );
     },
 
-    updateItemStatus(itemId: number, status: string): void {
-      db.prepare("UPDATE items SET status = ?, updated_at = ? WHERE id = ?").run(
-        status,
+    touchItem(itemId: number): void {
+      db.prepare("UPDATE items SET updated_at = ? WHERE id = ?").run(
         new Date().toISOString(),
         itemId,
       );
-    },
-
-    deriveItemStatus(itemId: number, module: string, type: string): string {
-      const item = this.findItemById(itemId);
-      if (item === null || item.module !== module || item.type !== type) {
-        return "missing";
-      }
-
-      const hasMedia = db
-        .prepare<{ n: number }, [number]>("SELECT COUNT(*) AS n FROM media_files WHERE item_id = ?")
-        .get(itemId);
-      if ((hasMedia?.n ?? 0) > 0) {
-        return "available";
-      }
-
-      // Any download still in flight (grabbed/downloading/completed but not yet
-      // imported) means the item is downloading, not wanted.
-      const inFlight = db
-        .prepare<{ n: number }, [number]>(
-          `SELECT COUNT(*) AS n FROM downloads WHERE item_id = ?
-           AND status IN ('grabbed', 'downloading', 'completed')`,
-        )
-        .get(itemId);
-      if ((inFlight?.n ?? 0) > 0) {
-        return "downloading";
-      }
-
-      // Future-dated episodes are not wanted until they air. For TV series,
-      // a monitored series with all episodes in the past is "wanted"; one with
-      // any future episode still airing is "missing" (not yet wanted).
-      if (type === "series") {
-        const future = db
-          .prepare<{ n: number }, [number, string]>(
-            `SELECT COUNT(*) AS n FROM episodes e
-             JOIN series s ON s.item_id = e.series_id
-             WHERE s.item_id = ?
-             AND e.air_date IS NOT NULL AND e.air_date > ?`,
-          )
-          .get(itemId, new Date().toISOString());
-        if ((future?.n ?? 0) > 0) {
-          return "missing";
-        }
-      }
-
-      return item.monitor ? "wanted" : "missing";
     },
 
     upsertMovie(itemId: number, movie: MovieRow): void {
@@ -545,7 +440,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
     },
 
     findItems(options: FindItemsOptions): FindItemsResult {
-      const { module, type, status, monitor, query, limit, offset } = options;
+      const { module, type, ids, monitor, query, limit, offset } = options;
 
       const conditions: string[] = ["i.module = ?"];
       const values: (string | number | boolean)[] = [module];
@@ -554,9 +449,9 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         conditions.push("i.type = ?");
         values.push(type);
       }
-      if (status !== undefined && status !== null && status !== "") {
-        conditions.push("i.status = ?");
-        values.push(status);
+      if (ids !== undefined) {
+        conditions.push("i.id IN (SELECT value FROM json_each(?))");
+        values.push(JSON.stringify(ids));
       }
       if (monitor !== undefined && monitor !== null) {
         conditions.push("i.monitor = ?");
@@ -582,7 +477,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
           `SELECT i.id, i.module, i.type, i.title, i.sort_title AS sortTitle, i.year,
                   i.overview, i.poster_path AS posterPath, i.provider, i.provider_id AS providerId,
                   i.monitor AS monitor, i.root_folder_id AS rootFolderId, i.folder_path AS folderPath,
-                  i.status, i.created_at AS createdAt, i.updated_at AS updatedAt,
+                  i.created_at AS createdAt, i.updated_at AS updatedAt,
                   mf.quality AS quality, mf.media_file_id AS mediaFileId
            FROM items i
            LEFT JOIN (
@@ -611,7 +506,6 @@ export function createLibraryRepository(db: Database): LibraryRepository {
           monitor: Number(row.monitor) !== 0,
           rootFolderId: row.rootFolderId,
           folderPath: row.folderPath,
-          status: row.status,
           quality: row.quality ?? null,
           mediaFileId: row.mediaFileId ?? null,
           createdAt: row.createdAt,

@@ -3,7 +3,8 @@ import { isLibraryModule, libraryFor, type LibraryModule } from "./libraries";
 import type { JobHandlerDeps } from "./modules";
 import type { Release } from "./indexers/types";
 import { findMonitoredItems, type ItemRow } from "./library/repository";
-import { type GrabTarget, type PlannedGrab, releaseGuid } from "./releases/grab-decision";
+import { type PlannedGrab, releaseGuid } from "./releases/grab-decision";
+import type { GrabTarget } from "./releases/wanted";
 
 export interface RssSyncStats {
   readonly indexersPolled: number;

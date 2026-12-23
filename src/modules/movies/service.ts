@@ -1,5 +1,5 @@
 import type { MoviesDeps } from "../../core/modules";
-import type { FindItemsOptions, FindItemsResult } from "../../core/library/repository";
+import { createWanted } from "../../core/releases/wanted";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { grabIfStillWanted } from "../../core/downloads/automatic-grab";
 import { releaseGuid } from "../../core/releases/grab-decision";
@@ -55,12 +55,6 @@ export interface AutoSearchResult {
 
 export interface MovieService {
   readonly moduleId: "movies";
-  readonly listMovies: (options: {
-    readonly filter?: "all" | "monitored" | "missing" | "downloading" | "available";
-    readonly query?: string | null;
-    readonly limit: number;
-    readonly offset: number;
-  }) => FindItemsResult;
   readonly getMovieDetail: (itemId: number) => MovieDetail | null;
   readonly updateMovie: (options: {
     readonly itemId: number;
@@ -76,79 +70,11 @@ export interface MovieService {
     readonly indexerId?: number | null;
   }) => Promise<void>;
   readonly autoSearchMovie: (itemId: number) => Promise<AutoSearchResult>;
-  readonly deriveItemStatus: (itemId: number) => string;
 }
 
 export function createMovieService(context: MoviesDeps): MovieService {
   const { db, library, releases, downloads, metadata, seenReleases, grabDecision } = context;
   const mediaFiles = createMediaFilesRepository(db);
-
-  function listMovies(options: {
-    readonly filter?: "all" | "monitored" | "missing" | "downloading" | "available";
-    readonly query?: string | null;
-    readonly limit: number;
-    readonly offset: number;
-  }): FindItemsResult {
-    const { filter: rawFilter, query, limit, offset } = options;
-    const findOptions: FindItemsOptions = {
-      module: "movies",
-      type: "movie",
-      limit,
-      offset,
-      query: query === undefined ? null : query,
-    };
-    const filter = rawFilter ?? "all";
-    const filterStatus: Readonly<
-      Partial<
-        Record<
-          "all" | "monitored" | "missing" | "downloading" | "available",
-          {
-            readonly monitor?: boolean;
-            readonly status?: string;
-          }
-        >
-      >
-    > = {
-      all: {},
-      monitored: { monitor: true },
-      missing: { status: "missing" },
-      downloading: { status: "downloading" },
-      available: { status: "available" },
-    };
-    for (const [key, value] of Object.entries(filterStatus)) {
-      if (key === filter && value !== undefined) {
-        if (value.monitor !== undefined) {
-          findOptions.monitor = value.monitor;
-        }
-        if (value.status !== undefined) {
-          findOptions.status = value.status;
-        }
-        break;
-      }
-    }
-    const page = library.findItems(findOptions);
-    // The stored items.status is only updated on import; overlay the derived
-    // status so the list shows downloading/wanted correctly between polls.
-    if (filter === "all" || filter === "monitored") {
-      const items = page.items.map((entry) => {
-        const hasMedia = mediaFiles.findMediaFilesByItem(entry.id).length > 0;
-        const inFlight = downloads
-          .listDownloadsByItem(entry.id)
-          .some((row) => ["grabbed", "downloading", "completed"].includes(row.status));
-        let status = "missing";
-        if (hasMedia) {
-          status = "available";
-        } else if (inFlight) {
-          status = "downloading";
-        } else if (entry.monitor) {
-          status = "wanted";
-        }
-        return { ...entry, status };
-      });
-      return { ...page, items };
-    }
-    return page;
-  }
 
   function getMovieDetail(itemId: number): MovieDetail | null {
     const item = library.findItemById(itemId);
@@ -191,7 +117,7 @@ export function createMovieService(context: MoviesDeps): MovieService {
         monitor: item.monitor,
         rootFolderId: item.rootFolderId,
         folderPath: item.folderPath,
-        status: item.status,
+        status: createWanted({ db }).statuses([itemId]).get(itemId) ?? "missing",
         provider: item.provider,
         providerId: item.providerId,
         qualityProfileId: qualityProfile === null ? null : qualityProfile.id,
@@ -266,7 +192,6 @@ export function createMovieService(context: MoviesDeps): MovieService {
       monitor: item.monitor,
       rootFolderId: item.rootFolderId,
       folderPath: item.folderPath,
-      status: item.status,
     });
     library.upsertMovie(itemId, {
       itemId,
@@ -372,18 +297,12 @@ export function createMovieService(context: MoviesDeps): MovieService {
     }
   }
 
-  function deriveItemStatus(itemId: number): string {
-    return library.deriveItemStatus(itemId, "movies", "movie");
-  }
-
   return {
     moduleId: "movies",
-    listMovies,
     getMovieDetail,
     updateMovie,
     refreshMovieMetadata,
     grabMovie,
     autoSearchMovie,
-    deriveItemStatus,
   };
 }

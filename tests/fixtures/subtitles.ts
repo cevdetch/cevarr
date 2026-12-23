@@ -175,7 +175,6 @@ export function createSubtitleLibrary(publish?: PublishEvent): SubtitleLibrary {
       monitor: true,
       rootFolderId: root.id,
       folderPath: "",
-      status: "wanted",
     }).id;
   }
 

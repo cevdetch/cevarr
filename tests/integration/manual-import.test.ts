@@ -76,7 +76,6 @@ async function importFrom(
     monitor: true,
     rootFolderId: library.addRootFolder("movies", path.join(directory, "library")).id,
     folderPath: "",
-    status: "downloading",
   });
   const { id: downloadClientId } = downloads.createDownloadClient({
     name: "qBittorrent",

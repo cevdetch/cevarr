@@ -170,7 +170,6 @@ describe("ticket 12: RSS sync and backlog", () => {
       monitor: true,
       rootFolderId: rootFolder.id,
       folderPath: "",
-      status: "wanted",
     });
     context.library.upsertSeries(series.id, {
       itemId: series.id,
@@ -226,7 +225,6 @@ describe("ticket 12: RSS sync and backlog", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "",
-      status: "wanted",
     });
 
     const refresh = tvModule.jobs.find((job) => job.name === "tv.metadata-refresh");
@@ -254,7 +252,6 @@ describe("ticket 12: RSS sync and backlog", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "",
-      status: "wanted",
     });
 
     context.library.upsertSeries(item.id, {

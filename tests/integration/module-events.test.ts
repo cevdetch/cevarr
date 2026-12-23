@@ -127,7 +127,6 @@ function boot(publish?: PublishEvent): Harness {
       monitor: true,
       rootFolderId: root.id,
       folderPath: "",
-      status: "wanted",
     }).id;
   }
 

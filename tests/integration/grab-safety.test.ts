@@ -201,7 +201,6 @@ function addSeries(harness: Harness, episodeCount: number): number {
     monitor: true,
     rootFolderId: null,
     folderPath: "",
-    status: "wanted",
   }).id;
   library.upsertSeries(itemId, {
     itemId,

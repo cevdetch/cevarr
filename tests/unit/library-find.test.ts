@@ -39,7 +39,6 @@ describe("LibraryRepository.findItems", () => {
         monitor: true,
         rootFolderId: null,
         folderPath: "",
-        status: i % 2 === 0 ? "available" : "missing",
       });
     }
 
@@ -54,11 +53,11 @@ describe("LibraryRepository.findItems", () => {
     expect(second.items[0]?.title).toBe("Movie 3");
   });
 
-  test("filters by status", () => {
+  test("lists only the items asked for", () => {
     const db = freshDb();
     const repository = createLibraryRepository(db);
 
-    repository.upsertItem({
+    const { id } = repository.upsertItem({
       module: "movies",
       type: "movie",
       title: "Available",
@@ -71,7 +70,6 @@ describe("LibraryRepository.findItems", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "",
-      status: "available",
     });
     repository.upsertItem({
       module: "movies",
@@ -86,28 +84,12 @@ describe("LibraryRepository.findItems", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "",
-      status: "missing",
     });
 
-    const available = repository.findItems({
-      module: "movies",
-      type: "movie",
-      status: "available",
-      limit: 10,
-      offset: 0,
-    });
-    expect(available.total).toBe(1);
-    expect(available.items[0]?.title).toBe("Available");
-
-    const missing = repository.findItems({
-      module: "movies",
-      type: "movie",
-      status: "missing",
-      limit: 10,
-      offset: 0,
-    });
-    expect(missing.total).toBe(1);
-    expect(missing.items[0]?.title).toBe("Missing");
+    const found = repository.findItems({ module: "movies", ids: [id], limit: 10, offset: 0 });
+    expect(found.total).toBe(1);
+    expect(found.items[0]?.title).toBe("Available");
+    expect(repository.findItems({ module: "movies", ids: [], limit: 10, offset: 0 }).total).toBe(0);
   });
 
   test("filters by monitor", () => {
@@ -127,7 +109,6 @@ describe("LibraryRepository.findItems", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "",
-      status: "missing",
     });
     repository.upsertItem({
       module: "movies",
@@ -142,7 +123,6 @@ describe("LibraryRepository.findItems", () => {
       monitor: false,
       rootFolderId: null,
       folderPath: "",
-      status: "missing",
     });
 
     const monitored = repository.findItems({
@@ -173,7 +153,6 @@ describe("LibraryRepository.findItems", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "",
-      status: "missing",
     });
     repository.upsertItem({
       module: "movies",
@@ -188,7 +167,6 @@ describe("LibraryRepository.findItems", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "",
-      status: "missing",
     });
 
     const result = repository.findItems({

@@ -166,7 +166,6 @@ function createTvItem(
     monitor: true,
     rootFolderId: rootFolder.id,
     folderPath: "",
-    status: "wanted",
   });
   downloads.createHistory({
     itemId: item.id,
@@ -197,7 +196,6 @@ function createMovieItem(
     monitor: true,
     rootFolderId: rootFolder.id,
     folderPath: "",
-    status: "wanted",
   });
   downloads.createHistory({
     itemId: item.id,
@@ -281,7 +279,6 @@ function bootFailureItem(
     monitor: true,
     rootFolderId: rootFolder.id,
     folderPath: "",
-    status: "missing",
   });
   downloads.createDownloadClient({
     name: "Main Client",

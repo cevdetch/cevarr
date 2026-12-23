@@ -127,7 +127,6 @@ function seedItem(db: Database, module: "tv" | "movies"): number {
     monitor: true,
     rootFolderId: null,
     folderPath: "",
-    status: "missing",
   }).id;
 }
 

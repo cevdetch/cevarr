@@ -188,6 +188,9 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         for (const [itemId, monitored] of snapshot.previous) {
           library.updateItemMonitor(itemId, monitored);
         }
+        for (const episodeId of snapshot.episodes ?? []) {
+          library.updateEpisodeMonitor(episodeId, true);
+        }
         const path = snapshot.module === "both" ? "/" : libraryFor(snapshot.module).basePath;
         return redirectWithFlash(path, {
           type: "success",

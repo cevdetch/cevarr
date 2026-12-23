@@ -134,12 +134,17 @@ export function matchReplacement(item: ItemRow, currentTitle: string, release: R
  * series behave exactly as before. `seasonNumbers` maps season row id →
  * season number (the library repository's `findSeasonsBySeries` shape).
  */
-export function translateEpisode(options: {
-  readonly episodes: readonly EpisodeRow[];
+export function translateEpisode<
+  Episode extends Pick<
+    EpisodeRow,
+    "seasonId" | "episodeNumber" | "tvdbSeasonNumber" | "tvdbEpisodeNumber"
+  >,
+>(options: {
+  readonly episodes: readonly Episode[];
   readonly seasonNumbers: ReadonlyMap<number, number>;
   readonly releaseSeason: number;
   readonly releaseEpisode: number;
-}): EpisodeRow | null {
+}): Episode | null {
   const { episodes, seasonNumbers, releaseSeason, releaseEpisode } = options;
   const byTvdb = episodes.find(
     (episode) =>

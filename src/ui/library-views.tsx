@@ -26,6 +26,7 @@ const WORDS: Record<
 const FILTER_LABELS: Record<string, string> = {
   all: "All",
   monitored: "Monitored",
+  wanted: "Wanted",
   missing: "Missing",
   downloading: "Downloading",
 };

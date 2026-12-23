@@ -2,6 +2,7 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { MoviesDeps } from "../../core/modules";
 import type { Release } from "../../core/indexers/types";
+import { libraryFilter, listLibrary } from "../../core/library/listing";
 import { removeItem } from "../../core/library/removal";
 import { registerSnapshot } from "../../core/undo";
 import { hasModulePage, htmlPage } from "../../ui/layout";
@@ -32,20 +33,14 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
   return new Elysia()
     .get("/movies", ({ request }): Response => {
       const url = new URL(request.url);
-      const filterRaw = url.searchParams.get("filter") ?? "all";
-      const filter =
-        filterRaw === "all" ||
-        filterRaw === "monitored" ||
-        filterRaw === "missing" ||
-        filterRaw === "downloading"
-          ? filterRaw
-          : "all";
+      const filter = libraryFilter(url.searchParams.get("filter"));
       const query = url.searchParams.get("query") ?? null;
       const offsetRaw = url.searchParams.get("offset");
       const offset = offsetRaw === null ? 0 : Math.max(0, Number(offsetRaw) || 0);
 
       try {
-        const result = service.listMovies({
+        const result = listLibrary(context.db, {
+          module: "movies",
           filter,
           query,
           limit: PAGE_SIZE,
@@ -316,7 +311,6 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           monitor,
           rootFolderId: Number.isNaN(rootFolderId) ? null : rootFolderId,
           folderPath: "",
-          status: "wanted",
         });
         itemId = created.id;
       } else {
@@ -393,7 +387,6 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           settings: context.settings,
         });
       }
-      const derivedStatus = service.deriveItemStatus(itemId);
       const clientNames: Record<string, string> = {};
       for (const download of context.downloads.listDownloads({ itemId })) {
         const client = context.downloads.findDownloadClient(download.downloadClientId);
@@ -402,7 +395,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         }
       }
       const body = movieDetailPage({
-        detail: { ...detail, item: { ...detail.item, status: derivedStatus } },
+        detail,
         error: null,
         clientNames,
         subtitles: hasModulePage(context.settings, "/subtitles"),

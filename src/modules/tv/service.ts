@@ -2,7 +2,7 @@ import type { TvDeps } from "../../core/modules";
 import { matchTvdbEpisodes, translateEpisode } from "../../core/metadata/mapping";
 import { parseRelease } from "../../core/releases/parser";
 import type { EpisodeDetails } from "../../core/metadata/types";
-import type { FindItemsOptions, FindItemsResult } from "../../core/library/repository";
+import { createWanted } from "../../core/releases/wanted";
 import { createMediaFilesRepository } from "../../core/import/repository";
 
 export interface SeasonDetail {
@@ -75,12 +75,6 @@ export interface SeriesDetail {
 
 export interface TvService {
   readonly moduleId: "tv";
-  readonly listSeries: (options: {
-    readonly filter?: "all" | "monitored" | "missing" | "downloading" | "available";
-    readonly query?: string | null;
-    readonly limit: number;
-    readonly offset: number;
-  }) => FindItemsResult;
   readonly getSeriesDetail: (itemId: number) => SeriesDetail | null;
   readonly addSeries: (options: {
     readonly providerId: string;
@@ -129,7 +123,6 @@ export interface TvService {
     readonly link: string;
     readonly indexerId?: number | null;
   }) => Promise<void>;
-  readonly deriveItemStatus: (itemId: number) => string;
   /**
    * Assemble TMDB seasons + episodes for a series with the TVDB numbering
    * overlay applied. Used by the add flow and by metadata refresh.
@@ -253,71 +246,6 @@ export function createTvService(context: TvDeps): TvService {
     return { tvdbId, seasons };
   }
 
-  function listSeries(options: {
-    readonly filter?: "all" | "monitored" | "missing" | "downloading" | "available";
-    readonly query?: string | null;
-    readonly limit: number;
-    readonly offset: number;
-  }): FindItemsResult {
-    const { filter: rawFilter, query, limit, offset } = options;
-    const findOptions: FindItemsOptions = {
-      module: "tv",
-      type: "series",
-      limit,
-      offset,
-      query: query === undefined ? null : query,
-    };
-    const filter = rawFilter ?? "all";
-    const filterStatus: Readonly<
-      Partial<
-        Record<
-          "all" | "monitored" | "missing" | "downloading" | "available",
-          {
-            readonly monitor?: boolean;
-            readonly status?: string;
-          }
-        >
-      >
-    > = {
-      all: {},
-      monitored: { monitor: true },
-      missing: { status: "missing" },
-      downloading: { status: "downloading" },
-      available: { status: "available" },
-    };
-    for (const [key, value] of Object.entries(filterStatus)) {
-      if (key === filter && value !== undefined) {
-        if (value.monitor !== undefined) {
-          findOptions.monitor = value.monitor;
-        }
-        if (value.status !== undefined) {
-          findOptions.status = value.status;
-        }
-        break;
-      }
-    }
-    const page = library.findItems(findOptions);
-    if (filter === "all" || filter === "monitored") {
-      const items = page.items.map((entry) => {
-        const hasMedia = mediaFiles.findMediaFilesByItem(entry.id).length > 0;
-        const inFlight = downloads
-          .listDownloadsByItem(entry.id)
-          .some((row) => ["grabbed", "downloading", "completed"].includes(row.status));
-        let status = "missing";
-        if (hasMedia) {
-          status = "available";
-        } else if (inFlight) {
-          status = "downloading";
-        } else if (entry.monitor) {
-          status = "wanted";
-        }
-        return { ...entry, status };
-      });
-      return { ...page, items };
-    }
-    return page;
-  }
-
   function getSeriesDetail(itemId: number): SeriesDetail | null {
     const item = library.findItemById(itemId);
     if (item === null || item.module !== "tv" || item.type !== "series") {
@@ -376,7 +304,7 @@ export function createTvService(context: TvDeps): TvService {
         monitor: item.monitor,
         rootFolderId: item.rootFolderId,
         folderPath: item.folderPath,
-        status: item.status,
+        status: createWanted({ db }).statuses([itemId]).get(itemId) ?? "missing",
         provider: item.provider,
         providerId: item.providerId,
         qualityProfileId: qualityProfile === null ? null : qualityProfile.id,
@@ -469,7 +397,6 @@ export function createTvService(context: TvDeps): TvService {
       monitor,
       rootFolderId: Number.isNaN(rootFolderId ?? 0) ? null : rootFolderId,
       folderPath: "",
-      status: "wanted",
     });
 
     library.upsertSeries(created.id, {
@@ -557,7 +484,6 @@ export function createTvService(context: TvDeps): TvService {
       monitor: item.monitor,
       rootFolderId: item.rootFolderId,
       folderPath: item.folderPath,
-      status: item.status,
     });
 
     // Seasons + episodes (with the TVDB overlay when configured) come from
@@ -602,13 +528,8 @@ export function createTvService(context: TvDeps): TvService {
     await context.downloadsService.grab({ ...options, episodeId });
   }
 
-  function deriveItemStatus(itemId: number): string {
-    return library.deriveItemStatus(itemId, "tv", "series");
-  }
-
   return {
     moduleId: "tv",
-    listSeries,
     getSeriesDetail,
     addSeries,
     updateSeries,
@@ -616,7 +537,6 @@ export function createTvService(context: TvDeps): TvService {
     toggleEpisodeMonitor,
     refreshSeriesMetadata,
     grabSeries,
-    deriveItemStatus,
     buildSeriesSeasons,
   };
 }

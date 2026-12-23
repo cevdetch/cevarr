@@ -10,6 +10,7 @@ import { createDownloadRepository } from "../../core/downloads/repository";
 import { createQbittorrentAdapter } from "../../core/downloads/qbittorrent";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createLibraryRepository } from "../../core/library/repository";
+import { createWanted } from "../../core/releases/wanted";
 import {
   createReleasesRepository,
   defaultProfileFor,
@@ -17,7 +18,7 @@ import {
   type CustomFormatCondition,
 } from "../../core/releases";
 import { asString, escapeHtml, frameCode } from "../html";
-import { redirectWithFlash } from "../flash";
+import { redirectWithFlash, undoAction } from "../flash";
 import { registerSnapshot } from "../../core/undo";
 import {
   aboutSettings,
@@ -1148,24 +1149,44 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const moduleField = formValue(form, "module")?.trim() ?? "";
       const scope = isLibraryModule(moduleField) ? moduleField : undefined;
       const library = createLibraryRepository(deps.db);
-      const wantedIds = library.findWantedItemIds(scope);
-      const previous = new Map<number, boolean>(wantedIds.map((id) => [id, true]));
-      const count = library.unmonitorWanted(scope);
-      deps.logger.info("wanted items unmonitored", { module: scope ?? "both", count });
+      const missing = createWanted({ db: deps.db }).missing(scope);
+      const items = missing.filter((target) => target.episodeId === null);
+      const episodes = missing.flatMap(({ episodeId }) => (episodeId === null ? [] : [episodeId]));
+      deps.db.transaction(() => {
+        for (const { itemId } of items) {
+          library.updateItemMonitor(itemId, false);
+        }
+        for (const episodeId of episodes) {
+          library.updateEpisodeMonitor(episodeId, false);
+        }
+      })();
+      deps.logger.info("wanted items unmonitored", {
+        module: scope ?? "both",
+        items: items.length,
+        episodes: episodes.length,
+      });
       const token =
-        count > 0
-          ? registerSnapshot({
+        missing.length === 0
+          ? null
+          : registerSnapshot({
               kind: "monitor",
               module: scope ?? "both",
-              previous,
-            })
-          : undefined;
+              previous: new Map(items.map(({ itemId }) => [itemId, true])),
+              episodes,
+            });
+      const counted = [
+        { count: items.length, noun: "item" },
+        { count: episodes.length, noun: "episode" },
+      ]
+        .filter(({ count }) => count > 0)
+        .map(({ count, noun }) => `${String(count)} wanted ${noun}${count === 1 ? "" : "s"}`);
       return redirectWithFlash("/settings?section=blocklist", {
-        type: "success",
-        message: `Unmonitored ${String(count)} wanted ${count === 1 ? "item" : "items"}.`,
-        ...(token === undefined
-          ? {}
-          : { action: { href: `/undo/${token}`, label: "Undo", method: "post" as const } }),
+        type: missing.length === 0 ? "info" : "success",
+        message:
+          missing.length === 0
+            ? "Nothing is wanted, so nothing was unmonitored."
+            : `Unmonitored ${counted.join(" and ")}.`,
+        ...undoAction(token),
       });
     })
     .get("/settings/about", (): Response =>

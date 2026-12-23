@@ -201,7 +201,6 @@ describe("undo of a removal", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "",
-      status: "available",
     });
     releases.setItemQualityProfile(id, 2);
     files.createMediaFile({

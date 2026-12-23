@@ -461,7 +461,6 @@ describe("library APIs", () => {
       monitor: true,
       rootFolderId: rootFolder.id,
       folderPath: "",
-      status: "wanted",
     });
 
     const response = await app.handle(

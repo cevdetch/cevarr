@@ -212,7 +212,6 @@ describe("tv episodes from TMDB", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "/data/media/tv/1399",
-      status: "wanted",
     }).id;
 
     await service.refreshSeriesMetadata(itemId);
@@ -246,7 +245,6 @@ describe("tv episodes from TMDB", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "/data/media/tv/1399",
-      status: "wanted",
     }).id;
 
     await service.refreshSeriesMetadata(itemId);
@@ -278,7 +276,6 @@ describe("tv episodes from TMDB", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "/data/media/tv/1399",
-      status: "wanted",
     }).id;
     await service.refreshSeriesMetadata(itemId);
     const kingsroad = library
@@ -339,7 +336,6 @@ describe("tv episodes from TMDB", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "/data/media/tv/1399",
-      status: "wanted",
     }).id;
 
     await service.refreshSeriesMetadata(itemId);

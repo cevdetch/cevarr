@@ -64,7 +64,6 @@ function setup(): Setup {
     monitor: true,
     rootFolderId: null,
     folderPath: "",
-    status: "wanted",
   });
   music.saveAlbum(item.id, {
     artistId: artist.id,

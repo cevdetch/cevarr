@@ -286,7 +286,6 @@ describe("scan service", () => {
       monitor: false,
       rootFolderId: rootFolder.id,
       folderPath: "",
-      status: "missing",
     });
     library.upsertSeries(itemId, {
       itemId,

@@ -1,8 +1,11 @@
+/* eslint-disable import/max-dependencies -- the dashboard draws on every core repository */
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
 import type { ModuleManifest } from "../../core/modules";
+import { withStatus } from "../../core/library/listing";
 import { createLibraryRepository } from "../../core/library/repository";
+import { createWanted } from "../../core/releases/wanted";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { asString, badge, escapeHtml, frameCode, moduleHref, statusTone } from "../html";
@@ -37,17 +40,12 @@ export function dashboardPage(options: DashboardPageOptions): string {
   const enabledModules = new Set((deps.modules ?? []).map((manifest) => manifest.id));
   const activeModules = NAV_ORDER_MODULES.filter((module) => enabledModules.has(module));
 
-  // "Wanted" uses the library's derived definition (monitored, no media
-  // file, no download in flight — the same set "unmonitor all wanted"
-  // flips), not the stored status column. Each enabled module gets its
-  // own stat linking to its monitored library list, which badges exactly
-  // those items "wanted"; the calendar only ever listed episodes, so it
-  // silently dropped wanted movies from the old combined stat.
+  const wanted = createWanted({ db: deps.db });
   const libraries = activeModules.map((module) => ({
     ...libraryFor(module),
     module,
     total: library.findItems({ module, limit: 1, offset: 0 }).total,
-    wanted: library.findWantedItemIds(module).length,
+    wanted: wanted.missing(module).length,
   }));
   const libraryTotal = libraries.reduce((sum, entry) => sum + entry.total, 0);
 
@@ -73,10 +71,13 @@ export function dashboardPage(options: DashboardPageOptions): string {
   });
   const history = downloadRepository.listHistory({ limit: 6 });
 
-  const recentItems = activeModules
-    .flatMap((module) => library.findItems({ module, limit: 8, offset: 0 }).items)
-    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, 8);
+  const recentItems = withStatus(
+    deps.db,
+    activeModules
+      .flatMap((module) => library.findItems({ module, limit: 8, offset: 0 }).items)
+      .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, 8),
+  );
 
   const frames =
     recentItems.length === 0
@@ -201,7 +202,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
           <div class="stat">
             <span class="stat__label">Wanted {entry.wantedNoun}</span>
             <span class="stat__value">{String(entry.wanted)}</span>
-            <a class="stat__link" href={`${entry.basePath}?filter=monitored`}>
+            <a class="stat__link" href={`${entry.basePath}?filter=wanted`}>
               View wanted {entry.pluralNoun}
             </a>
           </div>,

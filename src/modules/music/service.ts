@@ -171,7 +171,6 @@ export function createMusicService(context: MusicDeps): MusicService {
           monitor: true,
           rootFolderId: artist.rootFolderId,
           folderPath: "",
-          status: "wanted",
         });
         music.saveAlbum(id, {
           artistId,

@@ -100,7 +100,6 @@ function boot(fs?: ImportFs, baseUrl = "http://localhost:1"): Harness {
     monitor: true,
     rootFolderId,
     folderPath: "",
-    status: "wanted",
   });
   const client = downloads.createDownloadClient({
     name: "qBittorrent",

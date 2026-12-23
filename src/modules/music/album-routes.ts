@@ -3,11 +3,12 @@
 import { Elysia, type AnyElysia } from "elysia";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import type { Release } from "../../core/indexers/types";
-import { libraryFor } from "../../core/libraries";
+import { libraryFilter, listLibrary } from "../../core/library/listing";
 import { removeItem } from "../../core/library/removal";
-import type { FindItemsOptions, ItemRow } from "../../core/library/repository";
+import type { ItemRow } from "../../core/library/repository";
 import type { MusicDeps } from "../../core/modules";
 import type { AlbumRow } from "../../core/music/repository";
+import { createWanted } from "../../core/releases/wanted";
 import { registerSnapshot } from "../../core/undo";
 import { redirectWithFlash, undoAction } from "../../ui/flash";
 import { htmlPage } from "../../ui/layout";
@@ -24,12 +25,6 @@ import { waitFor } from "./wait";
 
 const PAGE_SIZE = 25;
 const COVER_AGE_SECONDS = 24 * 60 * 60;
-const FILTERS: Readonly<Record<string, Pick<FindItemsOptions, "monitor" | "status">>> = {
-  all: {},
-  monitored: { monitor: true },
-  missing: { status: "missing" },
-  downloading: { status: "downloading" },
-};
 const NO_COVER =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#888" stroke-width="0.6"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/></svg>';
 
@@ -41,7 +36,6 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
   const { settings, logger, library, releases, downloads, grabDecision } = context;
   const { music } = service;
   const mediaFiles = createMediaFilesRepository(context.db);
-  const { itemType } = libraryFor("music");
 
   function show(body: string, title: string): Response {
     return htmlPage(body, { title, active: "/music", settings });
@@ -118,15 +112,13 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
   return new Elysia()
     .get("/music", ({ request }): Response => {
       const { searchParams } = new URL(request.url);
-      const asked = searchParams.get("filter") ?? "all";
-      const filter = Object.hasOwn(FILTERS, asked) ? asked : "all";
+      const filter = libraryFilter(searchParams.get("filter"));
       const query = searchParams.get("query");
       const start = Math.trunc(Number(searchParams.get("offset") ?? "0"));
       const offset = Math.max(0, start || 0);
-      const { items, total } = library.findItems({
-        ...FILTERS[filter],
+      const { items, total } = listLibrary(context.db, {
         module: "music",
-        type: itemType,
+        filter,
         limit: PAGE_SIZE,
         offset,
         query,
@@ -145,7 +137,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
           title: item.title,
           by: music.findAlbum(item.id)?.artistCredit ?? "Unknown artist",
           year: item.year,
-          status: library.deriveItemStatus(item.id, "music", itemType),
+          status: item.status,
           monitor: item.monitor,
           quality: item.quality,
           mediaFileId: item.mediaFileId,
@@ -169,7 +161,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         item,
         album,
         artist,
-        status: library.deriveItemStatus(item.id, "music", itemType),
+        status: createWanted({ db: context.db }).statuses([item.id]).get(item.id) ?? "missing",
         tracks: music.listTracks(item.id),
         files: mediaFiles.findMediaFilesByItem(item.id),
         history: downloads.listHistory({ itemId: item.id, limit: 50 }),
