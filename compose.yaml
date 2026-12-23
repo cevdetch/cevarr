@@ -79,6 +79,28 @@ services:
       AUTO_UPDATE: "true"
     volumes:
       - ${CEVARR_ROOT:-~/cevarr}/jackett:/config
+    depends_on:
+      - flaresolverr
+
+  # Solves the Cloudflare challenges of sites like 1337x for Jackett. In Jackett set
+  # "FlareSolverr API URL" to http://flaresolverr:8191. It publishes no port on
+  # purpose: whoever reaches it can browse through it.
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: flaresolverr
+    restart: unless-stopped
+    profiles:
+      - jackett
+    environment:
+      TZ: ${TZ:-Europe/Zurich}
+    # Browser profiles stay in memory instead of wearing the disk.
+    tmpfs:
+      - /tmp:size=512M,mode=1777
+    # Every challenge starts a browser of about 150 MB, one per protected site.
+    # The limits keep stuck ones from taking the host down.
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 1024
 
   # Optional: Jellyfin media server. Point it at /media/movies, /media/tv and
   # /media/albums so it can play what Cevarr imports. Add the libraries at http://localhost:8096.

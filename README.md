@@ -140,8 +140,21 @@ Open http://localhost:9117, enable the sites you want (1337x, The Pirate Bay,
 TorrentGalaxy, YTS, EZTV…), then add a feed in Settings → Indexers with the API key
 shown in the Jackett dashboard:
 
-- **Aggregate feed** — `http://jackett:9117/api/v2.0/indexers/all/results/torznab/api` — searches every configured Jackett indexer in one Cevarr indexer row (simplest setup; one result set, health/priority apply to the whole feed).
-- **Per-indexer feeds** — `http://jackett:9117/api/v2.0/indexers/{name}/results/torznab/api` — one Cevarr indexer row per Jackett tracker, so each gets its own caps, priority, and health tracking (preferred once you run several trackers).
+- **Per-indexer feeds** — `http://jackett:9117/api/v2.0/indexers/{name}/results/torznab/api` — one Cevarr indexer row per Jackett tracker, each with its own caps, priority, and health. Preferred: a site that is down or slow does not hold back the others.
+- **Aggregate feed** — `http://jackett:9117/api/v2.0/indexers/all/results/torznab/api` — every configured Jackett indexer in one row. Simplest, but it answers only when the slowest site has, and when that takes too long the results of all sites are lost.
+
+#### Sites behind Cloudflare
+
+Some sites, 1337x among them, answer with a Cloudflare challenge, and Jackett reports
+"Challenge detected but FlareSolverr is not configured". The `jackett` profile also starts
+[FlareSolverr](https://github.com/FlareSolverr/FlareSolverr), which solves it in a browser.
+In the Jackett dashboard, under Jackett Configuration, set **FlareSolverr API URL** to
+`http://flaresolverr:8191`, keep the timeout, and apply.
+
+The first search of such a site starts a browser and takes up to a minute; Jackett then reuses
+the solved challenge until it expires. Cloudflare changes its challenges, so this can stop working until FlareSolverr is
+updated: `docker compose --profile jackett pull flaresolverr`, then `up -d` as above. Keep a few
+sites without a challenge as well.
 
 Torlock works keyless as a direct Torznab feed, but its catalogue is small; Jackett is
 the reliable way to reach the big sites.
