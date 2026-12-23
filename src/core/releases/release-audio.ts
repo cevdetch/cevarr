@@ -43,7 +43,7 @@ const WORDS: Readonly<Record<string, string>> = {
   ta: "tamil",
   te: "telugu",
   th: "thai",
-  tr: "turkish turkce tur",
+  tr: "turkish turkce tur trdub trdublaj",
   uk: "ukrainian ukr",
   vi: "vietnamese",
   zh: "chinese mandarin cantonese chi",
@@ -74,8 +74,8 @@ const SHORT_FORMS: Readonly<Record<string, string>> = {
 };
 
 const MULTI = /^(?:multi\d?|dual)$/iu;
-const DUBBED = /^(?:dub|dubbed)$/iu;
-const SUBTITLES = /^(?:e?subs?|subbed|subtitles?|softsubs?|hardsubs?)$/iu;
+const DUBBED = /^(?:dub|dubbed|dublaj|dublajli)$/iu;
+const SUBTITLES = /^(?:e?subs?|subbed|subtitles?|softsubs?|hardsubs?|altyazi|altyazili)$/iu;
 /** Words that describe a release, next to which a language is a language and not part of a title. */
 const TECHNICAL =
   /^(?:\d{3,4}[ip]|4k|uhd|web|webrip|webdl|dl|rip|bluray|blu|ray|brrip|bdrip|bdremux|bd|br|remux|hdtv|hdtvrip|hdrip|dvd|dvdrip|dvd[59r]|vhsrip|av1|hevc|avc|[hx]?26[45]|[hx]|xvid|divx|hdr|hdr10|sdr|dv|dovi|vision|\d{1,2}bit|aac\d?|ac3d?|e?ac3|ddp?\d?|dts|hd|truehd|atmos|flac|opus|mp3|audio|proper|repack|rerip|internal|limited|extended|unrated|uncut|remastered|theatrical|imax|complete|amzn|nf|dsnp|hmax|max|atvp|hulu|pcok|cr|vo|ov|vost|vostfr|subfrench)$/iu;
@@ -99,6 +99,14 @@ function behindTitle(name: string): string | null {
   const years = [...name.matchAll(YEAR)];
   const year = years.findLast((match) => match.index < resolution) ?? years[0];
   return year === undefined ? null : name.slice(year.index + year[0].length);
+}
+
+/** "Türkçe" as "Turkce"; the dotless i of Turkish is a letter of its own, not an accent. */
+function withoutAccents(text: string): string {
+  return text
+    .normalize("NFKD")
+    .replaceAll(/\p{M}+/gu, "")
+    .replaceAll("ı", "i");
 }
 
 function languageOf(word: string | undefined): string | null {
@@ -137,7 +145,7 @@ function isMark(word: string | undefined): boolean {
 
 /** Reads the audio languages a release title names. */
 export function readReleaseAudio(title: string): ReleaseAudio {
-  const words = behindTitle(title)?.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const words = withoutAccents(behindTitle(title) ?? "").match(/[\p{L}\p{N}]+/gu) ?? [];
   const subtitles = subtitleLanguages(words);
   const languages = new Set<string>();
   let multi = false;
