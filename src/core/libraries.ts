@@ -33,7 +33,10 @@ export interface LibraryDefinition {
   readonly qualityLabels: { readonly resolution: string; readonly source: string };
   readonly media: "video" | "audio";
   readonly wantedAs: WantedAs;
-  /** Torznab categories a search asks for; empty asks for everything. */
+  /**
+   * Torznab categories a search asks for. Jackett leaves out the sites that have none
+   * of them. All include 8000, "Other": many sites file part of their releases there.
+   */
   readonly searchCategories: readonly string[];
   readonly basePath: string;
   readonly downloadCategory: string;
@@ -55,7 +58,8 @@ const movies: LibraryDefinition = Object.freeze({
   qualityLabels: { resolution: "Resolution", source: "Source" },
   media: "video",
   wantedAs: "item",
-  searchCategories: [],
+  // 5070: animated films are often filed under anime, which is a kind of TV.
+  searchCategories: ["2000", "5070", "8000"],
   basePath: "/movies",
   downloadCategory: "movies",
   downloadCategoryLabel: "Movie category",
@@ -89,7 +93,7 @@ const tv: LibraryDefinition = Object.freeze({
   qualityLabels: { resolution: "Resolution", source: "Source" },
   media: "video",
   wantedAs: "episodes",
-  searchCategories: [],
+  searchCategories: ["5000", "8000"],
   basePath: "/tv",
   downloadCategory: "tv",
   downloadCategoryLabel: "TV category",
@@ -124,8 +128,7 @@ const music: LibraryDefinition = Object.freeze({
   qualityLabels: { resolution: "Format", source: "Grade" },
   media: "audio",
   wantedAs: "item",
-  // The names of albums are too short to search among films and games.
-  searchCategories: ["3000"],
+  searchCategories: ["3000", "8000"],
   basePath: "/music",
   downloadCategory: "music",
   downloadCategoryLabel: "Music category",

@@ -141,6 +141,33 @@ describe("createTorznabAdapter", () => {
     expect(moviesOnly.supports("tv")).toBe(false);
   });
 
+  test.each([
+    ["movies", "2000,5070,8000"],
+    ["tv", "5000,8000"],
+    ["music", "3000,8000"],
+  ] as const)("%s searches and feeds ask for categories %s", async (mediaType, categories) => {
+    const requests: URL[] = [];
+    const recordingFetch = (async (url: string): Promise<Response> => {
+      requests.push(new URL(url));
+      return new Response("<rss><channel></channel></rss>");
+    }) as unknown as typeof globalThis.fetch;
+    const adapter = createTorznabAdapter({
+      id: "1",
+      adapterName: "Jackett",
+      url: "https://idx.test/api",
+      apiKey: null,
+      mediaScope: "both",
+      logger: testLogger(),
+      settings: testSettings(),
+      fetch: recordingFetch,
+    });
+
+    await adapter.search({ query: "title", mediaType });
+    await adapter.rssFeed({ mediaType });
+
+    expect(requests.map((url) => url.searchParams.get("cat"))).toEqual([categories, categories]);
+  });
+
   test("the RSS feed is a search without a query", async () => {
     const requests: string[] = [];
     const recordingFetch = (async (url: string): Promise<Response> => {

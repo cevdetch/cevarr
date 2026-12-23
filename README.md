@@ -140,8 +140,20 @@ Open http://localhost:9117, enable the sites you want (1337x, The Pirate Bay,
 TorrentGalaxy, YTS, EZTV…), then add a feed in Settings → Indexers with the API key
 shown in the Jackett dashboard:
 
-- **Per-indexer feeds** — `http://jackett:9117/api/v2.0/indexers/{name}/results/torznab/api` — one Cevarr indexer row per Jackett tracker, each with its own caps, priority, and health. Preferred: a site that is down or slow does not hold back the others.
-- **Aggregate feed** — `http://jackett:9117/api/v2.0/indexers/all/results/torznab/api` — every configured Jackett indexer in one row. Simplest, but it answers only when the slowest site has, and when that takes too long the results of all sites are lost.
+- **Aggregate feed** — `http://jackett:9117/api/v2.0/indexers/all/results/torznab/api` — every configured Jackett indexer in one row, searched at the same time. The simplest setup. It answers when the slowest site has; after 70 seconds the results of all sites are lost, so remove sites that are slow or find nothing.
+- **Per-indexer feeds** — `http://jackett:9117/api/v2.0/indexers/{name}/results/torznab/api` — one Cevarr indexer row per Jackett tracker, each with its own caps, priority, and health. Use it to prefer a site, or for one that is often slow.
+
+Cevarr asks for the categories of what it looks for, and Jackett leaves out the sites that
+have none of them:
+
+| Library | Categories                          |
+| ------- | ----------------------------------- |
+| Movies  | 2000 Movies, 5070 Anime, 8000 Other |
+| TV      | 5000 TV, 8000 Other                 |
+| Music   | 3000 Audio, 8000 Other              |
+
+Other is asked for everywhere because many sites file ordinary films, episodes, and albums
+there. The title of a release decides whether it fits, not its category.
 
 #### Sites behind Cloudflare
 
@@ -174,7 +186,7 @@ A new installation offers it in setup. An existing one:
 4. In Jellyfin, add a music library for the same folder. `compose.yaml` mounts it as `/media/albums`.
 5. Open Music → Add music, search for an artist, and choose the albums.
 
-Any Torznab indexer with audio categories works, also through Prowlarr or Jackett. Searches ask for category 3000.
+Any Torznab indexer with audio categories works, also through Prowlarr or Jackett.
 
 ### Quality
 
