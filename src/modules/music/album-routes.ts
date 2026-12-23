@@ -2,25 +2,18 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import { Elysia, type AnyElysia } from "elysia";
 import { createMediaFilesRepository } from "../../core/import/repository";
-import type { Release } from "../../core/indexers/types";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
-import { removeItem } from "../../core/library/removal";
 import type { ItemRow } from "../../core/library/repository";
 import type { MusicDeps } from "../../core/modules";
 import type { AlbumRow } from "../../core/music/repository";
 import { createWanted } from "../../core/releases/wanted";
-import { registerSnapshot } from "../../core/undo";
-import { redirectWithFlash, undoAction } from "../../ui/flash";
+import { redirectWithFlash } from "../../ui/flash";
 import { htmlPage } from "../../ui/layout";
-import {
-  libraryListPage,
-  libraryManualSearchPage,
-  type LibraryManualSearchPageOptions,
-} from "../../ui/library-views";
+import { downloadClientNames, itemNotFound, itemPages } from "../../ui/item-pages";
+import { libraryListPage } from "../../ui/library-views";
 import { errorPage, formValue } from "../../ui/routes/responses";
-import { chosenId, musicChoices } from "./choices";
 import type { MusicService } from "./service";
-import { albumDeletePage, albumEditPage, albumPage, editionsPage, musicTabs } from "./views";
+import { albumPage, editionsPage, musicTabs } from "./views";
 import { waitFor } from "./wait";
 
 const PAGE_SIZE = 25;
@@ -47,16 +40,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
     return album === null || item === null ? null : { item, album };
   }
 
-  function notFound(): Response {
-    return errorPage(
-      { settings },
-      "Album not found",
-      "This album is not in the library.",
-      404,
-      { href: "/music", label: "Back to music" },
-      "/music",
-    );
-  }
+  const notFound = (): Response => itemNotFound(context, "music");
 
   function lookupFailed(error: unknown, itemId: number): Response {
     logger.error("MusicBrainz lookup failed", { itemId, error: messageOf(error) });
@@ -68,45 +52,6 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
       { href: `/music/${String(itemId)}`, label: "Back to album" },
       "/music",
     );
-  }
-
-  function clientNames(itemId: number): Record<string, string> {
-    const names: Record<string, string> = {};
-    for (const download of downloads.listDownloads({ itemId })) {
-      const client = downloads.findDownloadClient(download.downloadClientId);
-      if (client !== null) {
-        names[download.clientId] = client.name;
-      }
-    }
-    return names;
-  }
-
-  function rankedResults(
-    itemId: number,
-    found: readonly Release[],
-  ): LibraryManualSearchPageOptions["results"] {
-    const rows = context.indexers.enabled();
-    const indexers = new Map(rows.map((row) => [row.name, row.id]));
-    return grabDecision.rank(itemId, found).map(({ release, parsed, ...verdict }) => ({
-      title: release.title,
-      resolution: parsed.resolution,
-      source: parsed.source,
-      codec: parsed.codec,
-      hdr: parsed.hdr,
-      language: parsed.language,
-      releaseGroup: parsed.releaseGroup,
-      accepted: verdict.accepted,
-      reason: verdict.reason,
-      customFormatScore: verdict.customFormatScore,
-      matchedFormats: verdict.matchedFormats,
-      seeders: release.seeders,
-      peers: release.peers,
-      size: release.size,
-      publishDate: release.publishDate,
-      indexer: release.indexer,
-      indexerId: indexers.get(release.indexer) ?? null,
-      link: release.link ?? null,
-    }));
   }
 
   return new Elysia()
@@ -165,7 +110,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         tracks: music.listTracks(item.id),
         files: mediaFiles.findMediaFilesByItem(item.id),
         history: downloads.listHistory({ itemId: item.id, limit: 50 }),
-        clientNames: clientNames(item.id),
+        clientNames: downloadClientNames(downloads, item.id),
         profileName: releases.findItemQualityProfile(item.id)?.name ?? null,
         folder: folder?.path ?? null,
         query: grabDecision.queries(item)[0] ?? item.title,
@@ -212,76 +157,6 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         message: "Metadata refreshed.",
       });
     })
-    .post("/music/:id/monitor", async ({ request, params }): Promise<Response> => {
-      const form = await request.formData();
-      const monitor = form.get("monitor") === "true";
-      const selected = form.getAll("ids").map(String);
-      const previous = new Map<number, boolean>();
-      for (const id of selected.length === 0 ? [params.id] : selected) {
-        const item = find(id)?.item;
-        if (item !== undefined) {
-          previous.set(item.id, item.monitor);
-          library.updateItemMonitor(item.id, monitor);
-        }
-      }
-      const count = previous.size;
-      const token = registerSnapshot({ kind: "monitor", module: "music", previous });
-      return redirectWithFlash("/music", {
-        type: "success",
-        message: `Monitoring ${monitor ? "enabled" : "disabled"} for ${String(count)} ${count === 1 ? "album" : "albums"}.`,
-        action: { href: `/undo/${token}`, label: "Undo", method: "post" },
-      });
-    })
-    .get("/music/:id/edit", ({ params }): Response => {
-      const found = find(params.id);
-      if (found === null) {
-        return notFound();
-      }
-      const body = albumEditPage({
-        item: found.item,
-        qualityProfileId: releases.findItemQualityProfile(found.item.id)?.id ?? null,
-        choices: musicChoices(context),
-      });
-      return show(body, "Edit album");
-    })
-    .post("/music/:id/edit", async ({ request, params }): Promise<Response> => {
-      const form = await request.formData();
-      const found = find(params.id);
-      if (found === null) {
-        return notFound();
-      }
-      const { id, title } = found.item;
-      const choices = musicChoices(context);
-      library.updateItemMonitor(id, formValue(form, "monitor") === "true");
-      library.updateItemRootFolder(id, chosenId(formValue(form, "rootFolderId"), choices.folders));
-      releases.setItemQualityProfile(
-        id,
-        chosenId(formValue(form, "qualityProfileId"), choices.profiles),
-      );
-      return redirectWithFlash(`/music/${String(id)}`, {
-        type: "success",
-        message: `Updated "${title}".`,
-      });
-    })
-    .get("/music/:id/delete", ({ params }): Response => {
-      const found = find(params.id);
-      return found === null ? notFound() : show(albumDeletePage(found.item), "Delete album");
-    })
-    .post("/music/:id/delete", async ({ request, params }): Promise<Response> => {
-      const form = await request.formData();
-      const removed = await removeItem(context, {
-        module: "music",
-        itemId: Number(params.id),
-        deleteFiles: form.get("deleteFiles") === "on",
-      });
-      return removed === null
-        ? notFound()
-        : redirectWithFlash("/music", {
-            type: "success",
-            message: `Deleted "${removed.title}".`,
-            ...undoAction(removed.undoToken),
-          });
-    })
     .get("/music/:id/editions", async ({ params, request, server }): Promise<Response> => {
       waitFor(server, request);
       const found = find(params.id);
@@ -319,34 +194,6 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         message: known ? "Edition changed." : "MusicBrainz no longer lists that edition.",
       });
     })
-    .get("/music/:id/search", async ({ request, params }): Promise<Response> => {
-      const found = find(params.id);
-      if (found === null) {
-        return notFound();
-      }
-      const { id, title } = found.item;
-      const query = new URL(request.url).searchParams.get("query")?.trim() ?? "";
-      let results: LibraryManualSearchPageOptions["results"] = [];
-      let error: string | null = null;
-      if (query !== "") {
-        try {
-          results = rankedResults(id, await context.indexers.search({ query, mediaType: "music" }));
-        } catch (searchError) {
-          logger.error("album manual search failed", { itemId: id, error: messageOf(searchError) });
-          error = "Search failed. Check your indexers in Settings → Indexers, then try again.";
-        }
-      }
-      const body = libraryManualSearchPage({
-        module: "music",
-        itemId: id,
-        itemTitle: title,
-        query: query === "" ? null : query,
-        results,
-        error,
-        profile: releases.findItemQualityProfile(id),
-      });
-      return show(body, "Manual search");
-    })
     .post("/music/:id/auto-search", async ({ params }): Promise<Response> => {
       const found = find(params.id);
       if (found === null) {
@@ -358,44 +205,5 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         message: grabbed === null ? reason : `Grabbed ${grabbed}.`,
       });
     })
-    .post("/music/grab", async ({ request }): Promise<Response> => {
-      const form = await request.formData();
-      const found = find(formValue(form, "itemId") ?? "");
-      const releaseTitle = formValue(form, "title") ?? "";
-      const link = formValue(form, "link") ?? "";
-      if (found === null) {
-        return notFound();
-      }
-      const back = `/music/${String(found.item.id)}`;
-      if (releaseTitle === "" || link === "") {
-        return redirectWithFlash(back, { type: "error", message: "That release has no link." });
-      }
-      const indexerId = Number(formValue(form, "indexerId") ?? "");
-      try {
-        await context.downloadsService.grab({
-          itemId: found.item.id,
-          releaseTitle,
-          link,
-          indexerId: indexerId > 0 ? indexerId : null,
-        });
-      } catch (error) {
-        logger.error("album grab failed", { itemId: found.item.id, error: messageOf(error) });
-        return error instanceof Error && error.message === "Release already grabbed."
-          ? errorPage(
-              { settings },
-              "Release already grabbed",
-              `"${releaseTitle}" is already in the queue. Nothing was sent twice.`,
-              409,
-              { href: "/queue", label: "Open queue" },
-            )
-          : errorPage(
-              { settings },
-              "Could not send to download client",
-              `Cevarr could not hand "${releaseTitle}" to your download client. Check that the client is reachable in Settings → Download clients, then try the grab again.`,
-              502,
-              { href: `${back}/search`, label: "Back to manual search" },
-            );
-      }
-      return redirectWithFlash(back, { type: "success", message: `Grabbed "${releaseTitle}".` });
-    });
+    .use(itemPages(context, "music"));
 }

@@ -1,0 +1,287 @@
+/* eslint-disable import/max-dependencies -- the pages run over the real services */
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import {
+  APP_SETTINGS,
+  createDownloadRepository,
+  createDownloadService,
+  createImportPipeline,
+  createLibraryRepository,
+  createLogger,
+  createReleasesRepository,
+  createSettingsService,
+  type LibraryModule,
+  libraryFor,
+  type LibraryRepository,
+  runMigrations,
+} from "../../src/core";
+import { createIndexerRegistry } from "../../src/core/indexers/registry";
+import { AlreadyGrabbedError } from "../../src/core/downloads/already-grabbed-error";
+import { importPages, itemPages } from "../../src/ui/item-pages";
+import { readFlash } from "../../src/ui/flash";
+import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { testGrabDecision } from "../fixtures/grab-decision";
+import { discardLogLine } from "../fixtures/logs";
+import { loadCoreMigrations } from "../fixtures/migrations";
+
+const databases: TestDatabase[] = [];
+
+afterEach(() => {
+  for (const database of databases.splice(0)) {
+    database.close();
+  }
+});
+
+type Pages = Parameters<typeof itemPages>[0];
+type Grab = NonNullable<Parameters<typeof itemPages>[2]>;
+
+interface Harness {
+  readonly context: Pages;
+  readonly directory: string;
+  readonly add: (module: LibraryModule, title: string) => number;
+  readonly get: (address: string) => Promise<Response>;
+  readonly post: (address: string, fields?: Record<string, string>) => Promise<Response>;
+}
+
+function boot(module: LibraryModule, grab?: Grab): Harness {
+  const database = createTestDatabase("cevarr-item-pages-");
+  databases.push(database);
+  const { db, directory } = database;
+  runMigrations(db, loadCoreMigrations());
+  const logger = createLogger({ level: "error", sink: discardLogLine });
+  const settings = createSettingsService(db, APP_SETTINGS);
+  const library: LibraryRepository = createLibraryRepository(db);
+  const releases = createReleasesRepository(db);
+  const downloads = createDownloadRepository(db);
+  const context: Pages = {
+    db,
+    logger,
+    settings,
+    library,
+    releases,
+    downloads,
+    indexers: createIndexerRegistry(db, logger, settings),
+    grabDecision: testGrabDecision(db),
+    downloadsService: createDownloadService({
+      db,
+      downloads,
+      library,
+      releases,
+      settings,
+      logger,
+      importPipeline: createImportPipeline({ db, downloads, library, settings }),
+    }),
+  };
+  const app = itemPages(context, module, grab).use(importPages(context, module));
+  return {
+    context,
+    directory,
+    add: (itemModule, title) =>
+      library.upsertItem({
+        module: itemModule,
+        type: libraryFor(itemModule).itemType,
+        title,
+        sortTitle: title,
+        year: 2020,
+        overview: "",
+        posterPath: "",
+        provider: "test",
+        providerId: title,
+        monitor: true,
+        rootFolderId: null,
+        folderPath: "",
+      }).id,
+    get: async (address): Promise<Response> => {
+      const response = await app.handle(new Request(`http://localhost${address}`));
+      return response;
+    },
+    post: async (address, fields = {}): Promise<Response> => {
+      const response = await app.handle(
+        new Request(`http://localhost${address}`, {
+          method: "POST",
+          body: new URLSearchParams(fields),
+        }),
+      );
+      return response;
+    },
+  };
+}
+
+function flashOf(response: Response): string | undefined {
+  return readFlash(response.headers.get("set-cookie"))?.message;
+}
+
+describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) => {
+  const { basePath, noun } = libraryFor(module);
+
+  test("edit saves only choices that are on offer", async () => {
+    const { context, add, get, post } = boot(module);
+    const id = add(module, "One");
+    const folder = context.library.addRootFolder(module, "/library");
+    const profile = context.releases.listQualityProfilesByMediaType(module)[0]?.id ?? 0;
+    const address = `${basePath}/${String(id)}/edit`;
+
+    const saved = await post(address, {
+      monitor: "false",
+      rootFolderId: String(folder.id),
+      qualityProfileId: String(profile),
+    });
+
+    expect(saved.headers.get("location")).toBe(`${basePath}/${String(id)}`);
+    expect(flashOf(saved)).toBe('Updated "One".');
+    expect(context.library.findItemById(id)).toMatchObject({
+      monitor: false,
+      rootFolderId: folder.id,
+    });
+    expect(context.releases.findItemQualityProfile(id)?.id).toBe(profile);
+    const form = await get(address);
+    expect(await form.text()).toContain(`Edit ${noun}`);
+
+    await post(address, { rootFolderId: "999", qualityProfileId: "999" });
+
+    expect(context.library.findItemById(id)).toMatchObject({ monitor: false, rootFolderId: null });
+    expect(context.releases.findItemQualityProfile(id)).toBeNull();
+  });
+
+  test("monitor changes and counts items of its own library only", async () => {
+    const other = module === "movies" ? "tv" : "movies";
+    const { context, add, post } = boot(module);
+    const own = add(module, "One");
+    const foreign = add(other, "Two");
+
+    const changed = await post(`${basePath}/${String(own)}/monitor`, { monitor: "false" });
+    const refused = await post(`${basePath}/${String(foreign)}/monitor`, { monitor: "false" });
+
+    expect(flashOf(changed)).toBe(`Monitoring disabled for 1 ${noun}.`);
+    expect(flashOf(refused)).toContain("for 0 ");
+    expect(context.library.findItemById(own)?.monitor).toBe(false);
+    expect(context.library.findItemById(foreign)?.monitor).toBe(true);
+  });
+
+  test("an item of another library is not found", async () => {
+    const { add, get, post } = boot(module);
+    const id = String(add(module === "movies" ? "tv" : "movies", "Two"));
+
+    const answers = await Promise.all([
+      get(`${basePath}/${id}/edit`),
+      get(`${basePath}/${id}/delete`),
+      get(`${basePath}/${id}/search`),
+      get(`${basePath}/${id}/import`),
+      post(`${basePath}/${id}/edit`, { monitor: "false" }),
+      post(`${basePath}/${id}/delete`),
+      post(`${basePath}/grab`, { itemId: id, title: "R", link: "magnet:?" }),
+    ]);
+
+    expect(answers.map((answer) => answer.status)).toEqual([404, 404, 404, 404, 404, 404, 404]);
+  });
+
+  test("delete asks first and then removes the item", async () => {
+    const { context, add, get, post } = boot(module);
+    const id = add(module, "One");
+    const address = `${basePath}/${String(id)}/delete`;
+
+    const question = await get(address);
+    expect(await question.text()).toContain(`Delete ${noun} — One`);
+    expect(context.library.findItemById(id)).not.toBeNull();
+
+    const deleted = await post(address);
+    expect(flashOf(deleted)).toBe('Deleted "One".');
+    expect(context.library.findItemById(id)).toBeNull();
+  });
+
+  test("grab goes back to the search and says what happened", async () => {
+    const grabbed: unknown[] = [];
+    const { add, post } = boot(module, async (release) => {
+      grabbed.push(release);
+      await Promise.resolve();
+    });
+    const itemId = add(module, "One");
+    const fields = { itemId: String(itemId), title: "One.Release", link: "magnet:?one" };
+
+    const sent = await post(`${basePath}/grab`, { ...fields, indexerId: "4" });
+    const unlinked = await post(`${basePath}/grab`, { ...fields, link: "" });
+
+    expect(sent.headers.get("location")).toBe(`${basePath}/${String(itemId)}/search`);
+    expect(flashOf(sent)).toBe('Grabbed "One.Release".');
+    expect(flashOf(unlinked)).toBe("That release has no link.");
+    expect(grabbed).toEqual([
+      { itemId, releaseTitle: "One.Release", link: "magnet:?one", indexerId: 4 },
+    ]);
+  });
+
+  test("a grab that fails says why", async () => {
+    let failure = new Error("connection refused");
+    const { context, add, post } = boot(module, async () => {
+      await Promise.reject(failure);
+    });
+    const fields = { itemId: String(add(module, "One")), title: "R", link: "magnet:?one" };
+
+    const withoutClient = await post(`${basePath}/grab`, fields);
+    context.downloads.createDownloadClient({
+      name: "qBittorrent",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:1",
+      username: "",
+      password: "",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    const unreachable = await post(`${basePath}/grab`, fields);
+    failure = new AlreadyGrabbedError();
+    const twice = await post(`${basePath}/grab`, fields);
+
+    expect([withoutClient.status, unreachable.status, twice.status]).toEqual([400, 502, 409]);
+  });
+});
+
+describe("importing a finished download by hand", () => {
+  test("takes the files from the path that was entered", async () => {
+    const { context, directory, add, get, post } = boot("movies");
+    const { downloads, library } = context;
+    const id = add("movies", "Film");
+    const address = `/movies/${String(id)}/import`;
+    const empty = await get(address);
+    expect(await empty.text()).toContain("Nothing to import");
+
+    const root = path.join(directory, "library");
+    library.updateItemRootFolder(id, library.addRootFolder("movies", root).id);
+    const client = downloads.createDownloadClient({
+      name: "qBittorrent",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:1",
+      username: "",
+      password: "",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    const download = downloads.createDownload({
+      itemId: id,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: client.id,
+      releaseTitle: "Film.2020.1080p.WEB-GROUP",
+      clientId: "a".repeat(40),
+      category: "movies",
+      status: "completed",
+      size: 0,
+      savePath: "/remote/film",
+    });
+    const form = await get(address);
+    expect(await form.text()).toContain('value="/remote/film"');
+
+    const downloadId = String(download.id);
+    const wrong = await post(address, { downloadId, sourcePath: path.join(directory, "none") });
+    expect(await wrong.text()).toContain("Import failed: No importable video files found");
+
+    const source = path.join(directory, "moved");
+    mkdirSync(source);
+    writeFileSync(path.join(source, "Film.2020.1080p.WEB-GROUP.mkv"), "film");
+    const imported = await post(address, { downloadId, sourcePath: source });
+
+    expect(flashOf(imported)).toBe('Imported "Film".');
+    expect(readdirSync(root)).toEqual(["Film (2020)"]);
+  });
+});

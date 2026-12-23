@@ -1,28 +1,20 @@
 /* eslint-disable import/max-dependencies -- movies routes compose module services */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { MoviesDeps } from "../../core/modules";
-import type { Release } from "../../core/indexers/types";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
-import { removeItem } from "../../core/library/removal";
-import { registerSnapshot } from "../../core/undo";
 import { hasModulePage, htmlPage } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
+import { downloadClientNames, importPages, itemNotFound, itemPages } from "../../ui/item-pages";
 import { asString, escapeHtml } from "../../ui/html";
-import { redirectWithFlash, undoAction } from "../../ui/flash";
+import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
-import { redirectTo } from "../../core/errors";
 import { createMovieService } from "./service";
 import {
-  movieNotFoundCard,
   movieAddPage,
   addErrorPage,
   movieConfigurePage,
-  importFormPage,
-  manualSearchPage,
   movieListPage,
   movieDetailPage,
-  movieEditPage,
-  movieDeletePage,
 } from "./views";
 
 const PAGE_SIZE = 25;
@@ -381,23 +373,12 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       const itemId = Number(params.id);
       const detail = service.getMovieDetail(itemId);
       if (detail === null) {
-        return htmlPage(movieNotFoundCard(itemId), {
-          title: "Movies",
-          active: "/movies",
-          settings: context.settings,
-        });
-      }
-      const clientNames: Record<string, string> = {};
-      for (const download of context.downloads.listDownloads({ itemId })) {
-        const client = context.downloads.findDownloadClient(download.downloadClientId);
-        if (client !== null) {
-          clientNames[download.clientId] = client.name;
-        }
+        return itemNotFound(context, "movies");
       }
       const body = movieDetailPage({
         detail,
         error: null,
-        clientNames,
+        clientNames: downloadClientNames(context.downloads, itemId),
         subtitles: hasModulePage(context.settings, "/subtitles"),
       });
       return htmlPage(body, {
@@ -423,268 +404,10 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           { href: `/movies/${String(itemId)}`, label: "Back to movie" },
         );
       }
-      const response = redirectTo(`/movies/${itemId}`);
-      response.headers.append(
-        "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: "Metadata refreshed." }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5}`,
-      );
-      return response;
-    })
-    .post("/movies/:id/monitor", async ({ request, params }): Promise<Response> => {
-      const form = await request.formData();
-      const monitor = form.get("monitor") === "true";
-      const ids = form.getAll("ids").map(Number);
-      if (ids.length === 0) {
-        ids.push(Number(params.id));
-      }
-      const previous = new Map<number, boolean>();
-      for (const id of ids) {
-        if (Number.isFinite(id)) {
-          const existing = context.library.findItemById(id);
-          if (existing !== null) {
-            previous.set(id, existing.monitor);
-          }
-          context.library.updateItemMonitor(id, monitor);
-        }
-      }
-      const count = ids.filter((id) => Number.isFinite(id)).length;
-      const token = registerSnapshot({ kind: "monitor", module: "movies", previous });
-      return redirectWithFlash("/movies", {
+      return redirectWithFlash(`/movies/${itemId}`, {
         type: "success",
-        message: monitor
-          ? `Monitoring enabled for ${count} ${count === 1 ? "movie" : "movies"}.`
-          : `Monitoring disabled for ${count} ${count === 1 ? "movie" : "movies"}.`,
-        action: { href: `/undo/${token}`, label: "Undo", method: "post" },
+        message: "Metadata refreshed.",
       });
-    })
-    .get("/movies/:id/edit", ({ params }): Response => {
-      const itemId = Number(params.id);
-      const detail = service.getMovieDetail(itemId);
-      if (detail === null) {
-        return htmlPage(movieNotFoundCard(itemId), {
-          title: "Movies",
-          active: "/movies",
-          settings: context.settings,
-        });
-      }
-      const rootFolders = context.library.findRootFolders("movies");
-      const profiles = context.releases.listQualityProfilesByMediaType("movies");
-      const body = movieEditPage({
-        itemId,
-        itemTitle: detail.item.title,
-        monitor: detail.item.monitor,
-        rootFolders: rootFolders.map((folder) => ({
-          id: folder.id,
-          path: folder.path,
-        })),
-        qualityProfiles: profiles.map((profile) => ({
-          id: profile.id,
-          name: profile.name,
-        })),
-        selectedProfileId: detail.item.qualityProfileId,
-        rootFolderId: detail.item.rootFolderId,
-        error: null,
-      });
-      return htmlPage(body, {
-        title: "Edit movie",
-        active: "/movies",
-        settings: context.settings,
-      });
-    })
-    .post("/movies/:id/edit", async ({ request, params }): Promise<Response> => {
-      const itemId = Number(params.id);
-      const form = await request.formData();
-      const monitorRaw = form.get("monitor");
-      const rootFolderIdRaw = form.get("rootFolderId");
-      const qualityProfileIdRaw = form.get("qualityProfileId");
-
-      if (typeof monitorRaw !== "string") {
-        return new Response("Invalid request.", { status: 400 });
-      }
-
-      const monitor = monitorRaw === "true";
-      const rootFolderId =
-        rootFolderIdRaw === "" || rootFolderIdRaw === null ? null : Number(rootFolderIdRaw);
-      const qualityProfileId =
-        qualityProfileIdRaw === "" || qualityProfileIdRaw === null
-          ? null
-          : Number(qualityProfileIdRaw);
-
-      const detail = service.getMovieDetail(itemId);
-      if (detail === null) {
-        return htmlPage(movieNotFoundCard(itemId), {
-          title: "Movies",
-          active: "/movies",
-          settings: context.settings,
-        });
-      }
-
-      service.updateMovie({
-        itemId,
-        monitor,
-        rootFolderId: Number.isNaN(rootFolderId) ? null : rootFolderId,
-        qualityProfileId: Number.isNaN(qualityProfileId) ? null : qualityProfileId,
-      });
-
-      const response = redirectTo(`/movies/${itemId}`);
-      response.headers.append(
-        "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Updated "${detail.item.title}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
-      );
-      return response;
-    })
-    .get("/movies/:id/delete", ({ params }): Response => {
-      const itemId = Number(params.id);
-      const detail = service.getMovieDetail(itemId);
-      if (detail === null) {
-        return htmlPage(movieNotFoundCard(itemId), {
-          title: "Movies",
-          active: "/movies",
-          settings: context.settings,
-        });
-      }
-      const body = movieDeletePage({
-        itemId,
-        itemTitle: detail.item.title,
-        error: null,
-      });
-      return htmlPage(body, {
-        title: "Delete movie",
-        active: "/movies",
-        settings: context.settings,
-      });
-    })
-    .post("/movies/:id/delete", async ({ request, params }): Promise<Response> => {
-      const itemId = Number(params.id);
-      const form = await request.formData();
-      const removed = await removeItem(context, {
-        module: "movies",
-        itemId,
-        deleteFiles: form.get("deleteFiles") === "on",
-      });
-      if (removed === null) {
-        return htmlPage(movieNotFoundCard(itemId), {
-          title: "Movies",
-          active: "/movies",
-          settings: context.settings,
-        });
-      }
-      return redirectWithFlash("/movies", {
-        type: "success",
-        message: `Deleted "${removed.title}".`,
-        ...undoAction(removed.undoToken),
-      });
-    })
-    .get("/movies/:id/search", async ({ request, params }): Promise<Response> => {
-      const itemId = Number(params.id);
-      const item = context.library.findItemById(itemId);
-      if (item === null) {
-        return htmlPage(movieNotFoundCard(itemId), {
-          title: "Movies",
-          active: "/movies",
-          settings: context.settings,
-        });
-      }
-
-      const url = new URL(request.url);
-      const query = url.searchParams.get("query");
-      const profile = context.releases.findItemQualityProfile(itemId);
-
-      if (query === null || query.trim() === "") {
-        return htmlPage(
-          manualSearchPage({
-            itemId,
-            itemTitle: item.title,
-            query: null,
-            results: [],
-            error: null,
-            profile:
-              profile === null
-                ? null
-                : {
-                    name: profile.name,
-                    qualities: profile.qualities,
-                    cutoff: profile.cutoff,
-                  },
-          }),
-          { title: "Manual search", active: "/movies", settings: context.settings },
-        );
-      }
-
-      let searched: readonly Release[] = [];
-      try {
-        searched = await context.indexers.search({
-          query: query.trim(),
-          mediaType: "movies",
-        });
-      } catch (searchError) {
-        context.logger.error("movie manual search failed", {
-          itemId,
-          query: query.trim(),
-          error: searchError instanceof Error ? searchError.message : String(searchError),
-        });
-        return htmlPage(
-          manualSearchPage({
-            itemId,
-            itemTitle: item.title,
-            query,
-            results: [],
-            error: "Search failed. Check your indexers in Settings → Indexers, then try again.",
-            profile:
-              profile === null
-                ? null
-                : {
-                    name: profile.name,
-                    qualities: profile.qualities,
-                    cutoff: profile.cutoff,
-                  },
-          }),
-          { title: "Manual search", active: "/movies", settings: context.settings },
-        );
-      }
-
-      const ranked = context.grabDecision.rank(itemId, searched);
-
-      const results = ranked.map((entry) => ({
-        title: entry.release.title,
-        resolution: entry.parsed.resolution,
-        source: entry.parsed.source,
-        codec: entry.parsed.codec,
-        hdr: entry.parsed.hdr,
-        language: entry.parsed.language,
-        releaseGroup: entry.parsed.releaseGroup,
-        accepted: entry.accepted,
-        reason: entry.reason,
-        customFormatScore: entry.customFormatScore,
-        matchedFormats: entry.matchedFormats,
-        seeders: entry.release.seeders,
-        peers: entry.release.peers,
-        size: entry.release.size,
-        publishDate: entry.release.publishDate,
-        indexer: entry.release.indexer,
-        indexerId:
-          context.indexers.enabled().find((row) => row.name === entry.release.indexer)?.id ?? null,
-        link: entry.release.link ?? null,
-      }));
-
-      return htmlPage(
-        manualSearchPage({
-          itemId,
-          itemTitle: item.title,
-          query,
-          results,
-          error: null,
-          profile:
-            profile === null
-              ? null
-              : {
-                  name: profile.name,
-                  qualities: profile.qualities,
-                  cutoff: profile.cutoff,
-                },
-        }),
-        { title: "Manual search", active: "/movies", settings: context.settings },
-      );
     })
     .post("/movies/:id/auto-search", async ({ params }): Promise<Response> => {
       const itemId = Number(params.id);
@@ -693,156 +416,19 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         return new Response("Movie not found.", { status: 404 });
       }
       const result = await service.autoSearchMovie(itemId);
-      const response = redirectTo(`/movies/${itemId}`);
       if (!result.grabbed) {
         context.logger.error("movie manual auto-search grabbed nothing", {
           itemId,
           reason: result.reason ?? null,
         });
       }
-      response.headers.append(
-        "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(
-          JSON.stringify({
-            type: result.grabbed ? "success" : "error",
-            message: result.grabbed
-              ? `Grabbed ${result.releaseTitle ?? "a release"}.`
-              : "No release grabbed. Check Settings → Indexers, then auto-search again.",
-          }),
-        )}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
-      );
-      return response;
-    })
-    .post("/movies/grab", async ({ request }): Promise<Response> => {
-      const form = await request.formData();
-      const itemIdRaw = form.get("itemId");
-      const title = form.get("title");
-      const link = form.get("link");
-      const indexerIdRaw = form.get("indexerId");
-
-      if (typeof itemIdRaw !== "string" || typeof title !== "string" || typeof link !== "string") {
-        return new Response("Invalid request.", { status: 400 });
-      }
-
-      const itemId = Number(itemIdRaw);
-      const indexerId =
-        typeof indexerIdRaw === "string" && indexerIdRaw !== "" ? Number(indexerIdRaw) : null;
-
-      try {
-        await service.grabMovie({ itemId, releaseTitle: title, link, indexerId });
-      } catch (error) {
-        context.logger.error("movie grab failed", {
-          itemId,
-          title,
-          error: error instanceof Error ? error.message : String(error),
-        });
-        if (error instanceof Error && error.message === "Release already grabbed.") {
-          return errorPage(
-            { settings: context.settings },
-            "Release already grabbed",
-            `"${title}" is already in the queue. Nothing was sent twice.`,
-            409,
-            { href: "/queue", label: "Open queue" },
-          );
-        }
-        return errorPage(
-          { settings: context.settings },
-          "Could not send to download client",
-          `Cevarr could not hand "${title}" to your download client. Check that the client is reachable in Settings → Download clients, then try the grab again.`,
-          502,
-          { href: `/movies/${String(itemId)}/search`, label: "Back to manual search" },
-        );
-      }
-
-      const response = redirectTo(`/movies/${itemId}/search`);
-      response.headers.append(
-        "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Grabbed "${title}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
-      );
-      return response;
-    })
-    .get("/movies/:id/import", ({ params }): Response => {
-      const itemId = Number(params.id);
-      const item = context.library.findItemById(itemId);
-      if (item === null) {
-        return htmlPage(movieNotFoundCard(itemId), {
-          title: "Movies",
-          active: "/movies",
-          settings: context.settings,
-        });
-      }
-      const downloads = context.downloads
-        .listDownloads({ itemId, status: "completed" })
-        .map((d) => ({
-          id: d.id,
-          releaseTitle: d.releaseTitle,
-          status: d.status,
-          savePath: d.savePath,
-        }));
-      const body = importFormPage({
-        itemId,
-        itemTitle: item.title,
-        module: "movies",
-        downloads,
-        error: null,
+      return redirectWithFlash(`/movies/${itemId}`, {
+        type: result.grabbed ? "success" : "error",
+        message: result.grabbed
+          ? `Grabbed ${result.releaseTitle ?? "a release"}.`
+          : "No release grabbed. Check Settings → Indexers, then auto-search again.",
       });
-      return htmlPage(body, { title: "Import", active: "/movies", settings: context.settings });
     })
-    .post("/movies/:id/import", async ({ request, params, server }): Promise<Response> => {
-      const itemId = Number(params.id);
-      const item = context.library.findItemById(itemId);
-      if (item === null) {
-        return new Response(`Item ${itemId} not found.`, { status: 404 });
-      }
-
-      const form = await request.formData();
-      const downloadIdRaw = form.get("downloadId");
-      const sourcePath = form.get("sourcePath");
-      if (typeof downloadIdRaw !== "string" || typeof sourcePath !== "string") {
-        return new Response("Invalid request.", { status: 400 });
-      }
-
-      const downloadId = Number(downloadIdRaw);
-      const download = context.downloads.findDownload(downloadId);
-      if (download === null || download.itemId !== itemId) {
-        return new Response("Download not found for this item.", { status: 404 });
-      }
-
-      try {
-        // A copy can take longer than the server keeps a silent request open.
-        server?.timeout(request, 0);
-        await context.downloadsService.importDownload(downloadId, { sourcePath });
-        const response = redirectTo(`/movies/${itemId}`);
-        response.headers.append(
-          "Set-Cookie",
-          `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Imported "${item.title}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
-        );
-        return response;
-      } catch (error) {
-        context.logger.error("movie import failed", {
-          itemId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-        const downloads = context.downloads
-          .listDownloads({ itemId, status: "completed" })
-          .map((d) => ({
-            id: d.id,
-            releaseTitle: d.releaseTitle,
-            status: d.status,
-            savePath: d.savePath,
-          }));
-        const body = `${importFormPage({
-          itemId,
-          itemTitle: item.title,
-          module: "movies",
-          downloads,
-          error: "Import failed. Check the download client and source path, then try again.",
-        })}${asString(
-          <a href={`/movies/${String(itemId)}/import`} class="button">
-            Try again
-          </a>,
-        )}`;
-        return htmlPage(body, { title: "Import", active: "/movies", settings: context.settings });
-      }
-    });
+    .use(itemPages(context, "movies"))
+    .use(importPages(context, "movies"));
 }

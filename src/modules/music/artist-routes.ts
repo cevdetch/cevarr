@@ -5,7 +5,7 @@ import type { MusicDeps } from "../../core/modules";
 import { redirectWithFlash } from "../../ui/flash";
 import { htmlPage } from "../../ui/layout";
 import { errorPage, formValue } from "../../ui/routes/responses";
-import { chosenId, defaultProfileId, musicChoices } from "./choices";
+import { chosenId, defaultProfileId, libraryChoices } from "../../ui/library-choices";
 import type { FirstAlbums, MusicService } from "./service";
 import { artistPage, artistsPage, configurePage, searchPage, type ArtistSettings } from "./views";
 import { waitFor } from "./wait";
@@ -52,7 +52,7 @@ export function artistRoutes(context: MusicDeps, service: MusicService): AnyElys
 
   /** Only ids that were on offer; anything else counts as none. */
   function readSettings(form: { readonly get: (name: string) => unknown }): ArtistSettings {
-    const choices = musicChoices(context);
+    const choices = libraryChoices(context, "music");
     const follow: ArtistSettings["follow"] = formValue(form, "follow") === "new" ? "new" : "none";
     return {
       follow,
@@ -90,7 +90,7 @@ export function artistRoutes(context: MusicDeps, service: MusicService): AnyElys
       }
       try {
         const { name, about } = await service.lookUpArtist(providerId);
-        const choices = musicChoices(context);
+        const choices = libraryChoices(context, "music");
         const body = configurePage({
           providerId,
           name,
@@ -98,7 +98,7 @@ export function artistRoutes(context: MusicDeps, service: MusicService): AnyElys
           choices,
           settings: {
             follow: "none",
-            qualityProfileId: defaultProfileId(choices),
+            qualityProfileId: defaultProfileId("music", choices),
             rootFolderId: choices.folders[0]?.id ?? null,
           },
         });
@@ -135,7 +135,10 @@ export function artistRoutes(context: MusicDeps, service: MusicService): AnyElys
         return notFound();
       }
       const catalogue = music.listCatalogue(artist.id);
-      return show(artistPage({ artist, catalogue, choices: musicChoices(context) }), artist.name);
+      return show(
+        artistPage({ artist, catalogue, choices: libraryChoices(context, "music") }),
+        artist.name,
+      );
     })
     .post("/music/artists/:id", async ({ request, params }): Promise<Response> => {
       const form = await request.formData();
