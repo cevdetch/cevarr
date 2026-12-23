@@ -77,14 +77,15 @@ describe("runMigrations", () => {
       "core:15:subtitles",
       "core:16:subtitle_sources",
       "core:17:library_qualities",
+      "core:18:music",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(17);
+    expect(firstRun).toHaveLength(18);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(17);
+    expect(migrationCount(db)).toBe(18);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);

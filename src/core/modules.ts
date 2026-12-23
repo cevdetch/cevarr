@@ -15,6 +15,8 @@ import type {
   SettingsService,
   TvdbClient,
 } from "./index";
+import type { CoverArt } from "./metadata/cover-art";
+import type { MusicBrainzClient } from "./metadata/musicbrainz";
 import type { LibraryDefinition } from "./libraries";
 import type { SeenReleases } from "./seen-releases";
 
@@ -86,6 +88,9 @@ export interface ModuleContext {
   readonly metadata: MetadataProvider;
   /** TheTVDB client for the numbering overlay; optional so fakes stay small. */
   readonly tvdb?: TvdbClient;
+  /** The sources of the music module; optional so fakes stay small. */
+  readonly musicbrainz?: MusicBrainzClient;
+  readonly coverArt?: CoverArt;
   readonly library: LibraryRepository;
   readonly indexers: IndexerRegistry;
   readonly releases: ReleasesRepository;

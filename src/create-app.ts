@@ -2,6 +2,7 @@
 import type { AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
+import path from "node:path";
 import {
   createApp,
   withAuth,
@@ -27,6 +28,8 @@ import { APP_SETTINGS, createSettingsService } from "./core/settings";
 import { createScheduler, type JobRegistry } from "./core/scheduler";
 import { indexersHealth, jobsCleanup, sessionsCleanup } from "./core/job-handlers";
 import { LIBRARY_MODULES, libraryFor } from "./core/libraries";
+import { createCoverArt } from "./core/metadata/cover-art";
+import { createMusicBrainz } from "./core/music/client";
 import { ALL_MODULES } from "./modules";
 import { downloadsRoutes } from "./modules/downloads/routes";
 import { connectModuleEvents, createEventBus } from "./core/events";
@@ -91,6 +94,8 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
 
   const metadata = createTmdbClient({ db, settings, logger });
   const tvdb = createTvdbClient({ db, settings, logger });
+  const musicbrainz = createMusicBrainz({ settings, version });
+  const coverArt = createCoverArt({ directory: path.join(config.dataDir, "covers") });
   const library = createLibraryRepository(db);
   const indexers = createIndexerRegistry(db, logger, settings);
   const releases = createReleasesRepository(db);
@@ -224,6 +229,8 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     settings,
     metadata,
     tvdb,
+    musicbrainz,
+    coverArt,
     library,
     indexers,
     releases,

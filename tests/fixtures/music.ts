@@ -1,0 +1,119 @@
+/* eslint-disable eslint/require-await -- each answer is a promise that is passed on */
+import type {
+  Artist,
+  Edition,
+  EditionDetails,
+  MusicBrainzClient,
+  ReleaseGroup,
+  ReleaseGroupDetails,
+  Track,
+} from "../../src/core/metadata/musicbrainz";
+
+export const ARTIST_ID = "8538e728-ca0b-4321-b7e5-cff6565dd4c0";
+
+export function releaseGroup(
+  id: string,
+  title: string,
+  extra: Partial<ReleaseGroup> = {},
+): ReleaseGroup {
+  return {
+    id,
+    title,
+    disambiguation: "",
+    primaryType: "Album",
+    secondaryTypes: [],
+    firstReleaseDate: "1990-03-19",
+    ...extra,
+  };
+}
+
+export function track(position: number, title: string, extra: Partial<Track> = {}): Track {
+  return {
+    disc: 1,
+    position,
+    title,
+    artistCredit: "Depeche Mode",
+    lengthMs: 200_000 + position * 1000,
+    recordingId: `recording-${title}`,
+    trackId: `track-${title}`,
+    ...extra,
+  };
+}
+
+export function edition(
+  id: string,
+  tracks: readonly Track[],
+  extra: Partial<EditionDetails> = {},
+): EditionDetails {
+  return {
+    id,
+    title: "Violator",
+    disambiguation: "",
+    status: "Official",
+    date: "1990-03-19",
+    country: "GB",
+    barcode: null,
+    media: [{ position: 1, format: "CD", trackCount: tracks.length }],
+    artistCredit: "Depeche Mode",
+    tracks: [...tracks],
+    ...extra,
+  };
+}
+
+export interface FakeMusicBrainz extends MusicBrainzClient {
+  readonly requests: string[];
+}
+
+/** MusicBrainz with one artist. Every album has the same editions. */
+export function fakeMusicBrainz(data: {
+  readonly artist?: Partial<Artist>;
+  readonly groups: () => readonly ReleaseGroup[];
+  readonly editions: readonly EditionDetails[];
+}): FakeMusicBrainz {
+  const requests: string[] = [];
+  const artist: Artist = {
+    id: ARTIST_ID,
+    name: "Depeche Mode",
+    sortName: "Depeche Mode",
+    disambiguation: "",
+    type: "Group",
+    country: "GB",
+    aliases: ["DM"],
+    ...data.artist,
+  };
+  const answer = async <Value>(request: string, value: Value | undefined): Promise<Value> => {
+    requests.push(request);
+    await Promise.resolve();
+    if (value === undefined) {
+      throw new Error(`Unknown: ${request}`);
+    }
+    return value;
+  };
+  return {
+    requests,
+    searchArtists: async (query) =>
+      answer(`search ${query}`, [
+        { ...artist, area: "Basildon", activeFrom: "1980", activeTo: null, score: 100 },
+      ]),
+    getArtist: async (id) => answer(`artist ${id}`, id === artist.id ? artist : undefined),
+    listReleaseGroups: async (id) => answer(`groups ${id}`, [...data.groups()]),
+    getReleaseGroup: async (id): Promise<ReleaseGroupDetails> => {
+      const group = data.groups().find((entry) => entry.id === id);
+      const details: ReleaseGroupDetails | undefined =
+        group === undefined
+          ? undefined
+          : {
+              ...group,
+              artistCredit: artist.name,
+              artists: [{ id: artist.id, name: artist.name }],
+            };
+      return answer(`group ${id}`, details);
+    },
+    listEditions: async (id) => answer<Edition[]>(`editions ${id}`, [...data.editions]),
+    getEdition: async (id) =>
+      answer(
+        `edition ${id}`,
+        data.editions.find((entry) => entry.id === id),
+      ),
+  };
+}
