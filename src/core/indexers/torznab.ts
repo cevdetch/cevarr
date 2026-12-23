@@ -1,3 +1,4 @@
+import { readCoreSettings } from "../core-settings";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import { parseXml, findChildren, findChild, childText, type XmlNode } from "./xml";
@@ -128,8 +129,6 @@ function categoryParams(mediaType: LibraryModule): [string, string][] {
   return categories.length === 0 ? [] : [["cat", categories.join(",")]];
 }
 
-const DEFAULT_TIMEOUT_MS = 70_000;
-
 export interface TorznabAdapterOptions {
   readonly id: string;
   readonly adapterName: string;
@@ -158,9 +157,9 @@ export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAda
 
   async function getXml(queryParams: readonly [string, string][]): Promise<XmlNode | null> {
     const requestUrl = buildUrl(queryParams);
-    const timeoutMs = Number(settings.get("indexers.searchTimeoutMs") ?? DEFAULT_TIMEOUT_MS);
+    const { searchTimeoutMs } = readCoreSettings(settings);
     const response = await fetch(requestUrl, {
-      signal: AbortSignal.timeout(timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS),
+      signal: AbortSignal.timeout(searchTimeoutMs),
     });
     if (!response.ok) {
       throw new Error(`Torznab request failed: ${response.status}`);

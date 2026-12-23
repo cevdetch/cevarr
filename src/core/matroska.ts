@@ -1,9 +1,20 @@
 import { open } from "node:fs/promises";
 import { toLanguageCode } from "./languages";
-import type { ExistingSubtitle, RandomAccessReader, SubtitleVariant } from "./types";
+
+/** `normal` is full dialogue, `sdh` adds sound descriptions, `forced` covers foreign parts only. */
+export type SubtitleVariant = "normal" | "sdh" | "forced";
+
+/** Random access to a file's bytes; `read` returns fewer bytes only past the end. */
+export interface RandomAccessReader {
+  readonly size: number;
+  readonly read: (offset: number, length: number) => Promise<Uint8Array>;
+}
 
 /** A subtitle track inside a Matroska or WebM file. */
-export interface EmbeddedSubtitle extends ExistingSubtitle {
+export interface EmbeddedSubtitle {
+  /** Null when unknown. */
+  readonly language: string | null;
+  readonly variant: SubtitleVariant;
   readonly codec: string;
   readonly name: string | null;
 }
@@ -27,10 +38,12 @@ const ID = {
   name: hex("536E"),
   flagForced: hex("55AA"),
   flagHearingImpaired: hex("55AB"),
+  flagCommentary: hex("55AF"),
   flagEnabled: hex("B9"),
   cluster: hex("1F43B675"),
 } as const;
 
+const AUDIO_TRACK = 2;
 const SUBTITLE_TRACK = 17;
 const READ_LIMIT = 4 * 1024 * 1024;
 /** The longest element header: a 4 byte ID and an 8 byte size. */
@@ -125,18 +138,16 @@ function readString(data: Uint8Array | undefined): string | null {
   return text === "" ? null : text;
 }
 
-function toTrack(entry: Uint8Array): EmbeddedSubtitle | null {
-  const fields = new Map(children(entry).map((element) => [element.id, element.data]));
-  if (
-    readUint(fields.get(ID.trackType), 0) !== SUBTITLE_TRACK ||
-    readUint(fields.get(ID.flagEnabled), 1) === 0
-  ) {
-    return null;
-  }
+type Fields = ReadonlyMap<number, Uint8Array>;
+
+function languageTag(fields: Fields): string | null {
+  return readString(fields.get(ID.languageBcp47)) ?? readString(fields.get(ID.language));
+}
+
+function toSubtitle(fields: Fields): EmbeddedSubtitle {
   const name = readString(fields.get(ID.name));
   // Matroska gives a track without a language "eng".
-  const tag =
-    readString(fields.get(ID.languageBcp47)) ?? readString(fields.get(ID.language)) ?? "eng";
+  const tag = languageTag(fields) ?? "eng";
   let variant: SubtitleVariant = "normal";
   if (readUint(fields.get(ID.flagForced), 0) !== 0 || /\bforced\b/iu.test(name ?? "")) {
     variant = "forced";
@@ -152,6 +163,24 @@ function toTrack(entry: Uint8Array): EmbeddedSubtitle | null {
     codec: readString(fields.get(ID.codecId)) ?? "",
     name,
   };
+}
+
+function isCommentary(fields: Fields): boolean {
+  return (
+    readUint(fields.get(ID.flagCommentary), 0) !== 0 ||
+    /\bcommentary\b/iu.test(readString(fields.get(ID.name)) ?? "")
+  );
+}
+
+/**
+ * The languages that can be heard, by their code without a region. A track
+ * without a language counts as unknown: many files leave it out for any language.
+ */
+function audioLanguages(tracks: readonly Fields[]): readonly (string | null)[] {
+  const codes = tracks
+    .filter((fields) => !isCommentary(fields))
+    .map((fields) => toLanguageCode(languageTag(fields) ?? "")?.split("-")[0] ?? null);
+  return [...new Set(codes)];
 }
 
 /** Positioned reads within the file, counted against the total limit. */
@@ -279,23 +308,48 @@ async function findTracks(read: Read, size: number): Promise<Uint8Array> {
 }
 
 /**
- * The enabled subtitle tracks, or null when the content is not readable as
- * Matroska. Errors from the reader itself are passed on.
+ * The fields of the enabled tracks of one type, or null when the content is not
+ * readable as Matroska. Errors from the reader itself are passed on.
  */
-export async function readSubtitleTracks(
+async function readTracks(
   reader: RandomAccessReader,
-): Promise<EmbeddedSubtitle[] | null> {
+  type: number,
+): Promise<readonly Fields[] | null> {
   try {
     const tracks = await findTracks(limitedRead(reader), reader.size);
     return children(tracks)
       .filter((element) => element.id === ID.trackEntry)
-      .flatMap((element) => toTrack(element.data) ?? []);
+      .map((entry) => new Map(children(entry.data).map(({ id, data }) => [id, data])))
+      .filter(
+        (fields) =>
+          readUint(fields.get(ID.trackType), 0) === type &&
+          readUint(fields.get(ID.flagEnabled), 1) !== 0,
+      );
   } catch (error) {
     if (error instanceof UnreadableError) {
       return null;
     }
     throw error;
   }
+}
+
+/** The enabled subtitle tracks; null when the content is not readable as Matroska. */
+export async function readSubtitleTracks(
+  reader: RandomAccessReader,
+): Promise<EmbeddedSubtitle[] | null> {
+  const tracks = await readTracks(reader, SUBTITLE_TRACK);
+  return tracks?.map((fields) => toSubtitle(fields)) ?? null;
+}
+
+/**
+ * The languages of the enabled audio tracks, commentary left out; null stands
+ * for a track of unknown language, or for content not readable as Matroska.
+ */
+export async function readAudioLanguages(
+  reader: RandomAccessReader,
+): Promise<readonly (string | null)[] | null> {
+  const tracks = await readTracks(reader, AUDIO_TRACK);
+  return tracks === null ? null : audioLanguages(tracks);
 }
 
 /** Opens a file for positioned reads and closes it after `use`. */

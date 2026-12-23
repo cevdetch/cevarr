@@ -3,6 +3,7 @@ import type { AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { readCoreSettings } from "./core/core-settings";
 import {
   createApp,
   withAuth,
@@ -27,7 +28,6 @@ import { withAuthRoutes } from "./core/auth/routes";
 import { APP_SETTINGS, createSettingsService } from "./core/settings";
 import { createScheduler, type JobRegistry } from "./core/scheduler";
 import { indexersHealth, jobsCleanup, sessionsCleanup } from "./core/job-handlers";
-import { INDEXER_SETTINGS } from "./core/indexers/types";
 import { LIBRARY_MODULES, libraryFor } from "./core/libraries";
 import { createCoverArt } from "./core/metadata/cover-art";
 import { createMusicBrainz } from "./core/music/client";
@@ -79,7 +79,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     config.modules.length === 0 && !existsSync(config.configPath)
       ? ALL_MODULES.map((manifest) => manifest.id)
       : config.modules;
-  const appSettings = [...APP_SETTINGS, ...INDEXER_SETTINGS];
+  const appSettings = [...APP_SETTINGS];
   const registry = createModuleRegistry({
     manifests: ALL_MODULES,
     activeIds,
@@ -186,7 +186,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       db,
       databasePath: config.databasePath,
       logger,
-      appName: settings.get("app.name") ?? "Cevarr",
+      appName: readCoreSettings(settings).appName,
       availableModules: ALL_MODULES.map((manifest) => ({
         id: manifest.id,
         name: manifest.name,
@@ -280,6 +280,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,

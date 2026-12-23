@@ -4,12 +4,8 @@ import { createTestDatabase } from "../fixtures/database";
 import { runMigrations } from "../../src/core/migrations";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { createIndexerRegistry } from "../../src/core/indexers/registry";
-import {
-  INDEXER_SETTINGS,
-  type IndexerAdapter,
-  type IndexerCaps,
-} from "../../src/core/indexers/types";
-import { createSettingsService } from "../../src/core/settings";
+import type { IndexerAdapter, IndexerCaps } from "../../src/core/indexers/types";
+import { APP_SETTINGS, createSettingsService } from "../../src/core/settings";
 
 function freshDb(): Database {
   const { db } = createTestDatabase("cevarr-indexers-");
@@ -150,7 +146,7 @@ describe("IndexerRegistry", () => {
 
   test("an indexer that never answers does not lose the results of the others", async () => {
     const db = freshDb();
-    const settings = createSettingsService(db, INDEXER_SETTINGS);
+    const settings = createSettingsService(db, APP_SETTINGS);
     settings.set("indexers.searchTimeoutMs", "200");
     const registry = createIndexerRegistry(db, testLogger(), settings);
     const server = Bun.serve({

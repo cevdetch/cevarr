@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { parseRelease, qualityOf } from "../../src/core/releases/parser";
 import type { ParsedRelease } from "../../src/core/releases/types";
 
-function parsedFields(title: string): Omit<ParsedRelease, "title"> {
+function parsedFields(title: string): Omit<ParsedRelease, "title" | "audio"> {
   const parsed = parseRelease(title);
   return {
     resolution: parsed.resolution,

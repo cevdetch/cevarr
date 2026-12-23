@@ -1,10 +1,9 @@
 import type { TvDeps } from "../../core/modules";
 import { matchTvdbEpisodes, translateEpisode } from "../../core/metadata/mapping";
 import { parseRelease } from "../../core/releases/parser";
-import type { EpisodeDetails } from "../../core/metadata/types";
-import type { FindItemsOptions, FindItemsResult } from "../../core/library/repository";
+import type { EpisodeDetails, ItemTitle } from "../../core/metadata/types";
+import { createWanted } from "../../core/releases/wanted";
 import { createMediaFilesRepository } from "../../core/import/repository";
-import { unlinkSync } from "node:fs";
 
 export interface SeasonDetail {
   readonly id: number;
@@ -76,12 +75,6 @@ export interface SeriesDetail {
 
 export interface TvService {
   readonly moduleId: "tv";
-  readonly listSeries: (options: {
-    readonly filter?: "all" | "monitored" | "missing" | "downloading" | "available";
-    readonly query?: string | null;
-    readonly limit: number;
-    readonly offset: number;
-  }) => FindItemsResult;
   readonly getSeriesDetail: (itemId: number) => SeriesDetail | null;
   readonly addSeries: (options: {
     readonly providerId: string;
@@ -95,6 +88,8 @@ export interface TvService {
     readonly qualityProfileId: number | null;
     readonly tvdbId?: number | null;
     readonly firstAirDate?: string | null;
+    readonly originalLanguage?: string | null;
+    readonly titles?: readonly ItemTitle[];
     readonly seasons: readonly {
       readonly seasonNumber: number;
       readonly title: string;
@@ -123,10 +118,6 @@ export interface TvService {
   }) => void;
   readonly toggleSeasonMonitor: (seasonId: number, monitored: boolean) => void;
   readonly toggleEpisodeMonitor: (episodeId: number, monitored: boolean) => void;
-  readonly deleteSeries: (options: {
-    readonly itemId: number;
-    readonly deleteFiles?: boolean;
-  }) => Promise<boolean>;
   readonly refreshSeriesMetadata: (itemId: number) => Promise<void>;
   readonly grabSeries: (options: {
     readonly itemId: number;
@@ -134,7 +125,6 @@ export interface TvService {
     readonly link: string;
     readonly indexerId?: number | null;
   }) => Promise<void>;
-  readonly deriveItemStatus: (itemId: number) => string;
   /**
    * Assemble TMDB seasons + episodes for a series with the TVDB numbering
    * overlay applied. Used by the add flow and by metadata refresh.
@@ -161,14 +151,6 @@ export interface TvService {
       }[];
     }[];
   }>;
-}
-
-function unlinkSyncIfExists(path: string): void {
-  try {
-    unlinkSync(path);
-  } catch {
-    // Ignore missing files.
-  }
 }
 
 export function createTvService(context: TvDeps): TvService {
@@ -266,71 +248,6 @@ export function createTvService(context: TvDeps): TvService {
     return { tvdbId, seasons };
   }
 
-  function listSeries(options: {
-    readonly filter?: "all" | "monitored" | "missing" | "downloading" | "available";
-    readonly query?: string | null;
-    readonly limit: number;
-    readonly offset: number;
-  }): FindItemsResult {
-    const { filter: rawFilter, query, limit, offset } = options;
-    const findOptions: FindItemsOptions = {
-      module: "tv",
-      type: "series",
-      limit,
-      offset,
-      query: query === undefined ? null : query,
-    };
-    const filter = rawFilter ?? "all";
-    const filterStatus: Readonly<
-      Partial<
-        Record<
-          "all" | "monitored" | "missing" | "downloading" | "available",
-          {
-            readonly monitor?: boolean;
-            readonly status?: string;
-          }
-        >
-      >
-    > = {
-      all: {},
-      monitored: { monitor: true },
-      missing: { status: "missing" },
-      downloading: { status: "downloading" },
-      available: { status: "available" },
-    };
-    for (const [key, value] of Object.entries(filterStatus)) {
-      if (key === filter && value !== undefined) {
-        if (value.monitor !== undefined) {
-          findOptions.monitor = value.monitor;
-        }
-        if (value.status !== undefined) {
-          findOptions.status = value.status;
-        }
-        break;
-      }
-    }
-    const page = library.findItems(findOptions);
-    if (filter === "all" || filter === "monitored") {
-      const items = page.items.map((entry) => {
-        const hasMedia = mediaFiles.findMediaFilesByItem(entry.id).length > 0;
-        const inFlight = downloads
-          .listDownloadsByItem(entry.id)
-          .some((row) => ["grabbed", "downloading", "completed"].includes(row.status));
-        let status = "missing";
-        if (hasMedia) {
-          status = "available";
-        } else if (inFlight) {
-          status = "downloading";
-        } else if (entry.monitor) {
-          status = "wanted";
-        }
-        return { ...entry, status };
-      });
-      return { ...page, items };
-    }
-    return page;
-  }
-
   function getSeriesDetail(itemId: number): SeriesDetail | null {
     const item = library.findItemById(itemId);
     if (item === null || item.module !== "tv" || item.type !== "series") {
@@ -389,7 +306,7 @@ export function createTvService(context: TvDeps): TvService {
         monitor: item.monitor,
         rootFolderId: item.rootFolderId,
         folderPath: item.folderPath,
-        status: item.status,
+        status: createWanted({ db }).statuses([itemId]).get(itemId) ?? "missing",
         provider: item.provider,
         providerId: item.providerId,
         qualityProfileId: qualityProfile === null ? null : qualityProfile.id,
@@ -435,6 +352,8 @@ export function createTvService(context: TvDeps): TvService {
     readonly qualityProfileId: number | null;
     readonly tvdbId?: number | null;
     readonly firstAirDate?: string | null;
+    readonly originalLanguage?: string | null;
+    readonly titles?: readonly ItemTitle[];
     readonly seasons: readonly {
       readonly seasonNumber: number;
       readonly title: string;
@@ -482,7 +401,8 @@ export function createTvService(context: TvDeps): TvService {
       monitor,
       rootFolderId: Number.isNaN(rootFolderId ?? 0) ? null : rootFolderId,
       folderPath: "",
-      status: "wanted",
+      originalLanguage: options.originalLanguage ?? null,
+      ...(options.titles === undefined ? {} : { titles: options.titles }),
     });
 
     library.upsertSeries(created.id, {
@@ -550,40 +470,6 @@ export function createTvService(context: TvDeps): TvService {
     library.updateEpisodeMonitor(episodeId, monitored);
   }
 
-  async function deleteSeries(options: {
-    readonly itemId: number;
-    readonly deleteFiles?: boolean;
-  }): Promise<boolean> {
-    const { itemId, deleteFiles = false } = options;
-    const item = library.findItemById(itemId);
-    if (item === null || item.module !== "tv" || item.type !== "series") {
-      return false;
-    }
-
-    const paths = deleteFiles
-      ? mediaFiles.findMediaFilesByItem(itemId).map((file) => file.path)
-      : [];
-    if (deleteFiles) {
-      // Torrent files first: the library copies are hardlinks to the same
-      // inodes, so qBittorrent deleting its copy drops one link and our
-      // unlink below drops the last one.
-      await context.downloadsService.deleteForItem(itemId, true);
-      for (const path of paths) {
-        try {
-          unlinkSyncIfExists(path);
-        } catch {
-          // File may already be missing; deleteItem still clears the row.
-        }
-      }
-    }
-
-    const deleted = library.deleteItem(itemId);
-    if (paths.length > 0) {
-      context.publish?.("media.deleted", { itemId, paths });
-    }
-    return deleted;
-  }
-
   async function refreshSeriesMetadata(itemId: number): Promise<void> {
     const item = library.findItemById(itemId);
     if (item === null || item.module !== "tv" || item.type !== "series") {
@@ -604,7 +490,8 @@ export function createTvService(context: TvDeps): TvService {
       monitor: item.monitor,
       rootFolderId: item.rootFolderId,
       folderPath: item.folderPath,
-      status: item.status,
+      originalLanguage: details.originalLanguage,
+      titles: details.titles,
     });
 
     // Seasons + episodes (with the TVDB overlay when configured) come from
@@ -649,22 +536,15 @@ export function createTvService(context: TvDeps): TvService {
     await context.downloadsService.grab({ ...options, episodeId });
   }
 
-  function deriveItemStatus(itemId: number): string {
-    return library.deriveItemStatus(itemId, "tv", "series");
-  }
-
   return {
     moduleId: "tv",
-    listSeries,
     getSeriesDetail,
     addSeries,
     updateSeries,
     toggleSeasonMonitor,
     toggleEpisodeMonitor,
-    deleteSeries,
     refreshSeriesMetadata,
     grabSeries,
-    deriveItemStatus,
     buildSeriesSeasons,
   };
 }

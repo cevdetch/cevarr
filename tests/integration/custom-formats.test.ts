@@ -99,7 +99,6 @@ describe("profile format scores", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "",
-      status: "wanted",
     });
     releases.setItemQualityProfile(item.id, profile.id);
     expect(releases.findItemQualityProfile(item.id)?.formatScores[0]?.score).toBe(150);

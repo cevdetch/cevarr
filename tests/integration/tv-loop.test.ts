@@ -12,10 +12,12 @@ import {
   createDownloadService,
   createImportPipeline,
   createSeenReleases,
+  createWanted,
   loadConfig,
   runMigrations,
   type AppConfig,
 } from "../../src/core";
+import { createMediaFilesRepository } from "../../src/core/import/repository";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { createIndexerRegistry } from "../../src/core/indexers/registry";
@@ -105,6 +107,14 @@ const fakeFetch = (async (_input: Request | URL | string): Promise<Response> => 
     });
     return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
   }
+  const seasonNumber = /\/tv\/\d+\/season\/(?<number>\d+)/u.exec(urlString)?.groups?.number;
+  if (seasonNumber !== undefined) {
+    const episodes = [{ episode_number: 1, name: "Winter Is Coming", air_date: "2011-04-17" }];
+    return Response.json({
+      season_number: Number(seasonNumber),
+      episodes: seasonNumber === "1" ? episodes : [],
+    });
+  }
   if (urlString.includes("/tv/")) {
     const detail = JSON.stringify({
       id: FAKE_TMDB_SERIES.id,
@@ -166,6 +176,12 @@ function bootTv(): {
   const indexers = createIndexerRegistry(database.db, logger, settings);
   const releases = createReleasesRepository(database.db);
   const downloads = createDownloadRepository(database.db);
+  const importPipeline = createImportPipeline({
+    db: database.db,
+    downloads,
+    library,
+    settings,
+  });
   const downloadsService = createDownloadService({
     db: database.db,
     downloads,
@@ -173,12 +189,7 @@ function bootTv(): {
     releases,
     settings,
     logger,
-  });
-  const importPipeline = createImportPipeline({
-    db: database.db,
-    downloads,
-    library,
-    settings,
+    importPipeline,
   });
 
   indexers.add({
@@ -208,6 +219,7 @@ function bootTv(): {
       db: database.db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,
@@ -304,7 +316,7 @@ describe("tv full loop", () => {
       throw new Error("expected added series item");
     }
     const itemId = addedItem.id;
-    expect(addedItem.status).toBe("wanted");
+    expect(createWanted({ db }).statuses([itemId]).get(itemId)).toBe("wanted");
     expect(addedItem.monitor).toBe(true);
 
     // 2. Seasons/episodes were created from TMDB.
@@ -354,11 +366,7 @@ describe("tv full loop", () => {
 
     globalThis.fetch = originalFetch;
 
-    const afterGrab = library.findItemById(itemId);
-    if (afterGrab === null) {
-      throw new Error("expected series item after grab");
-    }
-    expect(afterGrab.status).toBe("downloading");
+    expect(createWanted({ db }).statuses([itemId]).get(itemId)).toBe("downloading");
 
     const downloadRows = createDownloadRepository(db).listDownloads({ itemId });
     expect(downloadRows.length).toBe(1);
@@ -404,7 +412,9 @@ describe("tv full loop", () => {
     // 7. Series should now be "available".
     const available = library.findItems({ module: "tv", type: "series", limit: 10, offset: 0 });
     expect(available.total).toBe(1);
-    expect(available.items[0]?.status).toBe("available");
+    expect(createWanted({ db }).statuses([available.items[0]?.id ?? 0])).toEqual(
+      new Map([[available.items[0]?.id ?? 0, "available"]]),
+    );
     expect(available.items[0]?.mediaFileId).not.toBeNull();
   });
 
@@ -467,7 +477,6 @@ describe("tv full loop", () => {
       monitor: true,
       rootFolderId: rootFolder.id,
       folderPath: "",
-      status: "wanted",
     });
     library.upsertSeries(item.id, {
       itemId: item.id,
@@ -540,7 +549,6 @@ describe("tv full loop", () => {
       monitor: true,
       rootFolderId: rootFolder.id,
       folderPath: "",
-      status: "missing",
     });
     library.upsertSeries(item.id, {
       itemId: item.id,
@@ -590,11 +598,11 @@ describe("tv full loop", () => {
   });
 
   test("library filters and paginates", async () => {
-    const { app, library } = bootTv();
+    const { app, db, library } = bootTv();
     const rootFolder = library.addRootFolder("tv", "/fake/library/tv");
 
     for (let i = 1; i <= 5; i += 1) {
-      library.upsertItem({
+      const { id } = library.upsertItem({
         module: "tv",
         type: "series",
         title: `Show ${i}`,
@@ -607,8 +615,21 @@ describe("tv full loop", () => {
         monitor: true,
         rootFolderId: rootFolder.id,
         folderPath: "",
-        status: i % 2 === 0 ? "available" : "missing",
       });
+      if (i % 2 === 0) {
+        createMediaFilesRepository(db).createMediaFile({
+          itemId: id,
+          path: `/fake/library/tv/Show ${i}.mkv`,
+          relativePath: `Show ${i}.mkv`,
+          size: 1,
+          quality: null,
+          codec: null,
+          hdr: null,
+          language: null,
+          releaseGroup: null,
+          sourceDownloadId: null,
+        });
+      }
     }
 
     const missing = await getHtml(app, "/tv?filter=missing");

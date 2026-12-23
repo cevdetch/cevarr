@@ -4,7 +4,6 @@ import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { runMigrations } from "../../src/core/migrations";
 import { createLibraryRepository } from "../../src/core/library/repository";
-import { createDownloadRepository } from "../../src/core/downloads/repository";
 
 const databases: Database[] = [];
 
@@ -40,7 +39,6 @@ describe("LibraryRepository.findItems", () => {
         monitor: true,
         rootFolderId: null,
         folderPath: "",
-        status: i % 2 === 0 ? "available" : "missing",
       });
     }
 
@@ -55,11 +53,11 @@ describe("LibraryRepository.findItems", () => {
     expect(second.items[0]?.title).toBe("Movie 3");
   });
 
-  test("filters by status", () => {
+  test("lists only the items asked for", () => {
     const db = freshDb();
     const repository = createLibraryRepository(db);
 
-    repository.upsertItem({
+    const { id } = repository.upsertItem({
       module: "movies",
       type: "movie",
       title: "Available",
@@ -72,7 +70,6 @@ describe("LibraryRepository.findItems", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "",
-      status: "available",
     });
     repository.upsertItem({
       module: "movies",
@@ -87,28 +84,12 @@ describe("LibraryRepository.findItems", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "",
-      status: "missing",
     });
 
-    const available = repository.findItems({
-      module: "movies",
-      type: "movie",
-      status: "available",
-      limit: 10,
-      offset: 0,
-    });
-    expect(available.total).toBe(1);
-    expect(available.items[0]?.title).toBe("Available");
-
-    const missing = repository.findItems({
-      module: "movies",
-      type: "movie",
-      status: "missing",
-      limit: 10,
-      offset: 0,
-    });
-    expect(missing.total).toBe(1);
-    expect(missing.items[0]?.title).toBe("Missing");
+    const found = repository.findItems({ module: "movies", ids: [id], limit: 10, offset: 0 });
+    expect(found.total).toBe(1);
+    expect(found.items[0]?.title).toBe("Available");
+    expect(repository.findItems({ module: "movies", ids: [], limit: 10, offset: 0 }).total).toBe(0);
   });
 
   test("filters by monitor", () => {
@@ -128,7 +109,6 @@ describe("LibraryRepository.findItems", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "",
-      status: "missing",
     });
     repository.upsertItem({
       module: "movies",
@@ -143,7 +123,6 @@ describe("LibraryRepository.findItems", () => {
       monitor: false,
       rootFolderId: null,
       folderPath: "",
-      status: "missing",
     });
 
     const monitored = repository.findItems({
@@ -174,7 +153,6 @@ describe("LibraryRepository.findItems", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "",
-      status: "missing",
     });
     repository.upsertItem({
       module: "movies",
@@ -189,7 +167,6 @@ describe("LibraryRepository.findItems", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "",
-      status: "missing",
     });
 
     const result = repository.findItems({
@@ -204,101 +181,5 @@ describe("LibraryRepository.findItems", () => {
       "The Matrix",
       "The Matrix Reloaded",
     ]);
-  });
-
-  test("deleteItem removes rows", () => {
-    const db = freshDb();
-    const repository = createLibraryRepository(db);
-
-    const item = repository.upsertItem({
-      module: "movies",
-      type: "movie",
-      title: "To Delete",
-      sortTitle: "To Delete",
-      year: 2000,
-      overview: "",
-      posterPath: "",
-      provider: "tmdb",
-      providerId: "delete-me",
-      monitor: true,
-      rootFolderId: null,
-      folderPath: "",
-      status: "missing",
-    });
-    repository.upsertMovie(item.id, {
-      itemId: item.id,
-      runtime: 100,
-      releaseDate: "2000-01-01",
-      studio: "Studio",
-      certification: "PG",
-    });
-
-    expect(repository.findItemById(item.id)).not.toBeNull();
-    expect(repository.deleteItem(item.id)).toBe(true);
-    expect(repository.findItemById(item.id)).toBeNull();
-    expect(repository.deleteItem(99_999)).toBe(false);
-  });
-
-  test("deleteItem clears child rows referencing the item", () => {
-    const db = freshDb();
-    const repository = createLibraryRepository(db);
-    const downloads = createDownloadRepository(db);
-
-    const item = repository.upsertItem({
-      module: "movies",
-      type: "movie",
-      title: "With Downloads",
-      sortTitle: "With Downloads",
-      year: 2024,
-      overview: "",
-      posterPath: "",
-      provider: "tmdb",
-      providerId: "with-downloads",
-      monitor: true,
-      rootFolderId: null,
-      folderPath: "",
-      status: "downloading",
-    });
-    repository.upsertMovie(item.id, {
-      itemId: item.id,
-      runtime: 120,
-      releaseDate: "2024-01-01",
-      studio: "Studio",
-      certification: "PG",
-    });
-
-    const client = downloads.createDownloadClient({
-      name: "qBittorrent",
-      type: "qbittorrent",
-      baseUrl: "http://localhost:9999",
-      username: "admin",
-      password: "secret",
-      categoryMap: [],
-      pathMapping: [],
-      enabled: true,
-    });
-    downloads.createDownload({
-      itemId: item.id,
-      episodeId: null,
-      indexerId: null,
-      downloadClientId: client.id,
-      releaseTitle: "With.Downloads.2024.1080p",
-      clientId: "cccccccccccccccccccccccccccccccccccccccc",
-      category: "movies",
-      status: "downloading",
-      size: 1000,
-    });
-    downloads.createHistory({
-      itemId: item.id,
-      episodeId: null,
-      eventType: "grabbed",
-      data: { releaseTitle: "With.Downloads.2024.1080p" },
-    });
-
-    expect(repository.deleteItem(item.id)).toBe(true);
-    expect(repository.findItemById(item.id)).toBeNull();
-    expect(downloads.listDownloads({ itemId: item.id })).toEqual([]);
-    expect(downloads.listHistory({ itemId: item.id })).toEqual([]);
-    expect(repository.deleteItem(item.id)).toBe(false);
   });
 });

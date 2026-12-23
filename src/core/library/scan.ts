@@ -265,7 +265,7 @@ export function createScanService(options: {
       if (existing.rootFolderId === null && input.rootFolderId !== null) {
         library.updateItemRootFolder(existing.id, input.rootFolderId);
       }
-      library.updateItemStatus(existing.id, "available");
+      library.touchItem(existing.id);
       return existing.id;
     }
     const created = library.upsertItem({
@@ -281,7 +281,6 @@ export function createScanService(options: {
       monitor: true,
       rootFolderId: input.rootFolderId,
       folderPath: "",
-      status: "available",
     });
     return created.id;
   }

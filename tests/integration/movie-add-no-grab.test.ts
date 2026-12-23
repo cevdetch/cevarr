@@ -127,6 +127,7 @@ function bootMoviesWithoutIndexer(): ReturnType<typeof createApp> {
       db: database.db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,

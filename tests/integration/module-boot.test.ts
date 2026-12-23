@@ -14,6 +14,7 @@ import {
 import { ALL_MODULES } from "../../src/modules";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
 import { withShellRoutes } from "../../src/ui/routes";
+import { testDownloadsService } from "../fixtures/downloads-service";
 import { createTestDatabase } from "../fixtures/database";
 import { discardLogLine } from "../fixtures/logs";
 import { loadCoreMigrations } from "../fixtures/migrations";
@@ -42,6 +43,7 @@ function bootApp(activeIds: readonly string[]): ReturnType<typeof createApp> {
       db,
       logger,
       settings,
+      downloadsService: testDownloadsService(db, settings, logger),
       metadata: {} as never,
       nav: registry.nav,
       modules: registry.modules,
@@ -51,6 +53,7 @@ function bootApp(activeIds: readonly string[]): ReturnType<typeof createApp> {
     downloadsRoutes({
       logger,
       settings,
+      downloadsService: testDownloadsService(db, settings, logger),
       library: createLibraryRepository(db),
       downloads: createDownloadRepository(db),
       modules: registry.modules,

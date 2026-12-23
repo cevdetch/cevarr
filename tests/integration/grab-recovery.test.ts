@@ -227,7 +227,6 @@ function addSeries(
     monitor: true,
     rootFolderId: harness.rootFolderId,
     folderPath: "",
-    status: "wanted",
   }).id;
   library.upsertSeries(itemId, {
     itemId,

@@ -17,10 +17,12 @@ export const APP_SETTINGS: readonly SettingDefinition[] = [
   { key: "imports.mode", default: "hardlink" },
   { key: "imports.template", default: "" },
   { key: "imports.removeTorrentAfterImport", default: "false" },
-  { key: "blocklist.maxRetries", default: "3" },
   { key: "downloads.defaultClient", default: "" },
   { key: "downloads.autoImport", default: "true" },
   { key: "downloads.delayMinutes", default: "0" },
+  { key: "indexers.maxConcurrentSearches", default: "3" },
+  // Jackett gives FlareSolverr 55 seconds for a challenge.
+  { key: "indexers.searchTimeoutMs", default: "70000" },
 ];
 
 export interface SettingsService {

@@ -21,22 +21,13 @@ import {
   formatDateTime,
   frameCode,
 } from "../../ui/html";
+import type { Choice, Choices } from "../../ui/library-choices";
 import { librarySectionHead } from "../../ui/library-views";
-
-export interface Choice {
-  readonly id: number;
-  readonly name: string;
-}
 
 export interface ArtistSettings {
   readonly follow: Follow;
   readonly qualityProfileId: number | null;
   readonly rootFolderId: number | null;
-}
-
-export interface Choices {
-  readonly profiles: readonly Choice[];
-  readonly folders: readonly Choice[];
 }
 
 function errorLine(message: string | null): string | undefined {
@@ -684,74 +675,6 @@ export function albumPage(options: AlbumPageOptions): string {
             )}
       </article>
     </>,
-  );
-}
-
-export function albumEditPage(options: {
-  readonly item: ItemRow;
-  readonly qualityProfileId: number | null;
-  readonly choices: Choices;
-}): string {
-  const { item, qualityProfileId, choices } = options;
-  const base = `/music/${String(item.id)}`;
-  return asString(
-    <article class="card">
-      {librarySectionHead(`Edit album — ${item.title}`, "Library / Music")}
-      <form method="post" action={`${base}/edit`} class="form form--wide mt-4">
-        {select({
-          name: "monitor",
-          label: "Monitoring",
-          choices: [
-            { value: "true", label: "Monitor for downloads" },
-            { value: "false", label: "Do not monitor" },
-          ],
-          selected: String(item.monitor),
-        })}
-        {choiceField("rootFolderId", "Root folder", {
-          choices: choices.folders,
-          selected: item.rootFolderId,
-        })}
-        {choiceField("qualityProfileId", "Quality profile", {
-          choices: choices.profiles,
-          selected: qualityProfileId,
-        })}
-        <div class="form__actions">
-          <button type="submit" class="button button--primary">
-            Save changes
-          </button>
-          <a href={base} class="button button--ghost">
-            Cancel
-          </a>
-        </div>
-      </form>
-    </article>,
-  );
-}
-
-export function albumDeletePage(item: ItemRow): string {
-  const base = `/music/${String(item.id)}`;
-  return asString(
-    <article class="card">
-      {librarySectionHead(`Delete album — ${item.title}`, "Library / Music")}
-      <p class="text-muted">
-        The album leaves the library and stays in the catalogue of its artist. Files on disk are
-        kept unless you tick the box below. Deleted files cannot be restored.
-      </p>
-      <form method="post" action={`${base}/delete`} class="form mt-4">
-        <label class="checkbox">
-          <input name="deleteFiles" type="checkbox" />
-          <span>Delete files on disk</span>
-        </label>
-        <div class="form__actions">
-          <button type="submit" class="button button--danger">
-            Delete album
-          </button>
-          <a href={base} class="button button--ghost">
-            Cancel
-          </a>
-        </div>
-      </form>
-    </article>,
   );
 }
 

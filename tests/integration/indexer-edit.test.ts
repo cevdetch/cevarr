@@ -7,6 +7,7 @@ import { createLogger, type Logger } from "../../src/core/logging";
 import { createSettingsService } from "../../src/core/settings";
 import { runMigrations } from "../../src/core/migrations";
 import { withShellRoutes } from "../../src/ui/routes";
+import { testDownloadsService } from "../fixtures/downloads-service";
 import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
@@ -36,8 +37,10 @@ function shellApp(): {
     { key: "general.timezone", default: "UTC" },
     { key: "metadata.tmdbApiKey", default: "", secret: true },
   ]);
-  const app = createApp({ db, logger: quietLogger(), version: "0.1.0" });
-  app.use(withShellRoutes(app, { db, logger: quietLogger(), settings, metadata: {} as never }));
+  const logger = quietLogger();
+  const downloadsService = testDownloadsService(db, settings, logger);
+  const app = createApp({ db, logger, version: "0.1.0" });
+  app.use(withShellRoutes(app, { db, logger, settings, downloadsService, metadata: {} as never }));
   return { app, db, settings };
 }
 

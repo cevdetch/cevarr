@@ -77,6 +77,7 @@ function boot(): {
       db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,
@@ -101,7 +102,7 @@ function boot(): {
       }),
     );
   }
-  app.use(downloadsRoutes({ logger, settings, library, downloads }));
+  app.use(downloadsRoutes({ logger, settings, library, downloads, downloadsService }));
 
   const tvFolder = library.addRootFolder("tv", "/data/media/tv");
   const movieFolder = library.addRootFolder("movies", "/data/media/movies");
@@ -118,7 +119,6 @@ function boot(): {
     monitor: true,
     rootFolderId: tvFolder.id,
     folderPath: "",
-    status: "wanted",
   });
   library.upsertSeries(series.id, {
     itemId: series.id,
@@ -159,7 +159,6 @@ function boot(): {
     monitor: true,
     rootFolderId: movieFolder.id,
     folderPath: "",
-    status: "available",
   });
   library.upsertMovie(movie.id, {
     itemId: movie.id,

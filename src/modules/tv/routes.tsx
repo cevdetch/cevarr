@@ -1,26 +1,20 @@
 /* eslint-disable import/max-dependencies -- tv routes compose module services */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { TvDeps } from "../../core/modules";
-import type { Release } from "../../core/indexers/types";
-import { registerSnapshot } from "../../core/undo";
+import { libraryFilter, listLibrary } from "../../core/library/listing";
 import { hasModulePage, htmlPage } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
+import { downloadClientNames, importPages, itemNotFound, itemPages } from "../../ui/item-pages";
 import { asString, escapeHtml } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
-import { redirectTo } from "../../core/errors";
 import { createTvService } from "./service";
 import {
-  seriesNotFoundCard,
   seriesAddPage,
   addErrorPage,
   seriesConfigurePage,
-  importFormPage,
-  manualSearchPage,
   seriesListPage,
   seriesDetailPage,
-  seriesEditPage,
-  seriesDeletePage,
 } from "./views";
 
 const PAGE_SIZE = 25;
@@ -31,20 +25,14 @@ export function tvRoutes(context: TvDeps): AnyElysia {
   return new Elysia()
     .get("/tv", ({ request }): Response => {
       const url = new URL(request.url);
-      const filterRaw = url.searchParams.get("filter") ?? "all";
-      const filter =
-        filterRaw === "all" ||
-        filterRaw === "monitored" ||
-        filterRaw === "missing" ||
-        filterRaw === "downloading"
-          ? filterRaw
-          : "all";
+      const filter = libraryFilter(url.searchParams.get("filter"));
       const query = url.searchParams.get("query") ?? null;
       const offsetRaw = url.searchParams.get("offset");
       const offset = offsetRaw === null ? 0 : Math.max(0, Number(offsetRaw) || 0);
 
       try {
-        const result = service.listSeries({
+        const result = listLibrary(context.db, {
+          module: "tv",
           filter,
           query,
           limit: PAGE_SIZE,
@@ -354,6 +342,8 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         qualityProfileId,
         tvdbId,
         firstAirDate: series.firstAirDate,
+        originalLanguage: series.originalLanguage,
+        titles: series.titles,
         seasons,
       });
 
@@ -367,35 +357,18 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           action: { href: `/tv/${itemId}`, label: "Open series" },
         });
       }
-      const response = redirectTo(`/tv/${itemId}`);
-      response.headers.append(
-        "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Added "${title}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
-      );
-      return response;
+      return redirectWithFlash(`/tv/${itemId}`, { type: "success", message: `Added "${title}".` });
     })
     .get("/tv/:id", ({ params }): Response => {
       const itemId = Number(params.id);
       const detail = service.getSeriesDetail(itemId);
       if (detail === null) {
-        return htmlPage(seriesNotFoundCard(itemId), {
-          title: "TV",
-          active: "/tv",
-          settings: context.settings,
-        });
-      }
-      const derivedStatus = service.deriveItemStatus(itemId);
-      const clientNames: Record<string, string> = {};
-      for (const download of context.downloads.listDownloads({ itemId })) {
-        const client = context.downloads.findDownloadClient(download.downloadClientId);
-        if (client !== null) {
-          clientNames[download.clientId] = client.name;
-        }
+        return itemNotFound(context, "tv");
       }
       const body = seriesDetailPage({
-        detail: { ...detail, item: { ...detail.item, status: derivedStatus } },
+        detail,
         error: null,
-        clientNames,
+        clientNames: downloadClientNames(context.downloads, itemId),
         subtitles: hasModulePage(context.settings, "/subtitles"),
       });
       return htmlPage(body, {
@@ -421,525 +394,44 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           { href: `/tv/${String(itemId)}`, label: "Back to series" },
         );
       }
-      const response = redirectTo(`/tv/${itemId}`);
-      response.headers.append(
-        "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: "Metadata refreshed." }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
-      );
-      return response;
-    })
-    .get("/tv/:id/edit", ({ params }): Response => {
-      const itemId = Number(params.id);
-      const detail = service.getSeriesDetail(itemId);
-      if (detail === null) {
-        return htmlPage(seriesNotFoundCard(itemId), {
-          title: "TV",
-          active: "/tv",
-          settings: context.settings,
-        });
-      }
-      const rootFolders = context.library.findRootFolders("tv");
-      const profiles = context.releases.listQualityProfilesByMediaType("tv");
-      const body = seriesEditPage({
-        itemId,
-        itemTitle: detail.item.title,
-        monitor: detail.item.monitor,
-        rootFolders: rootFolders.map((folder) => ({
-          id: folder.id,
-          path: folder.path,
-        })),
-        qualityProfiles: profiles.map((profile) => ({
-          id: profile.id,
-          name: profile.name,
-        })),
-        selectedProfileId: detail.item.qualityProfileId,
-        rootFolderId: detail.item.rootFolderId,
-        error: null,
-      });
-      return htmlPage(body, {
-        title: "Edit series",
-        active: "/tv",
-        settings: context.settings,
-      });
-    })
-    .post("/tv/:id/edit", async ({ request, params }): Promise<Response> => {
-      const itemId = Number(params.id);
-      const form = await request.formData();
-      const monitorRaw = form.get("monitor");
-      const rootFolderIdRaw = form.get("rootFolderId");
-      const qualityProfileIdRaw = form.get("qualityProfileId");
-
-      if (typeof monitorRaw !== "string") {
-        return new Response("Invalid request.", { status: 400 });
-      }
-
-      const monitor = monitorRaw === "true";
-      const rootFolderId =
-        rootFolderIdRaw === "" || rootFolderIdRaw === null ? null : Number(rootFolderIdRaw);
-      const qualityProfileId =
-        qualityProfileIdRaw === "" || qualityProfileIdRaw === null
-          ? null
-          : Number(qualityProfileIdRaw);
-
-      const detail = service.getSeriesDetail(itemId);
-      if (detail === null) {
-        return htmlPage(seriesNotFoundCard(itemId), {
-          title: "TV",
-          active: "/tv",
-          settings: context.settings,
-        });
-      }
-
-      service.updateSeries({
-        itemId,
-        monitor,
-        rootFolderId: Number.isNaN(rootFolderId) ? null : rootFolderId,
-        qualityProfileId: Number.isNaN(qualityProfileId) ? null : qualityProfileId,
-      });
-
-      const response = redirectTo(`/tv/${itemId}`);
-      response.headers.append(
-        "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Updated "${detail.item.title}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
-      );
-      return response;
-    })
-    .get("/tv/:id/delete", ({ params }): Response => {
-      const itemId = Number(params.id);
-      const detail = service.getSeriesDetail(itemId);
-      if (detail === null) {
-        return htmlPage(seriesNotFoundCard(itemId), {
-          title: "TV",
-          active: "/tv",
-          settings: context.settings,
-        });
-      }
-      const body = seriesDeletePage({
-        itemId,
-        itemTitle: detail.item.title,
-        error: null,
-      });
-      return htmlPage(body, {
-        title: "Delete series",
-        active: "/tv",
-        settings: context.settings,
-      });
-    })
-    .post("/tv/:id/delete", async ({ request, params }): Promise<Response> => {
-      const itemId = Number(params.id);
-      const form = await request.formData();
-      const deleteFilesRaw = form.get("deleteFiles");
-      const deleteFiles = deleteFilesRaw === "on";
-
-      const detail = service.getSeriesDetail(itemId);
-      if (detail === null) {
-        return htmlPage(seriesNotFoundCard(itemId), {
-          title: "TV",
-          active: "/tv",
-          settings: context.settings,
-        });
-      }
-
-      const itemRow = context.library.findItemById(itemId);
-      const seasonRows = context.library.findSeasonsBySeries(itemId);
-      const episodeRows = context.library.findEpisodesBySeries(itemId);
-      const token =
-        itemRow !== null && !deleteFiles
-          ? registerSnapshot({
-              kind: "item",
-              module: "tv",
-              item: itemRow,
-              movie: null,
-              series: detail.series,
-              seasons: seasonRows.map((season) => ({
-                seasonNumber: season.seasonNumber,
-                title: season.title,
-                overview: season.overview,
-                posterPath: season.posterPath,
-                monitored: season.monitored,
-                episodes: episodeRows
-                  .filter((episode) => episode.seasonId === season.id)
-                  .map((episode) => ({
-                    episodeNumber: episode.episodeNumber,
-                    absoluteNumber: episode.absoluteNumber,
-                    title: episode.title,
-                    airDate: episode.airDate,
-                    overview: episode.overview,
-                    stillPath: episode.stillPath,
-                    monitored: episode.monitored,
-                    tvdbSeasonNumber: episode.tvdbSeasonNumber,
-                    tvdbEpisodeNumber: episode.tvdbEpisodeNumber,
-                    tvdbEpisodeId: episode.tvdbEpisodeId,
-                  })),
-              })),
-            })
-          : undefined;
-
-      const removed = await service.deleteSeries({ itemId, deleteFiles });
-      if (!removed) {
-        return htmlPage(
-          asString(
-            <article class="card">
-              <h2 class="card__title">Delete series</h2>
-              <p class="form__error">Item {String(itemId)} could not be deleted.</p>
-              <a href="/tv" class="button">
-                Back
-              </a>
-            </article>,
-          ),
-          { title: "TV", active: "/tv", settings: context.settings },
-        );
-      }
-
-      return redirectWithFlash("/tv", {
+      return redirectWithFlash(`/tv/${itemId}`, {
         type: "success",
-        message: `Deleted "${detail.item.title}".`,
-        ...(token === undefined
-          ? {}
-          : { action: { href: `/undo/${token}`, label: "Undo", method: "post" as const } }),
-      });
-    })
-    .post("/tv/:id/monitor", async ({ request, params }): Promise<Response> => {
-      const form = await request.formData();
-      const monitor = form.get("monitor") === "true";
-      const ids = form.getAll("ids").map(Number);
-      if (ids.length === 0) {
-        ids.push(Number(params.id));
-      }
-      const previous = new Map<number, boolean>();
-      for (const id of ids) {
-        if (Number.isFinite(id)) {
-          const existing = context.library.findItemById(id);
-          if (existing !== null) {
-            previous.set(id, existing.monitor);
-          }
-          context.library.updateItemMonitor(id, monitor);
-        }
-      }
-      const count = ids.filter((id) => Number.isFinite(id)).length;
-      const token = registerSnapshot({ kind: "monitor", module: "tv", previous });
-      return redirectWithFlash("/tv", {
-        type: "success",
-        message: monitor
-          ? `Monitoring enabled for ${count} series.`
-          : `Monitoring disabled for ${count} series.`,
-        action: { href: `/undo/${token}`, label: "Undo", method: "post" },
+        message: "Metadata refreshed.",
       });
     })
     .post("/tv/:id/seasons/:seasonId/monitor", ({ params }): Response => {
       const seasonId = Number(params.seasonId);
       const monitored = true;
       service.toggleSeasonMonitor(seasonId, monitored);
-      const response = redirectTo(`/tv/${params.id}`);
-      response.headers.append(
-        "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: "Season monitoring enabled." }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
-      );
-      return response;
+      return redirectWithFlash(`/tv/${params.id}`, {
+        type: "success",
+        message: "Season monitoring enabled.",
+      });
     })
     .post("/tv/:id/seasons/:seasonId/unmonitor", ({ params }): Response => {
       const seasonId = Number(params.seasonId);
       service.toggleSeasonMonitor(seasonId, false);
-      const response = redirectTo(`/tv/${params.id}`);
-      response.headers.append(
-        "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: "Season monitoring disabled." }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
-      );
-      return response;
+      return redirectWithFlash(`/tv/${params.id}`, {
+        type: "success",
+        message: "Season monitoring disabled.",
+      });
     })
     .post("/tv/:id/episodes/:episodeId/monitor", ({ params }): Response => {
       const episodeId = Number(params.episodeId);
       service.toggleEpisodeMonitor(episodeId, true);
-      const response = redirectTo(`/tv/${params.id}`);
-      response.headers.append(
-        "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: "Episode monitoring enabled." }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
-      );
-      return response;
+      return redirectWithFlash(`/tv/${params.id}`, {
+        type: "success",
+        message: "Episode monitoring enabled.",
+      });
     })
     .post("/tv/:id/episodes/:episodeId/unmonitor", ({ params }): Response => {
       const episodeId = Number(params.episodeId);
       service.toggleEpisodeMonitor(episodeId, false);
-      const response = redirectTo(`/tv/${params.id}`);
-      response.headers.append(
-        "Set-Cookie",
-        `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: "Episode monitoring disabled." }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
-      );
-      return response;
-    })
-    .get("/tv/:id/search", async ({ request, params }): Promise<Response> => {
-      const itemId = Number(params.id);
-      const item = context.library.findItemById(itemId);
-      if (item === null) {
-        return htmlPage(
-          asString(
-            <article class="card">
-              <h2 class="card__title">TV item not found</h2>
-              <p class="form__error">Item {String(itemId)} does not exist.</p>
-              <a href="/tv" class="button">
-                Back
-              </a>
-            </article>,
-          ),
-          { title: "TV", active: "/tv", settings: context.settings },
-        );
-      }
-
-      const url = new URL(request.url);
-      const query = url.searchParams.get("query");
-      const profile = context.releases.findItemQualityProfile(itemId);
-
-      if (query === null || query.trim() === "") {
-        return htmlPage(
-          manualSearchPage({
-            itemId,
-            itemTitle: item.title,
-            query: null,
-            results: [],
-            error: null,
-            profile:
-              profile === null
-                ? null
-                : {
-                    name: profile.name,
-                    qualities: profile.qualities,
-                    cutoff: profile.cutoff,
-                  },
-          }),
-          { title: "Manual search", active: "/tv", settings: context.settings },
-        );
-      }
-
-      let searched: readonly Release[] = [];
-      try {
-        searched = await context.indexers.search({
-          query: query.trim(),
-          mediaType: "tv",
-        });
-      } catch (searchError) {
-        context.logger.error("tv manual search failed", {
-          itemId,
-          query: query.trim(),
-          error: searchError instanceof Error ? searchError.message : String(searchError),
-        });
-        return htmlPage(
-          manualSearchPage({
-            itemId,
-            itemTitle: item.title,
-            query,
-            results: [],
-            error: "Search failed. Check your indexers in Settings → Indexers, then try again.",
-            profile:
-              profile === null
-                ? null
-                : {
-                    name: profile.name,
-                    qualities: profile.qualities,
-                    cutoff: profile.cutoff,
-                  },
-          }),
-          { title: "Manual search", active: "/tv", settings: context.settings },
-        );
-      }
-
-      const ranked = context.grabDecision.rank(itemId, searched);
-
-      const results = ranked.map((entry) => ({
-        title: entry.release.title,
-        resolution: entry.parsed.resolution,
-        source: entry.parsed.source,
-        codec: entry.parsed.codec,
-        hdr: entry.parsed.hdr,
-        language: entry.parsed.language,
-        releaseGroup: entry.parsed.releaseGroup,
-        accepted: entry.accepted,
-        reason: entry.reason,
-        customFormatScore: entry.customFormatScore,
-        matchedFormats: entry.matchedFormats,
-        seeders: entry.release.seeders,
-        peers: entry.release.peers,
-        size: entry.release.size,
-        publishDate: entry.release.publishDate,
-        indexer: entry.release.indexer,
-        indexerId:
-          context.indexers.enabled().find((row) => row.name === entry.release.indexer)?.id ?? null,
-        link: entry.release.link ?? null,
-      }));
-
-      return htmlPage(
-        manualSearchPage({
-          itemId,
-          itemTitle: item.title,
-          query,
-          results,
-          error: null,
-          profile:
-            profile === null
-              ? null
-              : {
-                  name: profile.name,
-                  qualities: profile.qualities,
-                  cutoff: profile.cutoff,
-                },
-        }),
-        { title: "Manual search", active: "/tv", settings: context.settings },
-      );
-    })
-    .post("/tv/grab", async ({ request, set }): Promise<Response> => {
-      const form = await request.formData();
-      const itemIdRaw = form.get("itemId");
-      const title = form.get("title");
-      const link = form.get("link");
-      const indexerIdRaw = form.get("indexerId");
-
-      if (typeof itemIdRaw !== "string" || typeof title !== "string" || typeof link !== "string") {
-        return new Response("Invalid request.", { status: 400 });
-      }
-
-      const itemId = Number(itemIdRaw);
-      const indexerId =
-        typeof indexerIdRaw === "string" && indexerIdRaw !== "" ? Number(indexerIdRaw) : null;
-      const item = context.library.findItemById(itemId);
-      if (item === null) {
-        return new Response(`Item ${itemId} not found.`, { status: 404 });
-      }
-
-      try {
-        await service.grabSeries({ itemId, releaseTitle: title, link, indexerId });
-      } catch (error) {
-        context.logger.error("tv series grab failed", {
-          itemId,
-          title,
-          error: error instanceof Error ? error.message : String(error),
-        });
-        if (error instanceof Error && error.message === "Release already grabbed.") {
-          return errorPage(
-            { settings: context.settings },
-            "Release already grabbed",
-            `"${title}" is already in the queue. Nothing was sent twice.`,
-            409,
-            { href: "/queue", label: "Open queue" },
-          );
-        }
-        if (
-          error instanceof Error &&
-          (error.message === "No default download client configured." ||
-            error.message.startsWith("No download client configured") ||
-            error.message.startsWith("Download client"))
-        ) {
-          return errorPage(
-            { settings: context.settings },
-            "No download client ready",
-            "No download client is configured for grabs. Add a download client and mark it as the default in Settings → Download clients, then grab the release again.",
-            400,
-            { href: "/settings?section=download-clients", label: "Configure download clients" },
-          );
-        }
-        return errorPage(
-          { settings: context.settings },
-          "Could not send to download client",
-          `Cevarr could not hand "${title}" to your download client. Check that the client is reachable in Settings → Download clients, then try the grab again.`,
-          502,
-          { href: `/tv/${String(itemId)}/search`, label: "Back to manual search" },
-        );
-      }
-
-      set.status = 200;
-      return new Response(
-        asString(
-          <article class="card">
-            <h2 class="card__title">Grabbed</h2>
-            <p class="text-muted">Sent &quot;{escapeHtml(title)}&quot; to the download client.</p>
-            <a href={`/tv/${String(itemId)}/search`} class="button">
-              Back
-            </a>
-          </article>,
-        ),
-        { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
-      );
-    })
-    .get("/tv/:id/import", ({ params }): Response => {
-      const itemId = Number(params.id);
-      const item = context.library.findItemById(itemId);
-      if (item === null) {
-        return htmlPage(
-          asString(
-            <article class="card">
-              <h2 class="card__title">TV item not found</h2>
-              <p class="form__error">Item {String(itemId)} does not exist.</p>
-              <a href="/tv" class="button">
-                Back
-              </a>
-            </article>,
-          ),
-          { title: "TV", active: "/tv", settings: context.settings },
-        );
-      }
-      const downloads = context.downloads
-        .listDownloads({ itemId, status: "completed" })
-        .map((d) => ({
-          id: d.id,
-          releaseTitle: d.releaseTitle,
-          status: d.status,
-          savePath: d.savePath,
-        }));
-      const body = importFormPage({
-        itemId,
-        itemTitle: item.title,
-        module: "tv",
-        downloads,
-        error: null,
+      return redirectWithFlash(`/tv/${params.id}`, {
+        type: "success",
+        message: "Episode monitoring disabled.",
       });
-      return htmlPage(body, { title: "Import", active: "/tv", settings: context.settings });
     })
-    .post("/tv/:id/import", async ({ request, params, server }): Promise<Response> => {
-      const itemId = Number(params.id);
-      const item = context.library.findItemById(itemId);
-      if (item === null) {
-        return new Response(`Item ${itemId} not found.`, { status: 404 });
-      }
-
-      const form = await request.formData();
-      const downloadIdRaw = form.get("downloadId");
-      const sourcePath = form.get("sourcePath");
-      if (typeof downloadIdRaw !== "string" || typeof sourcePath !== "string") {
-        return new Response("Invalid request.", { status: 400 });
-      }
-
-      const downloadId = Number(downloadIdRaw);
-      const download = context.downloads.findDownload(downloadId);
-      if (download === null || download.itemId !== itemId) {
-        return new Response("Download not found for this item.", { status: 404 });
-      }
-
-      try {
-        // A copy can take longer than the server keeps a silent request open.
-        server?.timeout(request, 0);
-        await context.importPipeline.importDownload(downloadId, { sourcePath });
-        const response = redirectTo(`/tv/${itemId}`);
-        response.headers.append(
-          "Set-Cookie",
-          `cevarr_flash=${encodeURIComponent(JSON.stringify({ type: "success", message: `Imported "${item.title}".` }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=5`,
-        );
-        return response;
-      } catch (error) {
-        context.logger.error("tv import failed", {
-          itemId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-        const downloads = context.downloads.listDownloads({ itemId, status: "completed" });
-        const body = `${importFormPage({
-          itemId,
-          itemTitle: item.title,
-          module: "tv",
-          downloads,
-          error: "Import failed. Check the download client and source path, then try again.",
-        })}${asString(
-          <a href={`/tv/${String(itemId)}/import`} class="button">
-            Try again
-          </a>,
-        )}`;
-        return htmlPage(body, { title: "Import", active: "/tv", settings: context.settings });
-      }
-    });
+    .use(itemPages(context, "tv", service.grabSeries))
+    .use(importPages(context, "tv"));
 }

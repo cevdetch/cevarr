@@ -1,3 +1,4 @@
+import { createWanted } from "../../src/core/releases/wanted";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import type { Release } from "../../src/core/indexers/types";
@@ -115,7 +116,6 @@ function setup(serverPort: number): {
     monitor: true,
     rootFolderId: null,
     folderPath: "",
-    status: "wanted",
   });
 
   return { db, settings, downloads, library, releases, itemId: item.id };
@@ -143,7 +143,7 @@ describe("DownloadService.grab", () => {
 
     expect(added.length).toBe(1);
     expect(added[0]?.body).toContain("films");
-    expect(library.findItemById(itemId)?.status).toBe("downloading");
+    expect(createWanted({ db }).statuses([itemId]).get(itemId)).toBe("downloading");
 
     const rows = downloads.listDownloads({ itemId });
     expect(rows.length).toBe(1);

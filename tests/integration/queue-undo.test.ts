@@ -16,6 +16,7 @@ import {
 import { listSnapshots } from "../../src/core/undo";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
 import { withUndoRoutes } from "../../src/ui/routes/undo-routes";
+import { startFakeClient, type FakeClient } from "../fixtures/download-client";
 import { createTestDatabase } from "../fixtures/database";
 import { discardLogLine } from "../fixtures/logs";
 import { loadCoreMigrations } from "../fixtures/migrations";
@@ -32,15 +33,20 @@ afterEach(async () => {
   }
 });
 
-interface Client {
-  readonly torrents: Map<string, Record<string, unknown>>;
-  readonly added: Record<string, string>[];
-  exports: boolean;
-  reachable: boolean;
+interface Queue {
+  readonly client: FakeClient;
+  readonly downloads: DownloadRepository;
+  readonly service: DownloadService;
+  readonly id: number;
+  /** Presses a button of the download and returns the message shown. */
+  readonly press: (action: "pause" | "resume" | "retry" | "delete") => Promise<string>;
+  /** Presses the newest undo button and returns the message shown. */
+  readonly undo: () => Promise<string>;
 }
 
-function startClient(): { readonly client: Client; readonly url: string } {
-  const client: Client = { torrents: new Map(), added: [], exports: true, reachable: true };
+function boot(status = "downloading"): Queue {
+  const client = startFakeClient();
+  cleanups.push(client.stop);
   client.torrents.set(HASH, {
     hash: HASH,
     name: "Film",
@@ -51,61 +57,6 @@ function startClient(): { readonly client: Client; readonly url: string } {
     save_path: "/downloads/elsewhere",
     auto_tmm: false,
   });
-  const server = Bun.serve({
-    port: 0,
-    async fetch(request) {
-      if (!client.reachable) {
-        return new Response("", { status: 503 });
-      }
-      const { pathname } = new URL(request.url);
-      switch (pathname) {
-        case "/api/v2/auth/login": {
-          return new Response("Ok.", { headers: { "set-cookie": "SID=session; Path=/" } });
-        }
-        case "/api/v2/torrents/info": {
-          return Response.json([...client.torrents.values()]);
-        }
-        case "/api/v2/torrents/export": {
-          return client.exports ? new Response("torrent file") : new Response("", { status: 404 });
-        }
-        case "/api/v2/torrents/delete": {
-          client.torrents.clear();
-          return new Response("");
-        }
-        case "/api/v2/torrents/add": {
-          // eslint-disable-next-line typescript/no-deprecated -- the test server reads the form
-          const form = await request.formData();
-          const fields: Record<string, string> = {};
-          for (const [name, value] of form.entries()) {
-            // eslint-disable-next-line eslint/no-await-in-loop -- one small file
-            fields[name] = typeof value === "string" ? value : await value.text();
-          }
-          client.added.push(fields);
-          client.torrents.set(HASH, { hash: HASH, name: "Film", state: "checkingDL", progress: 0 });
-          return new Response("Ok.");
-        }
-        default: {
-          return new Response("");
-        }
-      }
-    },
-  });
-  cleanups.push(async () => server.stop(true));
-  return { client, url: `http://localhost:${String(server.port)}` };
-}
-
-interface Queue {
-  readonly client: Client;
-  readonly downloads: DownloadRepository;
-  readonly service: DownloadService;
-  readonly id: number;
-  readonly remove: () => Promise<void>;
-  /** Presses the newest undo button and returns the message shown. */
-  readonly undo: () => Promise<string>;
-}
-
-function boot(status = "downloading"): Queue {
-  const { client, url } = startClient();
   const { db, close } = createTestDatabase("cevarr-queue-undo-");
   cleanups.push(close);
   runMigrations(db, loadCoreMigrations());
@@ -124,7 +75,7 @@ function boot(status = "downloading"): Queue {
   const { id: downloadClientId } = downloads.createDownloadClient({
     name: "qBittorrent",
     type: "qbittorrent",
-    baseUrl: url,
+    baseUrl: client.url,
     username: "admin",
     password: "secret",
     categoryMap: [],
@@ -151,10 +102,11 @@ function boot(status = "downloading"): Queue {
     downloads,
     service: downloadsService,
     id,
-    async remove(): Promise<void> {
-      await downloadsRoutes(deps).handle(
-        new Request(`http://localhost/queue/${String(id)}/delete`, { method: "POST" }),
+    async press(action): Promise<string> {
+      const response = await downloadsRoutes(deps).handle(
+        new Request(`http://localhost/queue/${String(id)}/${action}`, { method: "POST" }),
       );
+      return decodeURIComponent(response.headers.get("set-cookie") ?? "");
     },
     async undo(): Promise<string> {
       const snapshot = listSnapshots().findLast((entry) => entry.title === releaseTitle);
@@ -169,7 +121,7 @@ function boot(status = "downloading"): Queue {
 describe("undo of a queue removal", () => {
   test("adds the torrent again where it was", async () => {
     const queue = boot();
-    await queue.remove();
+    await queue.press("delete");
     expect(queue.client.torrents.size).toBe(0);
 
     await queue.undo();
@@ -191,7 +143,7 @@ describe("undo of a queue removal", () => {
   test("uses the magnet link when the client cannot export the torrent", async () => {
     const queue = boot("paused");
     queue.client.exports = false;
-    await queue.remove();
+    await queue.press("delete");
 
     await queue.undo();
 
@@ -202,7 +154,7 @@ describe("undo of a queue removal", () => {
   test("keeps the download removed when the torrent is gone for good", async () => {
     const queue = boot();
     queue.client.torrents.clear();
-    await queue.remove();
+    await queue.press("delete");
 
     const message = await queue.undo();
     await queue.service.poll();
@@ -213,7 +165,7 @@ describe("undo of a queue removal", () => {
 
   test("can be tried again when the client did not answer", async () => {
     const queue = boot();
-    await queue.remove();
+    await queue.press("delete");
     queue.client.reachable = false;
 
     const message = await queue.undo();
@@ -228,7 +180,7 @@ describe("undo of a queue removal", () => {
 
   test("does not add a release that was grabbed again meanwhile", async () => {
     const queue = boot();
-    await queue.remove();
+    await queue.press("delete");
     const removed = queue.downloads.findDownload(queue.id);
     queue.downloads.createDownload({
       itemId: null,
@@ -246,4 +198,56 @@ describe("undo of a queue removal", () => {
     expect(queue.client.added).toEqual([]);
     expect(queue.downloads.findDownload(queue.id)?.status).toBe("deleted");
   });
+});
+
+describe("a download client that does not answer", () => {
+  test.each([
+    { action: "pause", status: "downloading" },
+    { action: "resume", status: "paused" },
+  ] as const)("$action changes nothing and can be tried again", async ({ action, status }) => {
+    const queue = boot(status);
+    queue.client.reachable = false;
+
+    const message = await queue.press(action);
+
+    expect(message).toContain("could not be reached");
+    expect(message).toContain(`/queue/${String(queue.id)}/${action}`);
+    expect(message).toContain("Try again");
+    expect(queue.downloads.findDownload(queue.id)?.status).toBe(status);
+    expect(listSnapshots().some((entry) => message.includes(entry.token))).toBe(false);
+  });
+
+  test("a removal says that the torrent is still in the client", async () => {
+    const queue = boot();
+    queue.client.reachable = false;
+
+    expect(await queue.press("delete")).toContain("the torrent is still there");
+    expect(queue.downloads.findDownload(queue.id)?.status).toBe("deleted");
+  });
+
+  test.each([
+    { action: "pause", before: "downloading", after: "paused" },
+    { action: "resume", before: "paused", after: "downloading" },
+  ] as const)("undo of $action can be tried again", async ({ action, before, after }) => {
+    const queue = boot(before);
+    await queue.press(action);
+    queue.client.reachable = false;
+
+    expect(await queue.undo()).toContain("Try again");
+    expect(queue.downloads.findDownload(queue.id)?.status).toBe(after);
+
+    queue.client.reachable = true;
+    await queue.undo();
+    expect(queue.downloads.findDownload(queue.id)?.status).toBe(before);
+  });
+});
+
+test("undo of a pause leaves a download alone that was imported meanwhile", async () => {
+  const queue = boot();
+  await queue.press("pause");
+  queue.downloads.updateDownload(queue.id, { status: "imported" });
+
+  expect(await queue.undo()).toContain("imported or removed meanwhile");
+  expect(queue.downloads.findDownload(queue.id)?.status).toBe("imported");
+  expect(queue.client.resumed).toEqual([]);
 });

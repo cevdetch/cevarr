@@ -1,5 +1,5 @@
 /* eslint-disable import/max-dependencies -- integration test composes a full app */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   APP_SETTINGS,
   createApp,
@@ -25,12 +25,22 @@ import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { ALL_MODULES } from "../../src/modules";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
 import { withShellRoutes } from "../../src/ui/routes";
+import { startFakeClient } from "../fixtures/download-client";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
 
 const databases: TestDatabase[] = [];
+const fakeClient = startFakeClient();
+
+beforeEach(() => {
+  fakeClient.reset();
+});
+
+afterAll(async () => {
+  await fakeClient.stop();
+});
 
 // eslint-disable-next-line eslint/max-params -- test seed helper
 function seedHistoryItem(
@@ -55,7 +65,6 @@ function seedHistoryItem(
     monitor: true,
     rootFolderId: rootFolder.id,
     folderPath: "",
-    status: "wanted",
   });
   return item.id;
 }
@@ -81,7 +90,7 @@ function seedFailedDownload(downloads: DownloadRepository): number {
   downloads.createDownloadClient({
     name: "Test Client",
     type: "qbittorrent",
-    baseUrl: "http://localhost:8080",
+    baseUrl: fakeClient.url,
     username: "admin",
     password: "admin",
     categoryMap: [],
@@ -105,7 +114,7 @@ function seedQueueClients(downloads: DownloadRepository): [number, number] {
   const client1 = downloads.createDownloadClient({
     name: "Main Client",
     type: "qbittorrent",
-    baseUrl: "http://localhost:8080",
+    baseUrl: fakeClient.url,
     username: "admin",
     password: "admin",
     categoryMap: [],
@@ -133,37 +142,6 @@ afterEach(() => {
 
 function quietLogger(): Logger {
   return createLogger({ level: "error", sink: discardLogLine });
-}
-
-interface FakeAdapterCalls {
-  readonly resumed: string[];
-  readonly paused: string[];
-}
-
-function fakeDownloadsService(calls: FakeAdapterCalls): DownloadService {
-  const adapter = {
-    login: async (): Promise<void> => {
-      // no-op: fake client always reachable
-    },
-    pauseTorrent: async (hash: string): Promise<void> => {
-      calls.paused.push(hash);
-    },
-    resumeTorrent: async (hash: string): Promise<void> => {
-      calls.resumed.push(hash);
-    },
-  };
-  return {
-    clientAdapter: () => adapter as never,
-    retryDownload: async (): Promise<{
-      grabbed: boolean;
-      releaseTitle: string | null;
-      reason: string | null;
-    }> => ({
-      grabbed: false,
-      releaseTitle: null,
-      reason: null,
-    }),
-  } as unknown as DownloadService;
 }
 
 function testConfig(directory: string, activeIds: readonly string[]): AppConfig {
@@ -223,6 +201,7 @@ function bootAll(options?: { readonly downloadsService?: DownloadService }): {
       db: database.db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,
@@ -253,9 +232,7 @@ function bootAll(options?: { readonly downloadsService?: DownloadService }): {
       settings,
       library,
       downloads,
-      ...(options?.downloadsService === undefined
-        ? {}
-        : { downloadsService: options.downloadsService }),
+      downloadsService,
     }),
   );
 
@@ -281,7 +258,6 @@ describe("calendar, history, and queue retry", () => {
       monitor: true,
       rootFolderId: rootFolder.id,
       folderPath: "",
-      status: "wanted",
     });
     library.upsertSeries(item.id, {
       itemId: item.id,
@@ -336,7 +312,6 @@ describe("calendar, history, and queue retry", () => {
       monitor: true,
       rootFolderId: rootFolder.id,
       folderPath: "",
-      status: "wanted",
     });
     library.upsertSeries(item.id, {
       itemId: item.id,
@@ -392,12 +367,11 @@ describe("calendar, history, and queue retry", () => {
       monitor: true,
       rootFolderId: rootFolder.id,
       folderPath: "",
-      status: "wanted",
     });
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -448,12 +422,11 @@ describe("calendar, history, and queue retry", () => {
       monitor: true,
       rootFolderId: rootFolder.id,
       folderPath: "",
-      status: "wanted",
     });
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -662,7 +635,7 @@ describe("calendar, history, and queue retry", () => {
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -699,7 +672,7 @@ describe("calendar, history, and queue retry", () => {
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -777,7 +750,7 @@ describe("calendar, history, and queue retry", () => {
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -811,7 +784,7 @@ describe("calendar, history, and queue retry", () => {
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -845,7 +818,7 @@ describe("calendar, history, and queue retry", () => {
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -872,40 +845,6 @@ describe("calendar, history, and queue retry", () => {
     expect(downloads.findDownload(1)?.status).toBe("deleted");
   });
 
-  test("POST /queue/:id/restore redirects after post", async () => {
-    const { app, db } = bootAll();
-    const downloads = createDownloadRepository(db);
-
-    downloads.createDownloadClient({
-      name: "Test Client",
-      type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
-      username: "admin",
-      password: "admin",
-      categoryMap: [],
-      pathMapping: [],
-      enabled: true,
-    });
-    downloads.createDownload({
-      itemId: null,
-      episodeId: null,
-      indexerId: null,
-      downloadClientId: 1,
-      releaseTitle: "Restore Redirect Release",
-      clientId: "hash-restore",
-      category: "cevarr",
-      status: "deleted",
-      size: 0,
-    });
-
-    const response = await app.handle(
-      new Request(`http://localhost/queue/1/restore`, { method: "POST" }),
-    );
-    expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe("/queue");
-    expect(downloads.findDownload(1)?.status).toBe("grabbed");
-  });
-
   test("GET /queue shows attempts for a failed download", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
@@ -913,7 +852,7 @@ describe("calendar, history, and queue retry", () => {
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -995,7 +934,7 @@ describe("calendar, history, and queue retry", () => {
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -1036,7 +975,7 @@ describe("calendar, history, and queue retry", () => {
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -1075,7 +1014,7 @@ describe("calendar, history, and queue retry", () => {
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -1111,7 +1050,7 @@ describe("calendar, history, and queue retry", () => {
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -1600,6 +1539,7 @@ describe("calendar, history, and queue retry", () => {
         db: database.db,
         logger,
         settings,
+        downloadsService,
         metadata: createTmdbClient({ db: database.db, settings, logger }),
         nav: registry.nav,
         modules: registry.modules,
@@ -1672,7 +1612,7 @@ describe("calendar, history, and queue retry", () => {
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -1709,13 +1649,12 @@ describe("calendar, history, and queue retry", () => {
   });
 
   test("POST /queue/bulk pauses downloads", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -1758,7 +1697,7 @@ describe("calendar, history, and queue retry", () => {
 
     expect(downloads.findDownload(1)?.status).toBe("paused");
     expect(downloads.findDownload(2)?.status).toBe("paused");
-    expect(calls.paused).toEqual(["hash-bulk-pause-1", "hash-bulk-pause-2"]);
+    expect(fakeClient.paused).toEqual(["hash-bulk-pause-1", "hash-bulk-pause-2"]);
 
     const snapshots = listSnapshots().filter((entry) => entry.kind === "download");
     const pausedTitles = snapshots
@@ -1770,13 +1709,12 @@ describe("calendar, history, and queue retry", () => {
   });
 
   test("POST /queue/bulk resumes downloads", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -1806,7 +1744,7 @@ describe("calendar, history, and queue retry", () => {
 
     const downloaded = downloads.findDownload(1);
     expect(downloaded?.status).toBe("downloading");
-    expect(calls.resumed).toContain("hash-bulk-resume");
+    expect(fakeClient.resumed).toContain("hash-bulk-resume");
   });
 
   test("POST /queue/bulk removes downloads", async () => {
@@ -1815,7 +1753,7 @@ describe("calendar, history, and queue retry", () => {
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -1851,7 +1789,7 @@ describe("calendar, history, and queue retry", () => {
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -1904,13 +1842,12 @@ describe("calendar, history, and queue retry", () => {
   });
 
   test("POST /queue/bulk pause skips ineligible rows", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -1977,7 +1914,7 @@ describe("calendar, history, and queue retry", () => {
     expect(downloads.findDownload(2)?.status).toBe("completed");
     expect(downloads.findDownload(3)?.status).toBe("paused");
     expect(downloads.findDownload(4)?.status).toBe("failed");
-    expect(calls.paused).toEqual(["hash-elig-grabbed"]);
+    expect(fakeClient.paused).toEqual(["hash-elig-grabbed"]);
     expect(
       listSnapshots().filter(
         (entry) => entry.kind === "download" && entry.title === "Bulk Eligibility Completed",
@@ -1991,18 +1928,17 @@ describe("calendar, history, and queue retry", () => {
     const setCookie = response.headers.get("set-cookie") ?? "";
     const cookiePart = setCookie.split(";")[0] ?? "";
     const decoded = decodeURIComponent(cookiePart.slice(cookiePart.indexOf("=") + 1));
-    expect(decoded).toContain("Paused 1 downloads");
+    expect(decoded).toContain("Paused 1 download.");
     expect(decoded).toContain("3 skipped (not eligible for pause)");
   });
 
   test("POST /queue/bulk resume skips ineligible rows", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -2043,7 +1979,7 @@ describe("calendar, history, and queue retry", () => {
     expect(response.status).toBe(303);
     expect(downloads.findDownload(1)?.status).toBe("grabbed");
     expect(downloads.findDownload(2)?.status).toBe("downloading");
-    expect(calls.resumed).toEqual(["hash-elig-resume-failed"]);
+    expect(fakeClient.resumed).toEqual(["hash-elig-resume-failed"]);
     expect(
       listSnapshots().filter(
         (entry) => entry.kind === "download" && entry.title === "Bulk Eligibility Resume Grabbed",
@@ -2056,13 +1992,12 @@ describe("calendar, history, and queue retry", () => {
   });
 
   test("POST /queue/bulk remove skips completed rows", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -2111,18 +2046,17 @@ describe("calendar, history, and queue retry", () => {
     const setCookie = response.headers.get("set-cookie") ?? "";
     const cookiePart = setCookie.split(";")[0] ?? "";
     const decoded = decodeURIComponent(cookiePart.slice(cookiePart.indexOf("=") + 1));
-    expect(decoded).toContain("Removed 1 downloads");
+    expect(decoded).toContain("Removed 1 download.");
     expect(decoded).toContain("1 skipped (not eligible for remove)");
   });
 
   test("POST /queue/bulk all skipped flash is honest", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -2150,7 +2084,7 @@ describe("calendar, history, and queue retry", () => {
     );
     expect(response.status).toBe(303);
     expect(downloads.findDownload(1)?.status).toBe("completed");
-    expect(calls.paused).toEqual([]);
+    expect(fakeClient.paused).toEqual([]);
     const setCookie = response.headers.get("set-cookie") ?? "";
     const cookiePart = setCookie.split(";")[0] ?? "";
     const decoded = decodeURIComponent(cookiePart.slice(cookiePart.indexOf("=") + 1));
@@ -2159,13 +2093,12 @@ describe("calendar, history, and queue retry", () => {
   });
 
   test("POST /queue/bulk preserves status filter from form field", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -2197,36 +2130,14 @@ describe("calendar, history, and queue retry", () => {
     expect(downloads.findDownload(1)?.status).toBe("failed");
   });
 
-  test("POST /queue/bulk shortfall: unreachable client marks locally in Cevarr", async () => {
-    const shortfallService = {
-      clientAdapter: () =>
-        ({
-          login: async (): Promise<void> => {
-            throw new Error("client unreachable");
-          },
-          pauseTorrent: async (): Promise<void> => {
-            // shortfall case: client unreachable, never reached
-          },
-          resumeTorrent: async (): Promise<void> => {
-            // shortfall case: client unreachable, never reached
-          },
-        }) as never,
-      retryDownload: async (): Promise<{
-        grabbed: boolean;
-        releaseTitle: string | null;
-        reason: string | null;
-      }> => ({
-        grabbed: false,
-        releaseTitle: null,
-        reason: null,
-      }),
-    } as unknown as DownloadService;
-    const { app, db } = bootAll({ downloadsService: shortfallService });
+  test("POST /queue/bulk changes nothing when the client is unreachable", async () => {
+    fakeClient.reachable = false;
+    const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -2253,22 +2164,21 @@ describe("calendar, history, and queue retry", () => {
       new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
     );
     expect(response.status).toBe(303);
-    expect(downloads.findDownload(1)?.status).toBe("paused");
+    expect(downloads.findDownload(1)?.status).toBe("grabbed");
     const setCookie = response.headers.get("set-cookie") ?? "";
     const cookiePart = setCookie.split(";")[0] ?? "";
     const decoded = decodeURIComponent(cookiePart.slice(cookiePart.indexOf("=") + 1));
-    expect(decoded).toContain("marked locally in Cevarr");
-    expect(decoded).toContain("Check the torrent in your download client.");
+    expect(decoded).toContain("No selected downloads could be paused.");
+    expect(decoded).toContain("1 download did not change");
   });
 
   test("POST /queue/bulk with a valid action and no ids makes no changes", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -2296,8 +2206,8 @@ describe("calendar, history, and queue retry", () => {
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/queue");
     expect(downloads.findDownload(1)?.status).toBe("grabbed");
-    expect(calls.paused).toEqual([]);
-    expect(calls.resumed).toEqual([]);
+    expect(fakeClient.paused).toEqual([]);
+    expect(fakeClient.resumed).toEqual([]);
 
     const setCookie = response.headers.get("set-cookie") ?? "";
     const cookiePart = setCookie.split(";")[0] ?? "";
@@ -2313,13 +2223,12 @@ describe("calendar, history, and queue retry", () => {
   });
 
   test("POST /queue/bulk with ids and an empty action makes no changes", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -2348,8 +2257,8 @@ describe("calendar, history, and queue retry", () => {
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/queue");
     expect(downloads.findDownload(1)?.status).toBe("grabbed");
-    expect(calls.paused).toEqual([]);
-    expect(calls.resumed).toEqual([]);
+    expect(fakeClient.paused).toEqual([]);
+    expect(fakeClient.resumed).toEqual([]);
 
     const setCookie = response.headers.get("set-cookie") ?? "";
     const cookiePart = setCookie.split(";")[0] ?? "";
@@ -2363,13 +2272,12 @@ describe("calendar, history, and queue retry", () => {
   });
 
   test("POST /queue/bulk with an unknown action makes no changes", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
     downloads.createDownloadClient({
       name: "Test Client",
       type: "qbittorrent",
-      baseUrl: "http://localhost:8080",
+      baseUrl: fakeClient.url,
       username: "admin",
       password: "admin",
       categoryMap: [],
@@ -2397,8 +2305,8 @@ describe("calendar, history, and queue retry", () => {
     );
     expect(response.status).toBe(303);
     expect(downloads.findDownload(1)?.status).toBe("grabbed");
-    expect(calls.paused).toEqual([]);
-    expect(calls.resumed).toEqual([]);
+    expect(fakeClient.paused).toEqual([]);
+    expect(fakeClient.resumed).toEqual([]);
 
     const setCookie = response.headers.get("set-cookie") ?? "";
     const cookiePart = setCookie.split(";")[0] ?? "";

@@ -1,6 +1,7 @@
 /* eslint-disable import/max-dependencies -- the pages join the module's views and services */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import { Elysia, type AnyElysia } from "elysia";
+import { readCoreSettings } from "../../core/core-settings";
 import type { ModuleContext } from "../../core/modules";
 import type { SettingsService } from "../../core/settings";
 import { redirectWithFlash } from "../../ui/flash";
@@ -102,7 +103,7 @@ function report(location: string, result: ActionResult): Response {
 export function subtitlesRoutes(context: ModuleContext, service: SubtitleService): AnyElysia {
   const { settings } = context;
   const deps = { settings };
-  const timezone = (): string => settings.get("general.timezone") ?? "UTC";
+  const timezone = (): string => readCoreSettings(settings).timezone;
   const render = (body: string, title: string): Response =>
     page(deps, body, title, "/subtitles", 200, "Subtitles beside your videos");
   const notFound = (): Response =>

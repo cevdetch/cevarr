@@ -1,9 +1,9 @@
 import type { MoviesDeps } from "../../core/modules";
-import type { FindItemsOptions, FindItemsResult } from "../../core/library/repository";
+import { createWanted } from "../../core/releases/wanted";
+import { readFileLanguages } from "../../core/import/file-languages";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { grabIfStillWanted } from "../../core/downloads/automatic-grab";
 import { releaseGuid } from "../../core/releases/grab-decision";
-import { unlinkSync } from "node:fs";
 
 export interface MovieDetail {
   readonly item: {
@@ -56,12 +56,6 @@ export interface AutoSearchResult {
 
 export interface MovieService {
   readonly moduleId: "movies";
-  readonly listMovies: (options: {
-    readonly filter?: "all" | "monitored" | "missing" | "downloading" | "available";
-    readonly query?: string | null;
-    readonly limit: number;
-    readonly offset: number;
-  }) => FindItemsResult;
   readonly getMovieDetail: (itemId: number) => MovieDetail | null;
   readonly updateMovie: (options: {
     readonly itemId: number;
@@ -69,10 +63,6 @@ export interface MovieService {
     readonly rootFolderId?: number | null;
     readonly qualityProfileId?: number | null;
   }) => void;
-  readonly deleteMovie: (options: {
-    readonly itemId: number;
-    readonly deleteFiles?: boolean;
-  }) => Promise<boolean>;
   readonly refreshMovieMetadata: (itemId: number) => Promise<void>;
   readonly grabMovie: (options: {
     readonly itemId: number;
@@ -81,79 +71,11 @@ export interface MovieService {
     readonly indexerId?: number | null;
   }) => Promise<void>;
   readonly autoSearchMovie: (itemId: number) => Promise<AutoSearchResult>;
-  readonly deriveItemStatus: (itemId: number) => string;
 }
 
 export function createMovieService(context: MoviesDeps): MovieService {
   const { db, library, releases, downloads, metadata, seenReleases, grabDecision } = context;
   const mediaFiles = createMediaFilesRepository(db);
-
-  function listMovies(options: {
-    readonly filter?: "all" | "monitored" | "missing" | "downloading" | "available";
-    readonly query?: string | null;
-    readonly limit: number;
-    readonly offset: number;
-  }): FindItemsResult {
-    const { filter: rawFilter, query, limit, offset } = options;
-    const findOptions: FindItemsOptions = {
-      module: "movies",
-      type: "movie",
-      limit,
-      offset,
-      query: query === undefined ? null : query,
-    };
-    const filter = rawFilter ?? "all";
-    const filterStatus: Readonly<
-      Partial<
-        Record<
-          "all" | "monitored" | "missing" | "downloading" | "available",
-          {
-            readonly monitor?: boolean;
-            readonly status?: string;
-          }
-        >
-      >
-    > = {
-      all: {},
-      monitored: { monitor: true },
-      missing: { status: "missing" },
-      downloading: { status: "downloading" },
-      available: { status: "available" },
-    };
-    for (const [key, value] of Object.entries(filterStatus)) {
-      if (key === filter && value !== undefined) {
-        if (value.monitor !== undefined) {
-          findOptions.monitor = value.monitor;
-        }
-        if (value.status !== undefined) {
-          findOptions.status = value.status;
-        }
-        break;
-      }
-    }
-    const page = library.findItems(findOptions);
-    // The stored items.status is only updated on import; overlay the derived
-    // status so the list shows downloading/wanted correctly between polls.
-    if (filter === "all" || filter === "monitored") {
-      const items = page.items.map((entry) => {
-        const hasMedia = mediaFiles.findMediaFilesByItem(entry.id).length > 0;
-        const inFlight = downloads
-          .listDownloadsByItem(entry.id)
-          .some((row) => ["grabbed", "downloading", "completed"].includes(row.status));
-        let status = "missing";
-        if (hasMedia) {
-          status = "available";
-        } else if (inFlight) {
-          status = "downloading";
-        } else if (entry.monitor) {
-          status = "wanted";
-        }
-        return { ...entry, status };
-      });
-      return { ...page, items };
-    }
-    return page;
-  }
 
   function getMovieDetail(itemId: number): MovieDetail | null {
     const item = library.findItemById(itemId);
@@ -196,7 +118,7 @@ export function createMovieService(context: MoviesDeps): MovieService {
         monitor: item.monitor,
         rootFolderId: item.rootFolderId,
         folderPath: item.folderPath,
-        status: item.status,
+        status: createWanted({ db }).statuses([itemId]).get(itemId) ?? "missing",
         provider: item.provider,
         providerId: item.providerId,
         qualityProfileId: qualityProfile === null ? null : qualityProfile.id,
@@ -251,40 +173,6 @@ export function createMovieService(context: MoviesDeps): MovieService {
     }
   }
 
-  async function deleteMovie(options: {
-    readonly itemId: number;
-    readonly deleteFiles?: boolean;
-  }): Promise<boolean> {
-    const { itemId, deleteFiles = false } = options;
-    const item = library.findItemById(itemId);
-    if (item === null || item.module !== "movies" || item.type !== "movie") {
-      return false;
-    }
-
-    const paths = deleteFiles
-      ? mediaFiles.findMediaFilesByItem(itemId).map((file) => file.path)
-      : [];
-    if (deleteFiles) {
-      // Torrent files first: the library copies are hardlinks to the same
-      // inodes, so qBittorrent deleting its copy drops one link and our
-      // unlink below drops the last one.
-      await context.downloadsService.deleteForItem(itemId, true);
-      for (const path of paths) {
-        try {
-          unlinkSync(path);
-        } catch {
-          // File may already be missing; deleteItem still clears the row.
-        }
-      }
-    }
-
-    const deleted = library.deleteItem(itemId);
-    if (paths.length > 0) {
-      context.publish?.("media.deleted", { itemId, paths });
-    }
-    return deleted;
-  }
-
   async function refreshMovieMetadata(itemId: number): Promise<void> {
     const item = library.findItemById(itemId);
     if (item === null || item.module !== "movies" || item.type !== "movie") {
@@ -305,7 +193,8 @@ export function createMovieService(context: MoviesDeps): MovieService {
       monitor: item.monitor,
       rootFolderId: item.rootFolderId,
       folderPath: item.folderPath,
-      status: item.status,
+      originalLanguage: details.originalLanguage,
+      titles: details.titles,
     });
     library.upsertMovie(itemId, {
       itemId,
@@ -331,18 +220,25 @@ export function createMovieService(context: MoviesDeps): MovieService {
       return { grabbed: false, releaseTitle: null, reason: "Movie not found." };
     }
 
+    await readFileLanguages(db, itemId);
     if (grabDecision.wantedTargets(itemId).length === 0) {
       return { grabbed: false, releaseTitle: null, reason: "Nothing wanted for this movie." };
     }
 
-    const query = item.year === null ? item.title : `${item.title} ${String(item.year)}`;
+    const queries = grabDecision.queries(item);
     let found;
     try {
-      found = await context.indexers.search({ query, mediaType: "movies" });
+      const results = await Promise.all(
+        queries.map(async (query) => {
+          const page = await context.indexers.search({ query, mediaType: "movies" });
+          return page;
+        }),
+      );
+      found = results.flat();
     } catch (error) {
       context.logger.error("movie indexer search failed", {
         itemId,
-        query,
+        queries,
         error: error instanceof Error ? error.message : String(error),
       });
       return {
@@ -411,19 +307,12 @@ export function createMovieService(context: MoviesDeps): MovieService {
     }
   }
 
-  function deriveItemStatus(itemId: number): string {
-    return library.deriveItemStatus(itemId, "movies", "movie");
-  }
-
   return {
     moduleId: "movies",
-    listMovies,
     getMovieDetail,
     updateMovie,
-    deleteMovie,
     refreshMovieMetadata,
     grabMovie,
     autoSearchMovie,
-    deriveItemStatus,
   };
 }

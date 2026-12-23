@@ -1,5 +1,6 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import { Elysia, type AnyElysia } from "elysia";
+import { readCoreSettings } from "../../core/core-settings";
 import type { ModuleContext } from "../../core/modules";
 import { redirectWithFlash } from "../../ui/flash";
 import { formValue, page } from "../../ui/routes/responses";
@@ -21,7 +22,7 @@ export function jellyfinRoutes(
         status: service.status(),
         baseUrl: settings.get(SETTING_KEYS.baseUrl) ?? "",
         maskedApiKey: settings.mask(SETTING_KEYS.apiKey) ?? null,
-        timezone: settings.get("general.timezone") ?? "UTC",
+        timezone: readCoreSettings(settings).timezone,
       });
       return page(
         { settings },

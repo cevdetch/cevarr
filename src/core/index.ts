@@ -40,9 +40,9 @@ export {
   createGrabDecision,
   type GrabDecision,
   type GrabPlan,
-  type GrabTarget,
   type PlannedGrab,
 } from "./releases/grab-decision";
+export { createWanted, type GrabTarget, type ItemStatus, type Wanted } from "./releases/wanted";
 export type { Release } from "./indexers/types";
 export type {
   ItemRow,
@@ -127,7 +127,6 @@ export {
   effectiveDelayMinutes,
   codecPreferenceRank,
   hdrPreferenceRank,
-  languageMatches,
   defaultTvProfile,
   defaultMovieProfile,
 } from "./releases/quality";

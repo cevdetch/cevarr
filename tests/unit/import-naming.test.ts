@@ -17,6 +17,7 @@ describe("naming", () => {
     monitor: true,
     rootFolderId: null,
     folderPath: "",
+    originalLanguage: null,
     status: "wanted",
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",

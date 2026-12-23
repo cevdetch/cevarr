@@ -86,6 +86,7 @@ function bootModules(activeIds: readonly string[]): { app: ReturnType<typeof cre
       db: database.db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,

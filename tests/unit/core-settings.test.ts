@@ -1,0 +1,89 @@
+import { describe, expect, test } from "bun:test";
+import { readCoreSettings } from "../../src/core/core-settings";
+import type { SettingsService } from "../../src/core/settings";
+
+function stored(values: Readonly<Record<string, string>>): SettingsService {
+  const nothing = (key: string): string | undefined => values[`secret.${key}`];
+  return {
+    get: (key): string | undefined => values[key],
+    set: (key): never => {
+      throw new Error(`Reading must not write ${key}`);
+    },
+    getSecret: nothing,
+    mask: nothing,
+  };
+}
+
+const DEFAULTS = {
+  appName: "Cevarr",
+  timezone: "UTC",
+  metadataLanguage: "en-US",
+  musicbrainzContact: "",
+  importMode: "hardlink",
+  importTemplate: null,
+  autoImport: true,
+  removeTorrentAfterImport: false,
+  defaultClientId: null,
+  delayMinutes: 0,
+  maxConcurrentSearches: 3,
+  searchTimeoutMs: 70_000,
+} as const;
+
+describe("readCoreSettings", () => {
+  test("has a default for everything", () => {
+    expect(readCoreSettings(stored({}))).toEqual(DEFAULTS);
+  });
+
+  test("returns stored values in their own types", () => {
+    const settings = readCoreSettings(
+      stored({
+        "app.name": "Shelf",
+        "general.timezone": "Europe/Berlin",
+        "metadata.language": "de-DE",
+        "metadata.musicbrainzContact": "https://example.org",
+        "imports.mode": "copy",
+        "imports.template": "{title}",
+        "downloads.autoImport": "false",
+        "imports.removeTorrentAfterImport": "true",
+        "downloads.defaultClient": "7",
+        "downloads.delayMinutes": "90",
+        "indexers.maxConcurrentSearches": "5",
+        "indexers.searchTimeoutMs": "1000",
+      }),
+    );
+
+    expect(settings).toEqual({
+      appName: "Shelf",
+      timezone: "Europe/Berlin",
+      metadataLanguage: "de-DE",
+      musicbrainzContact: "https://example.org",
+      importMode: "copy",
+      importTemplate: "{title}",
+      autoImport: false,
+      removeTorrentAfterImport: true,
+      defaultClientId: 7,
+      delayMinutes: 90,
+      maxConcurrentSearches: 5,
+      searchTimeoutMs: 1000,
+    });
+  });
+
+  test("falls back to the default for a value it cannot use", () => {
+    const settings = readCoreSettings(
+      stored({
+        "app.name": " ",
+        "general.timezone": "Berlin",
+        "metadata.language": "xx",
+        "imports.mode": "teleport",
+        "downloads.autoImport": "yes",
+        "imports.removeTorrentAfterImport": "yes",
+        "downloads.defaultClient": "first",
+        "downloads.delayMinutes": "-5",
+        "indexers.maxConcurrentSearches": "many",
+        "indexers.searchTimeoutMs": "0",
+      }),
+    );
+
+    expect(settings).toEqual(DEFAULTS);
+  });
+});

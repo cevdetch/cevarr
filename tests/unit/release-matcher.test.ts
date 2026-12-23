@@ -32,7 +32,7 @@ function item(options: {
     monitor: true,
     rootFolderId: null,
     folderPath: "",
-    status: "wanted",
+    originalLanguage: null,
     createdAt: "2024-01-01T00:00:00.000Z",
     updatedAt: "2024-01-01T00:00:00.000Z",
   };

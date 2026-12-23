@@ -11,17 +11,10 @@ import { historyDetails } from "../../ui/history-details";
 import {
   libraryAddErrorPage,
   libraryAddPage,
-  libraryImportFormPage,
   libraryListPage,
-  libraryManualSearchPage,
-  libraryNotFoundCard,
   librarySectionHead,
   subtitlesCell,
 } from "../../ui/library-views";
-
-export function seriesNotFoundCard(itemId: number): string {
-  return libraryNotFoundCard("tv", itemId);
-}
 
 export function seriesAddPage(tmdbApiKeyMasked: string, query?: string | null): string {
   return libraryAddPage("tv", tmdbApiKeyMasked, query ?? null);
@@ -212,58 +205,6 @@ export function seriesConfigurePage(options: SeriesConfigurePageOptions): string
       </form>
     </article>,
   );
-}
-
-export interface ImportFormPageOptions {
-  readonly itemId: number;
-  readonly itemTitle: string;
-  readonly module: "movies" | "tv";
-  readonly downloads: readonly {
-    readonly id: number;
-    readonly releaseTitle: string;
-    readonly status: string;
-    readonly savePath: string;
-  }[];
-  readonly error: string | null;
-}
-
-export function importFormPage(options: ImportFormPageOptions): string {
-  return libraryImportFormPage(options);
-}
-
-export interface ManualSearchPageOptions {
-  readonly itemId: number;
-  readonly itemTitle: string;
-  readonly query: string | null;
-  readonly results: readonly {
-    readonly title: string;
-    readonly resolution: string | null;
-    readonly source: string | null;
-    readonly codec: string | null;
-    readonly hdr: string | null;
-    readonly language: string | null;
-    readonly releaseGroup: string | null;
-    readonly accepted: boolean;
-    readonly customFormatScore: number;
-    readonly matchedFormats: readonly string[];
-    readonly reason: string | null;
-    readonly seeders: number;
-    readonly peers: number;
-    readonly size: number;
-    readonly publishDate: string | null;
-    readonly indexer: string;
-    readonly link: string | null;
-  }[];
-  readonly error: string | null;
-  readonly profile: {
-    readonly name: string;
-    readonly qualities: readonly { readonly resolution: string; readonly source: string }[];
-    readonly cutoff: number;
-  } | null;
-}
-
-export function manualSearchPage(options: ManualSearchPageOptions): string {
-  return libraryManualSearchPage({ module: "tv", ...options });
 }
 
 export interface SeriesListPageItem {
@@ -554,133 +495,5 @@ export function seriesDetailPage(options: {
             )}
       </article>
     </>,
-  );
-}
-
-export function seriesEditPage(options: {
-  readonly itemId: number;
-  readonly itemTitle: string;
-  readonly monitor: boolean;
-  readonly rootFolders: readonly { readonly id: number; readonly path: string }[];
-  readonly qualityProfiles: readonly { readonly id: number; readonly name: string }[];
-  readonly selectedProfileId: number | null;
-  readonly rootFolderId: number | null;
-  readonly error: string | null;
-}): string {
-  const {
-    itemId,
-    itemTitle,
-    monitor,
-    rootFolders,
-    qualityProfiles,
-    selectedProfileId,
-    rootFolderId,
-    error,
-  } = options;
-
-  return asString(
-    <article class="card">
-      {librarySectionHead(`Edit series — ${itemTitle}`, "Library / TV")}
-      {error === null ? undefined : (
-        <p class="form__error" role="alert">
-          {escapeHtml(error)}
-        </p>
-      )}
-      <form method="post" action={`/tv/${String(itemId)}/edit`} class="form form--wide mt-4">
-        <div class="form__field">
-          <label class="form__label" for="monitor">
-            Monitoring
-          </label>
-          <select id="monitor" name="monitor" class="form__control">
-            <option value="true" selected={monitor ? true : undefined}>
-              Monitor for downloads
-            </option>
-            <option value="false" selected={monitor ? undefined : true}>
-              Do not monitor
-            </option>
-          </select>
-        </div>
-        <div class="form__field">
-          <label class="form__label" for="rootFolderId">
-            Root folder
-          </label>
-          <select id="rootFolderId" name="rootFolderId" class="form__control">
-            <option value="">None</option>
-            {rootFolders.map((folder) =>
-              asString(
-                <option
-                  value={String(folder.id)}
-                  selected={folder.id === rootFolderId ? true : undefined}
-                >
-                  {escapeHtml(folder.path)}
-                </option>,
-              ),
-            )}
-          </select>
-        </div>
-        <div class="form__field">
-          <label class="form__label" for="qualityProfileId">
-            Quality profile
-          </label>
-          <select id="qualityProfileId" name="qualityProfileId" class="form__control">
-            <option value="">None</option>
-            {qualityProfiles.map((profile) =>
-              asString(
-                <option
-                  value={String(profile.id)}
-                  selected={profile.id === selectedProfileId ? true : undefined}
-                >
-                  {escapeHtml(profile.name)}
-                </option>,
-              ),
-            )}
-          </select>
-        </div>
-        <div class="form__actions">
-          <button type="submit" class="button button--primary">
-            Save changes
-          </button>
-          <a href={`/tv/${String(itemId)}`} class="button button--ghost">
-            Cancel
-          </a>
-        </div>
-      </form>
-    </article>,
-  );
-}
-
-export function seriesDeletePage(options: {
-  readonly itemId: number;
-  readonly itemTitle: string;
-  readonly error: string | null;
-}): string {
-  const { itemId, itemTitle, error } = options;
-  return asString(
-    <article class="card">
-      {librarySectionHead(`Delete series — ${itemTitle}`, "Library / TV")}
-      {error === null ? undefined : (
-        <p class="form__error" role="alert">
-          {escapeHtml(error)}
-        </p>
-      )}
-      <p class="text-muted">
-        Deleting removes the database rows for this series, its seasons, and its episodes. Files on
-        disk are kept unless you tick the box below. Deleted files cannot be restored.
-      </p>
-      <form method="post" action={`/tv/${String(itemId)}/delete`} class="form mt-4">
-        <label class="checkbox">
-          <input name="deleteFiles" type="checkbox" />
-          <span>Delete files on disk</span>
-        </label>
-        <div class="form__actions">
-          <button type="submit" class="button button--danger">
-            Delete series
-          </button>
-          <a href={`/tv/${String(itemId)}`} class="button button--ghost">
-            Cancel
-          </a>
-        </div>
-      </form>
-    </article>,
   );
 }

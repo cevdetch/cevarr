@@ -65,8 +65,7 @@ describe("ReleasesRepository", () => {
     });
     expect(updated?.name).toBe("TV Standard Updated");
 
-    const deleted = repository.deleteQualityProfile(created.id);
-    expect(deleted).toBe(true);
+    expect(repository.deleteQualityProfile(created.id)).not.toBeNull();
     expect(repository.findQualityProfile(created.id)).toBeNull();
   });
 
@@ -112,10 +111,10 @@ describe("ReleasesRepository", () => {
     expect(repository.findQualityProfile(plain.id)?.qualityDelays).toEqual([0]);
   });
 
-  test("delete returns false for missing profile", () => {
+  test("delete returns null for a missing profile", () => {
     const db = freshDb();
     const repository = createReleasesRepository(db);
-    expect(repository.deleteQualityProfile(999)).toBe(false);
+    expect(repository.deleteQualityProfile(999)).toBeNull();
   });
 
   test("tracks blocklist and item quality profile assignment", () => {

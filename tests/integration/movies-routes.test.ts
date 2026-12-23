@@ -86,6 +86,7 @@ function bootMovies(): { app: ReturnType<typeof createApp>; db: TestDatabase["db
       db: database.db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,
@@ -145,7 +146,6 @@ describe("movies routes", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "",
-      status: "missing",
     });
     library.upsertMovie(item.id, {
       itemId: item.id,
@@ -214,10 +214,10 @@ describe("movies routes", () => {
         posterPath: "",
         provider: "tmdb",
         providerId: String(i),
-        monitor: true,
+        // Unmonitored without a file is missing, monitored is wanted.
+        monitor: i % 2 === 0,
         rootFolderId: null,
         folderPath: "",
-        status: i % 2 === 0 ? "available" : "missing",
       });
     }
 
@@ -227,6 +227,11 @@ describe("movies routes", () => {
     expect(firstHtml).toContain("Movie 3");
     expect(firstHtml).toContain("Movie 5");
     expect(firstHtml).not.toContain("Movie 2");
+
+    const wanted = await getHtml(app, "/movies?filter=wanted");
+    const wantedHtml = await wanted.text();
+    expect(wantedHtml).toContain("Movie 2");
+    expect(wantedHtml).not.toContain("Movie 1");
 
     const second = await getHtml(app, "/movies?offset=2");
     const secondHtml = await second.text();

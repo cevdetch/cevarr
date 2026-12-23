@@ -1,7 +1,8 @@
 import type { Elysia, AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { SettingsService } from "../../core/settings";
-import { createLibraryRepository, type ItemSummary } from "../../core/library/repository";
+import { type ListedItem, withStatus } from "../../core/library/listing";
+import { createLibraryRepository } from "../../core/library/repository";
 import { moduleHref } from "../html";
 import { page } from "./responses";
 import { searchPage } from "./search";
@@ -19,12 +20,13 @@ export function withSearchRoutes(app: AnyElysia, deps: SearchRoutesDeps): AnyEly
       const url = new URL(request.url);
       const query = url.searchParams.get("q") ?? "";
       const trimmed = query.trim();
-      let results: readonly ItemSummary[] = [];
+      let results: readonly ListedItem[] = [];
       if (trimmed.length >= 2) {
         const library = createLibraryRepository(deps.db);
-        results = NAV_ORDER_MODULES.flatMap(
+        const found = NAV_ORDER_MODULES.flatMap(
           (module) => library.findItems({ module, query: trimmed, limit: 50, offset: 0 }).items,
         );
+        results = withStatus(deps.db, found);
       }
       return page(
         deps,

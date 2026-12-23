@@ -91,7 +91,6 @@ function boot(): Harness {
     monitor: true,
     rootFolderId: null,
     folderPath: "",
-    status: "wanted",
   });
 
   return {
@@ -568,7 +567,6 @@ describe("movie jobs", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "",
-      status: "wanted",
     });
     harness.library.upsertSeries(series.id, {
       itemId: series.id,
@@ -656,7 +654,6 @@ describe("movie jobs", () => {
       monitor: true,
       rootFolderId: null,
       folderPath: "/data/media/tv/1399",
-      status: "wanted",
     });
     harness.library.upsertSeries(series.id, {
       itemId: series.id,

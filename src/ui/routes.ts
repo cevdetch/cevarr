@@ -1,6 +1,7 @@
 /* eslint-disable import/max-dependencies -- shell routes compose the core services */
 import type { Elysia, AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
+import { readCoreSettings } from "../core/core-settings";
 import type { Logger } from "../core/logging";
 import type { ModuleManifest, NavEntry } from "../core/modules";
 import type { SettingsService } from "../core/settings";
@@ -27,7 +28,7 @@ export interface ShellRoutesDeps {
   readonly db: Database;
   readonly logger: Logger;
   readonly settings: SettingsService;
-  readonly downloadsService?: Parameters<typeof withUndoRoutes>[1]["downloadsService"];
+  readonly downloadsService: Parameters<typeof withUndoRoutes>[1]["downloadsService"];
   readonly metadata: Parameters<typeof createScanService>[0]["metadata"];
   readonly nav?: readonly NavEntry[];
   readonly modules?: readonly ModuleManifest[];
@@ -40,7 +41,7 @@ function calendarMessage(deps: ShellRoutesDeps, message: string): Response {
 
 export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
   registerModuleNavigation(deps.settings, deps.nav ?? []);
-  const timezone = (): string => deps.settings.get("general.timezone") ?? "UTC";
+  const timezone = (): string => readCoreSettings(deps.settings).timezone;
 
   const shell = app
     .get("/", (): Response =>

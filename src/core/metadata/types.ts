@@ -31,7 +31,19 @@ export interface EpisodeDetails {
   readonly stillPath: string | null;
 }
 
-export interface MovieDetails {
+/** What an item is called in one language, by its code without a region. */
+export interface ItemTitle {
+  readonly language: string;
+  readonly title: string;
+}
+
+export interface OriginalAndTitles {
+  /** The language it was made in, by its code without a region; null when unknown. */
+  readonly originalLanguage: string | null;
+  readonly titles: readonly ItemTitle[];
+}
+
+export interface MovieDetails extends OriginalAndTitles {
   readonly id: string;
   readonly title: string;
   readonly year: number | null;
@@ -43,7 +55,7 @@ export interface MovieDetails {
   readonly certification: string;
 }
 
-export interface SeriesDetails {
+export interface SeriesDetails extends OriginalAndTitles {
   readonly id: string;
   readonly name: string;
   readonly firstAirDate: string | null;

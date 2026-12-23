@@ -1,9 +1,11 @@
 import { grabIfStillWanted } from "./downloads/automatic-grab";
+import { readFileLanguages } from "./import/file-languages";
 import { isLibraryModule, libraryFor, type LibraryModule } from "./libraries";
 import type { JobHandlerDeps } from "./modules";
 import type { Release } from "./indexers/types";
 import { findMonitoredItems, type ItemRow } from "./library/repository";
-import { type GrabTarget, type PlannedGrab, releaseGuid } from "./releases/grab-decision";
+import { type PlannedGrab, releaseGuid } from "./releases/grab-decision";
+import type { GrabTarget } from "./releases/wanted";
 
 export interface RssSyncStats {
   readonly indexersPolled: number;
@@ -137,7 +139,7 @@ function backlogQueries(
     return context.grabDecision.queries(item);
   }
   if (targets.length > EPISODE_QUERY_LIMIT) {
-    return [item.title];
+    return context.grabDecision.queries(item, "");
   }
   const seasonNumbers = new Map(
     context.library.findSeasonsBySeries(item.id).map((row) => [row.id, row.seasonNumber]),
@@ -146,11 +148,14 @@ function backlogQueries(
   return context.library
     .findEpisodesBySeries(item.id)
     .filter((episode) => wanted.has(episode.id))
-    .map((episode) => {
+    .flatMap((episode) => {
       const mapped = episode.tvdbSeasonNumber !== null && episode.tvdbEpisodeNumber !== null;
       const season = mapped ? episode.tvdbSeasonNumber : seasonNumbers.get(episode.seasonId);
       const number = mapped ? episode.tvdbEpisodeNumber : episode.episodeNumber;
-      return `${item.title} S${twoDigits(season ?? 0)}E${twoDigits(number ?? 0)}`;
+      return context.grabDecision.queries(
+        item,
+        `S${twoDigits(season ?? 0)}E${twoDigits(number ?? 0)}`,
+      );
     });
 }
 
@@ -183,7 +188,7 @@ async function backlogSearch(
   module: LibraryModule,
   cursor: { lastItemId: number },
 ): Promise<Record<string, unknown>> {
-  const { library, grabDecision } = context;
+  const { db, library, releases, grabDecision } = context;
   let itemsSearched = 0;
   let releasesFound = 0;
   let grabbed = 0;
@@ -197,6 +202,9 @@ async function backlogSearch(
   for (const item of ordered) {
     if (itemsSearched >= BACKLOG_ITEM_LIMIT || grabbed >= BACKLOG_GRAB_LIMIT) {
       break;
+    }
+    if ((releases.findItemQualityProfile(item.id)?.languages.length ?? 0) > 0) {
+      await readFileLanguages(db, item.id);
     }
     const targets = grabDecision.wantedTargets(item.id);
     if (targets.length === 0) {

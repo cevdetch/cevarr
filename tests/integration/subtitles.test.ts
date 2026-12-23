@@ -13,6 +13,7 @@ import path from "node:path";
 import { connectModuleEvents, createEventBus } from "../../src/core/events";
 import { createMediaFilesRepository } from "../../src/core";
 import type { ModuleContext, PublishEvent } from "../../src/core/modules";
+import { removeRows } from "../../src/core/removed-rows";
 import { createSubtitlesModule, stopSubtitles } from "../../src/modules/subtitles";
 import { SubtitleProviderError } from "../../src/modules/subtitles/opensubtitles-types";
 import { createSubtitleService, type SubtitleService } from "../../src/modules/subtitles/service";
@@ -304,7 +305,7 @@ describe("files on disk", () => {
 
     for (const { itemId, video } of [kept, removed]) {
       unlinkSync(video);
-      app.library.deleteItem(itemId);
+      removeRows(app.db, "items", itemId);
       app.bus.publish("media.deleted", { itemId, paths: [video] });
     }
     await app.service.idle();
@@ -654,7 +655,7 @@ describe("deleting with subtitle rows present", () => {
   test("an item takes its subtitle rows with it", async () => {
     const app = await filled();
 
-    expect(app.library.deleteItem(app.itemId)).toBe(true);
+    expect(removeRows(app.db, "items", app.itemId)).not.toBeNull();
 
     for (const table of ["probes", "searches", "exclusions", "history"]) {
       expect(app.count(`subtitle_${table}`)).toBe(0);

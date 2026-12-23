@@ -2,6 +2,7 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { Elysia, AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
+import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
 import { isMetadataLanguage } from "../../core/metadata/languages";
 import type { ModuleManifest } from "../../core/modules";
@@ -10,6 +11,7 @@ import { createDownloadRepository } from "../../core/downloads/repository";
 import { createQbittorrentAdapter } from "../../core/downloads/qbittorrent";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createLibraryRepository } from "../../core/library/repository";
+import { createWanted } from "../../core/releases/wanted";
 import {
   createReleasesRepository,
   defaultProfileFor,
@@ -17,7 +19,7 @@ import {
   type CustomFormatCondition,
 } from "../../core/releases";
 import { asString, escapeHtml, frameCode } from "../html";
-import { redirectWithFlash } from "../flash";
+import { redirectWithFlash, undoAction } from "../flash";
 import { registerSnapshot } from "../../core/undo";
 import {
   aboutSettings,
@@ -29,6 +31,7 @@ import {
   settingsPage,
   type JobsBridge,
 } from "./settings";
+import { audioLanguageFields, readAudioLanguages } from "./audio-languages";
 import { ladderFields, readLadder } from "./quality-ladder";
 import { errorPage, formValue, page } from "./responses";
 import {
@@ -398,7 +401,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           pathMapping: pathMappingFromForm(form),
           enabled: true,
         });
-        if ((deps.settings.get("downloads.defaultClient") ?? "") === "") {
+        if (readCoreSettings(deps.settings).defaultClientId === null) {
           deps.settings.set("downloads.defaultClient", String(created.id));
         }
       } catch (error) {
@@ -784,15 +787,17 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
                   />
                   <p class="form__hint">
                     Stops upgrades once a file reaches this rank. Rank 1 is the top of the ladder.
+                    Only a better audio language still replaces such a file.
                   </p>
                 </div>
                 <h3 class="card__title">Qualities</h3>
                 {ladderFields(profile)}
                 <p class="form__hint">
-                  Codec, HDR and language preferences are kept from the media-type template. A
-                  rung's delay holds below-cutoff releases of that quality as stopgaps until they
-                  have been seen that long — 0 falls back to the global delay in Download clients.
+                  Codec and HDR preferences are kept from the media-type template. A rung's delay
+                  holds below-cutoff releases of that quality as stopgaps until they have been seen
+                  that long — 0 falls back to the global delay in Download clients.
                 </p>
+                {audioLanguageFields(profile)}
                 <h3 class="card__title">Custom format scores</h3>
                 <div class="table-wrap">
                   <table class="table">
@@ -874,7 +879,13 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         ? Math.max(0, Math.min(qualities.length - 1, Math.trunc(cutoffRaw) - 1))
         : Math.min(profile.cutoff, qualities.length - 1);
       const repository = createReleasesRepository(deps.db);
-      repository.updateQualityProfile(id, { name, cutoff, qualities, qualityDelays });
+      repository.updateQualityProfile(id, {
+        name,
+        cutoff,
+        qualities,
+        qualityDelays,
+        languages: readAudioLanguages(form, profile),
+      });
       const scores = repository
         .listCustomFormats()
         .map((format) => {
@@ -894,10 +905,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const id = Number(params.id);
       const repository = createReleasesRepository(deps.db);
       const profile = repository.findQualityProfile(id);
-      const token =
-        profile === null ? undefined : registerSnapshot({ kind: "qualityProfile", profile });
       const removed = repository.deleteQualityProfile(id);
-      if (!removed) {
+      if (profile === null || removed === null) {
         return errorPage(
           deps,
           "Quality profile not found",
@@ -907,13 +916,12 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           "/settings",
         );
       }
+      const token = registerSnapshot({ kind: "qualityProfile", name: profile.name, removed });
       deps.logger.info("quality profile deleted", { id });
       return redirectWithFlash("/settings?section=quality-profiles", {
         type: "success",
         message: "Quality profile deleted.",
-        ...(token === undefined
-          ? {}
-          : { action: { href: `/undo/${token}`, label: "Undo", method: "post" as const } }),
+        action: { href: `/undo/${token}`, label: "Undo", method: "post" },
       });
     })
     .post("/settings/custom-formats", async ({ request }): Promise<Response> => {
@@ -1158,24 +1166,44 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const moduleField = formValue(form, "module")?.trim() ?? "";
       const scope = isLibraryModule(moduleField) ? moduleField : undefined;
       const library = createLibraryRepository(deps.db);
-      const wantedIds = library.findWantedItemIds(scope);
-      const previous = new Map<number, boolean>(wantedIds.map((id) => [id, true]));
-      const count = library.unmonitorWanted(scope);
-      deps.logger.info("wanted items unmonitored", { module: scope ?? "both", count });
+      const missing = createWanted({ db: deps.db }).missing(scope);
+      const items = missing.filter((target) => target.episodeId === null);
+      const episodes = missing.flatMap(({ episodeId }) => (episodeId === null ? [] : [episodeId]));
+      deps.db.transaction(() => {
+        for (const { itemId } of items) {
+          library.updateItemMonitor(itemId, false);
+        }
+        for (const episodeId of episodes) {
+          library.updateEpisodeMonitor(episodeId, false);
+        }
+      })();
+      deps.logger.info("wanted items unmonitored", {
+        module: scope ?? "both",
+        items: items.length,
+        episodes: episodes.length,
+      });
       const token =
-        count > 0
-          ? registerSnapshot({
+        missing.length === 0
+          ? null
+          : registerSnapshot({
               kind: "monitor",
               module: scope ?? "both",
-              previous,
-            })
-          : undefined;
+              previous: new Map(items.map(({ itemId }) => [itemId, true])),
+              episodes,
+            });
+      const counted = [
+        { count: items.length, noun: "item" },
+        { count: episodes.length, noun: "episode" },
+      ]
+        .filter(({ count }) => count > 0)
+        .map(({ count, noun }) => `${String(count)} wanted ${noun}${count === 1 ? "" : "s"}`);
       return redirectWithFlash("/settings?section=blocklist", {
-        type: "success",
-        message: `Unmonitored ${String(count)} wanted ${count === 1 ? "item" : "items"}.`,
-        ...(token === undefined
-          ? {}
-          : { action: { href: `/undo/${token}`, label: "Undo", method: "post" as const } }),
+        type: missing.length === 0 ? "info" : "success",
+        message:
+          missing.length === 0
+            ? "Nothing is wanted, so nothing was unmonitored."
+            : `Unmonitored ${counted.join(" and ")}.`,
+        ...undoAction(token),
       });
     })
     .get("/settings/about", (): Response =>

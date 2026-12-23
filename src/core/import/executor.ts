@@ -287,7 +287,7 @@ export async function executePlan(
     plan.record?.(fileIds);
 
     downloads.markImported(downloadId);
-    library.updateItemStatus(item.id, "available");
+    library.touchItem(item.id);
     downloads.createHistory({
       itemId: item.id,
       episodeId: episodeId ?? null,

@@ -7,14 +7,9 @@ import type { DownloadService, RestoreResult } from "../../core/downloads/servic
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createLibraryRepository } from "../../core/library/repository";
-import { createMusicRepository } from "../../core/music/repository";
 import { createReleasesRepository } from "../../core/releases";
-import {
-  registerSnapshot,
-  takeSnapshot,
-  type UndoAlbumSnapshot,
-  type UndoDownloadPayload,
-} from "../../core/undo";
+import { restoreRows } from "../../core/removed-rows";
+import { registerSnapshot, takeSnapshot, type UndoDownloadPayload } from "../../core/undo";
 import { redirectWithFlash, type Flash } from "../flash";
 import { errorPage } from "./responses";
 import { libraryFor } from "../../core/libraries";
@@ -23,89 +18,44 @@ export interface UndoRoutesDeps {
   readonly db: Database;
   readonly logger: Logger;
   readonly settings: SettingsService;
-  /**
-   * Downloads service used to replay pause/resume on the client when a
-   * download undo restores a paused/resumed state. Optional for the same
-   * reason DownloadsDeps.downloadsService is: shell-only boots (tests that
-   * never reach the queue) omit it, and the undo then marks locally with
-   * honest copy.
-   */
-  readonly downloadsService?: DownloadService;
+  readonly downloadsService: Pick<DownloadService, "restore">;
 }
 
-/**
- * A successful retry replaces the old row: status "deleted" with error
- * `Replaced by <next title>` (downloads/service.ts). Undo only resets the
- * old row's status — the grabbed replacement is untouched — so detect the
- * replaced row from its error at restore time and say so.
- */
-function replacedByTitle(error: string): string | null {
-  const prefix = "Replaced by ";
-  return error.startsWith(prefix) ? error.slice(prefix.length) : null;
-}
-
-function undoDownloadFlash(
-  snapshot: UndoDownloadPayload,
-  clientConfirmed: boolean | undefined,
-  replacedBy: string | null,
-): Flash {
-  const title = snapshot.releaseTitle;
-  if (snapshot.action === "removed") {
-    return {
-      type: "success",
-      message: `${title} restored to the queue.`,
-    };
+function undoDownloadFlash(snapshot: UndoDownloadPayload): Flash {
+  const { releaseTitle: title, action, previousStatus, replacedBy = null } = snapshot;
+  if (action === "removed") {
+    return { type: "success", message: `${title} restored to the queue.` };
   }
-  if (snapshot.action === "paused") {
-    if (snapshot.previousStatus === "paused") {
-      return {
-        type: "info",
-        message: `${title} was already paused; it stays paused in Cevarr.`,
-      };
-    }
-    if (clientConfirmed !== true) {
-      return {
-        type: "info",
-        message: `${title} marked ${snapshot.previousStatus} in Cevarr, but the client may still be paused. Check the torrent in your download client.`,
-      };
-    }
-    return { type: "success", message: `${title} resumed (was paused).` };
+  if (action === "paused") {
+    return previousStatus === "paused"
+      ? { type: "info", message: `${title} was already paused; it stays paused.` }
+      : { type: "success", message: `${title} resumed (was paused).` };
   }
-  if (snapshot.action === "resumed") {
-    if (snapshot.previousStatus !== "paused") {
-      return {
-        type: "info",
-        message: `${title} marked ${snapshot.previousStatus} in Cevarr.`,
-      };
-    }
-    if (clientConfirmed !== true) {
-      return {
-        type: "info",
-        message: `${title} marked paused in Cevarr, but the client may still be downloading. Check the torrent in your download client.`,
-      };
-    }
-    return { type: "success", message: `${title} paused again.` };
+  if (action === "resumed") {
+    return previousStatus === "paused"
+      ? { type: "success", message: `${title} paused again.` }
+      : { type: "info", message: `${title} marked ${previousStatus} in Cevarr.` };
   }
-  if (snapshot.action === "retried" && replacedBy !== null) {
+  if (replacedBy !== null) {
     return {
       type: "info",
-      message: `${title} restored to ${snapshot.previousStatus} in Cevarr. The replacement release (${replacedBy}) was not removed — check your download client and remove it there if you don't want it.`,
+      message: `${title} restored to ${previousStatus} in Cevarr. The replacement release (${replacedBy}) was not removed. Remove it from the queue if you don't want it.`,
     };
   }
-  return {
-    type: "success",
-    message: `${title} returned to ${snapshot.previousStatus}.`,
-  };
+  return { type: "success", message: `${title} returned to ${previousStatus}.` };
 }
 
-/** Why a removed download stays removed. */
+/** Why a change to a download was not undone. */
 function undoRefusedFlash(
   snapshot: UndoDownloadPayload,
-  result: Exclude<RestoreResult, "restored">,
+  result: Exclude<RestoreResult, "restored" | "gone">,
 ): Flash {
-  const title = snapshot.releaseTitle;
+  const { releaseTitle: title, action } = snapshot;
   if (result === "taken") {
     return { type: "info", message: `${title} is already in the queue again.` };
+  }
+  if (result === "changed") {
+    return { type: "info", message: `${title} was imported or removed meanwhile.` };
   }
   if (result === "missing") {
     return {
@@ -115,61 +65,13 @@ function undoRefusedFlash(
   }
   return {
     type: "error",
-    message: `${title} stays removed: the download client did not take the torrent back. Check that it is reachable, then try again.`,
+    message: `${title} stays ${action}: the download client could not be reached or refused. Check it, then try again.`,
     action: {
       href: `/undo/${registerSnapshot(snapshot)}`,
       label: "Try again",
       method: "post",
     },
   };
-}
-
-/**
- * Replay a pause/resume inverse on the download client, mirroring the
- * forward routes: login then pause/resumeTorrent, logging and continuing
- * locally on failure. Returns true only when the client confirmed.
- */
-async function replayDownloadClientAction(
-  deps: UndoRoutesDeps,
-  input: {
-    readonly downloadId: number;
-    readonly clientId: string;
-    readonly downloadClientId: number;
-    readonly action: "pause" | "resume";
-  },
-): Promise<boolean> {
-  if (deps.downloadsService === undefined) {
-    return false;
-  }
-  try {
-    const adapter = deps.downloadsService.clientAdapter(input.downloadClientId);
-    await adapter.login();
-    await (input.action === "pause"
-      ? adapter.pauseTorrent(input.clientId)
-      : adapter.resumeTorrent(input.clientId));
-    return true;
-  } catch (error) {
-    deps.logger.error("undo download client sync failed", {
-      downloadId: input.downloadId,
-      action: input.action,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return false;
-  }
-}
-
-function restoreAlbum(db: Database, itemId: number, album: UndoAlbumSnapshot): void {
-  const music = createMusicRepository(db);
-  music.saveAlbum(itemId, album);
-  music.saveEditionYears(itemId, album.editionYears);
-  if (album.editionId !== null) {
-    music.saveEdition(
-      itemId,
-      { id: album.editionId, tracks: [...album.tracks] },
-      { label: album.editionLabel, pinned: album.editionPinned },
-    );
-  }
-  createReleasesRepository(db).setItemQualityProfile(itemId, album.qualityProfileId);
 }
 
 export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
@@ -189,69 +91,28 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
 
     switch (snapshot.kind) {
       case "item": {
-        const library = createLibraryRepository(deps.db);
-        const { album } = snapshot;
-        if (
-          album !== undefined &&
-          createMusicRepository(deps.db).findArtist(album.artistId) === null
-        ) {
-          return errorPage(
-            deps,
-            "Undo unavailable",
-            "The artist of this album was removed as well. Add the artist again, then the album.",
-            410,
-            { href: "/music/add", label: "Add an artist" },
-          );
+        const result = restoreRows(deps.db, snapshot.removed);
+        const { basePath, noun } = libraryFor(snapshot.module);
+        if ("refused" in result) {
+          return result.refused === "taken"
+            ? errorPage(
+                deps,
+                "Undo unavailable",
+                `"${snapshot.title}" cannot come back, because the same ${noun} or one of its files was added again meanwhile.`,
+                409,
+                { href: basePath, label: "Open the library" },
+              )
+            : errorPage(
+                deps,
+                "Undo unavailable",
+                "The artist of this album was removed as well. Add the artist again, then the album.",
+                410,
+                { href: "/music/add", label: "Add an artist" },
+              );
         }
-        const restored = library.upsertItem({
-          module: snapshot.item.module,
-          type: snapshot.item.type,
-          title: snapshot.item.title,
-          sortTitle: snapshot.item.sortTitle,
-          year: snapshot.item.year,
-          overview: snapshot.item.overview,
-          posterPath: snapshot.item.posterPath,
-          provider: snapshot.item.provider,
-          providerId: snapshot.item.providerId,
-          monitor: snapshot.item.monitor,
-          rootFolderId: snapshot.item.rootFolderId,
-          folderPath: snapshot.item.folderPath,
-          status: snapshot.item.status,
-        });
-        if (snapshot.module === "movies" && snapshot.movie !== null) {
-          library.upsertMovie(restored.id, snapshot.movie);
-        }
-        if (snapshot.module === "tv" && snapshot.series !== null) {
-          library.upsertSeries(restored.id, {
-            ...snapshot.series,
-            seasons: snapshot.seasons.map((season) => ({
-              seasonNumber: season.seasonNumber,
-              title: season.title,
-              overview: season.overview,
-              posterPath: season.posterPath,
-              monitored: season.monitored,
-              episodes: season.episodes.map((episode) => ({
-                episodeNumber: episode.episodeNumber,
-                absoluteNumber: episode.absoluteNumber,
-                title: episode.title,
-                airDate: episode.airDate,
-                overview: episode.overview,
-                stillPath: episode.stillPath,
-                monitored: episode.monitored,
-                tvdbSeasonNumber: episode.tvdbSeasonNumber,
-                tvdbEpisodeNumber: episode.tvdbEpisodeNumber,
-                tvdbEpisodeId: episode.tvdbEpisodeId,
-              })),
-            })),
-          });
-        }
-        if (album !== undefined) {
-          restoreAlbum(deps.db, restored.id, album);
-        }
-        const backPath = `${libraryFor(snapshot.module).basePath}/${String(restored.id)}`;
-        return redirectWithFlash(backPath, {
+        return redirectWithFlash(`${basePath}/${String(result.id)}`, {
           type: "success",
-          message: `Restored "${snapshot.item.title}".`,
+          message: `Restored "${snapshot.title}".`,
         });
       }
       case "indexer": {
@@ -288,20 +149,19 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         });
       }
       case "qualityProfile": {
-        const repository = createReleasesRepository(deps.db);
-        repository.createQualityProfile({
-          name: snapshot.profile.name,
-          mediaType: snapshot.profile.mediaType,
-          qualities: snapshot.profile.qualities,
-          cutoff: snapshot.profile.cutoff,
-          codecPreference: snapshot.profile.codecPreference,
-          hdrPreference: snapshot.profile.hdrPreference,
-          languages: snapshot.profile.languages,
-          qualityDelays: snapshot.profile.qualityDelays,
-        });
+        const result = restoreRows(deps.db, snapshot.removed);
+        if ("refused" in result) {
+          return errorPage(
+            deps,
+            "Undo unavailable",
+            `Quality profile "${snapshot.name}" cannot come back.`,
+            409,
+            { href: "/settings?section=quality-profiles", label: "Back to quality profiles" },
+          );
+        }
         return redirectWithFlash("/settings?section=quality-profiles", {
           type: "success",
-          message: `Quality profile "${snapshot.profile.name}" restored.`,
+          message: `Quality profile "${snapshot.name}" restored.`,
         });
       }
       case "customFormat": {
@@ -328,6 +188,9 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         for (const [itemId, monitored] of snapshot.previous) {
           library.updateItemMonitor(itemId, monitored);
         }
+        for (const episodeId of snapshot.episodes ?? []) {
+          library.updateEpisodeMonitor(episodeId, true);
+        }
         const path = snapshot.module === "both" ? "/" : libraryFor(snapshot.module).basePath;
         return redirectWithFlash(path, {
           type: "success",
@@ -353,52 +216,8 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         });
       }
       case "download": {
-        const repository = createDownloadRepository(deps.db);
-        const existing = repository.findDownload(snapshot.downloadId);
-        if (existing === null) {
-          return errorPage(deps, "Undo unavailable", "That download no longer exists.", 410, {
-            href: "/queue",
-            label: "Back to queue",
-          });
-        }
-        if (snapshot.action === "removed" && deps.downloadsService !== undefined) {
-          const result = await deps.downloadsService.restore(snapshot.downloadId, {
-            status: snapshot.previousStatus,
-            torrent: snapshot.torrent ?? null,
-          });
-          return redirectWithFlash(
-            "/queue",
-            result === "restored"
-              ? undoDownloadFlash(snapshot, undefined, null)
-              : undoRefusedFlash(snapshot, result),
-          );
-        }
-        let clientConfirmed: boolean | undefined;
-        if (snapshot.action === "paused" && snapshot.previousStatus !== "paused") {
-          clientConfirmed = await replayDownloadClientAction(deps, {
-            downloadId: snapshot.downloadId,
-            clientId: existing.clientId,
-            downloadClientId: existing.downloadClientId,
-            action: "resume",
-          });
-        } else if (
-          snapshot.action === "resumed" &&
-          snapshot.previousStatus === "paused" &&
-          existing.status !== "paused"
-        ) {
-          clientConfirmed = await replayDownloadClientAction(deps, {
-            downloadId: snapshot.downloadId,
-            clientId: existing.clientId,
-            downloadClientId: existing.downloadClientId,
-            action: "pause",
-          });
-        }
-        const replacedBy = snapshot.action === "retried" ? replacedByTitle(existing.error) : null;
-        const updated = repository.updateDownload(snapshot.downloadId, {
-          status: snapshot.previousStatus,
-          ...(replacedBy === null ? {} : { error: "" }),
-        });
-        if (updated === null) {
+        const result = await deps.downloadsService.restore(snapshot);
+        if (result === "gone") {
           return errorPage(deps, "Undo unavailable", "That download no longer exists.", 410, {
             href: "/queue",
             label: "Back to queue",
@@ -406,7 +225,7 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         }
         return redirectWithFlash(
           "/queue",
-          undoDownloadFlash(snapshot, clientConfirmed, replacedBy),
+          result === "restored" ? undoDownloadFlash(snapshot) : undoRefusedFlash(snapshot, result),
         );
       }
       default: {

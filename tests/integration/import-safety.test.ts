@@ -93,7 +93,6 @@ function addItem(
     monitor: true,
     rootFolderId: input.rootFolderId,
     folderPath: "",
-    status: "wanted",
   }).id;
 }
 

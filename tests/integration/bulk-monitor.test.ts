@@ -70,6 +70,7 @@ function bootTv(): { app: ReturnType<typeof createApp>; db: Database } {
       db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,
@@ -114,7 +115,6 @@ function seedSeries(db: Database): number[] {
       monitor: false,
       rootFolderId: null,
       folderPath: "",
-      status: "missing",
     });
     ids.push(item.id);
   }

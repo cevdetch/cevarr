@@ -1,5 +1,5 @@
 /* eslint-disable import/max-dependencies -- integration test composes a full app */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import {
   createApp,
@@ -7,6 +7,7 @@ import {
   createDownloadService,
   createImportPipeline,
   createIndexerRegistry,
+  createMediaFilesRepository,
   createLogger,
   createModuleRegistry,
   createReleasesRepository,
@@ -15,7 +16,6 @@ import {
   loadConfig,
   runMigrations,
   type Logger,
-  type DownloadService,
 } from "../../src/core";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
@@ -23,12 +23,22 @@ import { registerSnapshot, setSnapshotCreatedAtForTests, takeSnapshot } from "..
 import { ALL_MODULES } from "../../src/modules";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
 import { withShellRoutes } from "../../src/ui/routes";
+import { startFakeClient } from "../fixtures/download-client";
 import { createTestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
 
 const databases: Database[] = [];
+const fakeClient = startFakeClient();
+
+beforeEach(() => {
+  fakeClient.reset();
+});
+
+afterAll(async () => {
+  await fakeClient.stop();
+});
 
 afterEach(() => {
   for (const db of databases.splice(0)) {
@@ -40,37 +50,6 @@ function quietLogger(): Logger {
   return createLogger({ level: "error", sink: discardLogLine });
 }
 
-interface FakeAdapterCalls {
-  readonly resumed: string[];
-  readonly paused: string[];
-}
-
-function fakeDownloadsService(calls: FakeAdapterCalls, failClient = false): DownloadService {
-  const adapter = {
-    login: async (): Promise<void> => {
-      if (failClient) throw new Error("client unreachable");
-    },
-    pauseTorrent: async (hash: string): Promise<void> => {
-      calls.paused.push(hash);
-    },
-    resumeTorrent: async (hash: string): Promise<void> => {
-      calls.resumed.push(hash);
-    },
-  };
-  return {
-    clientAdapter: () => adapter as never,
-    retryDownload: async (): Promise<{
-      grabbed: boolean;
-      releaseTitle: string | null;
-      reason: string | null;
-    }> => ({
-      grabbed: false,
-      releaseTitle: null,
-      reason: null,
-    }),
-  } as unknown as DownloadService;
-}
-
 function flashMessageFromCookie(setCookie: string): { type: string; message: string } {
   const cookiePart = setCookie.split(";")[0] ?? "";
   const decoded = decodeURIComponent(cookiePart);
@@ -78,10 +57,7 @@ function flashMessageFromCookie(setCookie: string): { type: string; message: str
   return JSON.parse(value) as { type: string; message: string };
 }
 
-function bootAll(options?: {
-  readonly downloadsService?: DownloadService;
-  readonly omitDownloadsServiceFromShell?: boolean;
-}): { app: ReturnType<typeof createApp>; db: Database } {
+function bootAll(): { app: ReturnType<typeof createApp>; db: Database } {
   const database = createTestDatabase("cevarr-undo-persistent-");
   const { db } = database;
   databases.push(db);
@@ -103,16 +79,14 @@ function bootAll(options?: {
   const indexers = createIndexerRegistry(db, logger, settings);
   const releases = createReleasesRepository(db);
   const downloads = createDownloadRepository(db);
-  const downloadsService =
-    options?.downloadsService ??
-    createDownloadService({
-      db,
-      downloads,
-      library,
-      releases,
-      settings,
-      logger,
-    });
+  const downloadsService = createDownloadService({
+    db,
+    downloads,
+    library,
+    releases,
+    settings,
+    logger,
+  });
   const importPipeline = createImportPipeline({ db, downloads, library, settings });
   const app = createApp({ db, logger, version: "0.1.0" });
   app.use(
@@ -120,7 +94,7 @@ function bootAll(options?: {
       db,
       logger,
       settings,
-      ...(options?.omitDownloadsServiceFromShell === true ? {} : { downloadsService }),
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,
@@ -175,13 +149,14 @@ function seedDownload(db: Database): { id: number; releaseTitle: string } {
   downloads.createDownloadClient({
     name: "Test Client",
     type: "qbittorrent",
-    baseUrl: "http://localhost:8080",
+    baseUrl: fakeClient.url,
     username: "admin",
     password: "admin",
     categoryMap: [],
     pathMapping: [],
     enabled: true,
   });
+  fakeClient.torrents.set("hash-undo", { hash: "hash-undo", state: "downloading", progress: 0.5 });
   const download = downloads.createDownload({
     itemId: null,
     episodeId: null,
@@ -206,6 +181,59 @@ function undoTokenFromCookie(setCookie: string): string {
   }
   return match.groups.token;
 }
+
+describe("undo of a removal", () => {
+  test("a movie keeps its file and profile, and is not wanted again", async () => {
+    const { app, db } = bootAll();
+    const library = createLibraryRepository(db);
+    const releases = createReleasesRepository(db);
+    const files = createMediaFilesRepository(db);
+    const { id } = library.upsertItem({
+      module: "movies",
+      type: "movie",
+      title: "Kept",
+      sortTitle: "Kept",
+      year: 2020,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "kept",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "",
+    });
+    releases.setItemQualityProfile(id, 2);
+    files.createMediaFile({
+      itemId: id,
+      path: "/movies/Kept.1080p.BluRay.mkv",
+      relativePath: "Kept.1080p.BluRay.mkv",
+      size: 1,
+      quality: "1080p BluRay",
+      codec: null,
+      hdr: null,
+      language: null,
+      releaseGroup: null,
+      sourceDownloadId: null,
+    });
+
+    const deleted = await app.handle(
+      new Request(`http://localhost/movies/${String(id)}/delete`, {
+        method: "POST",
+        body: new URLSearchParams(),
+      }),
+    );
+    expect(library.findItemById(id)).toBeNull();
+    const token = undoTokenFromCookie(deleted.headers.get("set-cookie") ?? "");
+    const undone = await app.handle(
+      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
+    );
+
+    expect(undone.headers.get("location")).toBe(`/movies/${String(id)}`);
+    expect(files.findMediaFilesByItem(id)).toHaveLength(1);
+    expect(releases.findItemQualityProfile(id)?.id).toBe(2);
+    expect(testGrabDecision(db).wantedTargets(id)).toEqual([]);
+  });
+});
 
 describe("undo persistent safety net", () => {
   test("TTL expiry: snapshot disappears from store and undo returns 410", async () => {
@@ -249,8 +277,7 @@ describe("undo persistent safety net", () => {
   });
 
   test("queue pause undo restores previous status", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const { id } = seedDownload(db);
 
     const pause: Response = await app.handle(
@@ -269,12 +296,11 @@ describe("undo persistent safety net", () => {
     );
     expect(undo.status).toBe(303);
     expect(downloads.findDownload(id)?.status).toBe("grabbed");
-    expect(calls.resumed).toContain("hash-undo");
+    expect(fakeClient.resumed).toContain("hash-undo");
   });
 
   test("queue resume undo restores previous status", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const { id } = seedDownload(db);
 
     const downloads = createDownloadRepository(db);
@@ -294,7 +320,7 @@ describe("undo persistent safety net", () => {
     );
     expect(undo.status).toBe(303);
     expect(downloads.findDownload(id)?.status).toBe("paused");
-    expect(calls.paused).toContain("hash-undo");
+    expect(fakeClient.paused).toContain("hash-undo");
   });
 
   test("queue undo band survives the flash cookie expiring", async () => {
@@ -440,8 +466,7 @@ describe("undo persistent safety net", () => {
   });
 
   test("queue pause undo resumes in the client and says so", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const { id } = seedDownload(db);
 
     const pause: Response = await app.handle(
@@ -454,15 +479,14 @@ describe("undo persistent safety net", () => {
       new Request(`http://localhost/undo/${token}`, { method: "POST" }),
     );
     expect(undo.status).toBe(303);
-    expect(calls.resumed).toContain("hash-undo");
+    expect(fakeClient.resumed).toContain("hash-undo");
     const flash = flashMessageFromCookie(undo.headers.get("set-cookie") ?? "");
     expect(flash.type).toBe("success");
     expect(flash.message).toContain("resumed (was paused)");
   });
 
   test("queue resume undo pauses in the client and says so", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const { id } = seedDownload(db);
     const downloads = createDownloadRepository(db);
     downloads.updateDownload(id, { status: "paused" });
@@ -478,72 +502,21 @@ describe("undo persistent safety net", () => {
       new Request(`http://localhost/undo/${token}`, { method: "POST" }),
     );
     expect(undo.status).toBe(303);
-    expect(calls.paused).toContain("hash-undo");
+    expect(fakeClient.paused).toContain("hash-undo");
     const flash = flashMessageFromCookie(undo.headers.get("set-cookie") ?? "");
     expect(flash.type).toBe("success");
     expect(flash.message).toContain("paused again");
   });
 
-  test("queue pause undo with unreachable client marks locally without claiming resume", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({
-      downloadsService: fakeDownloadsService(calls, true),
-    });
-    const { id } = seedDownload(db);
-
-    const pause: Response = await app.handle(
-      new Request(`http://localhost/queue/${String(id)}/pause`, { method: "POST" }),
-    );
-    expect(pause.status).toBe(303);
-
-    const token = undoTokenFromCookie(pause.headers.get("set-cookie") ?? "");
-    const undo: Response = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-    );
-    expect(undo.status).toBe(303);
-    const downloads = createDownloadRepository(db);
-    expect(downloads.findDownload(id)?.status).toBe("grabbed");
-    const flash = flashMessageFromCookie(undo.headers.get("set-cookie") ?? "");
-    expect(flash.message).toContain("marked");
-    expect(flash.message).toContain("may still be paused");
-    expect(flash.message).not.toContain("resumed (was paused)");
-  });
-
-  test("queue resume undo with unreachable client marks locally without claiming pause", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({
-      downloadsService: fakeDownloadsService(calls, true),
-    });
-    const { id } = seedDownload(db);
-    const downloads = createDownloadRepository(db);
-    downloads.updateDownload(id, { status: "paused" });
-
-    const resume: Response = await app.handle(
-      new Request(`http://localhost/queue/${String(id)}/resume`, { method: "POST" }),
-    );
-    expect(resume.status).toBe(303);
-
-    const token = undoTokenFromCookie(resume.headers.get("set-cookie") ?? "");
-    const undo: Response = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-    );
-    expect(undo.status).toBe(303);
-    expect(downloads.findDownload(id)?.status).toBe("paused");
-    const flash = flashMessageFromCookie(undo.headers.get("set-cookie") ?? "");
-    expect(flash.message).toContain("may still be downloading");
-    expect(flash.message).not.toContain("paused again");
-  });
-
   test("queue pause with confirmed client keeps the paused flash", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const { id } = seedDownload(db);
 
     const pause: Response = await app.handle(
       new Request(`http://localhost/queue/${String(id)}/pause`, { method: "POST" }),
     );
     expect(pause.status).toBe(303);
-    expect(calls.paused).toContain("hash-undo");
+    expect(fakeClient.paused).toContain("hash-undo");
     const downloads = createDownloadRepository(db);
     expect(downloads.findDownload(id)?.status).toBe("paused");
     const flash = flashMessageFromCookie(pause.headers.get("set-cookie") ?? "");
@@ -552,41 +525,8 @@ describe("undo persistent safety net", () => {
     expect(undoTokenFromCookie(pause.headers.get("set-cookie") ?? "")).toBeTruthy();
   });
 
-  test("queue pause with unreachable client marks locally with honest copy and undo still works", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({
-      downloadsService: fakeDownloadsService(calls, true),
-    });
-    const { id, releaseTitle } = seedDownload(db);
-
-    const pause: Response = await app.handle(
-      new Request(`http://localhost/queue/${String(id)}/pause`, { method: "POST" }),
-    );
-    expect(pause.status).toBe(303);
-    expect(calls.paused).toHaveLength(0);
-    const downloads = createDownloadRepository(db);
-    expect(downloads.findDownload(id)?.status).toBe("paused");
-    const flash = flashMessageFromCookie(pause.headers.get("set-cookie") ?? "");
-    expect(flash.type).toBe("info");
-    expect(flash.message).toContain(releaseTitle);
-    expect(flash.message).toContain("marked paused in Cevarr");
-    expect(flash.message).toContain("may still be downloading");
-    expect(flash.message).not.toBe("Download paused.");
-    expect(flash.message).not.toContain("Download paused.");
-
-    const token = undoTokenFromCookie(pause.headers.get("set-cookie") ?? "");
-    const undo: Response = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-    );
-    expect(undo.status).toBe(303);
-    expect(downloads.findDownload(id)?.status).toBe("grabbed");
-    const undoFlash = flashMessageFromCookie(undo.headers.get("set-cookie") ?? "");
-    expect(undoFlash.message).toContain("may still be paused");
-  });
-
   test("queue resume with confirmed client keeps the resumed flash", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const { id } = seedDownload(db);
     const downloads = createDownloadRepository(db);
     downloads.updateDownload(id, { status: "paused" });
@@ -595,7 +535,7 @@ describe("undo persistent safety net", () => {
       new Request(`http://localhost/queue/${String(id)}/resume`, { method: "POST" }),
     );
     expect(resume.status).toBe(303);
-    expect(calls.resumed).toContain("hash-undo");
+    expect(fakeClient.resumed).toContain("hash-undo");
     expect(downloads.findDownload(id)?.status).toBe("downloading");
     const flash = flashMessageFromCookie(resume.headers.get("set-cookie") ?? "");
     expect(flash.type).toBe("success");
@@ -603,61 +543,8 @@ describe("undo persistent safety net", () => {
     expect(undoTokenFromCookie(resume.headers.get("set-cookie") ?? "")).toBeTruthy();
   });
 
-  test("queue resume with unreachable client marks locally with honest copy and undo still works", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({
-      downloadsService: fakeDownloadsService(calls, true),
-    });
-    const { id, releaseTitle } = seedDownload(db);
-    const downloads = createDownloadRepository(db);
-    downloads.updateDownload(id, { status: "paused" });
-
-    const resume: Response = await app.handle(
-      new Request(`http://localhost/queue/${String(id)}/resume`, { method: "POST" }),
-    );
-    expect(resume.status).toBe(303);
-    expect(calls.resumed).toHaveLength(0);
-    expect(downloads.findDownload(id)?.status).toBe("downloading");
-    const flash = flashMessageFromCookie(resume.headers.get("set-cookie") ?? "");
-    expect(flash.type).toBe("info");
-    expect(flash.message).toContain(releaseTitle);
-    expect(flash.message).toContain("marked downloading in Cevarr");
-    expect(flash.message).toContain("may still be paused");
-    expect(flash.message).not.toBe("Download resumed.");
-    expect(flash.message).not.toContain("Download resumed.");
-
-    const token = undoTokenFromCookie(resume.headers.get("set-cookie") ?? "");
-    const undo: Response = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-    );
-    expect(undo.status).toBe(303);
-    expect(downloads.findDownload(id)?.status).toBe("paused");
-    const undoFlash = flashMessageFromCookie(undo.headers.get("set-cookie") ?? "");
-    expect(undoFlash.message).toContain("may still be downloading");
-  });
-
-  test("queue pause undo without a downloads service marks locally with honest copy", async () => {
-    const { app, db } = bootAll({ omitDownloadsServiceFromShell: true });
-    const { id } = seedDownload(db);
-
-    const pause: Response = await app.handle(
-      new Request(`http://localhost/queue/${String(id)}/pause`, { method: "POST" }),
-    );
-    expect(pause.status).toBe(303);
-
-    const token = undoTokenFromCookie(pause.headers.get("set-cookie") ?? "");
-    const undo: Response = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-    );
-    expect(undo.status).toBe(303);
-    const flash = flashMessageFromCookie(undo.headers.get("set-cookie") ?? "");
-    expect(flash.message).toContain("may still be paused");
-    expect(flash.message).not.toContain("resumed (was paused)");
-  });
-
   test("queue retry undo restores previous status without a client call", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const { id } = seedDownload(db);
     const downloads = createDownloadRepository(db);
     downloads.updateDownload(id, { status: "failed" });
@@ -673,8 +560,8 @@ describe("undo persistent safety net", () => {
     );
     expect(undo.status).toBe(303);
     expect(downloads.findDownload(id)?.status).toBe("failed");
-    expect(calls.paused).toHaveLength(0);
-    expect(calls.resumed).toHaveLength(0);
+    expect(fakeClient.paused).toHaveLength(0);
+    expect(fakeClient.resumed).toHaveLength(0);
     const flash = flashMessageFromCookie(undo.headers.get("set-cookie") ?? "");
     expect(flash.message).toContain("returned to failed");
   });
@@ -694,6 +581,7 @@ describe("undo persistent safety net", () => {
       releaseTitle: "Old Release",
       previousStatus: "failed",
       action: "retried",
+      replacedBy: "The Replacement Release",
     });
 
     const undo: Response = await app.handle(
@@ -708,12 +596,10 @@ describe("undo persistent safety net", () => {
     expect(flash.message).toContain("restored to failed in Cevarr");
     expect(flash.message).toContain("The Replacement Release");
     expect(flash.message).toContain("was not removed");
-    expect(flash.message).toContain("download client");
   });
 
   test("queue retried-undo without replacement keeps success copy", async () => {
-    const calls: FakeAdapterCalls = { resumed: [], paused: [] };
-    const { app, db } = bootAll({ downloadsService: fakeDownloadsService(calls) });
+    const { app, db } = bootAll();
     const { id } = seedDownload(db);
     const downloads = createDownloadRepository(db);
     downloads.updateDownload(id, { status: "failed", error: "" });

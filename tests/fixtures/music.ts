@@ -154,7 +154,6 @@ export function seedAlbum(
     monitor: true,
     rootFolderId,
     folderPath: "",
-    status: "wanted",
   });
   music.saveAlbum(id, {
     artistId: artist.id,

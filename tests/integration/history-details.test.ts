@@ -86,6 +86,7 @@ function bootAll(): { app: ReturnType<typeof createApp>; db: TestDatabase["db"] 
       db: database.db,
       logger,
       settings,
+      downloadsService,
       metadata,
       nav: registry.nav,
       modules: registry.modules,
@@ -110,7 +111,7 @@ function bootAll(): { app: ReturnType<typeof createApp>; db: TestDatabase["db"] 
       }),
     );
   }
-  app.use(downloadsRoutes({ logger, settings, library, downloads }));
+  app.use(downloadsRoutes({ logger, settings, library, downloads, downloadsService }));
 
   return { app, db: database.db };
 }
@@ -165,7 +166,6 @@ function createTvItem(
     monitor: true,
     rootFolderId: rootFolder.id,
     folderPath: "",
-    status: "wanted",
   });
   downloads.createHistory({
     itemId: item.id,
@@ -196,7 +196,6 @@ function createMovieItem(
     monitor: true,
     rootFolderId: rootFolder.id,
     folderPath: "",
-    status: "wanted",
   });
   downloads.createHistory({
     itemId: item.id,
@@ -280,7 +279,6 @@ function bootFailureItem(
     monitor: true,
     rootFolderId: rootFolder.id,
     folderPath: "",
-    status: "missing",
   });
   downloads.createDownloadClient({
     name: "Main Client",

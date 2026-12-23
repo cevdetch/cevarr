@@ -1,5 +1,6 @@
-import { toLanguageCode } from "./languages";
-import type { ExistingSubtitle, SubtitleVariant, SubtitleWish } from "./types";
+import { toLanguageCode } from "../../core/languages";
+import type { SubtitleVariant } from "../../core/matroska";
+import type { ExistingSubtitle, SubtitleWish } from "./types";
 
 export interface Sidecar extends ExistingSubtitle {
   readonly name: string;

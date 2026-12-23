@@ -131,6 +131,13 @@ export function flashCookie(flash: Flash): string {
   )}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${String(FLASH_MAX_AGE_SECONDS)}`;
 }
 
+/** The Undo button of a message, when the change can be undone. */
+export function undoAction(token: string | null): Pick<Flash, "action"> {
+  return token === null
+    ? {}
+    : { action: { href: `/undo/${token}`, label: "Undo", method: "post" } };
+}
+
 export function clearFlashCookie(): string {
   return `${FLASH_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 }

@@ -1,3 +1,4 @@
+import { readCoreSettings } from "../core/core-settings";
 import type { NavEntry } from "../core/modules";
 import type { SettingsService } from "../core/settings";
 import { flashBanner } from "./flash";
@@ -189,7 +190,7 @@ function documentPage(options: {
 
 export function shellPage(body: string, options: ShellOptions): string {
   const { title, active, subtitle, flash, settings } = options;
-  const appName = settings?.get("app.name") ?? "Cevarr";
+  const appName = settings === undefined ? "Cevarr" : readCoreSettings(settings).appName;
   const navigation = navigationFor(options);
   const addHref = addTargetHref(navigation);
   const flashHtml = flash ? flashBanner(flash) : "";

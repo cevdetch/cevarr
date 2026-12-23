@@ -15,7 +15,7 @@ function messageOf(error: unknown): string {
 
 /** The finished downloads of an album by hand: which edition, and which file is which track. */
 export function importRoutes(context: MusicDeps, service: MusicService): AnyElysia {
-  const { settings, logger, library, downloads, importPipeline } = context;
+  const { settings, logger, library, downloads, downloadsService, importPipeline } = context;
 
   function finished(itemId: number): readonly DownloadRow[] {
     return downloads.listDownloads({ itemId, status: "completed" });
@@ -99,7 +99,7 @@ export function importRoutes(context: MusicDeps, service: MusicService): AnyElys
         if (edition === undefined) {
           throw new Error("MusicBrainz no longer lists that edition.");
         }
-        const { files: placed } = await importPipeline.importDownload(download.id, {
+        const { files: placed } = await downloadsService.importDownload(download.id, {
           sourcePath: download.savePath,
           choice: { editionId: edition.id, tracks },
         });

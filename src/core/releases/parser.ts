@@ -1,3 +1,5 @@
+import { languageName } from "../languages";
+import { readReleaseAudio, type ReleaseAudio } from "./release-audio";
 import type { ParsedRelease, Quality } from "./types";
 
 const RESOLUTION_PATTERN =
@@ -33,18 +35,7 @@ const HDR_PATTERNS: [RegExp, string][] = [
   [/\bsdr\b/iu, "SDR"],
 ];
 
-const LANGUAGE_PATTERNS: [RegExp, string][] = [
-  [/\bmulti\b/iu, "MULTI"],
-  [/\benglish\b|\ben\b/iu, "English"],
-  [/\bjapanese\b|\bjap\b|\bja\b/iu, "Japanese"],
-  [/\bchinese\b|\bzh\b/iu, "Chinese"],
-  [/\bkorean\b|\bko\b/iu, "Korean"],
-  [/\bgerman\b|\bde\b/iu, "German"],
-  [/\bfrench\b|\bfr\b/iu, "French"],
-  [/\bspanish\b|\bes\b/iu, "Spanish"],
-  [/\brussian\b|\bru\b/iu, "Russian"],
-  [/\bitalian\b|\bit\b/iu, "Italian"],
-  [/\bportuguese\b|\bpt\b/iu, "Portuguese"],
+const SPOKEN_PATTERNS: [RegExp, string][] = [
   [/\bsubs?\b/iu, "Subbed"],
   [/\bdub\b/iu, "Dubbed"],
 ];
@@ -79,6 +70,17 @@ function normalizeSource(source: string): string {
   return source;
 }
 
+function languageLabel(title: string, { languages, multi }: ReleaseAudio): string | null {
+  const [first] = languages;
+  if (first === undefined || /\bmulti\b/iu.test(title)) {
+    if (multi) {
+      return "MULTI";
+    }
+    return firstMatch(SPOKEN_PATTERNS, title);
+  }
+  return languageName(first);
+}
+
 export function parseRelease(title: string): ParsedRelease {
   const resolutionMatch = RESOLUTION_PATTERN.exec(title);
   let resolution: string | null = null;
@@ -107,7 +109,7 @@ export function parseRelease(title: string): ParsedRelease {
 
   const hdr = firstMatch(HDR_PATTERNS, title);
 
-  const language = firstMatch(LANGUAGE_PATTERNS, title);
+  const audio = readReleaseAudio(title);
 
   // Release group: trailing -GROUP or -group at the end of the title.
   let releaseGroup: string | null = null;
@@ -151,7 +153,8 @@ export function parseRelease(title: string): ParsedRelease {
     source,
     codec,
     hdr,
-    language,
+    language: languageLabel(title, audio),
+    audio,
     releaseGroup,
     season,
     episode,

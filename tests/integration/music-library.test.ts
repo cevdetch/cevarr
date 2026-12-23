@@ -7,6 +7,7 @@ import { runMigrations } from "../../src/core/migrations";
 import { musicBrainzUserAgent } from "../../src/core/music/client";
 import { editionLabel, loadAlbum, pinEdition } from "../../src/core/music/editions";
 import { createMusicRepository, type MusicRepository } from "../../src/core/music/repository";
+import { removeRows } from "../../src/core/removed-rows";
 import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { ARTIST_ID, edition, fakeMusicBrainz, releaseGroup, track } from "../fixtures/music";
@@ -63,7 +64,6 @@ function setup(): Setup {
     monitor: true,
     rootFolderId: null,
     folderPath: "",
-    status: "wanted",
   });
   music.saveAlbum(item.id, {
     artistId: artist.id,
@@ -116,7 +116,7 @@ describe("music repository", () => {
   });
 
   test("an artist goes only after its albums, and an item takes everything along", () => {
-    const { db, library, music, artistId, itemId } = setup();
+    const { db, music, artistId, itemId } = setup();
     music.saveEdition(itemId, standard, { label: "", pinned: false });
     const file = createMediaFilesRepository(db).createMediaFile({
       itemId,
@@ -134,7 +134,7 @@ describe("music repository", () => {
     expect(music.listArtists()[0]).toMatchObject({ albums: 1, owned: 1 });
 
     expect(music.deleteArtist(artistId)).toBe(false);
-    expect(library.deleteItem(itemId)).toBe(true);
+    expect(removeRows(db, "items", itemId)).not.toBeNull();
     expect(music.listTracks(itemId)).toEqual([]);
     expect(music.deleteArtist(artistId)).toBe(true);
     expect(db.query("SELECT * FROM artist_releases").all()).toEqual([]);

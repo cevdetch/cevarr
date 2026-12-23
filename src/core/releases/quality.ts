@@ -111,16 +111,6 @@ export function hdrPreferenceRank(profile: QualityProfile, hdr: string | null): 
   return index === -1 ? profile.hdrPreference.length : index;
 }
 
-export function languageMatches(profile: QualityProfile, language: string | null): boolean {
-  if (profile.languages.length === 0) {
-    return true;
-  }
-  if (language === null) {
-    return false;
-  }
-  return profile.languages.some((required) => required.toLowerCase() === language.toLowerCase());
-}
-
 /** The quality profile a library module uses until one is configured. */
 export function defaultProfileFor(module: LibraryModule): QualityProfile {
   return {

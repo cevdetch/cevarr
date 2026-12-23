@@ -2,7 +2,7 @@
 import { namedEpisodes } from "../../core";
 import type { Logger } from "../../core/logging";
 import { createSourceHttp, readLimited } from "./http";
-import { languageMeets } from "./languages";
+import { languageMeets } from "../../core/languages";
 import {
   type SubtitleDownload,
   type SubtitleProvider,

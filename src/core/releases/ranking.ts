@@ -1,6 +1,7 @@
 import type { ParsedRelease, RankedRelease, RankingOptions } from "./types";
 import type { Release } from "../indexers/types";
-import { findQuality, languageMatches } from "./quality";
+import { audioStanding } from "./audio-standing";
+import { findQuality } from "./quality";
 import { parseReleaseFor } from "./rules";
 import { scoreCustomFormats } from "./formats";
 
@@ -20,6 +21,13 @@ function compareRanked(left: RankedRelease, right: RankedRelease, options: Ranki
   // Accepted releases sort before rejected ones.
   if (left.accepted !== right.accepted) {
     return left.accepted ? -1 : 1;
+  }
+
+  // A better audio language outranks any quality.
+  const leftAudio = left.audio?.best ?? Number.MAX_SAFE_INTEGER;
+  const rightAudio = right.audio?.best ?? Number.MAX_SAFE_INTEGER;
+  if (leftAudio !== rightAudio) {
+    return leftAudio - rightAudio;
   }
 
   // Higher ladder position (lower qualityIndex) sorts first.
@@ -69,9 +77,13 @@ function compareRanked(left: RankedRelease, right: RankedRelease, options: Ranki
 }
 
 export function rankRelease(release: Release, options: RankingOptions): RankedRelease {
-  const { profile, blocklistedTitles } = options;
+  const { profile, originalLanguage, blocklistedTitles } = options;
   const parsed = parseReleaseFor(profile.mediaType, release.title);
   const quality = qualityOfParsed(parsed);
+  const audio = audioStanding(
+    { languages: profile.languages, original: originalLanguage },
+    parsed.audio,
+  );
   let reason: string | null = null;
   let accepted = false;
   let meetsCutoff = false;
@@ -84,14 +96,13 @@ export function rankRelease(release: Release, options: RankingOptions): RankedRe
   } else {
     qualityIndex = findQuality(profile, quality);
     meetsCutoff = qualityIndex !== -1 && qualityIndex <= profile.cutoff;
-    const languageOk = languageMatches(profile, parsed.language);
-    accepted = qualityIndex !== -1 && meetsCutoff && languageOk;
+    accepted = qualityIndex !== -1 && meetsCutoff && audio !== null;
     if (!accepted) {
       if (qualityIndex === -1) {
         reason = "Quality not in profile";
       } else if (!meetsCutoff) {
         reason = REASON_BELOW_CUTOFF;
-      } else if (!languageOk) {
+      } else if (audio === null) {
         reason = REASON_LANGUAGE;
       }
     }
@@ -104,6 +115,7 @@ export function rankRelease(release: Release, options: RankingOptions): RankedRe
     parsed,
     quality,
     qualityIndex,
+    audio,
     meetsCutoff,
     accepted,
     reason,

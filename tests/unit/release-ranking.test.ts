@@ -5,7 +5,6 @@ import {
   defaultProfileFor,
   defaultTvProfile,
   findQuality,
-  languageMatches,
   meetsCutoff,
   rankReleases,
   qualityRank,
@@ -37,6 +36,7 @@ function release(title: string, overrides?: Partial<Release>): Release {
 function options(profile = defaultTvProfile()): Parameters<typeof rankReleases>[1] {
   return {
     profile,
+    originalLanguage: "en",
     blocklistedTitles: new Set(),
     indexerPriority: () => 0,
     now: () => new Date(),
@@ -119,7 +119,7 @@ describe("quality ranking", () => {
   test("rejects releases whose language is not allowed", () => {
     const profile = {
       ...defaultTvProfile(),
-      languages: ["English"],
+      languages: ["en"],
     };
     const ranked = rankReleases(
       [release("Movie.2023.1080p.WEB-DL.Japanese-GROUP")],
@@ -129,16 +129,23 @@ describe("quality ranking", () => {
     expect(ranked[0]?.reason).toBe(REASON_LANGUAGE);
   });
 
-  test("languageMatches returns true when no languages required", () => {
-    expect(languageMatches(defaultTvProfile(), null)).toBe(true);
-    expect(languageMatches(defaultTvProfile(), "English")).toBe(true);
-  });
-
-  test("languageMatches returns false when required language missing", () => {
-    const profile = { ...defaultTvProfile(), languages: ["English"] };
-    expect(languageMatches(profile, null)).toBe(false);
-    expect(languageMatches(profile, "Japanese")).toBe(false);
-    expect(languageMatches(profile, "English")).toBe(true);
+  test("a better audio language outranks a better quality, and a possible one comes between", () => {
+    const profile = { ...defaultMovieProfile(), languages: ["fr", "original"] };
+    const ranked = rankReleases(
+      [
+        release("Film.2023.2160p.BluRay-A"),
+        release("Film.2023.MULTi.1080p.BluRay-B"),
+        release("Film.2023.FRENCH.1080p.WEB-DL-C"),
+        release("Film.2023.GERMAN.2160p.BluRay-D"),
+      ],
+      options(profile),
+    );
+    expect(ranked.map((entry) => [entry.release.title.slice(-1), entry.reason])).toEqual([
+      ["C", null],
+      ["B", null],
+      ["A", null],
+      ["D", REASON_LANGUAGE],
+    ]);
   });
 
   test("tie-breaks by indexer priority then seeders", () => {

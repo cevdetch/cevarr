@@ -1,8 +1,5 @@
 /* eslint-disable import/max-dependencies -- the service joins the catalogue, the library and grabs */
-import { readdirSync, rmdirSync, unlinkSync } from "node:fs";
-import path from "node:path";
 import { grabIfStillWanted } from "../../core/downloads/automatic-grab";
-import { createMediaFilesRepository } from "../../core/import/repository";
 import type { Release } from "../../core/indexers/types";
 import { libraryFor } from "../../core/libraries";
 import type { ArtistHit, Edition, MusicBrainzClient } from "../../core/metadata/musicbrainz";
@@ -48,7 +45,6 @@ export interface MusicService {
   /** Back to the edition Cevarr picks itself. */
   readonly unpinEdition: (itemId: number) => Promise<void>;
   readonly searchAlbum: (itemId: number) => Promise<SearchOutcome>;
-  readonly deleteAlbum: (itemId: number, deleteFiles: boolean) => Promise<boolean>;
   /** Albums that were added but whose tracks were never read. */
   readonly loadMissing: (limit: number) => Promise<number>;
   /** Resolves when nothing is being read in the background. */
@@ -73,26 +69,9 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Removes a folder with nothing but the cover left, and the artist folder once it is empty. */
-function removeAlbumFolder(folder: string): void {
-  try {
-    const names = readdirSync(folder);
-    if (names.every((name) => /^cover\.\w+$/u.test(name))) {
-      for (const name of names) {
-        unlinkSync(path.join(folder, name));
-      }
-      rmdirSync(folder);
-      rmdirSync(path.dirname(folder));
-    }
-  } catch {
-    // The folder is gone or still in use.
-  }
-}
-
 export function createMusicService(context: MusicDeps): MusicService {
   const { db, library, logger, releases, grabDecision } = context;
   const music = createMusicRepository(db);
-  const mediaFiles = createMediaFilesRepository(db);
   let background: Promise<void> = Promise.resolve();
 
   function musicbrainz(): MusicBrainzClient {
@@ -192,7 +171,6 @@ export function createMusicService(context: MusicDeps): MusicService {
           monitor: true,
           rootFolderId: artist.rootFolderId,
           folderPath: "",
-          status: "wanted",
         });
         music.saveAlbum(id, {
           artistId,
@@ -348,34 +326,6 @@ export function createMusicService(context: MusicDeps): MusicService {
     unpinEdition: async (itemId): Promise<void> => {
       music.unpinEdition(itemId);
       await loadAlbum(editionDeps(), itemId, { urgent: true });
-    },
-
-    deleteAlbum: async (itemId, deleteFiles): Promise<boolean> => {
-      if (music.findAlbum(itemId) === null) {
-        return false;
-      }
-      const paths = deleteFiles
-        ? mediaFiles.findMediaFilesByItem(itemId).map((file) => file.path)
-        : [];
-      if (deleteFiles) {
-        // Torrent first: the library files are links to the same data.
-        await context.downloadsService.deleteForItem(itemId, true);
-        for (const file of paths) {
-          try {
-            unlinkSync(file);
-          } catch {
-            // The file is already gone.
-          }
-        }
-        for (const folder of new Set(paths.map((file) => path.dirname(file)))) {
-          removeAlbumFolder(folder);
-        }
-      }
-      const deleted = library.deleteItem(itemId);
-      if (paths.length > 0) {
-        context.publish?.("media.deleted", { itemId, paths });
-      }
-      return deleted;
     },
 
     loadMissing: async (limit): Promise<number> => {

@@ -3,10 +3,11 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  type RandomAccessReader,
+  readAudioLanguages,
   readSubtitleTracks,
   readSubtitleTracksFromFile,
-} from "../../../src/modules/subtitles/matroska";
-import type { RandomAccessReader } from "../../../src/modules/subtitles/types";
+} from "../../src/core/matroska";
 
 const encoder = new TextEncoder();
 
@@ -74,6 +75,7 @@ const LANGUAGE_BCP47 = hex("22B59D");
 const NAME = hex("536E");
 const FLAG_FORCED = hex("55AA");
 const FLAG_HEARING_IMPAIRED = hex("55AB");
+const FLAG_COMMENTARY = hex("55AF");
 const FLAG_ENABLED = hex("B9");
 const VOID = hex("EC");
 
@@ -128,6 +130,45 @@ async function variants(...entries: Uint8Array[]): Promise<string[] | undefined>
   const found = await read(trackFile(...entries));
   return found?.map((entry) => entry.variant);
 }
+
+function audio(...fields: Uint8Array[]): Uint8Array {
+  return element(TRACK_ENTRY, uint(TRACK_TYPE, 2), text(CODEC_ID, "A_AAC"), ...fields);
+}
+
+describe("matroska audio languages", () => {
+  test("names each language once, without its region", async () => {
+    const content = trackFile(
+      video,
+      track(text(LANGUAGE, "spa")),
+      audio(text(LANGUAGE, "fra")),
+      audio(text(LANGUAGE_BCP47, "fr-CA")),
+      audio(text(LANGUAGE, "eng")),
+    );
+    expect(await readAudioLanguages(reader(content))).toEqual(["fr", "en"]);
+  });
+
+  test("leaves out commentary and disabled tracks", async () => {
+    const german = text(LANGUAGE, "ger");
+    const content = trackFile(
+      audio(text(LANGUAGE, "jpn")),
+      audio(german, uint(FLAG_COMMENTARY, 1)),
+      audio(german, text(NAME, "Director's Commentary")),
+      audio(german, disabled),
+    );
+    expect(await readAudioLanguages(reader(content))).toEqual(["ja"]);
+  });
+
+  test("does not take a track without a language for English", async () => {
+    const undetermined = text(LANGUAGE, "und");
+    const content = trackFile(audio(), audio(undetermined));
+    expect(await readAudioLanguages(reader(content))).toEqual([null]);
+  });
+
+  test("is null for anything else", async () => {
+    const empty = reader(zeros);
+    expect(await readAudioLanguages(empty)).toBeNull();
+  });
+});
 
 describe("matroska subtitle tracks", () => {
   test("lists enabled subtitle tracks and skips the others", async () => {

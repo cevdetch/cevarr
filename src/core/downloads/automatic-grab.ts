@@ -23,7 +23,10 @@ export async function grabIfStillWanted(
   const wanted = context.grabDecision
     .wantedTargets(target.itemId)
     .some(
-      (entry) => entry.episodeId === target.episodeId && entry.upgradeFrom === target.upgradeFrom,
+      (entry) =>
+        entry.episodeId === target.episodeId &&
+        entry.upgradeFrom === target.upgradeFrom &&
+        entry.languageFrom === target.languageFrom,
     );
   if (!wanted) {
     return null;

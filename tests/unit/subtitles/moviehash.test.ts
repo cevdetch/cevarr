@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { movieHash, movieHashOfFile } from "../../../src/modules/subtitles/moviehash";
-import type { RandomAccessReader } from "../../../src/modules/subtitles/types";
+import type { RandomAccessReader } from "../../../src/core/matroska";
 
 function reader(bytes: Uint8Array): RandomAccessReader {
   return {

@@ -26,6 +26,7 @@ const WORDS: Record<
 const FILTER_LABELS: Record<string, string> = {
   all: "All",
   monitored: "Monitored",
+  wanted: "Wanted",
   missing: "Missing",
   downloading: "Downloading",
 };
@@ -396,21 +397,6 @@ export function libraryAddErrorPage(module: LibraryModule, message: string): str
   );
 }
 
-export function libraryNotFoundCard(module: LibraryModule, itemId: number): string {
-  const itemLabel = module === "tv" ? "Series" : "Movie";
-  const backLabel = module === "tv" ? "Back to TV" : "Back to movies";
-  return asString(
-    <article class="card">
-      <p class="error-code">404</p>
-      <h2 class="card__title">{itemLabel} not found</h2>
-      <p class="text-muted">Frame {frameCode(itemId)} is not in the library.</p>
-      <a href={`/${module}`} class="button button--primary">
-        {backLabel}
-      </a>
-    </article>,
-  );
-}
-
 export interface LibraryImportFormPageOptions {
   readonly itemId: number;
   readonly itemTitle: string;
@@ -426,93 +412,61 @@ export interface LibraryImportFormPageOptions {
 
 export function libraryImportFormPage(options: LibraryImportFormPageOptions): string {
   const { itemId, itemTitle, module, downloads, error } = options;
-  const itemLabel = module === "tv" ? "series" : "film";
-  const itemLabelTitle = itemLabel.charAt(0).toUpperCase() + itemLabel.slice(1);
-  const rows = downloads
-    .map((download) =>
-      asString(
-        <tr>
-          <td class="table__mono">{frameCode(download.id)}</td>
-          <td>{escapeHtml(download.releaseTitle)}</td>
-          <td>{badge(download.status)}</td>
-          <td>
-            <form method="post" action={`/${module}/${String(itemId)}/import`}>
-              <input name="downloadId" value={String(download.id)} type="hidden" />
-              <input name="sourcePath" value={download.savePath} type="hidden" />
-              <button type="submit" class="button button--small">
-                Import
-              </button>
-            </form>
-          </td>
-        </tr>,
-      ),
-    )
-    .join("");
-
-  return asString(
-    <article class="card">
-      {librarySectionHead(`Manual import — ${itemTitle}`, "Library / Import")}
-      {error === null ? undefined : (
-        <p class="form__error" role="alert" id="import-source-path-error">
-          {escapeHtml(error)}
-        </p>
-      )}
-      <p class="text-muted">
-        Enter the completed download's source path and import it into the library. Cevarr copies the
-        files to the item's root folder and records the quality.
-      </p>
-      <form
-        method="post"
-        action={`/${module}/${String(itemId)}/import`}
-        class="form form--wide mt-4"
-      >
+  const { basePath, noun } = libraryFor(module);
+  const base = `${basePath}/${String(itemId)}`;
+  const forms = downloads.map((download) => {
+    const field = `source-path-${String(download.id)}`;
+    return asString(
+      <form method="post" action={`${base}/import`} class="form form--wide mt-4">
+        <input name="downloadId" value={String(download.id)} type="hidden" />
         <div class="form__field">
-          <label class="form__label" for="sourcePath">
-            Source path
+          <label class="form__label" for={field}>
+            {escapeHtml(download.releaseTitle)}
           </label>
           <input
-            id="sourcePath"
+            id={field}
             name="sourcePath"
             class="form__control"
             required
-            aria-invalid={error === null ? undefined : "true"}
-            aria-describedby={error === null ? undefined : "import-source-path-error"}
+            value={escapeHtml(download.savePath)}
+            aria-describedby={`${field}-hint`}
             placeholder={`e.g. ${WORDS[module].path}`}
           />
-          <p class="form__hint">A file or a directory. Directories are imported recursively.</p>
+          <p class="form__hint" id={`${field}-hint`}>
+            A file or a directory, as Cevarr sees it. Directories are read with everything in them.
+          </p>
         </div>
-        <input name="downloadId" value="" type="hidden" />
         <div class="form__actions">
           <button type="submit" class="button button--primary">
             Import
           </button>
         </div>
-      </form>
-      <h3 class="form__legend mt-4">Completed downloads</h3>
-      {rows === ""
-        ? asString(
-            <p class="text-muted">
-              No completed downloads for this item. Wait for the queue, or import from a path above.
-            </p>,
-          )
+      </form>,
+    );
+  });
+
+  return asString(
+    <article class="card">
+      {librarySectionHead(`Manual import — ${itemTitle}`, "Library / Import")}
+      {error === null ? undefined : (
+        <p class="form__error" role="alert">
+          {escapeHtml(error)}
+        </p>
+      )}
+      {forms.length === 0
+        ? emptyState({
+            title: "Nothing to import",
+            description: `No download of this ${noun} is waiting to be imported. Files that are already in the library folder are found by a scan.`,
+          })
         : asString(
-            <div class="table-wrap">
-              <table class="table">
-                <thead>
-                  <tr>
-                    <th>#</th>
-                    <th>Release</th>
-                    <th>Status</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>{rows}</tbody>
-              </table>
-            </div>,
+            <p class="text-muted">
+              These downloads are complete. Cevarr places the files in the root folder of the {noun}{" "}
+              and records their quality.
+            </p>,
           )}
+      {forms}
       <p class="form__hint mt-4">
-        <a href={`/${module}/${String(itemId)}`}>Back to {itemLabelTitle}</a> ·{" "}
-        <a href={`/${module}`}>Back to {WORDS[module].back}</a>
+        <a href={base}>Back to {noun}</a> · <a href={basePath}>Back to {WORDS[module].back}</a>
       </p>
     </article>,
   );

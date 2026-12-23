@@ -117,7 +117,6 @@ function addItem(harness: Harness, module: "movies" | "tv", title: string): numb
     monitor: true,
     rootFolderId: null,
     folderPath: "",
-    status: "wanted",
   }).id;
 }
 

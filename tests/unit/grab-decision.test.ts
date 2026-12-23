@@ -48,6 +48,7 @@ interface EpisodeSeed {
 interface FileSeed {
   readonly name: string;
   readonly quality?: string | null;
+  readonly language?: string;
   /** Episode numbers of season 1 the file is linked to; none for an unlinked file. */
   readonly episodes?: readonly number[];
   readonly sourceDownloadId?: number;
@@ -157,7 +158,6 @@ function addItem(h: Harness, module: "movies" | "tv", title: string): number {
     monitor: true,
     rootFolderId: null,
     folderPath: "",
-    status: "available",
   }).id;
 }
 
@@ -215,7 +215,7 @@ function addFile(h: Harness, itemId: number, seed: FileSeed): void {
     quality: seed.quality ?? null,
     codec: null,
     hdr: null,
-    language: null,
+    language: seed.language ?? null,
     releaseGroup: null,
     sourceDownloadId: seed.sourceDownloadId ?? null,
   });
@@ -605,7 +605,7 @@ describe("grab decision: repeats and ambiguity", () => {
     const h = boot();
     const id = addItem(h, "movies", "The Film");
     h.settings.set("downloads.delayMinutes", "30");
-    strictMovieProfile(h.releases, { itemId: id, languages: ["English"] });
+    strictMovieProfile(h.releases, { itemId: id, languages: ["en"] });
     const german = release("The.Film.1999.German.1080p.WEB-DL");
     h.seenReleases.mark(h.lowId, german.title);
     age(h, german.title, 60);
@@ -613,5 +613,154 @@ describe("grab decision: repeats and ambiguity", () => {
     const plan = h.decision.plan("movies", [german]);
 
     expect(plan).toEqual({ grabs: [], held: [] });
+  });
+});
+
+/** An English film whose profile looks for a French dub first. */
+function dubbed(language: string, quality = "2160p BluRay"): { h: Harness; id: number } {
+  const h = boot();
+  const id = addItem(h, "movies", "The Film");
+  h.db.query("UPDATE items SET original_language = 'en' WHERE id = ?").run(id);
+  strictMovieProfile(h.releases, { itemId: id, languages: ["fr", "original"] });
+  addFile(h, id, { name: "film.mkv", quality, language });
+  return { h, id };
+}
+
+function plannedFilms(h: Harness, ...names: string[]): string[] {
+  const found = names.map((name) => release(`The.Film.1999.${name}`));
+  return titles(h.decision.plan("movies", found));
+}
+
+describe("grab decision: audio languages", () => {
+  test("the original is replaced once the dub appears, and then kept", () => {
+    const { h } = dubbed("en");
+    expect(plannedFilms(h, "2160p.BluRay")).toEqual([]);
+    expect(plannedFilms(h, "FRENCH.2160p.BluRay")).toEqual(["The.Film.1999.FRENCH.2160p.BluRay"]);
+
+    const { h: done, id } = dubbed("en,fr");
+    expect(done.decision.wantedTargets(id)).toEqual([]);
+  });
+
+  test("a release that may hold the dub is no reason to replace a file", () => {
+    const { h } = dubbed("en");
+    expect(plannedFilms(h, "MULTi.2160p.BluRay")).toEqual([]);
+    expect(plannedFilms(h, "MULTi.VFF.2160p.BluRay")).toHaveLength(1);
+  });
+
+  test("a better quality never costs the dub", () => {
+    const { h } = dubbed("fr", "1080p WEB-DL");
+    expect(plannedFilms(h, "2160p.BluRay")).toEqual([]);
+    expect(plannedFilms(h, "FRENCH.2160p.BluRay")).toHaveLength(1);
+  });
+
+  test("a dub below the cutoff does not replace a file", () => {
+    const { h } = dubbed("en");
+    h.settings.set("downloads.delayMinutes", "30");
+    const dub = release("The.Film.1999.FRENCH.1080p.WEB-DL");
+    h.seenReleases.mark(h.lowId, dub.title);
+    age(h, dub.title, 60);
+    expect(h.decision.plan("movies", [dub])).toEqual({ grabs: [], held: [] });
+  });
+
+  test("a stand-in for a failed dub is no original again", () => {
+    const { h, id } = dubbed("en");
+    const failed = "The.Film.1999.FRENCH.2160p.BluRay-A";
+    addDownload(h, id, { title: failed, status: "failed" });
+    const original = release("The.Film.1999.2160p.BluRay-B");
+    const dub = release("The.Film.1999.FRENCH.2160p.BluRay-C");
+    const options = { currentTitle: failed, excludeTitles: new Set<string>() };
+    expect(h.decision.replacement(id, { ...options, releases: [original] })).toBeNull();
+    expect(h.decision.replacement(id, { ...options, releases: [original, dub] })).toBe(dub);
+  });
+});
+
+/** A Japanese item with titles in four languages, whose profile takes these. */
+function translatedItem(h: Harness, module: "movies" | "tv", languages: readonly string[]): number {
+  const title = module === "tv" ? "The Show" : "Spirited Away";
+  const id = addItem(h, module, title);
+  const item = h.library.findItemById(id);
+  if (item === null) {
+    throw new Error("expected the item");
+  }
+  h.library.upsertItem({
+    ...item,
+    originalLanguage: "ja",
+    titles: [
+      { language: "ja", title: "Sen to Chihiro" },
+      { language: "en", title },
+      { language: "fr", title: "Le Voyage de Chihiro" },
+      { language: "de", title: "Chihiros Reise ins Zauberland" },
+    ],
+  });
+  const profile = h.releases.createQualityProfile({
+    name: `Dubbed ${module}`,
+    mediaType: module,
+    qualities: [
+      { resolution: "2160p", source: "BluRay" },
+      { resolution: "1080p", source: "BluRay" },
+    ],
+    codecPreference: [],
+    hdrPreference: [],
+    languages,
+    cutoff: 1,
+  });
+  h.releases.setItemQualityProfile(id, profile.id);
+  return id;
+}
+
+describe("grab decision: translated titles", () => {
+  test("a film is found by its title in a chosen or the original language", () => {
+    const h = boot();
+    const id = translatedItem(h, "movies", ["de"]);
+    const names = (...found: string[]): string[] =>
+      titles(
+        h.decision.plan(
+          "movies",
+          found.map((name) => release(name)),
+          { itemId: id },
+        ),
+      );
+
+    const german = "Chihiros.Reise.ins.Zauberland.1999.German.2160p.BluRay-A";
+    expect(names(german)).toEqual([german]);
+    expect(names("Sen.to.Chihiro.1999.German.2160p.BluRay-B")).toHaveLength(1);
+    // Neither a language that is not chosen nor a title without its year is enough.
+    expect(names("Le.Voyage.de.Chihiro.1999.German.2160p.BluRay-C")).toEqual([]);
+    expect(names("Sen.to.Chihiro.German.2160p.BluRay-D")).toEqual([]);
+  });
+
+  test("a series is found by its other title, and another one by its own first", () => {
+    const h = boot();
+    const id = addSeries(h, [{ number: 1 }]);
+    translatedItem(h, "tv", ["de"]);
+    const name = "Chihiros.Reise.ins.Zauberland.S01E01.German.1080p.BluRay";
+    expect(h.decision.plan("tv", [release(name)]).grabs[0]?.target.itemId).toBe(id);
+
+    addItem(h, "tv", "Chihiros Reise ins Zauberland");
+    expect(h.decision.plan("tv", [release(name)]).grabs).toEqual([]);
+  });
+
+  test("searches ask for the own title and at most two others", () => {
+    const h = boot();
+    const id = translatedItem(h, "movies", ["de", "fr"]);
+    const item = h.library.findItemById(id);
+    if (item === null) {
+      throw new Error("expected the film");
+    }
+    expect(h.decision.queries(item)).toEqual([
+      "Spirited Away 1999",
+      "Chihiros Reise ins Zauberland 1999",
+      "Le Voyage de Chihiro 1999",
+    ]);
+    expect(h.decision.queries(item, "S01E02")[1]).toBe("Chihiros Reise ins Zauberland S01E02");
+    h.releases.setItemQualityProfile(id, null);
+    expect(h.decision.queries(item, "")).toEqual(["Spirited Away"]);
+  });
+
+  test("a release found by two searches is planned once", () => {
+    const h = boot();
+    addItem(h, "movies", "The Film");
+    const found = release("The.Film.1999.2160p.BluRay");
+    expect(h.decision.plan("movies", [found, { ...found }]).grabs[0]?.fallbacks).toEqual([]);
   });
 });

@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { createLogger } from "../../../src/core/logging";
-import { languageMeets, SUBTITLE_LANGUAGES } from "../../../src/modules/subtitles/languages";
+import { languageMeets } from "../../../src/core/languages";
+import { SUBTITLE_LANGUAGES } from "../../../src/modules/subtitles/languages";
 import type {
   SubtitleProvider,
   SubtitleSearchRequest,

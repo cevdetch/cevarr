@@ -9,7 +9,9 @@ import { createLogger, type Logger } from "../../src/core/logging";
 import { createSettingsService } from "../../src/core/settings";
 import { runMigrations } from "../../src/core/migrations";
 import { withShellRoutes } from "../../src/ui/routes";
+import { testDownloadsService } from "../fixtures/downloads-service";
 import { createTestDatabase } from "../fixtures/database";
+import { addSeries } from "../fixtures/series";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
 
@@ -38,8 +40,10 @@ function shellApp(): {
     { key: "metadata.language", default: "en-US" },
     { key: "metadata.tmdbApiKey", default: "", secret: true },
   ]);
-  const app = createApp({ db, logger: quietLogger(), version: "0.1.0" });
-  app.use(withShellRoutes(app, { db, logger: quietLogger(), settings, metadata: {} as never }));
+  const logger = quietLogger();
+  const downloadsService = testDownloadsService(db, settings, logger);
+  const app = createApp({ db, logger, version: "0.1.0" });
+  app.use(withShellRoutes(app, { db, logger, settings, downloadsService, metadata: {} as never }));
   return { app, db };
 }
 
@@ -74,7 +78,6 @@ function addWantedMovie(db: Database, providerId: string): number {
     monitor: true,
     rootFolderId: null,
     folderPath: `/data/media/movies/${providerId}`,
-    status: "wanted",
   }).id;
 }
 
@@ -155,60 +158,42 @@ describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
     expect(releases.isBlocklisted("Kept.Release")).toBe(true);
   });
 
-  test("POST /settings/library/unmonitor-wanted unmonitors wanted items across modules", async () => {
+  test("unmonitoring what is wanted leaves series monitored, and undo restores exactly it", async () => {
     const { app, db } = shellApp();
     const library = createLibraryRepository(db);
     const movieId = addWantedMovie(db, "hk-movie");
-    const series = library.upsertItem({
-      module: "tv",
-      type: "series",
-      title: "Series hk-series",
-      sortTitle: "Series hk-series",
-      year: 2024,
-      overview: "",
-      posterPath: "",
-      provider: "tmdb",
-      providerId: "hk-series",
-      monitor: true,
-      rootFolderId: null,
-      folderPath: "/data/media/tv/hk-series",
-      status: "wanted",
-    });
+    const series = addSeries(library, "Show", ["2020-01-01", "2020-01-08", "2999-01-01"]);
+    const [first = 0, second = 0, future = 0] = series.episodeIds;
+    library.updateEpisodeMonitor(second, false);
+    const monitored = (): readonly number[] =>
+      library
+        .findEpisodesBySeries(series.id)
+        .filter((episode) => episode.monitored)
+        .map((episode) => episode.id);
 
-    const response = await postForm(app, "/settings/library/unmonitor-wanted", {
-      module: "both",
-    });
+    const response = await postForm(app, "/settings/library/unmonitor-wanted", { module: "both" });
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toContain("/settings?section=blocklist");
+    const flash = decodeURIComponent(response.headers.get("set-cookie") ?? "");
+    expect(flash).toContain("Unmonitored 1 wanted item and 1 wanted episode.");
     expect(library.findItemById(movieId)?.monitor).toBe(false);
-    expect(library.findItemById(series.id)?.monitor).toBe(false);
+    expect(library.findItemById(series.id)?.monitor).toBe(true);
+    expect(monitored()).toEqual([future]);
+
+    const undo = /\/undo\/[\w-]+/u.exec(flash)?.[0] ?? "";
+    await postForm(app, undo, {});
+    expect(library.findItemById(movieId)?.monitor).toBe(true);
+    expect(monitored()).toEqual([first, future]);
   });
 
   test("POST /settings/library/unmonitor-wanted scopes to the chosen module", async () => {
     const { app, db } = shellApp();
     const library = createLibraryRepository(db);
     const movieId = addWantedMovie(db, "hk-scope-movie");
-    const series = library.upsertItem({
-      module: "tv",
-      type: "series",
-      title: "Series hk-scope-series",
-      sortTitle: "Series hk-scope-series",
-      year: 2024,
-      overview: "",
-      posterPath: "",
-      provider: "tmdb",
-      providerId: "hk-scope-series",
-      monitor: true,
-      rootFolderId: null,
-      folderPath: "/data/media/tv/hk-scope-series",
-      status: "wanted",
-    });
+    const series = addSeries(library, "Scoped", ["2020-01-01"]);
 
-    const response = await postForm(app, "/settings/library/unmonitor-wanted", {
-      module: "tv",
-    });
-    expect(response.status).toBe(303);
-    expect(library.findItemById(series.id)?.monitor).toBe(false);
+    await postForm(app, "/settings/library/unmonitor-wanted", { module: "tv" });
+    expect(library.findEpisodesBySeries(series.id)[0]?.monitored).toBe(false);
     expect(library.findItemById(movieId)?.monitor).toBe(true);
   });
 

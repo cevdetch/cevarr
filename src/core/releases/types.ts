@@ -1,5 +1,7 @@
 import type { Release } from "../indexers/types";
 import type { LibraryModule } from "../libraries";
+import type { AudioStanding } from "./audio-standing";
+import type { ReleaseAudio } from "./release-audio";
 
 export type MediaType = LibraryModule;
 
@@ -14,7 +16,9 @@ export interface ParsedRelease {
   readonly source: string | null;
   readonly codec: string | null;
   readonly hdr: string | null;
+  /** The language custom formats look at: the first one named, or "MULTI". */
   readonly language: string | null;
+  readonly audio: ReleaseAudio;
   readonly releaseGroup: string | null;
   readonly season: number | null;
   readonly episode: number | null;
@@ -30,6 +34,7 @@ export interface QualityProfile {
   readonly qualities: readonly Quality[];
   readonly codecPreference: readonly string[];
   readonly hdrPreference: readonly string[];
+  /** Audio languages, best first; ones that are not listed are not taken. Empty takes any. */
   readonly languages: readonly string[];
   // Index into qualities at which the cutoff sits.
   readonly cutoff: number;
@@ -105,6 +110,8 @@ export interface RankedRelease {
   readonly parsed: ParsedRelease;
   readonly quality: Quality | null;
   readonly qualityIndex: number | null;
+  /** How well its audio languages fit the profile; null when none of them does. */
+  readonly audio: AudioStanding | null;
   readonly meetsCutoff: boolean;
   readonly accepted: boolean;
   readonly reason: string | null;
@@ -115,6 +122,8 @@ export interface RankedRelease {
 
 export interface RankingOptions {
   readonly profile: QualityProfile;
+  /** The original language of the item, null when unknown. */
+  readonly originalLanguage: string | null;
   readonly blocklistedTitles: Set<string>;
   readonly indexerPriority: (indexer: string) => number;
   readonly now: () => Date;

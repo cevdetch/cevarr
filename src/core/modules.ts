@@ -162,7 +162,7 @@ export interface DownloadsDeps {
   readonly settings: SettingsService;
   readonly library: LibraryRepository;
   readonly downloads: DownloadRepository;
-  readonly downloadsService?: DownloadService;
+  readonly downloadsService: DownloadService;
   /**
    * Enabled module manifests (or ids) so the queue empty state can offer the
    * right library. Optional for test fakes; omitted means both libraries.

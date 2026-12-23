@@ -187,6 +187,46 @@ describe("metadata language", () => {
   });
 });
 
+describe("original language and titles", () => {
+  test("come from the translations, without regions and without repeats", async () => {
+    const { client, requests } = freshClient(
+      Response.json({
+        id: 1,
+        title: "Spirited Away",
+        original_title: "千と千尋の神隠し",
+        original_language: "ja",
+        translations: {
+          translations: [
+            { iso_639_1: "en", iso_3166_1: "US", data: { title: "Spirited Away" } },
+            { iso_639_1: "pt", iso_3166_1: "PT", data: { title: "A Viagem de Chihiro" } },
+            { iso_639_1: "pt", iso_3166_1: "BR", data: { title: "A Viagem de Chihiro" } },
+            { iso_639_1: "da", iso_3166_1: "DK", data: { title: "" } },
+          ],
+        },
+      }),
+    );
+    const { originalLanguage, titles } = await client.getMovie("1");
+    expect(requests[0]).toContain("translations");
+    expect(originalLanguage).toBe("ja");
+    expect(titles).toEqual([
+      { language: "ja", title: "千と千尋の神隠し" },
+      { language: "en", title: "Spirited Away" },
+      { language: "pt", title: "A Viagem de Chihiro" },
+    ]);
+  });
+
+  test.each([
+    ["cn", "zh"],
+    ["xx", null],
+    ["", null],
+  ])("a series in %p is in %p", async (language, expected) => {
+    const page = { id: 1, name: "Series", original_name: "Series", original_language: language };
+    const { client } = freshClient(Response.json(page));
+    const { originalLanguage } = await client.getSeries("1");
+    expect(originalLanguage).toBe(expected);
+  });
+});
+
 describe("TMDB client", () => {
   test("maps search movies results", async () => {
     const { client, requests } = freshClient(
@@ -276,6 +316,8 @@ describe("TMDB client", () => {
       releaseDate: "1999-03-31",
       studio: "Warner Bros.",
       certification: "",
+      originalLanguage: null,
+      titles: [{ language: "en", title: "The Matrix" }],
     });
   });
 

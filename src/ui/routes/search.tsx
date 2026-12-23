@@ -1,10 +1,10 @@
-import type { ItemSummary } from "../../core/library/repository";
+import type { ListedItem } from "../../core/library/listing";
 import { asString, badge, emptyState, escapeHtml, frameCode, moduleHref } from "../html";
 import { libraryFor, NAV_ORDER_MODULES } from "../../core/libraries";
 
 export interface SearchPageOptions {
   readonly query: string;
-  readonly results: readonly ItemSummary[];
+  readonly results: readonly ListedItem[];
 }
 
 export function searchPage(options: SearchPageOptions): string {
