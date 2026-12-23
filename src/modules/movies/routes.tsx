@@ -3,7 +3,7 @@
 import type { MoviesDeps } from "../../core/modules";
 import type { Release } from "../../core/indexers/types";
 import { registerSnapshot } from "../../core/undo";
-import { htmlPage } from "../../ui/layout";
+import { hasModulePage, htmlPage } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
 import { asString, escapeHtml } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
@@ -404,6 +404,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         detail: { ...detail, item: { ...detail.item, status: derivedStatus } },
         error: null,
         clientNames,
+        subtitles: hasModulePage(context.settings, "/subtitles"),
       });
       return htmlPage(body, {
         title: detail.item.title,

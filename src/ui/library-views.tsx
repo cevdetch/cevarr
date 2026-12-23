@@ -22,6 +22,24 @@ export function libraryFilterUrl(options: {
   return `/${module}?${params.toString()}`;
 }
 
+/** The cell that leads from a media file to its subtitles. */
+export function subtitlesCell(file: {
+  readonly id: number;
+  readonly relativePath: string;
+}): string {
+  return asString(
+    <td>
+      <a
+        class="button button--small"
+        href={`/subtitles/files/${String(file.id)}`}
+        aria-label={escapeHtml(`Open subtitles of ${file.relativePath}`)}
+      >
+        Open
+      </a>
+    </td>,
+  );
+}
+
 export function librarySectionHead(title: string, meta: string): string {
   return asString(
     <div class="section-head">

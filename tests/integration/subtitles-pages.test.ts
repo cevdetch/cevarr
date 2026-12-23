@@ -453,6 +453,27 @@ describe("subtitle pages in the application", () => {
     }
   });
 
+  test("a title's page links the subtitles of its files", async () => {
+    const { send, library } = await bootApp();
+    const itemId = library.addMovie("Arrival");
+    await library.importVideo(itemId);
+
+    const html = await text(send(`/movies/${String(itemId)}`));
+
+    const { id } = videoOf(library.db, itemId);
+    expect(html).toContain(`href="/subtitles/files/${String(id)}"`);
+  });
+
+  test("a title's page has no such link without the module", async () => {
+    const { send, library } = await bootApp(["tv", "movies"]);
+    const itemId = library.addMovie("Arrival");
+    await library.importVideo(itemId);
+
+    const html = await text(send(`/movies/${String(itemId)}`));
+
+    expect(html).not.toContain("/subtitles/files/");
+  });
+
   test("deleting and undoing an item keeps the files on disk", async () => {
     const { send, token, library } = await bootApp();
     const itemId = library.addMovie("Arrival");

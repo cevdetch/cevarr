@@ -40,6 +40,11 @@ export function registerModuleNavigation(
   moduleNavigation.set(settings, nav);
 }
 
+/** Whether an active module has this page in the navigation. */
+export function hasModulePage(settings: SettingsService, href: string): boolean {
+  return (moduleNavigation.get(settings) ?? []).some((entry) => entry.href === href);
+}
+
 function navigationFor(options: ShellOptions): readonly NavEntry[] {
   if (options.nav !== undefined) {
     return options.nav;
