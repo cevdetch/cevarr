@@ -1,9 +1,8 @@
 import type { ItemRow } from "../library/repository";
 import type { IndexerRegistry } from "../indexers/registry";
 import type { ReleasesRepository } from "../releases/repository";
-import type { Release } from "../indexers/types";
 import { defaultMovieProfile, defaultTvProfile } from "../releases/quality";
-import { parseRelease } from "../releases/parser";
+import { matchReplacement } from "../releases/matcher";
 import { rankReleases } from "../releases/ranking";
 
 export interface NextRelease {
@@ -18,31 +17,6 @@ export interface FindNextReleaseOptions {
   readonly item: ItemRow;
   readonly currentTitle: string;
   readonly excludeTitles: ReadonlySet<string>;
-}
-
-function normalize(value: string): string {
-  return value.toLowerCase().replaceAll(/[^a-z0-9]+/gu, "");
-}
-
-function matchesMovie(item: ItemRow, release: Release): boolean {
-  const title = normalize(item.title);
-  if (title === "" || !normalize(release.title).includes(title)) {
-    return false;
-  }
-  if (item.year === null) {
-    return true;
-  }
-  const { year } = parseRelease(release.title);
-  return year === null || year === item.year;
-}
-
-function sameEpisode(currentTitle: string, release: Release): boolean {
-  const current = parseRelease(currentTitle);
-  if (current.season === null || current.episode === null) {
-    return true;
-  }
-  const parsed = parseRelease(release.title);
-  return parsed.season === current.season && parsed.episode === current.episode;
 }
 
 export async function findNextRelease(
@@ -68,9 +42,7 @@ export async function findNextRelease(
       : item.title;
 
   const found = await indexers.search({ query, mediaType: item.module });
-  const candidates = found.filter((release) =>
-    item.module === "movies" ? matchesMovie(item, release) : sameEpisode(currentTitle, release),
-  );
+  const candidates = found.filter((release) => matchReplacement(item, currentTitle, release));
   const indexerRows = indexers.enabled();
   const ranked = rankReleases(candidates, {
     profile,

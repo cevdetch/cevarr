@@ -4,7 +4,7 @@ import type { ItemRow } from "./library/repository";
 import type { QualityProfile, RankedRelease } from "./releases/types";
 import { matchRelease, resolveEpisode } from "./releases/matcher";
 import { parseRelease } from "./releases/parser";
-import { REASON_BELOW_CUTOFF, rankRelease } from "./releases/ranking";
+import { REASON_BELOW_CUTOFF, rankRelease, rankReleases } from "./releases/ranking";
 import { defaultMovieProfile, defaultTvProfile, effectiveDelayMinutes } from "./releases/quality";
 
 export type JobModule = "tv" | "movies";
@@ -32,7 +32,6 @@ export interface MetadataRefreshStats {
 export interface JobHandlers {
   readonly rssSync: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
   readonly backlogSearch: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
-  readonly metadataRefresh: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
   readonly indexersHealth: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
   readonly sessionsCleanup: (
     context: JobHandlerDeps,
@@ -91,20 +90,13 @@ function belowCutoffDelayState(options: {
   return ageMs >= delayMinutes * 60_000 ? "aged" : "held";
 }
 
-function findRssMatch(options: {
-  readonly context: JobHandlerDeps;
-  readonly module: JobModule;
-  readonly release: Release;
-}): ItemRow | null {
-  const { context, module, release } = options;
-  const monitoredItems = context.library.findItems({
-    module,
-    type: itemType(module),
-    monitor: true,
-    limit: 1000,
-    offset: 0,
-  }).items;
-  return matchRelease(release, monitoredItems, module);
+/** What a release would fill: the movie, or one episode of the series. */
+function targetKey(itemId: number, release: Release, module: JobModule): string {
+  if (module === "movies") {
+    return String(itemId);
+  }
+  const { season, episode } = parseRelease(release.title);
+  return `${String(itemId)}:${String(season)}x${String(episode)}`;
 }
 
 /**
@@ -197,6 +189,10 @@ async function rssSync(
     offset: 0,
   }).items;
 
+  // The item statuses above are read once, so remember what this run grabbed:
+  // a feed often lists several releases of the same movie or episode.
+  const grabbedTargets = new Set<string>();
+
   for (const indexer of enabledIndexers) {
     const adapter = indexers.adapterFor(indexer.id);
     if (adapter === undefined || !adapter.supports(module)) {
@@ -226,7 +222,7 @@ async function rssSync(
       // good — fall through and let the delay check decide below.
       const alreadySeen = seenReleases.has(indexer.id, guid);
       if (alreadySeen) {
-        const priorMatch = findRssMatch({ context, module, release });
+        const priorMatch = matchRelease(release, monitoredItems, module);
         if (priorMatch === null) {
           skippedSeen += 1;
           continue;
@@ -271,6 +267,12 @@ async function rssSync(
         continue;
       }
 
+      const target = targetKey(matchedItem.id, release, module);
+      if (grabbedTargets.has(target)) {
+        seenReleases.mark(indexer.id, guid);
+        continue;
+      }
+
       const profile = profileFor(context, matchedItem, module);
       const ranked = rankRelease(release, {
         profile,
@@ -293,6 +295,7 @@ async function rssSync(
           state === "aged" &&
           (await grabRelease(context, module, { itemId: matchedItem.id, release }))
         ) {
+          grabbedTargets.add(target);
           grabbed += 1;
           newReleases += 1;
         }
@@ -301,6 +304,7 @@ async function rssSync(
       }
 
       if (await grabRelease(context, module, { itemId: matchedItem.id, release })) {
+        grabbedTargets.add(target);
         grabbed += 1;
       }
       seenReleases.mark(indexer.id, guid);
@@ -352,9 +356,8 @@ async function backlogSearch(
       continue;
     }
 
-    if (module === "movies") {
-      found = found.filter((release) => matchRelease(release, [item], "movies") !== null);
-    }
+    // Indexers answer loosely: keep only releases of this item.
+    found = found.filter((release) => matchRelease(release, [item], module) !== null);
     releasesFound += found.length;
 
     // Start the delay clock on every candidate, even rejected ones, so a
@@ -367,17 +370,12 @@ async function backlogSearch(
     }
 
     const profile = profileFor(context, item, module);
-    const rankedAll = found.map((release) =>
-      rankRelease(release, {
-        profile,
-        blocklistedTitles: blocklist,
-        indexerPriority,
-        now: () => new Date(),
-      }),
+    const ranked = rankReleases(
+      found.filter((release) => (release.link ?? "") !== ""),
+      { profile, blocklistedTitles: blocklist, indexerPriority, now: () => new Date() },
     );
-    const ranked = rankedAll.filter((entry) => entry.accepted);
 
-    const best = ranked.at(0);
+    const best = ranked.find((entry) => entry.accepted);
     if (best !== undefined) {
       if (await grabRelease(context, module, { itemId: item.id, release: best.release })) {
         grabbed += 1;
@@ -386,7 +384,7 @@ async function backlogSearch(
     }
 
     // No accepted release: a below-cutoff one may be held by its delay.
-    const fallback = rankedAll.find((entry) => entry.reason === REASON_BELOW_CUTOFF);
+    const fallback = ranked.find((entry) => entry.reason === REASON_BELOW_CUTOFF);
     if (fallback !== undefined) {
       const indexerId = indexerIdFor(context, fallback.release.indexer);
       const guid = fallback.release.guid ?? fallback.release.infohash ?? fallback.release.title;
@@ -408,72 +406,38 @@ async function backlogSearch(
   return { itemsSearched, releasesFound, grabbed, delayed };
 }
 
-function yearOf(date: string | null): number | null {
-  if (date === null || date.length < 4) {
-    return null;
-  }
-  const year = Number(date.slice(0, 4));
-  return Number.isInteger(year) ? year : null;
-}
+const REFRESH_PAGE_SIZE = 200;
 
-async function metadataRefresh(
-  context: JobHandlerDeps,
+/**
+ * Refresh every item of a module. The module supplies how one item is
+ * refreshed, so the job and the Refresh button store the same data.
+ */
+export async function refreshLibrary(
+  context: Pick<JobHandlerDeps, "library" | "logger">,
   module: JobModule,
+  refreshItem: (itemId: number) => Promise<void>,
 ): Promise<Record<string, unknown>> {
-  const { library, metadata, logger } = context;
+  const { library, logger } = context;
   let itemsRefreshed = 0;
-
-  const { items } = library.findItems({
-    module,
-    type: itemType(module),
-    limit: 1000,
-    offset: 0,
-  });
+  const items: { readonly id: number; readonly title: string }[] = [];
+  // Collect first: a refresh can rename an item and move it between pages.
+  for (;;) {
+    const page = library.findItems({
+      module,
+      type: itemType(module),
+      limit: REFRESH_PAGE_SIZE,
+      offset: items.length,
+    });
+    items.push(...page.items);
+    if (page.items.length < REFRESH_PAGE_SIZE) {
+      break;
+    }
+  }
 
   for (const item of items) {
     try {
-      if (module === "movies") {
-        const details = await metadata.getMovie(item.providerId);
-        library.upsertItem({
-          module: item.module,
-          type: item.type,
-          title: details.title,
-          sortTitle: details.title,
-          year: details.year,
-          overview: details.overview,
-          posterPath: details.posterPath ?? "",
-          provider: item.provider,
-          providerId: item.providerId,
-          monitor: item.monitor,
-          rootFolderId: item.rootFolderId,
-          folderPath: item.folderPath,
-          status: item.status,
-        });
-        library.upsertMovie(item.id, {
-          itemId: item.id,
-          runtime: details.runtime,
-          releaseDate: details.releaseDate,
-          studio: details.studio,
-          certification: details.certification,
-        });
-      } else {
-        const details = await metadata.getSeries(item.providerId);
-        library.upsertItem({
-          module: item.module,
-          type: item.type,
-          title: details.name,
-          sortTitle: details.name,
-          year: yearOf(details.firstAirDate),
-          overview: details.overview,
-          posterPath: details.posterPath ?? "",
-          provider: item.provider,
-          providerId: item.providerId,
-          monitor: item.monitor,
-          rootFolderId: item.rootFolderId,
-          folderPath: item.folderPath,
-          status: item.status,
-        });
-      }
+      // eslint-disable-next-line eslint/no-await-in-loop -- one item at a time keeps within the provider rate limit
+      await refreshItem(item.id);
       itemsRefreshed += 1;
     } catch (error) {
       logger.error("metadata refresh failed", {
@@ -564,8 +528,6 @@ export function createJobHandlers(module: JobModule = "tv"): JobHandlers {
     rssSync: (context) => rssSync(context, module),
     // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
     backlogSearch: (context) => backlogSearch(context, module),
-    // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
-    metadataRefresh: (context) => metadataRefresh(context, module),
     // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler
     indexersHealth: (context) => indexersHealth(context),
     // eslint-disable-next-line typescript/promise-function-async -- forwards to an async handler

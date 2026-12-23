@@ -1,6 +1,7 @@
 import type { ModuleManifest } from "../../core/modules";
-import { createJobHandlers } from "../../core/job-handlers";
+import { createJobHandlers, refreshLibrary } from "../../core/job-handlers";
 import { tvRoutes } from "./routes";
+import { createTvService } from "./service";
 
 const jobHandlers = createJobHandlers("tv");
 
@@ -24,7 +25,11 @@ export const tvModule: ModuleManifest = {
     {
       name: "tv.metadata-refresh",
       intervalMs: 24 * 60 * 60 * 1000,
-      handler: jobHandlers.metadataRefresh,
+      // eslint-disable-next-line eslint/require-await -- returns a promise; the scheduler awaits it
+      handler: async (context): Promise<Record<string, unknown>> => {
+        const service = createTvService(context);
+        return refreshLibrary(context, "tv", service.refreshSeriesMetadata);
+      },
     },
   ],
   events: [],

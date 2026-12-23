@@ -15,7 +15,8 @@ import {
   type MetadataProvider,
 } from "../../src/core";
 import { createJobHandlers } from "../../src/core/job-handlers";
-import type { JobHandlerDeps } from "../../src/core/modules";
+import type { JobHandlerDeps, ModuleContext } from "../../src/core/modules";
+import { moviesModule } from "../../src/modules/movies/manifest";
 import { createMovieService } from "../../src/modules/movies/service";
 import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
@@ -376,6 +377,38 @@ describe("movie jobs", () => {
     expect(harness.grabs.length).toBe(1);
   });
 
+  test("RSS sync grabs one release when a feed lists several for the movie", async () => {
+    const harness = boot();
+    const context = jobContext(harness);
+    const other = { ...release, title: release.title.replace(/-[^-]+$/u, "-OTHER") };
+    const indexers = {
+      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+      adapterFor: () => ({
+        supports: (): boolean => true,
+        rssFeed: async (): Promise<(typeof release)[]> => [release, other],
+      }),
+    } as unknown as IndexerRegistry;
+
+    const stats = await createJobHandlers("movies").rssSync({ ...context, indexers });
+
+    expect(stats.grabbed).toBe(1);
+    expect(harness.grabs.length).toBe(1);
+  });
+
+  test("backlog search grabs the best release, not the first one listed", async () => {
+    const harness = boot();
+    const better = { ...release, title: "The.Matrix.1999.2160p.BluRay.x265-BEST" };
+    const worse = { ...release, title: "The.Matrix.1999.1080p.WEB-DL.x264-FIRST" };
+    const indexers = {
+      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+      search: async () => [worse, better],
+    } as unknown as IndexerRegistry;
+
+    await createJobHandlers("movies").backlogSearch({ ...jobContext(harness), indexers });
+
+    expect(harness.grabs.map((grab) => grab.releaseTitle)).toEqual([better.title]);
+  });
+
   test("metadata refresh updates the movie row", async () => {
     const harness = boot();
     const context = jobContext(harness);
@@ -393,12 +426,10 @@ describe("movie jobs", () => {
       }),
     } as unknown as MetadataProvider;
 
-    const stats = await createJobHandlers("movies").metadataRefresh({
-      ...context,
-      metadata,
-    });
+    const refresh = moviesModule.jobs.find((job) => job.name === "movies.metadata-refresh");
+    const stats = await refresh?.handler({ ...context, metadata } as unknown as ModuleContext);
 
-    expect(stats.itemsRefreshed).toBe(1);
+    expect(stats?.itemsRefreshed).toBe(1);
     expect(harness.library.findItemById(harness.itemId)?.overview).toBe(
       "A hacker learns the truth.",
     );

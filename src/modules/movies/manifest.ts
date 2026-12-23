@@ -1,6 +1,7 @@
 import type { ModuleManifest } from "../../core/modules";
-import { createJobHandlers } from "../../core/job-handlers";
+import { createJobHandlers, refreshLibrary } from "../../core/job-handlers";
 import { moviesRoutes } from "./routes";
+import { createMovieService } from "./service";
 
 const jobHandlers = createJobHandlers("movies");
 
@@ -24,7 +25,11 @@ export const moviesModule: ModuleManifest = {
     {
       name: "movies.metadata-refresh",
       intervalMs: 24 * 60 * 60 * 1000,
-      handler: jobHandlers.metadataRefresh,
+      // eslint-disable-next-line eslint/require-await -- returns a promise; the scheduler awaits it
+      handler: async (context): Promise<Record<string, unknown>> => {
+        const service = createMovieService(context);
+        return refreshLibrary(context, "movies", service.refreshMovieMetadata);
+      },
     },
   ],
   events: [],

@@ -23,6 +23,7 @@ import {
   type ModuleContext,
 } from "../../src/core";
 import { ALL_MODULES } from "../../src/modules";
+import { tvModule } from "../../src/modules/tv/manifest";
 import { createJobHandlers } from "../../src/core/job-handlers";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { runMigrations } from "../../src/core/migrations";
@@ -200,9 +201,9 @@ describe("ticket 12: RSS sync and backlog", () => {
       status: "wanted",
     });
 
-    const handlers = createJobHandlers();
-    const stats = await handlers.metadataRefresh(context);
-    expect(stats.itemsRefreshed).toBe(1);
+    const refresh = tvModule.jobs.find((job) => job.name === "tv.metadata-refresh");
+    const stats = await refresh?.handler(context);
+    expect(stats?.itemsRefreshed).toBe(1);
   });
 
   test("rss sync grabs a new release matching a monitored series", async () => {
