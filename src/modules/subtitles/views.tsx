@@ -1,0 +1,675 @@
+import path from "node:path";
+import { asString, emptyState, escapeHtml, formatDateTime, moduleHref } from "../../ui/html";
+import { languageName, SUBTITLE_LANGUAGES } from "./languages";
+import type { OpenSubtitlesState } from "./opensubtitles-types";
+import { candidateKey, type ChoiceReason } from "./release-match";
+import type { HistoryRow, MissingRow, Page, PageRequest } from "./repository";
+import type { SearchResult, VideoView } from "./service";
+import { MATCH_LEVELS, VARIANTS, type SubtitleSettings } from "./settings";
+import type { SubtitleMatchLevel, SubtitleVariant, SubtitleWish } from "./types";
+
+const VARIANT_LABELS: Record<SubtitleVariant, string> = {
+  normal: "Normal",
+  sdh: "SDH",
+  forced: "Forced",
+};
+
+const LEVEL_LABELS: Record<SubtitleMatchLevel, string> = {
+  hash: "File hash",
+  source: "Same source",
+  any: "Any release",
+};
+
+const MINIMUM_LABELS: Record<SubtitleMatchLevel, string> = {
+  hash: "Only made for this exact file",
+  source: "Made for the same source, or better",
+  any: "Any release",
+};
+
+const REASON_LABELS: Record<ChoiceReason, string> = {
+  language: "Another language",
+  blocklisted: "Blocked",
+  aiTranslated: "AI translated",
+  machineTranslated: "Machine translated",
+  multipleFiles: "Several files",
+  episode: "Another episode",
+  forced: "Forced",
+  notForced: "Not forced",
+  notHearingImpaired: "Not for the hearing impaired",
+  needsHash: "Needs a file hash match",
+  belowMinimumMatch: "Below the minimum match",
+};
+
+/** Blank rows offered below the chosen languages. */
+const SPARE_ROWS = 2;
+
+const STATE_LABELS: Record<OpenSubtitlesState["status"], string> = {
+  notConfigured: "Not set up",
+  ready: "Ready",
+  parked: "Paused",
+};
+
+function wishLabel({ language, variant }: SubtitleWish): string {
+  const name = languageName(language) ?? language;
+  return variant === "normal" ? name : `${name} (${VARIANT_LABELS[variant]})`;
+}
+
+function episodeLabel(episodes: MissingRow["episodes"]): string {
+  return episodes
+    .map(
+      ({ season, episode }) =>
+        `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`,
+    )
+    .join(" ");
+}
+
+function filePath(mediaFileId: number): string {
+  return `/subtitles/files/${String(mediaFileId)}`;
+}
+
+function card(title: string, meta: string, content: string): string {
+  return asString(
+    <article class="card">
+      <div class="section-head">
+        <h2 class="card__title">{escapeHtml(title)}</h2>
+        <span class="section-head__meta">{escapeHtml(meta)}</span>
+      </div>
+      {content}
+    </article>,
+  );
+}
+
+function table(headings: readonly string[], rows: readonly string[], empty: string): string {
+  return asString(
+    <div class="table-wrap">
+      <table class="table mt-4">
+        <thead>
+          <tr>{headings.map((heading) => asString(<th>{heading}</th>)).join("")}</tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 ? (
+            <tr>
+              <td colspan={String(headings.length)} class="text-muted">
+                {escapeHtml(empty)}
+              </td>
+            </tr>
+          ) : (
+            rows.join("")
+          )}
+        </tbody>
+      </table>
+    </div>,
+  );
+}
+
+function pagination(basePath: string, { limit, offset }: PageRequest, total: number): string {
+  const pages = Math.max(1, Math.ceil(total / limit));
+  const current = Math.min(pages, Math.floor(offset / limit) + 1);
+  const first = total === 0 ? 0 : Math.min(offset, total - 1) + 1;
+  const last = Math.min(offset + limit, total);
+  const href = (next: number): string =>
+    escapeHtml(`${basePath}?limit=${String(limit)}&offset=${String(next)}`);
+  return asString(
+    <div class="pagination">
+      <span class="pagination__status">
+        Showing {String(first)}–{String(last)} of {String(total)} · page {String(current)} of{" "}
+        {String(pages)}
+      </span>
+      <span class="pagination__links">
+        {offset > 0 ? (
+          <a class="button button--small" href={href(Math.max(0, offset - limit))}>
+            Previous
+          </a>
+        ) : undefined}
+        {offset + limit < total ? (
+          <a class="button button--small" href={href(offset + limit)}>
+            Next
+          </a>
+        ) : undefined}
+      </span>
+    </div>,
+  );
+}
+
+function postButton(action: string, label: string, fields: Record<string, string> = {}): string {
+  return asString(
+    <form method="post" action={escapeHtml(action)} class="inline-form">
+      {Object.entries(fields)
+        .map(([name, value]) =>
+          asString(<input type="hidden" name={name} value={escapeHtml(value)} />),
+        )
+        .join("")}
+      <button type="submit" class="button button--small">
+        {escapeHtml(label)}
+      </button>
+    </form>,
+  );
+}
+
+function providerLine(state: OpenSubtitlesState, timezone: string): string {
+  if (state.status === "notConfigured") {
+    return "The account is not set up. Add it in the subtitle settings.";
+  }
+  if (state.status === "parked") {
+    const until =
+      state.until === null
+        ? "until the account settings change"
+        : `until ${formatDateTime(new Date(state.until).toISOString(), timezone)}`;
+    return `${state.reason}. Paused ${until}.`;
+  }
+  return state.remaining === null
+    ? "Ready."
+    : `Ready. ${String(state.remaining)} downloads left today.`;
+}
+
+export function overviewPage(options: {
+  readonly settings: SubtitleSettings;
+  readonly state: OpenSubtitlesState;
+  readonly missing: Page<MissingRow>;
+  readonly request: PageRequest;
+  readonly timezone: string;
+}): string {
+  const { settings, state, missing, request, timezone } = options;
+  const configured = state.status !== "notConfigured";
+  let action: string | undefined;
+  if (!configured) {
+    action = asString(
+      <a class="button button--small button--primary" href="/subtitles/settings">
+        Set up account
+      </a>,
+    );
+  } else if (settings.languages.length > 0) {
+    action = postButton("/subtitles/search", "Search now");
+  }
+  const provider = card(
+    "OpenSubtitles",
+    STATE_LABELS[state.status],
+    asString(
+      <>
+        <p>{escapeHtml(providerLine(state, timezone))}</p>
+        <div class="form__actions mt-3">
+          {action}
+          <a class="button button--small button--ghost" href="/subtitles/history">
+            Subtitle history
+          </a>
+          <a class="button button--small button--ghost" href="/subtitles/settings">
+            Subtitle settings
+          </a>
+        </div>
+      </>,
+    ),
+  );
+  if (settings.languages.length === 0) {
+    return (
+      provider +
+      emptyState({
+        title: "No languages chosen",
+        description: "Nothing is searched until you choose the subtitle languages you want.",
+        // Without an account the card above has the one main action.
+        ...(configured
+          ? { action: { href: "/subtitles/settings", label: "Choose languages" } }
+          : {}),
+      })
+    );
+  }
+  const rank = (wish: SubtitleWish): number =>
+    settings.languages.findIndex(
+      (entry) => entry.language === wish.language && entry.variant === wish.variant,
+    );
+  const rows = missing.rows.map((row) => {
+    const href = moduleHref(row.module, row.itemId);
+    const episodes = episodeLabel(row.episodes);
+    return asString(
+      <tr>
+        <td>
+          {href === null ? escapeHtml(row.title) : <a href={href}>{escapeHtml(row.title)}</a>}{" "}
+          {episodes}
+        </td>
+        <td class="table__mono">{escapeHtml(row.relativePath)}</td>
+        <td>
+          {escapeHtml(
+            row.wishes
+              .toSorted((left, right) => rank(left) - rank(right))
+              .map((wish) => wishLabel(wish))
+              .join(", "),
+          )}
+        </td>
+        <td>{escapeHtml(formatDateTime(row.lastSearchedAt, timezone))}</td>
+        <td>
+          <a
+            class="button button--small"
+            href={filePath(row.mediaFileId)}
+            aria-label={escapeHtml(`Open subtitles of ${row.title} ${episodes}`.trim())}
+          >
+            Open
+          </a>
+        </td>
+      </tr>,
+    );
+  });
+  return (
+    provider +
+    card(
+      "Missing subtitles",
+      `${String(missing.total)} files`,
+      asString(
+        <>
+          <p class="form__hint">Files are checked after each import and every six hours.</p>
+          {table(
+            ["Title", "File", "Missing", "Last searched", "Actions"],
+            rows,
+            "Nothing missing.",
+          )}
+          {pagination("/subtitles", request, missing.total)}
+        </>,
+      ),
+    )
+  );
+}
+
+function existingRows(view: VideoView): string[] {
+  const action = filePath(view.video.mediaFileId);
+  return view.existing.map((found) => {
+    const own = found.embedded
+      ? undefined
+      : view.own.find((row) => path.basename(row.path) === found.name);
+    const language =
+      found.language === null ? "Unknown" : (languageName(found.language) ?? found.language);
+    return asString(
+      <tr>
+        <td>{escapeHtml(language)}</td>
+        <td>{VARIANT_LABELS[found.variant]}</td>
+        <td>{found.embedded ? "Inside the video" : "File beside the video"}</td>
+        <td class="table__mono">{escapeHtml(found.name ?? "—")}</td>
+        <td>
+          {own === undefined
+            ? undefined
+            : postButton(`${action}/remove`, "Remove and block", { id: String(own.id) })}
+        </td>
+      </tr>,
+    );
+  });
+}
+
+function resultRow(mediaFileId: number, { wish, choice }: SearchResult): string {
+  const { candidate } = choice;
+  const [action, label] =
+    choice.reason === "blocklisted" ? ["allow", "Allow again"] : ["download", "Download"];
+  const flags = [
+    candidate.hearingImpaired ? "SDH" : null,
+    candidate.forced ? "Forced" : null,
+    choice.reason === null ? null : REASON_LABELS[choice.reason],
+  ].filter((flag) => flag !== null);
+  const url = candidate.url?.startsWith("https://") === true ? candidate.url : null;
+  return asString(
+    <tr>
+      <td>{escapeHtml(languageName(wish.language) ?? wish.language)}</td>
+      <td class="table__mono">
+        {url === null ? (
+          escapeHtml(candidate.releaseName)
+        ) : (
+          <a href={escapeHtml(url)} rel="noreferrer noopener">
+            {escapeHtml(candidate.releaseName)}
+          </a>
+        )}
+      </td>
+      <td>{LEVEL_LABELS[choice.level]}</td>
+      <td>{escapeHtml(flags.join(", "))}</td>
+      <td>
+        {postButton(`${filePath(mediaFileId)}/${action}`, label, {
+          key: candidateKey(candidate),
+        })}
+      </td>
+    </tr>,
+  );
+}
+
+function exclusionForm(view: VideoView): string {
+  return asString(
+    <form method="post" action={`${filePath(view.video.mediaFileId)}/exclude`} class="form mt-4">
+      <div class="form__field">
+        <label class="form__label">
+          <input type="checkbox" name="excluded" value="true" checked={view.video.excluded} /> No
+          subtitles for this title
+        </label>
+        <p class="form__hint">Cevarr then searches nothing for any file of this title.</p>
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="button">
+          Save
+        </button>
+      </div>
+    </form>,
+  );
+}
+
+export function videoPage(view: VideoView, timezone: string): string {
+  const { video } = view;
+  const href = moduleHref(video.module, video.itemId);
+  const episodes = episodeLabel(video.episodes);
+  let notice: string | null = null;
+  if (!view.configured) {
+    notice = "Choose subtitle languages in the subtitle settings first.";
+  } else if (!view.onDisk) {
+    notice = "The video is not on disk.";
+  }
+  const header = card(
+    `${video.title} ${episodes}`.trim(),
+    "File",
+    asString(
+      <>
+        <p class="table__mono">{escapeHtml(video.relativePath)}</p>
+        {href === null ? undefined : (
+          <p>
+            <a href={href}>Back to the title</a>
+          </p>
+        )}
+        {notice === null ? undefined : <p class="text-muted">{notice}</p>}
+        {exclusionForm(view)}
+      </>,
+    ),
+  );
+  if (notice !== null) {
+    return header;
+  }
+  const existing = card(
+    "Subtitles present",
+    String(view.existing.length),
+    table(["Language", "Variant", "Where", "Name", "Actions"], existingRows(view), "None."),
+  );
+  const missing = card(
+    "Missing",
+    String(view.missing.length),
+    asString(
+      <>
+        <p>
+          {view.missing.length === 0
+            ? "Nothing missing."
+            : escapeHtml(view.missing.map((wish) => wishLabel(wish)).join(", "))}
+        </p>
+        {view.writable ? undefined : (
+          <p class="text-muted">The video's folder is not writable, so it is not searched.</p>
+        )}
+        {view.waitUntil === null ? undefined : (
+          <p class="text-muted">
+            A download gave no subtitle, so automatic searches skip this file until{" "}
+            {escapeHtml(formatDateTime(view.waitUntil, timezone))}. A search or download here ends
+            the wait.
+          </p>
+        )}
+        {view.searchBlocked === null ? (
+          <div class="form__actions mt-3">
+            {postButton(`${filePath(video.mediaFileId)}/search`, "Search")}
+          </div>
+        ) : (
+          <p class="text-muted">{view.searchBlocked}</p>
+        )}
+      </>,
+    ),
+  );
+  const stale = view.staleResults
+    ? card(
+        "Search results",
+        "",
+        asString(<p>The file has changed since the last search. Search again.</p>),
+      )
+    : "";
+  const results =
+    view.results === null
+      ? stale
+      : card(
+          "Search results",
+          String(view.results.length),
+          table(
+            ["Language", "Release", "Match", "Notes", "Actions"],
+            view.results.map((result) => resultRow(video.mediaFileId, result)),
+            "No subtitles were found.",
+          ),
+        );
+  return header + existing + missing + results;
+}
+
+export function historyView(options: {
+  readonly history: Page<HistoryRow>;
+  readonly request: PageRequest;
+  readonly timezone: string;
+}): string {
+  const { history, request, timezone } = options;
+  const rows = history.rows.map((row) => {
+    const href = moduleHref(row.module, row.itemId);
+    return asString(
+      <tr>
+        <td>{escapeHtml(formatDateTime(row.createdAt, timezone))}</td>
+        <td>
+          <span class="badge">{row.event}</span>
+        </td>
+        <td>
+          {href === null ? escapeHtml(row.title) : <a href={href}>{escapeHtml(row.title)}</a>}
+        </td>
+        <td>{escapeHtml(wishLabel(row))}</td>
+        <td class="table__mono">{escapeHtml(row.releaseName)}</td>
+        <td>
+          {row.mediaFileId === null ? undefined : (
+            <a
+              class="button button--small"
+              href={filePath(row.mediaFileId)}
+              aria-label={escapeHtml(`Open subtitles of ${row.title}`)}
+            >
+              Open
+            </a>
+          )}
+        </td>
+      </tr>,
+    );
+  });
+  return card(
+    "Subtitle history",
+    `${String(history.total)} ${history.total === 1 ? "event" : "events"}`,
+    asString(
+      <>
+        <p>
+          <a href="/subtitles">Back to subtitles</a>
+        </p>
+        {table(
+          ["When", "Event", "Item", "Language", "Release", "Actions"],
+          rows,
+          "No history events recorded.",
+        )}
+        {pagination("/subtitles/history", request, history.total)}
+      </>,
+    ),
+  );
+}
+
+function selectOptions(entries: readonly (readonly [string, string])[], selected: string): string {
+  return entries
+    .map(([value, label]) =>
+      asString(
+        <option value={value} selected={value === selected}>
+          {escapeHtml(label)}
+        </option>,
+      ),
+    )
+    .join("");
+}
+
+function wishRow(wish: SubtitleWish | null, index: number): string {
+  const position = String(index + 1);
+  const languages: (readonly [string, string])[] = [
+    ["", "None"],
+    ...SUBTITLE_LANGUAGES.map((language) => [language.code, language.name] as const),
+  ];
+  return asString(
+    <div class="form__pair">
+      <div class="form__field">
+        <label class="form__label" for={`subtitle-language-${position}`}>
+          Language {position}
+        </label>
+        <select
+          id={`subtitle-language-${position}`}
+          name={`language_${position}`}
+          class="form__control"
+        >
+          {selectOptions(languages, wish?.language ?? "")}
+        </select>
+      </div>
+      <div class="form__field">
+        <label class="form__label" for={`subtitle-variant-${position}`}>
+          Variant {position}
+        </label>
+        <select
+          id={`subtitle-variant-${position}`}
+          name={`variant_${position}`}
+          class="form__control"
+        >
+          {selectOptions(
+            VARIANTS.map((variant) => [variant, VARIANT_LABELS[variant]]),
+            wish?.variant ?? "normal",
+          )}
+        </select>
+      </div>
+    </div>,
+  );
+}
+
+function checkbox(options: {
+  readonly name: string;
+  readonly label: string;
+  readonly checked: boolean;
+  readonly hint: string;
+}): string {
+  return asString(
+    <div class="form__field">
+      <label class="form__label">
+        <input type="checkbox" name={options.name} value="true" checked={options.checked} />{" "}
+        {escapeHtml(options.label)}
+      </label>
+      <p class="form__hint">{escapeHtml(options.hint)}</p>
+    </div>,
+  );
+}
+
+function secretField(name: string, label: string, masked: string | null): string {
+  return asString(
+    <>
+      <div class="form__field">
+        <label class="form__label" for={`subtitle-${name}-saved`}>
+          Saved {label}
+        </label>
+        <input
+          id={`subtitle-${name}-saved`}
+          class="form__control"
+          type="text"
+          value={escapeHtml(masked ?? "")}
+          placeholder="Nothing saved"
+          readonly
+        />
+      </div>
+      <div class="form__field">
+        <label class="form__label" for={`subtitle-${name}`}>
+          New {label}
+        </label>
+        <input
+          id={`subtitle-${name}`}
+          name={name}
+          class="form__control"
+          type="password"
+          autocomplete="off"
+        />
+        <p class="form__hint">Leave blank to keep the current one.</p>
+      </div>
+    </>,
+  );
+}
+
+export function settingsView(options: {
+  readonly settings: SubtitleSettings;
+  readonly username: string;
+  readonly maskedPassword: string | null;
+  readonly maskedApiKey: string | null;
+}): string {
+  const { settings, username, maskedPassword, maskedApiKey } = options;
+  const rows = [...settings.languages, ...Array.from<null>({ length: SPARE_ROWS }).fill(null)].map(
+    (wish, index) => wishRow(wish, index),
+  );
+  const form = asString(
+    <form method="post" action="/subtitles/settings" class="form">
+      <fieldset class="form__field">
+        <legend class="form__label">Languages, most preferred first</legend>
+        {rows.join("")}
+        <p class="form__hint">
+          SDH is for the deaf and hard of hearing and describes sounds too. Forced covers only the
+          parts in another language. Save to get more empty rows.
+        </p>
+      </fieldset>
+      {checkbox({
+        name: "onlyFirst",
+        label: "One language is enough",
+        checked: settings.onlyFirst,
+        hint: "Stop as soon as a video has any one of the languages.",
+      })}
+      {checkbox({
+        name: "useEmbedded",
+        label: "Count subtitles inside the video",
+        checked: settings.useEmbedded,
+        hint: "Text tracks in Matroska and WebM files then count as present.",
+      })}
+      <div class="form__field">
+        <label class="form__label" for="subtitle-minimum-match">
+          Minimum match for automatic downloads
+        </label>
+        <select id="subtitle-minimum-match" name="minimumMatch" class="form__control">
+          {selectOptions(
+            MATCH_LEVELS.map((level) => [level, MINIMUM_LABELS[level]]),
+            settings.minimumMatch,
+          )}
+        </select>
+      </div>
+      <div class="form__field">
+        <label class="form__label" for="subtitle-username">
+          OpenSubtitles username
+        </label>
+        <input
+          id="subtitle-username"
+          name="username"
+          class="form__control"
+          value={escapeHtml(username)}
+          autocomplete="off"
+        />
+        <p class="form__hint">
+          An account from{" "}
+          <a href="https://www.opensubtitles.com" rel="noreferrer noopener">
+            opensubtitles.com
+          </a>
+          . Downloads count against its daily quota.
+        </p>
+      </div>
+      {secretField("password", "password", maskedPassword)}
+      {secretField("apiKey", "API key", maskedApiKey)}
+      <p class="form__hint">
+        Create the key on the{" "}
+        <a href="https://www.opensubtitles.com/consumers" rel="noreferrer noopener">
+          API consumers page
+        </a>
+        .
+      </p>
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">
+          Save changes
+        </button>
+      </div>
+    </form>,
+  );
+  const test = asString(
+    <>
+      <p class="form__hint">Uses the saved account. Save changes first.</p>
+      <div class="form__actions mt-3">
+        {postButton("/subtitles/settings/test", "Test connection")}
+      </div>
+      <p>
+        <a href="/subtitles">Back to subtitles</a>
+      </p>
+    </>,
+  );
+  return card("Subtitle settings", "subtitles", form) + card("Account check", "provider", test);
+}

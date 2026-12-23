@@ -1,7 +1,6 @@
 /* eslint-disable import/max-dependencies -- integration test composes a full app */
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { Elysia } from "elysia";
 import {
   APP_SETTINGS,
   createApp,
@@ -12,7 +11,6 @@ import {
   createSettingsService,
   runMigrations,
 } from "../../src/core";
-import type { ModuleManifest } from "../../src/core/modules";
 import { ALL_MODULES } from "../../src/modules";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
 import { withShellRoutes } from "../../src/ui/routes";
@@ -28,16 +26,6 @@ afterEach(() => {
   }
 });
 
-const subtitles: ModuleManifest = {
-  id: "subtitles",
-  name: "Subtitles",
-  routes: () => new Elysia(),
-  nav: [{ href: "/subtitles", label: "Subtitles" }],
-  jobs: [],
-  events: [],
-  settings: { definitions: [] },
-};
-
 function bootApp(activeIds: readonly string[]): ReturnType<typeof createApp> {
   const { db } = createTestDatabase("cevarr-module-boot-");
   databases.push(db);
@@ -45,7 +33,7 @@ function bootApp(activeIds: readonly string[]): ReturnType<typeof createApp> {
   const logger = createLogger({ level: "error", sink: discardLogLine });
   const settings = createSettingsService(db, APP_SETTINGS);
   const registry = createModuleRegistry({
-    manifests: [...ALL_MODULES, subtitles],
+    manifests: ALL_MODULES,
     activeIds,
   });
   const app = createApp({ db, logger, version: "0.1.0" });

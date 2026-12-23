@@ -42,6 +42,7 @@ const ACTIVE_PREFIXES = [
   "/recently-deleted",
   "/calendar",
   "/settings",
+  "/subtitles",
   "/history",
   "/queue",
   "/scan",

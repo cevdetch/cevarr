@@ -55,6 +55,9 @@ function moduleIcon(entry: NavEntry): string {
   if (value.includes("tv") || value.includes("series") || value.includes("show")) {
     return "tv";
   }
+  if (value.includes("subtitle")) {
+    return "subtitles";
+  }
   return "movies";
 }
 
@@ -131,6 +134,7 @@ function pageCode(active: string): string {
     ["/settings", "System / Settings"],
     ["/search", "Operations / Search"],
     ["/recently-deleted", "Operations / Undo history"],
+    ["/subtitles", "Library / Subtitles"],
     ["/", "Operations / Overview"],
   ];
   const match = codes.find(([prefix]) => isActive(active, prefix));

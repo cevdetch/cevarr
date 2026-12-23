@@ -2,7 +2,7 @@
 
 Self-hosted media automation that replaces the arr stack (Sonarr/Radarr) for a single admin.
 
-One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series and movies, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar.
+One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series and movies, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. An optional module downloads subtitles.
 
 ## Stack
 
@@ -134,6 +134,32 @@ the reliable way to reach the big sites.
 Tag releases for a movie is searched as "`<title> <year>`", so titles from TMDB
 map onto indexer queries directly.
 
+## Subtitles
+
+The subtitles module puts subtitle files beside the videos of the movie and TV libraries, from [OpenSubtitles](https://www.opensubtitles.com). It does nothing until languages are chosen.
+
+A new installation offers it in setup. An existing one adds `"subtitles"` to `modules` in `$CEVARR_DATA_DIR/cevarr.config.json` and restarts.
+
+### Settings
+
+Under Subtitles → Subtitle settings:
+
+| Setting                          | Meaning                                                                                  |
+| -------------------------------- | ---------------------------------------------------------------------------------------- |
+| Languages                        | Most preferred first, each as normal, SDH, or forced.                                    |
+| One language is enough           | A video with any one of the languages needs no others. Off by default.                   |
+| Count subtitles inside the video | Text tracks in Matroska and WebM files count as present. On by default; MP4 is not read. |
+| Minimum match                    | For automatic downloads: this exact file, the same source (default), or any release.     |
+| Account                          | Your OpenSubtitles username, password, and API key. Downloads count against its quota.   |
+
+Videos are searched after each import and every six hours. Each video's page lists what it has and lets you search, download, block a subtitle, or exclude the title. A file that Cevarr did not write, or that changed since it did, is never overwritten or removed.
+
+If a download gives no subtitle, automatic searches skip that file for seven days; its page shows until when, and a changed file or a search or download there ends the wait. A folder that refuses a write is left alone for the rest of the run. A subtitle is blocklisted when it is not usable text, is too large, or is gone from OpenSubtitles; the page of a manual search offers **Allow again** for it. Trouble with the download host blocks nothing.
+
+### What is sent to OpenSubtitles
+
+A search sends the title's TMDB id, the season and episode numbers of an episode, the wanted languages, and a hash of the video file. A title without a TMDB id is searched by the hash and the languages alone, and only exact-file matches are taken. Signing in sends the account and API key, and requests carry Cevarr's name and version.
+
 ## Configuration
 
 ### Environment variables
@@ -150,10 +176,10 @@ map onto indexer queries directly.
 `$CEVARR_DATA_DIR/cevarr.config.json`:
 
 ```json
-{ "modules": ["tv", "movies"] }
+{ "modules": ["tv", "movies", "subtitles"] }
 ```
 
-- `modules` lists the activated module ids (`tv`, `movies`).
+- `modules` lists the activated module ids (`tv`, `movies`, `subtitles`).
 - First boot with no admin serves `/setup`; setup creates the admin and writes this file.
 - Changing modules means editing this file and restarting. Settings shows activation and the restart requirement.
 
@@ -204,7 +230,7 @@ bun run verify     # test + typecheck + lint + format check (the gate)
 ## Architecture summary
 
 - **Core**: shared services — auth, settings, scheduling, indexers, download clients, queue, history, calendar.
-- **Modules**: install-time optional media areas. v1 ships TV and movies; each declares routes, nav, jobs, migrations, settings, and a service through a typed manifest.
+- **Modules**: install-time optional feature areas. v1 ships TV, movies, and subtitles; each declares routes, nav, jobs, events, and settings through a typed manifest.
 - **Automation loop**: add item → search → grab → download → import → upgrade.
 - **Data**: single SQLite file; migrations are raw SQL, applied per `(scope, version)`, idempotent and additive.
 

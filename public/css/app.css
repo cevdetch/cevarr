@@ -1384,6 +1384,12 @@
     min-width: 0;
   }
 
+  .form__pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: var(--space-4);
+  }
+
   .form__label {
     font-size: var(--text-xs);
     font-weight: 620;

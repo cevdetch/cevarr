@@ -1,0 +1,71 @@
+import type { Database } from "bun:sqlite";
+import pkg from "../../../package.json";
+import type { ModuleContext, ModuleManifest } from "../../core/modules";
+import { createOpenSubtitlesClient } from "./opensubtitles";
+import type { OpenSubtitlesClient } from "./opensubtitles-types";
+import { subtitlesRoutes } from "./routes";
+import { createSubtitleService, type RunStats, type SubtitleService } from "./service";
+import { readCredentials, SUBTITLE_SETTINGS } from "./settings";
+
+const SEARCH_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+/** One service per database, so the pages, the job and the events share a queue. */
+const services = new WeakMap<Database, SubtitleService>();
+
+/** Ends the subtitle work on this database, before it closes. */
+export async function stopSubtitles(db: Database): Promise<void> {
+  await services.get(db)?.stop();
+}
+
+export function createSubtitlesModule(
+  options: { readonly provider?: OpenSubtitlesClient } = {},
+): ModuleManifest {
+  function serviceFor(context: ModuleContext): SubtitleService {
+    let service = services.get(context.db);
+    if (service === undefined) {
+      const { db, settings, logger } = context;
+      const provider =
+        options.provider ??
+        createOpenSubtitlesClient({
+          credentials: () => readCredentials(settings),
+          version: pkg.version,
+          logger,
+        });
+      service = createSubtitleService({ db, settings, logger, provider });
+      services.set(db, service);
+    }
+    return service;
+  }
+
+  return {
+    id: "subtitles",
+    name: "Subtitles",
+    routes: (context) => subtitlesRoutes(context, serviceFor(context)),
+    nav: [{ href: "/subtitles", label: "Subtitles" }],
+    jobs: [
+      {
+        name: "subtitles.search",
+        intervalMs: SEARCH_INTERVAL_MS,
+        // eslint-disable-next-line typescript/promise-function-async -- returns a promise; the scheduler awaits it
+        handler: (context): Promise<RunStats> => serviceFor(context).runSearch(),
+      },
+    ],
+    events: [
+      {
+        event: "import.finished",
+        handler: (payload, context): void => {
+          serviceFor(context).importFinished(payload);
+        },
+      },
+      {
+        event: "media.deleted",
+        handler: (payload, context): void => {
+          serviceFor(context).mediaDeleted(payload);
+        },
+      },
+    ],
+    settings: { definitions: SUBTITLE_SETTINGS },
+  };
+}
+
+export const subtitlesModule: ModuleManifest = createSubtitlesModule();
