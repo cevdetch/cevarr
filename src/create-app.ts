@@ -214,7 +214,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   });
   scheduler.register({
     name: "indexers.health",
-    intervalMs: 60_000,
+    intervalMs: 60 * 60 * 1000,
     handler: async (context): Promise<Record<string, unknown>> => {
       const result = await handlers.indexersHealth(context);
       return result;
@@ -222,7 +222,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   });
   scheduler.register({
     name: "sessions.cleanup",
-    intervalMs: 60_000,
+    intervalMs: 60 * 60 * 1000,
     handler: async (context): Promise<Record<string, unknown>> => {
       const result = await handlers.sessionsCleanup(context);
       return result;
