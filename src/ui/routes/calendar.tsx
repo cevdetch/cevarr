@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
-import { createLibraryRepository, type UpcomingEpisode } from "../../core/library/repository";
+import { createLibraryRepository } from "../../core/library/repository";
+import { createMusicRepository } from "../../core/music/repository";
 import type { SettingsService } from "../../core/settings";
 import { asString, escapeHtml, cx } from "../html";
 import { icon } from "../icons";
@@ -65,43 +66,52 @@ function dayLabel(date: Date): string {
 
 const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-function episodeLine(episode: UpcomingEpisode): string {
+interface CalendarEntry {
+  readonly day: string;
+  readonly href: string;
+  readonly title: string;
+  /** What of the title comes out: an episode, or an album. */
+  readonly detail: string;
+}
+
+function entryLine(entry: CalendarEntry): string {
   return asString(
     <li class="calendar__episode">
-      <a href={`/tv/${String(episode.itemId)}`}>{escapeHtml(episode.seriesTitle)}</a>
-      <span class="calendar__episode-code">
-        S{String(episode.seasonNumber)}E{String(episode.episodeNumber)}
-      </span>
+      <a href={entry.href}>{escapeHtml(entry.title)}</a>
+      <span class="calendar__episode-code">{escapeHtml(entry.detail)}</span>
     </li>,
   );
 }
 
-function episodesByDay(episodes: readonly UpcomingEpisode[]): Map<string, UpcomingEpisode[]> {
-  const byDay = new Map<string, UpcomingEpisode[]>();
-  for (const episode of episodes) {
-    const day = episode.airDate ?? "";
-    if (day === "") {
-      continue;
-    }
-    const existing = byDay.get(day);
-    if (existing === undefined) {
-      byDay.set(day, [episode]);
-    } else {
-      existing.push(episode);
-    }
-  }
-  return byDay;
+/** Episodes and albums that come out between two days, by day. */
+function entriesByDay(
+  context: CalendarContext,
+  range: { readonly from: string; readonly to: string },
+): Map<string, CalendarEntry[]> {
+  const { db } = context.deps;
+  const options = { ...range, monitored: context.monitored };
+  const episodes = createLibraryRepository(db)
+    .findUpcomingEpisodes(options)
+    .map((episode) => ({
+      day: episode.airDate ?? "",
+      href: `/tv/${String(episode.itemId)}`,
+      title: episode.seriesTitle,
+      detail: `S${String(episode.seasonNumber)}E${String(episode.episodeNumber)}`,
+    }));
+  const albums = createMusicRepository(db)
+    .albumsReleased(options)
+    .map((album) => ({
+      day: album.releaseDate,
+      href: `/music/${String(album.itemId)}`,
+      title: album.artistCredit,
+      detail: album.title,
+    }));
+  return Map.groupBy([...episodes, ...albums], (entry) => entry.day);
 }
 
 export function weekView(context: CalendarContext): string {
   const start = pageStartDate(new Date(`${context.from}T00:00:00Z`));
-  const library = createLibraryRepository(context.deps.db);
-  const episodes = library.findUpcomingEpisodes({
-    from: context.from,
-    to: context.to,
-    monitored: context.monitored,
-  });
-  const byDay = episodesByDay(episodes);
+  const byDay = entriesByDay(context, { from: context.from, to: context.to });
   const today = formatDate(new Date());
 
   const days = Array.from({ length: 7 }, (_, index) => {
@@ -120,7 +130,7 @@ export function weekView(context: CalendarContext): string {
         {items.length === 0 ? (
           <p class="calendar__empty">Nothing scheduled</p>
         ) : (
-          <ul class="calendar__episodes">{items.map((episode) => episodeLine(episode))}</ul>
+          <ul class="calendar__episodes">{items.map((entry) => entryLine(entry))}</ul>
         )}
       </article>,
     );
@@ -138,9 +148,7 @@ export function monthView(context: CalendarContext): string {
   const from = formatDate(addDays(gridStart, 0));
   const to = formatDate(addDays(gridEnd, 0));
 
-  const library = createLibraryRepository(context.deps.db);
-  const episodes = library.findUpcomingEpisodes({ from, to, monitored: context.monitored });
-  const byDay = episodesByDay(episodes);
+  const byDay = entriesByDay(context, { from, to });
   const today = formatDate(new Date());
 
   const heads = dayNames
@@ -168,16 +176,11 @@ export function monthView(context: CalendarContext): string {
             <ul class="calendar__month-list">
               {items
                 .slice(0, 3)
-                .map((episode) =>
+                .map((entry) =>
                   asString(
                     <li>
-                      <a
-                        href={`/tv/${String(episode.itemId)}`}
-                        title={`${escapeHtml(episode.seriesTitle)} S${String(
-                          episode.seasonNumber,
-                        )}E${String(episode.episodeNumber)}`}
-                      >
-                        {escapeHtml(episode.seriesTitle)}
+                      <a href={entry.href} title={`${entry.title} ${entry.detail}`}>
+                        {escapeHtml(entry.title)}
                       </a>
                     </li>,
                   ),

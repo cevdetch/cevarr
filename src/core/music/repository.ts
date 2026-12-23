@@ -66,6 +66,13 @@ export interface TrackRow extends Omit<Track, "trackId"> {
   readonly mediaFileId: number | null;
 }
 
+export interface ReleasedAlbum {
+  readonly itemId: number;
+  readonly title: string;
+  readonly artistCredit: string;
+  readonly releaseDate: string;
+}
+
 export interface MusicRepository {
   readonly addArtist: (input: ArtistInput) => ArtistRow;
   readonly findArtist: (id: number) => ArtistRow | null;
@@ -90,6 +97,12 @@ export interface MusicRepository {
     choice: { readonly label: string; readonly pinned: boolean },
   ) => void;
   readonly unpinEdition: (itemId: number) => void;
+  /** Albums whose exact release day is known and lies between two days. */
+  readonly albumsReleased: (options: {
+    readonly from: string;
+    readonly to: string;
+    readonly monitored: boolean;
+  }) => readonly ReleasedAlbum[];
   readonly listTracks: (itemId: number) => readonly TrackRow[];
   readonly linkTrack: (mediaFileId: number, trackId: number) => void;
   /** What release titles are compared with, or null without an album. */
@@ -455,6 +468,17 @@ export function createMusicRepository(db: Database): MusicRepository {
     unpinEdition: (itemId: number): void => {
       db.query("UPDATE albums SET edition_pinned = 0 WHERE item_id = ?").run(itemId);
     },
+
+    albumsReleased: ({ from, to, monitored }): readonly ReleasedAlbum[] =>
+      db
+        .query<ReleasedAlbum, [string, string, number]>(
+          `SELECT a.item_id AS itemId, i.title, a.artist_credit AS artistCredit,
+                  a.release_date AS releaseDate
+           FROM albums a JOIN items i ON i.id = a.item_id
+           WHERE length(a.release_date) = 10 AND a.release_date BETWEEN ? AND ? AND i.monitor >= ?
+           ORDER BY a.release_date, i.title`,
+        )
+        .all(from, to, monitored ? 1 : 0),
 
     linkTrack: (mediaFileId: number, trackId: number): void => {
       db.query("INSERT OR IGNORE INTO track_files (media_file_id, track_id) VALUES (?, ?)").run(
