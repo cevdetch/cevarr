@@ -1,4 +1,7 @@
 /* eslint-disable eslint/require-await -- each answer is a promise that is passed on */
+import type { Database } from "bun:sqlite";
+import { createLibraryRepository } from "../../src/core/library/repository";
+import { createMusicRepository } from "../../src/core/music/repository";
 import type {
   Artist,
   Edition,
@@ -116,4 +119,50 @@ export function fakeMusicBrainz(data: {
         data.editions.find((entry) => entry.id === id),
       ),
   };
+}
+
+/** A wanted album of Depeche Mode; the artist is added with the first one. */
+export function seedAlbum(
+  db: Database,
+  title: string,
+  options: { readonly releaseDate?: string; readonly rootFolderId?: number } = {},
+): number {
+  const { releaseDate = "1990-03-19", rootFolderId = null } = options;
+  const music = createMusicRepository(db);
+  const artist =
+    music.findArtistByProvider(ARTIST_ID) ??
+    music.addArtist({
+      providerId: ARTIST_ID,
+      name: "Depeche Mode",
+      sortName: "Depeche Mode",
+      disambiguation: "",
+      aliases: [],
+      follow: "none",
+      qualityProfileId: null,
+      rootFolderId: null,
+    });
+  const { id } = createLibraryRepository(db).upsertItem({
+    module: "music",
+    type: "album",
+    title,
+    sortTitle: title,
+    year: Number(releaseDate.slice(0, 4)),
+    overview: "",
+    posterPath: "",
+    provider: "musicbrainz",
+    providerId: `group-${title}`,
+    monitor: true,
+    rootFolderId,
+    folderPath: "",
+    status: "wanted",
+  });
+  music.saveAlbum(id, {
+    artistId: artist.id,
+    artistCredit: "Depeche Mode",
+    artistIds: [ARTIST_ID],
+    primaryType: "Album",
+    secondaryTypes: [],
+    releaseDate,
+  });
+  return id;
 }

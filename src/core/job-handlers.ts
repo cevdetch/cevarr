@@ -134,7 +134,7 @@ function backlogQueries(
   targets: readonly GrabTarget[],
 ): readonly string[] {
   if (isLibraryModule(item.module) && libraryFor(item.module).wantedAs === "item") {
-    return [item.year === null ? item.title : `${item.title} ${String(item.year)}`];
+    return context.grabDecision.queries(item);
   }
   if (targets.length > EPISODE_QUERY_LIMIT) {
     return [item.title];
