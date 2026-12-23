@@ -151,8 +151,8 @@ Some sites, 1337x among them, answer with a Cloudflare challenge, and Jackett re
 In the Jackett dashboard, under Jackett Configuration, set **FlareSolverr API URL** to
 `http://flaresolverr:8191`, keep the timeout, and apply.
 
-A search of such a site takes 10 to 60 seconds, and every protected site in it starts a
-browser, so enable the ones you need rather than all of them. Cloudflare changes its challenges, so this can stop working until FlareSolverr is
+The first search of such a site starts a browser and takes up to a minute; Jackett then reuses
+the solved challenge until it expires. Cloudflare changes its challenges, so this can stop working until FlareSolverr is
 updated: `docker compose --profile jackett pull flaresolverr`, then `up -d` as above. Keep a few
 sites without a challenge as well.
 
