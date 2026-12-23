@@ -1,6 +1,8 @@
+/* eslint-disable import/max-dependencies -- the pages show what every part of the module knows */
 import path from "node:path";
 import { asString, emptyState, escapeHtml, formatDateTime, moduleHref } from "../../ui/html";
-import { languageName, SUBTITLE_LANGUAGES } from "./languages";
+import { languageName } from "../../core/languages";
+import { SUBTITLE_LANGUAGES } from "./languages";
 import { candidateKey, type ChoiceReason, variantOf } from "./release-match";
 import type { HistoryRow, MissingRow, Page, PageRequest } from "./repository";
 import type { SearchResult, VideoView } from "./service";

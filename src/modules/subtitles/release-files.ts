@@ -3,10 +3,11 @@ import { type Dirent, lstatSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { isSampleOrExtra, namedEpisodes, parseRelease } from "../../core";
 import type { Logger } from "../../core/logging";
-import { languageMeets, toLanguageCode, toLanguageCodeByName } from "./languages";
+import { languageMeets, toLanguageCode, toLanguageCodeByName } from "../../core/languages";
+import type { SubtitleVariant } from "../../core/matroska";
 import { type SubtitleDownload, type SubtitleProvider, SubtitleProviderError } from "./provider";
 import { isVideoName } from "./sidecars";
-import type { SubtitleCandidate, SubtitleVariant, SubtitleWish } from "./types";
+import type { SubtitleCandidate, SubtitleWish } from "./types";
 
 /** The subtitle files a release brings along, as one of the sources. */
 

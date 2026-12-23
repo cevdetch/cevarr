@@ -1,8 +1,9 @@
 import type { Logger } from "../../core/logging";
 import type { SettingDefinition, SettingsService } from "../../core/settings";
+import type { SubtitleVariant } from "../../core/matroska";
 import { isSubtitleLanguage } from "./languages";
 import type { OpenSubtitlesCredentials } from "./opensubtitles-types";
-import type { SubtitleMatchLevel, SubtitleVariant, SubtitleWish } from "./types";
+import type { SubtitleMatchLevel, SubtitleWish } from "./types";
 
 const ACCOUNT = "subtitles.openSubtitles";
 

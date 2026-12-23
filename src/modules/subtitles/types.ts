@@ -1,5 +1,6 @@
-/** `normal` is full dialogue, `sdh` adds sound descriptions, `forced` covers foreign parts only. */
-export type SubtitleVariant = "normal" | "sdh" | "forced";
+import type { SubtitleVariant } from "../../core/matroska";
+
+export type { SubtitleVariant } from "../../core/matroska";
 
 /** A wanted language and variant; the language is one of the supported codes. */
 export interface SubtitleWish {
@@ -37,9 +38,3 @@ export interface SubtitleCandidate {
 
 /** How closely a candidate fits the video, best first. */
 export type SubtitleMatchLevel = "hash" | "source" | "any";
-
-/** Random access to a file's bytes; `read` returns fewer bytes only past the end. */
-export interface RandomAccessReader {
-  readonly size: number;
-  readonly read: (offset: number, length: number) => Promise<Uint8Array>;
-}

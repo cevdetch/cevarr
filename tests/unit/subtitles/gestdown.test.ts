@@ -5,7 +5,7 @@ import type {
   SubtitleProvider,
   SubtitleSearchRequest,
 } from "../../../src/modules/subtitles/provider";
-import { languageMeets } from "../../../src/modules/subtitles/languages";
+import { languageMeets } from "../../../src/core/languages";
 import { matchLevel } from "../../../src/modules/subtitles/release-match";
 import { discardLogLine } from "../../fixtures/logs";
 

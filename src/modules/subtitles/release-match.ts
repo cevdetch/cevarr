@@ -1,6 +1,7 @@
 import { parseRelease, type ParsedRelease } from "../../core";
-import { languageMeets, toLanguageCode } from "./languages";
-import type { SubtitleCandidate, SubtitleMatchLevel, SubtitleVariant, SubtitleWish } from "./types";
+import { languageMeets, toLanguageCode } from "../../core/languages";
+import type { SubtitleVariant } from "../../core/matroska";
+import type { SubtitleCandidate, SubtitleMatchLevel, SubtitleWish } from "./types";
 
 export type RejectReason =
   | "language"

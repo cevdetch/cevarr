@@ -1,5 +1,6 @@
 import type { Release } from "../indexers/types";
 import type { LibraryModule } from "../libraries";
+import type { ReleaseAudio } from "./release-audio";
 
 export type MediaType = LibraryModule;
 
@@ -14,7 +15,9 @@ export interface ParsedRelease {
   readonly source: string | null;
   readonly codec: string | null;
   readonly hdr: string | null;
+  /** The language custom formats look at: the first one named, or "MULTI". */
   readonly language: string | null;
+  readonly audio: ReleaseAudio;
   readonly releaseGroup: string | null;
   readonly season: number | null;
   readonly episode: number | null;

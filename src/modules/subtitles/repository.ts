@@ -1,9 +1,9 @@
 import type { Database } from "bun:sqlite";
 import { VIDEO_MODULES } from "../../core/libraries";
 import { candidateKey } from "./release-match";
-import type { EmbeddedSubtitle } from "./matroska";
+import type { EmbeddedSubtitle, SubtitleVariant } from "../../core/matroska";
 import { VARIANTS } from "./settings";
-import type { SubtitleMatchLevel, SubtitleVariant, SubtitleWish } from "./types";
+import type { SubtitleMatchLevel, SubtitleWish } from "./types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How long a language that was not found is searched on every run. */

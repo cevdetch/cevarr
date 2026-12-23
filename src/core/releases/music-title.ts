@@ -1,3 +1,4 @@
+import { UNMARKED } from "./release-audio";
 import { decodeEntities, isYear, tokenize, type Token } from "./music-tokens";
 import type { ParsedRelease } from "./types";
 
@@ -120,6 +121,7 @@ export function parseMusicRelease(title: string): ParsedRelease {
     codec,
     hdr: null,
     language: null,
+    audio: UNMARKED,
     releaseGroup: releaseGroup(text),
     season: null,
     episode: null,

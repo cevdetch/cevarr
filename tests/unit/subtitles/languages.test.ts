@@ -1,10 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { languageName, toLanguageCode } from "../../../src/core/languages";
 import {
   isSubtitleLanguage,
-  languageName,
   meetsWish,
   SUBTITLE_LANGUAGES,
-  toLanguageCode,
 } from "../../../src/modules/subtitles/languages";
 
 describe("subtitle languages", () => {
