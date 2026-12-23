@@ -346,7 +346,7 @@ function resultRow(
           </a>
         )}
       </td>
-      <td>{escapeHtml(sourceName(sources, candidate.provider))}</td>
+      <td class="nowrap">{escapeHtml(sourceName(sources, candidate.provider))}</td>
       <td>{LEVEL_LABELS[choice.level]}</td>
       <td>{escapeHtml(flags.join(", "))}</td>
       <td>
@@ -491,7 +491,7 @@ export function historyView(options: {
         </td>
         <td>{escapeHtml(wishLabel(row))}</td>
         <td class="table__mono">{escapeHtml(row.releaseName)}</td>
-        <td>{escapeHtml(sourceName(sources, row.provider))}</td>
+        <td class="nowrap">{escapeHtml(sourceName(sources, row.provider))}</td>
         <td>
           {row.mediaFileId === null ? undefined : (
             <a

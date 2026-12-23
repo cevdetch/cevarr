@@ -157,6 +157,29 @@ describe("Subf2m search", () => {
     expect(paths()).toEqual(["dune-2021/turkish", "dune/turkish", "dune/turkish"]);
   });
 
+  test("keeps the other languages when one has no page", async () => {
+    handler = (url): Response => {
+      const path = url.pathname.replace("/subtitles/", "");
+      return path.endsWith("/english")
+        ? subtitlePage(path, IMDB, [{ id: 1, releases: ["Dune"] }])
+        : new Response("", { status: 404 });
+    };
+    const source = client();
+    const wanted = { ...MOVIE, languages: ["ar", "en", "tr"] };
+
+    const first = await source.search(wanted);
+    const second = await source.search(wanted);
+
+    expect(first?.map((candidate) => candidate.fileId)).toEqual(["dune-2021/english/1"]);
+    expect(second).toEqual(first);
+    expect(paths()).toEqual([
+      "dune-2021/arabic",
+      "dune-2021/english",
+      "dune-2021/turkish",
+      "dune-2021/english",
+    ]);
+  });
+
   test("remembers for a day that a title has no page", async () => {
     handler = (): Response => new Response("", { status: 404 });
     const source = client();

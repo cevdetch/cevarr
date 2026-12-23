@@ -4,7 +4,8 @@ import path from "node:path";
 import { isSampleOrExtra, namedEpisodes, parseRelease } from "../../core";
 import type { Logger } from "../../core/logging";
 import { languageMeets, toLanguageCode, toLanguageCodeByName } from "./languages";
-import { SubtitleProviderError, type SubtitleProvider } from "./provider";
+import { type SubtitleDownload, type SubtitleProvider, SubtitleProviderError } from "./provider";
+import { isVideoName } from "./sidecars";
 import type { SubtitleCandidate, SubtitleVariant, SubtitleWish } from "./types";
 
 /** The subtitle files a release brings along, as one of the sources. */
@@ -39,6 +40,8 @@ interface Found {
   /** Folder names below the imported folder, then the name without its extension. */
   readonly folders: readonly string[];
   readonly stem: string;
+  /** In lower case, with its dot. */
+  readonly extension: string;
 }
 
 interface Tags {
@@ -62,7 +65,7 @@ function entriesOf(folder: string, logger: Logger): Dirent[] {
   }
 }
 
-/** The `.srt` files below a folder; symbolic links are neither files nor folders here. */
+/** The files below a folder; symbolic links are neither files nor folders here. */
 function findFiles(root: string, folders: readonly string[], logger: Logger): Found[] {
   const folder = path.join(root, ...folders);
   return entriesOf(folder, logger).flatMap((entry) => {
@@ -72,8 +75,8 @@ function findFiles(root: string, folders: readonly string[], logger: Logger): Fo
         : [];
     }
     const { name: stem, ext } = path.parse(entry.name);
-    return entry.isFile() && ext.toLowerCase() === ".srt"
-      ? [{ file: path.join(folder, entry.name), folders, stem }]
+    return entry.isFile()
+      ? [{ file: path.join(folder, entry.name), folders, stem, extension: ext.toLowerCase() }]
       : [];
   });
 }
@@ -98,10 +101,25 @@ function coordinates(name: string): string | null {
     : `${String(named.season)}:${named.episodes.toSorted((left, right) => left - right).join(",")}`;
 }
 
+function isExtra({ folders, stem }: Found, title: string): boolean {
+  return [...folders, stem].some((name) => isSampleOrExtra(name, parseRelease(name), title));
+}
+
+/** Whether the download holds this one video and no other, such as a second film. */
+function isAlone(files: readonly Found[], { sourcePath, title }: ImportedVideo): boolean {
+  return !files.some(
+    (found) =>
+      isVideoName(found.file) &&
+      path.basename(found.file) !== path.basename(sourcePath) &&
+      !isExtra(found, title),
+  );
+}
+
 /** The video a file belongs to; null when nothing says so. */
 function videoFor(
   { folders, stem }: Found,
   videos: readonly ImportedVideo[],
+  alone: boolean,
 ): ImportedVideo | null {
   // The longest first, so that a name that is the start of another does not take its files.
   const byLength = videos.toSorted(
@@ -121,7 +139,7 @@ function videoFor(
     (video) => stated !== undefined && coordinates(stemOf(video.sourcePath)) === stated,
   );
   const [only, ...others] = videos;
-  if (sameEpisode !== undefined || only === undefined || others.length > 0) {
+  if (sameEpisode !== undefined || only === undefined || others.length > 0 || !alone) {
     return sameEpisode ?? null;
   }
   // A file for another episode of the download is not for this one.
@@ -191,16 +209,11 @@ function tagsOf(stem: string, video: ImportedVideo): Tags {
 
 function matchFile(
   found: Found,
-  videos: readonly ImportedVideo[],
+  { videos, alone }: { readonly videos: readonly ImportedVideo[]; readonly alone: boolean },
   languages: readonly SubtitleWish[],
 ): Matched[] {
-  const video = videoFor(found, videos);
-  if (
-    video === null ||
-    [...found.folders, found.stem].some((name) =>
-      isSampleOrExtra(name, parseRelease(name), video.title),
-    )
-  ) {
+  const video = videoFor(found, videos, alone);
+  if (video === null || isExtra(found, video.title)) {
     return [];
   }
   const { language, variant } = tagsOf(found.stem, video);
@@ -218,7 +231,7 @@ function providerOf(files: ReadonlyMap<string, Uint8Array>): SubtitleProvider {
     // eslint-disable-next-line eslint/require-await -- nothing is asked of anyone
     search: async () => null,
     // eslint-disable-next-line eslint/require-await -- the bytes were read during the import
-    download: async (fileId) => {
+    download: async (fileId): Promise<SubtitleDownload> => {
       const bytes = files.get(fileId);
       if (bytes === undefined) {
         throw new SubtitleProviderError("notFound", "The file was not read");
@@ -274,9 +287,11 @@ export function readReleaseFiles(
   if (lstatSync(sourcePath, { throwIfNoEntry: false })?.isDirectory() === true) {
     let count = 0;
     let total = 0;
-    const matched = findFiles(sourcePath, [], logger).flatMap((found) =>
-      matchFile(found, videos, languages),
-    );
+    const files = findFiles(sourcePath, [], logger);
+    const alone = videos.every((video) => isAlone(files, video));
+    const matched = files
+      .filter((found) => found.extension === ".srt")
+      .flatMap((found) => matchFile(found, { videos, alone }, languages));
     for (const match of matched) {
       if (count >= MAX_FILES) {
         break;

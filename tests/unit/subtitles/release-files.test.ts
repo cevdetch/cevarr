@@ -107,6 +107,24 @@ describe("the video a file belongs to", () => {
     expect(read(folder, videos.slice(0, 1))).toEqual(["1:de:"]);
   });
 
+  test("another film in the download keeps its files", () => {
+    const folder = download([
+      "Film.One.2001.mkv",
+      "Film.Two.2004.mkv",
+      "Film.One.2001.en.srt",
+      "Film.Two.2004.en.srt",
+      "Subs/2_German.srt",
+    ]);
+
+    expect(read(folder, [video(1, "Film.One.2001", "Film One")])).toEqual(["1:en:"]);
+  });
+
+  test("a sample beside the only video changes nothing", () => {
+    const folder = download([`${MOVIE}.mkv`, "Sample/sample.mkv", "Subs/2_German.srt"]);
+
+    expect(read(folder)).toEqual(["1:de:"]);
+  });
+
   test("nothing says which of several videos", () => {
     expect(read(download(["Subs/English.srt", "The.Show.S01E03.en.srt"]), videos)).toEqual([]);
   });

@@ -243,7 +243,7 @@ describe("several sources", () => {
     expect(app.account.downloads).toEqual(["1"]);
     expect(app.second.downloads).toEqual(["g1"]);
     expect(stats).toMatchObject({ downloaded: 1, stoppedBy: null });
-    expect(await app.page("/subtitles/history")).toContain("<td>Gestdown</td>");
+    expect(await app.page("/subtitles/history")).toContain('<td class="nowrap">Gestdown</td>');
   });
 
   test("takes at most two from the account and four in all", async () => {
@@ -329,7 +329,7 @@ describe("several sources", () => {
       )
       .run(app.videoId);
 
-    expect(await app.page("/subtitles/history")).toContain("<td>OpenSubtitles</td>");
+    expect(await app.page("/subtitles/history")).toContain('<td class="nowrap">OpenSubtitles</td>');
   });
 
   test("searches with the ids TMDB knows", async () => {
@@ -347,8 +347,8 @@ describe("several sources", () => {
       year: 2020,
     });
     const html = await app.page(`/subtitles/files/${app.videoId}`);
-    expect(html).toContain("<td>OpenSubtitles</td>");
-    expect(html).toContain("<td>Gestdown</td>");
+    expect(html).toContain('<td class="nowrap">OpenSubtitles</td>');
+    expect(html).toContain('<td class="nowrap">Gestdown</td>');
   });
 });
 

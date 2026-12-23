@@ -26,6 +26,10 @@ function splitName(name: string): { stem: string; extension: string } {
     : { stem: name.slice(0, dot), extension: name.slice(dot + 1).toLowerCase() };
 }
 
+export function isVideoName(name: string): boolean {
+  return VIDEO_EXTENSIONS.has(splitName(name).extension);
+}
+
 function readTags(tags: readonly string[]): Omit<Sidecar, "name"> {
   let language: string | null = null;
   let forced = false;

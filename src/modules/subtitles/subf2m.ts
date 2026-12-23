@@ -330,19 +330,23 @@ export function createSubf2mClient(options: Subf2mClientOptions): SubtitleProvid
     request: SubtitleSearchRequest,
   ): Promise<SubtitleCandidate[] | null> {
     const key = `${request.imdbId} ${slug}`;
-    if (known(key) === false) {
-      return null;
-    }
+    let isTitle = known(key) === true;
     const candidates: SubtitleCandidate[] = [];
     for (const [siteName, language] of languages) {
       const path = `${slug}/${siteName}`;
+      const pageKey = `${request.imdbId} ${path}`;
+      if (known(pageKey) === false) {
+        continue;
+      }
       // eslint-disable-next-line eslint/no-await-in-loop -- requests to one source go one at a time
       const page = await getPage(path);
       // Several titles share a name, so only the IMDb id says which one a page is for.
       if (page === null || page.imdbId !== request.imdbId) {
-        remember(key, false);
-        return null;
+        // Only this language: the title may have a page in the next one.
+        remember(pageKey, false);
+        continue;
       }
+      isTitle = true;
       remember(key, true);
       for (const item of page.items) {
         const candidate = candidateOf(item, { path, language }, request.episode);
@@ -351,7 +355,7 @@ export function createSubf2mClient(options: Subf2mClientOptions): SubtitleProvid
         }
       }
     }
-    return candidates;
+    return isTitle ? candidates : null;
   }
 
   async function search(request: SubtitleSearchRequest): Promise<SubtitleCandidate[] | null> {
