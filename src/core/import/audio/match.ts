@@ -58,8 +58,13 @@ function similarity(left: string, right: string): number {
   return 1 - (row.at(-1) ?? 0) / longest;
 }
 
+/** Without the guests: a tag names them in the title, MusicBrainz in the artist credit. */
 function titleKey(title: string): string {
-  return normalizeText(title.replaceAll(/[([](?:feat|ft)\b[^)\]]*[)\]]/giu, ""));
+  return normalizeText(
+    title
+      .replaceAll(/[([](?:feat|ft|featuring)\b[^)\]]*[)\]]/giu, "")
+      .replace(/\s(?:feat|ft)\.\s.*$/iu, ""),
+  );
 }
 
 /** The titles a file may stand for: its tag, or else what its name says. */

@@ -81,6 +81,14 @@ describe("matching files to tracks", () => {
     expect(result.reasons).toEqual([]);
   });
 
+  test.each(["(feat. Sampha)", "(Featuring Blxst & Amanda Reifer)", "[ft. Drake]", "feat. Drake"])(
+    "guests in a title do not count: %s",
+    (guests) => {
+      const files = album.map((entry) => tagged(entry, { title: `${entry.title} ${guests}` }));
+      expect(matchTracks(files, album).clear).toBe(true);
+    },
+  );
+
   test("file names alone are enough when lengths agree", () => {
     const files = album.map((entry) =>
       file(`0${String(entry.position)} - ${entry.title}.flac`, {}, entry.lengthMs),
