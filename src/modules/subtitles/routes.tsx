@@ -8,7 +8,13 @@ import { errorPage, formValue, page } from "../../ui/routes/responses";
 import { isSubtitleLanguage } from "./languages";
 import type { PageRequest } from "./repository";
 import type { ActionResult, SubtitleService } from "./service";
-import { isGestdownEnabled, MATCH_LEVELS, SETTING_KEYS, VARIANTS } from "./settings";
+import {
+  isGestdownEnabled,
+  isSubf2mEnabled,
+  MATCH_LEVELS,
+  SETTING_KEYS,
+  VARIANTS,
+} from "./settings";
 import type { SubtitleWish } from "./types";
 import { historyView, overviewPage, settingsView, videoPage } from "./views";
 
@@ -63,6 +69,7 @@ function saveSettings(settings: SettingsService, form: Form): boolean {
   settings.set(SETTING_KEYS.useEmbedded, String(formValue(form, "useEmbedded") === "true"));
   settings.set(SETTING_KEYS.minimumMatch, minimumMatch);
   settings.set(SETTING_KEYS.gestdown, String(formValue(form, "gestdown") === "true"));
+  settings.set(SETTING_KEYS.subf2m, String(formValue(form, "subf2m") === "true"));
   settings.set(SETTING_KEYS.username, formValue(form, "username")?.trim() ?? "");
   for (const [field, key] of [
     ["password", SETTING_KEYS.password],
@@ -146,6 +153,7 @@ export function subtitlesRoutes(context: ModuleContext, service: SubtitleService
             maskedPassword: settings.mask(SETTING_KEYS.password) ?? null,
             maskedApiKey: settings.mask(SETTING_KEYS.apiKey) ?? null,
             gestdown: isGestdownEnabled(settings),
+            subf2m: isSubf2mEnabled(settings),
           }),
           "Subtitle settings",
         ),

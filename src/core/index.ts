@@ -103,7 +103,13 @@ export type { ImportPipeline, ImportSettings } from "./import/service";
 export type { ImportFs } from "./import/executor";
 export { createMediaFilesRepository } from "./import/repository";
 export type { MediaFilesRepository } from "./import/repository";
-export { parseRelease, qualityOf, qualityKey, parseQuality } from "./releases/parser";
+export {
+  namedEpisodes,
+  parseRelease,
+  qualityOf,
+  qualityKey,
+  parseQuality,
+} from "./releases/parser";
 export { createSeenReleases } from "./seen-releases";
 export type { SeenReleases } from "./seen-releases";
 export { createScheduler } from "./scheduler";

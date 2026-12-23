@@ -1,7 +1,6 @@
 import type { Logger } from "../../core/logging";
-import { createSourceHttp, MAX_REDIRECTS, readLimited } from "./http";
+import { createSourceHttp, readLimited } from "./http";
 import {
-  type ProviderState,
   type SubtitleDownload,
   type SubtitleProvider,
   SubtitleProviderError,
@@ -12,7 +11,6 @@ import type { SubtitleCandidate } from "./types";
 const PROVIDER = "gestdown";
 const NAME = "Gestdown";
 const BASE_URL = "https://api.gestdown.info";
-const BLOCKED_PARK_MS = 6 * 60 * 60 * 1000;
 const SHOW_LIFETIME_MS = 24 * 60 * 60 * 1000;
 const MAX_SHOWS = 500;
 const SUBTITLE_ID = /^[\w-]+$/u;
@@ -140,80 +138,36 @@ export function createGestdownClient(options: GestdownClientOptions): SubtitlePr
   const http = createSourceHttp({ ...options, name: NAME });
   const shows = new Map<number, Shows>();
 
-  /** A 403 or a challenge is not worked around: the source is left alone. */
   function refusal(response: Response): SubtitleProviderError | null {
-    // A challenge page can also come as a plain web page with a success status.
-    const challenged =
-      response.headers.get("cf-mitigated") === "challenge" ||
-      (response.ok && response.headers.get("content-type")?.startsWith("text/html") === true);
-    if (response.status === 403 || challenged) {
-      return http.pause({
-        kind: "blocked",
-        reason: `${NAME} refused the request (${response.status})`,
-        until: now() + BLOCKED_PARK_MS,
-      });
-    }
     // Answered for one show while it is being refreshed.
-    return response.status === 423
-      ? new SubtitleProviderError("badResponse", `${NAME} is still refreshing this show`)
-      : null;
-  }
-
-  function failure(response: Response): SubtitleProviderError {
-    if (response.status === 429) {
-      return http.rateLimited(response);
-    }
-    if (response.status >= 500) {
-      return http.unavailable(`${NAME} is not available (${response.status})`);
-    }
-    options.logger.warn("subtitle provider request failed", { status: response.status });
-    return new SubtitleProviderError(
-      "badResponse",
-      `${NAME} refused the request (${response.status})`,
+    return (
+      http.refusal(response) ??
+      (response.status === 423
+        ? new SubtitleProviderError("badResponse", `${NAME} is still refreshing this show`)
+        : null)
     );
   }
 
   /** The JSON answer; null when the service has nothing under this address. */
   async function get(path: string): Promise<Record<string, unknown> | null> {
-    let url = new URL(`${baseUrl}${path}`);
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      // eslint-disable-next-line eslint/no-await-in-loop -- each redirect depends on the answer before it
-      const response = await http.send(url, {
-        headers: { "User-Agent": http.userAgent, Accept: "application/json" },
-      });
-      const location = response.headers.get("location");
-      if (response.status >= 300 && response.status < 400 && location !== null) {
-        const next = URL.parse(location, url.href);
-        if (next?.origin !== url.origin) {
-          break;
-        }
-        url = next;
-        continue;
-      }
-      const refused = refusal(response);
-      if (refused !== null) {
-        throw refused;
-      }
-      if (response.status === 404) {
-        return null;
-      }
-      if (!response.ok) {
-        throw failure(response);
-      }
-      let payload: unknown = null;
-      try {
-        // eslint-disable-next-line eslint/no-await-in-loop -- the last pass of the loop
-        const bytes = await readLimited(response);
-        payload = JSON.parse(new TextDecoder().decode(bytes ?? new Uint8Array()));
-      } catch {
-        // Broken off, over the limit or not JSON: reported below.
-      }
-      if (!isObject(payload)) {
-        throw new SubtitleProviderError("badResponse", `${NAME} sent an unreadable answer`);
-      }
-      return payload;
+    const response = await http.get(new URL(`${baseUrl}${path}`), {
+      accept: "application/json",
+      inspect: refusal,
+    });
+    if (response === null) {
+      return null;
     }
-    throw new SubtitleProviderError("badResponse", `${NAME} redirected the request`);
+    let payload: unknown = null;
+    try {
+      const bytes = await readLimited(response);
+      payload = JSON.parse(new TextDecoder().decode(bytes ?? new Uint8Array()));
+    } catch {
+      // Broken off, over the limit or not JSON: reported below.
+    }
+    if (!isObject(payload)) {
+      throw new SubtitleProviderError("badResponse", `${NAME} sent an unreadable answer`);
+    }
+    return payload;
   }
 
   async function showIds(tvdbId: number): Promise<readonly string[]> {
@@ -269,10 +223,7 @@ export function createGestdownClient(options: GestdownClientOptions): SubtitlePr
     if (!SUBTITLE_ID.test(fileId)) {
       throw new SubtitleProviderError("notFound", `Not a ${NAME} subtitle id`);
     }
-    const park = http.linkPark();
-    if (park !== null) {
-      throw new SubtitleProviderError(park.kind, park.reason);
-    }
+    http.assertLinksOpen();
     const bytes = await http.fetchFile(`${baseUrl}/subtitles/download/${fileId}`, {
       sending,
       inspect: refusal,
@@ -280,12 +231,12 @@ export function createGestdownClient(options: GestdownClientOptions): SubtitlePr
     return { bytes, remaining: null, resetAt: null };
   }
 
-  function state(): ProviderState {
-    const park = http.requestPark() ?? http.linkPark();
-    return park === null
-      ? { status: "ready", remaining: null }
-      : { status: "parked", ...park, remaining: null };
-  }
-
-  return { id: PROVIDER, name: NAME, enabled: options.enabled, state, search, download };
+  return {
+    id: PROVIDER,
+    name: NAME,
+    enabled: options.enabled,
+    state: http.state,
+    search,
+    download,
+  };
 }

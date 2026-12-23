@@ -1,3 +1,4 @@
+/* eslint-disable import/max-dependencies -- the module wires its sources to the service */
 import type { Database } from "bun:sqlite";
 import pkg from "../../../package.json";
 import type { ModuleContext, ModuleManifest } from "../../core/modules";
@@ -7,7 +8,8 @@ import type { OpenSubtitlesClient } from "./opensubtitles-types";
 import type { SubtitleProvider } from "./provider";
 import { subtitlesRoutes } from "./routes";
 import { createSubtitleService, type RunStats, type SubtitleService } from "./service";
-import { isGestdownEnabled, readCredentials, SUBTITLE_SETTINGS } from "./settings";
+import { isGestdownEnabled, isSubf2mEnabled, readCredentials, SUBTITLE_SETTINGS } from "./settings";
+import { createSubf2mClient } from "./subf2m";
 
 const SEARCH_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
@@ -40,6 +42,11 @@ export function createSubtitlesModule(
       const sources = options.sources ?? [
         createGestdownClient({
           enabled: () => isGestdownEnabled(settings),
+          version: pkg.version,
+          logger,
+        }),
+        createSubf2mClient({
+          enabled: () => isSubf2mEnabled(settings),
           version: pkg.version,
           logger,
         }),

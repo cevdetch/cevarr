@@ -1,6 +1,6 @@
 import { BlockList, isIP } from "node:net";
 import type { Logger } from "../../core/logging";
-import { type Park, SubtitleProviderError } from "./provider";
+import { type Park, type ProviderState, SubtitleProviderError } from "./provider";
 
 /** What the clients of the subtitle sources share. */
 
@@ -10,6 +10,7 @@ const MIN_REQUEST_GAP_MS = 250;
 const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 export const MAX_REDIRECTS = 3;
 const LINK_PARK_MS = 6 * 60 * 60 * 1000;
+const BLOCKED_PARK_MS = 6 * 60 * 60 * 1000;
 const RATE_PARK_MS = 60 * 1000;
 const UNAVAILABLE_PARK_MS = 10 * 60 * 1000;
 
@@ -78,6 +79,8 @@ export interface SourceHttpOptions {
   readonly name: string;
   readonly version: string;
   readonly logger: Logger;
+  /** The shortest time between two requests. */
+  readonly requestGapMs?: number | undefined;
   readonly now?: (() => number) | undefined;
   readonly sleep?: ((ms: number) => Promise<void>) | undefined;
   readonly fetch?: typeof globalThis.fetch | undefined;
@@ -103,12 +106,31 @@ export interface FetchFileOptions {
   readonly inspect?: (response: Response) => SubtitleProviderError | null;
 }
 
+export interface GetOptions {
+  readonly accept: string;
+  /** How the source reads an answer that refuses the request. */
+  readonly inspect: (response: Response) => SubtitleProviderError | null;
+}
+
 export interface SourceHttp {
   readonly userAgent: string;
   /** One request, spaced from the one before it; redirects are not followed. */
   readonly send: (url: URL, init: RequestInit, how?: SendOptions) => Promise<Response>;
   /** Fetches the file behind a download link; no key or token goes with it. */
   readonly fetchFile: (link: string, how?: FetchFileOptions) => Promise<Uint8Array>;
+  /**
+   * The answer, over redirects within the same origin; null when there is
+   * nothing under this address.
+   */
+  readonly get: (url: URL, how: GetOptions) => Promise<Response | null>;
+  /**
+   * A 403 or a challenge is not worked around: the source is left alone. Where
+   * no web page is expected, one with a success status is a challenge too.
+   */
+  readonly refusal: (response: Response, pageExpected?: boolean) => SubtitleProviderError | null;
+  /** Throws while downloads over links are held back. */
+  readonly assertLinksOpen: () => void;
+  readonly state: () => ProviderState;
   /** Holds back all requests for a while. */
   readonly pause: (park: Park) => SubtitleProviderError;
   readonly unavailable: (reason: string) => SubtitleProviderError;
@@ -129,6 +151,7 @@ export function createSourceHttp(options: SourceHttpOptions): SourceHttp {
   const sleep = options.sleep ?? Bun.sleep;
   const resolveHost = options.resolveHost ?? lookupHost;
   const userAgent = `Cevarr v${options.version}`;
+  const gap = options.requestGapMs ?? MIN_REQUEST_GAP_MS;
 
   let paused: Park | null = null;
   let badLink: Park | null = null;
@@ -186,7 +209,7 @@ export function createSourceHttp(options: SourceHttpOptions): SourceHttp {
   async function send(url: URL, init: RequestInit, how: SendOptions = {}): Promise<Response> {
     const time = now();
     const slot = Math.max(time, nextSlot);
-    nextSlot = slot + MIN_REQUEST_GAP_MS;
+    nextSlot = slot + gap;
     if (slot > time) {
       await sleep(slot - time);
     }
@@ -203,6 +226,80 @@ export function createSourceHttp(options: SourceHttpOptions): SourceHttp {
       // The cause is dropped: it can name the download link.
       throw how.unreachable?.() ?? unavailable(`${name} could not be reached`);
     }
+  }
+
+  function refusal(response: Response, pageExpected = false): SubtitleProviderError | null {
+    const challenged =
+      response.headers.get("cf-mitigated") === "challenge" ||
+      (!pageExpected &&
+        response.ok &&
+        response.headers.get("content-type")?.startsWith("text/html") === true);
+    return response.status === 403 || challenged
+      ? pause({
+          kind: "blocked",
+          reason: `${name} refused the request (${response.status})`,
+          until: now() + BLOCKED_PARK_MS,
+        })
+      : null;
+  }
+
+  function failure(response: Response): SubtitleProviderError {
+    if (response.status === 429) {
+      return rateLimited(response);
+    }
+    if (response.status >= 500) {
+      return unavailable(`${name} is not available (${response.status})`);
+    }
+    logger.warn("subtitle provider request failed", { status: response.status });
+    return new SubtitleProviderError(
+      "badResponse",
+      `${name} refused the request (${response.status})`,
+    );
+  }
+
+  async function get(start: URL, how: GetOptions): Promise<Response | null> {
+    let url = start;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      // eslint-disable-next-line eslint/no-await-in-loop -- each redirect depends on the answer before it
+      const response = await send(url, {
+        headers: { "User-Agent": userAgent, Accept: how.accept },
+      });
+      const location = response.headers.get("location");
+      if (response.status >= 300 && response.status < 400 && location !== null) {
+        const next = URL.parse(location, url.href);
+        if (next?.origin !== url.origin) {
+          break;
+        }
+        url = next;
+        continue;
+      }
+      const refused = how.inspect(response);
+      if (refused !== null) {
+        throw refused;
+      }
+      if (response.status === 404) {
+        return null;
+      }
+      if (!response.ok) {
+        throw failure(response);
+      }
+      return response;
+    }
+    throw new SubtitleProviderError("badResponse", `${name} redirected the request`);
+  }
+
+  function assertLinksOpen(): void {
+    const park = linkPark();
+    if (park !== null) {
+      throw new SubtitleProviderError(park.kind, park.reason);
+    }
+  }
+
+  function state(): ProviderState {
+    const park = requestPark() ?? linkPark();
+    return park === null
+      ? { status: "ready", remaining: null }
+      : { status: "parked", ...park, remaining: null };
   }
 
   async function assertSafeLink(url: URL): Promise<void> {
@@ -305,6 +402,10 @@ export function createSourceHttp(options: SourceHttpOptions): SourceHttp {
     userAgent,
     send,
     fetchFile,
+    get,
+    refusal,
+    assertLinksOpen,
+    state,
     pause,
     unavailable,
     rateLimited,

@@ -1,0 +1,18 @@
+[files]
+# The list of ISO 639 codes reads as misspelt words.
+extend-exclude = [
+  "*.lock",
+  "bun.lock*",
+  "*.svg",
+  "*.min.*",
+  "*.map",
+  "src/modules/subtitles/languages.ts",
+]
+
+[default]
+# Unicode property escapes such as \p{Nd} in regexes.
+extend-ignore-re = ["\\\\p\\{[A-Za-z_=]+\\}"]
+
+[default.extend-words]
+# Subf2m's own spelling in the address of its Brazilian Portuguese pages.
+brazillian = "brazillian"

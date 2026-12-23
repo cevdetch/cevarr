@@ -627,8 +627,9 @@ export function settingsView(options: {
   readonly maskedPassword: string | null;
   readonly maskedApiKey: string | null;
   readonly gestdown: boolean;
+  readonly subf2m: boolean;
 }): string {
-  const { settings, username, maskedPassword, maskedApiKey, gestdown } = options;
+  const { settings, username, maskedPassword, maskedApiKey, gestdown, subf2m } = options;
   const rows = [...settings.languages, ...Array.from<null>({ length: SPARE_ROWS }).fill(null)].map(
     (wish, index) => wishRow(wish, index),
   );
@@ -672,6 +673,12 @@ export function settingsView(options: {
           label: "Gestdown",
           checked: gestdown,
           hint: "A community service with subtitles for TV episodes. It needs no account.",
+        })}
+        {checkbox({
+          name: "subf2m",
+          label: "Subf2m",
+          checked: subf2m,
+          hint: "A community site with subtitles for movies and TV. It needs no account.",
         })}
       </fieldset>
       <h3>OpenSubtitles account (optional)</h3>

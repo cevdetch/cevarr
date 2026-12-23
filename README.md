@@ -136,14 +136,15 @@ map onto indexer queries directly.
 
 ## Subtitles
 
-The subtitles module puts subtitle files beside the videos of the movie and TV libraries, from [Gestdown](https://api.gestdown.info) and [OpenSubtitles](https://www.opensubtitles.com). It does nothing until languages are chosen.
+The subtitles module puts subtitle files beside the videos of the movie and TV libraries, from [Gestdown](https://api.gestdown.info), [Subf2m](https://subf2m.co) and [OpenSubtitles](https://www.opensubtitles.com). It does nothing until languages are chosen.
 
 | Source        | Media             | Needs                                  |
 | ------------- | ----------------- | -------------------------------------- |
 | OpenSubtitles | Movies and series | Your own account and API key; optional |
 | Gestdown      | Series            | Nothing; on by default                 |
+| Subf2m        | Movies and series | Nothing; on by default                 |
 
-Gestdown is an unofficial community service that can change or stop at any time. A source that answers with a challenge or a refusal is paused, and the overview says so.
+Gestdown and Subf2m are unofficial community sites that can change or stop at any time. A source that answers with a challenge or a refusal is paused, and the overview says so.
 
 A new installation offers it in setup. An existing one adds `"subtitles"` to `modules` in `$CEVARR_DATA_DIR/cevarr.config.json` and restarts.
 
@@ -157,7 +158,7 @@ Under Subtitles → Subtitle settings:
 | One language is enough           | A video with any one of the languages needs no others. Off by default.                   |
 | Count subtitles inside the video | Text tracks in Matroska and WebM files count as present. On by default; MP4 is not read. |
 | Minimum match                    | For automatic downloads: this exact file, the same source (default), or any release.     |
-| Sources                          | A switch for Gestdown.                                                                   |
+| Sources                          | A switch for each of Gestdown and Subf2m.                                                |
 | Account                          | Optional: your OpenSubtitles username, password, and API key, with its download quota.   |
 
 Videos are searched after each import and every six hours. Each video's page lists what it has and lets you search, download, block a subtitle, or exclude the title. A file that Cevarr did not write, or that changed since it did, is never overwritten or removed.
@@ -171,6 +172,10 @@ A search sends the title's TMDB id, the season and episode numbers of an episode
 ### What is sent to Gestdown
 
 A search for an episode sends the series' TVDB id, the season and episode numbers, and the wanted languages; a download sends the subtitle's id. Requests carry Cevarr's name and version. Movies are not searched there.
+
+### What is sent to Subf2m
+
+A search sends the title, the year, the season of an episode, and the wanted languages, as part of page addresses; a download sends the subtitle's address. Requests carry Cevarr's name and version. A title without an IMDb id is not searched there.
 
 ## Configuration
 

@@ -84,6 +84,15 @@ describe("rejecting candidates", () => {
   });
 });
 
+describe("order between sources", () => {
+  test("breaks a tie with OpenSubtitles, then Gestdown, then Subf2m", () => {
+    const found = (["subf2m", "gestdown", "opensubtitles"] as const).map((provider) =>
+      candidate({ provider, fileId: provider }),
+    );
+    expect(order(found)).toEqual(["opensubtitles", "gestdown", "subf2m"]);
+  });
+});
+
 describe("match level", () => {
   test("puts the hash before the source and the source before anything", () => {
     expect(matchLevel(candidate({ hashMatch: true }), VIDEO)).toBe("hash");

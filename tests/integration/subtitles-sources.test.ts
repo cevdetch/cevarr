@@ -395,4 +395,15 @@ describe("source pages", () => {
     await app.page("/subtitles/settings", { ...form, gestdown: "true" });
     expect(app.settings.get(SETTING_KEYS.gestdown)).toBe("true");
   });
+
+  test("switch Subf2m off and on", async () => {
+    const app = boot();
+    const form = { minimumMatch: "source" };
+
+    expect(await app.page("/subtitles/settings")).toContain('name="subf2m" value="true" checked');
+    await app.page("/subtitles/settings", form);
+    expect(app.settings.get(SETTING_KEYS.subf2m)).toBe("false");
+    await app.page("/subtitles/settings", { ...form, subf2m: "true" });
+    expect(app.settings.get(SETTING_KEYS.subf2m)).toBe("true");
+  });
 });

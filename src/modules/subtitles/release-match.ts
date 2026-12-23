@@ -40,7 +40,7 @@ export interface Choice {
 
 const LEVEL_RANK: Record<SubtitleMatchLevel, number> = { hash: 2, source: 1, any: 0 };
 /** Which source comes first among otherwise equal candidates. */
-const PROVIDER_ORDER = ["opensubtitles", "gestdown"];
+const PROVIDER_ORDER = ["opensubtitles", "gestdown", "subf2m"];
 
 export function candidateKey({
   provider,
