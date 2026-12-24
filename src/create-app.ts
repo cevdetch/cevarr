@@ -285,7 +285,12 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       nav: registry.nav,
       modules: registry.modules,
       jobs: {
-        list: () => scheduler.list().map((job) => ({ name: job.name, intervalMs: job.intervalMs })),
+        list: () =>
+          scheduler.list().map((job) => ({
+            name: job.name,
+            intervalMs: job.intervalMs,
+            nextRunAt: scheduler.nextRunAt(job.name),
+          })),
         isRunning: scheduler.isRunning,
         // eslint-disable-next-line eslint/require-await -- returns a promise; Elysia awaits it
         run: async (jobName: string) => scheduler.run(jobName, moduleContext),

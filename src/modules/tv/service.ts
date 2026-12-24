@@ -35,9 +35,17 @@ export interface EpisodeDetail {
   readonly state: EpisodeState;
   readonly files: readonly {
     readonly id: number;
+    readonly relativePath: string;
     readonly quality: string | null;
     readonly size: number;
   }[];
+}
+
+export interface UnplacedFile {
+  readonly id: number;
+  readonly relativePath: string;
+  readonly size: number;
+  readonly quality: string | null;
 }
 
 export interface SeriesDetail {
@@ -63,8 +71,10 @@ export interface SeriesDetail {
   } | null;
   /** Numbered seasons in order, then the specials. */
   readonly seasons: readonly SeasonDetail[];
-  /** Path of a file that names no known episode. */
-  readonly unplacedFile: string | null;
+  /** Files that name no known episode. */
+  readonly unplacedFiles: readonly UnplacedFile[];
+  /** Files set to hold no episode. */
+  readonly asideFiles: readonly UnplacedFile[];
   readonly qualityProfile: {
     readonly id: number;
     readonly name: string;
@@ -292,7 +302,11 @@ export function createTvService(context: TvDeps): TvService {
     readonly today: string;
     readonly wanted: Wanted;
     readonly files: readonly MediaFileRow[];
-  }): { readonly seasons: readonly SeasonDetail[]; readonly unplacedFile: string | null } {
+  }): {
+    readonly seasons: readonly SeasonDetail[];
+    readonly unplacedFiles: readonly UnplacedFile[];
+    readonly asideFiles: readonly UnplacedFile[];
+  } {
     const states = wanted.releaseStates([item.id], today);
     const held = wanted.seriesFiles(item.id);
     const filesById = new Map(files.map((file) => [file.id, file]));
@@ -321,7 +335,9 @@ export function createTvService(context: TvDeps): TvService {
           ),
           files: (held.episodes.get(episode.id) ?? []).flatMap((id) => {
             const file = filesById.get(id);
-            return file === undefined ? [] : [{ id, quality: file.quality, size: file.size }];
+            return file === undefined
+              ? []
+              : [{ id, relativePath: file.relativePath, quality: file.quality, size: file.size }];
           }),
         }));
       return { season, episodes };
@@ -335,6 +351,11 @@ export function createTvService(context: TvDeps): TvService {
     const anyNeedsAction = listed.some(({ episodes }) =>
       episodes.some((episode) => needsAction(episode)),
     );
+
+    const shown = (group: readonly { readonly id: number }[]): readonly UnplacedFile[] =>
+      files
+        .filter((file) => group.some(({ id }) => id === file.id))
+        .map(({ id, relativePath, size, quality }) => ({ id, relativePath, size, quality }));
 
     return {
       seasons: listed.map(({ season, episodes }) => ({
@@ -351,7 +372,8 @@ export function createTvService(context: TvDeps): TvService {
           ? episodes.some((episode) => needsAction(episode))
           : season.id === newest?.season.id,
       })),
-      unplacedFile: held.unplaced?.relativePath ?? null,
+      unplacedFiles: shown(held.unplaced),
+      asideFiles: shown(held.aside),
     };
   }
 
@@ -389,7 +411,12 @@ export function createTvService(context: TvDeps): TvService {
     const qualityProfile = releases.findItemQualityProfile(itemId);
     const mediaFileRows = mediaFiles.findMediaFilesByItem(itemId);
     const wanted = createWanted({ db, settings: context.settings });
-    const { seasons, unplacedFile } = seasonDetails({ item, today, wanted, files: mediaFileRows });
+    const { seasons, unplacedFiles, asideFiles } = seasonDetails({
+      item,
+      today,
+      wanted,
+      files: mediaFileRows,
+    });
     const historyRows = downloads.listHistory({ itemId });
 
     return {
@@ -409,7 +436,8 @@ export function createTvService(context: TvDeps): TvService {
       },
       series,
       seasons,
-      unplacedFile,
+      unplacedFiles,
+      asideFiles,
       qualityProfile:
         qualityProfile === null
           ? null

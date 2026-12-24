@@ -32,17 +32,21 @@ function outcome(search: LastSearch): string {
     : `${counted}, ${String(rejected)} rejected, none grabbed.${reason}`;
 }
 
+/** The last search of an item, as a sentence. */
+export function lastSearchText(search: LastSearch | null, timeZone: string): string {
+  if (search === null) {
+    return "No search recorded yet.";
+  }
+  const kind = search.source === "backlog" ? "Last scheduled search" : "Last search";
+  return `${kind} ${formatDateTime(search.searchedAt, timeZone)}: ${outcome(search)}${failure(search)}`;
+}
+
 /** The last search of an item, as rows of its facts. */
 export function lastSearchFact(search: LastSearch | null, timeZone: string): string {
-  let text = "No search recorded yet.";
-  if (search !== null) {
-    const kind = search.source === "backlog" ? "Last scheduled search" : "Last search";
-    text = `${kind} ${formatDateTime(search.searchedAt, timeZone)}: ${outcome(search)}${failure(search)}`;
-  }
   return asString(
     <>
       <span class="facts__label">Search</span>
-      <span class="facts__value">{escapeHtml(text)}</span>
+      <span class="facts__value">{escapeHtml(lastSearchText(search, timeZone))}</span>
     </>,
   );
 }
@@ -61,9 +65,14 @@ function shortOutcome(search: LastSearch): string {
   return `${String(found)} found, ${rejected === found ? "none accepted" : "none grabbed"}`;
 }
 
+/** The short form of the last search of an episode. */
+export function episodeSearchText(search: LastSearch, timeZone: string): string {
+  return `Searched ${formatDate(search.searchedAt, timeZone)}: ${shortOutcome(search)}`;
+}
+
 /** The short form, under the state of a missing episode. */
 export function episodeSearchNote(search: LastSearch, timeZone: string): string {
-  const text = `Searched ${formatDate(search.searchedAt, timeZone)}: ${shortOutcome(search)}`;
+  const text = episodeSearchText(search, timeZone);
   return asString(<span class="table__sub">{escapeHtml(text)}</span>);
 }
 

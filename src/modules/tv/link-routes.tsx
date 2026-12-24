@@ -1,0 +1,239 @@
+/* eslint-disable import/max-dependencies -- the route composes the core services */
+import { Elysia, type AnyElysia } from "elysia";
+import { createMediaFilesRepository } from "../../core/import/repository";
+import type { TvDeps } from "../../core/modules";
+import type { MediaFileRow } from "../../core/import/types";
+import { createWanted, fileEpisodes, loadSeries } from "../../core/releases/wanted";
+import { registerSnapshot } from "../../core/undo";
+import { redirectWithFlash, undoAction } from "../../ui/flash";
+import { episodeCode, episodeHref } from "../../ui/html";
+import { itemNotFound } from "../../ui/item-pages";
+import { shellPage, timezoneOf } from "../../ui/layout";
+import { suggestedEpisodes } from "./link-suggestion";
+import { linkEpisodesPage, type LinkChoice } from "./link-views";
+
+interface Params {
+  readonly id: string;
+  readonly fileId: string;
+}
+
+interface Found {
+  readonly itemId: number;
+  readonly title: string;
+  readonly file: MediaFileRow;
+  /** The episodes the file is linked to. */
+  readonly links: readonly number[];
+  /** The episodes it holds now: as set by hand, or else by link or by name. */
+  readonly current: readonly number[];
+  /** Episodes that have another file. */
+  readonly filled: ReadonlySet<number>;
+}
+
+function codesOf(all: readonly LinkChoice[], ids: readonly number[]): string {
+  return all
+    .filter((episode) => ids.includes(episode.id))
+    .map((episode) => episodeCode(episode.seasonNumber, episode.episodeNumber))
+    .join(", ");
+}
+
+/** Whether there is something to change rather than a first link to make. */
+function hasChoice({ links, file }: Found): boolean {
+  return links.length > 0 || file.episodesByHand;
+}
+
+/** How the history and the message name what the file held before; unset for nothing. */
+function heldBefore(all: readonly LinkChoice[], { current, file }: Found): string | undefined {
+  if (current.length > 0) {
+    return codesOf(all, current);
+  }
+  return file.episodesByHand ? "no episode" : undefined;
+}
+
+/** The pages that set which episodes a file of a series holds. */
+export function linkRoutes(context: TvDeps): AnyElysia {
+  const { db, library } = context;
+  const mediaFiles = createMediaFilesRepository(db);
+  const wanted = createWanted({ db, settings: context.settings });
+
+  /** The file of the series, or the answer to give instead. */
+  function find(params: Params): Found | Response {
+    const item = library.findItemById(Number(params.id));
+    if (item === null || item.module !== "tv" || item.type !== "series") {
+      return itemNotFound(context, "tv");
+    }
+    const files = mediaFiles.findMediaFilesByItem(item.id);
+    const file = files.find((row) => row.id === Number(params.fileId));
+    if (file === undefined) {
+      return itemNotFound(context, "tv");
+    }
+    const series = loadSeries(library, item.id);
+    const episodesOf = (row: (typeof files)[number]): readonly number[] =>
+      fileEpisodes({ ...row, episodeIds: mediaFiles.findEpisodeIds(row.id) }, series);
+    const links = mediaFiles.findEpisodeIds(file.id);
+    const current = episodesOf(file);
+    const unplaced = wanted.seriesFiles(item.id).unplaced.some(({ id }) => id === file.id);
+    if (current.length === 0 && !unplaced && !file.episodesByHand) {
+      return redirectWithFlash(`/tv/${String(item.id)}`, {
+        type: "info",
+        message: `${file.relativePath} does not need to be linked.`,
+      });
+    }
+    const filled = new Set(
+      files.filter((row) => row.id !== file.id).flatMap((row) => episodesOf(row)),
+    );
+    return { itemId: item.id, title: item.title, file, links, current, filled };
+  }
+
+  /** The episodes of the series with their season numbers, in season order, specials last. */
+  function choices(found: Found): readonly LinkChoice[] {
+    const numbers = new Map(
+      library.findSeasonsBySeries(found.itemId).map((season) => [season.id, season.seasonNumber]),
+    );
+    return library
+      .findEpisodesBySeries(found.itemId)
+      .map((episode) => ({
+        id: episode.id,
+        seasonNumber: numbers.get(episode.seasonId) ?? 0,
+        episodeNumber: episode.episodeNumber,
+        title: episode.title,
+        airDate: episode.airDate,
+        hasFile: found.filled.has(episode.id),
+        checked: found.current.includes(episode.id),
+      }))
+      .toSorted(
+        (a, b) =>
+          Number(a.seasonNumber === 0) - Number(b.seasonNumber === 0) ||
+          a.seasonNumber - b.seasonNumber ||
+          a.episodeNumber - b.episodeNumber,
+      );
+  }
+
+  function page(found: Found, error: string | null): Response {
+    const all = choices(found);
+    const likely = new Set(
+      suggestedEpisodes({
+        relativePath: found.file.relativePath,
+        seriesTitle: found.title,
+        seasons: library.findSeasonsBySeries(found.itemId),
+        episodes: library.findEpisodesBySeries(found.itemId),
+      }),
+    );
+    const others = all.filter((episode) => !likely.has(episode.id));
+    const seasons = [...new Set(others.map((episode) => episode.seasonNumber))].map(
+      (seasonNumber) => ({
+        seasonNumber,
+        episodes: others.filter((episode) => episode.seasonNumber === seasonNumber),
+      }),
+    );
+    const body = linkEpisodesPage({
+      itemId: found.itemId,
+      file: found.file,
+      suggested: all.filter((episode) => likely.has(episode.id)),
+      seasons,
+      linked: hasChoice(found),
+      error,
+      timezone: timezoneOf(context.settings),
+    });
+    return new Response(
+      shellPage(body, {
+        title: hasChoice(found) ? "Change episodes" : "Link to episodes",
+        active: "/tv",
+        crumb: { href: `/tv/${String(found.itemId)}`, label: found.title },
+        settings: context.settings,
+      }),
+      {
+        status: error === null ? 200 : 400,
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          vary: "Cookie",
+        },
+      },
+    );
+  }
+
+  /** Sets the file to hold exactly these episodes, which may be none. */
+  function link(found: Found, ticked: ReadonlySet<number>): Response {
+    const all = choices(found);
+    const picked = all.filter((episode) => ticked.has(episode.id)).map((episode) => episode.id);
+    const { itemId, file, links, current } = found;
+    if (picked.length !== ticked.size) {
+      return page(found, "Pick episodes of this series.");
+    }
+    const holds = (ids: readonly number[]): boolean =>
+      ids.length === picked.length && ids.every((id) => ticked.has(id));
+    if (holds(links) && holds(current) && (picked.length > 0 || file.episodesByHand)) {
+      mediaFiles.setEpisodesByHand(file.id, true);
+      return redirectWithFlash(`/tv/${String(itemId)}`, {
+        type: "info",
+        message: "Nothing changed.",
+      });
+    }
+    const codes = codesOf(all, picked);
+    const previous = heldBefore(all, found);
+    const [first, ...rest] = picked;
+    db.transaction(() => {
+      for (const episodeId of links) {
+        mediaFiles.unlinkEpisode({ mediaFileId: file.id, episodeId });
+      }
+      for (const episodeId of picked) {
+        mediaFiles.linkEpisode({ mediaFileId: file.id, episodeId });
+      }
+      mediaFiles.setEpisodesByHand(file.id, true);
+      context.downloads.createHistory({
+        itemId,
+        episodeId: rest.length === 0 ? (first ?? null) : null,
+        eventType: "file_linked",
+        data: {
+          fileName: file.relativePath,
+          episodes: codes,
+          ...(previous === undefined ? {} : { previous }),
+        },
+      });
+    })();
+    const token = registerSnapshot({
+      kind: "fileLink",
+      title: file.relativePath,
+      itemId,
+      mediaFileId: file.id,
+      path: file.path,
+      size: file.size,
+      importedAt: file.importedAt,
+      before: links,
+      after: picked,
+      beforeByHand: file.episodesByHand,
+    });
+    const seasonId = first === undefined ? null : library.findSeasonOfEpisode(itemId, first);
+    const done = previous === undefined ? "Linked" : "Changed";
+    return redirectWithFlash(
+      first === undefined || seasonId === null
+        ? `/tv/${String(itemId)}`
+        : episodeHref(itemId, seasonId, first),
+      {
+        type: "success",
+        message:
+          first === undefined
+            ? `${file.relativePath} holds no episode.`
+            : `${done} ${file.relativePath} to ${codes}.`,
+        ...undoAction(token),
+      },
+    );
+  }
+
+  return new Elysia()
+    .get("/tv/:id/files/:fileId/episodes", ({ params }): Response => {
+      const found = find(params);
+      return found instanceof Response ? found : page(found, null);
+    })
+    .post("/tv/:id/files/:fileId/episodes", async ({ request, params }): Promise<Response> => {
+      // A form with nothing ticked and no token sends no content type.
+      const form = request.headers.has("content-type") ? await request.formData() : new FormData();
+      const found = find(params);
+      if (found instanceof Response) {
+        return found;
+      }
+      // The button for no episode wins over whatever is ticked.
+      const ticked = form.has("none") ? [] : form.getAll("episode");
+      return link(found, new Set(ticked.map(Number)));
+    });
+}

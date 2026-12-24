@@ -1,0 +1,99 @@
+import path from "node:path";
+import { libraryFor, type LibraryModule } from "../libraries";
+import type { LibraryRepository } from "../library/repository";
+import { fileEpisodes, loadSeries } from "../releases/wanted";
+import type { ImportFs } from "./executor";
+import type { Placement, PlacementPlan } from "./planner";
+import type { MediaFilesRepository } from "./repository";
+import type { MediaFileRow } from "./types";
+
+export function isPresent(fs: Pick<ImportFs, "stat">, file: string): boolean {
+  try {
+    fs.stat(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What an import may overwrite or remove. */
+export interface ReplaceRule {
+  /** Whether the import covers every episode the file holds. */
+  readonly mayReplace: (file: MediaFileRow) => boolean;
+  /** Whether a file that must be kept is at the destination. */
+  readonly isTaken: (destination: string, sourcePath: string) => boolean;
+}
+
+export function replaceRule(context: {
+  readonly itemId: number;
+  readonly module: LibraryModule;
+  readonly library: LibraryRepository;
+  readonly mediaFiles: MediaFilesRepository;
+  readonly placements: readonly Placement[];
+  readonly exists: (file: string) => boolean;
+}): ReplaceRule {
+  const { itemId, module, library, mediaFiles, placements, exists } = context;
+  // An item wanted as a whole is replaced as a whole.
+  if (libraryFor(module).wantedAs === "item") {
+    return { mayReplace: () => true, isTaken: () => false };
+  }
+  const series = loadSeries(library, itemId);
+  const imported = new Set(placements.flatMap((placement) => placement.episodeIds));
+  const mayReplace = (file: MediaFileRow): boolean => {
+    const held = fileEpisodes({ ...file, episodeIds: mediaFiles.findEpisodeIds(file.id) }, series);
+    // A file that holds no known episode is never covered.
+    return held.length > 0 && held.every((id) => imported.has(id));
+  };
+  return {
+    mayReplace,
+    isTaken: (destination, sourcePath): boolean => {
+      const row = mediaFiles.findMediaFileByPath(destination);
+      if (row !== null) {
+        return row.itemId !== itemId || !mayReplace(row);
+      }
+      return destination !== sourcePath && exists(destination);
+    },
+  };
+}
+
+/** A name beside the file that still reads as the same episodes. */
+function numbered(file: string, copy: number): string {
+  const extension = path.extname(file);
+  return `${file.slice(0, file.length - extension.length)} (${String(copy)})${extension}`;
+}
+
+/** The plan with a free name for each file whose destination holds a file to keep. */
+export function besideKeptFiles(
+  plan: PlacementPlan,
+  rule: ReplaceRule,
+  context: { readonly itemId: number; readonly mediaFiles: MediaFilesRepository },
+): PlacementPlan {
+  const destinations = plan.placements.map((placement) => placement.destinationPath);
+  const used = new Set(destinations);
+  const placements = plan.placements.map((placement) => {
+    const { destinationPath, relativePath, sourcePath } = placement;
+    const owner = context.mediaFiles.findMediaFileByPath(destinationPath);
+    // Another item's file, and two files for one name, stop the import instead.
+    if (
+      (owner !== null && owner.itemId !== context.itemId) ||
+      destinations.indexOf(destinationPath) !== destinations.lastIndexOf(destinationPath) ||
+      !rule.isTaken(destinationPath, sourcePath)
+    ) {
+      return placement;
+    }
+    let copy = 2;
+    while (
+      used.has(numbered(destinationPath, copy)) ||
+      rule.isTaken(numbered(destinationPath, copy), sourcePath)
+    ) {
+      copy += 1;
+    }
+    used.add(numbered(destinationPath, copy));
+    return {
+      ...placement,
+      destinationPath: numbered(destinationPath, copy),
+      relativePath: numbered(relativePath, copy),
+    };
+  });
+  return { ...plan, placements };
+}

@@ -38,6 +38,7 @@ import {
 import { readAudioLanguages } from "./audio-languages";
 import { profileEditor } from "./profile-editor";
 import { ladderValues, moveQuality, readLadder, storedLadder } from "./quality-ladder";
+import { unmonitorTargets } from "../unmonitor-wanted";
 import { errorPage, formValue, page } from "./responses";
 import {
   libraryFor,
@@ -1115,44 +1116,17 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const scope = isLibraryModule(moduleField) ? moduleField : undefined;
       const from = formValue(form, "from") ?? "";
       const back = isLibraryModule(from) ? from : (scope ?? "movies");
-      const library = createLibraryRepository(deps.db);
       const missing = createWanted({ db: deps.db, settings: deps.settings }).missing(scope);
-      const items = missing.filter((target) => target.episodeId === null);
-      const episodes = missing.flatMap(({ episodeId }) => (episodeId === null ? [] : [episodeId]));
-      deps.db.transaction(() => {
-        for (const { itemId } of items) {
-          library.updateItemMonitor(itemId, false);
-        }
-        for (const episodeId of episodes) {
-          library.updateEpisodeMonitor(episodeId, false);
-        }
-      })();
-      deps.logger.info("wanted items unmonitored", {
+      const { items, episodes, token, counted } = unmonitorTargets(deps.db, missing, {
         module: scope ?? "both",
-        items: items.length,
-        episodes: episodes.length,
       });
-      const token =
-        missing.length === 0
-          ? null
-          : registerSnapshot({
-              kind: "monitor",
-              module: scope ?? "both",
-              previous: new Map(items.map(({ itemId }) => [itemId, true])),
-              episodes,
-            });
-      const counted = [
-        { count: items.length, noun: "item" },
-        { count: episodes.length, noun: "episode" },
-      ]
-        .filter(({ count }) => count > 0)
-        .map(({ count, noun }) => `${String(count)} wanted ${noun}${count === 1 ? "" : "s"}`);
+      deps.logger.info("wanted items unmonitored", { module: scope ?? "both", items, episodes });
       return redirectWithFlash(`${libraryFor(back).basePath}?filter=wanted`, {
         type: missing.length === 0 ? "info" : "success",
         message:
           missing.length === 0
             ? "Nothing is wanted, so nothing was unmonitored."
-            : `Unmonitored ${counted.join(" and ")}.`,
+            : `Unmonitored ${counted}.`,
         ...undoAction(token),
       });
     })

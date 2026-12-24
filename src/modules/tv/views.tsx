@@ -21,7 +21,7 @@ import { blockedImportFacts, episodeSearchNote, lastSearchFact } from "../../ui/
 import type { BlockedImport } from "../../core/downloads/blocked-import";
 import type { LastSearch } from "../../core/search-outcomes";
 import { EPISODE_STATE_WORDS, type EpisodeState } from "../../core/releases/episode-state";
-import type { EpisodeDetail, SeasonDetail } from "./service";
+import type { EpisodeDetail, SeasonDetail, UnplacedFile } from "./service";
 
 export function seriesAddPage(tmdbApiKeyMasked: string, query?: string | null): string {
   return libraryAddPage("tv", tmdbApiKeyMasked, query ?? null);
@@ -272,7 +272,8 @@ export interface SeriesDetailPage {
     readonly status: string;
   } | null;
   readonly seasons: readonly SeasonDetail[];
-  readonly unplacedFile: string | null;
+  readonly unplacedFiles: readonly UnplacedFile[];
+  readonly asideFiles: readonly UnplacedFile[];
   readonly qualityProfile: {
     readonly id: number;
     readonly name: string;
@@ -311,16 +312,62 @@ function twoDigits(value: number): string {
   return String(value).padStart(2, "0");
 }
 
-function unplacedNotice(relativePath: string): string {
+/** The files set to hold no episode, such as extras and trailers. */
+function asideList(itemId: number, files: readonly UnplacedFile[]): string {
+  return asString(
+    <div class="series-aside">
+      <p>Holds no episode</p>
+      <ul class="series-notice__files">
+        {files
+          .map((file) =>
+            asString(
+              <li>
+                <span class="series-notice__file">{escapeHtml(file.relativePath)}</span>
+                <a
+                  class="button button--small button--ghost"
+                  href={`/tv/${String(itemId)}/files/${String(file.id)}/episodes`}
+                  aria-label={escapeHtml(`Change episodes for ${file.relativePath}`)}
+                >
+                  Change episodes
+                </a>
+              </li>,
+            ),
+          )
+          .join("")}
+      </ul>
+    </div>,
+  );
+}
+
+function unplacedNotice(itemId: number, files: readonly UnplacedFile[]): string {
+  const one = files.length === 1;
   return asString(
     <div class="series-notice">
+      <p>Cevarr cannot tell which episodes {one ? "this file holds" : "these files hold"}:</p>
+      <ul class="series-notice__files">
+        {files
+          .map((file) =>
+            asString(
+              <li>
+                <span class="series-notice__file">{escapeHtml(file.relativePath)}</span>
+                <span>
+                  {formatBytes(file.size)} · {escapeHtml(file.quality ?? "Unknown quality")}
+                </span>
+                <a
+                  class="button button--small"
+                  href={`/tv/${String(itemId)}/files/${String(file.id)}/episodes`}
+                  aria-label={escapeHtml(`Link ${file.relativePath} to episodes`)}
+                >
+                  Link to episodes
+                </a>
+              </li>,
+            ),
+          )
+          .join("")}
+      </ul>
       <p>
-        Cevarr cannot tell which episodes this file holds:{" "}
-        <span class="series-notice__file">{escapeHtml(relativePath)}</span>
-      </p>
-      <p>
-        Until it is linked to its episodes, Cevarr does not search for or grab any episode of this
-        series on its own.
+        Until {one ? "it is linked to its" : "they are linked to their"} episodes, Cevarr does not
+        search for or grab any episode of this series on its own.
       </p>
     </div>,
   );
@@ -389,6 +436,13 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
       asString(
         <span class="episodes__file">
           {escapeHtml(held.quality ?? "unknown")}, {formatBytes(held.size)}
+          <a
+            class="episodes__change"
+            href={`/tv/${String(item.id)}/files/${String(held.id)}/episodes`}
+            aria-label={`Change episodes for ${escapeHtml(held.relativePath)}`}
+          >
+            Change episodes
+          </a>
         </span>,
       ),
     )
@@ -640,7 +694,10 @@ export function seriesDetailPage(options: {
       </article>
       <article class="card">
         {librarySectionHead("Seasons", `${String(seasons.length)} recorded`)}
-        {detail.unplacedFile === null ? undefined : unplacedNotice(detail.unplacedFile)}
+        {detail.unplacedFiles.length === 0
+          ? undefined
+          : unplacedNotice(item.id, detail.unplacedFiles)}
+        {detail.asideFiles.length === 0 ? undefined : asideList(item.id, detail.asideFiles)}
         {seasonList === ""
           ? emptyState({
               title: "No seasons",

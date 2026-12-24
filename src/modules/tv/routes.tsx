@@ -22,6 +22,7 @@ import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
 import { seriesSearchScope } from "./search-scope";
 import { createTvService } from "./service";
+import { linkRoutes } from "./link-routes";
 import {
   seriesAddPage,
   addErrorPage,
@@ -496,5 +497,6 @@ export function tvRoutes(context: TvDeps): AnyElysia {
     )
     .use(searchAndGrabPages(context, "tv", { scope }))
     .use(itemPages(context, "tv", { grab: service.grabSeries, scope }))
-    .use(importPages(context, "tv"));
+    .use(importPages(context, "tv"))
+    .use(linkRoutes(context));
 }

@@ -5,6 +5,7 @@ import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
 import type { DownloadService, RestoreResult } from "../../core/downloads/service";
 import { createDownloadRepository } from "../../core/downloads/repository";
+import { createMediaFilesRepository } from "../../core/import/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createReleasesRepository } from "../../core/releases";
@@ -233,7 +234,7 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
           library.updateEpisodeMonitor(episodeId, true);
         }
         const path = snapshot.module === "both" ? "/" : libraryFor(snapshot.module).basePath;
-        return redirectWithFlash(path, {
+        return redirectWithFlash(snapshot.backHref ?? path, {
           type: "success",
           message: "Monitoring restored.",
         });
@@ -270,6 +271,54 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
             ? undoDownloadFlash(snapshot, unblockRemoved(deps.db, snapshot))
             : undoRefusedFlash(snapshot, result),
         );
+      }
+      case "fileLink": {
+        const mediaFiles = createMediaFilesRepository(deps.db);
+        const { itemId, mediaFileId, before, after } = snapshot;
+        const refuse = (message: string): Response =>
+          errorPage(deps, "Undo unavailable", message, 410, {
+            href: `/tv/${String(itemId)}`,
+            label: "Back to the series",
+          });
+        const file = mediaFiles.findMediaFilesByItem(itemId).find((row) => row.id === mediaFileId);
+        if (
+          file?.path !== snapshot.path ||
+          file.size !== snapshot.size ||
+          file.importedAt !== snapshot.importedAt
+        ) {
+          return refuse("This is no longer the file that was linked. Nothing was changed.");
+        }
+        const episodes = new Set(
+          createLibraryRepository(deps.db)
+            .findEpisodesBySeries(itemId)
+            .map((episode) => episode.id),
+        );
+        if (![...before, ...after].every((episodeId) => episodes.has(episodeId))) {
+          return refuse("An episode of this file is no longer in the series. Nothing was changed.");
+        }
+        const links = mediaFiles.findEpisodeIds(mediaFileId);
+        if (
+          !file.episodesByHand ||
+          links.length !== after.length ||
+          !after.every((episodeId) => links.includes(episodeId))
+        ) {
+          return refuse(
+            "The episodes of this file were changed after that save. Nothing was changed.",
+          );
+        }
+        deps.db.transaction(() => {
+          for (const episodeId of links) {
+            mediaFiles.unlinkEpisode({ mediaFileId, episodeId });
+          }
+          for (const episodeId of before) {
+            mediaFiles.linkEpisode({ mediaFileId, episodeId });
+          }
+          mediaFiles.setEpisodesByHand(mediaFileId, snapshot.beforeByHand);
+        })();
+        return redirectWithFlash(`/tv/${String(itemId)}`, {
+          type: "success",
+          message: before.length === 0 && after.length > 0 ? "Link removed." : "Episodes restored.",
+        });
       }
       default: {
         return errorPage(deps, "Undo unavailable", "This undo link has expired.", 410);

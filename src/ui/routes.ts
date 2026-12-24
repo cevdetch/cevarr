@@ -22,6 +22,7 @@ import { withSettingsRoutes } from "./routes/settings-routes";
 import { withScanRoutes } from "./routes/scan-routes";
 import { withSearchRoutes } from "./routes/search-routes";
 import { withUndoRoutes } from "./routes/undo-routes";
+import { withWantedRoutes } from "./routes/wanted";
 import { historyPage } from "./routes/history";
 import { recentlyDeletedPage } from "./routes/recently-deleted";
 
@@ -130,5 +131,5 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
   const withSearch = withSearchRoutes(shell, deps);
   const withSettings = withSettingsRoutes(withSearch, deps);
   const withUndo = withUndoRoutes(withSettings, deps);
-  return withScanRoutes(withUndo, deps);
+  return withWantedRoutes(withScanRoutes(withUndo, deps), deps);
 }

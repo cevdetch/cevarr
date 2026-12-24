@@ -15,6 +15,7 @@ import { htmlPage, timezoneOf, type ShellOptions } from "../../ui/layout";
 import { downloadClientNames, itemNotFound, itemPages } from "../../ui/item-pages";
 import { libraryListPage } from "../../ui/library-views";
 import { errorPage, formValue } from "../../ui/routes/responses";
+import { wantedReturn } from "../../ui/wanted-return";
 import type { MusicService } from "./service";
 import { albumPage, editionsPage, musicTabs } from "./views";
 import { waitFor } from "./wait";
@@ -211,7 +212,9 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         message: known ? "Edition changed." : "MusicBrainz no longer lists that edition.",
       });
     })
-    .post("/music/:id/auto-search", async ({ params }): Promise<Response> => {
+    .post("/music/:id/auto-search", async ({ params, request }): Promise<Response> => {
+      // A form with no fields and no token sends no content type.
+      const form = request.headers.has("content-type") ? await request.formData() : new FormData();
       const found = find(params.id);
       if (found === null) {
         return notFound();
@@ -219,7 +222,8 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
       const { grabbed, reason } = await service.searchAlbum(found.item.id, {
         record: true,
       });
-      return redirectWithFlash(`/music/${String(found.item.id)}`, {
+      const back = wantedReturn(formValue(form, "return"));
+      return redirectWithFlash(back ?? `/music/${String(found.item.id)}`, {
         type: grabbed === null ? "info" : "success",
         message: grabbed === null ? reason : `Grabbed ${grabbed}.`,
       });

@@ -25,6 +25,8 @@ import { planPlacements, type PlacementPlan } from "./planner";
 import { readFileLanguages } from "./file-languages";
 import { executePlan, isTemporaryFile, type ImportFs } from "./executor";
 import { BetterFilesError, worsePlacements } from "./worse-files";
+import { besideKeptFiles, isPresent, replaceRule } from "./replaceable";
+import { createMediaFilesRepository } from "./repository";
 
 export interface ImportFileCandidate {
   readonly path: string;
@@ -253,15 +255,6 @@ const nodeFs: ImportFs = {
   },
 };
 
-function isPresent(fs: ImportFs, path: string): boolean {
-  try {
-    fs.stat(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 async function findTemporaryFiles(directory: string): Promise<string[]> {
   let entries;
   try {
@@ -375,6 +368,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       ...subject,
       db,
       downloads,
+      library,
       exists: (file) => isPresent(fs, file),
     });
     if (worse.size === 0) {
@@ -429,7 +423,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
             template,
             mode: importSettings.mode,
           });
-    const { plan, leftOut } =
+    const { plan: taken, leftOut } =
       input.replaceBetter === true || download.replaceBetter
         ? { plan: planned, leftOut: 0 }
         : await keepBetter(planned, {
@@ -438,6 +432,16 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
             download,
             askFirst: input.askFirst === true,
           });
+    const mediaFiles = createMediaFilesRepository(db);
+    const rule = replaceRule({
+      itemId: item.id,
+      module,
+      library,
+      mediaFiles,
+      placements: taken.placements,
+      exists: (file) => isPresent(fs, file),
+    });
+    const plan = besideKeptFiles(taken, rule, { itemId: item.id, mediaFiles });
     const { importResult, removedPaths, copyReason } = await executePlan(plan, {
       db,
       downloads,

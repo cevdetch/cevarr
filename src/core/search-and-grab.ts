@@ -173,12 +173,18 @@ function nothingWanted(
 ): PressResult {
   const { noun, wantedAs } = libraryFor(module);
   const wanted = createWanted({ db: context.db, settings: context.settings });
-  const unplaced = wantedAs === "episodes" ? wanted.seriesFiles(item.id).unplaced : null;
-  if (unplaced !== null) {
-    return nothing(
-      "info",
-      `Nothing was searched for. ${unplaced.relativePath} names no known episode. Until it is linked to its episodes, Cevarr does not search for or grab any episode of this series on its own.`,
-    );
+  const [unplaced] = wantedAs === "episodes" ? wanted.seriesFiles(item.id).unplaced : [];
+  if (unplaced !== undefined) {
+    return {
+      ...nothing(
+        "info",
+        `Nothing was searched for. ${unplaced.relativePath} names no known episode. Until it is linked to its episodes, Cevarr does not search for or grab any episode of this series on its own.`,
+      ),
+      action: {
+        href: `/tv/${String(item.id)}/files/${String(unplaced.id)}/episodes`,
+        label: "Link to episodes",
+      },
+    };
   }
   if (!item.monitor) {
     return because(`the ${noun} is not monitored`);

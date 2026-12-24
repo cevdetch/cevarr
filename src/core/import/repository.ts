@@ -14,6 +14,7 @@ interface MediaFileDbRow {
   readonly release_group: string | null;
   readonly source_download_id: number | null;
   readonly imported_at: string;
+  readonly episodes_by_hand: number;
 }
 
 function mapMediaFileRow(row: MediaFileDbRow): MediaFileRow {
@@ -30,6 +31,7 @@ function mapMediaFileRow(row: MediaFileDbRow): MediaFileRow {
     releaseGroup: row.release_group,
     sourceDownloadId: row.source_download_id,
     importedAt: row.imported_at,
+    episodesByHand: row.episodes_by_hand !== 0,
   };
 }
 
@@ -50,10 +52,16 @@ export interface MediaFilesRepository {
     readonly mediaFileId: number;
     readonly episodeId: number;
   }) => void;
+  /** Removes one link; the file and its row stay. */
+  readonly unlinkEpisode: (input: {
+    readonly mediaFileId: number;
+    readonly episodeId: number;
+  }) => void;
   readonly findMediaFilesByItem: (itemId: number) => readonly MediaFileRow[];
   readonly findMediaFilesByDownload: (downloadId: number) => readonly MediaFileRow[];
   readonly findMediaFileByPath: (path: string) => MediaFileRow | null;
   readonly findEpisodeIds: (mediaFileId: number) => readonly number[];
+  readonly setEpisodesByHand: (mediaFileId: number, byHand: boolean) => void;
   /** Removes the row together with its episode links; the file is untouched. */
   readonly deleteMediaFile: (id: number) => boolean;
 }
@@ -97,6 +105,13 @@ export function createMediaFilesRepository(db: Database): MediaFilesRepository {
       );
     },
 
+    unlinkEpisode(input): void {
+      db.prepare(`DELETE FROM episode_files WHERE media_file_id = ? AND episode_id = ?`).run(
+        input.mediaFileId,
+        input.episodeId,
+      );
+    },
+
     findMediaFilesByItem(itemId: number): readonly MediaFileRow[] {
       const rows: MediaFileDbRow[] = db
         .prepare<MediaFileDbRow, [number]>(
@@ -132,6 +147,13 @@ export function createMediaFilesRepository(db: Database): MediaFilesRepository {
         )
         .all(mediaFileId)
         .map((row) => row.episode_id);
+    },
+
+    setEpisodesByHand(mediaFileId: number, byHand: boolean): void {
+      db.prepare("UPDATE media_files SET episodes_by_hand = ? WHERE id = ?").run(
+        byHand ? 1 : 0,
+        mediaFileId,
+      );
     },
 
     deleteMediaFile(id: number): boolean {

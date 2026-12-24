@@ -22,6 +22,7 @@ import type { SettingsService } from "../settings";
 import { languagesOf, readFileLanguages } from "./file-languages";
 import type { Placement, PlacementPlan } from "./planner";
 import { createMediaFilesRepository } from "./repository";
+import { replaceRule } from "./replaceable";
 import type { MediaFileRow } from "./types";
 
 /** How the reason of an import that would only lose quality or a language starts. */
@@ -102,10 +103,11 @@ export async function worsePlacements(
     readonly item: ItemRow;
     readonly module: LibraryModule;
     readonly download: DownloadRow;
+    readonly library: LibraryRepository;
     readonly exists: (path: string) => boolean;
   },
 ): Promise<ReadonlyMap<Placement, Loss>> {
-  const { db, downloads, item, module, download, exists } = context;
+  const { db, downloads, library, item, module, download, exists } = context;
   const mediaFiles = createMediaFilesRepository(db);
   const present = (): readonly MediaFileRow[] =>
     mediaFiles.findMediaFilesByItem(item.id).filter((file) => exists(file.path));
@@ -144,11 +146,18 @@ export async function worsePlacements(
     return new Map(loss === null ? [] : placements.map((placement) => [placement, loss]));
   }
   const placedPaths = new Set(placements.map((placement) => placement.destinationPath));
-  const imported = new Set(placements.flatMap((placement) => placement.episodeIds));
+  const rule = replaceRule({
+    itemId: item.id,
+    module,
+    library,
+    mediaFiles,
+    placements,
+    exists,
+  });
   const replaced = files.flatMap((file) => {
     const linked = mediaFiles.findEpisodeIds(file.id);
-    const covered = linked.length > 0 && linked.every((id) => imported.has(id));
-    return covered || placedPaths.has(file.path) ? [{ file, linked }] : [];
+    const goes = rule.mayReplace(file) && (linked.length > 0 || placedPaths.has(file.path));
+    return goes ? [{ file, linked }] : [];
   });
   return new Map(
     placements.flatMap((placement): [Placement, Loss][] => {

@@ -43,6 +43,7 @@ export function page(
 const ACTIVE_PREFIXES = [
   "/recently-deleted",
   "/calendar",
+  "/wanted",
   "/settings",
   "/subtitles",
   "/history",

@@ -35,7 +35,7 @@ describe("navigation groups", () => {
     const html = shellPage("", { title: "Page", active: "/", nav: allNav });
 
     expect(Object.entries(groups(html))).toEqual([
-      ["Library", ["Dashboard", "Movies", "TV", "Music", "Calendar", "Subtitles"]],
+      ["Library", ["Dashboard", "Movies", "TV", "Music", "Wanted", "Calendar", "Subtitles"]],
       ["Activity", ["Queue", "History"]],
       ["System", ["Scan", "Settings", "Jellyfin"]],
     ]);
@@ -50,7 +50,7 @@ describe("navigation groups", () => {
     const html = shellPage("", { title: "Page", active: "/", nav });
 
     expect(groups(html)).toEqual({
-      Library: ["Dashboard", "TV", "Calendar"],
+      Library: ["Dashboard", "TV", "Wanted", "Calendar"],
       Activity: ["Queue", "History"],
       System: ["Scan", "Settings", "Jellyfin"],
     });

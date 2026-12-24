@@ -21,6 +21,8 @@ export interface MediaFileRow {
   readonly releaseGroup: string | null;
   readonly sourceDownloadId: number | null;
   readonly importedAt: string;
+  /** Set by hand: only the links say which episodes it holds, never its name. */
+  readonly episodesByHand: boolean;
 }
 
 export interface ImportedFile {

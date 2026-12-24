@@ -53,7 +53,12 @@ export interface SettingsDeps {
 }
 
 export interface JobsBridge {
-  readonly list: () => readonly { readonly name: string; readonly intervalMs?: number }[];
+  readonly list: () => readonly {
+    readonly name: string;
+    readonly intervalMs?: number;
+    /** When a scheduled job runs next. */
+    readonly nextRunAt?: string;
+  }[];
   readonly isRunning: (jobName: string) => boolean;
   readonly run: (jobName: string) => Promise<void>;
   readonly listRuns: (options?: {
