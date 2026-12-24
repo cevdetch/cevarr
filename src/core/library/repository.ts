@@ -74,6 +74,7 @@ export interface RootFolderRow {
 }
 
 export interface UpcomingEpisode {
+  readonly seasonId: number;
   readonly id: number;
   readonly itemId: number;
   readonly seriesId: number;
@@ -189,6 +190,8 @@ export interface LibraryRepository {
   readonly deleteRootFolder: (id: number) => void;
   readonly findSeasonsBySeries: (seriesId: number) => readonly SeasonRow[];
   readonly findEpisodesBySeries: (seriesId: number) => readonly EpisodeRow[];
+  /** The season an episode of the series is in, or null when the series has no such episode. */
+  readonly findSeasonOfEpisode: (seriesId: number, episodeId: number) => number | null;
   readonly findUpcomingEpisodes: (options: {
     readonly from: string;
     readonly to: string;
@@ -577,6 +580,15 @@ export function createLibraryRepository(db: Database): LibraryRepository {
       }));
     },
 
+    findSeasonOfEpisode(seriesId: number, episodeId: number): number | null {
+      const row = db
+        .query<{ seasonId: number }, [number, number]>(
+          "SELECT season_id AS seasonId FROM episodes WHERE id = ? AND series_id = ?",
+        )
+        .get(episodeId, seriesId);
+      return row?.seasonId ?? null;
+    },
+
     findEpisodesBySeries(seriesId: number): readonly EpisodeRow[] {
       const rows: EpisodeRow[] = db
         .query<EpisodeRow, [number]>(
@@ -638,6 +650,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         .query<
           {
             id: number;
+            season_id: number;
             item_id: number;
             series_id: number;
             season_number: number;
@@ -667,6 +680,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         id: row.id,
         itemId: row.item_id,
         seriesId: row.series_id,
+        seasonId: row.season_id,
         seasonNumber: row.season_number,
         episodeNumber: row.episode_number,
         title: row.title,

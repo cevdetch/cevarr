@@ -3,7 +3,7 @@ import { createLibraryRepository } from "../../core/library/repository";
 import { createMusicRepository } from "../../core/music/repository";
 import { createWanted, type ReleaseState } from "../../core/releases/wanted";
 import type { SettingsService } from "../../core/settings";
-import { asString, escapeHtml, cx, todayIn } from "../html";
+import { asString, escapeHtml, cx, episodeHref, todayIn } from "../html";
 import { icon } from "../icons";
 
 export interface CalendarDeps {
@@ -161,7 +161,7 @@ function entriesByDay(
   const entries: CalendarEntry[] = [
     ...episodes.map((episode) => ({
       day: episode.airDate ?? "",
-      href: `/tv/${String(episode.itemId)}`,
+      href: episodeHref(episode.itemId, episode.seasonId, episode.id),
       title: episode.seriesTitle,
       detail: `S${String(episode.seasonNumber)}E${String(episode.episodeNumber)}`,
       kind: "episode" as const,

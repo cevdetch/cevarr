@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 type Pages = Parameters<typeof itemPages>[0];
-type Grab = NonNullable<Parameters<typeof itemPages>[2]>;
+type Grab = NonNullable<NonNullable<Parameters<typeof itemPages>[2]>["grab"]>;
 
 interface Harness {
   readonly context: Pages;
@@ -74,7 +74,7 @@ function boot(module: LibraryModule, grab?: Grab): Harness {
       importPipeline: createImportPipeline({ db, downloads, library, settings }),
     }),
   };
-  const app = itemPages(context, module, grab).use(importPages(context, module));
+  const app = itemPages(context, module, { grab }).use(importPages(context, module));
   return {
     context,
     directory,

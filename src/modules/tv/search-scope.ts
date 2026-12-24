@@ -1,0 +1,106 @@
+import type { LibraryRepository } from "../../core/library/repository";
+import { episodeWords, seasonWords } from "../../core/releases/episode-words";
+import { episodeHref, formatBytes } from "../../ui/html";
+import type { SearchScopeResolver } from "../../ui/item-pages";
+import type { SearchScope } from "../../ui/library-views";
+import type { EpisodeDetail, SeasonDetail, SeriesDetail } from "./service";
+import { seasonCounts } from "./views";
+
+function episodeOnDisk({ files, state }: EpisodeDetail): string {
+  if (files.length > 0) {
+    const described = files.map(
+      (held) => `${held.quality ?? "unknown quality"}, ${formatBytes(held.size)}`,
+    );
+    return `On disk: ${described.join("; ")}.`;
+  }
+  if (state === "downloading") {
+    return "Downloading, not on disk yet.";
+  }
+  if (state === "unknown") {
+    return "Cannot tell whether this episode is on disk: a file of this series is not linked to its episodes.";
+  }
+  return "Nothing on disk yet.";
+}
+
+interface SeriesScope {
+  readonly library: LibraryRepository;
+  readonly itemId: number;
+  readonly season: SeasonDetail;
+}
+
+function forSeason({ library, itemId, season }: SeriesScope): SearchScope {
+  const episodes = library
+    .findEpisodesBySeries(itemId)
+    .filter((episode) => episode.seasonId === season.id);
+  return {
+    field: "season",
+    id: season.id,
+    label: season.seasonNumber === 0 ? "Specials" : `Season ${String(season.seasonNumber)}`,
+    about: seasonWords(episodes, season.seasonNumber),
+    onDisk: `${seasonCounts(season)}.`,
+    backHref: `/tv/${String(itemId)}?season=${String(season.id)}#season-${String(season.id)}`,
+  };
+}
+
+function forEpisode(scope: SeriesScope, episode: EpisodeDetail): SearchScope | null {
+  const { library, itemId, season } = scope;
+  const numbered = library.findEpisodesBySeries(itemId).find((row) => row.id === episode.id);
+  if (numbered === undefined) {
+    return null;
+  }
+  const stored = episodeWords(
+    { episodeNumber: episode.episodeNumber, tvdbSeasonNumber: null, tvdbEpisodeNumber: null },
+    season.seasonNumber,
+  );
+  return {
+    field: "episode",
+    id: episode.id,
+    label: episode.title === "" ? `Episode ${stored}` : `Episode ${stored}, ${episode.title}`,
+    about: episodeWords(numbered, season.seasonNumber),
+    onDisk: episodeOnDisk(episode),
+    backHref: episodeHref(itemId, season.id, episode.id),
+  };
+}
+
+interface Asked {
+  readonly itemId: number;
+  readonly episode: string | null;
+  readonly season: string | null;
+}
+
+function findScope(
+  library: LibraryRepository,
+  detail: SeriesDetail | null,
+  { itemId, episode, season }: Asked,
+): SearchScope | null {
+  const asked = episode ?? season ?? "";
+  if (detail === null || (episode !== null && season !== null) || !/^\d+$/u.test(asked)) {
+    return null;
+  }
+  const id = Number(asked);
+  for (const candidate of detail.seasons) {
+    const scope = { library, itemId, season: candidate };
+    if (season !== null && candidate.id === id) {
+      return forSeason(scope);
+    }
+    const found = episode === null ? undefined : candidate.episodes.find((row) => row.id === id);
+    if (found !== undefined) {
+      return forEpisode(scope, found);
+    }
+  }
+  return null;
+}
+
+/** A search of a series for one episode or one season of it. */
+export function seriesSearchScope(
+  library: LibraryRepository,
+  detailOf: (itemId: number) => SeriesDetail | null,
+): SearchScopeResolver {
+  return (item, field) => {
+    const episode = field("episode");
+    const season = field("season");
+    return episode === null && season === null
+      ? undefined
+      : findScope(library, detailOf(item.id), { itemId: item.id, episode, season });
+  };
+}

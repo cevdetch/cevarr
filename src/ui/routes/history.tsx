@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { Logger } from "../../core/logging";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createLibraryRepository } from "../../core/library/repository";
-import { asString, badge, countOf, escapeHtml, formatDateTime, moduleHref } from "../html";
+import { asString, badge, countOf, escapeHtml, formatDateTime, itemOrEpisodeHref } from "../html";
 import { EVENT_LABELS, eventLabel, historyDetails } from "../history-details";
 
 export interface HistoryPageOptions {
@@ -49,7 +49,10 @@ export function historyPage(options: HistoryPageOptions): {
   const rows = history
     .map((event) => {
       const item = event.itemId === null ? null : library.findItemById(event.itemId);
-      const href = item === null ? null : moduleHref(item.module, item.id);
+      const href =
+        item === null
+          ? null
+          : itemOrEpisodeHref(library, { module: item.module, itemId: item.id }, event.episodeId);
       let title: string;
       if (item === null) {
         title = event.itemId === null ? "—" : `Item ${String(event.itemId)}`;

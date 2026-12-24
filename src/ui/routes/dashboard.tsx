@@ -10,7 +10,16 @@ import { createWanted } from "../../core/releases/wanted";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import type { IndexerRow } from "../../core/indexers/types";
-import { asString, badge, escapeHtml, frameCode, moduleHref, statusTone } from "../html";
+import {
+  asString,
+  badge,
+  escapeHtml,
+  frameCode,
+  moduleHref,
+  statusTone,
+  episodeHref,
+  itemOrEpisodeHref,
+} from "../html";
 import { eventLabel } from "../history-details";
 import { noClientEnabled, queueErrorCategory } from "../../modules/downloads/display";
 import {
@@ -350,7 +359,10 @@ export function dashboardPage(options: DashboardPageOptions): string {
               asString(
                 <li class="list__item">
                   <div>
-                    <a class="list__title" href={`/tv/${String(episode.itemId)}`}>
+                    <a
+                      class="list__title"
+                      href={episodeHref(episode.itemId, episode.seasonId, episode.id)}
+                    >
                       {escapeHtml(episode.seriesTitle)}
                     </a>
                     <span class="table__sub">
@@ -372,7 +384,14 @@ export function dashboardPage(options: DashboardPageOptions): string {
           <ul class="list">
             {history.map((event) => {
               const item = event.itemId === null ? null : library.findItemById(event.itemId);
-              const href = item === null ? null : moduleHref(item.module, item.id);
+              const href =
+                item === null
+                  ? null
+                  : itemOrEpisodeHref(
+                      library,
+                      { module: item.module, itemId: item.id },
+                      event.episodeId,
+                    );
               const label = item === null ? eventLabel(event.eventType) : item.title;
               return asString(
                 <li class="list__item">

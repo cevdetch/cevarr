@@ -17,6 +17,7 @@ import {
   escapeHtml,
   formatDateTime,
   frameCode,
+  itemOrEpisodeHref,
 } from "../../ui/html";
 import { shellPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
@@ -36,6 +37,7 @@ interface QueueRow {
   readonly attempts: number;
   readonly itemId: number | null;
   readonly module: string | null;
+  readonly href: string;
   readonly grabbedAt: string;
   readonly numSeeders: number | null;
   readonly numPeers: number | null;
@@ -98,10 +100,12 @@ function toQueueRow(
   download: DownloadRow,
   options: {
     readonly findItemModule: (itemId: number) => string | null;
+    readonly library: DownloadsDeps["library"];
     readonly clientName: string | null;
     readonly torrentPeers?: { readonly numSeeders: number; readonly numPeers: number };
   },
 ): QueueRow {
+  const module = download.itemId === null ? null : options.findItemModule(download.itemId);
   return {
     id: download.id,
     releaseTitle: download.releaseTitle,
@@ -112,7 +116,15 @@ function toQueueRow(
     error: download.error,
     attempts: download.attempts ?? 0,
     itemId: download.itemId,
-    module: download.itemId === null ? null : options.findItemModule(download.itemId),
+    module,
+    href:
+      (download.itemId === null
+        ? null
+        : itemOrEpisodeHref(
+            options.library,
+            { module: module ?? "movies", itemId: download.itemId },
+            download.episodeId,
+          )) ?? "/queue",
     grabbedAt: download.grabbedAt,
     numSeeders: options.torrentPeers?.numSeeders ?? null,
     numPeers: options.torrentPeers?.numPeers ?? null,
@@ -426,14 +438,7 @@ function queueTable(options: {
                   <td>
                     <div class="table__long">
                       <span class="table__mono">{frameCode(download.id)}</span>{" "}
-                      <a
-                        href={
-                          download.itemId === null
-                            ? "/queue"
-                            : `/${download.module ?? "movies"}/${String(download.itemId)}`
-                        }
-                        data-field="title"
-                      >
+                      <a href={download.href} data-field="title">
                         {escapeHtml(download.releaseTitle)}
                       </a>
                     </div>
@@ -706,6 +711,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
     return rows.map((row) =>
       toQueueRow(row, {
         findItemModule,
+        library: context.library,
         clientName: clientNames.get(row.downloadClientId) ?? null,
         torrentPeers: peerByHash.get(row.clientId.toLowerCase()),
       }),

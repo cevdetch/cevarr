@@ -3,7 +3,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createDownloadRepository } from "../../src/core/downloads/repository";
 import { createDownloadService } from "../../src/core/downloads/service";
 import { createImportPipeline } from "../../src/core/import/service";
-import { createIndexerRegistry } from "../../src/core/indexers/registry";
+import { createIndexerRegistry, type IndexerRegistry } from "../../src/core/indexers/registry";
+import { createJobHandlers } from "../../src/core/job-handlers";
 import { createLibraryRepository, type LibraryRepository } from "../../src/core/library/repository";
 import { createLogger } from "../../src/core/logging";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
@@ -45,7 +46,11 @@ interface EpisodePlace {
 
 interface Harness {
   readonly library: LibraryRepository;
-  readonly addSeries: (options?: { readonly monitor?: boolean }) => number;
+  readonly addSeries: (options?: { readonly monitor?: boolean; readonly title?: string }) => number;
+  /** Releases handed to the download service by a grab from the page. */
+  readonly grabbed: string[];
+  /** The words one backlog run asks the indexers for. */
+  readonly backlogWords: () => Promise<readonly string[]>;
   readonly addSeason: (seriesId: number, number: number, monitored?: boolean) => number;
   readonly addEpisode: (place: EpisodePlace, options?: EpisodeOptions) => number;
   readonly addFile: (seriesId: number, name: string, episodeIds?: readonly number[]) => number;
@@ -53,7 +58,7 @@ interface Harness {
   readonly detail: (itemId: number) => SeriesDetail;
   readonly states: (itemId: number) => Record<number, string>;
   readonly page: (path: string) => Promise<{ status: number; html: string }>;
-  readonly post: (path: string) => Promise<Response>;
+  readonly post: (path: string, form?: Readonly<Record<string, string>>) => Promise<Response>;
 }
 
 function boot(): Harness {
@@ -71,6 +76,15 @@ function boot(): Harness {
   const releases = createReleasesRepository(db);
   const downloads = createDownloadRepository(db);
   const importPipeline = createImportPipeline({ db, downloads, library, settings });
+  const grabbed: string[] = [];
+  const downloadsService = createDownloadService({
+    db,
+    downloads,
+    library,
+    releases,
+    settings,
+    logger,
+  });
   const deps = {
     db,
     logger,
@@ -79,14 +93,12 @@ function boot(): Harness {
     releases,
     downloads,
     importPipeline,
-    downloadsService: createDownloadService({
-      db,
-      downloads,
-      library,
-      releases,
-      settings,
-      logger,
-    }),
+    downloadsService: {
+      ...downloadsService,
+      grab: async (options: { readonly releaseTitle: string }): Promise<void> => {
+        grabbed.push(options.releaseTitle);
+      },
+    },
     grabDecision: testGrabDecision(db),
     metadata: createTmdbClient({ db, settings, logger }),
     indexers: createIndexerRegistry(db, logger, settings),
@@ -114,12 +126,14 @@ function boot(): Harness {
   }
 
   let series = 0;
-  function addSeries(options: { readonly monitor?: boolean } = {}): number {
+  function addSeries(
+    options: { readonly monitor?: boolean; readonly title?: string } = {},
+  ): number {
     series += 1;
     const id = insert("items", {
       module: "tv",
       type: "series",
-      title: "Show",
+      title: options.title ?? "Show",
       sort_title: "show",
       year: 2020,
       overview: "",
@@ -207,8 +221,22 @@ function boot(): Harness {
     return { status: response.status, html: await response.text() };
   }
 
-  async function post(path: string): Promise<Response> {
-    return app.handle(new Request(`http://localhost${path}`, { method: "POST" }));
+  async function post(path: string, form?: Readonly<Record<string, string>>): Promise<Response> {
+    const body = form === undefined ? undefined : new URLSearchParams(form);
+    return app.handle(new Request(`http://localhost${path}`, { method: "POST", body }));
+  }
+
+  async function backlogWords(): Promise<readonly string[]> {
+    const words: string[] = [];
+    const indexers = {
+      enabled: () => [{ id: 1, name: "First" }],
+      search: async (options: { readonly query: string }) => {
+        words.push(options.query);
+        return [];
+      },
+    } as unknown as IndexerRegistry;
+    await createJobHandlers("tv").backlogSearch({ ...deps, indexers });
+    return words;
   }
 
   return {
@@ -222,6 +250,8 @@ function boot(): Harness {
     states,
     page,
     post,
+    grabbed,
+    backlogWords,
   };
 }
 
@@ -534,5 +564,198 @@ describe("monitor routes", () => {
     }
     expect(tv.library.findSeasonsBySeries(other)[0]?.monitored).toBe(true);
     expect(tv.library.findEpisodesBySeries(other)[0]?.monitored).toBe(true);
+  });
+});
+
+/** The words the search field of a search page starts with. */
+function searchWords(html: string): string {
+  const field = /<input[^>]*id="query"[^>]*>/u.exec(html)?.[0] ?? "";
+  return /value="(?<words>[^"]*)"/u.exec(field)?.groups?.["words"] ?? "";
+}
+
+/** An episode search says the words a backlog run asks for, and asks nothing itself. */
+async function checkEpisodeSearch(tvdb?: readonly [number, number]): Promise<void> {
+  const tv = boot();
+  const show = tv.addSeries();
+  const season = tv.addSeason(show, 2);
+  const episode = tv.addEpisode(
+    { seriesId: show, seasonId: season, number: 4 },
+    { title: "Pilot", ...(tvdb === undefined ? {} : { tvdb }) },
+  );
+
+  const { status, html } = await tv.page(`/tv/${String(show)}/search?episode=${String(episode)}`);
+
+  expect(status).toBe(200);
+  const words = tvdb === undefined ? "Show S02E04" : "Show S03E07";
+  expect(searchWords(html)).toBe(words);
+  expect(await tv.backlogWords()).toEqual([words]);
+  expect(html).toContain("No search yet");
+  expect(html).toContain("Episode S02E04, Pilot");
+  expect(html).toContain("Nothing on disk yet.");
+  expect(html).toContain(
+    `href="/tv/${String(show)}?season=${String(season)}#episode-${String(episode)}"`,
+  );
+}
+
+describe("search from an episode or a season", () => {
+  test("an episode search starts with the words the backlog search uses", async () => {
+    await Promise.all([checkEpisodeSearch(), checkEpisodeSearch([3, 7])]);
+  });
+
+  test("a season search uses the mapped season, or the stored one when they differ", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const mapped = tv.addSeason(show, 2);
+    tv.addEpisode({ seriesId: show, seasonId: mapped, number: 1 }, { tvdb: [5, 1] });
+    tv.addEpisode({ seriesId: show, seasonId: mapped, number: 2 }, { tvdb: [5, 2] });
+    const partly = tv.addSeason(show, 4);
+    tv.addEpisode({ seriesId: show, seasonId: partly, number: 1 }, { tvdb: [6, 9] });
+    tv.addEpisode({ seriesId: show, seasonId: partly, number: 2 });
+    const split = tv.addSeason(show, 3);
+    tv.addEpisode({ seriesId: show, seasonId: split, number: 1 }, { tvdb: [6, 1] });
+    tv.addEpisode({ seriesId: show, seasonId: split, number: 2 }, { tvdb: [7, 1] });
+    const specials = tv.addSeason(show, 0);
+
+    const words = async (seasonId: number): Promise<string> => {
+      const { html } = await tv.page(`/tv/${String(show)}/search?season=${String(seasonId)}`);
+      return searchWords(html);
+    };
+
+    expect(await words(mapped)).toBe("Show S05");
+    expect(await words(partly)).toBe("Show S04");
+    expect(await words(split)).toBe("Show S03");
+    expect(await words(specials)).toBe("Show S00");
+    const { html } = await tv.page(`/tv/${String(show)}/search?season=${String(mapped)}`);
+    expect(html).toContain("Season 2");
+    expect(html).toContain("0 of 2 on disk, 2 missing.");
+    expect(html).toContain(
+      `href="/tv/${String(show)}?season=${String(mapped)}#season-${String(mapped)}"`,
+    );
+  });
+
+  test("says what is on disk for the episode and escapes its title", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const season = tv.addSeason(show, 1);
+    const held = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 }, { title: "<b>x" });
+    const coming = tv.addEpisode({ seriesId: show, seasonId: season, number: 2 });
+    tv.addFile(show, "Show.S01E01.mkv", [held]);
+    tv.addDownload(show, coming);
+
+    const first = await tv.page(`/tv/${String(show)}/search?episode=${String(held)}`);
+    expect(first.html).toContain("On disk: 1080p WEB-DL, ");
+    expect(first.html).toContain("&lt;b&gt;x");
+    expect(first.html).not.toContain("<b>x");
+    const second = await tv.page(`/tv/${String(show)}/search?episode=${String(coming)}`);
+    expect(second.html).toContain("Downloading, not on disk yet.");
+  });
+
+  test("an episode or season that is not of this series gives the not found page", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const season = tv.addSeason(show, 1);
+    const episode = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 });
+    const other = tv.addSeries();
+    const foreignSeason = tv.addSeason(other, 1);
+    const foreign = tv.addEpisode({ seriesId: other, seasonId: foreignSeason, number: 1 });
+    const scopes = [
+      `episode=${String(foreign)}`,
+      `season=${String(foreignSeason)}`,
+      "episode=9999",
+      "season=9999",
+      "episode=abc",
+      "episode=",
+      "season=1.0",
+      `episode=${String(episode)}&season=${String(season)}`,
+    ];
+
+    const statuses = await Promise.all(
+      scopes.map(async (scope) => {
+        const { status } = await tv.page(`/tv/${String(show)}/search?${scope}`);
+        return [scope, status];
+      }),
+    );
+    expect(statuses).toEqual(scopes.map((scope) => [scope, 404]));
+    const posted = await tv.post("/tv/grab", {
+      itemId: String(show),
+      title: "Show.S01E01",
+      link: "magnet:?x",
+      episode: String(foreign),
+    });
+    expect(posted.status).toBe(404);
+    expect(tv.grabbed).toEqual([]);
+  });
+
+  test("keeps the scope through a search and after a grab", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const season = tv.addSeason(show, 1);
+    const episode = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 });
+
+    const searched = await tv.page(
+      `/tv/${String(show)}/search?query=other+words&episode=${String(episode)}`,
+    );
+    expect(searchWords(searched.html)).toBe("other words");
+    expect(searched.html).toContain(`name="episode" value="${String(episode)}"`);
+
+    const grabScoped = async (field: "episode" | "season", id: number): Promise<void> => {
+      const grabbed = await tv.post("/tv/grab", {
+        itemId: String(show),
+        title: "Show.S01E01",
+        link: "magnet:?x",
+        [field]: String(id),
+      });
+      expect(grabbed.status).toBe(303);
+      expect(grabbed.headers.get("location")).toBe(
+        `/tv/${String(show)}/search?${field}=${String(id)}`,
+      );
+    };
+    await grabScoped("episode", episode);
+    await grabScoped("season", season);
+    const unlinked = await tv.post("/tv/grab", {
+      itemId: String(show),
+      title: "",
+      link: "",
+      episode: String(episode),
+    });
+    expect(unlinked.headers.get("location")).toBe(
+      `/tv/${String(show)}/search?episode=${String(episode)}`,
+    );
+    expect(tv.grabbed).toEqual(["Show.S01E01", "Show.S01E01"]);
+  });
+
+  test("every episode and season has a named search button", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const season = tv.addSeason(show, 2);
+    const specials = tv.addSeason(show, 0);
+    const episode = tv.addEpisode({ seriesId: show, seasonId: season, number: 4 });
+
+    const { html } = await tv.page(`/tv/${String(show)}?season=${String(season)}`);
+
+    expect(episodeRow(html, episode)).toContain(
+      `href="/tv/${String(show)}/search?episode=${String(episode)}"`,
+    );
+    expect(episodeRow(html, episode)).toContain('aria-label="Search S02E04"');
+    expect(html).toContain(`href="/tv/${String(show)}/search?season=${String(season)}"`);
+    expect(html).toContain('aria-label="Search season 2"');
+    expect(html).toContain(`href="/tv/${String(show)}/search?season=${String(specials)}"`);
+    expect(html).toContain('aria-label="Search specials"');
+  });
+
+  test("the wanted list says how many episodes each series is missing", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const season = tv.addSeason(show, 1);
+    tv.addEpisode({ seriesId: show, seasonId: season, number: 1 });
+    tv.addEpisode({ seriesId: show, seasonId: season, number: 2 });
+    const one = tv.addSeries({ title: "Other" });
+    tv.addEpisode({ seriesId: one, seasonId: tv.addSeason(one, 1), number: 1 });
+
+    const wanted = await tv.page("/tv?filter=wanted");
+    expect(wanted.html).toContain("2 episodes missing");
+    expect(wanted.html).toContain("1 episode missing");
+    const everything = await tv.page("/tv");
+    expect(everything.html).not.toContain("episodes missing");
   });
 });

@@ -3,12 +3,14 @@
 import { tmdbSearchFailure } from "../../ui/library-views";
 import type { TvDeps } from "../../core/modules";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
+import { createWanted } from "../../core/releases/wanted";
 import { hasModulePage, htmlPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
 import { downloadClientNames, importPages, itemNotFound, itemPages } from "../../ui/item-pages";
 import { asString, countOf, escapeHtml, formatDate, todayIn } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
+import { seriesSearchScope } from "./search-scope";
 import { createTvService } from "./service";
 import {
   seriesAddPage,
@@ -19,6 +21,15 @@ import {
 } from "./views";
 
 const PAGE_SIZE = 25;
+
+/** How many episodes each series wants, by the wanted rule. */
+function missingByItem(db: TvDeps["db"]): ReadonlyMap<number, number> {
+  const counts = new Map<number, number>();
+  for (const { itemId } of createWanted({ db }).missing("tv")) {
+    counts.set(itemId, (counts.get(itemId) ?? 0) + 1);
+  }
+  return counts;
+}
 
 /** Back to the series with the season open, at the row that changed. */
 function backTo(target: {
@@ -88,11 +99,13 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           limit: PAGE_SIZE,
           offset,
         });
+        const missing = filter === "wanted" ? missingByItem(context.db) : new Map<number, number>();
         const body = seriesListPage({
           title: "TV",
           filter,
           query,
           items: result.items.map((item) => ({
+            missing: missing.get(item.id),
             id: item.id,
             title: item.title,
             year: item.year,
@@ -467,6 +480,13 @@ export function tvRoutes(context: TvDeps): AnyElysia {
     .post("/tv/:id/episodes/:episodeId/unmonitor", ({ params }): Response =>
       setEpisodeMonitor(params, false),
     )
-    .use(itemPages(context, "tv", service.grabSeries))
+    .use(
+      itemPages(context, "tv", {
+        grab: service.grabSeries,
+        scope: seriesSearchScope(context.library, (itemId) =>
+          service.getSeriesDetail(itemId, todayIn(timezoneOf(context.settings))),
+        ),
+      }),
+    )
     .use(importPages(context, "tv"));
 }

@@ -19,6 +19,7 @@ import {
   libraryManualSearchPage,
   librarySectionHead,
   type LibraryManualSearchPageOptions,
+  type SearchScope,
 } from "./library-views";
 import { errorPage, formValue, page } from "./routes/responses";
 import { timezoneOf } from "./layout";
@@ -42,6 +43,20 @@ interface ChosenRelease {
   readonly releaseTitle: string;
   readonly link: string;
   readonly indexerId: number | null;
+}
+
+/**
+ * The part of an item named by the address or the grab form: undefined for the
+ * whole item, null when what it names is not part of the item.
+ */
+export type SearchScopeResolver = (
+  item: ItemRow,
+  field: (name: string) => string | null,
+) => SearchScope | null | undefined;
+
+interface ItemPageOptions {
+  readonly grab?: (release: ChosenRelease) => Promise<void>;
+  readonly scope?: SearchScopeResolver;
 }
 
 /** What is lost besides the item itself, on the page that asks before deleting. */
@@ -264,8 +279,8 @@ function grabFailed(
   {
     error,
     title,
-    back,
-  }: { readonly error: unknown; readonly title: string; readonly back: string },
+    searchHref,
+  }: { readonly error: unknown; readonly title: string; readonly searchHref: string },
 ): Response {
   if (error instanceof AlreadyGrabbedError) {
     return errorPage(
@@ -290,7 +305,7 @@ function grabFailed(
     "Could not send to download client",
     `Cevarr could not hand "${title}" to your download client. Check that the client is reachable in Settings → Download clients, then try the grab again.`,
     502,
-    { href: `${back}/search`, label: "Back to manual search" },
+    { href: searchHref, label: "Back to manual search" },
   );
 }
 
@@ -308,7 +323,7 @@ function finder(
 export function itemPages(
   context: ItemPagesDeps,
   module: LibraryModule,
-  grab: (release: ChosenRelease) => Promise<void> = context.downloadsService.grab,
+  { grab = context.downloadsService.grab, scope: scopeOf }: ItemPageOptions = {},
 ): AnyElysia {
   const { settings, logger, library, releases } = context;
   const { basePath, noun, pluralNoun, wantedAs } = libraryFor(module);
@@ -390,7 +405,12 @@ export function itemPages(
         return notFound();
       }
       const { id, title } = item;
-      const query = new URL(request.url).searchParams.get("query")?.trim() ?? "";
+      const { searchParams } = new URL(request.url);
+      const scope = scopeOf?.(item, (name) => searchParams.get(name));
+      if (scope === null) {
+        return notFound();
+      }
+      const query = searchParams.get("query")?.trim() ?? "";
       let ranked: ReturnType<typeof rankedResults> = { results: [], languages: [] };
       let error: string | null = null;
       if (query !== "") {
@@ -414,10 +434,14 @@ export function itemPages(
         query: query === "" ? null : query,
         // The words an automatic search starts with, so that one press is enough.
         suggestion:
-          context.grabDecision.queries(item, wantedAs === "item" ? undefined : "")[0] ?? title,
+          context.grabDecision.queries(
+            item,
+            scope?.about ?? (wantedAs === "item" ? undefined : ""),
+          )[0] ?? title,
         ...ranked,
         error,
-        onDisk: onDiskSentence(context.db, item),
+        onDisk: scope?.onDisk ?? onDiskSentence(context.db, item),
+        scope,
         profile: releases.findItemQualityProfile(id),
         timezone: timezoneOf(context.settings),
       });
@@ -429,11 +453,17 @@ export function itemPages(
       if (item === null) {
         return notFound();
       }
-      const back = itemPath(module, item.id);
+      const scope = scopeOf?.(item, (name) => formValue(form, name));
+      if (scope === null) {
+        return notFound();
+      }
+      const searchPath = `${itemPath(module, item.id)}/search`;
+      const searchHref =
+        scope === undefined ? searchPath : `${searchPath}?${scope.field}=${String(scope.id)}`;
       const title = formValue(form, "title") ?? "";
       const link = formValue(form, "link") ?? "";
       if (title === "" || link === "") {
-        return redirectWithFlash(`${back}/search`, {
+        return redirectWithFlash(searchHref, {
           type: "error",
           message: "That release has no link.",
         });
@@ -448,9 +478,9 @@ export function itemPages(
         });
       } catch (error) {
         logger.error("grab failed", { module, itemId: item.id, title, error: messageOf(error) });
-        return grabFailed(context, { error, title, back });
+        return grabFailed(context, { error, title, searchHref });
       }
-      return redirectWithFlash(`${back}/search`, {
+      return redirectWithFlash(searchHref, {
         type: "success",
         message: `Grabbed "${title}".`,
       });

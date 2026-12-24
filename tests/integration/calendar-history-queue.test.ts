@@ -30,6 +30,7 @@ import { startFakeClient } from "../fixtures/download-client";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
+import { addSeries } from "../fixtures/series";
 import { discardLogLine } from "../fixtures/logs";
 
 const databases: TestDatabase[] = [];
@@ -2913,5 +2914,58 @@ describe("queue rows", () => {
 
     expect(html).toContain("The download client cannot find the files on disk");
     expect(html).toContain('href="/queue?status=failed#download-2"');
+  });
+});
+
+describe("links to an episode", () => {
+  test("calendar, history and queue open the series at the episode", async () => {
+    const { app, db } = bootAll();
+    const library = createLibraryRepository(db);
+    const downloads = createDownloadRepository(db);
+    const { id: itemId, episodeIds } = addSeries(library, "Linked Show", ["2026-12-08"]);
+    const [episodeId = 0] = episodeIds;
+    const [episode] = library.findEpisodesBySeries(itemId);
+    const client = downloads.createDownloadClient({
+      name: "Test Client",
+      type: "qbittorrent",
+      baseUrl: fakeClient.url,
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    downloads.createDownload({
+      itemId,
+      episodeId,
+      indexerId: null,
+      downloadClientId: client.id,
+      releaseTitle: "Linked.Show.S01E01",
+      clientId: "hash-linked",
+      category: "tv",
+      status: "downloading",
+      size: 1,
+    });
+    downloads.createHistory({
+      itemId,
+      episodeId,
+      eventType: "grab",
+      data: { title: "Linked.Show.S01E01" },
+    });
+
+    const link = `href="/tv/${String(itemId)}?season=${String(episode?.seasonId)}#episode-${String(episodeId)}"`;
+    const paths = [
+      "/calendar?date=2026-12-08",
+      "/calendar?view=month&date=2026-12-08",
+      "/history",
+      "/queue",
+    ];
+    await Promise.all(
+      paths.map(async (path) => {
+        const response = await app.handle(new Request(`http://localhost${path}`));
+        const html = await response.text();
+        expect([path, html.includes(link)]).toEqual([path, true]);
+      }),
+    );
   });
 });

@@ -166,6 +166,8 @@ export interface LibraryListPageItem {
   readonly monitor: boolean;
   readonly quality: string | null;
   readonly mediaFileId: number | null;
+  /** Wanted episodes, on the list that asks for them. */
+  readonly missing?: number;
 }
 
 export interface LibraryListPageOptions {
@@ -224,6 +226,9 @@ export function libraryListPage(options: LibraryListPageOptions): string {
               {item.by === undefined ? undefined : `${escapeHtml(item.by)} · `}
               {item.year === null ? "Year unknown" : String(item.year)}
               {item.monitor ? undefined : " · unmonitored"}
+              {item.missing === undefined
+                ? undefined
+                : ` · ${countOf(item.missing, "episode")} missing`}
             </span>
           </td>
           <td>{badge(item.status)}</td>
@@ -554,6 +559,18 @@ export function libraryImportFormPage(options: LibraryImportFormPageOptions): st
   );
 }
 
+/** The part of an item a search was opened for. */
+export interface SearchScope {
+  /** The address and form field that carries it. */
+  readonly field: "episode" | "season";
+  readonly id: number;
+  readonly label: string;
+  /** What names it in the query, after the title. */
+  readonly about: string;
+  readonly onDisk: string;
+  readonly backHref: string;
+}
+
 export interface LibraryManualSearchPageOptions {
   readonly module: LibraryModule;
   readonly itemId: number;
@@ -601,6 +618,7 @@ export interface LibraryManualSearchPageOptions {
   } | null;
   /** What the item's files are now, in a sentence. */
   readonly onDisk: string;
+  readonly scope?: SearchScope;
 }
 
 const SORT_CHOICES: readonly (readonly [string, string])[] = [
@@ -778,7 +796,7 @@ function languageLine(language: string | null, maybe: readonly string[]): string
 }
 
 export function libraryManualSearchPage(options: LibraryManualSearchPageOptions): string {
-  const { module, itemId, itemTitle, query, suggestion, results, error, profile } = options;
+  const { module, itemId, itemTitle, query, suggestion, results, error, profile, scope } = options;
 
   const rows = results
     .map((release) =>
@@ -840,6 +858,9 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
               ? asString(
                   <form method="post" action={`/${module}/grab`}>
                     <input name="itemId" value={String(itemId)} type="hidden" />
+                    {scope === undefined ? undefined : (
+                      <input name={scope.field} value={String(scope.id)} type="hidden" />
+                    )}
                     <input name="title" value={escapeHtml(release.title)} type="hidden" />
                     <input name="link" value={release.link ?? ""} type="hidden" />
                     <input
@@ -871,12 +892,20 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
           {escapeHtml(error)}
         </p>
       )}
+      {scope === undefined ? undefined : (
+        <p class="mt-4">
+          <strong>{escapeHtml(scope.label)}</strong>
+        </p>
+      )}
       <form
         method="get"
         action={`/${module}/${String(itemId)}/search`}
         class="form form--wide release-search mt-4"
         role="search"
       >
+        {scope === undefined ? undefined : (
+          <input name={scope.field} value={String(scope.id)} type="hidden" />
+        )}
         <div class="form__field">
           <label class="form__label" for="query">
             Search query
@@ -954,7 +983,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             </div>,
           )}
       <p class="form__hint mt-4">
-        <a class="back-link" href={`/${module}/${String(itemId)}`}>
+        <a class="back-link" href={scope?.backHref ?? `/${module}/${String(itemId)}`}>
           Back to {libraryFor(module).noun}
         </a>{" "}
         ·{" "}

@@ -218,6 +218,7 @@ export interface SeriesListPageItem {
   readonly monitor: boolean;
   readonly quality: string | null;
   readonly mediaFileId: number | null;
+  readonly missing?: number;
 }
 
 export function seriesListPage(options: {
@@ -380,17 +381,25 @@ function episodeRow(
         {files === "" ? "—" : files}
       </td>
       <td class="table__actions episodes__action">
+        <a
+          class="button button--small"
+          href={`/tv/${String(item.id)}/search?episode=${String(episode.id)}`}
+          aria-label={`Search ${code}`}
+        >
+          Search
+        </a>
         {monitorForm({
           action: `/tv/${String(item.id)}/episodes/${String(episode.id)}`,
           monitored: episode.monitored,
           name: code,
+          class: "inline-form",
         })}
       </td>
     </tr>,
   );
 }
 
-function seasonCounts({ episodes, onDiskCount, missingCount }: SeasonDetail): string {
+export function seasonCounts({ episodes, onDiskCount, missingCount }: SeasonDetail): string {
   if (episodes.length === 0) {
     return "No episodes recorded";
   }
@@ -403,14 +412,24 @@ function seasonBlock(item: SeriesDetailPage["item"], season: SeasonDetail, open:
   const specials = season.seasonNumber === 0;
   const named = season.title === "" ? `Season ${String(season.seasonNumber)}` : season.title;
   const title = specials ? "Specials" : named;
+  const spoken = specials ? "specials" : `season ${String(season.seasonNumber)}`;
   return asString(
     <div class="season" id={`season-${String(season.id)}`}>
-      {monitorForm({
-        action: `/tv/${String(item.id)}/seasons/${String(season.id)}`,
-        monitored: season.monitored,
-        name: specials ? "specials" : `season ${String(season.seasonNumber)}`,
-        class: "season__monitor",
-      })}
+      <div class="season__actions">
+        <a
+          class="button button--small"
+          href={`/tv/${String(item.id)}/search?season=${String(season.id)}`}
+          aria-label={`Search ${spoken}`}
+        >
+          Search
+        </a>
+        {monitorForm({
+          action: `/tv/${String(item.id)}/seasons/${String(season.id)}`,
+          monitored: season.monitored,
+          name: spoken,
+          class: "season__monitor",
+        })}
+      </div>
       <details open={open}>
         <summary class="season__summary">
           <span class="table__mono">S{twoDigits(season.seasonNumber)}</span>{" "}

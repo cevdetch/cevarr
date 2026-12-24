@@ -2106,15 +2106,23 @@
     border-top: 1px solid var(--color-border);
   }
 
-  .season__monitor {
+  .season__actions {
     position: absolute;
     top: var(--space-2);
     right: 0;
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  /* One width for both labels, so the buttons line up from row to row. */
+  .season__monitor .button,
+  .episodes__action .inline-form .button {
+    min-width: 6rem;
   }
 
   .season__summary {
     min-height: 3.25rem;
-    padding: var(--space-3) 7.5rem var(--space-3) 0;
+    padding: var(--space-3) 12rem var(--space-3) 0;
     cursor: pointer;
     overflow-wrap: anywhere;
   }
@@ -2139,6 +2147,47 @@
 
   .table.episodes tbody tr:target {
     background: var(--color-raised);
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+  }
+
+  .episodes__action .button + .inline-form {
+    margin-left: var(--space-2);
+  }
+
+  /* The same column widths in every season. */
+  @container (min-width: 48.0625rem) {
+    .table.episodes {
+      table-layout: fixed;
+    }
+
+    .table.episodes th:nth-child(2) {
+      width: 8rem;
+    }
+
+    .table.episodes th:nth-child(3) {
+      width: 10rem;
+    }
+
+    .table.episodes th:nth-child(4) {
+      width: 10rem;
+    }
+
+    .table.episodes th:nth-child(5) {
+      width: 12rem;
+    }
+  }
+
+  /* On phones the season buttons stack, to leave the summary its width. */
+  @container (max-width: 30rem) {
+    .season__actions {
+      flex-direction: column;
+    }
+
+    .season__summary {
+      min-height: 7rem;
+      padding-right: 7rem;
+    }
   }
 
   /* Episodes become cards where the season is too narrow for the columns. */
@@ -2218,6 +2267,22 @@
     .table.episodes .episodes__action {
       grid-area: action;
       text-align: right;
+      white-space: nowrap;
+    }
+  }
+
+  /* On phones the buttons get their own line, so the state is never cut off. */
+  @container (max-width: 30rem) {
+    .table.episodes tbody tr {
+      grid-template-areas:
+        "title title"
+        "state date"
+        "files files"
+        "action action";
+    }
+
+    .season .table.episodes tbody td.episodes__files--none {
+      display: none;
     }
   }
 
@@ -3597,6 +3662,7 @@
     }
 
     .stat__link,
+    a.list__title,
     .health__value--link {
       min-width: 44px;
     }

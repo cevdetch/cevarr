@@ -4,6 +4,7 @@ import { isLibraryModule, libraryFor, type LibraryModule } from "./libraries";
 import type { JobHandlerDeps } from "./modules";
 import type { Release } from "./indexers/types";
 import { findMonitoredItems, type ItemRow } from "./library/repository";
+import { episodeWords } from "./releases/episode-words";
 import { type PlannedGrab, releaseGuid } from "./releases/grab-decision";
 import type { GrabTarget } from "./releases/wanted";
 
@@ -126,10 +127,6 @@ const BACKLOG_GRAB_LIMIT = 20;
 /** Series with more wanted episodes are searched once by title. */
 const EPISODE_QUERY_LIMIT = 5;
 
-function twoDigits(value: number): string {
-  return String(value).padStart(2, "0");
-}
-
 function backlogQueries(
   context: JobHandlerDeps,
   item: ItemRow,
@@ -148,15 +145,12 @@ function backlogQueries(
   return context.library
     .findEpisodesBySeries(item.id)
     .filter((episode) => wanted.has(episode.id))
-    .flatMap((episode) => {
-      const mapped = episode.tvdbSeasonNumber !== null && episode.tvdbEpisodeNumber !== null;
-      const season = mapped ? episode.tvdbSeasonNumber : seasonNumbers.get(episode.seasonId);
-      const number = mapped ? episode.tvdbEpisodeNumber : episode.episodeNumber;
-      return context.grabDecision.queries(
+    .flatMap((episode) =>
+      context.grabDecision.queries(
         item,
-        `S${twoDigits(season ?? 0)}E${twoDigits(number ?? 0)}`,
-      );
-    });
+        episodeWords(episode, seasonNumbers.get(episode.seasonId) ?? 0),
+      ),
+    );
 }
 
 /** Run an item's searches; a failed one is logged and the rest still count. */
