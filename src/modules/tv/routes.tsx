@@ -306,7 +306,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       }
 
       const year =
-        series.firstAirDate === null ? null : new Date(series.firstAirDate).getFullYear();
+        series.firstAirDate === null ? null : new Date(series.firstAirDate).getUTCFullYear();
       const monitor = monitorRaw === "true";
       const rootFolderId =
         rootFolderIdRaw === "" || rootFolderIdRaw === null ? null : Number(rootFolderIdRaw);

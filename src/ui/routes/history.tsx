@@ -61,7 +61,9 @@ export function historyPage(options: HistoryPageOptions): {
         <tr>
           <td class="nowrap">{escapeHtml(formatDateTime(event.createdAt, timezone()))}</td>
           <td>{badge(event.eventType, eventLabel(event.eventType))}</td>
-          <td>{href === null ? escapeHtml(title) : <a href={href}>{escapeHtml(title)}</a>}</td>
+          <td class="table__item">
+            {href === null ? escapeHtml(title) : <a href={href}>{escapeHtml(title)}</a>}
+          </td>
           <td class="table__mono">
             <div class="table__long">{escapeHtml(details === "" ? "—" : details)}</div>
           </td>

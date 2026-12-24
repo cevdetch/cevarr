@@ -22,10 +22,54 @@ describe("redactSecrets", () => {
     expect(redactSecrets(text)).not.toContain(secret);
   });
 
-  test("leaves ordinary text alone", () => {
-    const text = "connect ECONNREFUSED 127.0.0.1:3909 while adding the torrent";
+  test.each([
+    ["could not reach user:hunter2@host.example:8080", "hunter2"],
+    ["proxy user:pa@ss@host.example refused", "pa@ss"],
+    ["Authorization: Token abc123", "abc123"],
+    ["Proxy-Authorization: Digest nonce=abc123", "abc123"],
+    ["Cookie: SID=aaa111; other=bbb222", "bbb222"],
+    ["Set-Cookie: a=1; session=bbb222", "bbb222"],
+    [String.raw`body {\"password\":\"hunter2\"}`, "hunter2"],
+    [String.raw`body {\\\"token\\\":\\\"abc123\\\"}`, "abc123"],
+    [String.raw`body {"password":"hun\"ter2"}`, "ter2"],
+    ["url http%3A%2F%2Ft.example%3Fapikey%3Dabc123%26x%3D1", "abc123"],
+    ["url apikey%253Dabc123", "abc123"],
+    ["query authkey=abc123", "abc123"],
+    ["query rss_key=abc123", "abc123"],
+    ["query rsskey=abc123", "abc123"],
+    ["query session=abc123", "abc123"],
+    ["query session_id=abc123", "abc123"],
+    ["PHPSESSID=abc123", "abc123"],
+    ["login failed, password: correct horse battery", "battery"],
+    ["passwd=two words", "words"],
+  ])("removes the secret from %s", (text, secret) => {
+    expect(redactSecrets(text)).not.toContain(secret);
+  });
+
+  test.each([
+    "connect ECONNREFUSED 127.0.0.1:3909 while adding the torrent",
+    "wrong password for user admin",
+    "Session expired, sign in again",
+    "Cookie expired",
+    "authorization failed for the indexer",
+    "The token has expired",
+    "The file movie@2x.png is missing",
+    "Error: disk full at /data/media (code 28)",
+    "Show S01E02: not found",
+    "mail admin@example.org about it",
+  ])("leaves ordinary text alone: %s", (text) => {
     expect(redactSecrets(text)).toBe(text);
   });
+
+  test.each(["a", "a:", "a@", "-", "password", '\\"', "cookie", "token=", "x."])(
+    "stays fast on long input made of %s",
+    (piece) => {
+      const text = piece.repeat(200_000 / piece.length);
+      const started = performance.now();
+      redactSecrets(text);
+      expect(performance.now() - started).toBeLessThan(1000);
+    },
+  );
 });
 
 describe("queueErrorCategory", () => {

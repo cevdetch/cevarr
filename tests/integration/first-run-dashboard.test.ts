@@ -469,6 +469,23 @@ describe("dashboard problems", () => {
     expectOrder(card, ["Old Failure", "Newer"]);
   });
 
+  test("an air date keeps its day in a time zone west of UTC", async () => {
+    const harness = bootDashboard();
+    harness.settings.set("general.timezone", "America/New_York");
+    const airs = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    addSeries(harness.library, "Western Show", [airs.toISOString().slice(0, 10)]);
+
+    const html = await getDashboard(harness.app);
+    const card = html.slice(html.indexOf('id="upcoming-title"'));
+
+    const shown = new Intl.DateTimeFormat("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    }).format(airs);
+    expect(card).toContain(`<span class="list__meta">${shown}</span>`);
+  });
+
   test("the system card does not count or pass a disabled client", async () => {
     const harness = bootDashboard();
     seedClient(harness.downloads, false);

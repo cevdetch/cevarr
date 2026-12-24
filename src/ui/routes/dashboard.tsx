@@ -30,7 +30,7 @@ export interface DashboardDeps {
 export interface DashboardPageOptions {
   readonly deps: DashboardDeps;
   readonly formatDate: (date: Date) => string;
-  readonly formatDay: (date: string | null, timezone: string) => string;
+  readonly formatDay: (date: string | null) => string;
   readonly formatDateTime: (createdAt: string, timezone: string) => string;
 }
 
@@ -358,7 +358,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
                       {escapeHtml(episode.title)}
                     </span>
                   </div>
-                  <span class="list__meta">{escapeHtml(formatDay(episode.airDate, timezone))}</span>
+                  <span class="list__meta">{escapeHtml(formatDay(episode.airDate))}</span>
                 </li>,
               ),
             )}

@@ -1747,6 +1747,10 @@
     overflow-wrap: anywhere;
   }
 
+  .table__item {
+    min-width: 11rem;
+  }
+
   [data-details-toggle] {
     display: none;
   }
@@ -1815,7 +1819,8 @@
     }
 
     .js .table .table__long,
-    .js .table .table__break {
+    .js .table .table__break,
+    .js .table .table__item {
       min-width: 0;
     }
 
@@ -2023,8 +2028,9 @@
       display: grid;
     }
 
-    /* The queue keeps "select all" and its sort buttons above the cards. */
-    .js .table-wrap--cards #queue-details thead {
+    /* Sortable tables keep their sort buttons, and the queue its "select all",
+       above the cards. */
+    .js .table-wrap--cards .table:has(th[aria-sort]) thead {
       position: static;
       display: block;
       width: auto;
@@ -2034,7 +2040,7 @@
       clip-path: none;
     }
 
-    .js .table-wrap--cards #queue-details thead tr {
+    .js .table-wrap--cards .table:has(th[aria-sort]) thead tr {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -2045,14 +2051,14 @@
       border: 0;
     }
 
-    .js .table-wrap--cards #queue-details thead th {
+    .js .table-wrap--cards .table:has(th[aria-sort]) thead th {
       width: auto;
       padding: 0;
       background: transparent;
       border: 0;
     }
 
-    .js .table-wrap--cards #queue-details thead th:not(:first-child, [aria-sort]) {
+    .js .table-wrap--cards .table:has(th[aria-sort]) thead th:not(:first-child, [aria-sort]) {
       display: none;
     }
 
@@ -3671,7 +3677,7 @@
 }
 
 @media (max-width: 760px) {
-  #queue-details .sort-button {
+  .table-wrap--cards .sort-button {
     min-height: 44px;
   }
 }

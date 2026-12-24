@@ -463,7 +463,7 @@ function queueTable(options: {
                   <td
                     class="table__num table__mono"
                     data-field="numPeers"
-                    data-sort-value={download.numPeers === null ? "0" : String(download.numPeers)}
+                    data-sort-value={download.numPeers === null ? "" : String(download.numPeers)}
                   >
                     {download.numPeers === null ? "—" : String(download.numPeers)}
                   </td>

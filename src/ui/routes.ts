@@ -56,11 +56,12 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
             const day = String(date.getUTCDate()).padStart(2, "0");
             return `${year}-${month}-${day}`;
           },
-          formatDay: (date, tz) =>
+          // An air date is a calendar date, so it is read and shown in UTC.
+          formatDay: (date) =>
             new Intl.DateTimeFormat("en-GB", {
               day: "numeric",
               month: "short",
-              timeZone: tz,
+              timeZone: "UTC",
             }).format(new Date(date ?? "")),
           formatDateTime: (createdAt, tz) =>
             new Intl.DateTimeFormat("en-GB", {

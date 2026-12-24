@@ -229,6 +229,14 @@ describe("history details cell", () => {
     expect(html).not.toContain("“hash-1”");
   });
 
+  test("GET /history keeps the item column wide enough to read", async () => {
+    const styles = await Bun.file("public/css/app.css").text();
+
+    expect(styles).toMatch(/\.table__item \{\s*min-width: 11rem;/u);
+    const source = await Bun.file("src/ui/routes/history.tsx").text();
+    expect(source).toContain('class="table__item"');
+  });
+
   test("GET /tv/:id history uses the summary, not raw JSON, in the main cell", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);

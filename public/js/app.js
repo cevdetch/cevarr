@@ -81,6 +81,33 @@ const tableSorters = new Map();
 
 const isFailedRow = (row) => Number(row.querySelector('[data-badge-status="failed"]') !== null);
 
+// Moving a row drops keyboard focus, so rows move only when their order changed.
+const reorderRows = (body, ordered) => {
+  if (ordered.every((row, index) => row === body.rows[index])) {
+    return;
+  }
+  const held = body.contains(document.activeElement) ? document.activeElement : null;
+  body.append(...ordered);
+  held?.focus({ preventScroll: true });
+};
+
+// Where a row's button or link goes, to find it again after a swap.
+const actionTarget = (control) =>
+  control.closest("form")?.getAttribute("action") ?? control.getAttribute("href");
+
+// Swap a row's actions for newer ones, keeping focus on the matching control.
+const replaceActions = (cell, fresh) => {
+  const held = cell.contains(document.activeElement) ? document.activeElement : null;
+  const heldTarget = held ? actionTarget(held) : null;
+  cell.replaceChildren(...fresh.childNodes);
+  if (!held) {
+    return;
+  }
+  const controls = [...cell.querySelectorAll("button, a[href]")];
+  const next = controls.find((control) => actionTarget(control) === heldTarget) ?? controls[0];
+  next?.focus({ preventScroll: true });
+};
+
 const labelTables = (scope) => {
   const tables = (scope || document).querySelectorAll("table.table");
   for (const table of tables) {
@@ -901,6 +928,9 @@ globalThis.addEventListener("pageshow", () => {
 
   /* Queue polling ------------------------------------------------------ */
 
+  // Set up with the confirm dialog below; live rows gain new forms.
+  let wireConfirm = null;
+
   const queue = document.querySelector("[data-queue-live]");
   if (queue) {
     const queueUrl = `${queue.dataset.queueUrl || "/api/queue"}${
@@ -996,6 +1026,7 @@ globalThis.addEventListener("pageshow", () => {
           download.numPeers === null || download.numPeers === undefined
             ? "—"
             : String(download.numPeers);
+        peers.dataset.sortValue = download.numPeers ?? "";
       }
       const seeders = row.querySelector('[data-field="numSeeders"]');
       if (seeders) {
@@ -1017,9 +1048,45 @@ globalThis.addEventListener("pageshow", () => {
         return;
       }
       const rows = [...table.tBodies[0].rows];
-      const ordered = rows.toSorted((a, b) => isFailedRow(b) - isFailedRow(a));
-      if (ordered.some((row, index) => row !== rows[index])) {
-        table.tBodies[0].append(...ordered);
+      reorderRows(
+        table.tBodies[0],
+        rows.toSorted((a, b) => isFailedRow(b) - isFailedRow(a)),
+      );
+    };
+
+    // Which buttons a row offers depends on its status, and the server decides.
+    const staleActions = new Set();
+    const refreshActions = async () => {
+      if (staleActions.size === 0) {
+        return;
+      }
+      try {
+        const response = await fetch(`${location.pathname}${location.search}`, {
+          headers: { accept: "text/html" },
+        });
+        if (!response.ok) {
+          return;
+        }
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        // A form waiting in the confirm dialog has to go back to its row first.
+        if (document.querySelector("[data-confirm-slot] form")) {
+          return;
+        }
+        for (const id of staleActions) {
+          const selector = `[data-download-id="${id}"] .table__actions`;
+          const cell = queue.querySelector(selector);
+          const fresh = page.querySelector(selector);
+          if (!cell || !fresh) {
+            continue;
+          }
+          replaceActions(cell, fresh);
+          for (const form of cell.querySelectorAll("form[data-confirm]")) {
+            wireConfirm?.(form);
+          }
+          staleActions.delete(id);
+        }
+      } catch {
+        // The next refresh tries again.
       }
     };
 
@@ -1091,6 +1158,7 @@ globalThis.addEventListener("pageshow", () => {
           const previous = before.get(String(download.id));
           const nextStatus = String(download.status || "").toLowerCase();
           if (previous && nextStatus && previous.status !== nextStatus) {
+            staleActions.add(String(download.id));
             changes.push({
               title: previous.title || String(download.id),
               from: previous.status,
@@ -1163,6 +1231,7 @@ globalThis.addEventListener("pageshow", () => {
             announcer.textContent = `${String(changes.length)} status changes in queue.`;
           }
         }
+        await refreshActions();
       } catch {
         if (pollStateNode) {
           pollStateNode.textContent = " (refresh failed, retrying)";
@@ -1302,17 +1371,20 @@ globalThis.addEventListener("pageshow", () => {
       }
     };
 
-    for (const form of document.querySelectorAll("form[data-confirm]")) {
+    wireConfirm = (form) => {
       if (!(form instanceof HTMLFormElement)) {
-        continue;
+        return;
       }
       const message = form.dataset.confirm;
       if (!message) {
-        continue;
+        return;
       }
       form.addEventListener("submit", (event) => {
         armForm(form, message, event);
       });
+    };
+    for (const form of document.querySelectorAll("form[data-confirm]")) {
+      wireConfirm(form);
     }
   }
 

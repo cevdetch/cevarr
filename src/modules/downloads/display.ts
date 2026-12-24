@@ -6,17 +6,38 @@ import {
 
 const GENERIC_ERROR = "Download error. Check the torrent in your download client.";
 
+// Every pattern starts at a fixed word or at the edge of a run of characters, so
+// that long input stays fast.
+const NAME_END = String.raw`(?<separator>(?:\\*["'])?\s*(?:[=:]|%(?:25){0,3}3[ad])\s*)`;
+const PASSWORD = String.raw`(?<name>[\w-]*(?:password|passwd|passphrase)|(?:[\w-]*-)?pwd)`;
+const SECRET_NAME = String.raw`(?<name>[\w-]*(?:api[_-]?key|passkey|authkey|rss[_-]?key|torrent_pass|token|password|passwd|passphrase|secret|cookie|authorization|sessid|session(?:[_-]?(?:id|key|token))?)|(?:[\w-]*-)?(?:sid|pwd|auth))`;
+// An escaped quote, a quoted value, a quote left open, or a bare value.
+const VALUE = String.raw`(?:\\+["'][^\r\n]*|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|["'][^\r\n]*|[^\s&;,"'}]+)`;
+
+function named(name: string, value: string): RegExp {
+  return new RegExp(String.raw`(?<![\w-])${name}${NAME_END}${value}`, "giu");
+}
+
 const SECRET_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/magnet:\?[^\s"'<>]*/giu, "[magnet link removed]"],
-  [/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/giu, "[address removed]"],
+  [/(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/[^\s"'<>]+/giu, "[address removed]"],
   [/\b(?<scheme>Bearer|Basic)\s+[\w.~+/=-]+/giu, "$<scheme> [removed]"],
+  // Headers and unquoted passwords can hold spaces, so the whole line goes.
   [
-    /(?<name>[\w-]*(?:api[_-]?key|passkey|rsskey|torrent_pass|token|password|passwd|secret|cookie|authorization)|\b(?:sid|pwd|auth))(?<separator>["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s&;,"'}]+)/giu,
+    named(String.raw`(?<name>[\w-]*(?:authorization|cookies?))`, String.raw`[^\r\n]+`),
     "$<name>$<separator>[removed]",
   ],
+  [named(PASSWORD, String.raw`(?![\s"'\\])[^\r\n]+`), "$<name>$<separator>[removed]"],
+  [named(SECRET_NAME, VALUE), "$<name>$<separator>[removed]"],
   // Keys and passkeys carried without a name, such as in a path.
   [/[a-z0-9]{32,}/giu, "[removed]"],
 ];
+
+/** A user name and password in front of a host, written without a scheme. */
+function redactUserInfo(word: string): string {
+  const colon = word.indexOf(":");
+  return colon !== -1 && word.lastIndexOf("@") > colon ? "[address removed]" : word;
+}
 
 /** Text that is safe to show: addresses, keys and passwords are taken out. */
 export function redactSecrets(text: string): string {
@@ -24,7 +45,7 @@ export function redactSecrets(text: string): string {
   for (const [pattern, mark] of SECRET_PATTERNS) {
     safe = safe.replace(pattern, mark);
   }
-  return safe;
+  return safe.replaceAll(/[^\s"'<>]+/gu, redactUserInfo);
 }
 
 /** The stored error as it is, apart from secrets. */

@@ -2468,6 +2468,18 @@ describe("queue status at a glance", () => {
     expect(source).toContain('[data-field="reason"]');
   });
 
+  test("unknown peers have no sort value, like unknown seeders", async () => {
+    const { app, db } = bootAll();
+    seedQueueStatuses(db);
+
+    const html = await queueHtml(app);
+
+    expect(html).toMatch(/data-field="numPeers" data-sort-value="">/u);
+    expect(html).not.toContain('data-sort-value="0"');
+    const source = await Bun.file("public/js/app.js").text();
+    expect(source).toContain("peers.dataset.sortValue");
+  });
+
   test("the torrent hash sits behind the details toggle", async () => {
     const { app, db } = bootAll();
     seedQueueStatuses(db);
