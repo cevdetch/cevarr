@@ -69,6 +69,22 @@ describe("cron scheduling", () => {
 });
 
 describe("job execution", () => {
+  test("says when a scheduled job runs next, until it is stopped", async () => {
+    const scheduler = createScheduler({ db: freshDb(), logger });
+    scheduler.register({ name: "daily", intervalMs: 60_000, handler: () => ({}) });
+    scheduler.register({ name: "by-hand", handler: () => ({}) });
+    expect(scheduler.nextRunAt("daily")).toBeUndefined();
+
+    const before = Date.now();
+    scheduler.start(context);
+
+    expect(Date.parse(scheduler.nextRunAt("daily") ?? "")).toBeGreaterThanOrEqual(before + 60_000);
+    expect(scheduler.nextRunAt("by-hand")).toBeUndefined();
+
+    await scheduler.stop();
+    expect(scheduler.nextRunAt("daily")).toBeUndefined();
+  });
+
   test("records successful runs and rejects overlapping runs", async () => {
     const db = freshDb();
     const scheduler = createScheduler({ db, logger });

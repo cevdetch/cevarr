@@ -1,0 +1,326 @@
+import { libraryFor, type LibraryModule } from "../../core/libraries";
+import type { LastSearches } from "../../core/search-outcomes";
+import type { WantedEntry } from "../../core/wanted-list";
+import { librarySectionHead } from "../library-views";
+import {
+  asString,
+  countOf,
+  cx,
+  emptyState,
+  episodeCode,
+  episodeHref,
+  escapeHtml,
+  formatDate,
+} from "../html";
+import { episodeSearchText, lastSearchText } from "../search-outcome";
+
+export const WANTED_PAGE_SIZE = 25;
+
+export type WantedSort = "date" | "title";
+
+/** What the address of the list says. */
+export interface WantedView {
+  /** Null for every library. */
+  readonly kind: LibraryModule | null;
+  readonly query: string;
+  readonly sort: WantedSort;
+  readonly offset: number;
+}
+
+export const KIND_LABELS: Readonly<Record<LibraryModule, string>> = {
+  movies: "Movies",
+  tv: "TV",
+  music: "Music",
+};
+
+const ROW_KINDS: Readonly<Record<LibraryModule, string>> = {
+  movies: "Movie",
+  tv: "Episode",
+  music: "Album",
+};
+
+export function wantedHref({ kind, query, sort, offset }: WantedView): string {
+  const params = new URLSearchParams();
+  if (kind !== null) {
+    params.set("kind", kind);
+  }
+  if (query !== "") {
+    params.set("query", query);
+  }
+  if (sort !== "date") {
+    params.set("sort", sort);
+  }
+  if (offset > 0) {
+    params.set("offset", String(offset));
+  }
+  const search = params.toString();
+  return search === "" ? "/wanted" : `/wanted?${search}`;
+}
+
+export function entryName({ title, episode }: WantedEntry): string {
+  return episode === null
+    ? title
+    : `${title} ${episodeCode(episode.seasonNumber, episode.episodeNumber)}`;
+}
+
+function rowId({ itemId, episode }: WantedEntry): string {
+  return episode === null
+    ? `wanted-${String(itemId)}`
+    : `wanted-${String(itemId)}-${String(episode.id)}`;
+}
+
+export function entryKey({ itemId, episode }: WantedEntry): string {
+  return episode === null ? `item:${String(itemId)}` : `episode:${String(episode.id)}`;
+}
+
+function searchCell(
+  { itemId, episode }: WantedEntry,
+  searches: ReadonlyMap<number, LastSearches>,
+  timeZone: string,
+): string {
+  const found = searches.get(itemId);
+  if (episode === null) {
+    return lastSearchText(found?.item ?? null, timeZone);
+  }
+  const search = found?.episodes.get(episode.id);
+  return search === undefined
+    ? lastSearchText(null, timeZone)
+    : episodeSearchText(search, timeZone);
+}
+
+interface RowOptions {
+  readonly searches: ReadonlyMap<number, LastSearches>;
+  readonly timeZone: string;
+  /** The address of the list, without an anchor. */
+  readonly here: string;
+  /** The row to come back to: a row that is searched for may leave the list. */
+  readonly anchor: string;
+}
+
+function row(entry: WantedEntry, { searches, timeZone, here, anchor }: RowOptions): string {
+  const { itemId, module, episode } = entry;
+  const itemPath = `${libraryFor(module).basePath}/${String(itemId)}`;
+  const href = episode === null ? itemPath : episodeHref(itemId, episode.seasonId, episode.id);
+  const manual =
+    episode === null ? `${itemPath}/search` : `${itemPath}/search?episode=${String(episode.id)}`;
+  const name = entryName(entry);
+  return asString(
+    <tr id={rowId(entry)}>
+      <td class="table__num">
+        <label class="table__check">
+          <input
+            type="checkbox"
+            name="ids"
+            value={entryKey(entry)}
+            form="wanted-bulk"
+            aria-label={`Select ${escapeHtml(name)}`}
+          />
+        </label>
+      </td>
+      <td class="table__title">
+        <a href={href}>{escapeHtml(name)}</a>
+        {episode === null || episode.title === "" ? undefined : (
+          <span class="table__sub">{escapeHtml(episode.title)}</span>
+        )}
+      </td>
+      <td>{ROW_KINDS[module]}</td>
+      <td class="table__mono">{escapeHtml(formatDate(entry.date))}</td>
+      <td class="table__long">{escapeHtml(searchCell(entry, searches, timeZone))}</td>
+      <td class="table__actions">
+        <form method="post" action={`${itemPath}/auto-search`}>
+          {episode === null ? undefined : (
+            <input type="hidden" name="episode" value={String(episode.id)} />
+          )}
+          <input type="hidden" name="return" value={escapeHtml(`${here}#${anchor}`)} />
+          <button
+            type="submit"
+            class="button button--small"
+            aria-label={`Search and grab ${escapeHtml(name)}`}
+          >
+            Search and grab
+          </button>
+        </form>
+        <a
+          class="button button--small button--ghost"
+          href={manual}
+          aria-label={`Manual search for ${escapeHtml(name)}`}
+        >
+          Manual search
+        </a>
+      </td>
+    </tr>,
+  );
+}
+
+function chips(view: WantedView, counts: ReadonlyMap<LibraryModule, number>): string {
+  const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
+  const options = [
+    { kind: null, label: "All", count: total },
+    ...[...counts].map(([kind, count]) => ({ kind, label: KIND_LABELS[kind], count })),
+  ];
+  return asString(
+    <nav class="chips" aria-label="Kind">
+      {options.map(({ kind, label, count }) =>
+        asString(
+          <a
+            class={cx("chip", kind === view.kind && "chip--current")}
+            href={escapeHtml(wantedHref({ ...view, kind, offset: 0 }))}
+            aria-current={kind === view.kind ? "page" : undefined}
+          >
+            {label} <span class="chip__count">{String(count)}</span>
+          </a>,
+        ),
+      )}
+    </nav>,
+  );
+}
+
+function filterForm({ kind, query, sort }: WantedView): string {
+  return asString(
+    <form method="get" action="/wanted" class="form form--inline" role="search">
+      <div class="form__field">
+        <label class="visually-hidden" for="wanted-query">
+          Filter by title
+        </label>
+        <input
+          id="wanted-query"
+          name="query"
+          class="form__control"
+          type="search"
+          value={escapeHtml(query)}
+          placeholder="Filter by title"
+          autocomplete="off"
+        />
+        {kind === null ? undefined : <input type="hidden" name="kind" value={kind} />}
+      </div>
+      <div class="form__field">
+        <label class="visually-hidden" for="wanted-sort">
+          Sort by
+        </label>
+        <select id="wanted-sort" name="sort" class="form__control">
+          <option value="date" selected={sort === "date"}>
+            Newest first
+          </option>
+          <option value="title" selected={sort === "title"}>
+            Title
+          </option>
+        </select>
+      </div>
+      <button type="submit" class="button button--small">
+        Apply
+      </button>
+    </form>,
+  );
+}
+
+function bulkForm(here: string): string {
+  return asString(
+    <form id="wanted-bulk" method="post" action="/wanted/unmonitor" data-bulk class="mt-4">
+      <input type="hidden" name="return" value={escapeHtml(here)} />
+      <div class="toolbar__actions">
+        <span class="selection-count">0 selected</span>
+        <button type="button" class="button button--ghost button--small" data-select-all>
+          Select all
+        </button>
+        <button type="button" class="button button--ghost button--small" data-select-none>
+          Select none
+        </button>
+        <button type="submit" class="button button--small button--ghost" data-bulk-action>
+          Unmonitor selected
+        </button>
+      </div>
+    </form>,
+  );
+}
+
+function pagination(view: WantedView, total: number): string {
+  const { offset } = view;
+  const pages = Math.max(1, Math.ceil(total / WANTED_PAGE_SIZE));
+  const current = Math.floor(offset / WANTED_PAGE_SIZE) + 1;
+  const last = Math.min(offset + WANTED_PAGE_SIZE, total);
+  const link = (to: number, label: string): string =>
+    asString(
+      <a class="button button--small" href={escapeHtml(wantedHref({ ...view, offset: to }))}>
+        {label}
+      </a>,
+    );
+  return asString(
+    <div class="pagination">
+      <span class="pagination__status">
+        Showing {String(offset + 1)}–{String(last)} of {String(total)} · page {String(current)} of{" "}
+        {String(pages)}
+      </span>
+      <span class="pagination__links">
+        {current > 1 ? link(Math.max(0, offset - WANTED_PAGE_SIZE), "Previous") : undefined}
+        {current < pages ? link(offset + WANTED_PAGE_SIZE, "Next") : undefined}
+      </span>
+    </div>,
+  );
+}
+
+export interface WantedListOptions {
+  readonly view: WantedView;
+  /** Wanted per library that is on. */
+  readonly counts: ReadonlyMap<LibraryModule, number>;
+  /** The rows of this page. */
+  readonly entries: readonly WantedEntry[];
+  /** How many match the filter. */
+  readonly total: number;
+  readonly searches: ReadonlyMap<number, LastSearches>;
+  readonly timeZone: string;
+}
+
+function table({ view, entries, total, searches, timeZone }: WantedListOptions): string {
+  const here = wantedHref(view);
+  const rows = entries
+    .map((entry, index) => {
+      const previous = entries[index - 1];
+      const anchor = previous === undefined ? "wanted-list" : rowId(previous);
+      return row(entry, { searches, timeZone, here, anchor });
+    })
+    .join("");
+  return asString(
+    <>
+      {bulkForm(here)}
+      <div class="table-wrap table-wrap--cards table-wrap--wanted mt-4">
+        <table class="table">
+          <thead>
+            <tr>
+              <th class="table__num">Select</th>
+              <th class="table__primary">Title</th>
+              <th>Kind</th>
+              <th>Date</th>
+              <th>Last search</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>{rows}</tbody>
+        </table>
+      </div>
+      {pagination(view, total)}
+    </>,
+  );
+}
+
+/** The chips, the filter and the rows, when anything at all is wanted. */
+export function wantedList(options: WantedListOptions): string {
+  const { view, counts, total } = options;
+  return asString(
+    <article class="card" id="wanted-list">
+      {librarySectionHead("Wanted items", countOf(total, "item", "items"), {
+        repeatsPageTitle: true,
+      })}
+      <div class="toolbar toolbar--centered">
+        {chips(view, counts)}
+        {filterForm(view)}
+      </div>
+      {total === 0
+        ? emptyState({
+            title: "No wanted items match",
+            description: "Nothing wanted matches this filter.",
+            action: { href: "/wanted", label: "Show everything wanted" },
+          })
+        : table(options)}
+    </article>,
+  );
+}

@@ -260,7 +260,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
           <div class="stat">
             <span class="stat__label">Wanted {entry.wantedNoun}</span>
             <span class="stat__value">{String(entry.wanted)}</span>
-            <a class="stat__link" href={`${entry.basePath}?filter=wanted`}>
+            <a class="stat__link" href={`/wanted?kind=${entry.module}`}>
               View wanted {entry.pluralNoun}
             </a>
           </div>,

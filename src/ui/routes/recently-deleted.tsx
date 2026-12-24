@@ -2,6 +2,12 @@ import type { SettingsService } from "../../core/settings";
 import { listSnapshots } from "../../core/undo";
 import { asString, escapeHtml, formatDateTime } from "../html";
 
+/** Kinds whose stored name is not the words to show. */
+const KIND_LABELS: Readonly<Record<string, string>> = {
+  blocklist: "blocked release",
+  fileLink: "file link",
+};
+
 export interface RecentlyDeletedOptions {
   readonly settings: SettingsService;
   readonly timezone: () => string;
@@ -26,14 +32,15 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
           <td class="table__mono">
             {entry.kind === "download" && entry.action !== undefined
               ? `download · ${escapeHtml(entry.action)}`
-              : escapeHtml(entry.kind === "blocklist" ? "blocked release" : entry.kind)}
+              : escapeHtml(KIND_LABELS[entry.kind] ?? entry.kind)}
           </td>
           <td>
             <div
               class={
                 entry.kind === "download" ||
                 entry.kind === "blocklist" ||
-                entry.kind === "rootFolder"
+                entry.kind === "rootFolder" ||
+                entry.kind === "fileLink"
                   ? "table__long"
                   : undefined
               }

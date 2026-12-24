@@ -19,6 +19,8 @@ export interface JobRegistry {
   readonly start: (context: ModuleContext) => void;
   readonly stop: () => Promise<void>;
   readonly isRunning: (jobName: string) => boolean;
+  /** When the job is due; undefined when it is not scheduled. */
+  readonly nextRunAt: (jobName: string) => string | undefined;
   readonly listRuns: (options?: {
     readonly jobName?: string;
     readonly limit?: number;
@@ -166,6 +168,7 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
   const running = new Set<string>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const activeRuns = new Set<Promise<void>>();
+  const due = new Map<string, string>();
   let started = false;
 
   function register(job: JobDefinition): void {
@@ -255,8 +258,10 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
       delay = job.intervalMs;
     }
 
+    due.set(job.name, new Date(Date.now() + delay).toISOString());
     const timer = setTimeout(() => {
       timers.delete(timer);
+      due.delete(job.name);
       const execution = run(job.name, context);
       activeRuns.add(execution);
       execution
@@ -298,6 +303,7 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
       clearTimeout(timer);
     }
     timers.clear();
+    due.clear();
     await Promise.allSettled(activeRuns);
   }
 
@@ -345,5 +351,9 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
     }));
   }
 
-  return { register, list, run, start, stop, isRunning, listRuns };
+  function nextRunAt(jobName: string): string | undefined {
+    return due.get(jobName);
+  }
+
+  return { register, list, run, start, stop, isRunning, nextRunAt, listRuns };
 }

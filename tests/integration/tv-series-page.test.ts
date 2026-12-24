@@ -385,7 +385,7 @@ describe("episode states", () => {
 
     expect(tv.states(show)).toEqual({ [first]: "missing", [second]: "onDisk" });
     expect(tv.detail(show).seasons[0]?.episodes[1]?.files[0]?.id).toBe(file);
-    expect(tv.detail(show).unplacedFile).toBeNull();
+    expect(tv.detail(show).unplacedFiles).toEqual([]);
   });
 
   test("an unplaced file leaves unknown episodes and a notice naming it", async () => {

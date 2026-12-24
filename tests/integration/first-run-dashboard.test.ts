@@ -307,9 +307,9 @@ describe("first-run dashboard", () => {
 
     const html = await getDashboard(harness.app);
     expect(html).toContain("Wanted episodes");
-    expect(html).toContain('href="/tv?filter=wanted"');
+    expect(html).toContain('href="/wanted?kind=tv"');
     expect(html).toContain("Wanted movies");
-    expect(html).toContain('href="/movies?filter=wanted"');
+    expect(html).toContain('href="/wanted?kind=movies"');
     expect(html).toContain('stat__value">3</span>');
     expect(html).toContain('stat__value">2</span>');
     expect(html).not.toContain("View calendar");
@@ -339,10 +339,10 @@ describe("first-run dashboard", () => {
 
     const html = await getDashboard(app);
     expect(html).toContain("Wanted movies");
-    expect(html).toContain('href="/movies?filter=wanted"');
+    expect(html).toContain('href="/wanted?kind=movies"');
     expect(html).toContain('stat__value">1</span>');
     expect(html).not.toContain("Wanted episodes");
-    expect(html).not.toContain('href="/tv?filter=wanted"');
+    expect(html).not.toContain('href="/wanted?kind=tv"');
   });
 
   test("wanted library lists show the counted wanted items", async () => {

@@ -242,8 +242,12 @@ describe("automatic grabs", () => {
     const sameHash = harness.service.grab({ ...grab, releaseTitle: "Another.Name" });
     const sameTitle = harness.service.grab({ ...grab, link: "http://only.test/file.torrent" });
 
-    await expect(sameHash).rejects.toThrow("Release already grabbed.");
-    await expect(sameTitle).rejects.toThrow("Release already grabbed.");
+    // Together, as either can be refused first.
+    await Promise.all(
+      [sameHash, sameTitle].map(async (refused) => {
+        await expect(refused).rejects.toThrow("Release already grabbed.");
+      }),
+    );
     expect(harness.client.added).toHaveLength(1);
   });
 

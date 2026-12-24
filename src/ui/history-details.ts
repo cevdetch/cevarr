@@ -38,6 +38,7 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = {
   blocked: "Import blocked",
   release_blocked: "Release blocked",
   release_unblocked: "Release unblocked",
+  file_linked: "File linked",
 };
 
 /** What happened, in words. */
@@ -83,6 +84,20 @@ export function historyDetails(
       const against = dataString(data, "against");
       if (against !== undefined) {
         summary.push(`against the profile: ${against}`);
+      }
+      break;
+    }
+    case "file_linked": {
+      const fileName = dataString(data, "fileName") ?? "A file";
+      const episodes = dataString(data, "episodes");
+      const previous = dataString(data, "previous");
+      const to = episodes === "" ? "no episode" : episodes;
+      if (previous === undefined && episodes === "") {
+        summary.push(`${fileName} holds no episode`);
+      } else if (previous === undefined) {
+        summary.push(to === undefined ? `Linked ${fileName}` : `Linked ${fileName} to ${to}`);
+      } else {
+        summary.push(`Changed ${fileName} from ${previous} to ${to ?? "no episode"}`);
       }
       break;
     }

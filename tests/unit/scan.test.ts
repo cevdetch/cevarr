@@ -340,6 +340,67 @@ describe("scan service", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  test("tv: a file that names no episode is left unlinked and makes no episode", async () => {
+    const db = freshDb();
+    const library = createLibraryRepository(db);
+    const root = `${tmpdir()}/cevarr-tv-nameless-${Date.now()}`;
+    writeFile(`${root}/The Show/The Show - S01E00 - Zero.mkv`, "tv data");
+    writeFile(`${root}/The Show/The Show - extras.mkv`, "tv data");
+    const rootFolder = library.addRootFolder("tv", root);
+    const metadata = makeMetadata({
+      movies: [],
+      series: [{ id: "1399", name: "The Show", firstAirDate: "2020-01-01" }],
+    });
+    const scan = createScanService({ db, library, metadata, logger: makeLogger() });
+    const scanAll = async (): Promise<void> => {
+      const sessionId = scan.startScan({ rootFolderId: rootFolder.id, module: "tv" });
+      await scan.executeScan(sessionId);
+      for (const result of scan.listResults(sessionId)) {
+        scan.confirmResult({
+          resultId: result.id,
+          matchedProviderId: result.matchedProviderId,
+          matchedTitle: result.matchedTitle,
+          matchedYear: result.matchedYear,
+          matchedType: "series",
+        });
+      }
+    };
+    const links = (): readonly unknown[] =>
+      db
+        .query(
+          `SELECT m.relative_path AS file, e.episode_number AS episode
+           FROM media_files m
+           LEFT JOIN episode_files f ON f.media_file_id = m.id
+           LEFT JOIN episodes e ON e.id = f.episode_id
+           ORDER BY file, episode`,
+        )
+        .all();
+
+    await scanAll();
+
+    expect(links()).toEqual([
+      { file: "The Show/The Show - S01E00 - Zero.mkv", episode: 0 },
+      { file: "The Show/The Show - extras.mkv", episode: null },
+    ]);
+    expect(db.query("SELECT * FROM episodes").all()).toHaveLength(1);
+
+    // A link made by hand is all a linked file gets.
+    db.query(
+      `INSERT INTO episodes (series_id, season_id, episode_number, title, monitored)
+       SELECT series_id, season_id, 7, 'Seven', 1 FROM episodes`,
+    ).run();
+    db.query(
+      "UPDATE episode_files SET episode_id = (SELECT id FROM episodes WHERE episode_number = 7)",
+    ).run();
+    await scanAll();
+
+    expect(links()).toEqual([
+      { file: "The Show/The Show - S01E00 - Zero.mkv", episode: 7 },
+      { file: "The Show/The Show - extras.mkv", episode: null },
+    ]);
+    rmSync(root, { recursive: true, force: true });
+  });
+
   test("idempotent re-run does not duplicate items or media files", async () => {
     const db = freshDb();
     const library = createLibraryRepository(db);

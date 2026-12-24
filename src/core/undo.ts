@@ -63,6 +63,8 @@ export interface UndoMonitorPayload {
   readonly previous: ReadonlyMap<number, boolean>;
   /** Episodes that were monitored. */
   readonly episodes?: readonly number[];
+  /** Where to return to, when not the library. */
+  readonly backHref?: string;
 }
 
 export interface UndoBlocklistEntry {
@@ -85,6 +87,23 @@ export interface UndoDownloadPayload extends DownloadChange {
   readonly blocked?: { readonly id: number; readonly createdAt: string };
 }
 
+/** The episodes of a file as set by hand. */
+export interface UndoFileLinkPayload {
+  readonly kind: "fileLink";
+  /** The file's path inside its folder. */
+  readonly title: string;
+  readonly itemId: number;
+  readonly mediaFileId: number;
+  /** Path, size and import time tell the file apart, since a row id can be used again. */
+  readonly path: string;
+  readonly size: number;
+  readonly importedAt: string;
+  /** The links to restore. */
+  readonly before: readonly number[];
+  readonly after: readonly number[];
+  readonly beforeByHand: boolean;
+}
+
 export type UndoSnapshot =
   | UndoItemPayload
   | UndoIndexerPayload
@@ -94,7 +113,8 @@ export type UndoSnapshot =
   | UndoRootFolderPayload
   | UndoMonitorPayload
   | UndoBlocklistPayload
-  | UndoDownloadPayload;
+  | UndoDownloadPayload
+  | UndoFileLinkPayload;
 
 interface StoredSnapshot {
   readonly snapshot: UndoSnapshot;
@@ -194,6 +214,9 @@ function snapshotTitle(snapshot: UndoSnapshot): string {
     }
     case "download": {
       return snapshot.releaseTitle;
+    }
+    case "fileLink": {
+      return snapshot.title;
     }
     default: {
       return "Unknown";

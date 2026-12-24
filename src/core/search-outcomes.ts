@@ -190,11 +190,7 @@ function lastSearch(row: Row): LastSearch {
   };
 }
 
-/** The latest searches of an item and of its episodes. */
-export function lastSearches(db: Database, itemId: number): LastSearches {
-  const rows = db
-    .query<Row, [number]>("SELECT * FROM search_outcomes WHERE item_id = ?")
-    .all(itemId);
+function searchesOf(rows: readonly Row[]): LastSearches {
   let item: LastSearch | null = null;
   const episodes = new Map<number, LastSearch>();
   for (const row of rows) {
@@ -205,4 +201,27 @@ export function lastSearches(db: Database, itemId: number): LastSearches {
     }
   }
   return { item, episodes };
+}
+
+/** The latest searches of these items and their episodes, in one query. */
+export function lastSearchesFor(
+  db: Database,
+  itemIds: readonly number[],
+): ReadonlyMap<number, LastSearches> {
+  const rows = db
+    .query<Row & { readonly item_id: number }, [string]>(
+      "SELECT * FROM search_outcomes WHERE item_id IN (SELECT value FROM json_each(?))",
+    )
+    .all(JSON.stringify(itemIds));
+  return new Map(
+    itemIds.map((itemId) => [itemId, searchesOf(rows.filter((row) => row.item_id === itemId))]),
+  );
+}
+
+/** The latest searches of an item and of its episodes. */
+export function lastSearches(db: Database, itemId: number): LastSearches {
+  const rows = db
+    .query<Row, [number]>("SELECT * FROM search_outcomes WHERE item_id = ?")
+    .all(itemId);
+  return searchesOf(rows);
 }

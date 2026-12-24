@@ -29,6 +29,7 @@ import {
 import { replaceBetterPage } from "./replace-better";
 import { errorPage, formValue, page } from "./routes/responses";
 import { timezoneOf } from "./layout";
+import { wantedReturn } from "./wanted-return";
 
 type ItemPagesDeps = Pick<
   ModuleContext,
@@ -810,7 +811,8 @@ export function searchAndGrabPages(
           reason: message,
         });
       }
-      return redirectWithFlash(scope?.backHref ?? itemPath(module, item.id), {
+      const back = wantedReturn(formValue(form, "return"));
+      return redirectWithFlash(back ?? scope?.backHref ?? itemPath(module, item.id), {
         type,
         message,
         action,

@@ -186,8 +186,9 @@ labelTables();
 
 /* Bulk monitor selection ----------------------------------------------- */
 
-for (const form of document.querySelectorAll('form[action$="/monitor"]')) {
-  const checkboxes = form.querySelectorAll('input[name="ids"]:not([disabled])');
+for (const form of document.querySelectorAll('form[action$="/monitor"], form[data-bulk]')) {
+  // The elements of a form include boxes elsewhere that name it.
+  const checkboxes = [...form.elements].filter((box) => box.name === "ids" && !box.disabled);
   const countNode = form.querySelector(".selection-count");
   const selectAll = form.querySelector("[data-select-all]");
   const selectNone = form.querySelector("[data-select-none]");
@@ -200,7 +201,9 @@ for (const form of document.querySelectorAll('form[action$="/monitor"]')) {
     if (countNode) {
       countNode.textContent = `${String(checked)} selected`;
     }
-    for (const button of form.querySelectorAll('button[name="monitor"]')) {
+    for (const button of form.querySelectorAll(
+      'button[name="monitor"], button[data-bulk-action]',
+    )) {
       button.disabled = checked === 0;
     }
     selectAll?.toggleAttribute(

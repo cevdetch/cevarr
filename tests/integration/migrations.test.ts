@@ -81,14 +81,15 @@ describe("runMigrations", () => {
       "core:19:original_language",
       "core:20:search_outcomes",
       "core:21:replace_better",
+      "core:22:episodes_by_hand",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(21);
+    expect(firstRun).toHaveLength(22);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(21);
+    expect(migrationCount(db)).toBe(22);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);

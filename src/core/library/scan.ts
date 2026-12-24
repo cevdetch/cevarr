@@ -172,9 +172,13 @@ export function createScanService(options: {
     return row.id;
   }
 
-  function findMediaFileByPath(path: string): { readonly id: number } | null {
+  function findMediaFileByPath(
+    path: string,
+  ): { readonly id: number; readonly byHand: number } | null {
     const row = db
-      .prepare<{ id: number }, [string]>("SELECT id FROM media_files WHERE path = ? LIMIT 1")
+      .prepare<{ id: number; byHand: number }, [string]>(
+        "SELECT id, episodes_by_hand AS byHand FROM media_files WHERE path = ? LIMIT 1",
+      )
       .get(path);
     if (row === null || row === undefined) {
       return null;
@@ -423,6 +427,11 @@ export function createScanService(options: {
         }
       >();
       for (const file of listResultFiles(confirmOptions.resultId)) {
+        // A name without an episode number says nothing about which episode it is,
+        // and the name of a file set by hand is not read.
+        if (file.episodeNumber === null || findMediaFileByPath(file.filePath)?.byHand === 1) {
+          continue;
+        }
         const seasonNumber = file.seasonNumber ?? 1;
         let season = bySeason.get(seasonNumber);
         if (season === undefined) {
@@ -437,7 +446,7 @@ export function createScanService(options: {
         const episodes = [
           ...season.episodes,
           {
-            episodeNumber: file.episodeNumber ?? 0,
+            episodeNumber: file.episodeNumber,
             absoluteNumber: null,
             title: file.parsedTitle,
             airDate: null,
@@ -486,8 +495,9 @@ export function createScanService(options: {
 
     const episodeIds = knownEpisodes(itemId);
     for (const file of listResultFiles(confirmOptions.resultId)) {
+      const known = findMediaFileByPath(file.filePath);
       const mediaFileId =
-        findMediaFileByPath(file.filePath)?.id ??
+        known?.id ??
         createMediaFile({
           itemId,
           path: file.filePath,
@@ -495,9 +505,13 @@ export function createScanService(options: {
           size: file.size,
         });
       const episodeId = episodeIds.get(
-        `${String(file.seasonNumber ?? 1)}:${String(file.episodeNumber ?? 0)}`,
+        `${String(file.seasonNumber ?? 1)}:${String(file.episodeNumber)}`,
       );
-      if (confirmOptions.matchedType === "series" && episodeId !== undefined) {
+      // A file that has links, or was set by hand, keeps exactly those.
+      const linked =
+        known?.byHand === 1 ||
+        db.prepare("SELECT 1 FROM episode_files WHERE media_file_id = ?").get(mediaFileId) !== null;
+      if (confirmOptions.matchedType === "series" && episodeId !== undefined && !linked) {
         db.prepare(
           "INSERT OR IGNORE INTO episode_files (media_file_id, episode_id) VALUES (?, ?)",
         ).run(mediaFileId, episodeId);
@@ -662,6 +676,8 @@ export function createScanService(options: {
           confidence,
           now,
         );
+      // S00E00 names no episode, as in the wanted rule.
+      const noEpisode = parsed.season === 0 && parsed.episode === 0;
       const resultRowId = resultRow.lastInsertRowid;
       if (resultRowId !== null && resultRowId !== undefined) {
         db.prepare(
@@ -673,8 +689,8 @@ export function createScanService(options: {
           file,
           fileRelative,
           size,
-          parsed.season ?? null,
-          parsed.episode ?? null,
+          noEpisode ? null : (parsed.season ?? null),
+          noEpisode ? null : (parsed.episode ?? null),
           name,
         );
       }

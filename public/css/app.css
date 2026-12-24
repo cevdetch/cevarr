@@ -2251,6 +2251,11 @@
       justify-self: start;
     }
 
+    /* The episode title sits under a link that may wrap, so it is not pulled up. */
+    .js .table-wrap--wanted .table td.table__title > .table__sub {
+      margin-top: 2px;
+    }
+
     .js .table-wrap--cards .table td.table__detail {
       display: none;
     }
@@ -2330,6 +2335,34 @@
     overflow-wrap: anywhere;
   }
 
+  .series-notice__files {
+    margin-block: var(--space-2);
+  }
+
+  .series-notice__files li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    padding-block: var(--space-1);
+  }
+
+  .series-aside {
+    margin-bottom: var(--space-4);
+    padding-inline: var(--space-4);
+    color: var(--color-text-muted);
+  }
+
+  .link-choices {
+    border: 0;
+    padding: 0;
+    align-items: flex-start;
+  }
+
+  .link-choices__note {
+    color: var(--color-text-muted);
+  }
+
   /* The button lies over the summary's end, outside the details. */
   .season {
     position: relative;
@@ -2380,6 +2413,12 @@
 
   .episodes__file {
     display: block;
+  }
+
+  .table.episodes .episodes__file a.episodes__change {
+    display: flex;
+    width: fit-content;
+    color: var(--color-text-muted);
   }
 
   .table.episodes tbody tr:target {
@@ -2883,6 +2922,11 @@
   }
 
   .toolbar .form--compact {
+    flex: 0 0 auto;
+  }
+
+  /* A select beside a text filter keeps its own width, so its option is not cut. */
+  .toolbar .form__field:has(> select) {
     flex: 0 0 auto;
   }
 

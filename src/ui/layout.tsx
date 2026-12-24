@@ -24,6 +24,7 @@ export interface ShellOptions {
 type IconEntry = NavEntry & { readonly icon: string };
 
 const DASHBOARD: IconEntry = { href: "/", label: "Dashboard", icon: "dashboard" };
+const WANTED: IconEntry = { href: "/wanted", label: "Wanted", icon: "wanted" };
 const CALENDAR: IconEntry = { href: "/calendar", label: "Calendar", icon: "calendar" };
 
 const ACTIVITY_NAV: readonly IconEntry[] = [
@@ -143,7 +144,13 @@ function renderNav(active: string, nav: readonly NavEntry[]): string {
   const libraries = LIBRARY_PATHS.flatMap((path) => library.filter((entry) => entry.href === path));
   const others = library.filter((entry) => !LIBRARY_PATHS.includes(entry.href));
   return [
-    renderGroup(active, "library", [DASHBOARD, ...libraries, CALENDAR, ...others]),
+    renderGroup(active, "library", [
+      DASHBOARD,
+      ...libraries,
+      ...(libraries.length > 0 ? [WANTED] : []),
+      CALENDAR,
+      ...others,
+    ]),
     renderGroup(active, "activity", [...ACTIVITY_NAV, ...inGroup("activity")]),
     renderGroup(active, "system", [...SYSTEM_NAV, ...inGroup("system")]),
   ].join("");

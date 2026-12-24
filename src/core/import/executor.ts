@@ -5,6 +5,7 @@ import type { DownloadRepository } from "../downloads/types";
 import type { ImportedFile, ImportMode, MediaFileRow } from "./types";
 import type { Placement, PlacementPlan } from "./planner";
 import { createMediaFilesRepository, type MediaFilesRepository } from "./repository";
+import { isPresent, replaceRule, type ReplaceRule } from "./replaceable";
 
 /**
  * Minimal filesystem interface used by the import executor. In production it
@@ -140,12 +141,31 @@ function placeStaged(fs: ImportFs, file: StagedFile): void {
     if (tempPath !== null) {
       // Renaming a link onto another link of the same inode leaves both names.
       fs.rm(tempPath, { force: true });
-      if (mode === "move") {
-        fs.rm(sourcePath, { force: true });
-      }
     }
   } catch (error) {
     throw new Error(`Failed to ${mode} ${sourcePath} to ${destinationPath}`, { cause: error });
+  }
+}
+
+/** Puts every file in place, or takes back the ones that had nothing to replace. */
+function placeAll(fs: ImportFs, files: readonly StagedFile[]): void {
+  const added: StagedFile[] = [];
+  try {
+    for (const file of files) {
+      if (!isPresent(fs, file.destinationPath)) {
+        added.push(file);
+      }
+      placeStaged(fs, file);
+    }
+  } catch (error) {
+    for (const { sourcePath, destinationPath, tempPath } of added) {
+      if (tempPath !== null) {
+        discardFile(fs, destinationPath);
+      } else if (isPresent(fs, destinationPath)) {
+        fs.rename(destinationPath, sourcePath);
+      }
+    }
+    throw error;
   }
 }
 
@@ -183,16 +203,16 @@ export interface ExecutePlanResult {
 }
 
 /**
- * Refuse a plan that would overwrite one of its own files or a file that
- * belongs to another item. Runs before the disk is touched.
+ * Refuse a plan that would overwrite one of its own files, a file that belongs
+ * to another item or one it does not cover. Runs before the disk is touched.
  */
 function assertDestinationsFree(
   plan: PlacementPlan,
   itemId: number,
-  mediaFiles: MediaFilesRepository,
+  { mediaFiles, rule }: { readonly mediaFiles: MediaFilesRepository; readonly rule: ReplaceRule },
 ): void {
   const destinations = new Set<string>();
-  for (const { destinationPath } of plan.placements) {
+  for (const { destinationPath, sourcePath } of plan.placements) {
     if (destinations.has(destinationPath)) {
       throw new Error(`Several files would be imported to ${destinationPath}`);
     }
@@ -200,6 +220,9 @@ function assertDestinationsFree(
     const owner = mediaFiles.findMediaFileByPath(destinationPath);
     if (owner !== null && owner.itemId !== itemId) {
       throw new Error(`${destinationPath} already belongs to item ${String(owner.itemId)}`);
+    }
+    if (rule.isTaken(destinationPath, sourcePath)) {
+      throw new Error(`${destinationPath} holds a file this import does not replace`);
     }
   }
 }
@@ -224,7 +247,15 @@ export async function executePlan(
   const { fs, db, downloads, library, item, module, mode, downloadId, releaseTitle, episodeId } =
     options;
   const mediaFiles = createMediaFilesRepository(db);
-  assertDestinationsFree(plan, item.id, mediaFiles);
+  const rule = replaceRule({
+    itemId: item.id,
+    module,
+    library,
+    mediaFiles,
+    placements: plan.placements,
+    exists: (file) => isPresent(fs, file),
+  });
+  assertDestinationsFree(plan, item.id, { mediaFiles, rule });
 
   const staged: StagedFile[] = [];
   try {
@@ -233,10 +264,8 @@ export async function executePlan(
       staged.push(await stageFile(fs, placement));
     }
     assertStillWanted(options);
-    assertDestinationsFree(plan, item.id, mediaFiles);
-    for (const file of staged) {
-      placeStaged(fs, file);
-    }
+    assertDestinationsFree(plan, item.id, { mediaFiles, rule });
+    placeAll(fs, staged);
   } catch (error) {
     discardStaged(fs, staged);
     throw error;
@@ -246,19 +275,15 @@ export async function executePlan(
 
   const sourceFiles = plan.placements.map((placement) => placement.sourcePath);
   const placedPaths = new Set(plan.placements.map((placement) => placement.destinationPath));
-  const importedEpisodeIds = new Set(plan.placements.flatMap((placement) => placement.episodeIds));
 
   /**
    * An item wanted as a whole is imported as a whole, so every earlier file is
    * superseded. A series file is superseded only when this import covers all its episodes.
    */
-  const isSuperseded = (file: MediaFileRow): boolean => {
-    if (placedPaths.has(file.path) || libraryFor(module).wantedAs === "item") {
-      return true;
-    }
-    const linked = mediaFiles.findEpisodeIds(file.id);
-    return linked.length > 0 && linked.every((id) => importedEpisodeIds.has(id));
-  };
+  const isSuperseded = (file: MediaFileRow): boolean =>
+    libraryFor(module).wantedAs === "item" ||
+    (rule.mayReplace(file) &&
+      (placedPaths.has(file.path) || mediaFiles.findEpisodeIds(file.id).length > 0));
 
   const correctedCount = plan.placements.filter((file) => file.correct !== undefined).length;
 
@@ -318,6 +343,13 @@ export async function executePlan(
     }
     return { createdMediaFiles: created, superseded: replaced };
   })();
+
+  // A moved file that was copied keeps its source until the rows are committed.
+  for (const { sourcePath, destinationPath, tempPath, mode: stagedAs } of staged) {
+    if (stagedAs === "move" && tempPath !== null && sourcePath !== destinationPath) {
+      discardFile(fs, sourcePath);
+    }
+  }
 
   // Old versions leave the disk last, once the new rows are committed.
   const removedPaths = superseded.map((file) => file.path).filter((path) => !placedPaths.has(path));
