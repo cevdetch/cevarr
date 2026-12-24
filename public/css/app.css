@@ -2283,6 +2283,72 @@
       margin-top: 2px;
     }
 
+    /* A wanted card is compact: the box beside the name, the kind beside the
+       date, and both actions in one row. */
+    .js .table-wrap--wanted .table tbody tr {
+      display: grid;
+      grid-template-columns: 2.75rem auto minmax(0, 1fr);
+      grid-template-areas:
+        "check title title"
+        "check kind date"
+        "last last last"
+        "actions actions actions";
+      column-gap: var(--space-3);
+      align-items: center;
+    }
+
+    .js .table-wrap--wanted .table td {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-2);
+      width: auto;
+      min-width: 0;
+      padding: 2px 0;
+      border-bottom: 0;
+    }
+
+    .js .table-wrap--wanted .table td::before {
+      flex: none;
+    }
+
+    .js .table-wrap--wanted .table td:nth-child(1) {
+      grid-area: check;
+      align-self: start;
+    }
+
+    .js .table-wrap--wanted .table td.table__title {
+      display: block;
+      grid-area: title;
+    }
+
+    .js .table-wrap--wanted .table td:nth-child(3) {
+      grid-area: kind;
+    }
+
+    .js .table-wrap--wanted .table td:nth-child(4) {
+      grid-area: date;
+    }
+
+    .js .table-wrap--wanted .table td:nth-child(5) {
+      grid-area: last;
+    }
+
+    .js .table-wrap--wanted .table td.table__actions {
+      grid-area: actions;
+    }
+
+    .js .table-wrap--wanted .table td.table__actions > * {
+      flex: 1 1 auto;
+    }
+
+    .js .table-wrap--wanted .table td.table__actions > form > .button {
+      width: 100%;
+    }
+
+    .js .table-wrap--wanted .table td:is(:nth-child(1), :nth-child(3), .table__actions)::before {
+      content: none;
+    }
+
     .js .table-wrap--cards .table td.table__detail {
       display: none;
     }
@@ -2422,6 +2488,12 @@
   /* A third button, on a season with something missing. */
   .season:has(.season__actions > :nth-child(3)) .season__summary {
     padding-right: 21.5rem;
+  }
+
+  /* A group of files has no buttons, so it keeps no room for them. */
+  .season:not(:has(.season__actions)) .season__summary {
+    min-height: 3.25rem;
+    padding-right: 0;
   }
 
   .season__title {
@@ -2872,6 +2944,27 @@
   }
 
   .release-tools .form__hint {
+    margin-top: var(--space-2);
+  }
+
+  .release-tools__status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-3);
+    margin-top: var(--space-2);
+  }
+
+  .release-tools__status > p {
+    margin: 0;
+  }
+
+  .release-options > summary {
+    cursor: pointer;
+    min-height: 24px;
+  }
+
+  .release-options .profile-summary {
     margin-top: var(--space-2);
   }
 
@@ -3945,7 +4038,8 @@
   .attention__item a,
   .facts__value a,
   .table td a:not(.button, .chip, .icon-button),
-  .calendar__month-list a {
+  .calendar__month-list a,
+  .release-tools__reason a {
     display: inline-flex;
     align-items: center;
     min-width: 24px;
@@ -4045,6 +4139,7 @@
     .facts__value a,
     .table td a:not(.button, .chip, .icon-button),
     .calendar__month-list a,
+    .release-tools__reason a,
     .settings__link,
     .search__option,
     summary,
@@ -4054,6 +4149,7 @@
 
     .stat__link,
     a.list__title,
+    .attention__item a,
     .health__value--link {
       min-width: 44px;
     }

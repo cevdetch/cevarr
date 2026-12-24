@@ -49,6 +49,11 @@ function isAudio(item: ItemRow): boolean {
   return isLibraryModule(item.module) && libraryFor(item.module).media === "audio";
 }
 
+/** A video search: the title, then the year or what names a part of it. */
+export function videoQuery(title: string, suffix: string): string {
+  return `${title} ${suffix}`.trimEnd();
+}
+
 function withTitle(item: ItemRow, title: string): ItemRow {
   return { ...item, title };
 }
@@ -173,7 +178,7 @@ export function createReleaseMatcher(sources: {
       const others = otherTitles(sources, [item]).get(item.id) ?? [];
       const suffix = about ?? String(item.year ?? "");
       return [item.title, ...others.slice(0, OTHER_TITLE_LIMIT)].map((title) =>
-        `${title} ${suffix}`.trimEnd(),
+        videoQuery(title, suffix),
       );
     },
   };

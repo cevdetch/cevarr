@@ -448,3 +448,64 @@ describe("language filter of the manual search", () => {
     expect(music.chips).toEqual([]);
   });
 });
+
+describe("manual search with a failing indexer", () => {
+  const release = {
+    title: "Film.2020.1080p.WEB-DL.x264-GRP",
+    size: 1,
+    seeders: 1,
+    leechers: 0,
+    peers: 1,
+    infohash: null,
+    guid: "one",
+    indexer: "Indexer",
+    category: null,
+    publishDate: null,
+    link: "magnet:?one",
+  };
+  const settings = '<a href="/settings?section=indexers">Settings → Indexers</a>';
+
+  async function searched(
+    failed: readonly string[],
+    found: readonly (typeof release)[],
+  ): Promise<string> {
+    const { context, add, get } = boot("movies");
+    Object.assign(context.indexers, {
+      select: () => [{ name: "<One>" }, { name: "Two" }],
+      search: async ({ onFailure }: { onFailure?: (indexer: { name: string }) => void }) => {
+        for (const name of failed) {
+          onFailure?.({ name });
+        }
+        return found;
+      },
+    });
+    const answer = await get(`/movies/${String(add("movies", "Film"))}/search?query=film`);
+    return answer.text();
+  }
+
+  test("names it above the empty state when nothing was found", async () => {
+    const html = await searched(["<One>"], []);
+
+    expect(html).toContain(`Search failed on &lt;One&gt;. Check ${settings}.`);
+    expect(html).not.toContain("<One>");
+    expect(html).toMatch(/role="alert">\s*Search failed on[\s\S]*No releases found/u);
+    expect(html).not.toContain("aria-invalid");
+  });
+
+  test("names it beside the count when others answered", async () => {
+    const html = await searched(["Two"], [release]);
+
+    expect(html).toMatch(/1 release\s*<\/p>\s*<p class="release-tools__reason" role="status">/u);
+    expect(html).toContain(`Search failed on Two. Check ${settings}.`);
+    expect(html).not.toContain("aria-invalid");
+  });
+
+  test("does not say nothing matched when every indexer failed", async () => {
+    const html = await searched(["<One>", "Two"], []);
+
+    expect(html).toContain(`Search failed on &lt;One&gt;, Two. Check ${settings}.`);
+    expect(html).not.toContain("Nothing matched");
+    expect(html).not.toContain("No releases found");
+    expect(html).toContain("No indexer answered, so there are no releases.");
+  });
+});

@@ -321,6 +321,22 @@ for (const dismiss of document.querySelectorAll("[data-flash-dismiss]")) {
   });
 }
 
+/* A linked row inside a closed disclosure ------------------------------- */
+
+const revealTarget = () => {
+  const target = document.querySelector(":target");
+  let fold = target?.closest("details:not([open])");
+  if (!fold) {
+    return;
+  }
+  for (; fold; fold = fold.parentElement.closest("details:not([open])")) {
+    fold.open = true;
+  }
+  target.scrollIntoView();
+};
+globalThis.addEventListener("hashchange", revealTarget);
+revealTarget();
+
 /* Table details disclosure --------------------------------------------- */
 
 for (const toggle of document.querySelectorAll("[data-details-toggle]")) {
@@ -945,6 +961,9 @@ globalThis.addEventListener("pageshow", () => {
     const sort = tools.querySelector("[data-release-sort]");
     const hideRejected = tools.querySelector("[data-release-hide-rejected]");
     const count = tools.querySelector("[data-release-count]");
+    const fold = tools.querySelector("[data-release-options]");
+    const lead = tools.querySelector("[data-release-lead]");
+    const active = tools.querySelector("[data-release-active]");
     const empty = document.querySelector("[data-release-empty]");
     const sorter = tableSorters.get(table);
     let language = "";
@@ -961,7 +980,27 @@ globalThis.addEventListener("pageshow", () => {
       }
     };
 
+    // The closed disclosure says what is narrowing or ordering the list.
+    const describe = () => {
+      const parts = [];
+      if (language !== "") {
+        const chip = chips.find((one) => one.dataset.language === language);
+        parts.push(chip.firstChild.textContent.trim());
+      }
+      if (text.value.trim() !== "") {
+        parts.push(`titles with “${text.value.trim()}”`);
+      }
+      if (sort.value !== "") {
+        parts.push(sort.selectedOptions[0].textContent.trim());
+      }
+      if (hideRejected.checked) {
+        parts.push("rejected hidden");
+      }
+      lead.textContent = "Filters · ";
+      active.textContent = parts.map((part) => ` · ${part}`).join("");
+    };
     const apply = () => {
+      describe();
       const needle = text.value.trim().toLowerCase();
       const rows = [...tbody.rows];
       let shown = 0;
@@ -1012,6 +1051,7 @@ globalThis.addEventListener("pageshow", () => {
       if (!key || !sorter?.sort(key, direction)) {
         sorter?.reset();
       }
+      describe();
     };
 
     for (const chip of chips) {
@@ -1032,6 +1072,7 @@ globalThis.addEventListener("pageshow", () => {
       sorter.onSort = (key, direction) => {
         sort.value = `${key}:${direction}`;
         writeStored("cevarr-release-sort", sort.value);
+        describe();
       };
     }
     document.querySelector("[data-release-clear]")?.addEventListener("click", () => {
@@ -1039,6 +1080,7 @@ globalThis.addEventListener("pageshow", () => {
       hideRejected.checked = false;
       writeStored("cevarr-release-hide-rejected", "false");
       chooseLanguage("");
+      fold.open = true;
       text.focus();
     });
 
@@ -1048,7 +1090,7 @@ globalThis.addEventListener("pageshow", () => {
       chooseSort();
     }
     hideRejected.checked = readStored("cevarr-release-hide-rejected") === "true";
-    tools.hidden = false;
+    tools.querySelector("[data-release-controls]").hidden = false;
     restoreFilters();
     apply();
   }

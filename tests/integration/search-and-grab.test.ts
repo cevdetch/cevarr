@@ -1,5 +1,6 @@
 /* eslint-disable import/max-dependencies -- the test composes the tv and movies pages */
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { Elysia } from "elysia";
 import { createDownloadRepository } from "../../src/core/downloads/repository";
 import { createDownloadService } from "../../src/core/downloads/service";
 import { createImportPipeline } from "../../src/core/import/service";
@@ -12,8 +13,10 @@ import { runMigrations } from "../../src/core/migrations";
 import { createReleasesRepository } from "../../src/core/releases/repository";
 import { createSeenReleases, loadConfig } from "../../src/core";
 import { createSettingsService } from "../../src/core/settings";
+import { ALL_MODULES } from "../../src/modules";
 import { moviesRoutes } from "../../src/modules/movies/routes";
 import { tvRoutes } from "../../src/modules/tv/routes";
+import { withShellRoutes } from "../../src/ui/routes";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { startFakeClient } from "../fixtures/download-client";
 import { testGrabDecision } from "../fixtures/grab-decision";
@@ -89,6 +92,20 @@ interface Harness {
   readonly press: (path: string, form?: Readonly<Record<string, string>>) => Promise<Pressed>;
   readonly page: (path: string) => Promise<string>;
   readonly grabbedEpisodes: (itemId: number) => readonly (number | null)[];
+  readonly addMovie: (title: string) => number;
+  /** Presses "Search selected" on the wanted page. */
+  readonly searchSelected: (ids: readonly string[], back?: string) => Promise<Pressed>;
+  readonly wantedPage: (path: string) => Promise<string>;
+}
+
+function pressed(response: Response): Pressed {
+  const cookie = response.headers.get("set-cookie") ?? "";
+  const raw = /cevarr_flash=(?<value>[^;]*)/u.exec(cookie)?.groups?.["value"];
+  const flash =
+    raw === undefined
+      ? { type: "", message: "" }
+      : (JSON.parse(decodeURIComponent(raw)) as { type: string; message: string });
+  return { status: response.status, location: response.headers.get("location"), ...flash };
 }
 
 function boot(options: Options = {}): Harness {
@@ -237,6 +254,22 @@ function boot(options: Options = {}): Harness {
     }
   }
 
+  const shell = withShellRoutes(new Elysia(), {
+    db,
+    logger,
+    settings,
+    downloadsService: deps.downloadsService,
+    metadata: deps.metadata,
+    modules: ALL_MODULES.filter(({ id }) => id === "tv" || id === "movies"),
+    search: deps,
+  });
+
+  function addMovie(title: string): number {
+    const id = addItem("movies", title);
+    insert("movies", { item_id: id, release_date: PAST, runtime: 100 });
+    return id;
+  }
+
   async function press(
     path: string,
     form: Readonly<Record<string, string>> = {},
@@ -245,13 +278,23 @@ function boot(options: Options = {}): Harness {
     const response = await app.handle(
       new Request(`http://localhost${path}`, { method: "POST", body: new URLSearchParams(form) }),
     );
-    const cookie = response.headers.get("set-cookie") ?? "";
-    const raw = /cevarr_flash=(?<value>[^;]*)/u.exec(cookie)?.groups?.["value"];
-    const flash =
-      raw === undefined
-        ? { type: "", message: "" }
-        : (JSON.parse(decodeURIComponent(raw)) as { type: string; message: string });
-    return { status: response.status, location: response.headers.get("location"), ...flash };
+    return pressed(response);
+  }
+
+  async function searchSelected(ids: readonly string[], back = "/wanted"): Promise<Pressed> {
+    const body = new URLSearchParams([
+      ["return", back] as [string, string],
+      ...ids.map((id): [string, string] => ["ids", id]),
+    ]);
+    const response = await shell.handle(
+      new Request("http://localhost/wanted/search", { method: "POST", body }),
+    );
+    return pressed(response);
+  }
+
+  async function wantedPage(path: string): Promise<string> {
+    const response = await shell.handle(new Request(`http://localhost${path}`));
+    return response.text();
   }
 
   /** The episodes of the downloads recorded, in order. */
@@ -278,6 +321,9 @@ function boot(options: Options = {}): Harness {
     press,
     page,
     grabbedEpisodes,
+    addMovie,
+    searchSelected,
+    wantedPage,
   };
 }
 
@@ -533,7 +579,7 @@ describe("search and grab buttons", () => {
     for (const [base, html] of pages) {
       const actions = html.slice(html.indexOf("detail__actions"));
       const grab = actions.indexOf(`action="${base}/auto-search"`);
-      const manual = actions.indexOf(`href="${base}/search"`);
+      const manual = actions.indexOf(`href="${base}/search?query=`);
       expect(grab).toBeGreaterThan(-1);
       expect(manual).toBeGreaterThan(grab);
       expect(actions.indexOf(`action="${base}/refresh"`)).toBeGreaterThan(manual);
@@ -558,5 +604,217 @@ describe("search and grab buttons", () => {
     expect(html).toContain(`name="episode" value="${String(first?.episodes[1])}"`);
     expect(html).toContain(`name="season" value="${String(first?.id)}"`);
     expect(html).not.toContain(`name="season" value="${String(second?.id)}"`);
+  });
+});
+
+const item = (id: number): string => `item:${String(id)}`;
+const episodesOf = (ids: readonly number[]): string[] => ids.map((id) => `episode:${String(id)}`);
+const searchRows = (h: Harness, id: number): number =>
+  h.db.query("SELECT 1 FROM search_outcomes WHERE item_id = ?").all(id).length;
+
+describe("searching the selected wanted rows", () => {
+  const FILMS = Array.from({ length: 12 }, (_, index) => `Film ${String(index + 1)}`);
+  test("searches the episodes of one series as one press, and nothing else", async () => {
+    const h = boot({ releases: [...EPISODES, release("Film.A.2020.1080p.WEB-DL.x264-GROUP", 8)] });
+    const show = h.addShow(TWO_SEASONS);
+    const film = h.addMovie("Film A");
+    const [first, second] = show.seasons;
+    const chosen = [first?.episodes[0] ?? 0, second?.episodes[0] ?? 0];
+
+    const result = await h.searchSelected(
+      [...episodesOf(chosen), item(film)],
+      "/wanted?sort=title",
+    );
+
+    expect(result.status).toBe(303);
+    expect(result.location).toBe("/wanted?sort=title");
+    expect(result.type).toBe("success");
+    expect(result.message).toBe(
+      "Searched 3 of 3 selected. Grabbed 3 releases: Show.S01E01.1080p.WEB-DL.x264-GROUP, Show.S02E01.1080p.WEB-DL.x264-GROUP, Film.A.2020.1080p.WEB-DL.x264-GROUP.",
+    );
+    expect(h.words).toHaveLength(3);
+    expect(h.grabbedEpisodes(show.id)).toEqual(chosen);
+    expect(h.grabbedEpisodes(film)).toEqual([null]);
+  });
+
+  test("asks at most ten searches in all and keeps the rest selected", async () => {
+    const h = boot({ releases: [] });
+    const films = FILMS.map((title) => h.addMovie(title));
+
+    const result = await h.searchSelected(films.map((id) => item(id)));
+
+    expect(h.words).toHaveLength(10);
+    expect(result.message).toBe(
+      "Searched 10 of 12 selected. Nothing was grabbed. 2 not reached because of the limit of 10 searches and 10 grabs for one press. They are still selected.",
+    );
+    expect(films.map((id) => searchRows(h, id))).toEqual([
+      ...Array.from({ length: 10 }, () => 1),
+      0,
+      0,
+    ]);
+    const back = result.location ?? "";
+    expect(new URL(back, "http://localhost").searchParams.getAll("selected")).toEqual(
+      films.slice(10).map((id) => item(id)),
+    );
+    const html = await h.wantedPage(back);
+    const checked = [...html.matchAll(/<input[^>]*value="(?<key>item:\d+)"[^>]*checked/gu)];
+    expect(
+      checked
+        .map((match) => match.groups?.["key"])
+        .toSorted((left, right) => String(left).localeCompare(String(right))),
+    ).toEqual(
+      films
+        .slice(10)
+        .map((id) => item(id))
+        .toSorted((left, right) => left.localeCompare(right)),
+    );
+  });
+
+  test("records nothing as not found for what the limit cut short", async () => {
+    const h = boot({ releases: [] });
+    const films = FILMS.slice(0, 8).map((title) => h.addMovie(title));
+    const show = h.addShow([[PAST, PAST, PAST, PAST]]);
+    const episodes = show.seasons[0]?.episodes ?? [];
+
+    const result = await h.searchSelected([
+      ...films.map((id) => item(id)),
+      ...episodesOf(episodes),
+    ]);
+
+    expect(h.words).toHaveLength(10);
+    expect(searchRows(h, show.id)).toBe(0);
+    expect(result.message).toStartWith("Searched 8 of 12 selected. ");
+    expect(result.message).toContain("4 not reached because of the limit");
+  });
+
+  test("takes at most ten releases in all", async () => {
+    const codes = Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, "0"));
+    const h = boot({
+      releases: codes.map((code) =>
+        release(`Show.S01E${code}.1080p.WEB-DL.x264-GROUP`, Number(code)),
+      ),
+    });
+    const show = h.addShow([codes.map(() => PAST)]);
+    const film = h.addMovie("Film A");
+
+    const result = await h.searchSelected([
+      ...episodesOf(show.seasons[0]?.episodes ?? []),
+      item(film),
+    ]);
+
+    expect(h.grabbedEpisodes(show.id)).toHaveLength(10);
+    expect(h.words.join(",")).not.toContain("Film");
+    expect(result.message).toStartWith("Searched 10 of 13 selected. Grabbed 10 releases: ");
+    expect(result.message).toContain(" and 7 more. ");
+    expect(result.message).toContain("3 not reached because of the limit");
+  });
+
+  test("refuses before searching when no download client is enabled", async () => {
+    const h = boot({ clientEnabled: false });
+    const film = h.addMovie("Film A");
+
+    const result = await h.searchSelected([item(film)]);
+
+    expect(h.words).toEqual([]);
+    expect(result.type).toBe("error");
+    expect(result.message).toBe(
+      "Nothing was searched: no download client is enabled. Add one in Settings → Download clients.",
+    );
+    expect(result.location).toContain("selected=");
+  });
+
+  test("stops at a download client that does not answer", async () => {
+    client.reachable = false;
+    const h = boot({ releases: [release("Film.A.2020.1080p.WEB-DL.x264-GROUP", 8)] });
+    const films = ["Film A", "Film B"].map((title) => h.addMovie(title));
+
+    const result = await h.searchSelected(films.map((id) => item(id)));
+
+    expect(h.words).toHaveLength(1);
+    expect(result.type).toBe("error");
+    expect(result.message).toContain("Searched 1 of 2 selected. Cevarr could not hand");
+    expect(result.message).toContain("1 not searched after that and still selected.");
+  });
+
+  test("searches nothing without an indexer", async () => {
+    const h = boot({ indexers: "none" });
+    const film = h.addMovie("Film A");
+
+    const result = await h.searchSelected([item(film)]);
+
+    expect(result.type).toBe("error");
+    expect(result.message).toBe(
+      "Searched 0 of 1 selected. No indexer is enabled for Movies. Add or enable one in Settings → Indexers.",
+    );
+    expect(searchRows(h, film)).toBe(0);
+  });
+
+  test("tells which indexer failed", async () => {
+    const h = boot({ indexers: "broken" });
+    const film = h.addMovie("Film A");
+
+    const result = await h.searchSelected([item(film)]);
+
+    expect(result.type).toBe("error");
+    expect(result.message).toContain("Search failed on Fake. Check Settings → Indexers.");
+  });
+
+  test("skips and counts an item that is already being searched", async () => {
+    const gate = Promise.withResolvers<boolean>();
+    const h = boot({ gate: gate.promise, releases: [] });
+    const busy = h.addMovie("Film A");
+    const free = h.addMovie("Film B");
+    const single = h.press(`/movies/${String(busy)}/auto-search`);
+    const bulk = h.searchSelected([item(busy), item(free)]);
+    gate.resolve(true);
+
+    const { message } = await bulk;
+
+    expect(message).toBe(
+      "Searched 1 of 2 selected. Nothing was grabbed. 1 skipped: already being searched.",
+    );
+    await single;
+    expect(h.words).toHaveLength(2);
+  });
+
+  test("refuses a second press while one runs", async () => {
+    const gate = Promise.withResolvers<boolean>();
+    const h = boot({ gate: gate.promise, releases: [] });
+    const films = FILMS.map((title) => h.addMovie(title));
+    const ids = films.map((id) => item(id));
+    const first = h.searchSelected(ids.slice(0, 6));
+    const second = await h.searchSelected(ids.slice(6));
+    gate.resolve(true);
+    await first;
+
+    expect(second.message).toBe(
+      "A search of selected items is already running. Wait for it to finish.",
+    );
+    expect(h.words).toHaveLength(6);
+  });
+
+  test("ignores ids that are unknown, foreign or no longer wanted", async () => {
+    const h = boot({ releases: [] });
+    const have = h.addShow([[PAST]]);
+    const episode = have.seasons[0]?.episodes[0] ?? 0;
+    h.addFile(have.id, "Show.S01E01.mkv", [episode]);
+
+    const result = await h.searchSelected(
+      [...episodesOf([episode]), item(have.id), "item:999999", "episode:abc", "<b>"],
+      "https://example.com",
+    );
+
+    expect(result.location).toBe("/wanted");
+    expect(result.message).toBe("Nothing was selected.");
+    expect(h.words).toEqual([]);
+  });
+
+  test("offers the button beside Unmonitor selected", async () => {
+    const h = boot();
+    h.addMovie("Film A");
+
+    const html = await h.wantedPage("/wanted");
+
+    expect(html).toMatch(/formaction="\/wanted\/search"[^>]*>\s*Search selected/u);
   });
 });

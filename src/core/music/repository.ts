@@ -177,7 +177,7 @@ function toAlbum(row: AlbumDbRow): AlbumRow {
   };
 }
 
-function yearOf(date: string | null): number | null {
+export function yearOf(date: string | null): number | null {
   const year = Number(date?.slice(0, 4) ?? "");
   return Number.isInteger(year) && year > 0 ? year : null;
 }

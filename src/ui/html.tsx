@@ -104,6 +104,17 @@ export function episodeCode(seasonNumber: number, episodeNumber: number): string
 }
 
 /** The series page with the season open, at the episode. */
+/** The manual search page of an item, or of one season or episode, with its words. */
+export function manualSearchHref(
+  itemPath: string,
+  query: string,
+  part?: readonly ["episode" | "season", number],
+): string {
+  const params = new URLSearchParams(part === undefined ? [] : [[part[0], String(part[1])]]);
+  params.append("query", query);
+  return `${itemPath}/search?${params.toString()}`;
+}
+
 export function episodeHref(itemId: number, seasonId: number, episodeId: number): string {
   return `/tv/${String(itemId)}?season=${String(seasonId)}#episode-${String(episodeId)}`;
 }

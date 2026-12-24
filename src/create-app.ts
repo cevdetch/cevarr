@@ -284,6 +284,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       metadata,
       nav: registry.nav,
       modules: registry.modules,
+      search: moduleContext,
       jobs: {
         list: () =>
           scheduler.list().map((job) => ({
