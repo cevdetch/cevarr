@@ -360,6 +360,23 @@ describe("last search outcome", () => {
     ]);
   });
 
+  test("says nothing of an episode that a search by series title did not find", async () => {
+    const h = boot([release("Show.S01E02.CAM.x264-GROUP", 5)]);
+    const show = h.addShow(6);
+    const [, second = 0] = show.episodes;
+    const expected = [
+      { episode_id: null, found: 1 },
+      { episode_id: second, found: 1 },
+    ];
+
+    await h.backlog("tv");
+    expect(h.found.queries).toEqual(["Show"]);
+    expect(h.outcomes(show.id)).toMatchObject(expected);
+
+    await h.post(`/tv/${String(show.id)}/auto-search`);
+    expect(h.outcomes(show.id)).toMatchObject(expected);
+  });
+
   test("hides an episode outcome once the episode is downloading", async () => {
     const h = boot([EPISODE]);
     const show = h.addShow(2);

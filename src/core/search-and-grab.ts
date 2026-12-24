@@ -37,6 +37,11 @@ export function markSeen(context: SeenContext, found: readonly Release[]): void 
   }
 }
 
+/** So many episodes are wanted that they are searched for by series title, not one by one. */
+export function searchedByTitle(targets: readonly GrabTarget[]): boolean {
+  return targets.length > EPISODE_QUERY_LIMIT;
+}
+
 /** The searches that look for what is wanted of an item. */
 export function wantedQueries(
   context: Pick<ModuleContext, "library" | "grabDecision">,
@@ -46,7 +51,7 @@ export function wantedQueries(
   if (isLibraryModule(item.module) && libraryFor(item.module).wantedAs === "item") {
     return context.grabDecision.queries(item);
   }
-  if (targets.length > EPISODE_QUERY_LIMIT) {
+  if (searchedByTitle(targets)) {
     return context.grabDecision.queries(item, "");
   }
   const seasonNumbers = new Map(
@@ -368,7 +373,7 @@ function seasonQueries(
   item: ItemRow,
   targets: readonly GrabTarget[],
 ): readonly string[] {
-  if (targets.length <= EPISODE_QUERY_LIMIT) {
+  if (!searchedByTitle(targets)) {
     return [];
   }
   const wanted = new Set(targets.map((target) => target.episodeId));
@@ -412,7 +417,7 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press): Promise<Pres
       held,
       failed: searched.threw,
       failedIndexers: searched.failedIndexers,
-      truncated: queries.length > PRESS_QUERY_LIMIT,
+      truncated: searchedByTitle(targets) || queries.length > PRESS_QUERY_LIMIT,
       partial: episodeIds !== undefined,
     });
   };

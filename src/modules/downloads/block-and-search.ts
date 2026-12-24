@@ -15,7 +15,7 @@ export interface BlockOutcome {
 
 type Search = NonNullable<DownloadsDeps["search"]>;
 
-/** Searches for what the removed download was for: its episode, else its item. */
+/** Searches for what the removed download was for: its episodes, else its item. */
 async function searchAgain(
   context: DownloadsDeps,
   search: Search,
@@ -34,6 +34,10 @@ async function searchAgain(
     };
   }
   try {
+    const episodeIds = new Set(search.grabDecision.episodesOf(item.id, download.releaseTitle));
+    if (download.episodeId !== null) {
+      episodeIds.add(download.episodeId);
+    }
     const result = await searchAndGrab(
       {
         ...search,
@@ -43,11 +47,7 @@ async function searchAgain(
         downloads: context.downloads,
         downloadsService: context.downloadsService,
       },
-      {
-        module: item.module,
-        item,
-        episodeIds: download.episodeId === null ? undefined : new Set([download.episodeId]),
-      },
+      { module: item.module, item, episodeIds: episodeIds.size === 0 ? undefined : episodeIds },
     );
     return {
       type: result.type,
@@ -76,12 +76,27 @@ export async function blockAndSearch(
   const releases = createReleasesRepository(search.db);
   const { releaseTitle, itemId, episodeId, indexerId } = download;
   let blocked: UndoDownloadPayload["blocked"];
-  if (!releases.isBlocklisted(releaseTitle)) {
-    const createdAt = new Date().toISOString();
-    const reason = BLOCKED_ON_REMOVAL;
-    const id = releases.addToBlocklist({ itemId, releaseTitle, indexerId, reason, createdAt });
-    blocked = { id, createdAt };
-    recordBlockEvent(context, "release_blocked", { itemId, episodeId, releaseTitle, reason });
+  // The download is already removed: a failure here must not cost its undo.
+  try {
+    if (!releases.isBlocklisted(releaseTitle)) {
+      const createdAt = new Date().toISOString();
+      const reason = BLOCKED_ON_REMOVAL;
+      const id = releases.addToBlocklist({ itemId, releaseTitle, indexerId, reason, createdAt });
+      blocked = { id, createdAt };
+      recordBlockEvent(context, "release_blocked", { itemId, episodeId, releaseTitle, reason });
+    }
+  } catch (error) {
+    context.logger.error("block on removal failed", {
+      downloadId: download.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    if (blocked === undefined) {
+      return {
+        snapshot: {},
+        type: "error",
+        message: "The release could not be blocked, so nothing was searched for.",
+      };
+    }
   }
   const found = await searchAgain(context, search, download);
   const state =

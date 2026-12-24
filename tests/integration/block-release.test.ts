@@ -377,6 +377,55 @@ describe("removal from the queue", () => {
     expect(h.words.every((word) => word.includes("S01E01"))).toBe(true);
   });
 
+  test("searches the season of a pack and leaves other seasons alone", async () => {
+    const h = boot({
+      releases: [
+        release("Show.S01E01.1080p.WEB-DL.x264-NEW", 1),
+        release("Show.S02E01.1080p.WEB-DL.x264-NEW", 2),
+      ],
+    });
+    const show = h.addItem("tv", "Show");
+    h.insert("series", { item_id: show, network: "", status: "" });
+    for (const number of [1, 2]) {
+      const season = h.insert("seasons", {
+        series_id: show,
+        season_number: number,
+        title: `Season ${String(number)}`,
+        monitored: 1,
+      });
+      h.insert("episodes", {
+        series_id: show,
+        season_id: season,
+        episode_number: 1,
+        title: "Episode 1",
+        air_date: PAST,
+        monitored: 1,
+      });
+    }
+    const id = h.addDownload(show, { title: "Show.S02.1080p.WEB-DL.x264-OLD" });
+
+    await h.press(remove(id), TICKED);
+
+    expect(h.grabbed(show)).toEqual(["Show.S02E01.1080p.WEB-DL.x264-NEW"]);
+  });
+
+  test("keeps its undo when the release cannot be blocked", async () => {
+    const h = boot();
+    const id = h.addDownload(h.addItem("movies", "Film"));
+    h.db
+      .query(
+        "CREATE TRIGGER no_block BEFORE INSERT ON blocklist BEGIN SELECT RAISE(ABORT, 'busy'); END",
+      )
+      .run();
+
+    const result = await h.press(remove(id), TICKED);
+
+    expect(result.type).toBe("error");
+    expect(result.message).toContain("could not be blocked");
+    expect(result.undo).toStartWith("/undo/");
+    expect(h.words).toEqual([]);
+  });
+
   test("that fails blocks and searches nothing", async () => {
     const h = boot({ removalFails: true });
     const id = h.addDownload(h.addItem("movies", "Film"));

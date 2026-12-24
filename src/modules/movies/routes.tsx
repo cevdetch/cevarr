@@ -360,8 +360,8 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         }
         const remediation =
           missing === null
-            ? "Check Settings → Indexers and Settings → Download clients, then auto-search again."
-            : `Add ${missing} in Settings, then auto-search again.`;
+            ? "Check Settings → Indexers and Settings → Download clients, then use Search and grab."
+            : `Add ${missing} in Settings, then use Search and grab.`;
         return redirectWithFlash("/movies", {
           type: "error",
           message: `Added "${title}", but no release was grabbed. ${remediation}`,

@@ -86,6 +86,8 @@ export interface GrabDecision {
     itemId: number,
     releases: readonly Release[],
   ) => ReadonlyMap<number, readonly Release[]>;
+  /** The episodes a release of a series holds; empty when they are not known. */
+  readonly episodesOf: (itemId: number, title: string) => ReadonlySet<number>;
   /** What to search indexers for to find an item. */
   readonly queries: ReleaseMatcher["queries"];
   /** Best stand-in for a failed download, or null. */
@@ -415,6 +417,15 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     return byEpisode;
   }
 
+  function episodesOf(itemId: number, title: string): ReadonlySet<number> {
+    const item = library.findItemById(itemId);
+    return new Set(
+      item === null || !isByEpisode(item)
+        ? []
+        : episodesHeld(loadSeries(library, itemId), title).map((episode) => episode.id),
+    );
+  }
+
   function replacement(itemId: number, replacementOptions: ReplacementOptions): Release | null {
     const { currentTitle, releases: found, excludeTitles } = replacementOptions;
     const item = library.findItemById(itemId);
@@ -452,6 +463,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     plan,
     rank,
     releasesByEpisode,
+    episodesOf,
     queries: (item, about) =>
       createReleaseMatcher({ music, library, releases }).queries(item, about),
     replacement,

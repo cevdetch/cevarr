@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { injectFlash, readFlash } from "../../src/ui/flash";
 
+const action = (href: string, method?: "post"): string | undefined =>
+  readFlash(
+    `cevarr_flash=${encodeURIComponent(
+      JSON.stringify({ type: "info", message: "Hi", action: { href, label: "Go", method } }),
+    )}`,
+  )?.action?.href;
+
 describe("flash", () => {
   test("keeps dollar sequences of a release title literal", () => {
     const html = 'before<div class="page">after</div>';
@@ -9,6 +16,14 @@ describe("flash", () => {
 
     expect(result).toContain("A$&#039;B$&amp;C");
     expect(result.split('<div class="page">').length).toBe(2);
+  });
+
+  test("offers a posting button only for an undo or a queue action", () => {
+    expect(action("/undo/0b-1c", "post")).toBe("/undo/0b-1c");
+    expect(action("/queue/7/pause", "post")).toBe("/queue/7/pause");
+    expect(action("/settings/users/1/delete", "post")).toBeUndefined();
+    expect(action("/undo/../settings", "post")).toBeUndefined();
+    expect(action("/settings?section=indexers")).toBe("/settings?section=indexers");
   });
 
   test("ignores a malformed cookie", () => {

@@ -1570,8 +1570,8 @@ export function blocklistSettings(db: Database, timezone: string, page = 1): str
           <h2 class="card__title">Blocked releases</h2>
         </div>
         <p class="text-muted">
-          Cevarr does not grab these. A failed download blocks its release. Unblock a release to let
-          Cevarr try it again.
+          Cevarr does not grab these. A failed download blocks its release, and you can block one
+          when you remove it from the queue. Unblock a release to let Cevarr try it again.
         </p>
         <form
           method="post"

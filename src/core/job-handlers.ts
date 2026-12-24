@@ -4,7 +4,13 @@ import type { JobHandlerDeps } from "./modules";
 import type { Release } from "./indexers/types";
 import { findMonitoredItems } from "./library/repository";
 import { releaseGuid } from "./releases/grab-decision";
-import { grabPlanned, markSeen, searchAll, wantedQueries } from "./search-and-grab";
+import {
+  grabPlanned,
+  markSeen,
+  searchAll,
+  searchedByTitle,
+  wantedQueries,
+} from "./search-and-grab";
 import { recordSearch } from "./search-outcomes";
 
 export interface RssSyncStats {
@@ -168,6 +174,7 @@ async function backlogSearch(
       held: plan.held,
       failed,
       failedIndexers,
+      truncated: searchedByTitle(targets),
     });
   }
 

@@ -3,6 +3,7 @@ import type { Release } from "./indexers/types";
 import type { LibraryModule } from "./libraries";
 import type { ModuleContext } from "./modules";
 import { type GrabPlan, releaseGuid } from "./releases/grab-decision";
+import type { RankedRelease } from "./releases/types";
 import type { GrabTarget } from "./releases/wanted";
 
 /** The scheduled backlog search, or the Search and grab button. */
@@ -40,7 +41,7 @@ export interface SearchRun {
   readonly held: GrabPlan["held"];
   readonly failed: boolean;
   readonly failedIndexers: Iterable<string>;
-  /** Not every query was asked, so finding nothing for an episode says nothing. */
+  /** Not every episode was asked for, so finding nothing for one says nothing. */
   readonly truncated?: boolean;
   /** Only some episodes were searched for, so the outcome is not the item's. */
   readonly partial?: boolean;
@@ -55,10 +56,13 @@ interface Tally {
   readonly delayMinutes: number | null;
 }
 
-function tally(context: RecordContext, run: SearchRun, releases: readonly Release[]): Tally {
-  const rejected = context.grabDecision
-    .rank(run.itemId, releases)
-    .filter((entry) => !entry.accepted);
+function tally(
+  ranked: readonly RankedRelease[],
+  held: GrabPlan["held"],
+  releases: readonly Release[],
+): Tally {
+  const among = new Set(releases);
+  const rejected = ranked.filter((entry) => !entry.accepted && among.has(entry.release));
   const reasons = new Map<string, number>();
   for (const { reason } of rejected) {
     if (reason !== null) {
@@ -66,8 +70,8 @@ function tally(context: RecordContext, run: SearchRun, releases: readonly Releas
     }
   }
   const [common] = [...reasons].toSorted(([, left], [, right]) => right - left);
-  const delays = run.held
-    .filter((entry) => releases.includes(entry.release))
+  const delays = held
+    .filter((entry) => among.has(entry.release))
     .map((entry) => entry.delayMinutes);
   return {
     found: releases.length,
@@ -117,9 +121,10 @@ function save(context: RecordContext, run: SearchRun): void {
       rows.push({ episodeId, releases });
     }
   }
+  const ranked = context.grabDecision.rank(run.itemId, unique);
   db.transaction((): void => {
     for (const { episodeId, releases } of rows) {
-      const counts = tally(context, run, releases);
+      const counts = tally(ranked, run.held, releases);
       const grabbed = run.grabbed.find(
         (entry) => episodeId === null || entry.episodeId === episodeId,
       );
