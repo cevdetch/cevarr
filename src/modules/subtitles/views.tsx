@@ -78,14 +78,19 @@ function filePath(mediaFileId: number): string {
 /** Cards named like their page: the title stays for assistive technology only. */
 const PAGE_TITLES = new Set(["Subtitle history", "Subtitle settings"]);
 
-function card(title: string, meta: string, content: string): string {
+function card(title: string, meta: string | null, content: string): string {
   const titleClass = cx("card__title", PAGE_TITLES.has(title) && "visually-hidden");
+  const heading = asString(<h2 class={titleClass}>{escapeHtml(title)}</h2>);
   return asString(
     <article class="card">
-      <div class="section-head">
-        <h2 class={titleClass}>{escapeHtml(title)}</h2>
-        <span class="section-head__meta">{escapeHtml(meta)}</span>
-      </div>
+      {meta === null && PAGE_TITLES.has(title) ? (
+        heading
+      ) : (
+        <div class="section-head">
+          {heading}
+          {meta === null ? undefined : <span class="section-head__meta">{escapeHtml(meta)}</span>}
+        </div>
+      )}
       {content}
     </article>,
   );
@@ -220,7 +225,7 @@ export function overviewPage(options: {
   const noAccount = sources.some((source) => source.state.status === "notConfigured");
   const overview = card(
     "Subtitle sources",
-    "",
+    null,
     asString(
       <>
         {table(
@@ -595,7 +600,7 @@ export function videoPage(options: {
   }
   const header = card(
     `${video.title} ${episodes}`.trim(),
-    "File",
+    null,
     asString(
       <>
         <p class="table__mono">{escapeHtml(video.relativePath)}</p>
@@ -654,7 +659,7 @@ export function videoPage(options: {
   const stale = view.staleResults
     ? card(
         "Search results",
-        "",
+        null,
         asString(<p>The file has changed since the last search. Search again.</p>),
       )
     : "";
@@ -936,5 +941,5 @@ export function settingsView(options: {
       </p>
     </>,
   );
-  return card("Subtitle settings", "subtitles", form) + card("Account check", "provider", test);
+  return card("Subtitle settings", null, form) + card("Account check", null, test);
 }

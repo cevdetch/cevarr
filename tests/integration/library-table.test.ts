@@ -229,7 +229,7 @@ describe("library table header/body alignment", () => {
     const shapes = tableShape(html);
     // Each page renders exactly one library table.
     expect(shapes.length).toBe(1);
-    expect(shapes[0]?.headerCells).toBe(6);
+    expect(shapes[0]?.headerCells).toBe(5);
     expect(shapes[0]?.bodyCellMismatches).toBe(0);
   });
 
@@ -246,7 +246,7 @@ describe("library table header/body alignment", () => {
 
     const labels = headerLabels(html);
     expect(labels).toContain("Select");
-    expect(labels).toContain("ID");
+    expect(labels).not.toContain("ID");
     expect(labels).toContain("Status");
     expect(labels).toContain("Quality");
     expect(labels).toContain("Detail");

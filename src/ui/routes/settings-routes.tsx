@@ -22,7 +22,7 @@ import {
 } from "../../core/releases";
 import { recordBlockEvent } from "../../core/releases/block-events";
 import { blockedReleasesPath } from "./blocked-releases";
-import { asString, frameCode } from "../html";
+import { asString } from "../html";
 import { redirectWithFlash, undoAction } from "../flash";
 import { registerSnapshot } from "../../core/undo";
 import {
@@ -917,7 +917,6 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
             <article class="card">
               <div class="section-head">
                 <h2 class="card__title">Edit custom format</h2>
-                <span class="section-head__meta">{frameCode(format.id)}</span>
               </div>
               <form
                 method="post"

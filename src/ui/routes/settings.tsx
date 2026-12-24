@@ -148,7 +148,6 @@ export function generalSettings(settings: SettingsService): string {
     <article class="card">
       <div class="section-head">
         <h2 class="card__title">General</h2>
-        <span class="section-head__meta">07 / identity</span>
       </div>
       <form method="post" action="/settings" class="form">
         <div class="form__field">
@@ -189,7 +188,6 @@ export function metadataSettings(settings: SettingsService): string {
     <article class="card">
       <div class="section-head">
         <h2 class="card__title">Metadata</h2>
-        <span class="section-head__meta">08 / provider</span>
       </div>
       <form method="post" action="/settings" class="form">
         <input type="hidden" name="key" value="metadata.tmdbApiKey" />
@@ -422,7 +420,6 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
     <article class="card">
       <div class="section-head">
         <h2 class="card__title">Indexers</h2>
-        <span class="section-head__meta">04 / sources</span>
       </div>
       <p class="text-muted">
         Torznab indexers supply release candidates. Scope limits which library an indexer is
@@ -606,7 +603,6 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
     <article class="card">
       <div class="section-head">
         <h2 class="card__title">Download clients</h2>
-        <span class="section-head__meta">06 / delivery</span>
       </div>
       <p class="text-muted">
         Cevarr sends accepted releases to qBittorrent. Set the category per module so the client can
@@ -796,7 +792,6 @@ export function downloadClientEditPage(options: {
     <article class="card">
       <div class="section-head">
         <h2 class="card__title">Edit {escapeHtml(client.name)}</h2>
-        <span class="section-head__meta">06 / delivery</span>
       </div>
       {error === null ? undefined : (
         <p class="form__error" role="alert" id="download-client-name-error">
@@ -929,7 +924,6 @@ export function indexerEditPage(options: {
     <article class="card">
       <div class="section-head">
         <h2 class="card__title">Edit {escapeHtml(indexer.name)}</h2>
-        <span class="section-head__meta">04 / sources</span>
       </div>
       {error === null ? undefined : (
         <p class="form__error" role="alert" id="indexer-name-error">
@@ -1088,7 +1082,6 @@ export function qualityProfilesSettings(db: Database): string {
     <article class="card">
       <div class="section-head">
         <h2 class="card__title">Quality profiles</h2>
-        <span class="section-head__meta">02 / standards</span>
       </div>
       <p class="text-muted">
         A profile is an ordered ladder of qualities plus the audio languages to look for. The cutoff
@@ -1322,7 +1315,6 @@ export function customFormatsSettings(db: Database): string {
     <article class="card">
       <div class="section-head">
         <h2 class="card__title">Custom formats</h2>
-        <span class="section-head__meta">03 / standards</span>
       </div>
       <p class="text-muted">
         A custom format is a set of conditions on a release (source, codec, HDR, proper, …). Assign
@@ -1401,7 +1393,6 @@ export function rootFoldersSettings(db: Database): string {
     <article class="card">
       <div class="section-head">
         <h2 class="card__title">Root folders</h2>
-        <span class="section-head__meta">01 / storage</span>
       </div>
       <p class="text-muted">
         Root folders are the top-level directories Cevarr scans and imports into. Add one per
@@ -1515,7 +1506,6 @@ export function jobsSettings(jobs?: JobsBridge, timezone = "UTC"): string {
     <article class="card">
       <div class="section-head">
         <h2 class="card__title">Jobs</h2>
-        <span class="section-head__meta">09 / scheduler</span>
       </div>
       <p class="text-muted">
         Scheduled jobs keep your library current. Run a job manually from here, or review recent
@@ -1578,7 +1568,6 @@ export function blocklistSettings(db: Database, timezone: string, page = 1): str
       <article class="card">
         <div class="section-head">
           <h2 class="card__title">Blocked releases</h2>
-          <span class="section-head__meta">10 / rejects</span>
         </div>
         <p class="text-muted">
           Cevarr does not grab these. A failed download blocks its release. Unblock a release to let
@@ -1617,7 +1606,6 @@ export function blocklistSettings(db: Database, timezone: string, page = 1): str
       <article class="card">
         <div class="section-head">
           <h2 class="card__title">Library</h2>
-          <span class="section-head__meta">11 / housekeeping</span>
         </div>
         <p class="text-muted">
           Unmonitor every movie, episode and album that is wanted: monitored, out, without a file
@@ -1685,7 +1673,6 @@ export function modulesSettings(modules: readonly ModuleManifest[]): string {
     <article class="card">
       <div class="section-head">
         <h2 class="card__title">Modules</h2>
-        <span class="section-head__meta">05 / extensions</span>
       </div>
       <p class="text-muted">
         Modules are chosen when Cevarr is installed. Activation is applied at boot, so changing it
@@ -1702,7 +1689,6 @@ export function aboutSettings(settings: SettingsService): string {
     <article class="card">
       <div class="section-head">
         <h2 class="card__title">About / credits</h2>
-        <span class="section-head__meta">12 / colophon</span>
       </div>
       <p>
         Cevarr is a self-hosted media library. It watches your series and movies, searches indexers,

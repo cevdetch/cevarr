@@ -167,7 +167,7 @@ export function scanSessionPage(
   return asString(
     <article class="card">
       <div class="section-head">
-        <h2 class="card__title">Scan session {String(session.id)}</h2>
+        <h2 class="card__title">Scan session</h2>
         <span class="section-head__meta">{escapeHtml(session.status)}</span>
       </div>
       <div class="facts">

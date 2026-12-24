@@ -3,6 +3,7 @@
 import { Elysia, type AnyElysia } from "elysia";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
+import { libraryFor } from "../../core/libraries";
 import type { ItemRow } from "../../core/library/repository";
 import type { MusicDeps } from "../../core/modules";
 import type { AlbumRow } from "../../core/music/repository";
@@ -10,7 +11,7 @@ import { createWanted } from "../../core/releases/wanted";
 import { blockedImports } from "../../core/downloads/blocked-import";
 import { lastSearches } from "../../core/search-outcomes";
 import { redirectWithFlash } from "../../ui/flash";
-import { htmlPage, timezoneOf } from "../../ui/layout";
+import { htmlPage, timezoneOf, type ShellOptions } from "../../ui/layout";
 import { downloadClientNames, itemNotFound, itemPages } from "../../ui/item-pages";
 import { libraryListPage } from "../../ui/library-views";
 import { errorPage, formValue } from "../../ui/routes/responses";
@@ -32,8 +33,13 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
   const { music } = service;
   const mediaFiles = createMediaFilesRepository(context.db);
 
-  function show(body: string, title: string): Response {
-    return htmlPage(body, { title, active: "/music", settings });
+  function show(body: string, title: string, crumb?: ShellOptions["crumb"]): Response {
+    return htmlPage(body, {
+      title,
+      active: "/music",
+      settings,
+      ...(crumb === undefined ? {} : { crumb }),
+    });
   }
 
   function find(id: string): { readonly item: ItemRow; readonly album: AlbumRow } | null {
@@ -121,7 +127,10 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         lastSearch: lastSearches(context.db, item.id).item,
         blocked: blockedImports(downloads, item.id),
       });
-      return show(body, item.year === null ? item.title : `${item.title} (${String(item.year)})`);
+      return show(body, item.year === null ? item.title : `${item.title} (${String(item.year)})`, {
+        href: libraryFor("music").basePath,
+        label: libraryFor("music").longLabel,
+      });
     })
     .get("/music/:id/cover", async ({ params, request, server }): Promise<Response> => {
       waitFor(server, request);

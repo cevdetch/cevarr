@@ -439,6 +439,10 @@ describe("seasons", () => {
       { seasonNumber: 0, onDiskCount: 0, missingCount: 1, total: 1 },
     ]);
     const { html } = await tv.page(`/tv/${String(show)}`);
+    expect(html).toMatch(
+      /<nav class="page-head__crumb" aria-label="Breadcrumb">\s*<a class="back-link" href="\/tv">\s*TV\s*<\/a>\s*<\/nav>\s*<h1 /u,
+    );
+    expect(html).not.toMatch(/\/ ID /u);
     expect(html).toContain("1 of 3 on disk, 1 missing");
     expect(html).toContain("1 of 1 on disk<");
     expect(html).toContain("Specials");

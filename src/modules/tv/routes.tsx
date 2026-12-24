@@ -2,6 +2,7 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import { tmdbSearchFailure } from "../../ui/library-views";
 import type { TvDeps } from "../../core/modules";
+import { libraryFor } from "../../core/libraries";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
 import { createWanted } from "../../core/releases/wanted";
 import { blockedImports } from "../../core/downloads/blocked-import";
@@ -208,7 +209,6 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           </div>
           {list === "" ? (
             <div class="empty">
-              <p class="empty__code">NO MATCH</p>
               <h3 class="empty__title">Nothing found</h3>
               <p class="empty__text">
                 TMDB returned no series for &quot;{escapeHtml(query)}&quot;. Try the original title
@@ -465,6 +465,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
             ? detail.item.title
             : `${detail.item.title} (${String(detail.item.year)})`,
         active: "/tv",
+        crumb: { href: libraryFor("tv").basePath, label: libraryFor("tv").longLabel },
         settings: context.settings,
       });
     })

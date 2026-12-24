@@ -1,5 +1,5 @@
 import type { ListedItem } from "../../core/library/listing";
-import { asString, badge, countOf, emptyState, escapeHtml, frameCode, moduleHref } from "../html";
+import { asString, badge, countOf, emptyState, escapeHtml, moduleHref } from "../html";
 import { libraryFor, NAV_ORDER_MODULES } from "../../core/libraries";
 
 export interface SearchPageOptions {
@@ -69,7 +69,6 @@ export function searchPage(options: SearchPageOptions): string {
           <table class="table">
             <thead>
               <tr>
-                <th>ID</th>
                 <th>Title</th>
                 <th>Year</th>
                 <th>Status</th>
@@ -79,7 +78,6 @@ export function searchPage(options: SearchPageOptions): string {
               {items.map((item) =>
                 asString(
                   <tr>
-                    <td class="table__mono">{frameCode(item.id)}</td>
                     <td>
                       <a href={moduleHref(item.module, item.id) ?? "/"}>{escapeHtml(item.title)}</a>
                     </td>

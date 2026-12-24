@@ -3,6 +3,7 @@ import type { Logger } from "../../core/logging";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createLibraryRepository } from "../../core/library/repository";
 import { asString, badge, countOf, escapeHtml, formatDateTime, itemOrEpisodeHref } from "../html";
+import { icon } from "../icons";
 import { EVENT_LABELS, eventLabel, historyDetails } from "../history-details";
 
 export interface HistoryPageOptions {
@@ -102,6 +103,10 @@ export function historyPage(options: HistoryPageOptions): {
       <div class="section-head">
         <h2 class="card__title visually-hidden">History</h2>
         <span class="section-head__meta">{countOf(total, "event")}</span>
+        <a class="button button--small" href="/recently-deleted">
+          {icon("undo")}
+          Undo history
+        </a>
       </div>
       <form method="get" action="/history" class="toolbar">
         <div class="form">

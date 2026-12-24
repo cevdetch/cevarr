@@ -243,10 +243,6 @@ export function formatBytes(value: number | null | undefined): string {
   return `${size.toFixed(digits)} ${units[unit]}`;
 }
 
-export function frameCode(id: number): string {
-  return String(id).padStart(4, "0");
-}
-
 export function emptyState(options: {
   readonly title: string;
   readonly description: string;
@@ -254,7 +250,6 @@ export function emptyState(options: {
 }): string {
   return asString(
     <div class="empty">
-      <p class="empty__code">EMPTY FRAME</p>
       <h3 class="empty__title">{escapeHtml(options.title)}</h3>
       <p class="empty__text">{escapeHtml(options.description)}</p>
       {options.action === undefined ? undefined : (

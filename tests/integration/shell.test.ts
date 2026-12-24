@@ -82,6 +82,20 @@ describe("shell routes", () => {
     expect(html).toContain('<h2 class="card__title visually-hidden">History</h2>');
   });
 
+  test("undo history is reached from history and links back", async () => {
+    const { app } = shellApp();
+    const history = await app.handle(new Request("http://localhost/history"));
+    const undo = await app.handle(new Request("http://localhost/recently-deleted"));
+    const historyHtml = await history.text();
+    const undoHtml = await undo.text();
+
+    expect(historyHtml).toMatch(
+      /<a class="button button--small" href="\/recently-deleted">[\s\S]{0,400}?Undo history\s*<\/a>/u,
+    );
+    expect(undoHtml).toMatch(/<a class="back-link" href="\/history">\s*Back to history\s*<\/a>/u);
+    expect(undoHtml).toMatch(/href="\/history"\s+aria-current="page"/u);
+  });
+
   test("GET / renders the keyboard shortcuts help dialog", async () => {
     const { app } = shellApp();
     const response = await app.handle(new Request("http://localhost/"));

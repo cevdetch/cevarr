@@ -25,7 +25,7 @@ export const jellyfinModule: ModuleManifest = {
   id: "jellyfin",
   name: "Jellyfin",
   routes: (context) => jellyfinRoutes(context, serviceFor(context)),
-  nav: [{ href: "/jellyfin", label: "Jellyfin" }],
+  nav: [{ href: "/jellyfin", label: "Jellyfin", group: "system" }],
   jobs: [],
   events: [
     {

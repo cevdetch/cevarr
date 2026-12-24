@@ -1,5 +1,5 @@
 import type { CustomFormat, QualityProfile } from "../../core/releases/types";
-import { asString, escapeHtml, frameCode } from "../html";
+import { asString, escapeHtml } from "../html";
 import { audioLanguageFields } from "./audio-languages";
 import { ladderFields, type Ladder, type LadderErrors, type Moved } from "./quality-ladder";
 import { sectionNav } from "./settings";
@@ -65,7 +65,6 @@ export function profileEditor(options: {
         <article class="card">
           <div class="section-head">
             <h2 class="card__title">Edit quality profile</h2>
-            <span class="section-head__meta">{frameCode(profile.id)}</span>
           </div>
           <form method="post" action={action} class="form form--wide" data-order-form>
             {/* Enter in a field uses the first button of a form. */}

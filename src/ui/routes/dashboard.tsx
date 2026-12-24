@@ -14,7 +14,6 @@ import {
   asString,
   badge,
   escapeHtml,
-  frameCode,
   moduleHref,
   statusTone,
   episodeHref,
@@ -154,8 +153,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
                           isLibraryModule(item.module)
                             ? libraryFor(item.module).shortLabel.toUpperCase()
                             : "MOVIE",
-                        )}{" "}
-                        / {frameCode(item.id)}
+                        )}
                       </span>
                       <span
                         class={`roll__mark roll__mark--${statusTone(item.status)}`}
@@ -195,7 +193,6 @@ export function dashboardPage(options: DashboardPageOptions): string {
     libraryTotal === 0
       ? asString(
           <article class="card">
-            <p class="page-head__code">FIRST FRAME</p>
             <h2 class="roll__title">Welcome to Cevarr</h2>
             <p class="text-muted">
               Point Cevarr at a root folder, add an indexer and a download client, then add your

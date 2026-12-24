@@ -51,6 +51,10 @@ const ACTIVE_PREFIXES = [
 
 function activeForHref(href: string): string {
   const pathname = href.split(/[?#]/u)[0] ?? href;
+  // Undo history is reached from History.
+  if (pathname === "/recently-deleted") {
+    return "/history";
+  }
   const match = ACTIVE_PREFIXES.find(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );

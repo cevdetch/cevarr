@@ -6,7 +6,6 @@ import {
   emptyState,
   escapeHtml,
   formatBytes,
-  frameCode,
   timeElement,
 } from "./html";
 import { libraryFor, type LibraryModule } from "../core/libraries";
@@ -79,15 +78,21 @@ export function subtitlesCell(file: {
 /** A title the page heading already shows stays for assistive technology only. */
 export function librarySectionHead(
   title: string,
-  meta: string,
+  meta?: string,
   options: { readonly repeatsPageTitle?: boolean } = {},
 ): string {
+  const hidden = options.repeatsPageTitle === true;
+  const heading = asString(
+    <h2 class={cx("card__title", hidden && "visually-hidden")}>{escapeHtml(title)}</h2>,
+  );
+  // A hidden title with nothing beside it needs no row.
+  if (meta === undefined && hidden) {
+    return heading;
+  }
   return asString(
     <div class="section-head">
-      <h2 class={cx("card__title", options.repeatsPageTitle === true && "visually-hidden")}>
-        {escapeHtml(title)}
-      </h2>
-      <span class="section-head__meta">{escapeHtml(meta)}</span>
+      {heading}
+      {meta === undefined ? undefined : <span class="section-head__meta">{escapeHtml(meta)}</span>}
     </div>,
   );
 }
@@ -220,7 +225,6 @@ export function libraryListPage(options: LibraryListPageOptions): string {
               />
             </label>
           </td>
-          <td class="table__mono">{frameCode(item.id)}</td>
           <td class="table__primary">
             <a href={`/${module}/${String(item.id)}`}>{escapeHtml(item.title)}</a>
             <span class="table__sub">
@@ -342,7 +346,6 @@ export function libraryListPage(options: LibraryListPageOptions): string {
                   <thead>
                     <tr>
                       <th class="table__num">Select</th>
-                      <th>ID</th>
                       <th class="table__primary">{itemLabelTitle}</th>
                       <th>Status</th>
                       <th>Quality</th>
@@ -368,7 +371,7 @@ export function libraryAddPage(
   const itemLabelTitle = itemLabel.charAt(0).toUpperCase() + itemLabel.slice(1);
   return asString(
     <article class="card">
-      {librarySectionHead(`Add ${itemLabelTitle}`, `Acquire / ${libraryFor(module).longLabel}`, {
+      {librarySectionHead(`Add ${itemLabelTitle}`, undefined, {
         repeatsPageTitle: true,
       })}
       <p class="text-muted">
@@ -433,7 +436,7 @@ export function libraryAddErrorPage(
   const itemLabel = module === "tv" ? "series" : "movie";
   return asString(
     <article class="card">
-      {librarySectionHead(`Add ${itemLabel}`, `Acquire / ${libraryFor(module).longLabel}`, {
+      {librarySectionHead(`Add ${itemLabel}`, undefined, {
         repeatsPageTitle: true,
       })}
       <p class="form__error" role="alert">
@@ -529,7 +532,7 @@ export function libraryImportFormPage(options: LibraryImportFormPageOptions): st
 
   return asString(
     <article class="card">
-      {librarySectionHead(`Manual import — ${itemTitle}`, "Library / Import")}
+      {librarySectionHead(`Manual import — ${itemTitle}`)}
       {error === null ? undefined : (
         <p class="form__error" role="alert">
           {escapeHtml(error)}
@@ -918,7 +921,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
 
   return asString(
     <article class="card">
-      {librarySectionHead(itemTitle, "Operations / Search")}
+      {librarySectionHead(itemTitle)}
       {error === null ? undefined : (
         <p class="form__error" role="alert" id="search-query-error">
           {escapeHtml(error)}

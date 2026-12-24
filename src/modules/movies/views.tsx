@@ -6,7 +6,6 @@ import {
   escapeHtml,
   formatBytes,
   formatDateTime,
-  frameCode,
   timeElement,
 } from "../../ui/html";
 import { eventLabel, historyDetails, rawEventData } from "../../ui/history-details";
@@ -56,7 +55,7 @@ export function movieConfigurePage(options: MovieConfigurePageOptions): string {
 
   return asString(
     <article class="card">
-      {librarySectionHead(`Configure ${title}`, "Acquire / Movies")}
+      {librarySectionHead(`Configure ${title}`)}
       {error === null ? undefined : (
         <p class="form__error" role="alert" id="movie-title-error">
           {escapeHtml(error)}
@@ -300,7 +299,6 @@ export function movieDetailPage(options: {
     <>
       <article class="detail">
         <div class="detail__body">
-          <p class="page-head__code">MOVIES / ID {frameCode(item.id)}</p>
           {error === null ? undefined : (
             <p class="form__error" role="alert">
               {escapeHtml(error)}

@@ -1,7 +1,7 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import { Elysia, type AnyElysia } from "elysia";
 import type { ArtistHit } from "../../core/metadata/musicbrainz";
-import type { MusicDeps } from "../../core/modules";
+import { libraryFor, type MusicDeps } from "../../core/modules";
 import { redirectWithFlash } from "../../ui/flash";
 import { htmlPage } from "../../ui/layout";
 import { errorPage, formValue } from "../../ui/routes/responses";
@@ -23,6 +23,13 @@ export function artistRoutes(context: MusicDeps, service: MusicService): AnyElys
 
   function show(body: string, title: string, active = "/music"): Response {
     return htmlPage(body, { title, active, settings });
+  }
+
+  /** The artist page is one level below the library. */
+  function showArtist(body: string, title: string): Response {
+    const { basePath, longLabel } = libraryFor("music");
+    const crumb = { href: basePath, label: longLabel };
+    return htmlPage(body, { title, active: basePath, settings, crumb });
   }
 
   function notFound(): Response {
@@ -135,7 +142,7 @@ export function artistRoutes(context: MusicDeps, service: MusicService): AnyElys
         return notFound();
       }
       const catalogue = music.listCatalogue(artist.id);
-      return show(
+      return showArtist(
         artistPage({ artist, catalogue, choices: libraryChoices(context, "music") }),
         artist.name,
       );

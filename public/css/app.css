@@ -583,14 +583,6 @@
     display: none;
   }
 
-  .sidebar__stamp {
-    padding: 0 var(--space-3);
-    font-family: var(--font-mono);
-    font-size: var(--text-2xs);
-    letter-spacing: 0.16em;
-    color: var(--color-text-subtle);
-  }
-
   .shell__backdrop {
     position: fixed;
     inset: var(--topbar-height) 0 0;
@@ -616,12 +608,17 @@
     margin-bottom: var(--space-6);
   }
 
-  .page-head__code {
+  .page-head__crumb {
     margin-bottom: var(--space-2);
     font-family: var(--font-mono);
     font-size: var(--text-2xs);
     letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+
+  .page-head__crumb a {
     color: var(--color-accent-text);
+    text-decoration: underline;
   }
 
   .page-head__title {
@@ -797,7 +794,6 @@
       left: -6px;
     }
 
-    .sidebar__stamp,
     .brand__meta {
       display: none;
     }
@@ -2068,7 +2064,7 @@
     }
 
     /* Only the values that do not explain themselves keep their label. */
-    .js .table-wrap--library td:is(:nth-child(1), .table__primary, :nth-child(4))::before {
+    .js .table-wrap--library td:is(:nth-child(1), .table__primary, :nth-child(3))::before {
       content: none;
     }
   }
@@ -2833,13 +2829,6 @@
     background: var(--color-canvas);
     border: 1px dashed var(--color-border-strong);
     border-radius: var(--radius);
-  }
-
-  .empty__code {
-    font-family: var(--font-mono);
-    font-size: var(--text-2xs);
-    letter-spacing: 0.14em;
-    color: var(--color-accent-text);
   }
 
   .empty__title {

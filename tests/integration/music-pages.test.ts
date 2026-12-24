@@ -211,6 +211,12 @@ describe("music pages", () => {
     expect(page).not.toMatch(/<h2[^>]*>\s*Ultra/u);
     expect(page).toContain('<time datetime="1997-04-14">14 Apr 1997</time>');
     expect(artist + page).not.toContain("/ FRAME");
+    for (const html of [artist, page]) {
+      expect(html).toMatch(
+        /aria-label="Breadcrumb">\s*<a class="back-link" href="\/music">\s*Music\s*<\/a>/u,
+      );
+      expect(html).not.toMatch(/MUSIC \/ (?:ID|ARTIST)/u);
+    }
   });
 
   test("an album page gives history times in the configured time zone", async () => {

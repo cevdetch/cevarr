@@ -146,11 +146,10 @@ function editPage(
   options: { readonly choices: Choices; readonly profileId: number | null },
 ): string {
   const { choices, profileId } = options;
-  const { longLabel } = libraryFor(module);
   const back = itemPath(module, item.id);
   return asString(
     <article class="card">
-      {librarySectionHead(item.title, `Library / ${longLabel}`)}
+      {librarySectionHead(item.title)}
       <form method="post" action={`${back}/edit`} class="form form--wide mt-4">
         <div class="form__field">
           <label class="form__label" for="monitor">
@@ -191,11 +190,11 @@ function editPage(
 }
 
 function deletePage(module: LibraryModule, item: ItemRow): string {
-  const { noun, longLabel } = libraryFor(module);
+  const { noun } = libraryFor(module);
   const back = itemPath(module, item.id);
   return asString(
     <article class="card">
-      {librarySectionHead(item.title, `Library / ${longLabel}`)}
+      {librarySectionHead(item.title)}
       <p class="text-muted">
         {DELETE_NOTES[module]} Files on disk are kept unless you tick the box below. Deleted files
         cannot be restored.
@@ -349,10 +348,9 @@ interface Confirmation {
 /** Asks before grabbing a release the profile turns down. Going back is the main action. */
 function grabAnywayPage(confirmation: Confirmation): string {
   const { module, item, release, scope, reason, backHref, query } = confirmation;
-  const { longLabel } = libraryFor(module);
   return asString(
     <article class="card">
-      {librarySectionHead(item.title, `Library / ${longLabel}`)}
+      {librarySectionHead(item.title)}
       {scope === undefined ? undefined : (
         <p class="mt-4">
           <strong>{escapeHtml(scope.label)}</strong>

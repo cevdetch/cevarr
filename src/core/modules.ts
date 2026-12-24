@@ -22,9 +22,13 @@ import type { SeenReleases } from "./seen-releases";
 
 export { LIBRARY_MODULES, libraryFor, NAV_ORDER_MODULES } from "./libraries";
 
+export type NavGroup = "library" | "activity" | "system";
+
 export interface NavEntry {
   readonly href: string;
   readonly label: string;
+  /** Sidebar group; Library when unset. */
+  readonly group?: NavGroup;
 }
 
 export interface SettingsSchema {

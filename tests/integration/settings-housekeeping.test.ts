@@ -207,7 +207,7 @@ describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
     expect(html).toContain('data-confirm="Remove root folder /data/media/movies?"');
   });
 
-  test("GET /settings/download-clients/1/edit keeps the delivery section meta", async () => {
+  test("GET /settings/download-clients/1/edit names the client being edited", async () => {
     const { app, db } = shellApp();
     createDownloadRepository(db).createDownloadClient({
       name: "Test Client",
@@ -222,7 +222,7 @@ describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
     const response = await getHtml(app, "/settings/download-clients/1/edit");
     expect(response.status).toBe(200);
     const html = await response.text();
-    expect(html).toContain("06 / delivery");
+    expect(html).toMatch(/<h2 class="card__title">\s*Edit Test Client/u);
   });
 
   test("a key saved blank keeps the stored one", async () => {

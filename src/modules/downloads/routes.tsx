@@ -16,7 +16,6 @@ import {
   emptyState,
   escapeHtml,
   formatDateTime,
-  frameCode,
   itemOrEpisodeHref,
 } from "../../ui/html";
 import { shellPage, timezoneOf } from "../../ui/layout";
@@ -462,7 +461,6 @@ function queueTable(options: {
                   </td>
                   <td>
                     <div class="table__long">
-                      <span class="table__mono">{frameCode(download.id)}</span>{" "}
                       <a href={download.href} data-field="title">
                         {escapeHtml(download.releaseTitle)}
                       </a>

@@ -2,6 +2,7 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import { tmdbSearchFailure } from "../../ui/library-views";
 import type { MoviesDeps } from "../../core/modules";
+import { libraryFor } from "../../core/libraries";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
 import { blockedImports } from "../../core/downloads/blocked-import";
 import { lastSearches } from "../../core/search-outcomes";
@@ -143,7 +144,6 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           </div>
           {list === "" ? (
             <div class="empty">
-              <p class="empty__code">NO MATCH</p>
               <h3 class="empty__title">Nothing found</h3>
               <p class="empty__text">
                 TMDB returned no movies for &quot;{escapeHtml(query)}&quot;. Try the original title
@@ -401,6 +401,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
             ? detail.item.title
             : `${detail.item.title} (${String(detail.item.year)})`,
         active: "/movies",
+        crumb: { href: libraryFor("movies").basePath, label: libraryFor("movies").longLabel },
         settings: context.settings,
       });
     })

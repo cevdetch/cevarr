@@ -72,7 +72,9 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
       <article class="card">
         <div class="section-head">
           <h2 class="card__title visually-hidden">Undo history</h2>
-          <span class="section-head__meta">13 / safety net</span>
+          <a class="back-link" href="/history">
+            Back to history
+          </a>
         </div>
         <p class="text-muted">
           Changes made in the last 15 minutes can be undone here: deletions, pauses, resumes and
@@ -96,7 +98,7 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
       </article>,
     ),
     title: "Undo history",
-    active: "/recently-deleted",
+    active: "/history",
     subtitle: "Undo changes made in the last 15 minutes, until restart",
   };
 }

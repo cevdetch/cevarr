@@ -21,7 +21,6 @@ import {
   escapeHtml,
   formatBytes,
   formatDateTime,
-  frameCode,
   timeElement,
 } from "../../ui/html";
 import type { Choice, Choices } from "../../ui/library-choices";
@@ -223,7 +222,7 @@ export function searchPage(options: {
   });
   return asString(
     <article class="card">
-      {librarySectionHead("Add an artist", "Acquire / Music", { repeatsPageTitle: true })}
+      {librarySectionHead("Add an artist", undefined, { repeatsPageTitle: true })}
       <p class="text-muted">
         Search MusicBrainz for an artist. You choose the profile, the folder and the albums next.
       </p>
@@ -284,7 +283,7 @@ export function configurePage(options: {
   const { providerId, name, about, settings, choices } = options;
   return asString(
     <article class="card">
-      {librarySectionHead(`Add ${name}`, "Acquire / Music")}
+      {librarySectionHead(`Add ${name}`)}
       <p class="text-muted">{escapeHtml(about)}</p>
       {choices.folders.length > 0 ? undefined : (
         <p class="form__error" role="alert">
@@ -409,7 +408,6 @@ export function artistPage(options: {
     <>
       <article class="detail">
         <div class="detail__body">
-          <p class="page-head__code">MUSIC / ARTIST {frameCode(artist.id)}</p>
           <p class="detail__overview">{escapeHtml(artist.disambiguation)}</p>
           <div class="detail__actions">
             <form method="post" action={`${base}/refresh`}>
@@ -587,7 +585,6 @@ export function albumPage(options: AlbumPageOptions): string {
       <article class="detail">
         <div class="detail__body">
           <img class="cover" src={`${base}/cover`} alt="" width="220" height="220" />
-          <p class="page-head__code">MUSIC / ID {frameCode(item.id)}</p>
           <p class="detail__overview">
             by <a href={`/music/artists/${String(artist.id)}`}>{escapeHtml(album.artistCredit)}</a>
           </p>

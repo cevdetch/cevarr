@@ -6,7 +6,6 @@ import {
   escapeHtml,
   formatBytes,
   formatDateTime,
-  frameCode,
   timeElement,
 } from "../../ui/html";
 import { eventLabel, historyDetails, rawEventData } from "../../ui/history-details";
@@ -92,7 +91,7 @@ export function seriesConfigurePage(options: SeriesConfigurePageOptions): string
 
   return asString(
     <article class="card">
-      {librarySectionHead(`Configure ${title}`, "Acquire / TV")}
+      {librarySectionHead(`Configure ${title}`)}
       {error === null ? undefined : (
         <p class="form__error" role="alert" id="series-title-error">
           {escapeHtml(error)}
@@ -566,7 +565,6 @@ export function seriesDetailPage(options: {
     <>
       <article class="detail">
         <div class="detail__body">
-          <p class="page-head__code">TV / ID {frameCode(item.id)}</p>
           {error === null ? undefined : (
             <p class="form__error" role="alert">
               {escapeHtml(error)}
