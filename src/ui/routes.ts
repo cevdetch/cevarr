@@ -6,11 +6,11 @@ import type { Logger } from "../core/logging";
 import type { ModuleManifest, NavEntry } from "../core/modules";
 import type { SettingsService } from "../core/settings";
 import type { createScanService } from "../core/library/scan";
+import { todayIn } from "./html";
 import { registerModuleNavigation } from "./layout";
 import { errorPage, page } from "./routes/responses";
 import {
   calendarControls,
-  todayIn,
   weekRange,
   weekView,
   monthView,

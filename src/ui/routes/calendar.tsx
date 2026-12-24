@@ -3,7 +3,7 @@ import { createLibraryRepository } from "../../core/library/repository";
 import { createMusicRepository } from "../../core/music/repository";
 import { createWanted, type ReleaseState } from "../../core/releases/wanted";
 import type { SettingsService } from "../../core/settings";
-import { asString, escapeHtml, cx } from "../html";
+import { asString, escapeHtml, cx, todayIn } from "../html";
 import { icon } from "../icons";
 
 export interface CalendarDeps {
@@ -26,16 +26,6 @@ function formatDate(date: Date): string {
   const month = String(date.getUTCMonth() + 1).padStart(2, "0");
   const day = String(date.getUTCDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
-}
-
-/** The current day, YYYY-MM-DD, in the given time zone. */
-export function todayIn(timeZone: string, now: Date = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    timeZone,
-  }).format(now);
 }
 
 function addDays(date: Date, days: number): Date {

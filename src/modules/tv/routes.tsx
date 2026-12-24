@@ -6,7 +6,7 @@ import { libraryFilter, listLibrary } from "../../core/library/listing";
 import { hasModulePage, htmlPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
 import { downloadClientNames, importPages, itemNotFound, itemPages } from "../../ui/item-pages";
-import { asString, countOf, escapeHtml, formatDate } from "../../ui/html";
+import { asString, countOf, escapeHtml, formatDate, todayIn } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
 import { createTvService } from "./service";
@@ -20,8 +20,57 @@ import {
 
 const PAGE_SIZE = 25;
 
+/** Back to the series with the season open, at the row that changed. */
+function backTo(target: {
+  readonly itemId: number;
+  readonly seasonId: number;
+  readonly anchor: string;
+  readonly message: string;
+}): Response {
+  const { itemId, seasonId, anchor, message } = target;
+  return redirectWithFlash(`/tv/${String(itemId)}?season=${String(seasonId)}#${anchor}`, {
+    type: "success",
+    message,
+  });
+}
+
 export function tvRoutes(context: TvDeps): AnyElysia {
   const service = createTvService(context);
+
+  function setSeasonMonitor(
+    params: { readonly id: string; readonly seasonId: string },
+    monitored: boolean,
+  ): Response {
+    const itemId = Number(params.id);
+    const seasonId = service.toggleSeasonMonitor(itemId, Number(params.seasonId), monitored);
+    if (seasonId === null) {
+      return itemNotFound(context, "tv");
+    }
+    return backTo({
+      itemId,
+      seasonId,
+      anchor: `season-${String(seasonId)}`,
+      message: monitored ? "Season monitoring enabled." : "Season monitoring disabled.",
+    });
+  }
+
+  function setEpisodeMonitor(
+    params: { readonly id: string; readonly episodeId: string },
+    monitored: boolean,
+  ): Response {
+    const itemId = Number(params.id);
+    const episodeId = Number(params.episodeId);
+    const seasonId = service.toggleEpisodeMonitor(itemId, episodeId, monitored);
+    if (seasonId === null) {
+      return itemNotFound(context, "tv");
+    }
+    return backTo({
+      itemId,
+      seasonId,
+      anchor: `episode-${String(episodeId)}`,
+      message: monitored ? "Episode monitoring enabled." : "Episode monitoring disabled.",
+    });
+  }
 
   return new Elysia()
     .get("/tv", ({ request }): Response => {
@@ -360,9 +409,10 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       }
       return redirectWithFlash(`/tv/${itemId}`, { type: "success", message: `Added "${title}".` });
     })
-    .get("/tv/:id", ({ params }): Response => {
+    .get("/tv/:id", ({ params, request }): Response => {
       const itemId = Number(params.id);
-      const detail = service.getSeriesDetail(itemId);
+      const timezone = timezoneOf(context.settings);
+      const detail = service.getSeriesDetail(itemId, todayIn(timezone));
       if (detail === null) {
         return itemNotFound(context, "tv");
       }
@@ -371,7 +421,8 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         error: null,
         clientNames: downloadClientNames(context.downloads, itemId),
         subtitles: hasModulePage(context.settings, "/subtitles"),
-        timezone: timezoneOf(context.settings),
+        timezone,
+        openSeasonId: Number(new URL(request.url).searchParams.get("season")),
       });
       return htmlPage(body, {
         title:
@@ -404,39 +455,18 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         message: "Metadata refreshed.",
       });
     })
-    .post("/tv/:id/seasons/:seasonId/monitor", ({ params }): Response => {
-      const seasonId = Number(params.seasonId);
-      const monitored = true;
-      service.toggleSeasonMonitor(seasonId, monitored);
-      return redirectWithFlash(`/tv/${params.id}`, {
-        type: "success",
-        message: "Season monitoring enabled.",
-      });
-    })
-    .post("/tv/:id/seasons/:seasonId/unmonitor", ({ params }): Response => {
-      const seasonId = Number(params.seasonId);
-      service.toggleSeasonMonitor(seasonId, false);
-      return redirectWithFlash(`/tv/${params.id}`, {
-        type: "success",
-        message: "Season monitoring disabled.",
-      });
-    })
-    .post("/tv/:id/episodes/:episodeId/monitor", ({ params }): Response => {
-      const episodeId = Number(params.episodeId);
-      service.toggleEpisodeMonitor(episodeId, true);
-      return redirectWithFlash(`/tv/${params.id}`, {
-        type: "success",
-        message: "Episode monitoring enabled.",
-      });
-    })
-    .post("/tv/:id/episodes/:episodeId/unmonitor", ({ params }): Response => {
-      const episodeId = Number(params.episodeId);
-      service.toggleEpisodeMonitor(episodeId, false);
-      return redirectWithFlash(`/tv/${params.id}`, {
-        type: "success",
-        message: "Episode monitoring disabled.",
-      });
-    })
+    .post("/tv/:id/seasons/:seasonId/monitor", ({ params }): Response =>
+      setSeasonMonitor(params, true),
+    )
+    .post("/tv/:id/seasons/:seasonId/unmonitor", ({ params }): Response =>
+      setSeasonMonitor(params, false),
+    )
+    .post("/tv/:id/episodes/:episodeId/monitor", ({ params }): Response =>
+      setEpisodeMonitor(params, true),
+    )
+    .post("/tv/:id/episodes/:episodeId/unmonitor", ({ params }): Response =>
+      setEpisodeMonitor(params, false),
+    )
     .use(itemPages(context, "tv", service.grabSeries))
     .use(importPages(context, "tv"));
 }

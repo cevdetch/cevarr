@@ -154,6 +154,16 @@ function dayFormatter(timeZone: string, day: "numeric" | undefined): Intl.DateTi
   }
 }
 
+/** The current day, YYYY-MM-DD, in the given time zone. */
+export function todayIn(timeZone: string, now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone,
+  }).format(now);
+}
+
 /**
  * A day, as "17 May 1964". A date without a time is a calendar day and is not moved by the
  * time zone; a year or a month on its own stays as short as it is.

@@ -66,6 +66,13 @@ export interface ReleaseStates {
   readonly items: ReadonlyMap<number, ReleaseState>;
 }
 
+export interface SeriesFiles {
+  /** File ids by episode id; a file that holds several episodes is under each. */
+  readonly episodes: ReadonlyMap<number, readonly number[]>;
+  /** A file that names no known episode, which keeps the series from being judged. */
+  readonly unplaced: { readonly id: number; readonly relativePath: string } | null;
+}
+
 export interface Wanted {
   /**
    * What may be grabbed for one item: what is missing, and files below the cutoff
@@ -77,6 +84,8 @@ export interface Wanted {
   readonly statuses: (itemIds: readonly number[]) => ReadonlyMap<number, ItemStatus>;
   /** State of every episode and whole item, monitored or not, as of the given day. */
   readonly releaseStates: (itemIds: readonly number[], today: string) => ReleaseStates;
+  /** Which files each episode of a series has. */
+  readonly seriesFiles: (itemId: number) => SeriesFiles;
 }
 
 const IN_FLIGHT_STATUSES = new Set(["grabbed", "downloading", "paused", "completed"]);
@@ -285,6 +294,27 @@ function placeFiles(
   return { linked, kept };
 }
 
+/** The files each episode has; only linked episodes count while a file cannot be placed. */
+function heldFiles(
+  files: readonly LibraryFile[],
+  series: Series,
+): {
+  readonly byEpisode: ReadonlyMap<number, readonly LibraryFile[]>;
+  readonly unplaced: LibraryFile | null;
+} {
+  const placed = placeFiles(files, series);
+  if (!("unplaced" in placed)) {
+    return { byEpisode: placed.linked, unplaced: null };
+  }
+  const byEpisode = new Map<number, LibraryFile[]>();
+  for (const file of files) {
+    for (const episodeId of file.episodeIds) {
+      byEpisode.set(episodeId, [...(byEpisode.get(episodeId) ?? []), file]);
+    }
+  }
+  return { byEpisode, unplaced: placed.unplaced };
+}
+
 /** Where an item stands. An episode id is null for an item wanted as a whole. */
 interface Standing {
   readonly missing: readonly (number | null)[];
@@ -364,15 +394,11 @@ function episodeStates(
   series: Series,
   today: string,
 ): readonly (readonly [number, ReleaseState])[] {
-  const placed = placeFiles(item.files, series);
-  const unplaced = "unplaced" in placed;
-  const held = new Set(
-    "unplaced" in placed ? item.files.flatMap((file) => file.episodeIds) : placed.linked.keys(),
-  );
+  const { byEpisode, unplaced } = heldFiles(item.files, series);
   const busy = coveredEpisodes(item.inFlight, series);
   return series.episodes.flatMap(({ id, airDate }): (readonly [number, ReleaseState])[] => {
     const aired = airDate !== null && airDate !== "" && airDate <= today;
-    if (held.has(id)) {
+    if (byEpisode.has(id)) {
       return [[id, "have"]];
     }
     if (busy === null ? aired : busy.has(id)) {
@@ -382,7 +408,7 @@ function episodeStates(
       return [[id, "upcoming"]];
     }
     // A file that names no known episode could be this one.
-    return unplaced ? [] : [[id, "missing"]];
+    return unplaced === null ? [[id, "missing"]] : [];
   });
 }
 
@@ -619,6 +645,21 @@ export function createWanted(options: {
   }
 
   return {
+    seriesFiles(itemId): SeriesFiles {
+      const [item] = loadItems(db, [itemId]);
+      if (item === undefined || item.series === null) {
+        return { episodes: new Map(), unplaced: null };
+      }
+      const { byEpisode, unplaced } = heldFiles(item.files, item.series);
+      return {
+        episodes: new Map(
+          [...byEpisode].map(([episodeId, files]) => [episodeId, files.map((file) => file.id)]),
+        ),
+        unplaced:
+          unplaced === null ? null : { id: unplaced.id, relativePath: unplaced.relativePath },
+      };
+    },
+
     targets(itemId): readonly GrabTarget[] {
       const [item] = loadItems(db, [itemId]);
       if (item === undefined || !item.monitor) {

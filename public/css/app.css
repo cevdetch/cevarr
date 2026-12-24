@@ -2084,6 +2084,143 @@
     }
   }
 
+  /* series page: seasons and episodes */
+  .series-notice {
+    margin-bottom: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    background: var(--color-warning-surface);
+    border: 1px solid color-mix(in srgb, var(--color-warning) 32%, transparent);
+    border-radius: var(--radius);
+  }
+
+  .series-notice__file {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+  }
+
+  /* The button lies over the summary's end, outside the details. */
+  .season {
+    position: relative;
+    container-type: inline-size;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .season__monitor {
+    position: absolute;
+    top: var(--space-2);
+    right: 0;
+  }
+
+  .season__summary {
+    min-height: 3.25rem;
+    padding: var(--space-3) 7.5rem var(--space-3) 0;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+
+  .season__title {
+    font-weight: 560;
+  }
+
+  .season__counts {
+    margin-inline: var(--space-3);
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+  }
+
+  .season .table-wrap {
+    margin-bottom: var(--space-2);
+  }
+
+  .episodes__file {
+    display: block;
+  }
+
+  .table.episodes tbody tr:target {
+    background: var(--color-raised);
+  }
+
+  /* Episodes become cards where the season is too narrow for the columns. */
+  @container (max-width: 48rem) {
+    .season__counts {
+      display: block;
+      margin-inline: 0;
+    }
+
+    .table.episodes,
+    .table.episodes tbody {
+      display: block;
+      width: 100%;
+    }
+
+    .table.episodes thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+    }
+
+    .table.episodes tbody tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "title title"
+        "state date"
+        "files action";
+      align-items: center;
+      gap: var(--space-1) var(--space-3);
+      margin-bottom: var(--space-2);
+      padding: var(--space-2) var(--space-3);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius);
+    }
+
+    .season .table.episodes tbody td {
+      display: block;
+      width: auto;
+      padding: 0;
+      border: 0;
+      white-space: normal;
+    }
+
+    .js .table.episodes tbody td::before {
+      content: none;
+    }
+
+    .js .table.episodes tbody td > .table__sub {
+      margin-top: 2px;
+    }
+
+    .table.episodes .episodes__title {
+      grid-area: title;
+    }
+
+    .table.episodes .episodes__state {
+      grid-area: state;
+    }
+
+    .table.episodes .episodes__date {
+      grid-area: date;
+      text-align: right;
+    }
+
+    .table.episodes .episodes__files {
+      grid-area: files;
+    }
+
+    .table.episodes .episodes__files--none {
+      visibility: hidden;
+    }
+
+    .table.episodes .episodes__action {
+      grid-area: action;
+      text-align: right;
+    }
+  }
+
   /* badges and status */
 
   .badge {

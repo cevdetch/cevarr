@@ -1,0 +1,538 @@
+/* eslint-disable import/max-dependencies -- integration test composes the tv module */
+import { afterEach, describe, expect, test } from "bun:test";
+import { createDownloadRepository } from "../../src/core/downloads/repository";
+import { createDownloadService } from "../../src/core/downloads/service";
+import { createImportPipeline } from "../../src/core/import/service";
+import { createIndexerRegistry } from "../../src/core/indexers/registry";
+import { createLibraryRepository, type LibraryRepository } from "../../src/core/library/repository";
+import { createLogger } from "../../src/core/logging";
+import { createTmdbClient } from "../../src/core/metadata/tmdb";
+import { runMigrations } from "../../src/core/migrations";
+import { createReleasesRepository } from "../../src/core/releases/repository";
+import { createSeenReleases, loadConfig } from "../../src/core";
+import { createSettingsService } from "../../src/core/settings";
+import { tvRoutes } from "../../src/modules/tv/routes";
+import { createTvService, type SeriesDetail } from "../../src/modules/tv/service";
+import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { testGrabDecision } from "../fixtures/grab-decision";
+import { discardLogLine } from "../fixtures/logs";
+import { loadCoreMigrations } from "../fixtures/migrations";
+
+const databases: TestDatabase[] = [];
+
+afterEach(() => {
+  for (const database of databases.splice(0)) {
+    database.close();
+  }
+});
+
+const TODAY = "2026-06-15";
+const PAST = "2020-01-05";
+const FUTURE = "2099-01-05";
+
+interface EpisodeOptions {
+  readonly airDate?: string | null;
+  readonly monitored?: boolean;
+  readonly title?: string;
+  readonly tvdb?: readonly [number, number];
+}
+
+interface EpisodePlace {
+  readonly seriesId: number;
+  readonly seasonId: number;
+  readonly number: number;
+}
+
+interface Harness {
+  readonly library: LibraryRepository;
+  readonly addSeries: (options?: { readonly monitor?: boolean }) => number;
+  readonly addSeason: (seriesId: number, number: number, monitored?: boolean) => number;
+  readonly addEpisode: (place: EpisodePlace, options?: EpisodeOptions) => number;
+  readonly addFile: (seriesId: number, name: string, episodeIds?: readonly number[]) => number;
+  readonly addDownload: (itemId: number, episodeId: number) => void;
+  readonly detail: (itemId: number) => SeriesDetail;
+  readonly states: (itemId: number) => Record<number, string>;
+  readonly page: (path: string) => Promise<{ status: number; html: string }>;
+  readonly post: (path: string) => Promise<Response>;
+}
+
+function boot(): Harness {
+  const database = createTestDatabase("cevarr-tv-page-");
+  databases.push(database);
+  const { db, directory } = database;
+  runMigrations(db, loadCoreMigrations());
+  const logger = createLogger({ level: "error", sink: discardLogLine });
+  const settings = createSettingsService(db, [
+    { key: "app.name", default: "Cevarr" },
+    { key: "general.timezone", default: "UTC" },
+    { key: "downloads.defaultClient", default: "1" },
+  ]);
+  const library = createLibraryRepository(db);
+  const releases = createReleasesRepository(db);
+  const downloads = createDownloadRepository(db);
+  const importPipeline = createImportPipeline({ db, downloads, library, settings });
+  const deps = {
+    db,
+    logger,
+    settings,
+    library,
+    releases,
+    downloads,
+    importPipeline,
+    downloadsService: createDownloadService({
+      db,
+      downloads,
+      library,
+      releases,
+      settings,
+      logger,
+    }),
+    grabDecision: testGrabDecision(db),
+    metadata: createTmdbClient({ db, settings, logger }),
+    indexers: createIndexerRegistry(db, logger, settings),
+    seenReleases: createSeenReleases(db),
+    config: loadConfig({ cwd: directory, env: { CEVARR_DATA_DIR: "." } }),
+    tvdb: undefined,
+  };
+  const app = tvRoutes(deps);
+  const service = createTvService(deps);
+  const client = downloads.createDownloadClient({
+    name: "Test Client",
+    type: "qbittorrent",
+    baseUrl: "http://localhost:8080",
+    username: "admin",
+    password: "admin",
+    categoryMap: [],
+    pathMapping: [],
+    enabled: true,
+  });
+
+  function insert(table: string, row: Record<string, string | number | null>): number {
+    const keys = Object.keys(row);
+    const sql = `INSERT INTO ${table} (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`;
+    return Number(db.query(sql).run(...Object.values(row)).lastInsertRowid);
+  }
+
+  let series = 0;
+  function addSeries(options: { readonly monitor?: boolean } = {}): number {
+    series += 1;
+    const id = insert("items", {
+      module: "tv",
+      type: "series",
+      title: "Show",
+      sort_title: "show",
+      year: 2020,
+      overview: "",
+      provider: "tmdb",
+      provider_id: `show-${String(series)}`,
+      folder_path: "/media/tv/Show",
+      status: "missing",
+      monitor: options.monitor === false ? 0 : 1,
+      created_at: PAST,
+      updated_at: PAST,
+    });
+    insert("series", { item_id: id, network: "", status: "" });
+    return id;
+  }
+
+  function addSeason(seriesId: number, number: number, monitored = true): number {
+    return insert("seasons", {
+      series_id: seriesId,
+      season_number: number,
+      title: `Season ${String(number)}`,
+      monitored: monitored ? 1 : 0,
+    });
+  }
+
+  function addEpisode(place: EpisodePlace, options: EpisodeOptions = {}): number {
+    return insert("episodes", {
+      series_id: place.seriesId,
+      season_id: place.seasonId,
+      episode_number: place.number,
+      title: options.title ?? `Episode ${String(place.number)}`,
+      air_date: options.airDate === undefined ? PAST : options.airDate,
+      monitored: options.monitored === false ? 0 : 1,
+      tvdb_season_number: options.tvdb?.[0] ?? null,
+      tvdb_episode_number: options.tvdb?.[1] ?? null,
+    });
+  }
+
+  function addFile(seriesId: number, name: string, episodeIds: readonly number[] = []): number {
+    const id = insert("media_files", {
+      item_id: seriesId,
+      path: `/media/tv/Show/${name}`,
+      relative_path: name,
+      size: 1_500_000_000,
+      quality: "1080p WEB-DL",
+      imported_at: PAST,
+    });
+    for (const episodeId of episodeIds) {
+      insert("episode_files", { media_file_id: id, episode_id: episodeId });
+    }
+    return id;
+  }
+
+  function addDownload(itemId: number, episodeId: number): void {
+    downloads.createDownload({
+      itemId,
+      episodeId,
+      indexerId: null,
+      downloadClientId: client.id,
+      releaseTitle: "Show.Release.1080p",
+      clientId: `hash-${String(episodeId)}`,
+      category: "tv",
+      status: "downloading",
+      size: 1,
+    });
+  }
+
+  function detail(itemId: number): SeriesDetail {
+    const found = service.getSeriesDetail(itemId, TODAY);
+    if (found === null) {
+      throw new Error("series not found");
+    }
+    return found;
+  }
+
+  function states(itemId: number): Record<number, string> {
+    return Object.fromEntries(
+      detail(itemId).seasons.flatMap((season) =>
+        season.episodes.map((episode) => [episode.id, episode.state]),
+      ),
+    );
+  }
+
+  async function page(path: string): Promise<{ status: number; html: string }> {
+    const response = await app.handle(new Request(`http://localhost${path}`));
+    return { status: response.status, html: await response.text() };
+  }
+
+  async function post(path: string): Promise<Response> {
+    return app.handle(new Request(`http://localhost${path}`, { method: "POST" }));
+  }
+
+  return {
+    library,
+    addSeries,
+    addSeason,
+    addEpisode,
+    addFile,
+    addDownload,
+    detail,
+    states,
+    page,
+    post,
+  };
+}
+
+/** The markup of one episode row. */
+function episodeRow(html: string, episodeId: number): string {
+  const start = html.indexOf(`id="episode-${String(episodeId)}"`);
+  expect(start).toBeGreaterThan(-1);
+  return html.slice(start, html.indexOf("</tr>", start));
+}
+
+/** The tag that opens the details of a season. */
+function seasonDetails(html: string, seasonId: number): string {
+  const start = html.indexOf(`id="season-${String(seasonId)}"`);
+  expect(start).toBeGreaterThan(-1);
+  return /<details[^>]*>/u.exec(html.slice(start))?.[0] ?? "";
+}
+
+describe("episode states", () => {
+  test("follows the order of precedence", () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const season = tv.addSeason(show, 1);
+    const onDisk = tv.addEpisode(
+      { seriesId: show, seasonId: season, number: 1 },
+      { monitored: false },
+    );
+    const downloading = tv.addEpisode(
+      { seriesId: show, seasonId: season, number: 2 },
+      { monitored: false },
+    );
+    const off = tv.addEpisode(
+      { seriesId: show, seasonId: season, number: 3 },
+      { monitored: false, airDate: null },
+    );
+    const undated = tv.addEpisode(
+      { seriesId: show, seasonId: season, number: 4 },
+      { airDate: null },
+    );
+    const later = tv.addEpisode(
+      { seriesId: show, seasonId: season, number: 5 },
+      { airDate: FUTURE },
+    );
+    const missing = tv.addEpisode({ seriesId: show, seasonId: season, number: 6 });
+    const today = tv.addEpisode(
+      { seriesId: show, seasonId: season, number: 7 },
+      { airDate: TODAY },
+    );
+    const tomorrow = tv.addEpisode(
+      { seriesId: show, seasonId: season, number: 8 },
+      { airDate: "2026-06-16" },
+    );
+    tv.addFile(show, "Show.S01E01.mkv", [onDisk]);
+    tv.addDownload(show, downloading);
+
+    expect(tv.states(show)).toEqual({
+      [onDisk]: "onDisk",
+      [downloading]: "downloading",
+      [off]: "notMonitored",
+      [undated]: "noAirDate",
+      [later]: "notYetAired",
+      [missing]: "missing",
+      [today]: "missing",
+      [tomorrow]: "notYetAired",
+    });
+  });
+
+  test("an episode is not monitored while its season or series is off", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const season = tv.addSeason(show, 1, false);
+    const episode = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 });
+    const off = tv.addEpisode(
+      { seriesId: show, seasonId: season, number: 2 },
+      { monitored: false },
+    );
+    expect(tv.states(show)).toEqual({ [episode]: "notMonitored", [off]: "notMonitored" });
+    const { html } = await tv.page(`/tv/${String(show)}?season=${String(season)}`);
+    expect(episodeRow(html, episode)).toContain("Season is not monitored");
+    expect(episodeRow(html, off)).not.toContain("is not monitored");
+
+    const quiet = tv.addSeries({ monitor: false });
+    const first = tv.addSeason(quiet, 1);
+    const watched = tv.addEpisode({ seriesId: quiet, seasonId: first, number: 1 });
+    const second = tv.addSeason(quiet, 2, false);
+    const both = tv.addEpisode({ seriesId: quiet, seasonId: second, number: 1 });
+    const other = await tv.page(`/tv/${String(quiet)}`);
+    expect(episodeRow(other.html, watched)).toContain("Series is not monitored");
+    expect(episodeRow(other.html, both)).toContain("Series and season are not monitored");
+  });
+
+  test("a file for two episodes shows on both, and every file of an episode shows", () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const season = tv.addSeason(show, 1);
+    const first = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 });
+    const second = tv.addEpisode({ seriesId: show, seasonId: season, number: 2 });
+    const double = tv.addFile(show, "Show.S01E01E02.mkv", [first]);
+    const extra = tv.addFile(show, "Show.S01E02.REPACK.mkv", [second]);
+
+    const [listed] = tv.detail(show).seasons;
+    expect(listed?.episodes.map((episode) => episode.files.map((file) => file.id))).toEqual([
+      [double],
+      [double, extra],
+    ]);
+    expect(tv.states(show)).toEqual({ [first]: "onDisk", [second]: "onDisk" });
+  });
+
+  test("a file named with TVDB numbering lands on its episode", () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const season = tv.addSeason(show, 1);
+    const first = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 }, { tvdb: [1, 1] });
+    const second = tv.addEpisode({ seriesId: show, seasonId: season, number: 2 }, { tvdb: [1, 3] });
+    const file = tv.addFile(show, "Show.S01E03.mkv");
+
+    expect(tv.states(show)).toEqual({ [first]: "missing", [second]: "onDisk" });
+    expect(tv.detail(show).seasons[0]?.episodes[1]?.files[0]?.id).toBe(file);
+    expect(tv.detail(show).unplacedFile).toBeNull();
+  });
+
+  test("an unplaced file leaves unknown episodes and a notice naming it", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const season = tv.addSeason(show, 1);
+    const held = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 });
+    const unknown = tv.addEpisode({ seriesId: show, seasonId: season, number: 2 });
+    const later = tv.addEpisode(
+      { seriesId: show, seasonId: season, number: 3 },
+      { airDate: FUTURE },
+    );
+    tv.addFile(show, "Show.S01E01.mkv", [held]);
+    tv.addFile(show, "<b>extras</b>.mkv");
+
+    expect(tv.states(show)).toEqual({
+      [held]: "onDisk",
+      [unknown]: "unknown",
+      [later]: "notYetAired",
+    });
+    expect(tv.detail(show).seasons[0]?.missingCount).toBe(0);
+    const { html } = await tv.page(`/tv/${String(show)}?season=${String(season)}`);
+    const notice = html.slice(html.indexOf("series-notice"), html.indexOf('id="season-'));
+    expect(notice).toContain("&lt;b&gt;extras&lt;/b&gt;.mkv");
+    expect(notice).not.toContain("<b>extras");
+    expect(notice).toContain(
+      "Until it is linked to its episodes, Cevarr does not search for or grab any episode of this series on its own.",
+    );
+    expect(episodeRow(html, unknown)).toContain("Unknown");
+    expect(episodeRow(html, unknown)).not.toContain("Missing");
+  });
+
+  test("shows no notice when every file is placed", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    tv.addEpisode({ seriesId: show, seasonId: tv.addSeason(show, 1), number: 1 });
+    const { html } = await tv.page(`/tv/${String(show)}`);
+    expect(html).not.toContain("series-notice");
+  });
+});
+
+describe("seasons", () => {
+  test("counts episodes and lists specials last", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const specials = tv.addSeason(show, 0);
+    const first = tv.addSeason(show, 1);
+    const second = tv.addSeason(show, 2);
+    tv.addEpisode({ seriesId: show, seasonId: specials, number: 1 });
+    const held = tv.addEpisode({ seriesId: show, seasonId: first, number: 1 });
+    tv.addEpisode({ seriesId: show, seasonId: first, number: 2 });
+    tv.addEpisode({ seriesId: show, seasonId: first, number: 3 }, { airDate: FUTURE });
+    const done = tv.addEpisode({ seriesId: show, seasonId: second, number: 1 });
+    tv.addFile(show, "Show.S01E01.mkv", [held]);
+    tv.addFile(show, "Show.S02E01.mkv", [done]);
+
+    expect(
+      tv.detail(show).seasons.map(({ seasonNumber, onDiskCount, missingCount, episodes }) => ({
+        seasonNumber,
+        onDiskCount,
+        missingCount,
+        total: episodes.length,
+      })),
+    ).toEqual([
+      { seasonNumber: 1, onDiskCount: 1, missingCount: 1, total: 3 },
+      { seasonNumber: 2, onDiskCount: 1, missingCount: 0, total: 1 },
+      { seasonNumber: 0, onDiskCount: 0, missingCount: 1, total: 1 },
+    ]);
+    const { html } = await tv.page(`/tv/${String(show)}`);
+    expect(html).toContain("1 of 3 on disk, 1 missing");
+    expect(html).toContain("1 of 1 on disk<");
+    expect(html).toContain("Specials");
+    expect(html.indexOf(`id="season-${String(specials)}"`)).toBeGreaterThan(
+      html.indexOf(`id="season-${String(second)}"`),
+    );
+  });
+
+  test("opens the seasons with missing or downloading episodes", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const gap = tv.addSeason(show, 1);
+    const busy = tv.addSeason(show, 2);
+    const done = tv.addSeason(show, 3);
+    tv.addEpisode({ seriesId: show, seasonId: gap, number: 1 });
+    tv.addDownload(show, tv.addEpisode({ seriesId: show, seasonId: busy, number: 1 }));
+    tv.addFile(show, "Show.S03E01.mkv", [
+      tv.addEpisode({ seriesId: show, seasonId: done, number: 1 }),
+    ]);
+
+    expect(tv.detail(show).seasons.map((season) => season.open)).toEqual([true, true, false]);
+    const { html } = await tv.page(`/tv/${String(show)}`);
+    expect(seasonDetails(html, gap)).toContain("open");
+    expect(seasonDetails(html, done)).not.toContain("open");
+
+    const asked = await tv.page(`/tv/${String(show)}?season=${String(done)}`);
+    expect(seasonDetails(asked.html, done)).toContain("open");
+  });
+
+  test("otherwise opens the newest aired season", () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const specials = tv.addSeason(show, 0);
+    const first = tv.addSeason(show, 1);
+    const second = tv.addSeason(show, 2);
+    const third = tv.addSeason(show, 3);
+    tv.addFile(show, "Show.S00E01.mkv", [
+      tv.addEpisode({ seriesId: show, seasonId: specials, number: 1 }),
+    ]);
+    tv.addFile(show, "Show.S01E01.mkv", [
+      tv.addEpisode({ seriesId: show, seasonId: first, number: 1 }),
+    ]);
+    tv.addFile(show, "Show.S02E01.mkv", [
+      tv.addEpisode({ seriesId: show, seasonId: second, number: 1 }),
+    ]);
+    tv.addEpisode({ seriesId: show, seasonId: third, number: 1 }, { airDate: FUTURE });
+
+    expect(tv.detail(show).seasons.map((season) => season.open)).toEqual([
+      false,
+      true,
+      false,
+      false,
+    ]);
+  });
+});
+
+describe("series page", () => {
+  test("gives rows and seasons ids, names the buttons and keeps controls out of summaries", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const season = tv.addSeason(show, 2);
+    const episode = tv.addEpisode(
+      { seriesId: show, seasonId: season, number: 4 },
+      { title: '<i>"Pilot"</i>' },
+    );
+    tv.addDownload(show, tv.addEpisode({ seriesId: show, seasonId: season, number: 5 }));
+
+    const { html } = await tv.page(`/tv/${String(show)}`);
+    expect(episodeRow(html, episode)).toContain('aria-label="Unmonitor S02E04"');
+    expect(episodeRow(html, episode)).toContain("&lt;i&gt;&quot;Pilot&quot;&lt;/i&gt;");
+    expect(html).not.toContain("<i>");
+    expect(html).toContain('aria-label="Unmonitor season 2"');
+    expect(html).toContain('href="/queue"');
+    const summaries = html.match(/<summary[^>]*>.*?<\/summary>/gsu) ?? [];
+    expect(summaries.length).toBeGreaterThan(0);
+    for (const summary of summaries) {
+      expect(summary).not.toMatch(/<(?:a|button|form|input|select)\b/u);
+    }
+  });
+});
+
+describe("monitor routes", () => {
+  test("returns to the season and row that changed", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const season = tv.addSeason(show, 1);
+    const episode = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 });
+
+    const offSeason = await tv.post(`/tv/${String(show)}/seasons/${String(season)}/unmonitor`);
+    expect(offSeason.headers.get("location")).toBe(
+      `/tv/${String(show)}?season=${String(season)}#season-${String(season)}`,
+    );
+    expect(tv.library.findSeasonsBySeries(show)[0]?.monitored).toBe(false);
+    expect(tv.library.findEpisodesBySeries(show)[0]?.monitored).toBe(true);
+
+    const offEpisode = await tv.post(`/tv/${String(show)}/episodes/${String(episode)}/unmonitor`);
+    expect(offEpisode.headers.get("location")).toBe(
+      `/tv/${String(show)}?season=${String(season)}#episode-${String(episode)}`,
+    );
+    expect(tv.library.findEpisodesBySeries(show)[0]?.monitored).toBe(false);
+  });
+
+  test("answers not found for ids of another series, and changes nothing", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const other = tv.addSeries();
+    const season = tv.addSeason(other, 1);
+    const episode = tv.addEpisode({ seriesId: other, seasonId: season, number: 1 });
+
+    const paths = [
+      `/tv/${String(show)}/seasons/${String(season)}/unmonitor`,
+      `/tv/${String(show)}/episodes/${String(episode)}/unmonitor`,
+      `/tv/999/seasons/${String(season)}/unmonitor`,
+      `/tv/999/episodes/${String(episode)}/unmonitor`,
+      `/tv/${String(other)}/seasons/999/unmonitor`,
+      `/tv/${String(other)}/episodes/abc/unmonitor`,
+    ];
+    const responses = await Promise.all(paths.map(async (path) => tv.post(path)));
+    expect(responses.map((response) => response.status)).toEqual(paths.map(() => 404));
+    const bodies = await Promise.all(responses.map(async (response) => response.text()));
+    for (const body of bodies) {
+      expect(body).toContain("Back to");
+    }
+    expect(tv.library.findSeasonsBySeries(other)[0]?.monitored).toBe(true);
+    expect(tv.library.findEpisodesBySeries(other)[0]?.monitored).toBe(true);
+  });
+});

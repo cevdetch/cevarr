@@ -1,6 +1,6 @@
 /* eslint-disable import/max-dependencies -- integration test composes a full app */
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { formatDateTime } from "../../src/ui/html";
+import { formatDateTime, todayIn } from "../../src/ui/html";
 import {
   APP_SETTINGS,
   createApp,
@@ -31,7 +31,6 @@ import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
-import { todayIn } from "../../src/ui/routes/calendar";
 
 const databases: TestDatabase[] = [];
 const fakeClient = startFakeClient();
