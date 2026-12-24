@@ -5,7 +5,7 @@ import {
   NAV_ORDER_MODULES,
   type DownloadsDeps,
 } from "../../core/modules";
-import type { DownloadRow } from "../../core/downloads/types";
+import { type DownloadRow, missingClientReason } from "../../core/downloads/types";
 import {
   errorDetail,
   isConnectionError,
@@ -13,7 +13,9 @@ import {
   queueErrorCategory,
   sinceLabel,
 } from "./display";
+import type { RetryMiss, RetryResult } from "../../core/downloads/service";
 import { listSnapshots } from "../../core/undo";
+import { downloadOvertaken } from "../../ui/routes/undo-overtaken";
 import { Elysia, type AnyElysia } from "elysia";
 import {
   asString,
@@ -29,7 +31,7 @@ import { errorPage } from "../../ui/routes/responses";
 import { noDownloadClientNotice } from "../../ui/client-notice";
 import { redirectWithFlash, undoAction } from "../../ui/flash";
 import { icon } from "../../ui/icons";
-import { applyAction, applyToAll, isQueueAction, type AfterRemoval } from "./actions";
+import { applyAction, applyToAll, isQueueAction, retryFix, type AfterRemoval } from "./actions";
 import { blockAndSearch, type BlockOutcome } from "./block-and-search";
 
 interface QueueRow {
@@ -607,8 +609,10 @@ function queueFilterChips(options: {
   );
 }
 
-function queueUndoBand(): string {
-  const entries = listSnapshots().filter((entry) => entry.kind === "download");
+function queueUndoBand(downloads: DownloadsDeps["downloads"]): string {
+  const entries = listSnapshots(
+    (snapshot) => snapshot.kind === "download" && downloadOvertaken(downloads, snapshot),
+  ).filter((entry) => entry.kind === "download");
   if (entries.length === 0) {
     return "";
   }
@@ -617,7 +621,7 @@ function queueUndoBand(): string {
       const remainingMinutes = Math.ceil(entry.remainingMs / 60_000);
       return asString(
         <div class="flex items-center justify-between gap-2 flex-wrap">
-          <span class="table__mono">{escapeHtml(entry.title)}</span>
+          <span class="table__mono table__break">{escapeHtml(entry.title)}</span>
           <span class="text-muted">{escapeHtml(entry.action ?? "changed")}</span>
           <span class="text-muted">
             expires in {String(remainingMinutes)} minute{remainingMinutes === 1 ? "" : "s"}
@@ -685,7 +689,7 @@ function queuePage(options: {
       {queueFilterChips({ downloads: options.downloads, filter })}
       {noClient ? noDownloadClientNotice() : undefined}
       {queueHelp()}
-      {queueUndoBand()}
+      {queueUndoBand(options.context.downloads)}
       <div class="flex gap-2 items-center flex-wrap">
         {icon("queue")}
         <span class="section-head__meta" data-queue-total>
@@ -750,9 +754,16 @@ function apiPayload(downloads: readonly QueueRow[]): string {
   });
 }
 
-function retryMessage(reason: string | null): string {
+const WATCHED_AGAIN: Readonly<Record<RetryMiss, string>> = {
+  none: "No better release was found, so the same torrent is being watched again.",
+  search: "The search failed, so the same torrent is being watched again.",
+  unsearched: "The same torrent is being watched again.",
+};
+
+function retryMessage(retry: RetryResult | null): string {
+  const reason = retry?.reason ?? null;
   if (reason === null) {
-    return "Download queued for another attempt.";
+    return WATCHED_AGAIN[retry?.watched ?? "unsearched"];
   }
   const category = queueErrorCategory(reason);
   return category.endsWith(".") ? category : `${category}.`;
@@ -856,12 +867,20 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
           message: "Choose an action and at least one download, then Apply.",
         });
       }
-      const { message, incomplete } = await applyToAll(
+      const {
+        message,
+        incomplete,
+        action: next,
+      } = await applyToAll(
         context.downloadsService,
         action,
         ids.map((id) => context.downloads.findDownload(id)),
       );
-      return redirectWithFlash(queuePath, { type: incomplete ? "error" : "info", message });
+      return redirectWithFlash(queuePath, {
+        type: incomplete ? "error" : "info",
+        message,
+        action: next,
+      });
     })
     .post("/queue/:id/delete", async ({ params, request, server }): Promise<Response> => {
       const download = context.downloads.findDownload(Number(params.id));
@@ -874,6 +893,19 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
           await request.formData()
         : null;
       const search = form?.get("block") === "true" ? context.search : undefined;
+      if (search !== undefined) {
+        const noClient = missingClientReason(
+          context.downloads.listDownloadClients(),
+          download.downloadClientId,
+        );
+        if (noClient !== null) {
+          return redirectWithFlash("/queue", {
+            type: "error",
+            message: `${download.releaseTitle} was not removed: ${noClient}`,
+            action: retryFix(["noClient"]),
+          });
+        }
+      }
       let outcome: BlockOutcome | undefined;
       let afterRemoval: AfterRemoval | undefined;
       if (search !== undefined) {
@@ -921,12 +953,19 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
         const { retry, undoToken } = await applyAction(context.downloadsService, "retry", {
           download,
         });
+        if (retry?.failure !== undefined) {
+          return redirectWithFlash("/queue", {
+            type: "error",
+            message: `${download.releaseTitle} was not retried: ${retry.reason ?? ""}`,
+            action: retryFix([retry.failure]),
+          });
+        }
         const grabbed = retry?.grabbed === true;
         return redirectWithFlash("/queue", {
           type: grabbed ? "success" : "info",
           message: grabbed
             ? `Grabbed ${retry.releaseTitle ?? "a replacement release"}.`
-            : retryMessage(retry?.reason ?? null),
+            : retryMessage(retry),
           ...undoAction(undoToken),
         });
       } catch (error) {

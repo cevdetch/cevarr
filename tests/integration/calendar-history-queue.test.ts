@@ -78,7 +78,12 @@ function historyBody(html: string): string {
 
 function makeRetryService(reason: string): DownloadService {
   return {
-    retryDownload: async () => ({ grabbed: false, releaseTitle: null, reason }),
+    retryDownload: async () => ({
+      grabbed: false,
+      releaseTitle: null,
+      reason,
+      failure: "search",
+    }),
   } as unknown as DownloadService;
 }
 
@@ -718,6 +723,7 @@ describe("calendar, history, and queue retry", () => {
       status: "failed",
       size: 0,
     });
+    fakeClient.torrents.set("hash-failed", { hash: "hash-failed" });
 
     const response = await app.handle(
       new Request(`http://localhost/queue/${download.id}/retry`, { method: "POST" }),
@@ -783,29 +789,20 @@ describe("calendar, history, and queue retry", () => {
     expect(body).toContain("Check that your download client is reachable");
   });
 
-  test("POST /queue/:id/retry flash maps the service reason through the error category", async () => {
-    const grabFailed = bootAll({
-      downloadsService: makeRetryService(
-        "The replacement release could not be grabbed; retrying the same release.",
-      ),
-    });
-    const grabId = seedFailedDownload(createDownloadRepository(grabFailed.db));
-    const grabResponse = await grabFailed.app.handle(
-      new Request(`http://localhost/queue/${grabId}/retry`, { method: "POST" }),
-    );
-    const grabFlash = flashFromCookie(grabResponse);
-    expect(grabFlash).toContain("Could not grab the replacement release");
-    expect(grabFlash).not.toContain("retrying the same release");
+  test("POST /queue/:id/retry flash names a failure, its next step and where to take it", async () => {
+    const reason = "the search failed. Check Settings → Indexers, then retry.";
+    const { app, db } = bootAll({ downloadsService: makeRetryService(reason) });
+    const id = seedFailedDownload(createDownloadRepository(db));
 
-    const noBetter = bootAll({
-      downloadsService: makeRetryService("No better release found; retrying the same release."),
-    });
-    const noBetterId = seedFailedDownload(createDownloadRepository(noBetter.db));
-    const noBetterResponse = await noBetter.app.handle(
-      new Request(`http://localhost/queue/${noBetterId}/retry`, { method: "POST" }),
+    const response = await app.handle(
+      new Request(`http://localhost/queue/${id}/retry`, { method: "POST" }),
     );
-    const noBetterFlash = flashFromCookie(noBetterResponse);
-    expect(noBetterFlash).toContain("No better release; retrying the same release");
+
+    const flash = flashFromCookie(response);
+    expect(flash).toContain('"type":"error"');
+    expect(flash).toContain(`Failed Release was not retried: ${reason}`);
+    expect(flash).toContain("/settings?section=indexers");
+    expect(flash).not.toContain("/undo/");
   });
 
   test("POST /queue/:id/pause redirects after post", async () => {

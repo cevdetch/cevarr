@@ -119,6 +119,19 @@ function boot(status = "downloading"): Queue {
 }
 
 describe("undo of a queue removal", () => {
+  test("history records the removal and then the undo", async () => {
+    const queue = boot();
+    const events = (): string[] => queue.downloads.listHistory().map((row) => row.eventType);
+
+    await queue.press("delete");
+    expect(events()).toEqual(["removed"]);
+    expect(queue.downloads.listHistory()[0]?.data["releaseTitle"]).toStartWith("Film.");
+
+    await queue.undo();
+    expect(events()).toEqual(["undone", "removed"]);
+    expect(queue.downloads.listHistory()[0]?.data["what"]).toBe("the removal from the queue of");
+  });
+
   test("adds the torrent again where it was", async () => {
     const queue = boot();
     await queue.press("delete");

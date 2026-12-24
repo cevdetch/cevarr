@@ -27,7 +27,7 @@ import {
 } from "../../src/core";
 import { createMediaFilesRepository } from "../../src/core/import/repository";
 import { createJobHandlers } from "../../src/core/job-handlers";
-import type { JobHandlerDeps } from "../../src/core/modules";
+import type { DownloadsDeps, JobHandlerDeps } from "../../src/core/modules";
 import { listSnapshots } from "../../src/core/undo";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
 import { withUndoRoutes } from "../../src/ui/routes/undo-routes";
@@ -80,6 +80,8 @@ interface Client {
   readonly refused: Set<string>;
   readonly broken: Set<string>;
   readonly torrents: Map<string, Record<string, unknown>>;
+  /** Runs while the client is being asked for its torrents. */
+  onList?: () => void;
   readonly url: string;
 }
 
@@ -88,6 +90,7 @@ function startClient(): Client {
   const refused = new Set<string>();
   const broken = new Set<string>();
   const torrents = new Map<string, Record<string, unknown>>();
+  const hooks: Pick<Client, "onList"> = {};
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
@@ -96,6 +99,7 @@ function startClient(): Client {
         return new Response("Ok.", { headers: { "set-cookie": "SID=session; Path=/" } });
       }
       if (pathname === "/api/v2/torrents/info") {
+        hooks.onList?.();
         return Response.json([...torrents.values()]);
       }
       if (pathname === "/api/v2/torrents/categories") {
@@ -116,7 +120,8 @@ function startClient(): Client {
     },
   });
   servers.push(server);
-  return { added, refused, broken, torrents, url: `http://localhost:${String(server.port)}` };
+  const url = `http://localhost:${String(server.port)}`;
+  return Object.assign(hooks, { added, refused, broken, torrents, url });
 }
 
 interface Harness {
@@ -128,6 +133,8 @@ interface Harness {
   readonly library: LibraryRepository;
   readonly directory: string;
   readonly rootFolderId: number;
+  /** Set `broken` to make every search fail. */
+  readonly search: { broken: boolean };
 }
 
 function boot(feed: readonly Release[] = []): Harness {
@@ -148,13 +155,19 @@ function boot(feed: readonly Release[] = []): Harness {
     mediaScope: "both",
     rateLimitMs: 0,
   });
+  const search = { broken: false };
   const indexers = {
     enabled: () => [row],
     adapterFor: () => ({
       supports: (): boolean => true,
       rssFeed: async (): Promise<readonly Release[]> => feed,
     }),
-    search: async (): Promise<readonly Release[]> => feed,
+    search: async (): Promise<readonly Release[]> => {
+      if (search.broken) {
+        throw new Error("indexer down");
+      }
+      return feed;
+    },
   } as unknown as IndexerRegistry;
   const library = createLibraryRepository(db);
   const releases = createReleasesRepository(db);
@@ -205,7 +218,17 @@ function boot(feed: readonly Release[] = []): Harness {
   };
   const root = library.addRootFolder("tv", path.join(directory, "tv"));
   mkdirSync(path.join(directory, "tv"));
-  return { db, client, context, service, downloads, library, directory, rootFolderId: root.id };
+  return {
+    db,
+    client,
+    context,
+    service,
+    downloads,
+    library,
+    directory,
+    rootFolderId: root.id,
+    search,
+  };
 }
 
 /** A monitored one-season series; returns its item and episode ids. */
@@ -486,11 +509,403 @@ async function failedDownload(harness: Harness): Promise<{ itemId: number; id: n
   );
   const [row] = harness.downloads.listDownloadsByItem(itemId);
   const id = row?.id ?? 0;
-  harness.downloads.updateDownload(id, { status: "failed" });
+  harness.downloads.updateDownload(id, { status: "failed", error: "qBittorrent state: error" });
   return { itemId, id };
 }
 
+function queueDeps(harness: Harness): DownloadsDeps {
+  return {
+    logger: createLogger({ level: "error", sink: discardLogLine }),
+    settings: createSettingsService(harness.db, APP_SETTINGS),
+    library: harness.library,
+    downloads: harness.downloads,
+    downloadsService: harness.service,
+    search: harness.context,
+  };
+}
+
+/** Posts a queue form and returns the flash it leaves. */
+async function postQueue(
+  harness: Harness,
+  route: string,
+  fields: readonly (readonly [string, string])[] = [],
+): Promise<string> {
+  const form = new FormData();
+  for (const [name, value] of fields) {
+    form.append(name, value);
+  }
+  const response = await downloadsRoutes(queueDeps(harness)).handle(
+    new Request(`http://localhost${route}`, { method: "POST", body: form }),
+  );
+  expect(response.status).toBe(303);
+  return decodeURIComponent(response.headers.get("set-cookie")?.split(";")[0] ?? "");
+}
+
+async function undoLast(harness: Harness, title: string): Promise<void> {
+  const snapshot = listSnapshots().findLast(
+    (entry) => entry.kind === "download" && entry.title === title,
+  );
+  await withUndoRoutes(new Elysia(), { ...queueDeps(harness), db: harness.db }).handle(
+    new Request(`http://localhost/undo/${snapshot?.token ?? ""}`, { method: "POST" }),
+  );
+}
+
+const REPLACEMENT = "The.Show.S01E01.1080p.WEB-DL";
+const ORIGINAL = "The.Show.S01E01.720p.HDTV";
+
+describe("a retry that cannot go ahead", () => {
+  const unchanged = { status: "failed", error: "qBittorrent state: error", attempts: 0 };
+
+  test.each([
+    ["no download client is enabled", "UPDATE download_clients SET enabled = 0"],
+    ["there is no download client", "PRAGMA foreign_keys = OFF; DELETE FROM download_clients"],
+  ])("changes nothing when %s", async (_case, sql) => {
+    const harness = boot([release(REPLACEMENT, "b")]);
+    const { id } = await failedDownload(harness);
+    harness.db.run(sql);
+    const before = listSnapshots().length;
+
+    const flash = await postQueue(harness, `/queue/${String(id)}/retry`);
+
+    expect(flash).toContain('"type":"error"');
+    expect(flash).toContain(`${ORIGINAL} was not retried: no download client is enabled.`);
+    expect(flash).toContain("/settings?section=download-clients");
+    expect(harness.downloads.findDownload(id)).toMatchObject(unchanged);
+    expect(harness.client.added).toHaveLength(1);
+    expect(listSnapshots()).toHaveLength(before);
+  });
+
+  test("changes nothing when the download's client is disabled", async () => {
+    const harness = boot([release(REPLACEMENT, "b")]);
+    const { id } = await failedDownload(harness);
+    harness.db.run("UPDATE download_clients SET enabled = 0");
+    harness.downloads.createDownloadClient({
+      name: "Second",
+      type: "qbittorrent",
+      baseUrl: harness.client.url,
+      username: "admin",
+      password: "secret",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+
+    const flash = await postQueue(harness, `/queue/${String(id)}/retry`);
+
+    expect(flash).toContain("its download client is disabled");
+    expect(harness.downloads.findDownload(id)).toMatchObject(unchanged);
+    expect(harness.client.added).toHaveLength(1);
+  });
+
+  test.each([
+    ["refused", "the download client refused"],
+    ["broken", "the download client could not be reached"],
+  ] as const)("keeps the failure when the client is %s", async (state, cause) => {
+    const harness = boot([release(REPLACEMENT, "b")]);
+    const { id } = await failedDownload(harness);
+    harness.client[state].add(hashOf("b"));
+
+    const flash = await postQueue(harness, `/queue/${String(id)}/retry`);
+
+    expect(flash).toContain('"type":"error"');
+    expect(flash).toContain(cause);
+    expect(flash).not.toContain("Could not grab the replacement release");
+    expect(harness.downloads.findDownload(id)).toMatchObject(unchanged);
+  });
+
+  test("keeps the failure when the replacement is already in the queue", async () => {
+    // The same torrent as the other download's, under another name.
+    const harness = boot([release(REPLACEMENT, "c")]);
+    const { id } = await failedDownload(harness);
+    harness.downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Another.Release",
+      clientId: hashOf("c"),
+      category: "tv",
+      status: "downloading",
+      size: 0,
+    });
+
+    const flash = await postQueue(harness, `/queue/${String(id)}/retry`);
+
+    expect(flash).toContain("is already in the queue");
+    expect(harness.downloads.findDownload(id)).toMatchObject(unchanged);
+  });
+
+  test("keeps the failure when there is no replacement", async () => {
+    const harness = boot([]);
+    const { id } = await failedDownload(harness);
+
+    const flash = await postQueue(harness, `/queue/${String(id)}/retry`);
+
+    expect(flash).toContain("no replacement release was found");
+    expect(flash).toContain("Manual search");
+    expect(harness.downloads.findDownload(id)).toMatchObject(unchanged);
+  });
+
+  test.each([
+    ["refused", `The download client refused "${REPLACEMENT}".`],
+    ["broken", `could not hand "${REPLACEMENT}" to your download client`],
+  ] as const)("block and search again says so when the client is %s", async (state, cause) => {
+    const harness = boot([release(REPLACEMENT, "b")]);
+    const { id } = await failedDownload(harness);
+    harness.client[state].add(hashOf("b"));
+
+    const flash = await postQueue(harness, `/queue/${String(id)}/delete`, [["block", "true"]]);
+
+    expect(flash).toContain('"type":"error"');
+    expect(flash).toContain(JSON.stringify(cause).slice(1, -1));
+  });
+
+  test("block and search again names the next step when nothing replaces it", async () => {
+    const harness = boot([release(ORIGINAL, "a")]);
+    const { id } = await failedDownload(harness);
+
+    const flash = await postQueue(harness, `/queue/${String(id)}/delete`, [["block", "true"]]);
+
+    expect(flash).toContain("All were rejected");
+    expect(flash).toContain("Manual search on the item page can look further.");
+  });
+
+  test("in bulk says why and links to the client settings", async () => {
+    const harness = boot([release(REPLACEMENT, "b")]);
+    const { id } = await failedDownload(harness);
+    harness.db.run("UPDATE download_clients SET enabled = 0");
+
+    const flash = await postQueue(harness, "/queue/bulk", [
+      ["action", "retry"],
+      ["ids", String(id)],
+    ]);
+
+    expect(flash).toContain('"type":"error"');
+    expect(flash).toContain("No downloads were retried: no download client is enabled.");
+    expect(flash).toContain("/settings?section=download-clients");
+    expect(harness.downloads.findDownload(id)).toMatchObject(unchanged);
+  });
+
+  test("leaves a download in place when block and search again has no client", async () => {
+    const harness = boot([release(REPLACEMENT, "b")]);
+    const { id } = await failedDownload(harness);
+    harness.db.run("UPDATE download_clients SET enabled = 0");
+
+    const flash = await postQueue(harness, `/queue/${String(id)}/delete`, [["block", "true"]]);
+
+    expect(flash).toContain('"type":"error"');
+    expect(flash).toContain(`${ORIGINAL} was not removed: no download client is enabled.`);
+    expect(flash).toContain("/settings?section=download-clients");
+    expect(harness.downloads.findDownload(id)).toMatchObject(unchanged);
+    expect(createReleasesRepository(harness.db).isBlocklisted(ORIGINAL)).toBe(false);
+  });
+});
+
+function queuedRetry(harness: Harness): number {
+  const { id } = harness.downloads.createDownload({
+    itemId: null,
+    episodeId: null,
+    indexerId: null,
+    downloadClientId: 1,
+    releaseTitle: "Unlinked.Release",
+    clientId: hashOf("d"),
+    category: "tv",
+    status: "failed",
+    size: 0,
+  });
+  harness.downloads.updateDownload(id, { error: "qBittorrent state: error" });
+  harness.client.torrents.set(hashOf("d"), { hash: hashOf("d") });
+  return id;
+}
+
+/** The three ways a retry ends up with no other release to grab. */
+const NOTHING_TO_GRAB = [
+  {
+    name: "no replacement is found",
+    async prepare(harness: Harness): Promise<number> {
+      const { id } = await failedDownload(harness);
+      return id;
+    },
+    hash: hashOf("a"),
+    watched: "No better release was found, so the same torrent is being watched again.",
+    failure: "none",
+    gone: "no replacement release was found, and the torrent is no longer in the download client. Try Manual search on the item page, or retry later.",
+  },
+  {
+    name: "the search fails",
+    async prepare(harness: Harness): Promise<number> {
+      const { id } = await failedDownload(harness);
+      harness.search.broken = true;
+      return id;
+    },
+    hash: hashOf("a"),
+    watched: "The search failed, so the same torrent is being watched again.",
+    failure: "search",
+    gone: "the search failed, and the torrent is no longer in the download client. Check Settings → Indexers, then retry.",
+  },
+  {
+    name: "there is no item to search for",
+    async prepare(harness: Harness): Promise<number> {
+      const id = queuedRetry(harness);
+      harness.client.torrents.clear();
+      return id;
+    },
+    hash: hashOf("d"),
+    watched: "The same torrent is being watched again.",
+    failure: "none",
+    gone: "the torrent is no longer in the download client, and there is no item to search for.",
+  },
+] as const;
+
+describe.each(NOTHING_TO_GRAB)("a retry when $name", (miss) => {
+  const failed = { status: "failed", error: "qBittorrent state: error", attempts: 0 };
+
+  test("watches the torrent the client still lists, and can be undone", async () => {
+    const harness = boot();
+    const id = await miss.prepare(harness);
+    // Clients may report hashes in either case.
+    harness.client.torrents.set(miss.hash, { hash: miss.hash.toUpperCase() });
+    const title = harness.downloads.findDownload(id)?.releaseTitle ?? "";
+    const added = harness.client.added.length;
+
+    const flash = await postQueue(harness, `/queue/${String(id)}/retry`);
+
+    expect(flash).toContain('"type":"info"');
+    expect(flash).toContain(miss.watched);
+    expect(flash).toContain('"label":"Undo"');
+    expect(harness.downloads.findDownload(id)).toMatchObject({
+      status: "grabbed",
+      error: "",
+      attempts: 1,
+    });
+    expect(harness.client.added).toHaveLength(added);
+
+    await undoLast(harness, title);
+
+    expect(harness.downloads.findDownload(id)).toMatchObject({
+      status: "failed",
+      error: "qBittorrent state: error",
+    });
+  });
+
+  test("stays failed when the torrent is gone from the client", async () => {
+    const harness = boot();
+    const id = await miss.prepare(harness);
+
+    const result = await harness.service.retryDownload(id);
+
+    expect(result).toMatchObject({ grabbed: false, failure: miss.failure, reason: miss.gone });
+    expect(harness.downloads.findDownload(id)).toMatchObject(failed);
+  });
+
+  test("stays failed when the client does not answer", async () => {
+    const harness = boot();
+    const id = await miss.prepare(harness);
+    harness.db.run("UPDATE download_clients SET base_url = 'http://127.0.0.1:1'");
+
+    const result = await harness.service.retryDownload(id);
+
+    expect(result.failure).toBe("unreachable");
+    expect(result.reason).toContain("the download client could not be reached");
+    expect(harness.downloads.findDownload(id)).toMatchObject(failed);
+  });
+});
+
+describe("undoing a download change", () => {
+  test("after a retry brings back the failure and its reason", async () => {
+    const harness = boot([release(REPLACEMENT, "b")]);
+    const { id } = await failedDownload(harness);
+    await postQueue(harness, `/queue/${String(id)}/retry`);
+    expect(harness.downloads.findDownload(id)?.status).toBe("deleted");
+
+    await undoLast(harness, ORIGINAL);
+
+    expect(harness.downloads.findDownload(id)).toMatchObject({
+      status: "failed",
+      error: "qBittorrent state: error",
+    });
+  });
+
+  test("after a queued retry brings back the reason", async () => {
+    const harness = boot();
+    const id = queuedRetry(harness);
+    await postQueue(harness, `/queue/${String(id)}/retry`);
+
+    await undoLast(harness, "Unlinked.Release");
+
+    expect(harness.downloads.findDownload(id)).toMatchObject({
+      status: "failed",
+      error: "qBittorrent state: error",
+    });
+  });
+
+  test("keeps the reason of a later failure", async () => {
+    const harness = boot();
+    const id = queuedRetry(harness);
+    await postQueue(harness, `/queue/${String(id)}/retry`);
+    harness.service.failDownload(id, "Stalled download timeout (1440min)");
+
+    await undoLast(harness, "Unlinked.Release");
+
+    expect(harness.downloads.findDownload(id)).toMatchObject({
+      status: "failed",
+      error: "Stalled download timeout (1440min)",
+    });
+  });
+
+  test("after resuming a failed download keeps its reason", async () => {
+    const harness = boot();
+    const id = queuedRetry(harness);
+    await postQueue(harness, `/queue/${String(id)}/resume`);
+
+    await undoLast(harness, "Unlinked.Release");
+
+    expect(harness.downloads.findDownload(id)).toMatchObject({
+      status: "failed",
+      error: "qBittorrent state: error",
+    });
+  });
+});
+
 describe("retrying a download", () => {
+  test("is refused when another grab starts while the client is asked", async () => {
+    const harness = boot();
+    const { itemId, id } = await failedDownload(harness);
+    harness.client.torrents.set(hashOf("a"), { hash: hashOf("a") });
+    harness.client.onList = (): void => {
+      harness.downloads.createDownload({
+        itemId,
+        episodeId: harness.downloads.findDownload(id)?.episodeId ?? null,
+        indexerId: null,
+        downloadClientId: 1,
+        releaseTitle: "Another.Release",
+        clientId: hashOf("c"),
+        category: "tv",
+        status: "downloading",
+        size: 0,
+      });
+    };
+
+    const result = await harness.service.retryDownload(id);
+
+    expect(result.reason).toBe("Another download for the same title is in progress.");
+    expect(harness.downloads.findDownload(id)?.status).toBe("failed");
+  });
+
+  test("leaves a download alone that was removed while the client is asked", async () => {
+    const harness = boot();
+    const { id } = await failedDownload(harness);
+    harness.client.torrents.set(hashOf("a"), { hash: hashOf("a") });
+    harness.client.onList = (): void => {
+      harness.downloads.updateDownload(id, { status: "deleted" });
+    };
+
+    const result = await harness.service.retryDownload(id);
+
+    expect(result.failure).toBe("changed");
+    expect(harness.downloads.findDownload(id)?.status).toBe("deleted");
+  });
+
   test("is refused while another download of the episode is in flight", async () => {
     const harness = boot([release("The.Show.S01E01.1080p.WEB-DL", "c")]);
     const { itemId, id } = await failedDownload(harness);

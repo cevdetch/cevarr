@@ -110,15 +110,6 @@ export function queueErrorCategory(error: string | null): string {
   if (stalled !== null) {
     return stalledText(Number(stalled.groups?.["minutes"]));
   }
-  if (error === "The replacement release could not be grabbed; retrying the same release.") {
-    return "Could not grab the replacement release";
-  }
-  if (error === "Search failed; retrying the same release.") {
-    return "Search failed; retrying later";
-  }
-  if (error === "No better release found; retrying the same release.") {
-    return "No better release; retrying the same release";
-  }
   if (error === RETRY_REFUSED_REASON) {
     return "Not retried; another download for it is in progress";
   }

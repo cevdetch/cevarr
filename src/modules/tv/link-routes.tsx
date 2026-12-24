@@ -183,7 +183,7 @@ export function linkRoutes(context: TvDeps): AnyElysia {
       context.downloads.createHistory({
         itemId,
         episodeId: rest.length === 0 ? (first ?? null) : null,
-        eventType: "file_linked",
+        eventType: picked.length === 0 && previous !== undefined ? "file_unlinked" : "file_linked",
         data: {
           fileName: file.relativePath,
           episodes: codes,

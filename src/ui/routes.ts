@@ -121,6 +121,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
     })
     .get("/recently-deleted", (): Response => {
       const result = recentlyDeletedPage({
+        db: deps.db,
         settings: deps.settings,
         timezone,
       });

@@ -343,7 +343,7 @@ describe("removal from the queue", () => {
     expect(result.type).toBe("info");
     expect(h.blocked()).toEqual([]);
     expect(h.words).toEqual([]);
-    expect(h.events()).toEqual([]);
+    expect(h.events()).toEqual(["removed"]);
     expect(h.grabbed(item)).toEqual([]);
   });
 
@@ -668,7 +668,7 @@ describe("blocked releases", () => {
     const undone = await h.press(result.undo ?? "");
     expect(undone.message).toBe(`${FILM} blocked again.`);
     expect(h.releases.listBlocklist()).toMatchObject([{ created_at: "2020-02-02T00:00:00.000Z" }]);
-    expect(h.events()).toEqual(["release_unblocked", "release_blocked"]);
+    expect(h.events()).toEqual(["release_unblocked", "release_blocked", "undone"]);
   });
 
   test("says when the release is still blocked by another entry", async () => {

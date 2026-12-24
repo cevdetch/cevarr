@@ -10,6 +10,7 @@ import {
   type DownloadRepository,
   type DownloadRow,
   IMPORT_WAITS,
+  missingClientReason,
   RETRY_REFUSED_REASON,
 } from "./types";
 import type { ImportPipeline, ImportResult } from "../import/service";
@@ -32,11 +33,50 @@ import { recordBlockedImport } from "./blocked-import";
 import { findNextRelease } from "./retry";
 import { isLibraryModule } from "../libraries";
 
+/** Why a retry could not go ahead. The download is left as it was. */
+export type RetryFailure =
+  | "changed"
+  | "noClient"
+  | "unreachable"
+  | "rejected"
+  | "queued"
+  | "search"
+  | "none";
+
+/** Why a retry has no other release: none was found, the search failed, or there is no item. */
+export type RetryMiss = "none" | "search" | "unsearched";
+
 export interface RetryResult {
   readonly grabbed: boolean;
   readonly releaseTitle: string | null;
+  /** With a failure, the cause and the next step. */
   readonly reason: string | null;
+  readonly failure?: RetryFailure;
+  /** Set when the same torrent is watched again. */
+  readonly watched?: RetryMiss;
 }
+
+function failedRetry(failure: RetryFailure, reason: string): RetryResult {
+  return { grabbed: false, releaseTitle: null, reason, failure };
+}
+
+const RETRY_UNREACHABLE =
+  "the download client could not be reached. Check it in Settings → Download clients, then retry.";
+
+const RETRY_GONE: Readonly<Record<RetryMiss, RetryResult>> = {
+  none: failedRetry(
+    "none",
+    "no replacement release was found, and the torrent is no longer in the download client. Try Manual search on the item page, or retry later.",
+  ),
+  search: failedRetry(
+    "search",
+    "the search failed, and the torrent is no longer in the download client. Check Settings → Indexers, then retry.",
+  ),
+  unsearched: failedRetry(
+    "none",
+    "the torrent is no longer in the download client, and there is no item to search for.",
+  ),
+};
 
 /** A download row that is in flight or imported, so its release is not added again. */
 function isTaken(row: { readonly status: string } | null): boolean {
@@ -94,6 +134,8 @@ export interface DownloadChange {
   readonly torrent?: RemovedTorrent | null;
   /** The release a retry grabbed in place of this one. */
   readonly replacedBy?: string | null;
+  /** The error a retry may have cleared. */
+  readonly previousError?: string;
 }
 
 /**
@@ -409,22 +451,53 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       throw new Error("Download not found.");
     }
 
-    /** A refusal when the target is being downloaded elsewhere, else null. */
-    const refusal = (): RetryResult | null =>
-      (download.itemId !== null && isReserved(download.itemId, download.episodeId ?? null)) ||
-      hasOtherDownloadInFlight({ library, downloads }, download)
+    /** A refusal when the row has changed or the target is being downloaded elsewhere, else null. */
+    const refusal = (): RetryResult | null => {
+      if (downloads.findDownload(downloadId)?.status !== download.status) {
+        return failedRetry("changed", "it was changed while the retry was running.");
+      }
+      return (download.itemId !== null &&
+        isReserved(download.itemId, download.episodeId ?? null)) ||
+        hasOtherDownloadInFlight({ library, downloads }, download)
         ? { grabbed: false, releaseTitle: null, reason: RETRY_REFUSED_REASON }
         : null;
+    };
     const refused = refusal();
     if (refused !== null) {
       return refused;
     }
 
-    // Checked again: a search gives other grabs time to start.
-    const reset = (reason: string | null): RetryResult => {
+    const noClient = missingClientReason(
+      downloads.listDownloadClients(),
+      download.downloadClientId,
+    );
+    if (noClient !== null) {
+      return failedRetry("noClient", noClient);
+    }
+
+    /** With no other release to grab, watches the same torrent again if the client has it. */
+    const requeue = async (miss: RetryMiss): Promise<RetryResult> => {
+      let listed: boolean;
+      try {
+        const adapter = clientAdapter(download.downloadClientId);
+        await adapter.login();
+        const torrents = await adapter.listTorrents();
+        const hash = download.clientId.toLowerCase();
+        listed = torrents.some((torrent) => torrent.hash.toLowerCase() === hash);
+      } catch (error) {
+        logger.error("retry could not ask the download client", {
+          downloadId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return failedRetry("unreachable", RETRY_UNREACHABLE);
+      }
+      // Checked again: a search and the client give other grabs time to start.
       const busy = refusal();
       if (busy !== null) {
         return busy;
+      }
+      if (!listed) {
+        return RETRY_GONE[miss];
       }
       downloads.updateDownload(downloadId, {
         status: "grabbed",
@@ -432,16 +505,16 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         attempts: (download.attempts ?? 0) + 1,
         completedAt: null,
       });
-      return { grabbed: false, releaseTitle: null, reason };
+      return { grabbed: false, releaseTitle: null, reason: null, watched: miss };
     };
 
     const { itemId } = download;
     if (itemId === null || indexers === undefined || grabDecision === undefined) {
-      return reset(null);
+      return requeue("unsearched");
     }
     const item = library.findItemById(itemId);
     if (item === null) {
-      return reset(null);
+      return requeue("unsearched");
     }
 
     const activeTitles = new Set(
@@ -467,11 +540,11 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         downloadId,
         error: error instanceof Error ? error.message : String(error),
       });
-      return reset("Search failed; retrying the same release.");
+      return requeue("search");
     }
 
     if (next === null) {
-      return reset("No better release found; retrying the same release.");
+      return requeue("none");
     }
 
     const busy = refusal();
@@ -493,7 +566,16 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         title: next.title,
         error: error instanceof Error ? error.message : String(error),
       });
-      return reset("The replacement release could not be grabbed; retrying the same release.");
+      if (error instanceof AlreadyGrabbedError) {
+        return failedRetry("queued", `"${next.title}" is already in the queue. Check it there.`);
+      }
+      if (error instanceof TorrentRejectedError) {
+        return failedRetry(
+          "rejected",
+          `the download client refused "${next.title}". Choose another release with Manual search on the item page.`,
+        );
+      }
+      return failedRetry("unreachable", RETRY_UNREACHABLE);
     }
 
     downloads.updateDownload(downloadId, {
@@ -617,6 +699,12 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       });
     }
     const outcome = await del(download, false);
+    downloads.createHistory({
+      itemId: download.itemId,
+      episodeId: download.episodeId,
+      eventType: "removed",
+      data: { releaseTitle: download.releaseTitle },
+    });
     return { torrent, stillInClient: outcome === "unreachable" };
   }
 
@@ -658,7 +746,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   }
 
   async function restore(change: DownloadChange): Promise<RestoreResult> {
-    const { downloadId, action, previousStatus, replacedBy = null } = change;
+    const { downloadId, action, previousStatus, replacedBy = null, previousError } = change;
     const download = downloads.findDownload(downloadId);
     if (download === null) {
       return "gone";
@@ -678,9 +766,15 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     if (outcome === "unreachable") {
       return "failed";
     }
+    // A retry is not undone over a download that has finished since.
+    if (previousError !== undefined && download.status === "completed") {
+      return "changed";
+    }
+    const error = previousError ?? (replacedBy === null ? undefined : "");
     downloads.updateDownload(downloadId, {
       status: previousStatus,
-      ...(replacedBy === null ? {} : { error: "" }),
+      // A later failure keeps its own reason.
+      ...(error === undefined || download.status === "failed" ? {} : { error }),
     });
     return "restored";
   }

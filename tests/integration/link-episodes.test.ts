@@ -323,9 +323,16 @@ describe("changing the episodes of a file", () => {
     expect(wanted.missing("tv")).toHaveLength(2);
     const history = await app.get("/history");
     expect(history.html).toContain("Changed one.mkv from S01E01 to no episode");
+    const events = (): string[] =>
+      app.downloads.listHistory({ itemId: app.show }).map((row) => row.eventType);
+    expect(events()).toEqual(["file_unlinked"]);
 
     await app.post(undoPath(response));
 
+    expect(events()).toEqual(["undone", "file_unlinked"]);
+    const after = await app.get("/history");
+    expect(after.html).toContain("Undid the episode change of “one.mkv”");
+    expect(after.html).toContain(`href="/tv/${String(app.show)}`);
     expect(app.linked(app.one)).toEqual([app.pilot]);
     expect(app.byHand(app.one)).toBe(false);
     expect(wanted.missing("tv")).toHaveLength(1);
@@ -367,6 +374,20 @@ describe("changing the episodes of a file", () => {
     expect(undone.status).toBe(410);
     expect(await undone.text()).toContain("This is no longer the file that was linked.");
     expect(app.linked(app.one)).toEqual([app.second]);
+  });
+
+  test("an overtaken save is not offered in Undo history", async () => {
+    const app = await bootLinked();
+    const first = await app.save([app.second], app.change);
+    const offered = async (): Promise<string> => {
+      const page = await app.get("/recently-deleted");
+      return page.html;
+    };
+    expect(await offered()).toContain(undoPath(first));
+
+    await app.save([app.special], app.change);
+
+    expect(await offered()).not.toContain(undoPath(first));
   });
 
   test("is not undone over a later save", async () => {

@@ -149,6 +149,8 @@ export interface PressResult {
   readonly type: "success" | "error" | "info";
   readonly message: string;
   readonly action?: { readonly href: string; readonly label: string };
+  /** The indexers answered and offered nothing that can be grabbed. */
+  readonly noReplacement?: boolean;
 }
 
 const INDEXER_SETTINGS = { href: "/settings?section=indexers", label: "Open settings" };
@@ -274,7 +276,7 @@ function nothingFound(context: SearchAndGrabDeps, module: LibraryModule, run: Se
       action: INDEXER_SETTINGS,
     };
   }
-  return nothing("info", "No indexer returned releases.");
+  return { ...nothing("info", "No indexer returned releases."), noReplacement: true };
 }
 
 /** Why none of the releases found is planned or held. */
@@ -342,6 +344,11 @@ function grabProblem(
   }
   if (error instanceof AlreadyGrabbedError) {
     return { message: `"${title}" is already in the queue.` };
+  }
+  if (error instanceof TorrentRejectedError) {
+    return {
+      message: `The download client refused "${title}". Choose another release with Manual search on the item page.`,
+    };
   }
   return { message: handOverFailure(title), action: CLIENT_SETTINGS };
 }
@@ -476,6 +483,7 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press): Promise<Pres
     type,
     message: sentences.filter((sentence) => sentence !== null).join(" "),
     action: problem?.action,
+    noReplacement: plan.grabs.length === 0 && held === null,
   };
 }
 

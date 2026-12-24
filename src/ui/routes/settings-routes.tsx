@@ -1091,7 +1091,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         message: repository.isBlocklisted(entry.release_title)
           ? `${entry.release_title} unblocked. It is still blocked by another entry in this list.`
           : `${entry.release_title} unblocked. Nothing was grabbed.`,
-        ...undoAction(token),
+        ...undoAction(token, "Block again"),
       });
     })
     .post("/settings/blocklist/prune", async ({ request }): Promise<Response> => {
