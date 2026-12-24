@@ -146,7 +146,7 @@ export function moveQuality(
   return { ladder: { ...ladder, rungs }, moved: { focus: move, message: position(rungs, name) } };
 }
 
-const BELOW_NEVER = "Below the cutoff: never grabbed on its own";
+const BELOW_NOW = "Below the cutoff: grabbed on its own only when there is no file";
 /** {n} stands for the minutes; the script fills it in too. */
 const BELOW_WAIT = "Below the cutoff: grabbed on its own only when there is no file, after {n} min";
 
@@ -154,7 +154,7 @@ const BELOW_WAIT = "Below the cutoff: grabbed on its own only when there is no f
 function belowNote(delay: string, globalDelay: number): string {
   const own = Math.trunc(Number(delay));
   const minutes = own > 0 ? own : globalDelay;
-  return minutes > 0 ? BELOW_WAIT.replace("{n}", () => String(minutes)) : BELOW_NEVER;
+  return minutes > 0 ? BELOW_WAIT.replace("{n}", () => String(minutes)) : BELOW_NOW;
 }
 
 /** A button that changes the list; it sends the form back without saving. */
@@ -306,15 +306,15 @@ export function ladderFields(options: {
       data-order
       data-global-delay={String(globalDelay)}
       data-below-wait={BELOW_WAIT}
-      data-below-never={BELOW_NEVER}
+      data-below-now={BELOW_NOW}
     >
       <h3 class="card__title" id="qualities-title">
         Qualities
       </h3>
       <p class="form__hint">
-        Best first. A quality that is not in the list is never taken. A delay holds a release below
-        the quality cutoff until it has been seen that long; 0 uses the delay set under Download
-        clients.
+        Best first. A quality that is not in the list is never taken. A release below the quality
+        cutoff is grabbed on its own only when there is no file. A delay holds it until it has been
+        seen that long; 0 uses the delay set under Download clients.
       </p>
       {errors.list === undefined ? undefined : (
         <p class="form__error" role="alert">

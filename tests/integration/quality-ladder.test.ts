@@ -370,7 +370,7 @@ function rows(html: string): { readonly note: string; readonly line: boolean }[]
   }));
 }
 
-const NEVER = "Below the cutoff: never grabbed on its own";
+const NOW = "Below the cutoff: grabbed on its own only when there is no file";
 
 function waits(minutes: number): string {
   return `Below the cutoff: grabbed on its own only when there is no file, after ${String(minutes)} min`;
@@ -401,7 +401,7 @@ describe("the quality cutoff in the list", () => {
       { note: "", line: false },
       { note: "", line: true },
       { note: waits(90), line: false },
-      { note: NEVER, line: false },
+      { note: NOW, line: false },
     ]);
   });
 

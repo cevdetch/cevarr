@@ -1,9 +1,12 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
+/* eslint-disable import/max-dependencies -- the import routes compose the import service and the shared views */
 import { Elysia, type AnyElysia } from "elysia";
 import type { DownloadRow } from "../../core/downloads/types";
+import { BetterFilesError } from "../../core/import/worse-files";
 import type { MusicDeps } from "../../core/modules";
 import { redirectWithFlash } from "../../ui/flash";
 import { htmlPage } from "../../ui/layout";
+import { replaceBetterPage } from "../../ui/replace-better";
 import { errorPage, formValue } from "../../ui/routes/responses";
 import { albumImportPage, nothingToImportPage } from "./import-views";
 import type { MusicService } from "./service";
@@ -31,6 +34,28 @@ export function importRoutes(context: MusicDeps, service: MusicService): AnyElys
       { href: `/music/${String(itemId)}`, label: "Back to album" },
       "/music",
     );
+  }
+
+  /** The files on disk are better than the chosen ones: nothing is replaced without a tick. */
+  function askToReplace(
+    download: DownloadRow,
+    error: BetterFilesError,
+    fields: readonly (readonly [string, string])[],
+  ): Response {
+    const itemId = download.itemId ?? 0;
+    const title = library.findItemById(itemId)?.title ?? "";
+    const base = `/music/${String(itemId)}`;
+    const body = replaceBetterPage({
+      heading: `Import — ${title}`,
+      releaseTitle: download.releaseTitle,
+      reason: error.message,
+      action: `${base}/import`,
+      fields,
+      required: true,
+      backHref: base,
+      backLabel: "Back to album",
+    });
+    return htmlPage(body, { title: "Import album", active: "/music", settings });
   }
 
   function notFound(): Response {
@@ -82,14 +107,15 @@ export function importRoutes(context: MusicDeps, service: MusicService): AnyElys
       if (itemId === 0) {
         return notFound();
       }
-      const asked = Number(formValue(form, "download") ?? "");
-      const download = finished(itemId).find((row) => row.id === asked);
+      const downloadId = Number(formValue(form, "download") ?? "");
+      const download = finished(itemId).find((row) => row.id === downloadId);
       if (download === undefined) {
         return redirectWithFlash(`/music/${String(itemId)}`, {
           type: "error",
           message: "That download is no longer waiting for an import.",
         });
       }
+      const asked = formValue(form, "asked") === "1";
       const given = form.getAll("track").map(String);
       const files = form.getAll("file").map(String);
       const tracks = new Map(files.map((file, index) => [file, given[index] ?? ""]));
@@ -102,12 +128,24 @@ export function importRoutes(context: MusicDeps, service: MusicService): AnyElys
         const { files: placed } = await downloadsService.importDownload(download.id, {
           sourcePath: download.savePath,
           choice: { editionId: edition.id, tracks },
+          replaceBetter: formValue(form, "replaceBetter") === "on",
+          askFirst: !asked,
         });
         return redirectWithFlash(`/music/${String(itemId)}`, {
           type: "success",
           message: `Imported ${String(placed.length)} ${placed.length === 1 ? "file" : "files"}.`,
         });
       } catch (error) {
+        if (error instanceof BetterFilesError && !asked) {
+          return askToReplace(download, error, [
+            ["download", String(download.id)],
+            ["edition", formValue(form, "edition") ?? ""],
+            ...files.flatMap((file, index): [string, string][] => [
+              ["file", file],
+              ["track", given[index] ?? ""],
+            ]),
+          ]);
+        }
         return failed(error, itemId);
       }
     });

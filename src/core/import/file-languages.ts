@@ -5,7 +5,7 @@ import { UNKNOWN_TRACK } from "../releases/audio-standing";
 const MATROSKA = /\.(?:mkv|webm)$/iu;
 
 /** Languages of the audio tracks as they are stored; null when the file cannot be opened. */
-async function languagesOf(path: string): Promise<string | null> {
+export async function languagesOf(path: string): Promise<string | null> {
   if (!MATROSKA.test(path)) {
     return "";
   }

@@ -25,7 +25,7 @@ import { musicRoutes } from "../../src/modules/music/routes";
 import { createMusicService, type MusicService } from "../../src/modules/music/service";
 import { formatDateTime } from "../../src/ui/html";
 import { withShellRoutes } from "../../src/ui/routes";
-import { flac } from "../fixtures/audio";
+import { flac, mp3 } from "../fixtures/audio";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { discardLogLine } from "../fixtures/logs";
@@ -413,6 +413,73 @@ describe("music pages", () => {
 
     await app.post(`${base}/delete`, [["deleteFiles", "on"]]);
     expect(readdirSync(root)).toEqual(["download"]);
+  });
+
+  test("a worse album is imported by hand only when the box is ticked", async () => {
+    const app = boot();
+    await addWith(app, "latest");
+    const { deps } = app;
+    const itemId = app.service.music.listAlbums()[0]?.itemId ?? 0;
+    const base = `/music/${String(itemId)}`;
+    const root = deps.library.findRootFolders("music")[0]?.path ?? "";
+    const client = deps.downloads.createDownloadClient({
+      name: "client",
+      type: "qbittorrent",
+      baseUrl: "http://localhost",
+      username: "",
+      password: "",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+    const finished = (name: string, data: Uint8Array, extension: string): [string, string][] => {
+      const folder = path.join(root, name);
+      mkdirSync(folder);
+      const files = [1, 2].map((number) => `${String(number)}.${extension}`);
+      for (const file of files) {
+        writeFileSync(path.join(folder, file), data);
+      }
+      const { id } = deps.downloads.createDownload({
+        itemId,
+        episodeId: null,
+        indexerId: null,
+        downloadClientId: client.id,
+        releaseTitle: `Depeche Mode - ${name}`,
+        clientId: name,
+        category: "music",
+        status: "completed",
+        size: 1,
+        savePath: folder,
+      });
+      const fields: [string, string][] = [
+        ["download", String(id)],
+        ["edition", "standard"],
+        ...files.flatMap((file, index): [string, string][] => [
+          ["file", file],
+          ["track", `1-${String(index + 1)}`],
+        ]),
+      ];
+      return fields;
+    };
+    const onDisk = (): string[] =>
+      deps.db
+        .query<{ quality: string }, []>("SELECT quality FROM media_files")
+        .all()
+        .map((row) => row.quality);
+    await app.post(`${base}/import`, finished("flac", flac({ seconds: 60 }), "flac"));
+    const fields = finished("mp3", mp3({ seconds: 60 }), "mp3");
+
+    const asked = await text(app.post(`${base}/import`, fields));
+    expect(asked).toContain("What is on disk is better");
+    expect(asked).toContain("Replace the better file");
+    expect(onDisk()).toEqual(["FLAC 16bit", "FLAC 16bit"]);
+
+    const unticked = await app.post(`${base}/import`, [...fields, ["asked", "1"]]);
+    expect(unticked.status).toBe(502);
+    expect(onDisk()).toEqual(["FLAC 16bit", "FLAC 16bit"]);
+
+    await app.post(`${base}/import`, [...fields, ["asked", "1"], ["replaceBetter", "on"]]);
+    expect(onDisk()).toEqual(["MP3 128", "MP3 128"]);
   });
 
   test("what is not in the library is a 404", async () => {

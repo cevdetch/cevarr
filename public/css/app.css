@@ -3816,6 +3816,10 @@
     overflow-wrap: anywhere;
   }
 
+  .facts__value .badge {
+    white-space: normal;
+  }
+
   @media (max-width: 899px) {
     .detail {
       grid-template-columns: minmax(0, 1fr);

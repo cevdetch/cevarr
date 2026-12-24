@@ -1,5 +1,8 @@
 /* eslint-disable import/max-dependencies -- the pages run over the real services */
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import {
   APP_SETTINGS,
   createDownloadRepository,
@@ -269,6 +272,32 @@ describe("grab anyway on the search page", () => {
     expect(rowOf(html, "One.2020.1080p.WEB-DL")).not.toContain("/grab/anyway");
   });
 
+  test("offers no grab for another title, whatever its quality", async () => {
+    const title = 'Two."<b>.2020.1080p.WEB-DL';
+    const harness = boot("movies", [release(title)]);
+    const itemId = harness.add("One");
+
+    const html = await harness.get(`/movies/${String(itemId)}/search?query=one`);
+    const statuses = await Promise.all(
+      ["/movies/grab/anyway", "/movies/grab"].map(async (address) => {
+        const response = await harness.post(address, {
+          itemId: String(itemId),
+          title,
+          link: LINK,
+          override: "1",
+        });
+        return response.status;
+      }),
+    );
+
+    expect(html).toContain("Another title");
+    expect(html).not.toContain("<b>");
+    expect(html).not.toContain('action="/movies/grab"');
+    expect(html).not.toContain('action="/movies/grab/anyway"');
+    expect(statuses).toEqual([409, 409]);
+    expect(harness.grabbed()).toEqual([]);
+  });
+
   test("says so for a release already in the queue", async () => {
     const harness = boot("movies", [release("One.2020")]);
     const itemId = harness.add("One");
@@ -346,6 +375,60 @@ describe("grab anyway on the search page", () => {
     expect(rowOf(html, "Depeche Mode - Violator (1990)")).toContain("/music/grab/anyway");
     expect(rowOf(html, "Depeche Mode - Ultra (1997)")).not.toContain("<form");
     expect(other.status).toBe(409);
+    expect(harness.grabbed()).toEqual([]);
+  });
+});
+
+describe("a release that may be another title", () => {
+  const unsure = "One.More.Chance.1080p.WEB-DL";
+  const other = "Two.2020.1080p.WEB-DL";
+
+  test("is offered to grab anyway, through the confirmation", async () => {
+    const harness = boot("movies", [release(unsure), release(other)]);
+    const itemId = harness.add("One");
+    const fields = { itemId: String(itemId), title: unsure, link: LINK };
+
+    const html = await harness.get(`/movies/${String(itemId)}/search?query=one`);
+    const direct = await harness.post("/movies/grab", fields);
+    const confirm = await harness.post("/movies/grab/anyway", fields);
+    const page = await confirm.text();
+
+    expect(rowOf(html, unsure)).toContain("May be another title");
+    expect(rowOf(html, unsure)).toContain("/movies/grab/anyway");
+    expect(rowOf(html, other)).not.toContain("<form");
+    expect(direct.status).toBe(409);
+    expect(confirm.status).toBe(200);
+    expect(page).toContain("Rejected: May be another title");
+    expect(harness.grabbed()).toEqual([]);
+
+    await harness.post("/movies/grab", { ...fields, override: "1" });
+
+    expect(harness.grabbed()).toHaveLength(1);
+  });
+
+  test("names the profile's reason as well", async () => {
+    const camera = "One.More.Chance.HDCAM.x264-GRP";
+    const harness = boot("movies", [release(camera)]);
+    const itemId = harness.add("One");
+
+    const confirm = await harness.post("/movies/grab/anyway", {
+      itemId: String(itemId),
+      title: camera,
+      link: LINK,
+    });
+
+    expect(await confirm.text()).toMatch(/Rejected: May be another title; [A-Z][^<]+/u);
+  });
+
+  test("leaves another title refused whatever is sent", async () => {
+    const harness = boot("movies", [release(other)]);
+    const itemId = harness.add("One");
+    const fields = { itemId: String(itemId), title: other, link: LINK };
+
+    const confirm = await harness.post("/movies/grab/anyway", fields);
+    const forced = await harness.post("/movies/grab", { ...fields, override: "1" });
+
+    expect([confirm.status, forced.status]).toEqual([409, 409]);
     expect(harness.grabbed()).toEqual([]);
   });
 });
@@ -518,5 +601,95 @@ describe("confirming a grab against the profile", () => {
     harness.add("One");
 
     expect(harness.grabDecision.plan("movies", [release("One.2020")]).grabs).toEqual([]);
+  });
+});
+
+/** The choice to replace a better file, per download. */
+function chosen({ db }: Harness): number[] {
+  return db
+    .query<{ replace_better: number }, []>("SELECT replace_better FROM downloads")
+    .all()
+    .map((row) => row.replace_better);
+}
+
+describe("grabbing a release that is worse than the file on disk", () => {
+  const folders: string[] = [];
+  const title = "One.2020.1080p.WEB-DL";
+  const name = 'One "<b>" (2020).mkv';
+
+  afterEach(() => {
+    for (const folder of folders.splice(0)) {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  function filmOnDisk(): { harness: Harness; itemId: number } {
+    const harness = boot("movies", [release(title)]);
+    const itemId = harness.add("One");
+    const folder = mkdtempSync(path.join(tmpdir(), "cevarr-on-disk-"));
+    folders.push(folder);
+    const filePath = path.join(folder, "one.mkv");
+    writeFileSync(filePath, "film");
+    harness.db
+      .query(
+        "INSERT INTO media_files (item_id, path, relative_path, quality, imported_at) VALUES (?, ?, ?, '1080p BluRay', '')",
+      )
+      .run(itemId, filePath, name);
+    return { harness, itemId };
+  }
+
+  test("offers it only as grab anyway and names the file", async () => {
+    const { harness, itemId } = filmOnDisk();
+
+    const html = await harness.get(`/movies/${String(itemId)}/search?query=one`);
+
+    const row = rowOf(html, title);
+    expect(row).toContain('action="/movies/grab/anyway"');
+    expect(row).toContain("Grab anyway");
+    expect(row).toContain("Worse than the file on disk");
+    expect(row).not.toContain('action="/movies/grab"');
+    expect(html).not.toContain("<b>");
+  });
+
+  test("asks first, then keeps the choice with the download", async () => {
+    const { harness, itemId } = filmOnDisk();
+    const fields = { itemId: String(itemId), title, link: LINK };
+
+    const asked = await harness.post("/movies/grab", fields);
+    const html = await asked.text();
+
+    expect(asked.status).toBe(200);
+    expect(html).toContain("Worse than the file on disk");
+    expect(html).toContain('name="override" value="1"');
+    expect(html).not.toContain("Rejected:");
+    expect(html).not.toContain("<b>");
+    expect(harness.grabbed()).toEqual([]);
+
+    await harness.post("/movies/grab", { ...fields, override: "1" });
+
+    expect(chosen(harness)).toEqual([1]);
+  });
+
+  test("says nothing about the file of another item", async () => {
+    const { harness } = filmOnDisk();
+    const other = harness.add("Two");
+
+    await harness.post("/movies/grab", {
+      itemId: String(other),
+      title: "Two.2020.1080p.WEB-DL",
+      link: LINK,
+    });
+
+    expect(harness.grabbed()).toHaveLength(1);
+    expect(chosen(harness)).toEqual([0]);
+  });
+
+  test("a grab with nothing on disk carries no choice", async () => {
+    const harness = boot("movies", [release(title)]);
+    const itemId = harness.add("One");
+
+    await harness.post("/movies/grab", { itemId: String(itemId), title, link: LINK });
+
+    expect(chosen(harness)).toEqual([0]);
   });
 });

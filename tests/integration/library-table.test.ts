@@ -257,12 +257,13 @@ describe("library table header/body alignment", () => {
     ["/tv", "tv"],
     ["/movies", "movies"],
   ])("%s manual search table exposes Quality and Decision sort keys", async (path, module) => {
+    const named = module === "tv" ? "Breaking Bad.S01E01" : "The.Matrix.2008";
     const { app, db } = bootModule(module as "tv" | "movies", {
       enabled: () => [{ id: 1, name: "Fake Indexer" }],
       search: async () =>
         [
           {
-            title: "Breaking Bad.S01E01.1080p.BluRay",
+            title: `${named}.1080p.BluRay`,
             size: 1_000_000_000,
             seeders: 10,
             leechers: 0,
@@ -275,7 +276,7 @@ describe("library table header/body alignment", () => {
             link: "http://fake/link",
           },
           {
-            title: "Breaking Bad.S01E01.720p.WEB-DL",
+            title: `${named}.720p.WEB-DL`,
             size: 700_000_000,
             seeders: 20,
             leechers: 0,

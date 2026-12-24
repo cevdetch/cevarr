@@ -794,8 +794,9 @@ function profileSummary(
           </table>
         </div>
         <p class="form__hint">
-          A release below the quality cutoff is grabbed on its own only after a delay, when there is
-          no file. A file below it is replaced once a release at or above it appears.
+          A release below the quality cutoff is grabbed on its own only when there is no file, after
+          its delay if it has one. A file below it is replaced once a release at or above it
+          appears.
         </p>
       </details>
     </div>,
@@ -867,6 +868,8 @@ function releaseAction(
   release: LibraryManualSearchPageOptions["results"][number],
 ): string {
   const { accepted, override } = release;
+  // An accepted release that would be a step down is confirmed like a rejected one.
+  const direct = accepted && override !== "offer";
   if (override === "queued") {
     return asString(<span class="text-muted">Already grabbed</span>);
   }
@@ -874,14 +877,14 @@ function releaseAction(
     return asString(<span class="text-muted">—</span>);
   }
   return asString(
-    <form method="post" action={accepted ? `/${module}/grab` : `/${module}/grab/anyway`}>
+    <form method="post" action={direct ? `/${module}/grab` : `/${module}/grab/anyway`}>
       {releaseFields({ ...release, itemId, scope })}
-      {accepted ? undefined : <input name="query" value={escapeHtml(query ?? "")} type="hidden" />}
+      {direct ? undefined : <input name="query" value={escapeHtml(query ?? "")} type="hidden" />}
       <button
         type="submit"
-        class={`button button--small ${accepted ? "button--primary" : "button--ghost"}`}
+        class={`button button--small ${direct ? "button--primary" : "button--ghost"}`}
       >
-        {accepted ? "Grab" : "Grab anyway"}
+        {direct ? "Grab" : "Grab anyway"}
       </button>
     </form>,
   );

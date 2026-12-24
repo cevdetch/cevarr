@@ -143,6 +143,19 @@ function isMark(word: string | undefined): boolean {
   );
 }
 
+/** Whether a word of a release name is about its languages or its subtitles. */
+export function isLanguageWord(word: string): boolean {
+  const plain = withoutAccents(word);
+  return (
+    languageOf(plain) !== null || [MULTI, DUBBED, SUBTITLES].some((pattern) => pattern.test(plain))
+  );
+}
+
+/** A language read only in capitals, which lower case would lose. */
+export function isShortLanguageForm(word: string): boolean {
+  return Object.hasOwn(SHORT_FORMS, word);
+}
+
 /** Reads the audio languages a release title names. */
 export function readReleaseAudio(title: string): ReleaseAudio {
   const words = withoutAccents(behindTitle(title) ?? "").match(/[\p{L}\p{N}]+/gu) ?? [];

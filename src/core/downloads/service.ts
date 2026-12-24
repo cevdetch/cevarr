@@ -26,6 +26,7 @@ import {
   type TorrentInfo,
   TorrentRejectedError,
 } from "./qbittorrent";
+import { BetterFilesError, keptFilesOnDisk } from "../import/worse-files";
 import { AlreadyGrabbedError } from "./already-grabbed-error";
 import { recordBlockedImport } from "./blocked-import";
 import { findNextRelease } from "./retry";
@@ -119,6 +120,8 @@ export interface DownloadService {
     readonly automatic?: boolean;
     /** The reason the profile turned the release down, when it is grabbed anyway. */
     readonly against?: string;
+    /** The admin was told that a file on disk is better, so its import may replace it. */
+    readonly replaceBetter?: boolean;
   }) => Promise<void>;
   readonly retryDownload: (downloadId: number) => Promise<RetryResult>;
   readonly failDownload: (downloadId: number, reason: string) => void;
@@ -291,6 +294,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
 
   async function send(input: Parameters<DownloadService["grab"]>[0]): Promise<void> {
     const { itemId, releaseTitle, link, indexerId = null, episodeId = null, against } = input;
+    const replaceBetter = input.replaceBetter === true;
     const item = library.findItemById(itemId);
     if (item === null || !isLibraryModule(item.module)) {
       return;
@@ -358,6 +362,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       status: "grabbed",
       size: 0,
       savePath: "",
+      replaceBetter,
     });
 
     downloads.createHistory({
@@ -754,7 +759,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   /** The import went through, so the download no longer waits for one. */
   function settleImport(download: DownloadRow): void {
     importFailures.delete(download.id);
-    if (download.error.startsWith(IMPORT_WAITS)) {
+    if (download.error.startsWith(IMPORT_WAITS) || keptFilesOnDisk(download.error)) {
       downloads.updateDownload(download.id, { error: "" });
     }
   }
@@ -794,11 +799,16 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     try {
       result = await importPipeline.importDownload(downloadId, input);
     } catch (error) {
-      recordBlockedImport(
-        { downloads, logger },
-        download,
-        error instanceof Error ? error.message : String(error),
-      );
+      // A pack that is only partly worse is first put to the admin, so nothing is blocked yet.
+      const asks =
+        input.askFirst === true && error instanceof BetterFilesError && error.leftOut < error.total;
+      if (!asks) {
+        recordBlockedImport(
+          { downloads, logger },
+          download,
+          error instanceof Error ? error.message : String(error),
+        );
+      }
       throw error;
     }
     settleImport(download);
@@ -846,7 +856,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       }
       if (importFailures.get(download.id) !== message) {
         importFailures.set(download.id, message);
-        if (message.startsWith(IMPORT_WAITS)) {
+        if (message.startsWith(IMPORT_WAITS) || keptFilesOnDisk(message)) {
           downloads.updateDownload(download.id, { error: message });
         }
         logger.warn("auto import failed", {

@@ -102,6 +102,7 @@ function mapDownloadRow(row: DownloadDbRow): DownloadRow {
     completedAt: row.completed_at ?? null,
     importedAt: row.imported_at ?? null,
     savePath: row.save_path ?? "",
+    replaceBetter: row.replace_better !== 0,
   };
 }
 
@@ -123,6 +124,7 @@ interface DownloadDbRow {
   readonly completed_at: string | null;
   readonly imported_at: string | null;
   readonly save_path: string;
+  readonly replace_better: number;
   readonly updated_at: string;
 }
 
@@ -268,8 +270,8 @@ export function createDownloadRepository(db: Database): DownloadRepository {
       const now = new Date().toISOString();
       const result = db
         .prepare(
-          `INSERT INTO downloads (item_id, episode_id, indexer_id, download_client_id, release_title, client_id, category, status, size, progress, error, grabbed_at, save_path, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?)`,
+          `INSERT INTO downloads (item_id, episode_id, indexer_id, download_client_id, release_title, client_id, category, status, size, progress, error, grabbed_at, save_path, updated_at, replace_better)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?)`,
         )
         .run(
           input.itemId ?? null,
@@ -284,6 +286,7 @@ export function createDownloadRepository(db: Database): DownloadRepository {
           now,
           input.savePath ?? "",
           now,
+          input.replaceBetter === true ? 1 : 0,
         );
       const row = this.findDownload(Number(result.lastInsertRowid));
       if (row === null) {

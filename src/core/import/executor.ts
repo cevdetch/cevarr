@@ -161,6 +161,10 @@ export interface ExecutePlanOptions {
   readonly releaseTitle: string;
   readonly episodeId: number | null;
   readonly settings: { readonly template: string | null };
+  /** Files not taken because what is on disk is better. */
+  readonly leftOut?: number;
+  /** Where the files of the download are, and so where those left out stay. */
+  readonly sourcePath: string;
 }
 
 export interface ExecutePlanResult {
@@ -299,6 +303,9 @@ export async function executePlan(
         requestedMode: mode,
         fileCount: plan.placements.length,
         ...(correctedCount === 0 ? {} : { correctedCount }),
+        ...(options.leftOut === undefined || options.leftOut === 0
+          ? {}
+          : { leftOutCount: options.leftOut, leftOutPath: options.sourcePath }),
       },
     });
     if (replaced.length > 0) {

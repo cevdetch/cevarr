@@ -4,6 +4,7 @@ import { Elysia, type AnyElysia } from "elysia";
 import { AlreadyGrabbedError } from "../core/downloads/already-grabbed-error";
 import { isAlreadyGrabbed } from "../core/downloads/service";
 import { createMediaFilesRepository } from "../core/import/repository";
+import { BetterFilesError, betterFileOnDisk, leftOutSentence } from "../core/import/worse-files";
 import type { Release } from "../core/indexers/types";
 import { libraryFor, type LibraryModule } from "../core/libraries";
 import { removeItem } from "../core/library/removal";
@@ -25,6 +26,7 @@ import {
   type LibraryManualSearchPageOptions,
   type SearchScope,
 } from "./library-views";
+import { replaceBetterPage } from "./replace-better";
 import { errorPage, formValue, page } from "./routes/responses";
 import { timezoneOf } from "./layout";
 
@@ -49,6 +51,8 @@ interface ChosenRelease {
   readonly indexerId: number | null;
   /** The reason the profile turned the release down, when it is grabbed anyway. */
   readonly against?: string;
+  /** Confirmed although a file on disk may be better. */
+  readonly replaceBetter?: boolean;
 }
 
 /**
@@ -239,14 +243,19 @@ function onDiskSentence(db: ItemPagesDeps["db"], { id, module }: ItemRow): strin
   return `On disk: ${described.join("; ")}.`;
 }
 
-/** Whether a rejected release can be grabbed anyway: only when the profile is the reason. */
+/** Whether the admin may grab a release all the same that was turned down for this. */
+function canOverride(refusal: RankedRelease["refusal"] | undefined): boolean {
+  return refusal === "profile" || refusal === "unsureTitle";
+}
+
+/** Whether a rejected release can be grabbed anyway. */
 function overrideOf(
   { downloads }: Pick<ItemPagesDeps, "downloads">,
   itemId: number,
-  { release, refusal }: RankedRelease,
+  { release, refusal, worse }: RankedRelease & { readonly worse: boolean },
 ): "offer" | "queued" | null {
   const link = release.link ?? "";
-  if (refusal !== "profile" || link === "") {
+  if ((!canOverride(refusal) && !worse) || link === "") {
     return null;
   }
   return isAlreadyGrabbed(downloads, { itemId, releaseTitle: release.title, link })
@@ -254,11 +263,22 @@ function overrideOf(
     : "offer";
 }
 
+/** Why a release the profile accepts still has to be confirmed, or null. */
+function worseThanOnDisk(deps: ItemPagesDeps, item: ItemRow, releaseTitle: string): string | null {
+  const file = betterFileOnDisk(deps, item, releaseTitle);
+  if (file === null) {
+    return null;
+  }
+  const quality = file.quality === null ? "" : ` (${file.quality})`;
+  return `Worse than the file on disk: ${file.relativePath}${quality}`;
+}
+
 function rankedResults(
   deps: ItemPagesDeps,
-  { id, module, originalLanguage }: ItemRow,
+  item: ItemRow,
   { found, scope }: { readonly found: readonly Release[]; readonly scope: SearchScope | undefined },
 ): Pick<LibraryManualSearchPageOptions, "results" | "languages"> {
+  const { id, module, originalLanguage } = item;
   const { indexers, grabDecision, releases } = deps;
   const ids = new Map(indexers.enabled().map((row) => [row.name, row.id]));
   const ranked = grabDecision.rank(id, found, scope);
@@ -271,8 +291,9 @@ function rankedResults(
   );
   const results = ranked.map((entry, index) => {
     const { release, parsed, ...verdict } = entry;
+    const worse = verdict.accepted ? worseThanOnDisk(deps, item, release.title) : null;
     return {
-      override: overrideOf(deps, id, entry),
+      override: overrideOf(deps, id, { ...entry, worse: worse !== null }),
       title: release.title,
       resolution: parsed.resolution,
       source: parsed.source,
@@ -283,7 +304,7 @@ function rankedResults(
       maybeLanguages: filter.releases[index]?.maybe ?? [],
       releaseGroup: parsed.releaseGroup,
       accepted: verdict.accepted,
-      reason: verdict.reason,
+      reason: worse ?? verdict.reason,
       customFormatScore: verdict.customFormatScore,
       matchedFormats: verdict.matchedFormats,
       seeders: release.seeders,
@@ -324,7 +345,10 @@ function verdictOn(
   return grabDecision.rank(itemId, [posted], scope)[0];
 }
 
-/** What importing does to the files the item already has. The import compares no quality. */
+/**
+ * What importing does to the files the item already has. A release grabbed after
+ * this was shown may replace a better file.
+ */
 const REPLACE_NOTES: Readonly<Record<LibraryModule, string>> = {
   movies:
     "Importing it replaces the file on disk, even if that file is better. The old file is deleted.",
@@ -339,6 +363,8 @@ interface Confirmation {
   readonly release: ChosenRelease;
   readonly scope: SearchScope | undefined;
   readonly reason: string;
+  /** Whether the profile turns it down; otherwise it is only worse than the file on disk. */
+  readonly rejected: boolean;
   readonly backHref: string;
   readonly query: string;
   readonly onDisk: string;
@@ -386,7 +412,11 @@ function grabAnywayPage(confirmation: Confirmation): string {
         </p>
       )}
       <p class="confirm__text mt-4">{escapeHtml(release.releaseTitle)}</p>
-      <p class="mt-4">Rejected: {escapeHtml(reason)}</p>
+      <p class="confirm__text mt-4">
+        {confirmation.rejected ? "Rejected: " : ""}
+        {escapeHtml(reason)}
+        {confirmation.rejected ? "" : "."}
+      </p>
       <p>
         {escapeHtml(confirmation.onDisk)}
         {confirmation.replaces ? ` ${escapeHtml(REPLACE_NOTES[module])}` : ""}
@@ -542,6 +572,24 @@ export function itemPages(
   const find = finder(context, module);
   const show = (body: string, title: string): Response => page({ settings }, body, title, basePath);
   const notFound = (): Response => itemNotFound(context, module);
+  const askBeforeGrab = (
+    { item, scope, release, query, resultsHref }: GrabForm,
+    { reason, rejected }: Pick<Confirmation, "reason" | "rejected">,
+  ): Response => {
+    const body = grabAnywayPage({
+      module,
+      item,
+      release,
+      scope,
+      reason,
+      rejected,
+      backHref: resultsHref,
+      query,
+      onDisk: scope?.onDisk ?? onDiskSentence(context.db, item),
+      replaces: hasFile(context, item.id, scope),
+    });
+    return show(body, "Grab anyway");
+  };
 
   return new Elysia()
     .post(`${basePath}/:id/monitor`, async ({ request, params }): Promise<Response> => {
@@ -665,16 +713,19 @@ export function itemPages(
       if (form instanceof Response) {
         return form;
       }
-      const { item, scope, release, query, resultsHref } = form;
+      const { item, scope, release, resultsHref } = form;
       const { releaseTitle: title } = release;
       const verdict = verdictOn(context, release, scope);
-      if (verdict?.accepted === true) {
+      const accepted = verdict?.accepted === true;
+      const worse = accepted ? worseThanOnDisk(context, item, title) : null;
+      if (accepted && worse === null) {
         return redirectWithFlash(resultsHref, {
           type: "success",
           message: `"${title}" is accepted now. Grab it from the results.`,
         });
       }
-      if (verdict?.refusal !== "profile" || verdict.reason === null) {
+      const reason = worse ?? (canOverride(verdict?.refusal) ? (verdict?.reason ?? null) : null);
+      if (reason === null) {
         return notGrabbed(context, {
           title,
           reason: verdict?.reason ?? null,
@@ -685,18 +736,7 @@ export function itemPages(
         const conflict = { error: new AlreadyGrabbedError(), title, searchHref: resultsHref };
         return grabFailed(context, conflict);
       }
-      const body = grabAnywayPage({
-        module,
-        item,
-        release,
-        scope,
-        reason: verdict.reason,
-        backHref: resultsHref,
-        query,
-        onDisk: scope?.onDisk ?? onDiskSentence(context.db, item),
-        replaces: hasFile(context, item.id, scope),
-      });
-      return show(body, "Grab anyway");
+      return askBeforeGrab(form, { reason, rejected: !accepted });
     })
     .post(`${basePath}/grab`, async ({ request }): Promise<Response> => {
       const form = await readGrabForm(request, { deps: context, module, scopeOf });
@@ -707,17 +747,23 @@ export function itemPages(
       const { releaseTitle: title } = release;
       const verdict = verdictOn(context, release, scope);
       const rejected = verdict?.accepted !== true;
-      if (rejected && !(override && verdict?.refusal === "profile")) {
+      if (rejected && !(override && canOverride(verdict?.refusal))) {
         return notGrabbed(context, {
           title,
           reason: verdict?.reason ?? null,
           backHref: resultsHref,
         });
       }
+      // The import would refuse a worse file, so the choice is made before the download.
+      const worse = rejected || override ? null : worseThanOnDisk(context, item, title);
+      if (worse !== null) {
+        return askBeforeGrab(form, { reason: worse, rejected: false });
+      }
       try {
         await grab({
           ...release,
           ...(rejected && typeof verdict?.reason === "string" ? { against: verdict.reason } : {}),
+          ...(override && hasFile(context, item.id, scope) ? { replaceBetter: true } : {}),
         });
       } catch (error) {
         logger.error("grab failed", { module, itemId: item.id, title, error: messageOf(error) });
@@ -809,17 +855,40 @@ export function importPages(context: ItemPagesDeps, module: LibraryModule): AnyE
       if (sourcePath === "") {
         return show(item, "Enter the path of the downloaded files.", 400);
       }
+      const asked = formValue(form, "asked") === "1";
+      let leftOut = 0;
       try {
         // A copy can take longer than the server keeps a silent request open.
         server?.timeout(request, 0);
-        await context.downloadsService.importDownload(download.id, { sourcePath });
+        ({ leftOut } = await context.downloadsService.importDownload(download.id, {
+          sourcePath,
+          replaceBetter: formValue(form, "replaceBetter") === "on",
+          askFirst: !asked,
+        }));
       } catch (error) {
+        if (error instanceof BetterFilesError && !asked) {
+          const base = itemPath(module, item.id);
+          const body = replaceBetterPage({
+            heading: `Manual import — ${item.title}`,
+            releaseTitle: download.releaseTitle,
+            reason: error.message,
+            action: `${base}/import`,
+            fields: [
+              ["downloadId", String(download.id)],
+              ["sourcePath", sourcePath],
+            ],
+            required: error.leftOut === error.total,
+            backHref: base,
+            backLabel: `Back to ${libraryFor(module).noun}`,
+          });
+          return page({ settings }, body, "Import", basePath);
+        }
         logger.error("import failed", { module, itemId: item.id, error: messageOf(error) });
         return show(item, `Import failed: ${messageOf(error)}`);
       }
       return redirectWithFlash(itemPath(module, item.id), {
         type: "success",
-        message: `Imported "${item.title}".`,
+        message: `Imported "${item.title}".${leftOutSentence(leftOut, sourcePath)}`,
       });
     });
 }
