@@ -3,6 +3,8 @@
 import { tmdbSearchFailure } from "../../ui/library-views";
 import type { MoviesDeps } from "../../core/modules";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
+import { blockedImports } from "../../core/downloads/blocked-import";
+import { lastSearches } from "../../core/search-outcomes";
 import { hasModulePage, htmlPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
 import {
@@ -390,6 +392,8 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         clientNames: downloadClientNames(context.downloads, itemId),
         subtitles: hasModulePage(context.settings, "/subtitles"),
         timezone: timezoneOf(context.settings),
+        lastSearch: lastSearches(context.db, itemId).item,
+        blocked: blockedImports(context.downloads, itemId),
       });
       return htmlPage(body, {
         title:

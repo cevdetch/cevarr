@@ -11,6 +11,7 @@ import type { ModuleContext } from "./modules";
 import { episodeWords, seasonWords } from "./releases/episode-words";
 import { type GrabPlan, type PlannedGrab, releaseGuid } from "./releases/grab-decision";
 import { createWanted, type GrabTarget, type ReleaseState } from "./releases/wanted";
+import { recordSearch } from "./search-outcomes";
 
 /** Series with more wanted episodes are searched once by title. */
 const EPISODE_QUERY_LIMIT = 5;
@@ -298,7 +299,7 @@ function grabbedSentence(titles: readonly string[]): string | null {
 }
 
 interface Grabs {
-  readonly titles: readonly string[];
+  readonly grabbed: readonly { readonly episodeId: number | null; readonly title: string }[];
   /** Why a planned release was not grabbed. */
   readonly problem: Pick<PressResult, "message" | "action"> | null;
 }
@@ -326,7 +327,7 @@ async function grabAll(
   module: LibraryModule,
   planned: readonly PlannedGrab[],
 ): Promise<Grabs> {
-  const titles: string[] = [];
+  const grabbed: { episodeId: number | null; title: string }[] = [];
   let problem: Grabs["problem"] = null;
   for (const next of planned.slice(0, PRESS_GRAB_LIMIT)) {
     let failure: unknown = null;
@@ -338,7 +339,7 @@ async function grabAll(
       },
     });
     if (release !== null) {
-      titles.push(release.title);
+      grabbed.push({ episodeId: next.target.episodeId, title: release.title });
     } else if (failure !== null) {
       problem = grabProblem(context, failure, next.release.title);
       // A client that does not answer would fail the rest the same way.
@@ -347,7 +348,7 @@ async function grabAll(
       }
     }
   }
-  return { titles, problem };
+  return { grabbed, problem };
 }
 
 /**
@@ -391,12 +392,31 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press): Promise<Pres
     ...wantedQueries(context, item, targets),
   ];
   const searched = await search(context, press, queries.slice(0, PRESS_QUERY_LIMIT));
+  /** Kept after the grabs, so that it never delays or stops one. */
+  const record = (grabbed: Grabs["grabbed"], held: GrabPlan["held"]): void => {
+    recordSearch(context, {
+      itemId: item.id,
+      module,
+      source: "search",
+      targets,
+      found: searched.found,
+      grabbed,
+      held,
+      failed: searched.threw,
+      failedIndexers: searched.failedIndexers,
+      truncated: queries.length > PRESS_QUERY_LIMIT,
+      partial: episodeIds !== undefined,
+    });
+  };
   if (searched.found.length === 0) {
+    record([], []);
     return nothingFound(context, module, searched);
   }
   markSeen(context, searched.found);
   const plan = grabDecision.plan(module, searched.found, { itemId: item.id, episodeIds });
-  const { titles, problem } = await grabAll(context, module, plan.grabs);
+  const { grabbed, problem } = await grabAll(context, module, plan.grabs);
+  record(grabbed, plan.held);
+  const titles = grabbed.map((entry) => entry.title);
 
   const waiting = plan.grabs.length - PRESS_GRAB_LIMIT;
   const held = heldSentence(plan.held);

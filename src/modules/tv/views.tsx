@@ -17,6 +17,9 @@ import {
   librarySectionHead,
   subtitlesCell,
 } from "../../ui/library-views";
+import { blockedImportFacts, episodeSearchNote, lastSearchFact } from "../../ui/search-outcome";
+import type { BlockedImport } from "../../core/downloads/blocked-import";
+import type { LastSearch } from "../../core/search-outcomes";
 import type { EpisodeDetail, EpisodeState, SeasonDetail } from "./service";
 
 export function seriesAddPage(tmdbApiKeyMasked: string, query?: string | null): string {
@@ -364,11 +367,17 @@ function searchAndGrabForm(
   );
 }
 
-function episodeRow(
-  item: SeriesDetailPage["item"],
-  season: SeasonDetail,
-  episode: EpisodeDetail,
-): string {
+/** The series whose seasons and episodes are listed. */
+interface ListedSeries {
+  readonly item: SeriesDetailPage["item"];
+  /** The last searches of the episodes that are still wanted. */
+  readonly searches: ReadonlyMap<number, LastSearch>;
+  readonly timezone: string;
+}
+
+function episodeRow(series: ListedSeries, season: SeasonDetail, episode: EpisodeDetail): string {
+  const { item } = series;
+  const search = episode.state === "missing" ? series.searches.get(episode.id) : undefined;
   const code = `S${twoDigits(season.seasonNumber)}E${twoDigits(episode.episodeNumber)}`;
   const title = episode.title === "" ? `Episode ${String(episode.episodeNumber)}` : episode.title;
   const [tone, label] = STATE_BADGES[episode.state];
@@ -395,6 +404,7 @@ function episodeRow(
         {explained ? (
           <span class="table__sub">{unwatchedReason(item.monitor, season.monitored)}</span>
         ) : undefined}
+        {search === undefined ? undefined : episodeSearchNote(search, series.timezone)}
       </td>
       <td class={files === "" ? "episodes__files episodes__files--none" : "episodes__files"}>
         {files === "" ? "—" : files}
@@ -430,7 +440,8 @@ export function seasonCounts({ episodes, onDiskCount, missingCount }: SeasonDeta
 }
 
 /** The form is outside the details so that no control sits inside the summary. */
-function seasonBlock(item: SeriesDetailPage["item"], season: SeasonDetail, open: boolean): string {
+function seasonBlock(series: ListedSeries, season: SeasonDetail, open: boolean): string {
+  const { item } = series;
   const specials = season.seasonNumber === 0;
   const named = season.title === "" ? `Season ${String(season.seasonNumber)}` : season.title;
   const title = specials ? "Specials" : named;
@@ -477,7 +488,7 @@ function seasonBlock(item: SeriesDetailPage["item"], season: SeasonDetail, open:
                 </tr>
               </thead>
               <tbody>
-                {season.episodes.map((episode) => episodeRow(item, season, episode)).join("")}
+                {season.episodes.map((episode) => episodeRow(series, season, episode)).join("")}
               </tbody>
             </table>
           </div>
@@ -496,12 +507,21 @@ export function seriesDetailPage(options: {
   readonly timezone: string;
   /** A season to show open whatever its state. */
   readonly openSeasonId?: number;
+  readonly lastSearch: LastSearch | null;
+  /** The last searches of the episodes that are still wanted. */
+  readonly episodeSearches: ReadonlyMap<number, LastSearch>;
+  readonly blocked: readonly BlockedImport[];
 }): string {
   const { detail, error, subtitles = false, timezone } = options;
   const { item, series, seasons, qualityProfile, mediaFiles, history } = detail;
 
+  const listed = { item, searches: options.episodeSearches, timezone };
+  // One episode downloading does not make the rest any less missing.
+  const missing = seasons.some((season) => season.missingCount > 0);
+  // After a search for single episodes only, their rows say what it came to.
+  const searchShown = options.lastSearch !== null || options.episodeSearches.size === 0;
   const seasonList = seasons
-    .map((season) => seasonBlock(item, season, season.open || season.id === options.openSeasonId))
+    .map((season) => seasonBlock(listed, season, season.open || season.id === options.openSeasonId))
     .join("");
 
   const fileRows = mediaFiles
@@ -582,6 +602,8 @@ export function seriesDetailPage(options: {
           <div class="facts">
             <span class="facts__label">Status</span>
             <span class="facts__value">{badge(item.status)}</span>
+            {missing && searchShown ? lastSearchFact(options.lastSearch, timezone) : undefined}
+            {blockedImportFacts(options.blocked, `/tv/${String(item.id)}/import`)}
             <span class="facts__label">Monitoring</span>
             <span class="facts__value">{item.monitor ? "Monitored" : "Unmonitored"}</span>
             <span class="facts__label">Network</span>

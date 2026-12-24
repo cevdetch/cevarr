@@ -5,6 +5,7 @@ import type { Release } from "./indexers/types";
 import { findMonitoredItems } from "./library/repository";
 import { releaseGuid } from "./releases/grab-decision";
 import { grabPlanned, markSeen, searchAll, wantedQueries } from "./search-and-grab";
+import { recordSearch } from "./search-outcomes";
 
 export interface RssSyncStats {
   readonly indexersPolled: number;
@@ -125,9 +126,15 @@ async function backlogSearch(
     cursor.lastItemId = item.id;
     itemsSearched += 1;
 
+    let failed = false;
+    const failedIndexers = new Set<string>();
     const found = await searchAll(context, module, {
       queries: wantedQueries(context, item, targets),
+      onFailure: ({ name }) => {
+        failedIndexers.add(name);
+      },
       onError: (error) => {
+        failed = true;
         context.logger.error("backlog search failed", {
           item: item.id,
           title: item.title,
@@ -140,14 +147,28 @@ async function backlogSearch(
 
     const plan = grabDecision.plan(module, found, { itemId: item.id });
     delayed += plan.held.length;
+    const taken: { episodeId: number | null; title: string }[] = [];
     for (const planned of plan.grabs) {
       if (grabbed >= BACKLOG_GRAB_LIMIT) {
         break;
       }
-      if ((await grabPlanned(context, module, planned)) !== null) {
+      const release = await grabPlanned(context, module, planned);
+      if (release !== null) {
         grabbed += 1;
+        taken.push({ episodeId: planned.target.episodeId, title: release.title });
       }
     }
+    recordSearch(context, {
+      itemId: item.id,
+      module,
+      source: "backlog",
+      targets,
+      found,
+      grabbed: taken,
+      held: plan.held,
+      failed,
+      failedIndexers,
+    });
   }
 
   return { itemsSearched, releasesFound, grabbed, delayed };

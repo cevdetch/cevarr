@@ -340,6 +340,22 @@ describe("music pages", () => {
     expect(search.headers.get("location")).toBe(base);
   });
 
+  test("the album page keeps what Search and grab came to", async () => {
+    const app = boot();
+    app.deps.db
+      .query(
+        "INSERT INTO indexers (name, url, priority, media_scope, enabled, rate_limit_ms, created_at, updated_at) VALUES ('Fake', 'http://127.0.0.1:1', 0, 'both', 1, 0, '2020-01-05', '2020-01-05')",
+      )
+      .run();
+    await addWith(app, "latest");
+    await app.service.settled();
+    const base = `/music/${String(app.service.music.listAlbums()[0]?.itemId ?? 0)}`;
+    // The search that follows adding an album is not kept.
+    expect(await text(app.get(base))).toContain("No search recorded yet.");
+    await app.post(`${base}/auto-search`);
+    expect(await text(app.get(base))).toMatch(/Last search [^<]+: no releases found\./u);
+  });
+
   test("a finished download is given to its tracks by hand", async () => {
     const app = boot();
     await addWith(app, "latest");

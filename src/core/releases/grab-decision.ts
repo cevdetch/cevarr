@@ -69,6 +69,11 @@ export interface GrabDecision {
    * check; a release that is not the album is turned down with the reason.
    */
   readonly rank: (itemId: number, releases: readonly Release[]) => readonly RankedRelease[];
+  /** The releases of one episode each, by the episode of a series they name. */
+  readonly releasesByEpisode: (
+    itemId: number,
+    releases: readonly Release[],
+  ) => ReadonlyMap<number, readonly Release[]>;
   /** What to search indexers for to find an item. */
   readonly queries: ReleaseMatcher["queries"];
   /** Best stand-in for a failed download, or null. */
@@ -317,6 +322,29 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       .toSorted((left, right) => Number(right.accepted) - Number(left.accepted));
   }
 
+  function releasesByEpisode(
+    itemId: number,
+    found: readonly Release[],
+  ): ReadonlyMap<number, readonly Release[]> {
+    const byEpisode = new Map<number, Release[]>();
+    const item = library.findItemById(itemId);
+    if (item === null || !isByEpisode(item) || !isLibraryModule(item.module)) {
+      return byEpisode;
+    }
+    const series = loadSeries(library, itemId);
+    const matcher = createReleaseMatcher({ music, library, releases });
+    for (const release of found) {
+      if (isMultiEpisode(release.title) || matcher.find(release, [item], item.module) === null) {
+        continue;
+      }
+      const episodeId = episodeIdFor(series, release.title);
+      if (episodeId !== null) {
+        byEpisode.set(episodeId, [...(byEpisode.get(episodeId) ?? []), release]);
+      }
+    }
+    return byEpisode;
+  }
+
   function replacement(itemId: number, replacementOptions: ReplacementOptions): Release | null {
     const { currentTitle, releases: found, excludeTitles } = replacementOptions;
     const item = library.findItemById(itemId);
@@ -353,6 +381,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     wantedTargets: wanted.targets,
     plan,
     rank,
+    releasesByEpisode,
     queries: (item, about) =>
       createReleaseMatcher({ music, library, releases }).queries(item, about),
     replacement,

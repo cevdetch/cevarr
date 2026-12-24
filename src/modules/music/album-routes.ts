@@ -7,6 +7,8 @@ import type { ItemRow } from "../../core/library/repository";
 import type { MusicDeps } from "../../core/modules";
 import type { AlbumRow } from "../../core/music/repository";
 import { createWanted } from "../../core/releases/wanted";
+import { blockedImports } from "../../core/downloads/blocked-import";
+import { lastSearches } from "../../core/search-outcomes";
 import { redirectWithFlash } from "../../ui/flash";
 import { htmlPage, timezoneOf } from "../../ui/layout";
 import { downloadClientNames, itemNotFound, itemPages } from "../../ui/item-pages";
@@ -116,6 +118,8 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         query: grabDecision.queries(item)[0] ?? item.title,
         waiting: downloads.listDownloads({ itemId: item.id, status: "completed" }),
         timezone: timezoneOf(settings),
+        lastSearch: lastSearches(context.db, item.id).item,
+        blocked: blockedImports(downloads, item.id),
       });
       return show(body, item.year === null ? item.title : `${item.title} (${String(item.year)})`);
     })
@@ -200,7 +204,9 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
       if (found === null) {
         return notFound();
       }
-      const { grabbed, reason } = await service.searchAlbum(found.item.id);
+      const { grabbed, reason } = await service.searchAlbum(found.item.id, {
+        record: true,
+      });
       return redirectWithFlash(`/music/${String(found.item.id)}`, {
         type: grabbed === null ? "info" : "success",
         message: grabbed === null ? reason : `Grabbed ${grabbed}.`,

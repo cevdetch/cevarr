@@ -4,6 +4,8 @@ import { tmdbSearchFailure } from "../../ui/library-views";
 import type { TvDeps } from "../../core/modules";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
 import { createWanted } from "../../core/releases/wanted";
+import { blockedImports } from "../../core/downloads/blocked-import";
+import { lastSearches } from "../../core/search-outcomes";
 import { hasModulePage, htmlPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
 import {
@@ -437,7 +439,19 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       if (detail === null) {
         return itemNotFound(context, "tv");
       }
+      const searches = lastSearches(context.db, itemId);
+      const wanted = new Set(
+        createWanted({ db: context.db })
+          .targets(itemId)
+          .filter((target) => target.upgradeFrom === null)
+          .map((target) => target.episodeId),
+      );
       const body = seriesDetailPage({
+        lastSearch: searches.item,
+        episodeSearches: new Map(
+          [...searches.episodes].filter(([episodeId]) => wanted.has(episodeId)),
+        ),
+        blocked: blockedImports(context.downloads, itemId),
         detail,
         error: null,
         clientNames: downloadClientNames(context.downloads, itemId),

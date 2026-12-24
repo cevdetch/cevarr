@@ -27,6 +27,7 @@ import {
   TorrentRejectedError,
 } from "./qbittorrent";
 import { AlreadyGrabbedError } from "./already-grabbed-error";
+import { recordBlockedImport } from "./blocked-import";
 import { findNextRelease } from "./retry";
 import { isLibraryModule } from "../libraries";
 
@@ -770,7 +771,17 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       throw new Error("Imports are not set up.");
     }
     const download = requireDownload(downloadId);
-    const result = await importPipeline.importDownload(downloadId, input);
+    let result: ImportResult;
+    try {
+      result = await importPipeline.importDownload(downloadId, input);
+    } catch (error) {
+      recordBlockedImport(
+        { downloads, logger },
+        download,
+        error instanceof Error ? error.message : String(error),
+      );
+      throw error;
+    }
     settleImport(download);
     const client = downloads.findDownloadClient(download.downloadClientId);
     if (client !== null && removesImportedTorrents()) {
@@ -797,17 +808,23 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       return;
     }
     const sourcePath = torrentSourcePath(client.pathMapping, torrent);
+    let imported = false;
     try {
       if (sourcePath === null) {
         throw new Error("The torrent has no folder of its own; import it manually");
       }
       const result = await importPipeline.importDownload(download.id, { sourcePath });
+      imported = true;
       settleImport(download);
       if (removesImportedTorrents()) {
         await cleanupImportedTorrent(download, client, result);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      // An error after the import, such as from the client, blocks nothing.
+      if (!imported) {
+        recordBlockedImport({ downloads, logger }, download, message);
+      }
       if (importFailures.get(download.id) !== message) {
         importFailures.set(download.id, message);
         if (message.startsWith(IMPORT_WAITS)) {

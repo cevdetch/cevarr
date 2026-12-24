@@ -35,6 +35,7 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = {
   upgrade: "Upgraded",
   retry: "Retried",
   failure: "Failed",
+  blocked: "Import blocked",
 };
 
 /** What happened, in words. */
@@ -93,6 +94,14 @@ export function historyDetails(
       const next = dataString(data, "next");
       if (next !== undefined) {
         summary.push(`with “${next}”`);
+      }
+      break;
+    }
+    case "blocked": {
+      summary.push(`Import blocked: ${queueErrorCategory(dataString(data, "reason") ?? null)}`);
+      const release = dataString(data, "releaseTitle");
+      if (release !== undefined) {
+        summary.push(`“${release}”`);
       }
       break;
     }

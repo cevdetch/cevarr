@@ -17,6 +17,9 @@ import {
   librarySectionHead,
   subtitlesCell,
 } from "../../ui/library-views";
+import { blockedImportFacts, lastSearchFact } from "../../ui/search-outcome";
+import type { BlockedImport } from "../../core/downloads/blocked-import";
+import type { LastSearch } from "../../core/search-outcomes";
 
 export function movieAddPage(tmdbApiKeyMasked: string, query?: string | null): string {
   return libraryAddPage("movies", tmdbApiKeyMasked, query ?? null);
@@ -251,6 +254,8 @@ export function movieDetailPage(options: {
   /** Set while the subtitles module is active. */
   readonly subtitles?: boolean;
   readonly timezone: string;
+  readonly lastSearch: LastSearch | null;
+  readonly blocked: readonly BlockedImport[];
 }): string {
   const { detail, error, subtitles = false, timezone } = options;
   const { item, movie, qualityProfile, mediaFiles, history } = detail;
@@ -331,6 +336,8 @@ export function movieDetailPage(options: {
           <div class="facts">
             <span class="facts__label">Status</span>
             <span class="facts__value">{badge(item.status)}</span>
+            {item.status === "wanted" ? lastSearchFact(options.lastSearch, timezone) : undefined}
+            {blockedImportFacts(options.blocked, `/movies/${String(item.id)}/import`)}
             <span class="facts__label">Monitoring</span>
             <span class="facts__value">{item.monitor ? "Monitored" : "Unmonitored"}</span>
             <span class="facts__label">Studio</span>

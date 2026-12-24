@@ -13,7 +13,8 @@ import {
   type Follow,
   type MusicRepository,
 } from "../../core/music/repository";
-import { releaseGuid } from "../../core/releases/grab-decision";
+import { type GrabPlan, releaseGuid } from "../../core/releases/grab-decision";
+import { recordSearch } from "../../core/search-outcomes";
 
 /** Which albums a new artist starts with. */
 export type FirstAlbums = "none" | "albums" | "latest";
@@ -44,7 +45,11 @@ export interface MusicService {
   readonly pinEdition: (itemId: number, editionId: string) => Promise<boolean>;
   /** Back to the edition Cevarr picks itself. */
   readonly unpinEdition: (itemId: number) => Promise<void>;
-  readonly searchAlbum: (itemId: number) => Promise<SearchOutcome>;
+  /** With `record`, what the search came to is kept for the album page. */
+  readonly searchAlbum: (
+    itemId: number,
+    options?: { readonly record: boolean },
+  ) => Promise<SearchOutcome>;
   /** Albums that were added but whose tracks were never read. */
   readonly loadMissing: (limit: number) => Promise<number>;
   /** Resolves when nothing is being read in the background. */
@@ -95,24 +100,41 @@ export function createMusicService(context: MusicDeps): MusicService {
     }
   }
 
-  async function searchAlbum(itemId: number): Promise<SearchOutcome> {
+  async function searchAlbum(
+    itemId: number,
+    options?: { readonly record: boolean },
+  ): Promise<SearchOutcome> {
     const item = library.findItemById(itemId);
-    if (item === null || grabDecision.wantedTargets(itemId).length === 0) {
+    const targets = item === null ? [] : grabDecision.wantedTargets(itemId);
+    if (item === null || targets.length === 0) {
       return { grabbed: null, reason: "Nothing is wanted for this album right now." };
     }
+    const failedIndexers = new Set<string>();
+    let searched: readonly Release[] | undefined;
+    let waitingFor: GrabPlan["held"] = [];
+    let taken: string | undefined;
     try {
       const results = await Promise.all(
         grabDecision.queries(item).map(async (query) => {
-          const page = await context.indexers.search({ query, mediaType: "music" });
+          const page = await context.indexers.search({
+            query,
+            mediaType: "music",
+            onFailure: ({ name }) => {
+              failedIndexers.add(name);
+            },
+          });
           return page;
         }),
       );
       const found = results.flat();
+      searched = found;
       markSeen(found);
       const { grabs, held } = grabDecision.plan("music", found, { itemId });
+      waitingFor = held;
       const [planned] = grabs;
       if (planned !== undefined) {
         const grabbed = await grabIfStillWanted(context, planned);
+        taken = grabbed?.title;
         return grabbed === null
           ? { grabbed: null, reason: "Another download for this album is under way." }
           : { grabbed: grabbed.title, reason: "" };
@@ -129,6 +151,20 @@ export function createMusicService(context: MusicDeps): MusicService {
     } catch (error) {
       logger.error("album search failed", { itemId, error: messageOf(error) });
       return { grabbed: null, reason: "The search or the grab failed. The log says why." };
+    } finally {
+      if (options?.record === true) {
+        recordSearch(context, {
+          itemId,
+          module: "music",
+          source: "search",
+          targets,
+          found: searched ?? [],
+          grabbed: taken === undefined ? [] : [{ episodeId: null, title: taken }],
+          held: waitingFor,
+          failed: searched === undefined,
+          failedIndexers,
+        });
+      }
     }
   }
 
