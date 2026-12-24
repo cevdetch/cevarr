@@ -10,6 +10,8 @@ import {
   timeElement,
 } from "./html";
 import { libraryFor, type LibraryModule } from "../core/libraries";
+import { sinceLabel } from "../modules/downloads/display";
+import { TmdbError } from "../core/metadata/types";
 
 /** Words of the shared pages that differ between libraries. */
 const WORDS: Record<
@@ -407,7 +409,21 @@ export function libraryAddPage(
   );
 }
 
-export function libraryAddErrorPage(module: LibraryModule, message: string): string {
+/** Says why a TMDB search failed, without repeating anything the request carried. */
+export function tmdbSearchFailure(error: unknown): string {
+  if (!(error instanceof TmdbError)) {
+    return "TMDB could not be reached. Check the connection and try again.";
+  }
+  return error.isInvalidKey
+    ? "TMDB did not accept the API key, or none is set."
+    : "TMDB could not complete the search. Try again later.";
+}
+
+export function libraryAddErrorPage(
+  module: LibraryModule,
+  message: string,
+  query: string | null = null,
+): string {
   const itemLabel = module === "tv" ? "series" : "movie";
   return asString(
     <article class="card">
@@ -417,10 +433,38 @@ export function libraryAddErrorPage(module: LibraryModule, message: string): str
       <p class="form__error" role="alert">
         {escapeHtml(message)}
       </p>
+      {query === null ? undefined : (
+        <form method="get" action={`/${module}/add`} class="form form--wide mt-4" role="search">
+          <div class="form__field">
+            <label class="form__label" for="query">
+              {itemLabel.charAt(0).toUpperCase() + itemLabel.slice(1)} name
+            </label>
+            <input
+              id="query"
+              name="query"
+              class="form__control"
+              type="search"
+              required
+              autocomplete="off"
+              value={escapeHtml(query)}
+            />
+          </div>
+          <div class="form__actions">
+            <button type="submit" class="button button--primary">
+              Search again
+            </button>
+            <a href="/settings?section=metadata" class="button">
+              Metadata settings
+            </a>
+          </div>
+        </form>
+      )}
       <div class="form__actions">
-        <a href={`/${module}/add`} class="button button--primary">
-          Try another search
-        </a>
+        {query === null ? (
+          <a href={`/${module}/add`} class="button button--primary">
+            Try another search
+          </a>
+        ) : undefined}
         <a href={`/${module}`} class="button button--ghost">
           Back to {module === "tv" ? "TV" : "movies"}
         </a>
@@ -555,10 +599,29 @@ export interface LibraryManualSearchPageOptions {
     readonly qualities: readonly { readonly resolution: string; readonly source: string }[];
     readonly cutoff: number;
   } | null;
+  /** What the item's files are now, in a sentence. */
+  readonly onDisk: string;
 }
 
-/** Works in the browser, as another request would ask the indexers again. */
-function languageFilter({
+const SORT_CHOICES: readonly (readonly [string, string])[] = [
+  ["", "Best match"],
+  ["size:desc", "Largest first"],
+  ["size:asc", "Smallest first"],
+  ["published:desc", "Newest first"],
+  ["published:asc", "Oldest first"],
+  ["score:desc", "Highest score"],
+  ["score:asc", "Lowest score"],
+  ["seeders:desc", "Most seeders"],
+  ["seeders:asc", "Fewest seeders"],
+  ["peers:desc", "Most peers"],
+  ["peers:asc", "Fewest peers"],
+  ["quality:desc", "Highest quality"],
+  ["quality:asc", "Lowest quality"],
+  ["decision:desc", "Accepted first"],
+  ["decision:asc", "Rejected first"],
+];
+
+function languageChips({
   languages,
   results,
 }: Pick<LibraryManualSearchPageOptions, "languages" | "results">): string | undefined {
@@ -567,23 +630,140 @@ function languageFilter({
   }
   const chips = [{ key: "", label: "All", count: results.length }, ...languages];
   return asString(
-    <div class="language-filter" data-language-filter="release-details" hidden>
-      <div class="chips" role="group" aria-label="Filter by language">
-        {chips.map(({ key, label, count }) =>
-          asString(
-            <button
-              type="button"
-              class="chip"
-              data-language={escapeHtml(key)}
-              aria-pressed={key === "" ? "true" : "false"}
-            >
-              {escapeHtml(label)} <span class="chip__count">{String(count)}</span>
-            </button>,
-          ),
-        )}
-      </div>
-      <p class="form__hint" role="status" data-language-status></p>
+    <div class="chips" role="group" aria-label="Filter by language">
+      {chips.map(({ key, label, count }) =>
+        asString(
+          <button
+            type="button"
+            class="chip"
+            data-language={escapeHtml(key)}
+            aria-pressed={key === "" ? "true" : "false"}
+          >
+            {escapeHtml(label)} <span class="chip__count">{String(count)}</span>
+          </button>,
+        ),
+      )}
     </div>,
+  );
+}
+
+/** Works in the browser, as another request would ask the indexers again. */
+function releaseTools(
+  options: Pick<LibraryManualSearchPageOptions, "languages" | "results">,
+): string | undefined {
+  if (options.results.length === 0) {
+    return undefined;
+  }
+  return asString(
+    <div class="release-tools" data-release-tools="release-details" hidden>
+      {languageChips(options)}
+      <div class="release-tools__fields">
+        <div class="form__field">
+          <label class="form__label" for="release-text">
+            Filter titles
+          </label>
+          <input
+            id="release-text"
+            class="form__control"
+            type="search"
+            autocomplete="off"
+            data-release-text
+          />
+        </div>
+        <div class="form__field">
+          <label class="form__label" for="release-sort">
+            Sort by
+          </label>
+          <select id="release-sort" class="form__control" data-release-sort>
+            {SORT_CHOICES.map(([value, label]) => asString(<option value={value}>{label}</option>))}
+          </select>
+        </div>
+        <label class="release-tools__check">
+          <input type="checkbox" data-release-hide-rejected /> Hide rejected
+        </label>
+      </div>
+      <p class="form__hint" role="status" data-release-count></p>
+    </div>,
+  );
+}
+
+/** The profile in one sentence, with the ranked table behind a disclosure. */
+function profileSummary(
+  module: LibraryModule,
+  profile: LibraryManualSearchPageOptions["profile"],
+): string {
+  if (profile === null) {
+    return asString(
+      <p class="text-muted mt-4">
+        No quality profile assigned to this item. Add one in settings to rank releases.
+      </p>,
+    );
+  }
+  const names = profile.qualities.map(({ resolution, source }) =>
+    escapeHtml(`${resolution} ${source}`),
+  );
+  const cutoff = names[profile.cutoff] ?? `rank ${String(profile.cutoff + 1)}`;
+  return asString(
+    <div class="profile-summary mt-4">
+      <p>
+        Quality profile: <strong>{escapeHtml(profile.name)}</strong>. Allowed, in order:{" "}
+        {names.join(", ")}. Cutoff: {cutoff}.
+      </p>
+      <details>
+        <summary>Profile details</summary>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th class="table__num">#</th>
+                <th>{libraryFor(module).qualityLabels.resolution}</th>
+                <th>{libraryFor(module).qualityLabels.source}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {profile.qualities.map((quality, index) =>
+                asString(
+                  <tr>
+                    <td class="table__num table__mono">{String(index + 1)}</td>
+                    <td>{escapeHtml(quality.resolution)}</td>
+                    <td>{escapeHtml(quality.source)}</td>
+                  </tr>,
+                ),
+              )}
+            </tbody>
+          </table>
+        </div>
+        <p class="form__hint">
+          Releases below the cutoff are upgraded when a better match appears.
+        </p>
+      </details>
+    </div>,
+  );
+}
+
+function sortHeader(key: string, label: string, classes = "table__num"): string {
+  return asString(
+    <th class={classes} aria-sort="none">
+      <button type="button" class="sort-button" data-sort-key={key}>
+        {label}{" "}
+        <span class="sort-arrow" aria-hidden="true">
+          ↕
+        </span>
+      </button>
+    </th>,
+  );
+}
+
+function publishedCell(publishDate: string | null, timezone: string): string {
+  const time = publishDate === null ? Number.NaN : Date.parse(publishDate);
+  const known = publishDate !== null && Number.isFinite(time);
+  return asString(
+    <td class="table__num" data-sort-value={known ? String(time) : ""}>
+      {known ? timeElement(publishDate, timezone) : "—"}
+      {known
+        ? asString(<span class="table__sub">{sinceLabel(publishDate, Date.now())}</span>)
+        : undefined}
+    </td>,
   );
 }
 
@@ -603,33 +783,38 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
   const rows = results
     .map((release) =>
       asString(
-        <tr data-languages={escapeHtml(release.languageKeys.join(" "))}>
-          <td>
+        <tr
+          data-languages={escapeHtml(release.languageKeys.join(" "))}
+          data-title={escapeHtml(release.title)}
+        >
+          <td class="table__title">
             <div class="table__long">
               {escapeHtml(release.title)}
               {languageLine(release.language, release.maybeLanguages)}
             </div>
           </td>
-          <td>
-            <span data-sort-value={release.resolution ?? ""}>
-              {escapeHtml(release.resolution ?? "—")}
-            </span>
+          <td data-sort-value={escapeHtml(release.resolution ?? "")}>
+            {escapeHtml(release.resolution ?? "—")}
             <span class="table__sub">{escapeHtml(release.source ?? "—")}</span>
           </td>
-          <td class="table__num table__mono">{formatBytes(release.size)}</td>
-          <td>
-            {escapeHtml(release.indexer)}
-            {release.publishDate === null ? undefined : (
-              <span class="table__sub">{timeElement(release.publishDate, options.timezone)}</span>
-            )}
+          <td
+            class="table__num table__mono"
+            data-sort-value={release.size > 0 ? String(release.size) : ""}
+          >
+            {release.size > 0 ? formatBytes(release.size) : "—"}
           </td>
-          <td>
-            <span data-sort-value={release.accepted ? "1" : "0"}>
+          {publishedCell(release.publishDate, options.timezone)}
+          <td>{escapeHtml(release.indexer)}</td>
+          <td class="table__num table__mono" data-sort-value={String(release.seeders)}>
+            {String(release.seeders)}
+          </td>
+          <td data-sort-value={release.accepted ? "1" : "0"}>
+            <span data-rejected={release.accepted ? undefined : ""}>
               {release.accepted ? badge("available", "Accepted") : badge("failed", "Rejected")}
-              {release.reason === null ? undefined : (
-                <span class="table__sub">{escapeHtml(release.reason)}</span>
-              )}
             </span>
+            {release.reason === null ? undefined : (
+              <span class="table__sub">{escapeHtml(release.reason)}</span>
+            )}
           </td>
           <td
             class="table__num table__mono table__detail"
@@ -639,12 +824,6 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             {release.matchedFormats.length === 0 ? undefined : (
               <span class="table__sub">{escapeHtml(release.matchedFormats.join(", "))}</span>
             )}
-          </td>
-          <td
-            class="table__num table__mono table__detail"
-            data-sort-value={String(release.seeders)}
-          >
-            {String(release.seeders)}
           </td>
           <td class="table__num table__mono table__detail" data-sort-value={String(release.peers)}>
             {String(release.peers)}
@@ -684,44 +863,6 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
     )
     .join("");
 
-  const qualityLadder =
-    profile === null
-      ? asString(
-          <p class="text-muted">
-            No quality profile assigned to this item. Add one in settings to rank releases.
-          </p>,
-        )
-      : asString(
-          <>
-            <div class="table-wrap">
-              <table class="table">
-                <thead>
-                  <tr>
-                    <th class="table__num">#</th>
-                    <th>{libraryFor(module).qualityLabels.resolution}</th>
-                    <th>{libraryFor(module).qualityLabels.source}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {profile.qualities.map((quality, index) =>
-                    asString(
-                      <tr>
-                        <td class="table__num table__mono">{String(index + 1)}</td>
-                        <td>{escapeHtml(quality.resolution)}</td>
-                        <td>{escapeHtml(quality.source)}</td>
-                      </tr>,
-                    ),
-                  )}
-                </tbody>
-              </table>
-            </div>
-            <p class="form__hint">
-              Cutoff: rank {String(profile.cutoff + 1)}. Releases below the cutoff are upgraded when
-              a better match appears.
-            </p>
-          </>,
-        );
-
   return asString(
     <article class="card">
       {librarySectionHead(itemTitle, "Operations / Search")}
@@ -733,7 +874,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
       <form
         method="get"
         action={`/${module}/${String(itemId)}/search`}
-        class="form form--wide mt-4"
+        class="form form--wide release-search mt-4"
         role="search"
       >
         <div class="form__field">
@@ -759,12 +900,19 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
           </button>
         </div>
       </form>
-      <h3 class="form__legend mt-4">
-        Quality profile{profile === null ? "" : `: ${escapeHtml(profile.name)}`}
-      </h3>
-      {qualityLadder}
+      <p class="mt-4">{escapeHtml(options.onDisk)}</p>
+      {profileSummary(module, profile)}
       <h3 class="form__legend mt-4">Releases</h3>
-      {languageFilter(options)}
+      {releaseTools(options)}
+      <div data-release-empty hidden>
+        {emptyState({
+          title: "No releases match",
+          description: "The filters hide every release.",
+        })}
+        <button type="button" class="button button--ghost" data-release-clear>
+          Clear filters
+        </button>
+      </div>
       {results.length === 0
         ? emptyState({
             title: query === null || query.trim() === "" ? "No search yet" : "No releases found",
@@ -774,7 +922,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
                 : `Nothing matched "${query.trim()}". Try a shorter query or check indexer health.`,
           })
         : asString(
-            <div class="table-wrap">
+            <div class="table-wrap table-wrap--cards">
               <button
                 type="button"
                 class="button button--ghost button--small mb-2"
@@ -788,41 +936,14 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
                 <thead>
                   <tr>
                     <th>Release</th>
-                    <th class="table__num" aria-sort="none">
-                      <button type="button" class="sort-button" data-sort-key="quality">
-                        Quality{" "}
-                        <span class="sort-arrow" aria-hidden="true">
-                          ↕
-                        </span>
-                      </button>
-                    </th>
-                    <th class="table__num">Size</th>
+                    {sortHeader("quality", "Quality")}
+                    {sortHeader("size", "Size")}
+                    {sortHeader("published", "Published")}
                     <th>Indexer</th>
-                    <th class="table__num" aria-sort="none">
-                      <button type="button" class="sort-button" data-sort-key="decision">
-                        Decision{" "}
-                        <span class="sort-arrow" aria-hidden="true">
-                          ↕
-                        </span>
-                      </button>
-                    </th>
-                    <th class="table__num table__detail">CF score</th>
-                    <th class="table__num table__detail" aria-sort="none">
-                      <button type="button" class="sort-button" data-sort-key="seeders">
-                        Seeders{" "}
-                        <span class="sort-arrow" aria-hidden="true">
-                          ↕
-                        </span>
-                      </button>
-                    </th>
-                    <th class="table__num table__detail" aria-sort="none">
-                      <button type="button" class="sort-button" data-sort-key="peers">
-                        Peers{" "}
-                        <span class="sort-arrow" aria-hidden="true">
-                          ↕
-                        </span>
-                      </button>
-                    </th>
+                    {sortHeader("seeders", "Seeders")}
+                    {sortHeader("decision", "Decision")}
+                    {sortHeader("score", "CF score", "table__num table__detail")}
+                    {sortHeader("peers", "Peers", "table__num table__detail")}
                     <th class="table__detail">Codec</th>
                     <th class="table__detail">Group</th>
                     <th></th>

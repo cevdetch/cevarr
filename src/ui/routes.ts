@@ -10,6 +10,7 @@ import { registerModuleNavigation } from "./layout";
 import { errorPage, page } from "./routes/responses";
 import {
   calendarControls,
+  todayIn,
   weekRange,
   weekView,
   monthView,
@@ -79,7 +80,8 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
       const monitored = url.searchParams.get("monitored") === "true";
       const view = url.searchParams.get("view") === "month" ? "month" : "week";
       const dateRaw = url.searchParams.get("date");
-      const referenceDate = dateRaw === null ? new Date() : new Date(`${dateRaw}T00:00:00Z`);
+      const today = todayIn(timezone());
+      const referenceDate = new Date(`${dateRaw ?? today}T00:00:00Z`);
       if (Number.isNaN(referenceDate.getTime())) {
         return calendarMessage(deps, "That date could not be read. Pick a date and try again.");
       }
@@ -99,6 +101,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
         monitored,
         from,
         to,
+        today,
       })}
       ${view === "week" ? weekView(context) : monthView(context)}`;
 

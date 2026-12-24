@@ -140,6 +140,26 @@ describe("indexer edit routes", () => {
     expect(indexer?.enabled).toBe(true);
   });
 
+  test("the indexer table names the scope in words", async () => {
+    const { app } = shellApp();
+    const add = async (mediaScope: string): Promise<Response> =>
+      postForm(app, "/settings/indexers", {
+        name: `Indexer ${mediaScope}`,
+        url: "http://idx.test/torznab",
+        apiKey: "",
+        mediaScope,
+        priority: "0",
+      });
+    await add("both");
+    await add("movies");
+
+    const response = await getHtml(app, "/settings?section=indexers");
+    const html = await response.text();
+
+    expect(html).toContain("<td>All libraries</td>");
+    expect(html).toContain("<td>Movies only</td>");
+  });
+
   test("POST /settings/indexers/1/edit without name returns 400", async () => {
     const { app } = shellApp();
     await postForm(app, "/settings/indexers", {

@@ -12,6 +12,7 @@ import { createIndexerRegistry } from "../../core/indexers/registry";
 import type { IndexerRow } from "../../core/indexers/types";
 import { asString, badge, escapeHtml, frameCode, moduleHref, statusTone } from "../html";
 import { eventLabel } from "../history-details";
+import { noClientEnabled, queueErrorCategory } from "../../modules/downloads/display";
 import {
   isLibraryModule,
   LIBRARY_MODULES,
@@ -280,7 +281,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
       action: "Show failed downloads",
     });
   }
-  if (clients.length > 0 && enabledClientCount === 0) {
+  if (noClientEnabled(clients)) {
     problems.push({
       status: "paused",
       label: "Disabled",
@@ -320,6 +321,18 @@ export function dashboardPage(options: DashboardPageOptions): string {
                     >
                       <span class="progress__bar" style={`width:${String(percent)}%`}></span>
                     </div>
+                    {row.status === "failed" ? (
+                      <p class="list__reason">
+                        {escapeHtml(
+                          row.error === null || row.error === ""
+                            ? "No reason recorded"
+                            : queueErrorCategory(row.error),
+                        )}{" "}
+                        <a href={`/queue?status=failed#download-${String(row.id)}`}>
+                          Show in queue
+                        </a>
+                      </p>
+                    ) : undefined}
                   </div>
                   <span>{badge(row.status)}</span>
                 </li>,

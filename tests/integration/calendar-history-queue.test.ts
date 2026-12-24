@@ -31,6 +31,7 @@ import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
+import { todayIn } from "../../src/ui/routes/calendar";
 
 const databases: TestDatabase[] = [];
 const fakeClient = startFakeClient();
@@ -549,6 +550,64 @@ describe("calendar, history, and queue retry", () => {
     expect(historyBody(someHtml)).toContain("History Show");
   });
 
+  test("GET /history filters by event type and keeps it across pages", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const itemId = seedHistoryItem(db, "History Show", "history-event-type");
+    for (const release of ["First.Grab", "Second.Grab"]) {
+      downloads.createHistory({
+        itemId,
+        episodeId: null,
+        eventType: "grab",
+        data: { title: release },
+      });
+    }
+    downloads.createHistory({
+      itemId,
+      episodeId: null,
+      eventType: "failure",
+      data: { releaseTitle: "Broken.Release", reason: "qBittorrent state: missingFiles" },
+    });
+
+    const failed = await app.handle(new Request("http://localhost/history?event=failure"));
+    const failedHtml = await failed.text();
+    expect(failedHtml).toContain("Showing 1–1 of 1");
+    expect(historyBody(failedHtml)).toContain(
+      "Failed: The download client cannot find the files on disk",
+    );
+    expect(historyBody(failedHtml)).not.toContain("First.Grab");
+    expect(failedHtml).toContain('<option value="failure" selected>Failed</option>');
+
+    const paged = await app.handle(new Request("http://localhost/history?event=grab&limit=1"));
+    const pagedHtml = await paged.text();
+    expect(pagedHtml).toContain("Showing 1–1 of 2");
+    expect(pagedHtml).toContain("limit=1&amp;offset=1&amp;event=grab");
+
+    const unknown = await app.handle(new Request("http://localhost/history?event=nonsense"));
+    expect(await unknown.text()).toContain("Showing 1–3 of 3");
+  });
+
+  test("GET /history has no item ID field but keeps an item filter from the address", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const itemId = seedHistoryItem(db, "History Show", "history-hidden-item");
+    downloads.createHistory({
+      itemId,
+      episodeId: null,
+      eventType: "grab",
+      data: { title: "Some.Grab" },
+    });
+
+    const plain = await app.handle(new Request("http://localhost/history"));
+    expect(await plain.text()).not.toContain('name="itemId"');
+
+    const filtered = await app.handle(new Request(`http://localhost/history?itemId=${itemId}`));
+    const html = await filtered.text();
+    expect(html).toContain(`<input type="hidden" name="itemId" value="${itemId}"`);
+    expect(html).toContain("Showing events for one item only.");
+    expect(html).not.toContain("Item ID");
+  });
+
   test("GET /history filtered-empty page shows 'match your filters' and offers clear-filters link", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
@@ -888,10 +947,10 @@ describe("calendar, history, and queue retry", () => {
     expect(html).toContain("data-queue-announcer");
     expect(html).not.toContain("Queue refreshed.");
     expect(html).toContain("3");
-    expect(html.match(/aria-sort="none"/gu)?.length ?? 0).toBe(2);
+    expect(html.match(/aria-sort="none"/gu)?.length ?? 0).toBe(3);
     expect(html).not.toContain("data-sort-direction");
     expect(/<button[^>]*data-sort-key[^>]*aria-sort/u.test(html)).toBe(false);
-    expect(html.match(/>↕<\/span>/gu)?.length ?? 0).toBe(2);
+    expect(html.match(/>↕<\/span>/gu)?.length ?? 0).toBe(3);
   });
 
   test("GET /queue with an empty queue renders the announcer so a read-once departure lands", async () => {
@@ -932,7 +991,7 @@ describe("calendar, history, and queue retry", () => {
     expect(html.match(/data-queue-announcer/gu)?.length ?? 0).toBe(1);
   });
 
-  test("GET /queue maps a qBittorrent state error to a plain category, raw text never shown", async () => {
+  test("GET /queue shows a qBittorrent state error in plain words with the raw text folded away", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
 
@@ -963,10 +1022,10 @@ describe("calendar, history, and queue retry", () => {
     expect(response.status).toBe(200);
     const html = await response.text();
 
-    // Plain category word shown; raw operational text never surfaces.
     expect(html).toContain("Download client reports an error");
-    expect(html).not.toContain("qBittorrent state: stalled_uploading");
-    expect(html).not.toContain("stalled_uploading");
+    expect(html).toContain(
+      "<summary>Error details</summary><code>qBittorrent state: stalled_uploading</code>",
+    );
 
     // Stored error is untouched (logs/history keep the full text).
     const row = downloads.findDownload(1);
@@ -1008,11 +1067,11 @@ describe("calendar, history, and queue retry", () => {
     const html = await response.text();
 
     expect(html).toContain("Removed in your download client");
-    expect(html).not.toContain("Torrent no longer present in download client");
+    expect(html).toContain("<code>Torrent no longer present in download client</code>");
     expect(downloads.findDownload(1)?.error).toBe("Torrent no longer present in download client");
   });
 
-  test("GET /queue maps an unknown stored error to the generic category", async () => {
+  test("GET /queue shows an unknown stored error in readable form", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
 
@@ -1043,12 +1102,12 @@ describe("calendar, history, and queue retry", () => {
     expect(response.status).toBe(200);
     const html = await response.text();
 
-    expect(html).toContain("Download error. Check the torrent in your download client.");
-    expect(html).not.toContain("Some odd operator message");
+    expect(html).toContain("Some odd operator message");
+    expect(html).not.toContain("Check the torrent in your download client.");
     expect(downloads.findDownload(1)?.error).toBe("Some odd operator message");
   });
 
-  test("GET /api/queue maps the stored error to the plain category, raw text never in payload", async () => {
+  test("GET /api/queue sends the plain category and the stored text apart", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
 
@@ -1078,13 +1137,11 @@ describe("calendar, history, and queue retry", () => {
     const response = await app.handle(new Request("http://localhost/api/queue"));
     expect(response.status).toBe(200);
     const payload = (await response.json()) as {
-      downloads: readonly { error: string | null }[];
+      downloads: readonly { error: string | null; errorDetail: string | null }[];
     };
-    const body = JSON.stringify(payload);
     expect(payload.downloads).toHaveLength(1);
     expect(payload.downloads[0]?.error).toBe("Download client reports an error");
-    expect(body).not.toContain("qBittorrent state");
-    expect(body).not.toContain("stalled");
+    expect(payload.downloads[0]?.errorDetail).toBe("qBittorrent state: stalled");
 
     // Stored error is untouched (logs/history keep the full text).
     expect(downloads.findDownload(1)?.error).toBe("qBittorrent state: stalled");
@@ -1095,8 +1152,9 @@ describe("calendar, history, and queue retry", () => {
     expect(source).toContain("queueStatusTone");
     expect(source).toContain("data-badge-status");
     expect(source).toContain("badge badge--");
-    expect(source).toContain("(last check ok)");
-    expect(source).toContain("(check failed, retrying)");
+    expect(source).toContain("Page refreshed ");
+    expect(source).toContain("(refresh failed, retrying)");
+    expect(source).not.toContain("(last check ok)");
     expect(source).not.toContain('"Queue refreshed."');
     expect(source).toContain("pollFailed");
     // Row-set honesty: payload id-set projected onto the active filter's
@@ -2405,7 +2463,7 @@ describe("queue status at a glance", () => {
       '<span class="table__sub table__reason" data-field="reason">Download client reports an error</span>',
     );
     expect(html.match(/data-field="reason" hidden/gu)?.length).toBe(3);
-    expect(html).not.toContain("stalled");
+    expect(html).toContain("<code>qBittorrent state: stalled</code>");
     const source = await Bun.file("public/js/app.js").text();
     expect(source).toContain('[data-field="reason"]');
   });
@@ -2454,6 +2512,139 @@ function seedTitle(db: TestDatabase["db"], module: "movies" | "tv", title: strin
     folderPath: "",
   }).id;
 }
+
+/** Adds season 1 with one episode per air date and returns their ids in order. */
+function seedEpisodes(
+  db: TestDatabase["db"],
+  itemId: number,
+  airDates: readonly string[],
+): number[] {
+  const library = createLibraryRepository(db);
+  library.upsertSeries(itemId, {
+    itemId,
+    network: "",
+    firstAirDate: null,
+    status: "",
+    seasons: [
+      {
+        seasonNumber: 1,
+        title: "Season 1",
+        overview: "",
+        posterPath: "",
+        monitored: true,
+        episodes: airDates.map((airDate, index) => ({
+          episodeNumber: index + 1,
+          absoluteNumber: null,
+          title: `Episode ${String(index + 1)}`,
+          airDate,
+          overview: "",
+          stillPath: "",
+          monitored: true,
+        })),
+      },
+    ],
+  });
+  return library.findEpisodesBySeries(itemId).map((episode) => episode.id);
+}
+
+function linkFile(db: TestDatabase["db"], itemId: number, episodeId: number): void {
+  const file = db
+    .query<{ id: number }, [number, string]>(
+      "INSERT INTO media_files (item_id, path, relative_path, quality, imported_at) VALUES (?, ?, 'a.mkv', 'WEBDL-1080p', '2026-03-01T11:00:00.000Z') RETURNING id",
+    )
+    .get(itemId, `/data/${String(episodeId)}.mkv`);
+  db.query("INSERT INTO episode_files (media_file_id, episode_id) VALUES (?, ?)").run(
+    file?.id ?? 0,
+    episodeId,
+  );
+}
+
+/** State words in page order: shown in the week view, read out in the month view. */
+function statesOf(html: string): string[] {
+  const spans = html.matchAll(
+    /class="(?:calendar__state calendar__state--\w+|sr-only)">\s*(?<state>Have|Downloading|Missing|Not yet aired)\s*</gu,
+  );
+  return [...spans].map((match) => match.groups?.state ?? "");
+}
+
+describe("calendar entry state", () => {
+  test.each(["week", "month"])("the %s view says where each episode stands", async (view) => {
+    const { app, db } = bootAll();
+    const itemId = seedTitle(db, "tv", "Stated");
+    const [have, downloading] = seedEpisodes(db, itemId, [
+      "2020-03-02",
+      "2020-03-03",
+      "2020-03-04",
+    ]);
+    linkFile(db, itemId, have ?? 0);
+    const downloads = createDownloadRepository(db);
+    seedQueueClients(downloads);
+    downloads.createDownload({
+      itemId,
+      episodeId: downloading ?? null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Stated S01E02 1080p",
+      clientId: "hash-stated",
+      category: "cevarr",
+      status: "downloading",
+      size: 0,
+    });
+
+    const html = await htmlOf(app, `/calendar?view=${view}&date=2020-03-02`);
+
+    expect(statesOf(html)).toEqual(["Have", "Downloading", "Missing"]);
+  });
+
+  test("an episode that has not aired says so", async () => {
+    const { app, db } = bootAll();
+    seedEpisodes(db, seedTitle(db, "tv", "Later"), ["2099-03-02"]);
+
+    const html = await htmlOf(app, "/calendar?date=2099-03-02");
+
+    expect(statesOf(html)).toEqual(["Not yet aired"]);
+  });
+
+  test("the month view gives episode numbers and explains its marks", async () => {
+    const { app, db } = bootAll();
+    seedEpisodes(db, seedTitle(db, "tv", "Numbered"), ["2020-03-02"]);
+
+    const html = await htmlOf(app, "/calendar?view=month&date=2020-03-02");
+
+    expect(html).toMatch(/class="calendar__episode-code">\s*S1E1\s*</u);
+    expect(html).toContain('class="calendar__legend"');
+  });
+});
+
+describe("calendar today", () => {
+  test("is the day in the given time zone", () => {
+    const now = new Date("2026-03-01T23:30:00.000Z");
+
+    expect(todayIn("UTC", now)).toBe("2026-03-01");
+    expect(todayIn("Europe/Istanbul", now)).toBe("2026-03-02");
+  });
+
+  // 25 hours apart, so at any moment at least one of them is not on the UTC day.
+  test.each(["Pacific/Kiritimati", "Pacific/Pago_Pago"])(
+    "the calendar marks today in %s",
+    async (zone) => {
+      const { app, settings } = bootAll();
+      settings.set("general.timezone", zone);
+      const today = todayIn(zone);
+
+      const html = await htmlOf(app, "/calendar?view=month");
+
+      const day = String(Number(today.slice(8)));
+      expect(html).toMatch(
+        new RegExp(
+          `calendar__month-day--today[^"]*">\\s*<span class="calendar__month-number">${day}<`,
+          "u",
+        ),
+      );
+      expect(html).toContain(`view=month&date=${today}`);
+    },
+  );
+});
 
 describe("calendar week label", () => {
   test.each([
@@ -2630,5 +2821,86 @@ describe("dates, events and titles as they are read", () => {
     expect(html).not.toContain("1 matches");
     expect(html).not.toContain("both modules");
     expect(html).not.toMatch(/>\s*Film\s*</u);
+  });
+});
+
+function seedRunningAndFailed(downloads: DownloadRepository): void {
+  seedQueueClients(downloads);
+  for (const [releaseTitle, status] of [
+    ["Running.Release", "downloading"],
+    ["Broken.Release", "failed"],
+  ] as const) {
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle,
+      clientId: releaseTitle,
+      category: "movies",
+      status,
+      size: 0,
+    });
+  }
+}
+
+async function pageText(app: ReturnType<typeof bootAll>["app"], address: string): Promise<string> {
+  const response = await app.handle(new Request(address));
+  return response.text();
+}
+
+describe("queue rows", () => {
+  test("GET /queue lists failed downloads first, each with an anchor and its age", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedRunningAndFailed(downloads);
+
+    const html = await pageText(app, "http://localhost/queue");
+
+    expect(html.indexOf("Broken.Release")).toBeLessThan(html.indexOf("Running.Release"));
+    expect(html).toContain('<tr id="download-2" data-download-id="2">');
+    expect(html).toContain('data-sort-key="grabbed"');
+    expect(html).toContain("just now</time>");
+  });
+
+  test("a failed row offers Retry first, and Remove says what happens", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedRunningAndFailed(downloads);
+
+    const html = await pageText(app, "http://localhost/queue?status=failed");
+
+    expect(html).toContain('button--primary queue__action">Retry</button>');
+    expect(html.indexOf("/queue/2/retry")).toBeLessThan(html.indexOf("/queue/2/resume"));
+    expect(html).toContain('button--danger-ghost queue__action">Remove</button>');
+    expect(html).toContain("downloaded files are kept");
+    expect(html).toContain("Undo is available for up to 15 minutes, until restart.");
+  });
+
+  test("GET /queue says when no download client is enabled", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedRunningAndFailed(downloads);
+    const notice = "No download client is enabled";
+
+    const before = await pageText(app, "http://localhost/queue");
+    db.run("UPDATE download_clients SET enabled = 0");
+    const after = await pageText(app, "http://localhost/queue");
+
+    expect(before).not.toContain(notice);
+    expect(after).toContain(notice);
+    expect(after).toContain('href="/settings?section=download-clients"');
+  });
+
+  test("the dashboard gives a failed download's reason and links to it", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedRunningAndFailed(downloads);
+    downloads.updateDownload(2, { error: "qBittorrent state: missingFiles" });
+
+    const html = await pageText(app, "http://localhost/");
+
+    expect(html).toContain("The download client cannot find the files on disk");
+    expect(html).toContain('href="/queue?status=failed#download-2"');
   });
 });

@@ -350,6 +350,11 @@ export function metadataSettings(settings: SettingsService): string {
   );
 }
 
+/** The libraries an indexer is searched for, in the words of the scope field. */
+function scopeLabel(scope: string): string {
+  return isLibraryModule(scope) ? `${libraryFor(scope).longLabel} only` : "All libraries";
+}
+
 function testStatus(lastTestOk: boolean | null): string {
   if (lastTestOk === null) {
     return asString(<span class="text-muted">Never tested</span>);
@@ -378,7 +383,7 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
               indexer.enabled ? "enabled" : "disabled",
             )}
           </td>
-          <td>{escapeHtml(indexer.mediaScope)}</td>
+          <td>{escapeHtml(scopeLabel(indexer.mediaScope))}</td>
           <td>{String(indexer.priority)}</td>
           <td>{testStatus(indexer.lastTestOk)}</td>
           <td class="table__actions">

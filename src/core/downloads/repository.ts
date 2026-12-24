@@ -153,7 +153,11 @@ interface HistoryDbRow {
  * (`title`, `releaseTitle`, `previous`, `next`) so events whose item was
  * deleted stay findable by the release title they carry.
  */
-function historyFilter(options?: { readonly itemId?: number; readonly titleQuery?: string }): {
+function historyFilter(options?: {
+  readonly itemId?: number;
+  readonly titleQuery?: string;
+  readonly eventType?: string;
+}): {
   readonly from: string;
   readonly conditions: readonly string[];
   readonly values: readonly SQLQueryBindings[];
@@ -165,6 +169,11 @@ function historyFilter(options?: { readonly itemId?: number; readonly titleQuery
   if (options?.itemId !== undefined) {
     conditions.push("h.item_id = ?");
     values.push(options.itemId);
+  }
+
+  if (options?.eventType !== undefined) {
+    conditions.push("h.event_type = ?");
+    values.push(options.eventType);
   }
 
   const titleQuery = options?.titleQuery?.trim() ?? "";
@@ -430,6 +439,7 @@ export function createDownloadRepository(db: Database): DownloadRepository {
     listHistory(options?: {
       readonly itemId?: number;
       readonly titleQuery?: string;
+      readonly eventType?: string;
       readonly limit?: number;
       readonly offset?: number;
     }): readonly HistoryRow[] {
@@ -451,7 +461,11 @@ export function createDownloadRepository(db: Database): DownloadRepository {
       return rows.map((row) => mapHistoryRow(row));
     },
 
-    countHistory(options?: { readonly itemId?: number; readonly titleQuery?: string }): number {
+    countHistory(options?: {
+      readonly itemId?: number;
+      readonly titleQuery?: string;
+      readonly eventType?: string;
+    }): number {
       const { from, conditions, values } = historyFilter(options);
       let sql = `SELECT COUNT(*) AS total ${from}`;
       if (conditions.length > 0) {

@@ -93,7 +93,7 @@ function card(title: string, meta: string, content: string): string {
 
 function table(headings: readonly string[], rows: readonly string[], empty: string): string {
   return asString(
-    <div class="table-wrap">
+    <div class="table-wrap table-wrap--cards">
       <table class="table mt-4">
         <thead>
           <tr>{headings.map((heading) => asString(<th>{heading}</th>)).join("")}</tr>
@@ -460,7 +460,7 @@ function resultTable(list: ResultList, results: readonly SearchResult[]): string
     return resultRow(list, result, { rank: results.length - index, best });
   });
   return asString(
-    <div class="table-wrap">
+    <div class="table-wrap table-wrap--cards">
       <table class="table mt-4">
         <thead>
           <tr>

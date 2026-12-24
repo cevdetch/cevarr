@@ -9,7 +9,7 @@ import {
   frameCode,
   timeElement,
 } from "../../ui/html";
-import { eventLabel, historyDetails } from "../../ui/history-details";
+import { eventLabel, historyDetails, rawEventData } from "../../ui/history-details";
 import {
   libraryAddErrorPage,
   libraryAddPage,
@@ -22,8 +22,8 @@ export function seriesAddPage(tmdbApiKeyMasked: string, query?: string | null): 
   return libraryAddPage("tv", tmdbApiKeyMasked, query ?? null);
 }
 
-export function addErrorPage(message: string): string {
-  return libraryAddErrorPage("tv", message);
+export function addErrorPage(message: string, query: string | null = null): string {
+  return libraryAddErrorPage("tv", message, query);
 }
 
 export interface SeriesConfigurePageOptions {
@@ -366,7 +366,7 @@ export function seriesDetailPage(options: {
               {escapeHtml(historyDetails(event, item.title, options.clientNames))}
               <details>
                 <summary>Raw data</summary>
-                {escapeHtml(JSON.stringify(event.data))}
+                {escapeHtml(rawEventData(event.data))}
               </details>
             </div>
           </td>

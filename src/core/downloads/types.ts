@@ -125,11 +125,13 @@ export interface DownloadRepository {
   readonly listHistory: (options?: {
     readonly itemId?: number;
     readonly titleQuery?: string;
+    readonly eventType?: string;
     readonly limit?: number;
     readonly offset?: number;
   }) => readonly HistoryRow[];
   readonly countHistory: (options?: {
     readonly itemId?: number;
     readonly titleQuery?: string;
+    readonly eventType?: string;
   }) => number;
 }

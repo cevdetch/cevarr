@@ -56,6 +56,16 @@ export function improves(
   );
 }
 
+/** Where one episode or album stands against what is on disk. */
+export type ReleaseState = "have" | "downloading" | "missing" | "upcoming";
+
+export interface ReleaseStates {
+  /** By episode id; an episode that cannot be judged is absent. */
+  readonly episodes: ReadonlyMap<number, ReleaseState>;
+  /** By item id, for items wanted as a whole. */
+  readonly items: ReadonlyMap<number, ReleaseState>;
+}
+
 export interface Wanted {
   /**
    * What may be grabbed for one item: what is missing, and files below the cutoff
@@ -65,6 +75,8 @@ export interface Wanted {
   /** Everything wanted that has no file, of one library or of all. */
   readonly missing: (module?: LibraryModule) => readonly MissingTarget[];
   readonly statuses: (itemIds: readonly number[]) => ReadonlyMap<number, ItemStatus>;
+  /** State of every episode and whole item, monitored or not, as of the given day. */
+  readonly releaseStates: (itemIds: readonly number[], today: string) => ReleaseStates;
 }
 
 const IN_FLIGHT_STATUSES = new Set(["grabbed", "downloading", "paused", "completed"]);
@@ -336,6 +348,44 @@ function standingOfSeries(item: LoadedItem, series: Series, today: string): Stan
   return { missing, arriving, replaceable, unplaced: null };
 }
 
+function wholeState(item: LoadedItem, today: string): ReleaseState {
+  const { files, inFlight, releaseDate } = item;
+  if (files.length > 0) {
+    return "have";
+  }
+  if (inFlight.length > 0) {
+    return "downloading";
+  }
+  return releaseDate > today.slice(0, releaseDate.length) ? "upcoming" : "missing";
+}
+
+function episodeStates(
+  item: LoadedItem,
+  series: Series,
+  today: string,
+): readonly (readonly [number, ReleaseState])[] {
+  const placed = placeFiles(item.files, series);
+  const unplaced = "unplaced" in placed;
+  const held = new Set(
+    "unplaced" in placed ? item.files.flatMap((file) => file.episodeIds) : placed.linked.keys(),
+  );
+  const busy = coveredEpisodes(item.inFlight, series);
+  return series.episodes.flatMap(({ id, airDate }): (readonly [number, ReleaseState])[] => {
+    const aired = airDate !== null && airDate !== "" && airDate <= today;
+    if (held.has(id)) {
+      return [[id, "have"]];
+    }
+    if (busy === null ? aired : busy.has(id)) {
+      return [[id, "downloading"]];
+    }
+    if (!aired) {
+      return [[id, "upcoming"]];
+    }
+    // A file that names no known episode could be this one.
+    return unplaced ? [] : [[id, "missing"]];
+  });
+}
+
 function statusOf(item: LoadedItem, standing: Standing): ItemStatus {
   if (standing.missing.length > 0) {
     return "wanted";
@@ -601,6 +651,22 @@ export function createWanted(options: {
       return loadItems(db, ids).flatMap((item) =>
         standing(item).missing.map((episodeId) => ({ itemId: item.id, episodeId })),
       );
+    },
+
+    releaseStates(itemIds, today): ReleaseStates {
+      const loaded = loadItems(db, itemIds);
+      return {
+        episodes: new Map(
+          loaded.flatMap((item) =>
+            item.series === null ? [] : episodeStates(item, item.series, today),
+          ),
+        ),
+        items: new Map(
+          loaded.flatMap((item) =>
+            item.series === null ? [[item.id, wholeState(item, today)] as const] : [],
+          ),
+        ),
+      };
     },
 
     statuses(itemIds): ReadonlyMap<number, ItemStatus> {

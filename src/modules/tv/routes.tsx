@@ -1,5 +1,6 @@
 /* eslint-disable import/max-dependencies -- tv routes compose module services */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
+import { tmdbSearchFailure } from "../../ui/library-views";
 import type { TvDeps } from "../../core/modules";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
 import { hasModulePage, htmlPage, timezoneOf } from "../../ui/layout";
@@ -99,7 +100,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         context.logger.error("TMDB series search failed", {
           error: error instanceof Error ? error.message : String(error),
         });
-        return htmlPage(addErrorPage("TMDB search failed."), {
+        return htmlPage(addErrorPage(tmdbSearchFailure(error), query.trim()), {
           title: "Add series",
           active: "/tv/add",
           settings: context.settings,

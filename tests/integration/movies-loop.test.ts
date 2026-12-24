@@ -111,7 +111,7 @@ const fakeFetch = (async (_input: Request | URL | string): Promise<Response> => 
   return new Response("not found", { status: 404 });
 }) as unknown as typeof globalThis.fetch;
 
-function bootMovies(): {
+function bootMovies(tmdbFetch: typeof globalThis.fetch = fakeFetch): {
   app: ReturnType<typeof createApp>;
   db: TestDatabase["db"];
   library: ReturnType<typeof createLibraryRepository>;
@@ -147,7 +147,7 @@ function bootMovies(): {
     db: database.db,
     settings,
     logger,
-    fetch: fakeFetch,
+    fetch: tmdbFetch,
   });
   const library = createLibraryRepository(database.db);
   const indexers = createIndexerRegistry(database.db, logger, settings);
@@ -251,6 +251,38 @@ async function postForm(
   }
   return app.handle(new Request(`http://localhost${path}`, { method: "POST", body: form }));
 }
+
+describe("failed TMDB search", () => {
+  test.each([
+    [
+      "a rejected key",
+      async (): Promise<Response> => new Response("", { status: 401 }),
+      "TMDB did not accept the API key, or none is set.",
+    ],
+    [
+      "an unreachable service",
+      async (): Promise<Response> => {
+        throw new TypeError("Unable to connect");
+      },
+      "TMDB could not be reached. Check the connection and try again.",
+    ],
+    [
+      "a server error",
+      async (): Promise<Response> => new Response("", { status: 500 }),
+      "TMDB could not complete the search. Try again later.",
+    ],
+  ])("%s keeps the query and links to Metadata settings", async (_case, answer, message) => {
+    const { app } = bootMovies(answer as unknown as typeof globalThis.fetch);
+
+    const page = await getHtml(app, `/movies/add?query=${encodeURIComponent('Heat "95"')}`);
+    const html = await page.text();
+
+    expect(html).toContain(message);
+    expect(html).toContain('value="Heat &quot;95&quot;"');
+    expect(html).toContain('href="/settings?section=metadata"');
+    expect(html).not.toContain("fake-key");
+  });
+});
 
 describe("movies full loop", () => {
   test("add → search → grab → complete → import → available", async () => {

@@ -1,4 +1,11 @@
-import { queueErrorCategory } from "../modules/downloads/routes";
+import { queueErrorCategory, redactSecrets } from "../modules/downloads/display";
+
+/** An event's stored data for the raw view; a failure reason can quote an address or a key. */
+export function rawEventData(data: Record<string, unknown>): string {
+  return JSON.stringify(data, (key, value: unknown) =>
+    key === "reason" && typeof value === "string" ? redactSecrets(value) : value,
+  );
+}
 
 function dataString(data: Record<string, unknown>, key: string): string | undefined {
   const value = data[key];
@@ -22,7 +29,7 @@ function copyNote(data: Record<string, unknown>): string[] {
     : [];
 }
 
-const EVENT_LABELS: Readonly<Record<string, string>> = {
+export const EVENT_LABELS: Readonly<Record<string, string>> = {
   grab: "Grabbed",
   import: "Imported",
   upgrade: "Upgraded",
@@ -90,10 +97,11 @@ export function historyDetails(
       break;
     }
     case "failure": {
-      summary.push("Failed");
       const reason = dataString(data, "reason");
-      if (reason !== undefined) {
-        summary.push(queueErrorCategory(reason));
+      if (reason === undefined || reason === "") {
+        summary.push("Failed");
+      } else {
+        summary.push(`Failed: ${queueErrorCategory(reason)}`);
       }
       break;
     }

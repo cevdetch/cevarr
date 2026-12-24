@@ -1935,6 +1935,149 @@
     display: none;
   }
 
+  /* A panel too narrow for its columns shows each row as a card, so the row
+     actions stay in view. */
+  .table-wrap--cards {
+    container: cards / inline-size;
+  }
+
+  @container cards (max-width: 849px) {
+    .js .table-wrap--cards .table,
+    .js .table-wrap--cards .table :is(tbody, tr, th, td) {
+      display: block;
+      width: 100%;
+    }
+
+    .js .table-wrap--cards .table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .js .table-wrap--cards .table tr {
+      margin-bottom: var(--space-3);
+      padding: var(--space-2) var(--space-3);
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius);
+    }
+
+    .js .table-wrap--cards .table tr[hidden] {
+      display: none;
+    }
+
+    .js .table-wrap--cards .table td {
+      display: grid;
+      grid-template-columns: minmax(5.5rem, 36%) minmax(0, 1fr);
+      gap: var(--space-3);
+      padding: var(--space-2) 0;
+      border-bottom: 1px dashed var(--color-border);
+      text-align: left;
+      white-space: normal;
+    }
+
+    .js .table-wrap--cards .table td:last-child {
+      border-bottom: 0;
+    }
+
+    .js .table-wrap--cards .table :is(.table__long, .table__break, .table__reason) {
+      min-width: 0;
+      max-width: none;
+    }
+
+    .js .table-wrap--cards .table td::before {
+      content: attr(data-label);
+      font-family: var(--font-mono);
+      font-size: var(--text-2xs);
+      font-weight: 560;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--color-text-subtle);
+      padding-top: 1px;
+    }
+
+    .js .table-wrap--cards .table td > .table__sub {
+      grid-column: 2;
+      margin-top: calc(2px - var(--space-3));
+    }
+
+    .js .table-wrap--cards .table td:is(.table__title, [data-label=""], [colspan]) {
+      display: block;
+    }
+
+    .js .table-wrap--cards .table td:is(.table__title, [data-label=""], [colspan])::before {
+      content: none;
+    }
+
+    .js .table-wrap--cards .table td > .badge {
+      justify-self: start;
+    }
+
+    .js .table-wrap--cards .table td.table__detail {
+      display: none;
+    }
+
+    .js .table-wrap--cards .table--details td.table__detail {
+      display: grid;
+    }
+
+    /* The queue keeps "select all" and its sort buttons above the cards. */
+    .js .table-wrap--cards #queue-details thead {
+      position: static;
+      display: block;
+      width: auto;
+      height: auto;
+      margin: 0 0 var(--space-2);
+      overflow: visible;
+      clip-path: none;
+    }
+
+    .js .table-wrap--cards #queue-details thead tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-3);
+      margin: 0;
+      padding: 0 var(--space-3);
+      background: transparent;
+      border: 0;
+    }
+
+    .js .table-wrap--cards #queue-details thead th {
+      width: auto;
+      padding: 0;
+      background: transparent;
+      border: 0;
+    }
+
+    .js .table-wrap--cards #queue-details thead th:not(:first-child, [aria-sort]) {
+      display: none;
+    }
+
+    .js .table-wrap--cards #queue-details thead .queue__select::after {
+      content: "Select all";
+    }
+
+    /* The "Sort by" select replaces the headers of the release table, so no
+       invisible sort buttons stay in the tab order. */
+    .js .table-wrap--cards #release-details thead {
+      display: none;
+    }
+  }
+
+  /* On phones the release name takes the whole card. */
+  @media (max-width: 760px) {
+    .js .table td.table__title {
+      display: block;
+    }
+
+    .js .table td.table__title::before {
+      content: none;
+    }
+  }
+
   /* badges and status */
 
   .badge {
@@ -2107,12 +2250,117 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .language-filter {
+  /* The button sits beside the query, so that results start higher. */
+  .release-search {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-1) var(--space-2);
+  }
+
+  .release-search .form__field {
+    display: contents;
+  }
+
+  .release-search :is(.form__label, .form__hint) {
+    grid-column: 1 / -1;
+  }
+
+  .release-search .form__control {
+    grid-area: 2 / 1;
+  }
+
+  .release-search .form__actions {
+    grid-area: 2 / 2;
+  }
+
+  .release-search .form__hint {
+    grid-row: 3;
+  }
+
+  .release-tools {
     margin: var(--space-2) 0 var(--space-3);
   }
 
-  .language-filter .form__hint {
+  .release-tools .form__hint {
     margin-top: var(--space-2);
+  }
+
+  .release-tools__fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--space-3);
+    margin-top: var(--space-3);
+  }
+
+  .release-tools__fields .form__field {
+    flex: 1 1 14rem;
+    max-width: 20rem;
+  }
+
+  .release-tools__check {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 2.25rem;
+  }
+
+  @media (max-width: 760px) {
+    /* One row that scrolls, and filter beside sort, to keep the results near. */
+    .release-tools .chips {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding: var(--space-1) 0;
+    }
+
+    .release-tools .chip {
+      flex: none;
+    }
+
+    .release-tools__fields {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .release-tools__check {
+      grid-column: 1 / -1;
+    }
+  }
+
+  .profile-summary summary,
+  .table__error summary {
+    cursor: pointer;
+    min-height: 24px;
+  }
+
+  .table__error code {
+    display: block;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .list__reason {
+    flex-basis: 100%;
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .list__reason a {
+    display: inline-block;
+    min-height: 24px;
+  }
+
+  @media (max-width: 760px) {
+    .table__error summary,
+    .list__reason a {
+      min-height: 44px;
+    }
+
+    .list__reason a {
+      display: inline-flex;
+      align-items: center;
+    }
   }
 
   .toolbar {
@@ -2415,6 +2663,12 @@
     padding-bottom: 0;
   }
 
+  /* A notice card without a heading needs no rule above its first line. */
+  .attention__list:first-child .attention__item:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+
   .attention__message {
     flex: 1 1 14rem;
     min-width: 0;
@@ -2672,26 +2926,18 @@
       background: transparent;
     }
 
-    .settings__group {
-      flex: 0 0 auto;
-      display: flex;
-      flex-direction: column;
-      margin: 0;
-      padding: 0;
-      border: none;
-      background: transparent;
+    /* The groups give way to one set of chips that wraps. */
+    .settings__group,
+    .settings__list {
+      display: contents;
     }
 
     .settings__group__label {
-      padding: 0;
-      margin-bottom: var(--space-1);
-      font-size: var(--text-2xs);
-      font-weight: 620;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      color: var(--color-text-subtle);
-      border-bottom: none;
-      white-space: nowrap;
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
     }
 
     .settings__list {
@@ -2797,6 +3043,36 @@
     color: var(--color-text-subtle);
   }
 
+  .calendar__state {
+    display: block;
+    color: var(--color-text-muted);
+  }
+
+  .calendar__mark {
+    margin-right: var(--space-1);
+    font-weight: 700;
+  }
+
+  .calendar__state--have {
+    color: var(--color-success);
+  }
+
+  .calendar__state--missing {
+    color: var(--color-danger);
+  }
+
+  .calendar__state--downloading {
+    color: var(--color-text);
+  }
+
+  .calendar__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-4);
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+  }
+
   .calendar__month {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -2861,6 +3137,19 @@
 
   .calendar__month-list a {
     color: var(--color-text);
+  }
+
+  /* The state mark, title and episode code wrap as one line of text. */
+  .calendar__month-list li > a {
+    display: block;
+    align-content: center;
+    overflow-wrap: break-word;
+  }
+
+  .calendar__month-list .calendar__episode-code {
+    display: inline-block;
+    margin-left: var(--space-1);
+    color: var(--color-text-muted);
   }
 
   .calendar__month-day--outside .calendar__month-number,
@@ -3181,8 +3470,7 @@
       white-space: nowrap;
     }
 
-    /* One row that scrolls, with the current section first so it shows without
-       scripting. */
+    /* One row that scrolls; the script brings the current section into view. */
     .settings__nav {
       flex-wrap: nowrap;
       min-width: 0;
@@ -3194,19 +3482,6 @@
       display: flex;
       flex-direction: row;
       flex: 0 0 auto;
-    }
-
-    .settings__group:has([aria-current="page"]),
-    .settings__list > li:has([aria-current="page"]) {
-      order: -1;
-    }
-
-    .settings__group__label {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
     }
 
     summary {
@@ -3228,7 +3503,10 @@
     }
 
     .js #queue-details thead tr {
-      display: block;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-3);
       margin: 0;
       padding: 0 var(--space-3);
       background: transparent;
@@ -3236,14 +3514,15 @@
     }
 
     .js #queue-details thead th {
-      display: none;
-    }
-
-    .js #queue-details thead th:first-child {
       display: block;
+      width: auto;
       padding: 0;
       background: transparent;
       border: 0;
+    }
+
+    .js #queue-details thead th:not(:first-child, [aria-sort]) {
+      display: none;
     }
 
     .js #queue-details thead .queue__select::after {
@@ -3389,6 +3668,12 @@
 
 .sort-arrow {
   font-size: 0.75em;
+}
+
+@media (max-width: 760px) {
+  #queue-details .sort-button {
+    min-height: 44px;
+  }
 }
 
 @media print {

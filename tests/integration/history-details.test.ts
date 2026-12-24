@@ -353,17 +353,37 @@ describe("history failure summary", () => {
     expect(JSON.stringify(failure?.data)).toContain("Torrent no longer present in download client");
   });
 
-  test("GET /history shows generic category for an unknown stored reason", async () => {
+  test("GET /history shows an unknown stored reason without its secrets", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
-    seedFailureHistory(db, downloads, "Some odd operator message");
+    seedFailureHistory(db, downloads, "tracker said no for passkey=abc123");
 
     const response = await app.handle(new Request("http://localhost/history"));
     expect(response.status).toBe(200);
     const html = await response.text();
 
-    expect(html).toContain("Download error. Check the torrent in your download client.");
-    expect(html).not.toContain("Some odd operator message");
+    expect(html).toContain("Failed: Tracker said no for passkey=[removed]");
+    expect(html).not.toContain("abc123");
+  });
+
+  test("the raw event data on a detail page hides secrets in the reason", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const itemId = bootFailureItem(db, downloads);
+    downloads.createHistory({
+      itemId,
+      episodeId: null,
+      eventType: "failure",
+      data: { releaseTitle: "The.Failed.Release", reason: "tracker said no for passkey=abc123" },
+    });
+
+    const module = createLibraryRepository(db).findItemById(itemId)?.module ?? "";
+    const response = await app.handle(new Request(`http://localhost/${module}/${String(itemId)}`));
+    const html = await response.text();
+
+    expect(html).toContain("Raw data");
+    expect(html).toContain("passkey=[removed]");
+    expect(html).not.toContain("abc123");
   });
 });
 
