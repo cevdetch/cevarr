@@ -82,13 +82,13 @@ function addWantedMovie(db: Database, providerId: string): number {
 }
 
 describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
-  test("GET /settings?section=blocklist shows the prune form and unmonitor-wanted button", async () => {
+  test("unmonitoring what is wanted sits on the wanted list, not with the blocked releases", async () => {
     const { app } = shellApp();
     const response = await getHtml(app, "/settings?section=blocklist");
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain('action="/settings/blocklist/prune"');
-    expect(html).toContain('action="/settings/library/unmonitor-wanted"');
+    expect(html).not.toContain('action="/settings/library/unmonitor-wanted"');
   });
 
   test("the metadata language is saved, and only one TMDB knows", async () => {
@@ -101,17 +101,35 @@ describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
     expect(await page.text()).toMatch(/<option value="de-DE" selected/u);
   });
 
-  test("blocklist prune and unmonitor-wanted forms render data-confirm", async () => {
+  test("the blocklist prune form asks first", async () => {
     const { app } = shellApp();
     const response = await getHtml(app, "/settings?section=blocklist");
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain(
-      'data-confirm="Unmonitor all wanted items in the selected scope? They will no longer be searched for or grabbed until re-monitored."',
+      'data-confirm="Prune releases blocked before the number of days entered? They are unblocked, and this cannot be undone."',
     );
-    expect(html).toContain(
-      'data-confirm="Prune blocklist entries older than the number of days entered? Pruned entries are deleted and cannot be restored."',
+  });
+
+  test("unmonitoring returns to the wanted list it was pressed on", async () => {
+    const { app } = shellApp();
+    const presses: readonly Record<string, string>[] = [
+      { module: "both", from: "tv" },
+      { module: "music" },
+      { module: "both", from: "//x" },
+    ];
+    const locations = await Promise.all(
+      presses.map(async (fields) => {
+        const response = await postForm(app, "/settings/library/unmonitor-wanted", fields);
+        return response.headers.get("location");
+      }),
     );
+
+    expect(locations).toEqual([
+      "/tv?filter=wanted",
+      "/music?filter=wanted",
+      "/movies?filter=wanted",
+    ]);
   });
 
   test("POST /settings/blocklist/prune removes entries older than the given days", async () => {
@@ -173,7 +191,7 @@ describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
 
     const response = await postForm(app, "/settings/library/unmonitor-wanted", { module: "both" });
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toContain("/settings?section=blocklist");
+    expect(response.headers.get("location")).toBe("/movies?filter=wanted");
     const flash = decodeURIComponent(response.headers.get("set-cookie") ?? "");
     expect(flash).toContain("Unmonitored 1 wanted item and 1 wanted episode.");
     expect(library.findItemById(movieId)?.monitor).toBe(false);
@@ -207,7 +225,7 @@ describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
     expect(html).toContain('data-confirm="Remove root folder /data/media/movies?"');
   });
 
-  test("GET /settings/download-clients/1/edit keeps the delivery section meta", async () => {
+  test("GET /settings/download-clients/1/edit names the client being edited", async () => {
     const { app, db } = shellApp();
     createDownloadRepository(db).createDownloadClient({
       name: "Test Client",
@@ -222,7 +240,7 @@ describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
     const response = await getHtml(app, "/settings/download-clients/1/edit");
     expect(response.status).toBe(200);
     const html = await response.text();
-    expect(html).toContain("06 / delivery");
+    expect(html).toMatch(/<h2 class="card__title">\s*Edit Test Client/u);
   });
 
   test("a key saved blank keeps the stored one", async () => {

@@ -2,7 +2,7 @@ import type { Release } from "../indexers/types";
 import { isLibraryModule, libraryFor, type LibraryModule } from "../libraries";
 import type { ItemRow, LibraryRepository } from "../library/repository";
 import type { MusicRepository } from "../music/repository";
-import { matchRelease, matchReplacement } from "./matcher";
+import { matchRelease, matchReplacement, matchSeasonPack } from "./matcher";
 import { otherTitles } from "./other-titles";
 import { parseRelease } from "./parser";
 import type { ReleasesRepository } from "./repository";
@@ -17,6 +17,8 @@ export interface ReleaseMatcher {
   ) => ItemRow | null;
   /** Whether a release can stand in for a failed one. */
   readonly replaces: (item: ItemRow, currentTitle: string, release: Release) => boolean;
+  /** Whether a video release is named for the item: the film, or an episode or season of it. */
+  readonly names: (item: ItemRow, release: Release) => boolean;
   /** Why the release is not the item, or null. Only albums are judged here. */
   readonly refusal: (item: ItemRow, release: Release) => string | null;
   /** False when the title names a year that no edition has. */
@@ -120,6 +122,10 @@ export function createReleaseMatcher(sources: {
         : [item, ...aliasesOf([item])].some((entry) =>
             matchReplacement(entry, currentTitle, release),
           ),
+    names: (item, release): boolean =>
+      isLibraryModule(item.module) &&
+      (findVideo(release, [item], item.module) !== null ||
+        (item.module === "tv" && matchSeasonPack(release, [item, ...aliasesOf([item])]) !== null)),
     refusal: (item, release): string | null =>
       isAudio(item) ? matchAlbum(item, release).reason : null,
     yearFits: (item, release): boolean => !isAudio(item) || matchAlbum(item, release).yearFits,

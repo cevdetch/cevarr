@@ -2,7 +2,10 @@ import type { TvDeps } from "../../core/modules";
 import { matchTvdbEpisodes, translateEpisode } from "../../core/metadata/mapping";
 import { parseRelease } from "../../core/releases/parser";
 import type { EpisodeDetails, ItemTitle } from "../../core/metadata/types";
-import { createWanted } from "../../core/releases/wanted";
+import { episodeState, type EpisodeState } from "../../core/releases/episode-state";
+import { createWanted, type Wanted } from "../../core/releases/wanted";
+import type { ItemRow } from "../../core/library/repository";
+import type { MediaFileRow } from "../../core/import/types";
 import { createMediaFilesRepository } from "../../core/import/repository";
 
 export interface SeasonDetail {
@@ -12,8 +15,11 @@ export interface SeasonDetail {
   readonly overview: string;
   readonly posterPath: string;
   readonly monitored: boolean;
-  readonly episodeCount: number;
-  readonly monitoredEpisodeCount: number;
+  readonly episodes: readonly EpisodeDetail[];
+  readonly onDiskCount: number;
+  readonly missingCount: number;
+  /** Whether the episode list starts out open. */
+  readonly open: boolean;
 }
 
 export interface EpisodeDetail {
@@ -26,6 +32,12 @@ export interface EpisodeDetail {
   readonly overview: string;
   readonly stillPath: string;
   readonly monitored: boolean;
+  readonly state: EpisodeState;
+  readonly files: readonly {
+    readonly id: number;
+    readonly quality: string | null;
+    readonly size: number;
+  }[];
 }
 
 export interface SeriesDetail {
@@ -49,7 +61,10 @@ export interface SeriesDetail {
     readonly firstAirDate: string | null;
     readonly status: string;
   } | null;
+  /** Numbered seasons in order, then the specials. */
   readonly seasons: readonly SeasonDetail[];
+  /** Path of a file that names no known episode. */
+  readonly unplacedFile: string | null;
   readonly qualityProfile: {
     readonly id: number;
     readonly name: string;
@@ -67,6 +82,7 @@ export interface SeriesDetail {
   }[];
   readonly history: readonly {
     readonly id: number;
+    readonly episodeId: number | null;
     readonly eventType: string;
     readonly data: Record<string, unknown>;
     readonly createdAt: string;
@@ -75,7 +91,8 @@ export interface SeriesDetail {
 
 export interface TvService {
   readonly moduleId: "tv";
-  readonly getSeriesDetail: (itemId: number) => SeriesDetail | null;
+  /** `today` is the day, YYYY-MM-DD, that air dates are read against. */
+  readonly getSeriesDetail: (itemId: number, today: string) => SeriesDetail | null;
   readonly addSeries: (options: {
     readonly providerId: string;
     readonly title: string;
@@ -116,14 +133,25 @@ export interface TvService {
     readonly rootFolderId?: number | null;
     readonly qualityProfileId?: number | null;
   }) => void;
-  readonly toggleSeasonMonitor: (seasonId: number, monitored: boolean) => void;
-  readonly toggleEpisodeMonitor: (episodeId: number, monitored: boolean) => void;
+  /** The season id; null, with nothing changed, when the series has no such season. */
+  readonly toggleSeasonMonitor: (
+    itemId: number,
+    seasonId: number,
+    monitored: boolean,
+  ) => number | null;
+  /** The episode's season id; null, with nothing changed, when the series has no such episode. */
+  readonly toggleEpisodeMonitor: (
+    itemId: number,
+    episodeId: number,
+    monitored: boolean,
+  ) => number | null;
   readonly refreshSeriesMetadata: (itemId: number) => Promise<void>;
   readonly grabSeries: (options: {
     readonly itemId: number;
     readonly releaseTitle: string;
     readonly link: string;
     readonly indexerId?: number | null;
+    readonly against?: string;
   }) => Promise<void>;
   /**
    * Assemble TMDB seasons + episodes for a series with the TVDB numbering
@@ -151,6 +179,10 @@ export interface TvService {
       }[];
     }[];
   }>;
+}
+
+function needsAction({ state }: EpisodeDetail): boolean {
+  return state === "missing" || state === "downloading";
 }
 
 export function createTvService(context: TvDeps): TvService {
@@ -248,9 +280,88 @@ export function createTvService(context: TvDeps): TvService {
     return { tvdbId, seasons };
   }
 
-  function getSeriesDetail(itemId: number): SeriesDetail | null {
+  /** The seasons with their episodes, in the order the page lists them. */
+  function seasonDetails({
+    item,
+    today,
+    wanted,
+    files,
+  }: {
+    readonly item: ItemRow;
+    readonly today: string;
+    readonly wanted: Wanted;
+    readonly files: readonly MediaFileRow[];
+  }): { readonly seasons: readonly SeasonDetail[]; readonly unplacedFile: string | null } {
+    const states = wanted.releaseStates([item.id], today);
+    const held = wanted.seriesFiles(item.id);
+    const filesById = new Map(files.map((file) => [file.id, file]));
+    const rows = library.findSeasonsBySeries(item.id);
+    const episodeRows = library.findEpisodesBySeries(item.id);
+    const listed = [
+      ...rows.filter((season) => season.seasonNumber !== 0),
+      ...rows.filter((season) => season.seasonNumber === 0),
+    ].map((season) => {
+      const episodes = episodeRows
+        .filter((episode) => episode.seasonId === season.id)
+        .map((episode): EpisodeDetail => ({
+          id: episode.id,
+          seasonId: episode.seasonId,
+          episodeNumber: episode.episodeNumber,
+          absoluteNumber: episode.absoluteNumber,
+          title: episode.title,
+          airDate: episode.airDate,
+          overview: episode.overview,
+          stillPath: episode.stillPath,
+          monitored: episode.monitored,
+          state: episodeState(
+            states.episodes.get(episode.id),
+            states.watched.has(episode.id),
+            episode.airDate,
+          ),
+          files: (held.episodes.get(episode.id) ?? []).flatMap((id) => {
+            const file = filesById.get(id);
+            return file === undefined ? [] : [{ id, quality: file.quality, size: file.size }];
+          }),
+        }));
+      return { season, episodes };
+    });
+
+    // With nothing to act on, the newest season that has aired is shown; specials last.
+    const aired = listed.filter(({ episodes }) =>
+      episodes.some(({ airDate }) => airDate !== null && airDate !== "" && airDate <= today),
+    );
+    const newest = aired.findLast(({ season }) => season.seasonNumber !== 0) ?? aired.at(-1);
+    const anyNeedsAction = listed.some(({ episodes }) =>
+      episodes.some((episode) => needsAction(episode)),
+    );
+
+    return {
+      seasons: listed.map(({ season, episodes }) => ({
+        id: season.id,
+        seasonNumber: season.seasonNumber,
+        title: season.title,
+        overview: season.overview,
+        posterPath: season.posterPath,
+        monitored: season.monitored,
+        episodes,
+        onDiskCount: episodes.filter((episode) => episode.state === "onDisk").length,
+        missingCount: episodes.filter((episode) => episode.state === "missing").length,
+        open: anyNeedsAction
+          ? episodes.some((episode) => needsAction(episode))
+          : season.id === newest?.season.id,
+      })),
+      unplacedFile: held.unplaced?.relativePath ?? null,
+    };
+  }
+
+  function findSeries(itemId: number): ItemRow | null {
     const item = library.findItemById(itemId);
-    if (item === null || item.module !== "tv" || item.type !== "series") {
+    return item === null || item.module !== "tv" || item.type !== "series" ? null : item;
+  }
+
+  function getSeriesDetail(itemId: number, today: string): SeriesDetail | null {
+    const item = findSeries(itemId);
+    if (item === null) {
       return null;
     }
 
@@ -275,25 +386,9 @@ export function createTvService(context: TvDeps): TvService {
           };
 
     const qualityProfile = releases.findItemQualityProfile(itemId);
-    const seasonRows = library.findSeasonsBySeries(itemId);
-    const seasons: SeasonDetail[] = [];
-    for (const season of seasonRows) {
-      const episodes = library
-        .findEpisodesBySeries(itemId)
-        .filter((episode) => episode.seasonId === season.id);
-      seasons.push({
-        id: season.id,
-        seasonNumber: season.seasonNumber,
-        title: season.title,
-        overview: season.overview,
-        posterPath: season.posterPath,
-        monitored: season.monitored,
-        episodeCount: episodes.length,
-        monitoredEpisodeCount: episodes.filter((episode) => episode.monitored).length,
-      });
-    }
-
     const mediaFileRows = mediaFiles.findMediaFilesByItem(itemId);
+    const wanted = createWanted({ db, settings: context.settings });
+    const { seasons, unplacedFile } = seasonDetails({ item, today, wanted, files: mediaFileRows });
     const historyRows = downloads.listHistory({ itemId });
 
     return {
@@ -306,13 +401,14 @@ export function createTvService(context: TvDeps): TvService {
         monitor: item.monitor,
         rootFolderId: item.rootFolderId,
         folderPath: item.folderPath,
-        status: createWanted({ db }).statuses([itemId]).get(itemId) ?? "missing",
+        status: wanted.statuses([itemId]).get(itemId) ?? "missing",
         provider: item.provider,
         providerId: item.providerId,
         qualityProfileId: qualityProfile === null ? null : qualityProfile.id,
       },
       series,
       seasons,
+      unplacedFile,
       qualityProfile:
         qualityProfile === null
           ? null
@@ -333,6 +429,7 @@ export function createTvService(context: TvDeps): TvService {
       })),
       history: historyRows.map((event) => ({
         id: event.id,
+        episodeId: event.episodeId,
         eventType: event.eventType,
         data: event.data,
         createdAt: event.createdAt,
@@ -462,12 +559,35 @@ export function createTvService(context: TvDeps): TvService {
     }
   }
 
-  function toggleSeasonMonitor(seasonId: number, monitored: boolean): void {
+  function toggleSeasonMonitor(
+    itemId: number,
+    seasonId: number,
+    monitored: boolean,
+  ): number | null {
+    const owned =
+      findSeries(itemId) !== null &&
+      library.findSeasonsBySeries(itemId).some((season) => season.id === seasonId);
+    if (!owned) {
+      return null;
+    }
     library.updateSeasonMonitor(seasonId, monitored);
+    return seasonId;
   }
 
-  function toggleEpisodeMonitor(episodeId: number, monitored: boolean): void {
+  function toggleEpisodeMonitor(
+    itemId: number,
+    episodeId: number,
+    monitored: boolean,
+  ): number | null {
+    const episode =
+      findSeries(itemId) === null
+        ? undefined
+        : library.findEpisodesBySeries(itemId).find((row) => row.id === episodeId);
+    if (episode === undefined) {
+      return null;
+    }
     library.updateEpisodeMonitor(episodeId, monitored);
+    return episode.seasonId;
   }
 
   async function refreshSeriesMetadata(itemId: number): Promise<void> {
@@ -513,6 +633,7 @@ export function createTvService(context: TvDeps): TvService {
     readonly releaseTitle: string;
     readonly link: string;
     readonly indexerId?: number | null;
+    readonly against?: string;
   }): Promise<void> {
     // Release titles use TVDB numbering; translate to the stored (TMDB)
     // episode before grabbing so the download links to the right episode.

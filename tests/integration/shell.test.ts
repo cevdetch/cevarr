@@ -82,6 +82,23 @@ describe("shell routes", () => {
     expect(html).toContain('<h2 class="card__title visually-hidden">History</h2>');
   });
 
+  test("undo history is reached from history and links back", async () => {
+    const { app } = shellApp();
+    const history = await app.handle(new Request("http://localhost/history"));
+    const undo = await app.handle(new Request("http://localhost/recently-deleted"));
+    const historyHtml = await history.text();
+    const undoHtml = await undo.text();
+
+    expect(historyHtml).toMatch(
+      /<a class="button button--small" href="\/recently-deleted">[\s\S]{0,400}?Undo history\s*<\/a>/u,
+    );
+    expect(undoHtml).toMatch(
+      /<nav class="page-head__crumb"[^>]*>\s*<a class="back-link" href="\/history">\s*History\s*<\/a>/u,
+    );
+    expect(undoHtml).not.toContain("Back to history");
+    expect(undoHtml).toMatch(/href="\/history"\s+aria-current="page"/u);
+  });
+
   test("GET / renders the keyboard shortcuts help dialog", async () => {
     const { app } = shellApp();
     const response = await app.handle(new Request("http://localhost/"));
@@ -97,8 +114,9 @@ describe("shell routes", () => {
     expect(html).toContain("Open calendar");
     expect(html).toContain("Filter failed queue");
     expect(html).toContain("Add a title");
-    expect(html).toContain('<kbd class="kbd">f</kbd>');
-    expect(html).toContain('<kbd class="kbd">a</kbd>');
+    expect(html).toContain('<kbd class="kbd">F</kbd>');
+    expect(html).toContain("data-shortcuts-switch");
+    expect(html).toContain('<kbd class="kbd">A</kbd>');
   });
 
   test("GET / renders the shared destructive-action confirm dialog", async () => {

@@ -35,11 +35,26 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = {
   upgrade: "Upgraded",
   retry: "Retried",
   failure: "Failed",
+  blocked: "Import blocked",
+  release_blocked: "Release blocked",
+  release_unblocked: "Release unblocked",
 };
 
 /** What happened, in words. */
 export function eventLabel(eventType: string): string {
   return EVENT_LABELS[eventType] ?? eventType.charAt(0).toUpperCase() + eventType.slice(1);
+}
+
+/** The release an event is about, when it names one. */
+export function eventRelease(event: {
+  readonly eventType: string;
+  readonly data: Record<string, unknown>;
+}): string | undefined {
+  const { eventType, data } = event;
+  if (eventType === "grab") {
+    return dataString(data, "title");
+  }
+  return dataString(data, "releaseTitle") ?? dataString(data, "next");
 }
 
 export function historyDetails(
@@ -64,6 +79,10 @@ export function historyDetails(
       const release = dataString(data, "title");
       if (release !== undefined) {
         summary.push(`“${release}”`);
+      }
+      const against = dataString(data, "against");
+      if (against !== undefined) {
+        summary.push(`against the profile: ${against}`);
       }
       break;
     }
@@ -96,12 +115,37 @@ export function historyDetails(
       }
       break;
     }
+    case "release_blocked":
+    case "release_unblocked": {
+      summary.push(eventType === "release_blocked" ? "Blocked" : "Unblocked");
+      const release = dataString(data, "releaseTitle");
+      if (release !== undefined) {
+        summary.push(`“${release}”`);
+      }
+      const reason = dataString(data, "reason");
+      if (eventType === "release_blocked" && reason !== undefined) {
+        summary.push(`(${reason})`);
+      }
+      break;
+    }
+    case "blocked": {
+      summary.push(`Import blocked: ${queueErrorCategory(dataString(data, "reason") ?? null)}`);
+      const release = dataString(data, "releaseTitle");
+      if (release !== undefined) {
+        summary.push(`“${release}”`);
+      }
+      break;
+    }
     case "failure": {
       const reason = dataString(data, "reason");
       if (reason === undefined || reason === "") {
         summary.push("Failed");
       } else {
         summary.push(`Failed: ${queueErrorCategory(reason)}`);
+      }
+      const release = dataString(data, "releaseTitle");
+      if (release !== undefined) {
+        summary.push(`“${release}”`);
       }
       break;
     }

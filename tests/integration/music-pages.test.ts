@@ -211,6 +211,12 @@ describe("music pages", () => {
     expect(page).not.toMatch(/<h2[^>]*>\s*Ultra/u);
     expect(page).toContain('<time datetime="1997-04-14">14 Apr 1997</time>');
     expect(artist + page).not.toContain("/ FRAME");
+    for (const html of [artist, page]) {
+      expect(html).toMatch(
+        /aria-label="Breadcrumb">\s*<a class="back-link" href="\/music">\s*Music\s*<\/a>/u,
+      );
+      expect(html).not.toMatch(/MUSIC \/ (?:ID|ARTIST)/u);
+    }
   });
 
   test("an album page gives history times in the configured time zone", async () => {
@@ -338,6 +344,22 @@ describe("music pages", () => {
     expect(cover.headers.get("content-type")).toBe("image/svg+xml");
     const search = await app.post(`${base}/auto-search`);
     expect(search.headers.get("location")).toBe(base);
+  });
+
+  test("the album page keeps what Search and grab came to", async () => {
+    const app = boot();
+    app.deps.db
+      .query(
+        "INSERT INTO indexers (name, url, priority, media_scope, enabled, rate_limit_ms, created_at, updated_at) VALUES ('Fake', 'http://127.0.0.1:1', 0, 'both', 1, 0, '2020-01-05', '2020-01-05')",
+      )
+      .run();
+    await addWith(app, "latest");
+    await app.service.settled();
+    const base = `/music/${String(app.service.music.listAlbums()[0]?.itemId ?? 0)}`;
+    // The search that follows adding an album is not kept.
+    expect(await text(app.get(base))).toContain("No search recorded yet.");
+    await app.post(`${base}/auto-search`);
+    expect(await text(app.get(base))).toMatch(/Last search [^<]+: no releases found\./u);
   });
 
   test("a finished download is given to its tracks by hand", async () => {

@@ -138,8 +138,8 @@ describe("module activation", () => {
     const homeHtml = await home.text();
     const tvNav = homeHtml.indexOf('href="/tv"');
     const moviesNav = homeHtml.indexOf('href="/movies"');
-    expect(tvNav).toBeGreaterThan(-1);
-    expect(moviesNav).toBeGreaterThan(tvNav);
+    expect(moviesNav).toBeGreaterThan(-1);
+    expect(tvNav).toBeGreaterThan(moviesNav);
 
     expect(tvHtml).toContain('href="/movies"');
     expect(moviesHtml).toContain('href="/tv"');

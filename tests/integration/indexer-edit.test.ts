@@ -109,7 +109,7 @@ describe("indexer edit routes", () => {
     expect(html).toContain('action="/settings/indexers/1/edit"');
     expect(html).toContain('value="Test Indexer"');
     expect(html).toContain('value="http://idx.test/torznab"');
-    expect(html).toContain("04 / sources");
+    expect(html).toMatch(/<h2 class="card__title">\s*Edit Test Indexer/u);
   });
 
   test("POST /settings/indexers/1/edit updates name, scope and priority", async () => {

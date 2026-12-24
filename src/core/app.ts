@@ -149,7 +149,9 @@ export function createApp(deps: AppDependencies): AnyElysia {
       // eslint-disable-next-line eslint/require-await -- returns a promise; no await needed
       .get("/css/*", async ({ params }) => staticFileResponse(publicDir, `css/${params["*"]}`))
       // eslint-disable-next-line eslint/require-await -- returns a promise; no await needed
-      .get("/js/*", async ({ params }) => staticFileResponse(publicDir, `js/${params["*"]}`));
+      .get("/js/*", async ({ params }) => staticFileResponse(publicDir, `js/${params["*"]}`))
+      // eslint-disable-next-line eslint/require-await -- returns a promise; no await needed
+      .get("/favicon.ico", async () => staticFileResponse(publicDir, "favicon.svg"));
     app = app.use(staticRoutes);
   }
 
@@ -253,11 +255,6 @@ export function withAuth(app: AnyElysia, deps: AuthAppDependencies): AnyElysia {
 
       const req = request as Request;
       let html = await responseValue.text();
-      const session = sessions.get(req);
-      if (session !== undefined) {
-        html = injectCsrfFields(html, session.csrfToken);
-      }
-
       let clearFlash = false;
       if (req.method === "GET") {
         const flash = readFlash(req.headers.get("cookie"));
@@ -265,6 +262,12 @@ export function withAuth(app: AnyElysia, deps: AuthAppDependencies): AnyElysia {
           html = injectFlash(html, flash);
           clearFlash = true;
         }
+      }
+
+      // After the flash, whose action can be a form as well.
+      const session = sessions.get(req);
+      if (session !== undefined) {
+        html = injectCsrfFields(html, session.csrfToken);
       }
 
       const headers = new Headers(responseValue.headers);

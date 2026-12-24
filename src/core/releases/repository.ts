@@ -178,7 +178,9 @@ export interface ReleasesRepository {
     readonly releaseTitle: string;
     readonly indexerId: number | null;
     readonly reason: string;
-  }) => void;
+    /** When it was blocked; defaults to now. */
+    readonly createdAt?: string;
+  }) => number;
   readonly removeFromBlocklist: (id: number) => boolean;
   readonly pruneBlocklistOlderThan: (olderThanDays: number) => number;
   readonly isBlocklisted: (releaseTitle: string) => boolean;
@@ -337,12 +339,22 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
       readonly releaseTitle: string;
       readonly indexerId: number | null;
       readonly reason: string;
-    }): void {
-      const now = new Date().toISOString();
-      db.prepare(
-        `INSERT INTO blocklist (item_id, release_title, indexer_id, reason, created_at)
-         VALUES (?, ?, ?, ?, ?)`,
-      ).run(input.itemId ?? null, input.releaseTitle, input.indexerId ?? null, input.reason, now);
+      readonly createdAt?: string;
+    }): number {
+      const createdAt = input.createdAt ?? new Date().toISOString();
+      const result = db
+        .prepare(
+          `INSERT INTO blocklist (item_id, release_title, indexer_id, reason, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.itemId ?? null,
+          input.releaseTitle,
+          input.indexerId ?? null,
+          input.reason,
+          createdAt,
+        );
+      return Number(result.lastInsertRowid);
     },
 
     removeFromBlocklist(id: number): boolean {
@@ -367,7 +379,7 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
 
     listBlocklist(): readonly BlocklistDbRow[] {
       const rows = db
-        .prepare<BlocklistDbRow, []>("SELECT * FROM blocklist ORDER BY created_at DESC")
+        .prepare<BlocklistDbRow, []>("SELECT * FROM blocklist ORDER BY created_at DESC, id DESC")
         .all();
       return rows;
     },

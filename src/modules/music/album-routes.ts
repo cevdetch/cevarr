@@ -3,12 +3,15 @@
 import { Elysia, type AnyElysia } from "elysia";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
+import { libraryFor } from "../../core/libraries";
 import type { ItemRow } from "../../core/library/repository";
 import type { MusicDeps } from "../../core/modules";
 import type { AlbumRow } from "../../core/music/repository";
 import { createWanted } from "../../core/releases/wanted";
+import { blockedImports } from "../../core/downloads/blocked-import";
+import { lastSearches } from "../../core/search-outcomes";
 import { redirectWithFlash } from "../../ui/flash";
-import { htmlPage, timezoneOf } from "../../ui/layout";
+import { htmlPage, timezoneOf, type ShellOptions } from "../../ui/layout";
 import { downloadClientNames, itemNotFound, itemPages } from "../../ui/item-pages";
 import { libraryListPage } from "../../ui/library-views";
 import { errorPage, formValue } from "../../ui/routes/responses";
@@ -30,8 +33,13 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
   const { music } = service;
   const mediaFiles = createMediaFilesRepository(context.db);
 
-  function show(body: string, title: string): Response {
-    return htmlPage(body, { title, active: "/music", settings });
+  function show(body: string, title: string, crumb?: ShellOptions["crumb"]): Response {
+    return htmlPage(body, {
+      title,
+      active: "/music",
+      settings,
+      ...(crumb === undefined ? {} : { crumb }),
+    });
   }
 
   function find(id: string): { readonly item: ItemRow; readonly album: AlbumRow } | null {
@@ -61,7 +69,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
       const query = searchParams.get("query");
       const start = Math.trunc(Number(searchParams.get("offset") ?? "0"));
       const offset = Math.max(0, start || 0);
-      const { items, total } = listLibrary(context.db, {
+      const { items, total } = listLibrary(context.db, context.settings, {
         module: "music",
         filter,
         limit: PAGE_SIZE,
@@ -106,7 +114,10 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         item,
         album,
         artist,
-        status: createWanted({ db: context.db }).statuses([item.id]).get(item.id) ?? "missing",
+        status:
+          createWanted({ db: context.db, settings: context.settings })
+            .statuses([item.id])
+            .get(item.id) ?? "missing",
         tracks: music.listTracks(item.id),
         files: mediaFiles.findMediaFilesByItem(item.id),
         history: downloads.listHistory({ itemId: item.id, limit: 50 }),
@@ -116,8 +127,13 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         query: grabDecision.queries(item)[0] ?? item.title,
         waiting: downloads.listDownloads({ itemId: item.id, status: "completed" }),
         timezone: timezoneOf(settings),
+        lastSearch: lastSearches(context.db, item.id).item,
+        blocked: blockedImports(downloads, item.id),
       });
-      return show(body, item.year === null ? item.title : `${item.title} (${String(item.year)})`);
+      return show(body, item.year === null ? item.title : `${item.title} (${String(item.year)})`, {
+        href: libraryFor("music").basePath,
+        label: libraryFor("music").longLabel,
+      });
     })
     .get("/music/:id/cover", async ({ params, request, server }): Promise<Response> => {
       waitFor(server, request);
@@ -200,7 +216,9 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
       if (found === null) {
         return notFound();
       }
-      const { grabbed, reason } = await service.searchAlbum(found.item.id);
+      const { grabbed, reason } = await service.searchAlbum(found.item.id, {
+        record: true,
+      });
       return redirectWithFlash(`/music/${String(found.item.id)}`, {
         type: grabbed === null ? "info" : "success",
         message: grabbed === null ? reason : `Grabbed ${grabbed}.`,

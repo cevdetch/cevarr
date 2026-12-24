@@ -2,10 +2,19 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import { tmdbSearchFailure } from "../../ui/library-views";
 import type { MoviesDeps } from "../../core/modules";
+import { libraryFor } from "../../core/libraries";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
+import { blockedImports } from "../../core/downloads/blocked-import";
+import { lastSearches } from "../../core/search-outcomes";
 import { hasModulePage, htmlPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
-import { downloadClientNames, importPages, itemNotFound, itemPages } from "../../ui/item-pages";
+import {
+  downloadClientNames,
+  importPages,
+  itemNotFound,
+  itemPages,
+  searchAndGrabPages,
+} from "../../ui/item-pages";
 import { asString, countOf, escapeHtml } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
@@ -32,7 +41,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       const offset = offsetRaw === null ? 0 : Math.max(0, Number(offsetRaw) || 0);
 
       try {
-        const result = listLibrary(context.db, {
+        const result = listLibrary(context.db, context.settings, {
           module: "movies",
           filter,
           query,
@@ -135,7 +144,6 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           </div>
           {list === "" ? (
             <div class="empty">
-              <p class="empty__code">NO MATCH</p>
               <h3 class="empty__title">Nothing found</h3>
               <p class="empty__text">
                 TMDB returned no movies for &quot;{escapeHtml(query)}&quot;. Try the original title
@@ -352,8 +360,8 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         }
         const remediation =
           missing === null
-            ? "Check Settings → Indexers and Settings → Download clients, then auto-search again."
-            : `Add ${missing} in Settings, then auto-search again.`;
+            ? "Check Settings → Indexers and Settings → Download clients, then use Search and grab."
+            : `Add ${missing} in Settings, then use Search and grab.`;
         return redirectWithFlash("/movies", {
           type: "error",
           message: `Added "${title}", but no release was grabbed. ${remediation}`,
@@ -384,6 +392,8 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         clientNames: downloadClientNames(context.downloads, itemId),
         subtitles: hasModulePage(context.settings, "/subtitles"),
         timezone: timezoneOf(context.settings),
+        lastSearch: lastSearches(context.db, itemId).item,
+        blocked: blockedImports(context.downloads, itemId),
       });
       return htmlPage(body, {
         title:
@@ -391,6 +401,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
             ? detail.item.title
             : `${detail.item.title} (${String(detail.item.year)})`,
         active: "/movies",
+        crumb: { href: libraryFor("movies").basePath, label: libraryFor("movies").longLabel },
         settings: context.settings,
       });
     })
@@ -416,26 +427,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         message: "Metadata refreshed.",
       });
     })
-    .post("/movies/:id/auto-search", async ({ params }): Promise<Response> => {
-      const itemId = Number(params.id);
-      const item = context.library.findItemById(itemId);
-      if (item === null) {
-        return new Response("Movie not found.", { status: 404 });
-      }
-      const result = await service.autoSearchMovie(itemId);
-      if (!result.grabbed) {
-        context.logger.error("movie manual auto-search grabbed nothing", {
-          itemId,
-          reason: result.reason ?? null,
-        });
-      }
-      return redirectWithFlash(`/movies/${itemId}`, {
-        type: result.grabbed ? "success" : "error",
-        message: result.grabbed
-          ? `Grabbed ${result.releaseTitle ?? "a release"}.`
-          : "No release grabbed. Check Settings → Indexers, then auto-search again.",
-      });
-    })
+    .use(searchAndGrabPages(context, "movies"))
     .use(itemPages(context, "movies"))
     .use(importPages(context, "movies"));
 }

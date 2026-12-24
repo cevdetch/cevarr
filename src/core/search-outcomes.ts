@@ -1,0 +1,208 @@
+import type { Database } from "bun:sqlite";
+import type { Release } from "./indexers/types";
+import type { LibraryModule } from "./libraries";
+import type { ModuleContext } from "./modules";
+import { type GrabPlan, releaseGuid } from "./releases/grab-decision";
+import type { RankedRelease } from "./releases/types";
+import type { GrabTarget } from "./releases/wanted";
+
+/** The scheduled backlog search, or the Search and grab button. */
+export type SearchSource = "backlog" | "search";
+
+/** What the latest search for an item or an episode came to. */
+export interface LastSearch {
+  readonly searchedAt: string;
+  readonly source: SearchSource;
+  readonly found: number;
+  readonly rejected: number;
+  /** The most common reason a release was rejected for. */
+  readonly reason: string | null;
+  readonly grabbedTitle: string | null;
+  /** How long a release below the cutoff is held. */
+  readonly delayMinutes: number | null;
+  /** A search threw. */
+  readonly failed: boolean;
+  readonly failedIndexers: readonly string[];
+}
+
+export interface LastSearches {
+  readonly item: LastSearch | null;
+  readonly episodes: ReadonlyMap<number, LastSearch>;
+}
+
+export interface SearchRun {
+  readonly itemId: number;
+  readonly module: LibraryModule;
+  readonly source: SearchSource;
+  /** What was searched for. */
+  readonly targets: readonly GrabTarget[];
+  readonly found: readonly Release[];
+  readonly grabbed: readonly { readonly episodeId: number | null; readonly title: string }[];
+  readonly held: GrabPlan["held"];
+  readonly failed: boolean;
+  readonly failedIndexers: Iterable<string>;
+  /** Not every episode was asked for, so finding nothing for one says nothing. */
+  readonly truncated?: boolean;
+  /** Only some episodes were searched for, so the outcome is not the item's. */
+  readonly partial?: boolean;
+}
+
+type RecordContext = Pick<ModuleContext, "db" | "logger" | "grabDecision" | "indexers">;
+
+interface Tally {
+  readonly found: number;
+  readonly rejected: number;
+  readonly reason: string | null;
+  readonly delayMinutes: number | null;
+}
+
+function tally(
+  ranked: readonly RankedRelease[],
+  held: GrabPlan["held"],
+  releases: readonly Release[],
+): Tally {
+  const among = new Set(releases);
+  const rejected = ranked.filter((entry) => !entry.accepted && among.has(entry.release));
+  const reasons = new Map<string, number>();
+  for (const { reason } of rejected) {
+    if (reason !== null) {
+      reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+    }
+  }
+  const [common] = [...reasons].toSorted(([, left], [, right]) => right - left);
+  const delays = held
+    .filter((entry) => among.has(entry.release))
+    .map((entry) => entry.delayMinutes);
+  return {
+    found: releases.length,
+    rejected: rejected.length,
+    reason: common?.[0] ?? null,
+    delayMinutes: delays.length === 0 ? null : Math.max(...delays),
+  };
+}
+
+function save(context: RecordContext, run: SearchRun): void {
+  const { db } = context;
+  const failedIndexers = [...run.failedIndexers];
+  // Without an indexer to ask, nothing was searched.
+  const searched =
+    run.found.length > 0 ||
+    run.failed ||
+    failedIndexers.length > 0 ||
+    context.indexers.select(run.module).length > 0;
+  if (!searched) {
+    return;
+  }
+  // Several searches for one item find the same release more than once.
+  const unique = [
+    ...new Map(
+      run.found.map((release) => [
+        JSON.stringify([release.indexer, releaseGuid(release)]),
+        release,
+      ]),
+    ).values(),
+  ];
+  const insert = db.query(
+    `INSERT INTO search_outcomes (item_id, episode_id, searched_at, source, found, rejected,
+       reason, grabbed_title, delay_minutes, failed, failed_indexers)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  const remove = db.query("DELETE FROM search_outcomes WHERE item_id = ? AND episode_id IS ?");
+  const searchedAt = new Date().toISOString();
+  const rows: { episodeId: number | null; releases: readonly Release[] }[] =
+    run.partial === true ? [] : [{ episodeId: null, releases: unique }];
+  const byEpisode = context.grabDecision.releasesByEpisode(run.itemId, unique);
+  for (const { episodeId } of run.targets) {
+    if (episodeId === null) {
+      continue;
+    }
+    const releases = byEpisode.get(episodeId) ?? [];
+    if (releases.length > 0 || run.truncated !== true) {
+      rows.push({ episodeId, releases });
+    }
+  }
+  const ranked = context.grabDecision.rank(run.itemId, unique);
+  db.transaction((): void => {
+    for (const { episodeId, releases } of rows) {
+      const counts = tally(ranked, run.held, releases);
+      const grabbed = run.grabbed.find(
+        (entry) => episodeId === null || entry.episodeId === episodeId,
+      );
+      remove.run(run.itemId, episodeId);
+      insert.run(
+        run.itemId,
+        episodeId,
+        searchedAt,
+        run.source,
+        counts.found,
+        counts.rejected,
+        counts.reason,
+        grabbed?.title ?? null,
+        counts.delayMinutes,
+        run.failed ? 1 : 0,
+        JSON.stringify(failedIndexers),
+      );
+    }
+  })();
+}
+
+/** Keeps what a search came to. Never throws: a search goes on without it. */
+export function recordSearch(context: RecordContext, run: SearchRun): void {
+  try {
+    save(context, run);
+  } catch (error) {
+    context.logger.error("search outcome not saved", {
+      item: run.itemId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+interface Row {
+  readonly episode_id: number | null;
+  readonly searched_at: string;
+  readonly source: SearchSource;
+  readonly found: number;
+  readonly rejected: number;
+  readonly reason: string | null;
+  readonly grabbed_title: string | null;
+  readonly delay_minutes: number | null;
+  readonly failed: number;
+  readonly failed_indexers: string;
+}
+
+function names(stored: string): string[] {
+  const parsed: unknown = JSON.parse(stored);
+  return Array.isArray(parsed) ? parsed.filter((name) => typeof name === "string") : [];
+}
+
+function lastSearch(row: Row): LastSearch {
+  return {
+    searchedAt: row.searched_at,
+    source: row.source,
+    found: row.found,
+    rejected: row.rejected,
+    reason: row.reason,
+    grabbedTitle: row.grabbed_title,
+    delayMinutes: row.delay_minutes,
+    failed: row.failed === 1,
+    failedIndexers: names(row.failed_indexers),
+  };
+}
+
+/** The latest searches of an item and of its episodes. */
+export function lastSearches(db: Database, itemId: number): LastSearches {
+  const rows = db
+    .query<Row, [number]>("SELECT * FROM search_outcomes WHERE item_id = ?")
+    .all(itemId);
+  let item: LastSearch | null = null;
+  const episodes = new Map<number, LastSearch>();
+  for (const row of rows) {
+    if (row.episode_id === null) {
+      item = lastSearch(row);
+    } else {
+      episodes.set(row.episode_id, lastSearch(row));
+    }
+  }
+  return { item, episodes };
+}

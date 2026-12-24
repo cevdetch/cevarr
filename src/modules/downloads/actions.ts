@@ -1,6 +1,6 @@
 import type { ClientOutcome, DownloadService, RetryResult } from "../../core/downloads/service";
 import { type DownloadRow, RETRY_REFUSED_REASON } from "../../core/downloads/types";
-import { registerSnapshot } from "../../core/undo";
+import { registerSnapshot, type UndoDownloadPayload } from "../../core/undo";
 
 export type QueueAction = "pause" | "resume" | "remove" | "retry";
 
@@ -25,11 +25,21 @@ export interface AppliedAction {
   readonly retry: RetryResult | null;
 }
 
+/** What follows a removal and belongs to its undo. */
+export type AfterRemoval = (
+  client: ClientOutcome,
+) => Promise<Pick<UndoDownloadPayload, "blocked" | "replacedBy">>;
+
+export interface ActionTarget {
+  readonly download: DownloadRow;
+  readonly afterRemoval?: AfterRemoval;
+}
+
 /** Applies an action to a download and keeps what undoes it. */
 export async function applyAction(
   service: DownloadService,
   action: QueueAction,
-  download: DownloadRow,
+  { download, afterRemoval }: ActionTarget,
 ): Promise<AppliedAction> {
   const { id, releaseTitle, status } = download;
   const change = {
@@ -50,9 +60,12 @@ export async function applyAction(
   }
   if (action === "remove") {
     const { torrent, stillInClient } = await service.remove(id);
+    const client = stillInClient ? "unreachable" : "done";
+    // The undo is offered only once what follows is done, so the two never run at once.
+    const followed = await afterRemoval?.(client);
     return {
-      client: stillInClient ? "unreachable" : "done",
-      undoToken: registerSnapshot({ ...change, torrent }),
+      client,
+      undoToken: registerSnapshot({ ...change, torrent, ...followed }),
       retry: null,
     };
   }
@@ -100,7 +113,7 @@ export async function applyToAll(
     }
     try {
       // eslint-disable-next-line eslint/no-await-in-loop -- one request at a time to the client
-      applied.push(await applyAction(service, action, download));
+      applied.push(await applyAction(service, action, { download }));
     } catch {
       failed += 1;
     }

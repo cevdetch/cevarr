@@ -1,9 +1,15 @@
 import type { Database } from "bun:sqlite";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createMusicRepository } from "../../core/music/repository";
+import {
+  episodeState,
+  EPISODE_STATE_WORDS,
+  type EpisodeState,
+} from "../../core/releases/episode-state";
 import { createWanted, type ReleaseState } from "../../core/releases/wanted";
+import { todayIn } from "../../core/day";
 import type { SettingsService } from "../../core/settings";
-import { asString, escapeHtml, cx } from "../html";
+import { asString, escapeHtml, cx, episodeCode, episodeHref } from "../html";
 import { icon } from "../icons";
 
 export interface CalendarDeps {
@@ -26,16 +32,6 @@ function formatDate(date: Date): string {
   const month = String(date.getUTCMonth() + 1).padStart(2, "0");
   const day = String(date.getUTCDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
-}
-
-/** The current day, YYYY-MM-DD, in the given time zone. */
-export function todayIn(timeZone: string, now: Date = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    timeZone,
-  }).format(now);
 }
 
 function addDays(date: Date, days: number): Date {
@@ -79,6 +75,33 @@ function dayLabel(date: Date): string {
 
 const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+interface StateText {
+  /** The class suffix that colours the state. */
+  readonly tone: string;
+  readonly mark: string;
+  readonly label: string;
+}
+
+function episodeText(state: EpisodeState, tone: string, mark: string): StateText {
+  return { tone, mark, label: EPISODE_STATE_WORDS[state] };
+}
+
+/** The states an episode on the calendar can have, in the legend's order. */
+const EPISODE_STATES = {
+  onDisk: episodeText("onDisk", "have", "✓"),
+  downloading: episodeText("downloading", "downloading", "↓"),
+  missing: episodeText("missing", "missing", "!"),
+  notYetAired: episodeText("notYetAired", "upcoming", "○"),
+  notMonitored: episodeText("notMonitored", "not-monitored", "–"),
+} satisfies Partial<Record<EpisodeState, StateText>>;
+
+const ALBUM_STATES: Readonly<Record<ReleaseState, StateText>> = {
+  have: { tone: "have", mark: "✓", label: "Have" },
+  downloading: { tone: "downloading", mark: "↓", label: "Downloading" },
+  missing: { tone: "missing", mark: "!", label: "Missing" },
+  upcoming: { tone: "upcoming", mark: "○", label: "Not yet released" },
+};
+
 interface CalendarEntry {
   readonly day: string;
   readonly href: string;
@@ -87,21 +110,17 @@ interface CalendarEntry {
   readonly detail: string;
   readonly kind: "episode" | "album";
   /** Absent when the files do not say. */
-  readonly state: ReleaseState | undefined;
+  readonly state: StateText | undefined;
 }
 
-interface StateText {
-  readonly mark: string;
-  readonly episode: string;
-  readonly album: string;
+function albumStateText(state: ReleaseState | undefined): StateText | undefined {
+  return state === undefined ? undefined : ALBUM_STATES[state];
 }
 
-const STATE_TEXT: Readonly<Record<ReleaseState, StateText>> = {
-  have: { mark: "✓", episode: "Have", album: "Have" },
-  downloading: { mark: "↓", episode: "Downloading", album: "Downloading" },
-  missing: { mark: "!", episode: "Missing", album: "Missing" },
-  upcoming: { mark: "○", episode: "Not yet aired", album: "Not yet released" },
-};
+/** Every episode on the calendar has an air date, so the other two states cannot be shown. */
+function episodeStateText(state: EpisodeState): StateText | undefined {
+  return state === "noAirDate" || state === "unknown" ? undefined : EPISODE_STATES[state];
+}
 
 function entryLine(entry: CalendarEntry): string {
   const { state } = entry;
@@ -110,9 +129,7 @@ function entryLine(entry: CalendarEntry): string {
       <a href={entry.href}>{escapeHtml(entry.title)}</a>
       <span class="calendar__episode-code">{escapeHtml(entry.detail)}</span>
       {state === undefined ? undefined : (
-        <span class={`calendar__state calendar__state--${state}`}>
-          {STATE_TEXT[state][entry.kind]}
-        </span>
+        <span class={`calendar__state calendar__state--${state.tone}`}>{state.label}</span>
       )}
     </li>,
   );
@@ -125,10 +142,10 @@ function monthLine(entry: CalendarEntry): string {
       <a href={entry.href} title={`${entry.title} ${entry.detail}`}>
         {state === undefined ? undefined : (
           <>
-            <span class={`calendar__mark calendar__state--${state}`} aria-hidden="true">
-              {STATE_TEXT[state].mark}
+            <span class={`calendar__mark calendar__state--${state.tone}`} aria-hidden="true">
+              {state.mark}
             </span>
-            <span class="sr-only">{STATE_TEXT[state][entry.kind]}</span>
+            <span class="sr-only">{state.label}</span>
           </>
         )}
         <span>{escapeHtml(entry.title)}</span>
@@ -143,13 +160,13 @@ function monthLine(entry: CalendarEntry): string {
 function monthLegend(): string {
   return asString(
     <ul class="calendar__legend">
-      {Object.entries(STATE_TEXT).map(([state, { mark, episode }]) =>
+      {Object.values(EPISODE_STATES).map(({ tone, mark, label }) =>
         asString(
           <li>
-            <span class={`calendar__mark calendar__state--${state}`} aria-hidden="true">
+            <span class={`calendar__mark calendar__state--${tone}`} aria-hidden="true">
               {mark}
             </span>
-            {episode}
+            {label}
           </li>,
         ),
       )}
@@ -167,15 +184,25 @@ function entriesByDay(
   const episodes = createLibraryRepository(db).findUpcomingEpisodes(options);
   const albums = createMusicRepository(db).albumsReleased(options);
   const itemIds = new Set([...episodes, ...albums].map((row) => row.itemId));
-  const states = createWanted({ db }).releaseStates([...itemIds], todayIn(context.timezone));
+  const { settings } = context.deps;
+  const states = createWanted({ db, settings }).releaseStates(
+    [...itemIds],
+    todayIn(context.timezone),
+  );
   const entries: CalendarEntry[] = [
     ...episodes.map((episode) => ({
       day: episode.airDate ?? "",
-      href: `/tv/${String(episode.itemId)}`,
+      href: episodeHref(episode.itemId, episode.seasonId, episode.id),
       title: episode.seriesTitle,
-      detail: `S${String(episode.seasonNumber)}E${String(episode.episodeNumber)}`,
+      detail: episodeCode(episode.seasonNumber, episode.episodeNumber),
       kind: "episode" as const,
-      state: states.episodes.get(episode.id),
+      state: episodeStateText(
+        episodeState(
+          states.episodes.get(episode.id),
+          states.watched.has(episode.id),
+          episode.airDate,
+        ),
+      ),
     })),
     ...albums.map((album) => ({
       day: album.releaseDate,
@@ -183,7 +210,7 @@ function entriesByDay(
       title: album.artistCredit,
       detail: album.title,
       kind: "album" as const,
-      state: states.items.get(album.itemId),
+      state: albumStateText(states.items.get(album.itemId)),
     })),
   ];
   return Map.groupBy(entries, (entry) => entry.day);

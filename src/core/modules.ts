@@ -22,9 +22,13 @@ import type { SeenReleases } from "./seen-releases";
 
 export { LIBRARY_MODULES, libraryFor, NAV_ORDER_MODULES } from "./libraries";
 
+export type NavGroup = "library" | "activity" | "system";
+
 export interface NavEntry {
   readonly href: string;
   readonly label: string;
+  /** Sidebar group; Library when unset. */
+  readonly group?: NavGroup;
 }
 
 export interface SettingsSchema {
@@ -168,6 +172,13 @@ export interface DownloadsDeps {
    * right library. Optional for test fakes; omitted means both libraries.
    */
   readonly modules?: readonly (ModuleManifest | string)[];
+  /**
+   * What searching again after a removal needs. Optional for test fakes; without
+   * it the queue does not offer to block a release.
+   */
+  readonly search?: Pick<ModuleContext, "db" | "indexers" | "grabDecision"> & {
+    readonly seenReleases?: SeenReleases;
+  };
 }
 
 export interface JobHandlerDeps {

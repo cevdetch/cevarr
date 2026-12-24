@@ -431,6 +431,14 @@ describe("static assets", () => {
     expect(js.headers.get("content-type")).toContain("javascript");
   });
 
+  test("answers /favicon.ico with the icon without a session", async () => {
+    const { app } = await bootApp();
+    const response = await app.handle(new Request("http://localhost/favicon.ico"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("image/svg+xml");
+    expect(await response.text()).toContain("<svg");
+  });
+
   test("refuses traversal outside the public directory", async () => {
     const { app } = await bootApp();
     const response = await app.handle(
@@ -580,6 +588,34 @@ describe("flash messages", () => {
     expect(html).toContain("data-flash");
     expect(html).toContain("Saved from &lt;test&gt;.");
     expect(setCookies(response).join("; ")).toContain("cevarr_flash=;");
+  });
+
+  test("gives the form of a flash action the token it is checked for", async () => {
+    const { app } = await bootApp();
+    const cookies = await login(app);
+    const page = async (href: string): Promise<string> => {
+      const flash = encodeURIComponent(
+        JSON.stringify({
+          type: "success",
+          message: "Removed.",
+          action: { href, label: "Undo", method: "post" },
+        }),
+      );
+      const response = await app.handle(
+        new Request("http://localhost/", {
+          headers: { cookie: `${cookies}; cevarr_flash=${flash}` },
+        }),
+      );
+      return response.text();
+    };
+    expect(await page("/undo/1")).toMatch(
+      /<form method="post" action="\/undo\/1"[^>]*><input type="hidden" name="csrf_token"/u,
+    );
+    const elsewhere = ["//example.com", "/\\example.com", "/\t/example.com"];
+    for (const html of await Promise.all(elsewhere.map(async (href) => page(href)))) {
+      expect(html).toContain("Removed.");
+      expect(html).not.toContain("example.com");
+    }
   });
 
   test("renders a flash action without the ghost variant", async () => {

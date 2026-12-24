@@ -25,6 +25,7 @@ import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
+import { addSeries } from "../fixtures/series";
 
 const databases: TestDatabase[] = [];
 
@@ -229,7 +230,7 @@ describe("library table header/body alignment", () => {
     const shapes = tableShape(html);
     // Each page renders exactly one library table.
     expect(shapes.length).toBe(1);
-    expect(shapes[0]?.headerCells).toBe(6);
+    expect(shapes[0]?.headerCells).toBe(5);
     expect(shapes[0]?.bodyCellMismatches).toBe(0);
   });
 
@@ -246,7 +247,7 @@ describe("library table header/body alignment", () => {
 
     const labels = headerLabels(html);
     expect(labels).toContain("Select");
-    expect(labels).toContain("ID");
+    expect(labels).not.toContain("ID");
     expect(labels).toContain("Status");
     expect(labels).toContain("Quality");
     expect(labels).toContain("Detail");
@@ -305,4 +306,33 @@ describe("library table header/body alignment", () => {
     expect(/<button[^>]*data-sort-key[^>]*aria-sort/u.test(html)).toBe(false);
     expect(html.match(/>↕<\/span>/gu)?.length ?? 0).toBe(7);
   });
+});
+
+describe("unmonitoring what is wanted", () => {
+  test.each(["movies", "tv"] as const)(
+    "is offered on the wanted list of %s only",
+    async (module) => {
+      const { app, db } = bootModule(module);
+      if (module === "tv") {
+        addSeries(createLibraryRepository(db), "Breaking Bad", ["2020-01-01"]);
+      } else {
+        seedItem(db, module);
+      }
+      const path = module === "tv" ? "/tv" : "/movies";
+      const page = async (address: string): Promise<string> => {
+        const response = await app.handle(new Request(`http://localhost${address}`));
+        return response.text();
+      };
+
+      const wanted = await page(`${path}?filter=wanted`);
+
+      expect(await page(path)).not.toContain("unmonitor-wanted");
+      expect(wanted).toContain('action="/settings/library/unmonitor-wanted"');
+      expect(wanted).toContain(`name="from" value="${module}" type="hidden"`);
+      expect(wanted).toContain(`<option value="${module}" selected>`);
+      expect(wanted).toContain(
+        'data-confirm="Unmonitor all wanted items in the selected scope? They will no longer be searched for or grabbed until re-monitored."',
+      );
+    },
+  );
 });

@@ -6,11 +6,11 @@ import type { Logger } from "../core/logging";
 import type { ModuleManifest, NavEntry } from "../core/modules";
 import type { SettingsService } from "../core/settings";
 import type { createScanService } from "../core/library/scan";
+import { todayIn } from "../core/day";
 import { registerModuleNavigation } from "./layout";
 import { errorPage, page } from "./routes/responses";
 import {
   calendarControls,
-  todayIn,
   weekRange,
   weekView,
   monthView,
@@ -50,12 +50,6 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
         deps,
         dashboardPage({
           deps,
-          formatDate: (date) => {
-            const year = date.getUTCFullYear();
-            const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-            const day = String(date.getUTCDate()).padStart(2, "0");
-            return `${year}-${month}-${day}`;
-          },
           // An air date is a calendar date, so it is read and shown in UTC.
           formatDay: (date) =>
             new Intl.DateTimeFormat("en-GB", {
@@ -129,7 +123,8 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
         settings: deps.settings,
         timezone,
       });
-      return page(deps, result.body, result.title, result.active, 200, result.subtitle);
+      const { body, title, active, subtitle, crumb } = result;
+      return page(deps, body, title, active, 200, subtitle, crumb);
     });
 
   const withSearch = withSearchRoutes(shell, deps);

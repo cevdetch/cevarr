@@ -583,14 +583,6 @@
     display: none;
   }
 
-  .sidebar__stamp {
-    padding: 0 var(--space-3);
-    font-family: var(--font-mono);
-    font-size: var(--text-2xs);
-    letter-spacing: 0.16em;
-    color: var(--color-text-subtle);
-  }
-
   .shell__backdrop {
     position: fixed;
     inset: var(--topbar-height) 0 0;
@@ -616,12 +608,17 @@
     margin-bottom: var(--space-6);
   }
 
-  .page-head__code {
+  .page-head__crumb {
     margin-bottom: var(--space-2);
     font-family: var(--font-mono);
     font-size: var(--text-2xs);
     letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+
+  .page-head__crumb a {
     color: var(--color-accent-text);
+    text-decoration: underline;
   }
 
   .page-head__title {
@@ -797,7 +794,6 @@
       left: -6px;
     }
 
-    .sidebar__stamp,
     .brand__meta {
       display: none;
     }
@@ -1129,6 +1125,13 @@
     border-color: transparent;
   }
 
+  /* Quiet in a list, plain red once it is the thing being confirmed. */
+  .confirm-dialog .button--danger-ghost {
+    color: var(--color-danger-ink);
+    background: var(--color-danger);
+    border-color: var(--color-danger);
+  }
+
   .button--ghost {
     background: transparent;
     border-color: transparent;
@@ -1199,6 +1202,21 @@
   .shortcuts__row dd {
     font-size: var(--text-sm);
     color: var(--color-text-muted);
+  }
+
+  .shortcuts__switch {
+    margin-top: var(--space-5);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--color-border);
+  }
+
+  .shortcuts__label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
+    font-size: var(--text-sm);
+    cursor: pointer;
   }
 
   .shortcuts__close {
@@ -1522,6 +1540,125 @@
     gap: var(--space-2);
   }
 
+  .order {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .order__list {
+    list-style: none;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .order__row {
+    display: grid;
+    grid-template-columns: 2ch minmax(0, 1fr) auto auto;
+    grid-template-areas: "number name delay buttons";
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .order__number {
+    grid-area: number;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--color-text-subtle);
+  }
+
+  .order__name {
+    grid-area: name;
+    overflow-wrap: anywhere;
+  }
+
+  .order__delay {
+    grid-area: delay;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+  }
+
+  .order__delay .form__control {
+    width: 12ch;
+  }
+
+  .order__buttons {
+    grid-area: buttons;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .order__buttons .button {
+    min-width: 8ch;
+  }
+
+  .order .button[aria-disabled="true"] {
+    color: var(--color-text-subtle);
+    background: transparent;
+    border-color: var(--color-border);
+    cursor: default;
+  }
+
+  .order__note {
+    grid-column: 2 / -1;
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+  }
+
+  .order__line {
+    grid-column: 1 / -1;
+    font-size: var(--text-xs);
+    font-weight: 560;
+  }
+
+  .order__line:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .order__line::before,
+  .order__line::after {
+    content: "";
+    flex: 1;
+    border-top: 2px solid var(--color-text-muted);
+  }
+
+  .order__others {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    list-style: none;
+  }
+
+  .order__others li {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .order__others .button {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  @container (max-width: 560px) {
+    .order__row {
+      grid-template-columns: 2ch minmax(0, 1fr);
+      grid-template-areas:
+        "number name"
+        ". delay"
+        ". buttons";
+    }
+  }
+
   .queue-bulk__controls {
     display: flex;
     flex-wrap: wrap;
@@ -1556,10 +1693,65 @@
     gap: var(--space-2);
   }
 
+  .queue__help {
+    display: none;
+  }
+
+  .queue__help summary {
+    cursor: pointer;
+  }
+
+  @media (max-width: 760px) {
+    .queue__help {
+      display: block;
+    }
+
+    .queue__help summary {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-height: 44px;
+    }
+
+    .queue__help summary::before {
+      content: "▸";
+    }
+
+    .queue__help[open] summary::before {
+      content: "▾";
+    }
+
+    .queue__help-wide {
+      display: none;
+    }
+
+    .queue-bulk__controls {
+      flex-wrap: nowrap;
+    }
+
+    .queue-bulk__controls .form__field {
+      flex: 1;
+      min-width: 0;
+      margin: 0;
+    }
+
+    .queue-bulk__controls .form__label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .queue-bulk__controls select {
+      width: 100%;
+    }
+  }
+
   .confirm__text {
     min-width: 0;
     font-size: var(--text-sm);
-    font-weight: 560;
     color: var(--color-text);
     overflow-wrap: anywhere;
   }
@@ -1593,6 +1785,34 @@
 
   .confirm-dialog [data-confirm-slot]:empty {
     display: none;
+  }
+
+  /* An extra choice on a removal. With scripts it is asked in the confirmation,
+     on its own line above the buttons; without them it sits in the row. */
+  .confirm-option {
+    max-width: 18rem;
+    margin-bottom: var(--space-2);
+    white-space: normal;
+  }
+
+  .table__actions .confirm-option {
+    min-width: 12rem;
+  }
+
+  .js .table__actions .confirm-option {
+    display: none;
+  }
+
+  .confirm-dialog [data-confirm-slot]:has(.confirm-option),
+  .confirm-dialog form:has(> .confirm-option) {
+    display: contents;
+  }
+
+  .confirm-dialog .confirm-option {
+    flex-basis: 100%;
+    max-width: none;
+    margin: 0;
+    order: -1;
   }
 
   .form__legend {
@@ -1712,7 +1932,7 @@
 
   /* Between the card layout and a wide screen, the queue table tightens so
      that the row actions stay in view. */
-  @media (min-width: 761px) and (max-width: 1280px) {
+  @media (min-width: 761px) and (max-width: 1520px) {
     #queue-details th,
     #queue-details td {
       padding-inline: var(--space-1);
@@ -1740,6 +1960,17 @@
   .table__long {
     min-width: 13rem;
     overflow-wrap: anywhere;
+  }
+
+  .table__subject {
+    display: block;
+  }
+
+  .table__count {
+    margin-left: var(--space-1);
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+    white-space: nowrap;
   }
 
   .table__break {
@@ -1931,7 +2162,7 @@
     }
 
     /* Only the values that do not explain themselves keep their label. */
-    .js .table-wrap--library td:is(:nth-child(1), .table__primary, :nth-child(4))::before {
+    .js .table-wrap--library td:is(:nth-child(1), .table__primary, :nth-child(3))::before {
       content: none;
     }
   }
@@ -2084,6 +2315,257 @@
     }
   }
 
+  /* series page: seasons and episodes */
+  .series-notice {
+    margin-bottom: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    background: var(--color-warning-surface);
+    border: 1px solid color-mix(in srgb, var(--color-warning) 32%, transparent);
+    border-radius: var(--radius);
+  }
+
+  .series-notice__file {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+  }
+
+  /* The button lies over the summary's end, outside the details. */
+  .season {
+    position: relative;
+    container-type: inline-size;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .season__actions {
+    position: absolute;
+    top: var(--space-2);
+    right: 0;
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+
+  /* One width for both labels, so the buttons line up from row to row. */
+  .season__monitor .button,
+  .episodes__action .inline-form .button {
+    min-width: 6rem;
+  }
+
+  .season__summary {
+    min-height: 3.25rem;
+    padding: var(--space-3) 14rem var(--space-3) 0;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+
+  /* A third button, on a season with something missing. */
+  .season:has(.season__actions > :nth-child(3)) .season__summary {
+    padding-right: 21.5rem;
+  }
+
+  .season__title {
+    font-weight: 560;
+  }
+
+  .season__counts {
+    margin-inline: var(--space-3);
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+  }
+
+  .season .table-wrap {
+    margin-bottom: var(--space-2);
+  }
+
+  .episodes__file {
+    display: block;
+  }
+
+  .table.episodes tbody tr:target {
+    background: var(--color-raised);
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+  }
+
+  /* Right aligned, so the buttons every row has line up. */
+  .table__actions.episodes__action {
+    text-align: right;
+  }
+
+  .table__actions.episodes__action > :not(:first-child) {
+    margin-left: var(--space-2);
+  }
+
+  /* The same column widths in every season. */
+  @container (min-width: 62.0625rem) {
+    .table.episodes {
+      table-layout: fixed;
+    }
+
+    .table.episodes th:nth-child(2) {
+      width: 7.5rem;
+    }
+
+    .table.episodes th:nth-child(3) {
+      width: 10rem;
+    }
+
+    .table.episodes th:nth-child(4) {
+      width: 11rem;
+    }
+
+    .table.episodes th:nth-child(5) {
+      width: 23rem;
+    }
+  }
+
+  /* Three buttons would cover the middle of this summary, so they go under it. */
+  @container (min-width: 34.0625rem) and (max-width: 42rem) {
+    .season:has(.season__actions > :nth-child(3)) .season__summary {
+      padding-bottom: 4.5rem;
+      padding-right: 0;
+    }
+
+    .season:has(.season__actions > :nth-child(3)) .season__actions {
+      top: 4.25rem;
+      right: auto;
+      left: 0;
+    }
+  }
+
+  /* In a narrow season the buttons stack, to leave the summary its width. */
+  @container (max-width: 34rem) {
+    .season__actions {
+      flex-direction: column;
+    }
+
+    .season__actions .button {
+      width: 100%;
+    }
+
+    .season__summary {
+      min-height: 7rem;
+    }
+
+    .season__summary,
+    .season:has(.season__actions > :nth-child(3)) .season__summary {
+      padding-right: 9.5rem;
+    }
+
+    .season:has(.season__actions > :nth-child(3)) .season__summary {
+      min-height: 10.25rem;
+    }
+  }
+
+  .episodes__state .table__sub {
+    white-space: normal;
+  }
+
+  /* Episodes become cards where the season is too narrow for the columns. */
+  @container (max-width: 62rem) {
+    .season__counts {
+      display: block;
+      margin-inline: 0;
+    }
+
+    .table.episodes,
+    .table.episodes tbody {
+      display: block;
+      width: 100%;
+    }
+
+    .table.episodes thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+    }
+
+    .table.episodes tbody tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "title title"
+        "state date"
+        "files files"
+        "action action";
+      align-items: center;
+      gap: var(--space-1) var(--space-3);
+      margin-bottom: var(--space-2);
+      padding: var(--space-2) var(--space-3);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius);
+    }
+
+    .season .table.episodes tbody td {
+      display: block;
+      width: auto;
+      padding: 0;
+      border: 0;
+      white-space: normal;
+    }
+
+    .js .table.episodes tbody td::before {
+      content: none;
+    }
+
+    .js .table.episodes tbody td > .table__sub {
+      margin-top: 2px;
+    }
+
+    .table.episodes .episodes__title {
+      grid-area: title;
+    }
+
+    .table.episodes .episodes__state {
+      grid-area: state;
+    }
+
+    .table.episodes .episodes__date {
+      grid-area: date;
+      text-align: right;
+    }
+
+    .table.episodes .episodes__files {
+      grid-area: files;
+    }
+
+    .season .table.episodes tbody td.episodes__files--none {
+      display: none;
+    }
+
+    .season .table.episodes tbody td.episodes__action {
+      grid-area: action;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: var(--space-2);
+    }
+
+    .table__actions.episodes__action > :not(:first-child) {
+      margin-left: 0;
+    }
+  }
+
+  /* On phones Search and grab takes a line of its own above the other two. */
+  @container (max-width: 30rem) {
+    .season .table.episodes tbody td.episodes__action {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .episodes__action > .inline-form:first-child {
+      grid-column: 1 / -1;
+    }
+
+    .episodes__action .button {
+      width: 100%;
+    }
+  }
+
   /* badges and status */
 
   .badge {
@@ -2155,6 +2637,17 @@
     border-radius: var(--radius);
   }
 
+  /* A page opened at one of its rows starts below the message, so it stays in view. */
+  .content:has(:target) > .flash {
+    position: sticky;
+    top: calc(var(--topbar-height) + var(--space-3));
+    z-index: calc(var(--z-sticky) - 1);
+  }
+
+  .content:has(> .flash) :target {
+    scroll-margin-top: 14rem;
+  }
+
   .flash__mark {
     flex: 0 0 auto;
     width: 7px;
@@ -2165,7 +2658,9 @@
 
   .flash__text {
     flex: 1 1 auto;
+    min-width: 0;
     max-width: 80ch;
+    overflow-wrap: anywhere;
   }
 
   .flash__dismiss {
@@ -2432,13 +2927,6 @@
     background: var(--color-canvas);
     border: 1px dashed var(--color-border-strong);
     border-radius: var(--radius);
-  }
-
-  .empty__code {
-    font-family: var(--font-mono);
-    font-size: var(--text-2xs);
-    letter-spacing: 0.14em;
-    color: var(--color-accent-text);
   }
 
   .empty__title {
@@ -3442,6 +3930,13 @@
       justify-self: start;
     }
 
+    /* Short words such as "TV", "Edit" or a short title are narrow as well. */
+    .button,
+    .back-link,
+    .table td.table__primary > a {
+      min-width: 44px;
+    }
+
     .stat__link,
     .back-link,
     a.section-head__meta,
@@ -3460,6 +3955,7 @@
     }
 
     .stat__link,
+    a.list__title,
     .health__value--link {
       min-width: 44px;
     }
@@ -3533,6 +4029,42 @@
 
     .js #queue-details thead .queue__select::after {
       content: "Select all";
+    }
+
+    /* The sort headers on one line, and each checkbox beside its release name, so
+       the first download starts high on the screen. */
+    .js #queue-details thead tr {
+      gap: 0 var(--space-3);
+      padding: 0;
+    }
+
+    .js #queue-details thead .sort-button {
+      letter-spacing: 0;
+    }
+
+    .js #queue-details tbody tr {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr);
+      column-gap: var(--space-2);
+    }
+
+    .js #queue-details tbody td {
+      grid-column: 1 / -1;
+    }
+
+    .js #queue-details tbody td:nth-child(1) {
+      grid-column: 1;
+      align-content: center;
+    }
+
+    .js #queue-details tbody td:nth-child(2) {
+      display: block;
+      grid-column: 2;
+      align-content: center;
+    }
+
+    .js #queue-details tbody td:nth-child(-n + 2)::before {
+      content: none;
     }
   }
 

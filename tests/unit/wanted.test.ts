@@ -2,7 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import {
   createDownloadRepository,
+  APP_SETTINGS,
   createLibraryRepository,
+  createSettingsService,
   createWanted,
   runMigrations,
 } from "../../src/core";
@@ -18,6 +20,10 @@ afterEach(() => {
     db.close();
   }
 });
+
+function wantedFor(db: Database): ReturnType<typeof createWanted> {
+  return createWanted({ db, settings: createSettingsService(db, APP_SETTINGS) });
+}
 
 const AIRED = "2020-01-01";
 const FUTURE = "2999-01-01";
@@ -96,7 +102,7 @@ function boot(): Library {
         size: 0,
       });
     },
-    statusOf: (itemId) => createWanted({ db }).statuses([itemId]).get(itemId),
+    statusOf: (itemId) => wantedFor(db).statuses([itemId]).get(itemId),
   };
 }
 
@@ -113,7 +119,7 @@ describe("a movie", () => {
     addFile(id, "Film.2020.480p.DVDRip.mkv");
 
     expect(statusOf(id)).toBe("available");
-    expect(createWanted({ db }).missing()).toEqual([]);
+    expect(wantedFor(db).missing()).toEqual([]);
   });
 
   test.each(["grabbed", "downloading", "paused", "completed"])(
@@ -124,8 +130,8 @@ describe("a movie", () => {
       addDownload(id, status);
 
       expect(statusOf(id)).toBe("downloading");
-      expect(createWanted({ db }).missing()).toEqual([]);
-      expect(createWanted({ db }).targets(id)).toEqual([]);
+      expect(wantedFor(db).missing()).toEqual([]);
+      expect(wantedFor(db).targets(id)).toEqual([]);
     },
   );
 
@@ -145,7 +151,7 @@ describe("a series", () => {
     addFile(id, "Show - S01E01.mkv", first);
 
     expect(statusOf(id)).toBe("wanted");
-    expect(createWanted({ db }).missing("tv")).toEqual([{ itemId: id, episodeId: second }]);
+    expect(wantedFor(db).missing("tv")).toEqual([{ itemId: id, episodeId: second }]);
 
     library.updateEpisodeMonitor(second, false);
     expect(statusOf(id)).toBe("available");
@@ -173,7 +179,7 @@ describe("a series", () => {
     addFile(id, "Pilot.mkv");
 
     expect(statusOf(id)).toBe("available");
-    expect(createWanted({ db }).missing()).toEqual([]);
+    expect(wantedFor(db).missing()).toEqual([]);
   });
 });
 
@@ -182,8 +188,8 @@ test("one library's missing leaves the others out", () => {
   const movie = addMovie("Film");
   const { id, episodeIds } = addSeries(library, "Show", [AIRED]);
 
-  expect(createWanted({ db }).missing("movies")).toEqual([{ itemId: movie, episodeId: null }]);
-  expect(createWanted({ db }).missing()).toEqual([
+  expect(wantedFor(db).missing("movies")).toEqual([{ itemId: movie, episodeId: null }]);
+  expect(wantedFor(db).missing()).toEqual([
     { itemId: movie, episodeId: null },
     { itemId: id, episodeId: episodeIds[0] ?? 0 },
   ]);

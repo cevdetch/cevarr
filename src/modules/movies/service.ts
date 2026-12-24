@@ -1,9 +1,7 @@
 import type { MoviesDeps } from "../../core/modules";
 import { createWanted } from "../../core/releases/wanted";
-import { readFileLanguages } from "../../core/import/file-languages";
 import { createMediaFilesRepository } from "../../core/import/repository";
-import { grabIfStillWanted } from "../../core/downloads/automatic-grab";
-import { releaseGuid } from "../../core/releases/grab-decision";
+import { searchAndGrab } from "../../core/search-and-grab";
 
 export interface MovieDetail {
   readonly item: {
@@ -74,7 +72,7 @@ export interface MovieService {
 }
 
 export function createMovieService(context: MoviesDeps): MovieService {
-  const { db, library, releases, downloads, metadata, seenReleases, grabDecision } = context;
+  const { db, library, releases, downloads, metadata } = context;
   const mediaFiles = createMediaFilesRepository(db);
 
   function getMovieDetail(itemId: number): MovieDetail | null {
@@ -118,7 +116,9 @@ export function createMovieService(context: MoviesDeps): MovieService {
         monitor: item.monitor,
         rootFolderId: item.rootFolderId,
         folderPath: item.folderPath,
-        status: createWanted({ db }).statuses([itemId]).get(itemId) ?? "missing",
+        status:
+          createWanted({ db, settings: context.settings }).statuses([itemId]).get(itemId) ??
+          "missing",
         provider: item.provider,
         providerId: item.providerId,
         qualityProfileId: qualityProfile === null ? null : qualityProfile.id,
@@ -220,91 +220,9 @@ export function createMovieService(context: MoviesDeps): MovieService {
       return { grabbed: false, releaseTitle: null, reason: "Movie not found." };
     }
 
-    await readFileLanguages(db, itemId);
-    if (grabDecision.wantedTargets(itemId).length === 0) {
-      return { grabbed: false, releaseTitle: null, reason: "Nothing wanted for this movie." };
-    }
-
-    const queries = grabDecision.queries(item);
-    let found;
-    try {
-      const results = await Promise.all(
-        queries.map(async (query) => {
-          const page = await context.indexers.search({ query, mediaType: "movies" });
-          return page;
-        }),
-      );
-      found = results.flat();
-    } catch (error) {
-      context.logger.error("movie indexer search failed", {
-        itemId,
-        queries,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return {
-        grabbed: false,
-        releaseTitle: null,
-        reason: "Search failed.",
-      };
-    }
-
-    if (found.length === 0) {
-      return {
-        grabbed: false,
-        releaseTitle: null,
-        reason: "No indexer returned releases for this movie.",
-      };
-    }
-
-    // Mark every candidate as seen so the delay window can measure how long a
-    // below-cutoff release has been available.
-    if (seenReleases !== undefined) {
-      const indexerRows = context.indexers.enabled();
-      for (const release of found) {
-        const indexerId = indexerRows.find((row) => row.name === release.indexer)?.id;
-        if (indexerId !== undefined) {
-          seenReleases.mark(indexerId, releaseGuid(release));
-        }
-      }
-    }
-
-    const { grabs, held } = grabDecision.plan("movies", found, { itemId });
-    const [planned] = grabs;
-    if (planned === undefined) {
-      const [waiting] = held;
-      return {
-        grabbed: false,
-        releaseTitle: null,
-        reason:
-          waiting === undefined
-            ? "No release met the quality profile."
-            : `Below-cutoff release available; waiting ${String(waiting.delayMinutes)} min for a better one.`,
-      };
-    }
-    const { release } = planned;
-
-    try {
-      const grabbed = await grabIfStillWanted(
-        { grabDecision, downloadsService: context.downloadsService },
-        planned,
-      );
-      if (grabbed === null) {
-        return { grabbed: false, releaseTitle: null, reason: "Nothing wanted for this movie." };
-      }
-      return { grabbed: true, releaseTitle: grabbed.title, reason: null };
-    } catch (error) {
-      context.logger.error("movie grab failed", {
-        itemId,
-        title: release.title,
-        indexer: release.indexer,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return {
-        grabbed: false,
-        releaseTitle: null,
-        reason: "Grab failed.",
-      };
-    }
+    const result = await searchAndGrab(context, { module: "movies", item });
+    const { grabbed, releaseTitle, message } = result;
+    return { grabbed, releaseTitle, reason: grabbed ? null : message };
   }
 
   return {

@@ -98,7 +98,7 @@ export function albumImportPage(options: {
   const discs = new Set(edition.tracks.map((track) => track.disc)).size;
   return asString(
     <article class="card">
-      {librarySectionHead(`Import — ${item.title}`, "Library / Music")}
+      {librarySectionHead(`Import — ${item.title}`)}
       <p class="mono">{escapeHtml(download.releaseTitle)}</p>
       {result.clear ? (
         <p class="text-muted mt-4">Every track has its file.</p>
@@ -159,7 +159,7 @@ export function albumImportPage(options: {
 export function nothingToImportPage(item: ItemRow): string {
   return asString(
     <article class="card">
-      {librarySectionHead(`Import — ${item.title}`, "Library / Music")}
+      {librarySectionHead(`Import — ${item.title}`)}
       {emptyState({
         title: "Nothing to import",
         description: "No finished download of this album is waiting.",

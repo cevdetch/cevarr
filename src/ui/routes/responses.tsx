@@ -1,6 +1,6 @@
 import type { SettingsService } from "../../core/settings";
 import { asString, escapeHtml } from "../html";
-import { shellPage } from "../layout";
+import { shellPage, type ShellOptions } from "../layout";
 import { LIBRARY_MODULES, libraryFor } from "../../core/libraries";
 
 export interface ShellResponseDeps {
@@ -26,12 +26,14 @@ export function page(
   active: string,
   status = 200,
   subtitle?: string,
+  crumb?: ShellOptions["crumb"],
 ): Response {
   return htmlResponse(
     shellPage(body, {
       title,
       active,
       subtitle,
+      crumb,
       settings: deps.settings,
     }),
     status,
@@ -51,6 +53,10 @@ const ACTIVE_PREFIXES = [
 
 function activeForHref(href: string): string {
   const pathname = href.split(/[?#]/u)[0] ?? href;
+  // Undo history is reached from History.
+  if (pathname === "/recently-deleted") {
+    return "/history";
+  }
   const match = ACTIVE_PREFIXES.find(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );

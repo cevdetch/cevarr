@@ -70,6 +70,7 @@ export interface UndoBlocklistEntry {
   readonly releaseTitle: string;
   readonly indexerId: number | null;
   readonly reason: string;
+  readonly createdAt?: string;
 }
 
 export interface UndoBlocklistPayload {
@@ -80,6 +81,8 @@ export interface UndoBlocklistPayload {
 export interface UndoDownloadPayload extends DownloadChange {
   readonly kind: "download";
   readonly releaseTitle: string;
+  /** The block the removal added; undoing the removal lifts it. */
+  readonly blocked?: { readonly id: number; readonly createdAt: string };
 }
 
 export type UndoSnapshot =
@@ -185,9 +188,9 @@ function snapshotTitle(snapshot: UndoSnapshot): string {
     case "blocklist": {
       if (snapshot.entries.length === 1) {
         const [first] = snapshot.entries;
-        return first === undefined ? "Blocklist entry" : first.releaseTitle;
+        return first === undefined ? "Blocked release" : first.releaseTitle;
       }
-      return `${snapshot.entries.length} blocklist entr${snapshot.entries.length === 1 ? "y" : "ies"}`;
+      return `${snapshot.entries.length} blocked releases`;
     }
     case "download": {
       return snapshot.releaseTitle;

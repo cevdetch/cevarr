@@ -5,7 +5,7 @@ import { findQuality } from "./quality";
 import { parseReleaseFor } from "./rules";
 import { scoreCustomFormats } from "./formats";
 
-const REASON_BLOCKLISTED = "Blocklisted";
+const REASON_BLOCKLISTED = "Blocked";
 const REASON_BELOW_CUTOFF = "Below quality cutoff";
 const REASON_LANGUAGE = "Language not allowed";
 const REASON_NO_QUALITY = "No recognizable quality";
@@ -88,11 +88,12 @@ export function rankRelease(release: Release, options: RankingOptions): RankedRe
   let accepted = false;
   let meetsCutoff = false;
   let qualityIndex: number | null = null;
+  const blocklisted = blocklistedTitles.has(release.title);
 
-  if (quality === null) {
-    reason = REASON_NO_QUALITY;
-  } else if (blocklistedTitles.has(release.title)) {
+  if (blocklisted) {
     reason = REASON_BLOCKLISTED;
+  } else if (quality === null) {
+    reason = REASON_NO_QUALITY;
   } else {
     qualityIndex = findQuality(profile, quality);
     meetsCutoff = qualityIndex !== -1 && qualityIndex <= profile.cutoff;
@@ -109,6 +110,7 @@ export function rankRelease(release: Release, options: RankingOptions): RankedRe
   }
 
   const formatResult = scoreCustomFormats(parsed, profile.formatScores);
+  const turnedDownByProfile = reason === null ? null : "profile";
 
   return {
     release,
@@ -119,6 +121,7 @@ export function rankRelease(release: Release, options: RankingOptions): RankedRe
     meetsCutoff,
     accepted,
     reason,
+    refusal: blocklisted ? "blocklisted" : turnedDownByProfile,
     customFormatScore: formatResult.score,
     matchedFormats: formatResult.matched,
   };

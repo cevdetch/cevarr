@@ -59,11 +59,17 @@ export function matchMovie(item: ItemRow, release: Release): boolean {
   );
 }
 
-/** Does this release target any of these TV items? Requires SxE coordinates;
- *  the text before them must be the series title, optionally with its year. */
-export function matchTvRelease(release: Release, items: readonly ItemRow[]): ItemRow | null {
+const EPISODE_COORDINATES = /(?:^|[^\d])S\d{1,3}E\d{1,3}(?:[^\d]|$)/iu;
+const SEASON_COORDINATES = /(?:^|[^\p{L}\p{N}])(?:S|Season[ ._-]*)\d{1,3}(?![\p{L}\p{N}])/iu;
+
+/** The series named by the text before the coordinates, optionally with its year. */
+function seriesBefore(
+  release: Release,
+  items: readonly ItemRow[],
+  pattern: RegExp,
+): ItemRow | null {
   const name = withoutLeadingTags(release.title);
-  const coordinates = /(?:^|[^\d])S\d{1,3}E\d{1,3}(?:[^\d]|$)/iu.exec(name);
+  const coordinates = pattern.exec(name);
   if (coordinates === null) {
     return null;
   }
@@ -81,6 +87,17 @@ export function matchTvRelease(release: Release, items: readonly ItemRow[]): Ite
       );
     }) ?? null
   );
+}
+
+/** Does this release target any of these TV items? Requires SxE coordinates;
+ *  the text before them must be the series title, optionally with its year. */
+export function matchTvRelease(release: Release, items: readonly ItemRow[]): ItemRow | null {
+  return seriesBefore(release, items, EPISODE_COORDINATES);
+}
+
+/** The same for a release named for a whole season. */
+export function matchSeasonPack(release: Release, items: readonly ItemRow[]): ItemRow | null {
+  return seriesBefore(release, items, SEASON_COORDINATES);
 }
 
 /** Match a release against candidate items for a module. Dispatches to movie

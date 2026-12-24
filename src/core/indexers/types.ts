@@ -69,6 +69,8 @@ export interface SearchOptions {
   readonly indexerIds?: readonly number[];
   readonly seasonNumber?: number;
   readonly episodeNumber?: number;
+  /** Called for each indexer whose search failed; the others still count. */
+  readonly onFailure?: (indexer: { readonly id: number; readonly name: string }) => void;
 }
 
 export interface IndexerHealth {

@@ -68,6 +68,10 @@ const readStored = (key) => {
   }
 };
 
+/** Single-key shortcuts can be turned off, for speech input and keys pressed by accident. */
+const SHORTCUTS_KEY = "cevarr-single-key-shortcuts";
+const shortcutsOn = () => readStored(SHORTCUTS_KEY) !== "off";
+
 const writeStored = (key, value) => {
   try {
     localStorage.setItem(key, value);
@@ -151,6 +155,10 @@ const isTypingTarget = (target) => {
 const restoreConfirmForm = (armed) => {
   delete armed.form.dataset.confirmed;
   delete armed.form.dataset.confirmArmed;
+  // A cancelled removal does not keep its extra choice.
+  for (const box of armed.form.querySelectorAll(".confirm-option input")) {
+    box.checked = false;
+  }
   if (armed.placeholder?.isConnected) {
     armed.placeholder.replaceWith(armed.form);
   }
@@ -407,6 +415,93 @@ document.addEventListener("submit", (event) => {
   form.append(status);
 });
 
+// The list buttons of an ordered list change it in place. The server answers with
+// the whole form, of which only the list is taken, so typed values stay.
+(() => {
+  const form = document.querySelector("[data-order-form]");
+  if (!(form instanceof HTMLFormElement)) {
+    return;
+  }
+  let waiting = false;
+  let native = false;
+  const change = async (button) => {
+    waiting = true;
+    try {
+      const body = new URLSearchParams(new FormData(form));
+      body.set("move", button.value);
+      const response = await fetch(form.action, { method: "POST", body });
+      const next = new DOMParser().parseFromString(await response.text(), "text/html");
+      const list = next.querySelector("[data-order]");
+      if (!response.ok || !list) {
+        throw new Error("The list did not come back");
+      }
+      form.querySelector("[data-order]").replaceWith(list);
+      list.querySelector("[autofocus]")?.focus();
+      form.querySelector("[data-order-status]").textContent =
+        next.querySelector("[data-order-status]")?.textContent.trim() ?? "";
+    } catch {
+      // Without the answer, send the form as a browser does without scripts.
+      native = true;
+      form.requestSubmit(button);
+    } finally {
+      waiting = false;
+    }
+  };
+  // The cutoff line and what happens below it follow the cutoff and the delays.
+  const showCutoff = () => {
+    const list = form.querySelector("[data-order]");
+    const rows = [...list.querySelectorAll(".order__row")];
+    const chosen = form.elements.cutoff.value;
+    const at = rows.findIndex((row) => row.querySelector("[name=quality]").value === chosen);
+    for (const [index, row] of rows.entries()) {
+      const own = Math.trunc(Number(row.querySelector("[name=qualityDelay]").value));
+      const minutes = own > 0 ? own : Number(list.dataset.globalDelay);
+      const note = row.querySelector("[data-below]");
+      note.hidden = at === -1 || index <= at;
+      note.textContent =
+        minutes > 0
+          ? list.dataset.belowWait.replace("{n}", () => String(minutes))
+          : list.dataset.belowNever;
+      row.querySelector("[data-line]").hidden = index !== at;
+    }
+  };
+  form.addEventListener("input", showCutoff);
+  form.addEventListener("change", showCutoff);
+  form.addEventListener("submit", (event) => {
+    const button = event.submitter;
+    if (native || !(button instanceof HTMLButtonElement) || button.name !== "move") {
+      return;
+    }
+    event.preventDefault();
+    if (!waiting && button.getAttribute("aria-disabled") !== "true") {
+      change(button);
+    }
+  });
+})();
+
+// Leaving the profile editor with unsaved changes asks first. This comes after the
+// list buttons, which keep the page by preventing their own submit.
+(() => {
+  const form = document.querySelector("[data-order-form]");
+  if (!(form instanceof HTMLFormElement)) {
+    return;
+  }
+  const values = () => new URLSearchParams(new FormData(form)).toString();
+  const stored = values();
+  let sending = false;
+  form.addEventListener("submit", (event) => {
+    sending = !event.defaultPrevented;
+  });
+  globalThis.addEventListener("pageshow", () => {
+    sending = false;
+  });
+  globalThis.addEventListener("beforeunload", (event) => {
+    if (!sending && (Object.hasOwn(form.dataset, "unsaved") || values() !== stored)) {
+      event.preventDefault();
+    }
+  });
+})();
+
 globalThis.addEventListener("pageshow", () => {
   for (const form of document.querySelectorAll("form[data-busy]")) {
     clearBusy(form);
@@ -572,9 +667,11 @@ globalThis.addEventListener("pageshow", () => {
     const narrow = globalThis.matchMedia("(max-width: 760px)");
     const wide = globalSearch.placeholder;
     const fit = () => {
-      globalSearch.placeholder = narrow.matches ? "Search" : wide;
+      const roomy = shortcutsOn() ? wide : wide.replace(/ \(.\)$/u, "");
+      globalSearch.placeholder = narrow.matches ? "Search" : roomy;
     };
     narrow.addEventListener("change", fit);
+    document.addEventListener("cevarr:shortcuts", fit);
     fit();
   }
 
@@ -849,6 +946,18 @@ globalThis.addEventListener("pageshow", () => {
     const sorter = tableSorters.get(table);
     let language = "";
 
+    // The language and title filters stay with this search, for the way back from a grab.
+    const address = new URLSearchParams(location.search);
+    address.sort();
+    const filterKey = `cevarr-release-filter:${location.pathname}?${address.toString()}`;
+    const rememberFilters = () => {
+      try {
+        sessionStorage.setItem(filterKey, JSON.stringify({ language, text: text.value }));
+      } catch {
+        /* storage can be unavailable in private contexts */
+      }
+    };
+
     const apply = () => {
       const needle = text.value.trim().toLowerCase();
       const rows = [...tbody.rows];
@@ -873,6 +982,7 @@ globalThis.addEventListener("pageshow", () => {
       }`;
       empty.hidden = shown > 0;
       table.closest(".table-wrap").hidden = shown === 0;
+      rememberFilters();
     };
     const chooseLanguage = (chosen) => {
       language = chosen;
@@ -880,6 +990,19 @@ globalThis.addEventListener("pageshow", () => {
         chip.setAttribute("aria-pressed", String(chip.dataset.language === chosen));
       }
       apply();
+    };
+    const restoreFilters = () => {
+      try {
+        const stored = JSON.parse(sessionStorage.getItem(filterKey) ?? "null");
+        if (stored) {
+          text.value = String(stored.text ?? "");
+          if (chips.some((chip) => chip.dataset.language === stored.language)) {
+            chooseLanguage(stored.language);
+          }
+        }
+      } catch {
+        /* storage can be unavailable in private contexts */
+      }
     };
     const chooseSort = () => {
       const [key, direction] = sort.value.split(":");
@@ -923,6 +1046,7 @@ globalThis.addEventListener("pageshow", () => {
     }
     hideRejected.checked = readStored("cevarr-release-hide-rejected") === "true";
     tools.hidden = false;
+    restoreFilters();
     apply();
   }
 
@@ -1314,6 +1438,11 @@ globalThis.addEventListener("pageshow", () => {
       closeConfirm(false);
     });
     confirmDialog.addEventListener("keydown", (event) => {
+      // Enter on a checkbox would otherwise confirm.
+      if (event.key === "Enter" && event.target.type === "checkbox") {
+        event.preventDefault();
+        return;
+      }
       if (event.key !== "Escape" || !armedForm) {
         return;
       }
@@ -1408,7 +1537,32 @@ globalThis.addEventListener("pageshow", () => {
     shortcutsTrigger.addEventListener("click", openShortcuts);
   }
 
+  const shortcutsSwitch = document.querySelector("[data-shortcuts-switch]");
+  // Without storage the choice lasts until the page is left.
+  let shortcutsActive = shortcutsOn();
+  if (shortcutsSwitch instanceof HTMLInputElement) {
+    shortcutsSwitch.checked = shortcutsActive;
+    shortcutsSwitch.addEventListener("change", () => {
+      shortcutsActive = shortcutsSwitch.checked;
+      writeStored(SHORTCUTS_KEY, shortcutsActive ? "on" : "off");
+      document.dispatchEvent(new Event("cevarr:shortcuts"));
+    });
+  }
+  // Another tab may have changed it.
+  globalThis.addEventListener("storage", (event) => {
+    if (event.key === SHORTCUTS_KEY || event.key === null) {
+      shortcutsActive = shortcutsOn();
+      if (shortcutsSwitch instanceof HTMLInputElement) {
+        shortcutsSwitch.checked = shortcutsActive;
+      }
+      document.dispatchEvent(new Event("cevarr:shortcuts"));
+    }
+  });
+
   document.addEventListener("keydown", (event) => {
+    if (!shortcutsActive) {
+      return;
+    }
     if (shortcutsDialog instanceof HTMLElement && shortcutsDialog.hasAttribute("open")) {
       return;
     }

@@ -1,3 +1,4 @@
+import type { LibraryRepository } from "../core/library/repository";
 import { isLibraryModule, libraryFor } from "../core/libraries";
 
 export function escapeHtml(value: unknown): string {
@@ -52,6 +53,7 @@ const STATUS_TONES: Record<string, BadgeTone> = {
   pending: "warning",
   paused: "warning",
   skipped: "neutral",
+  blocked: "warning",
   failed: "danger",
   failure: "danger",
   error: "danger",
@@ -83,6 +85,35 @@ export function moduleHref(module: string | null, itemId: number | null): string
   }
   const basePath = isLibraryModule(module) ? libraryFor(module).basePath : `/${module}`;
   return `${basePath}/${String(itemId)}`;
+}
+
+function two(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+/** An episode's number as written everywhere: S02E04. */
+export function episodeCode(seasonNumber: number, episodeNumber: number): string {
+  return `S${two(seasonNumber)}E${two(episodeNumber)}`;
+}
+
+/** The series page with the season open, at the episode. */
+export function episodeHref(itemId: number, seasonId: number, episodeId: number): string {
+  return `/tv/${String(itemId)}?season=${String(seasonId)}#episode-${String(episodeId)}`;
+}
+
+/** The page of an item; for one of its episodes, the series page at that row. */
+export function itemOrEpisodeHref(
+  library: Pick<LibraryRepository, "findSeasonOfEpisode">,
+  item: { readonly module: string; readonly itemId: number },
+  episodeId: number | null,
+): string | null {
+  const seasonId =
+    episodeId === null || item.module !== "tv"
+      ? null
+      : library.findSeasonOfEpisode(item.itemId, episodeId);
+  return episodeId === null || seasonId === null
+    ? moduleHref(item.module, item.itemId)
+    : episodeHref(item.itemId, seasonId, episodeId);
 }
 
 const DATE_FORMATTER_CACHE = new Map<string, Intl.DateTimeFormat>();
@@ -211,10 +242,6 @@ export function formatBytes(value: number | null | undefined): string {
   return `${size.toFixed(digits)} ${units[unit]}`;
 }
 
-export function frameCode(id: number): string {
-  return String(id).padStart(4, "0");
-}
-
 export function emptyState(options: {
   readonly title: string;
   readonly description: string;
@@ -222,7 +249,6 @@ export function emptyState(options: {
 }): string {
   return asString(
     <div class="empty">
-      <p class="empty__code">EMPTY FRAME</p>
       <h3 class="empty__title">{escapeHtml(options.title)}</h3>
       <p class="empty__text">{escapeHtml(options.description)}</p>
       {options.action === undefined ? undefined : (

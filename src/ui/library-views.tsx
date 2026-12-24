@@ -6,11 +6,12 @@ import {
   emptyState,
   escapeHtml,
   formatBytes,
-  frameCode,
   timeElement,
 } from "./html";
-import { libraryFor, type LibraryModule } from "../core/libraries";
+import { LIBRARY_MODULES, libraryFor, type LibraryModule } from "../core/libraries";
+import { noDownloadClientNotice } from "./client-notice";
 import { sinceLabel } from "../modules/downloads/display";
+import { REASON_BLOCKLISTED } from "../core/releases";
 import { TmdbError } from "../core/metadata/types";
 
 /** Words of the shared pages that differ between libraries. */
@@ -78,15 +79,21 @@ export function subtitlesCell(file: {
 /** A title the page heading already shows stays for assistive technology only. */
 export function librarySectionHead(
   title: string,
-  meta: string,
+  meta?: string,
   options: { readonly repeatsPageTitle?: boolean } = {},
 ): string {
+  const hidden = options.repeatsPageTitle === true;
+  const heading = asString(
+    <h2 class={cx("card__title", hidden && "visually-hidden")}>{escapeHtml(title)}</h2>,
+  );
+  // A hidden title with nothing beside it needs no row.
+  if (meta === undefined && hidden) {
+    return heading;
+  }
   return asString(
     <div class="section-head">
-      <h2 class={cx("card__title", options.repeatsPageTitle === true && "visually-hidden")}>
-        {escapeHtml(title)}
-      </h2>
-      <span class="section-head__meta">{escapeHtml(meta)}</span>
+      {heading}
+      {meta === undefined ? undefined : <span class="section-head__meta">{escapeHtml(meta)}</span>}
     </div>,
   );
 }
@@ -166,6 +173,8 @@ export interface LibraryListPageItem {
   readonly monitor: boolean;
   readonly quality: string | null;
   readonly mediaFileId: number | null;
+  /** Wanted episodes, shown beside the status; series only. */
+  readonly missing?: number;
 }
 
 export interface LibraryListPageOptions {
@@ -184,6 +193,36 @@ export interface LibraryListPageOptions {
   readonly limit: number;
   readonly offset: number;
   readonly error: string | null;
+}
+
+/** Stops searching for everything wanted, in this library or all of them. */
+function unmonitorWanted(current: LibraryModule): string {
+  return asString(
+    <form
+      method="post"
+      action="/settings/library/unmonitor-wanted"
+      class="form form--inline mt-4"
+      data-confirm="Unmonitor all wanted items in the selected scope? They will no longer be searched for or grabbed until re-monitored."
+    >
+      <input name="from" value={current} type="hidden" />
+      <label class="visually-hidden" for="unmonitor-scope">
+        Scope
+      </label>
+      <select id="unmonitor-scope" name="module" class="form__control">
+        <option value="both">All libraries</option>
+        {LIBRARY_MODULES.map((module) =>
+          asString(
+            <option value={module} selected={module === current ? true : undefined}>
+              {`${libraryFor(module).longLabel} only`}
+            </option>,
+          ),
+        )}
+      </select>
+      <button type="submit" class="button button--small button--ghost">
+        Unmonitor all wanted items
+      </button>
+    </form>,
+  );
 }
 
 export function libraryListPage(options: LibraryListPageOptions): string {
@@ -217,16 +256,20 @@ export function libraryListPage(options: LibraryListPageOptions): string {
               />
             </label>
           </td>
-          <td class="table__mono">{frameCode(item.id)}</td>
           <td class="table__primary">
             <a href={`/${module}/${String(item.id)}`}>{escapeHtml(item.title)}</a>
             <span class="table__sub">
               {item.by === undefined ? undefined : `${escapeHtml(item.by)} · `}
               {item.year === null ? "Year unknown" : String(item.year)}
-              {item.monitor ? undefined : " · unmonitored"}
+              {item.monitor ? undefined : " · unmonitored"}{" "}
             </span>
           </td>
-          <td>{badge(item.status)}</td>
+          <td>
+            {badge(item.status)}
+            {item.missing === undefined || item.missing === 0 ? undefined : (
+              <span class="table__count">· {String(item.missing)} missing</span>
+            )}
+          </td>
           <td>{escapeHtml(item.quality ?? "—")}</td>
           <td class="table__num table__actions">
             <a href={`/${module}/${String(item.id)}`} class="button button--small">
@@ -285,6 +328,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
           </a>
         </div>
       </div>
+      {filter === "wanted" && rows !== "" ? unmonitorWanted(module) : undefined}
       {rows === ""
         ? emptyState({
             title:
@@ -336,7 +380,6 @@ export function libraryListPage(options: LibraryListPageOptions): string {
                   <thead>
                     <tr>
                       <th class="table__num">Select</th>
-                      <th>ID</th>
                       <th class="table__primary">{itemLabelTitle}</th>
                       <th>Status</th>
                       <th>Quality</th>
@@ -362,7 +405,7 @@ export function libraryAddPage(
   const itemLabelTitle = itemLabel.charAt(0).toUpperCase() + itemLabel.slice(1);
   return asString(
     <article class="card">
-      {librarySectionHead(`Add ${itemLabelTitle}`, `Acquire / ${libraryFor(module).longLabel}`, {
+      {librarySectionHead(`Add ${itemLabelTitle}`, undefined, {
         repeatsPageTitle: true,
       })}
       <p class="text-muted">
@@ -427,7 +470,7 @@ export function libraryAddErrorPage(
   const itemLabel = module === "tv" ? "series" : "movie";
   return asString(
     <article class="card">
-      {librarySectionHead(`Add ${itemLabel}`, `Acquire / ${libraryFor(module).longLabel}`, {
+      {librarySectionHead(`Add ${itemLabel}`, undefined, {
         repeatsPageTitle: true,
       })}
       <p class="form__error" role="alert">
@@ -523,7 +566,7 @@ export function libraryImportFormPage(options: LibraryImportFormPageOptions): st
 
   return asString(
     <article class="card">
-      {librarySectionHead(`Manual import — ${itemTitle}`, "Library / Import")}
+      {librarySectionHead(`Manual import — ${itemTitle}`)}
       {error === null ? undefined : (
         <p class="form__error" role="alert">
           {escapeHtml(error)}
@@ -552,6 +595,18 @@ export function libraryImportFormPage(options: LibraryImportFormPageOptions): st
       </p>
     </article>,
   );
+}
+
+/** The part of an item a search was opened for. */
+export interface SearchScope {
+  /** The address and form field that carries it. */
+  readonly field: "episode" | "season";
+  readonly id: number;
+  readonly label: string;
+  /** What names it in the query, after the title. */
+  readonly about: string;
+  readonly onDisk: string;
+  readonly backHref: string;
 }
 
 export interface LibraryManualSearchPageOptions {
@@ -586,6 +641,8 @@ export interface LibraryManualSearchPageOptions {
     readonly indexer: string;
     readonly indexerId?: number | null;
     readonly link: string | null;
+    /** For a rejected release: whether it can be grabbed anyway, or is in the queue. */
+    readonly override?: "offer" | "queued" | null;
   }[];
   /** Languages to filter the results by, best first; empty for no filter. */
   readonly languages: readonly {
@@ -594,6 +651,8 @@ export interface LibraryManualSearchPageOptions {
     readonly count: number;
   }[];
   readonly error: string | null;
+  /** No enabled download client exists, so nothing is offered for grabbing. */
+  readonly noClient: boolean;
   readonly profile: {
     readonly name: string;
     readonly qualities: readonly { readonly resolution: string; readonly source: string }[];
@@ -601,6 +660,7 @@ export interface LibraryManualSearchPageOptions {
   } | null;
   /** What the item's files are now, in a sentence. */
   readonly onDisk: string;
+  readonly scope?: SearchScope;
 }
 
 const SORT_CHOICES: readonly (readonly [string, string])[] = [
@@ -707,7 +767,7 @@ function profileSummary(
     <div class="profile-summary mt-4">
       <p>
         Quality profile: <strong>{escapeHtml(profile.name)}</strong>. Allowed, in order:{" "}
-        {names.join(", ")}. Cutoff: {cutoff}.
+        {names.join(", ")}. Quality cutoff: {cutoff}.
       </p>
       <details>
         <summary>Profile details</summary>
@@ -734,7 +794,8 @@ function profileSummary(
           </table>
         </div>
         <p class="form__hint">
-          Releases below the cutoff are upgraded when a better match appears.
+          A release below the quality cutoff is grabbed on its own only after a delay, when there is
+          no file. A file below it is replaced once a release at or above it appears.
         </p>
       </details>
     </div>,
@@ -770,15 +831,64 @@ function publishedCell(publishDate: string | null, timezone: string): string {
 function languageLine(language: string | null, maybe: readonly string[]): string | undefined {
   const parts = [
     ...(language === null ? [] : [language]),
-    ...(maybe.length === 0 ? [] : [`maybe ${maybe.join(", ")}`]),
+    ...(maybe.length === 0 ? [] : [`may include ${maybe.join(" or ")}`]),
   ];
   return parts.length === 0
     ? undefined
     : asString(<span class="table__sub">{escapeHtml(parts.join(" · "))}</span>);
 }
 
+/** What a release form carries back to the server, every value escaped. */
+export function releaseFields(release: {
+  readonly itemId: number;
+  readonly title: string;
+  readonly link: string | null;
+  readonly indexerId?: number | null;
+  readonly scope?: SearchScope | undefined;
+}): string {
+  const { itemId, title, link, indexerId, scope } = release;
+  const fields = [
+    ["itemId", String(itemId)],
+    ...(scope === undefined ? [] : [[scope.field, String(scope.id)]]),
+    ["title", title],
+    ["link", link ?? ""],
+    ["indexerId", indexerId === undefined || indexerId === null ? "" : String(indexerId)],
+  ];
+  return fields
+    .map(([name = "", value = ""]) =>
+      asString(<input name={name} value={escapeHtml(value)} type="hidden" />),
+    )
+    .join("");
+}
+
+/** Grab for an accepted release; for a rejected one, grab anyway where that is possible. */
+function releaseAction(
+  { module, itemId, scope, query, noClient }: LibraryManualSearchPageOptions,
+  release: LibraryManualSearchPageOptions["results"][number],
+): string {
+  const { accepted, override } = release;
+  if (override === "queued") {
+    return asString(<span class="text-muted">Already grabbed</span>);
+  }
+  if (noClient || (!accepted && override !== "offer")) {
+    return asString(<span class="text-muted">—</span>);
+  }
+  return asString(
+    <form method="post" action={accepted ? `/${module}/grab` : `/${module}/grab/anyway`}>
+      {releaseFields({ ...release, itemId, scope })}
+      {accepted ? undefined : <input name="query" value={escapeHtml(query ?? "")} type="hidden" />}
+      <button
+        type="submit"
+        class={`button button--small ${accepted ? "button--primary" : "button--ghost"}`}
+      >
+        {accepted ? "Grab" : "Grab anyway"}
+      </button>
+    </form>,
+  );
+}
+
 export function libraryManualSearchPage(options: LibraryManualSearchPageOptions): string {
-  const { module, itemId, itemTitle, query, suggestion, results, error, profile } = options;
+  const { module, itemId, itemTitle, query, suggestion, results, error, profile, scope } = options;
 
   const rows = results
     .map((release) =>
@@ -815,6 +925,11 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             {release.reason === null ? undefined : (
               <span class="table__sub">{escapeHtml(release.reason)}</span>
             )}
+            {release.reason === REASON_BLOCKLISTED ? (
+              <a class="table__sub" href="/settings?section=blocklist">
+                Blocked releases
+              </a>
+            ) : undefined}
           </td>
           <td
             class="table__num table__mono table__detail"
@@ -835,40 +950,24 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             )}
           </td>
           <td class="table__detail">{escapeHtml(release.releaseGroup ?? "—")}</td>
-          <td class="table__actions">
-            {release.accepted
-              ? asString(
-                  <form method="post" action={`/${module}/grab`}>
-                    <input name="itemId" value={String(itemId)} type="hidden" />
-                    <input name="title" value={escapeHtml(release.title)} type="hidden" />
-                    <input name="link" value={release.link ?? ""} type="hidden" />
-                    <input
-                      name="indexerId"
-                      value={
-                        release.indexerId === undefined || release.indexerId === null
-                          ? ""
-                          : String(release.indexerId)
-                      }
-                      type="hidden"
-                    />
-                    <button type="submit" class="button button--small button--primary">
-                      Grab
-                    </button>
-                  </form>,
-                )
-              : asString(<span class="text-muted">—</span>)}
-          </td>
+          <td class="table__actions">{releaseAction(options, release)}</td>
         </tr>,
       ),
     )
     .join("");
 
-  return asString(
+  const notice = options.noClient ? noDownloadClientNotice() : "";
+  const card = asString(
     <article class="card">
-      {librarySectionHead(itemTitle, "Operations / Search")}
+      {librarySectionHead(itemTitle)}
       {error === null ? undefined : (
         <p class="form__error" role="alert" id="search-query-error">
           {escapeHtml(error)}
+        </p>
+      )}
+      {scope === undefined ? undefined : (
+        <p class="mt-4">
+          <strong>{escapeHtml(scope.label)}</strong>
         </p>
       )}
       <form
@@ -877,6 +976,9 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
         class="form form--wide release-search mt-4"
         role="search"
       >
+        {scope === undefined ? undefined : (
+          <input name={scope.field} value={String(scope.id)} type="hidden" />
+        )}
         <div class="form__field">
           <label class="form__label" for="query">
             Search query
@@ -954,7 +1056,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             </div>,
           )}
       <p class="form__hint mt-4">
-        <a class="back-link" href={`/${module}/${String(itemId)}`}>
+        <a class="back-link" href={scope?.backHref ?? `/${module}/${String(itemId)}`}>
           Back to {libraryFor(module).noun}
         </a>{" "}
         ·{" "}
@@ -964,4 +1066,5 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
       </p>
     </article>,
   );
+  return `${notice}${card}`;
 }

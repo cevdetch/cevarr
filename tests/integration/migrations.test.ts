@@ -79,20 +79,42 @@ describe("runMigrations", () => {
       "core:17:library_qualities",
       "core:18:music",
       "core:19:original_language",
+      "core:20:search_outcomes",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(19);
+    expect(firstRun).toHaveLength(20);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(19);
+    expect(migrationCount(db)).toBe(20);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);
     expect(tableExists(db, "download_clients")).toBe(true);
     expect(tableExists(db, "downloads")).toBe(true);
     expect(tableExists(db, "history")).toBe(true);
+  });
+
+  test("adds search outcomes to a database that has items", () => {
+    const { db } = tempDatabase();
+    const migrations = loadCoreMigrations();
+    runMigrations(
+      db,
+      migrations.filter((migration) => migration.version < 20),
+    );
+    db.run(
+      "INSERT INTO items (id, module, type, title, provider, provider_id, created_at, updated_at) VALUES (9, 'movies', 'movie', 'A', 'tmdb', '1', '', '')",
+    );
+
+    runMigrations(db, migrations);
+    db.run(
+      "INSERT INTO search_outcomes (item_id, searched_at, source, found, rejected) VALUES (9, '', 'search', 0, 0)",
+    );
+
+    expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+    db.run("DELETE FROM items WHERE id = 9");
+    expect(db.query("SELECT * FROM search_outcomes").all()).toEqual([]);
   });
 
   test("keeps profiles, their scores and the items that use them for other libraries", () => {

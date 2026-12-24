@@ -1,0 +1,95 @@
+import type { BlockedImport } from "../core/downloads/blocked-import";
+import type { LastSearch } from "../core/search-outcomes";
+import { queueErrorCategory } from "../modules/downloads/display";
+import { asString, countOf, escapeHtml, formatDate, formatDateTime } from "./html";
+
+function failure({ failed, failedIndexers }: LastSearch): string {
+  if (failedIndexers.length > 0) {
+    return ` Search failed on ${failedIndexers.join(", ")}.`;
+  }
+  return failed ? " The search failed." : "";
+}
+
+function outcome(search: LastSearch): string {
+  const { found, rejected, grabbedTitle, delayMinutes } = search;
+  if (found === 0) {
+    return "no releases found.";
+  }
+  const counted = `${countOf(found, "release")} found`;
+  if (grabbedTitle !== null) {
+    return `${counted}. Grabbed ${grabbedTitle}.`;
+  }
+  if (delayMinutes !== null) {
+    return `${counted}. A release below the cutoff is taken after ${String(delayMinutes)} min without a better one.`;
+  }
+  const reason =
+    search.reason === null ? "" : ` Most common reason: ${search.reason.replace(/\.$/u, "")}.`;
+  if (rejected === found) {
+    return `${counted}, ${found === 1 ? "not" : "none"} accepted.${reason}`;
+  }
+  return rejected === 0
+    ? `${counted}, none grabbed.`
+    : `${counted}, ${String(rejected)} rejected, none grabbed.${reason}`;
+}
+
+/** The last search of an item, as rows of its facts. */
+export function lastSearchFact(search: LastSearch | null, timeZone: string): string {
+  let text = "No search recorded yet.";
+  if (search !== null) {
+    const kind = search.source === "backlog" ? "Last scheduled search" : "Last search";
+    text = `${kind} ${formatDateTime(search.searchedAt, timeZone)}: ${outcome(search)}${failure(search)}`;
+  }
+  return asString(
+    <>
+      <span class="facts__label">Search</span>
+      <span class="facts__value">{escapeHtml(text)}</span>
+    </>,
+  );
+}
+
+function shortOutcome(search: LastSearch): string {
+  const { found, rejected } = search;
+  if (found === 0) {
+    return search.failed || search.failedIndexers.length > 0 ? "search failed" : "no releases";
+  }
+  if (search.grabbedTitle !== null) {
+    return "release grabbed";
+  }
+  if (search.delayMinutes !== null) {
+    return `${String(found)} found, waiting for a better one`;
+  }
+  return `${String(found)} found, ${rejected === found ? "none accepted" : "none grabbed"}`;
+}
+
+/** The short form, under the state of a missing episode. */
+export function episodeSearchNote(search: LastSearch, timeZone: string): string {
+  const text = `Searched ${formatDate(search.searchedAt, timeZone)}: ${shortOutcome(search)}`;
+  return asString(<span class="table__sub">{escapeHtml(text)}</span>);
+}
+
+/** Why an import was refused, as a sentence. */
+export function blockedReason(reason: string): string {
+  const text = queueErrorCategory(reason).replace(/\.$/u, "");
+  return text.endsWith("…") ? `Blocked: ${text}` : `Blocked: ${text}.`;
+}
+
+/** Finished downloads that could not be imported, as rows of an item's facts. */
+export function blockedImportFacts(
+  blocked: readonly BlockedImport[],
+  /** Where to import by hand, without the download. */
+  importPath: string,
+): string {
+  return blocked
+    .map(({ downloadId, reason }) =>
+      asString(
+        <>
+          <span class="facts__label">Import</span>
+          <span class="facts__value">
+            {escapeHtml(blockedReason(reason))}{" "}
+            <a href={`${importPath}?download=${String(downloadId)}`}>Import by hand</a>
+          </span>
+        </>,
+      ),
+    )
+    .join("");
+}

@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { libraryFor, type LibraryModule } from "../libraries";
-import { createWanted, type ItemStatus } from "../releases/wanted";
+import { createWanted, type ItemStanding, type ItemStatus } from "../releases/wanted";
+import type { SettingsService } from "../settings";
 import { createLibraryRepository, type ItemSummary } from "./repository";
 
 /** The views of a library: everything, what is monitored, or one status. */
@@ -22,16 +23,22 @@ export function libraryFilter(value: string | null): LibraryFilter {
 
 export interface ListedItem extends ItemSummary {
   readonly status: ItemStatus;
+  /** Wanted episodes without a file; 1 or 0 for an item wanted as a whole. */
+  readonly missing: number;
 }
 
-function listed(item: ItemSummary, status: ItemStatus): ListedItem {
-  return { ...item, status };
+function listed(item: ItemSummary, standing: ItemStanding | undefined): ListedItem {
+  return { ...item, status: standing?.status ?? "missing", missing: standing?.missing ?? 0 };
 }
 
 /** Adds what the items' files and downloads say about them. */
-export function withStatus(db: Database, items: readonly ItemSummary[]): readonly ListedItem[] {
-  const statuses = createWanted({ db }).statuses(items.map((item) => item.id));
-  return items.map((item) => listed(item, statuses.get(item.id) ?? "missing"));
+export function withStatus(
+  db: Database,
+  settings: SettingsService,
+  items: readonly ItemSummary[],
+): readonly ListedItem[] {
+  const standings = createWanted({ db, settings }).standings(items.map((item) => item.id));
+  return items.map((item) => listed(item, standings.get(item.id)));
 }
 
 export interface ListingOptions {
@@ -45,6 +52,7 @@ export interface ListingOptions {
 /** One page of a library. */
 export function listLibrary(
   db: Database,
+  settings: SettingsService,
   { module, filter, ...page }: ListingOptions,
 ): { readonly items: readonly ListedItem[]; readonly total: number } {
   const library = createLibraryRepository(db);
@@ -54,14 +62,14 @@ export function listLibrary(
       ...options,
       ...(filter === "monitored" ? { monitor: true } : {}),
     });
-    return { items: withStatus(db, items), total };
+    return { items: withStatus(db, settings, items), total };
   }
   const everyId = db
     .query<{ id: number }, [string]>("SELECT id FROM items WHERE module = ?")
     .all(module)
     .map((row) => row.id);
-  const statuses = createWanted({ db }).statuses(everyId);
-  const ids = everyId.filter((id) => statuses.get(id) === filter);
+  const standings = createWanted({ db, settings }).standings(everyId);
+  const ids = everyId.filter((id) => standings.get(id)?.status === filter);
   const { items, total } = library.findItems({ ...options, ids });
-  return { items: items.map((item) => listed(item, filter)), total };
+  return { items: items.map((item) => listed(item, standings.get(item.id))), total };
 }

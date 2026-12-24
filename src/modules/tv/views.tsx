@@ -6,8 +6,8 @@ import {
   escapeHtml,
   formatBytes,
   formatDateTime,
-  frameCode,
   timeElement,
+  episodeCode,
 } from "../../ui/html";
 import { eventLabel, historyDetails, rawEventData } from "../../ui/history-details";
 import {
@@ -17,6 +17,11 @@ import {
   librarySectionHead,
   subtitlesCell,
 } from "../../ui/library-views";
+import { blockedImportFacts, episodeSearchNote, lastSearchFact } from "../../ui/search-outcome";
+import type { BlockedImport } from "../../core/downloads/blocked-import";
+import type { LastSearch } from "../../core/search-outcomes";
+import { EPISODE_STATE_WORDS, type EpisodeState } from "../../core/releases/episode-state";
+import type { EpisodeDetail, SeasonDetail } from "./service";
 
 export function seriesAddPage(tmdbApiKeyMasked: string, query?: string | null): string {
   return libraryAddPage("tv", tmdbApiKeyMasked, query ?? null);
@@ -88,7 +93,7 @@ export function seriesConfigurePage(options: SeriesConfigurePageOptions): string
 
   return asString(
     <article class="card">
-      {librarySectionHead(`Configure ${title}`, "Acquire / TV")}
+      {librarySectionHead(`Configure ${title}`)}
       {error === null ? undefined : (
         <p class="form__error" role="alert" id="series-title-error">
           {escapeHtml(error)}
@@ -217,6 +222,7 @@ export interface SeriesListPageItem {
   readonly monitor: boolean;
   readonly quality: string | null;
   readonly mediaFileId: number | null;
+  readonly missing?: number;
 }
 
 export function seriesListPage(options: {
@@ -265,16 +271,8 @@ export interface SeriesDetailPage {
     readonly firstAirDate: string | null;
     readonly status: string;
   } | null;
-  readonly seasons: readonly {
-    readonly id: number;
-    readonly seasonNumber: number;
-    readonly title: string;
-    readonly overview: string;
-    readonly posterPath: string;
-    readonly monitored: boolean;
-    readonly episodeCount: number;
-    readonly monitoredEpisodeCount: number;
-  }[];
+  readonly seasons: readonly SeasonDetail[];
+  readonly unplacedFile: string | null;
   readonly qualityProfile: {
     readonly id: number;
     readonly name: string;
@@ -292,10 +290,216 @@ export interface SeriesDetailPage {
   }[];
   readonly history: readonly {
     readonly id: number;
+    readonly episodeId: number | null;
     readonly eventType: string;
     readonly data: Record<string, unknown>;
     readonly createdAt: string;
   }[];
+}
+
+const STATE_TONES: Readonly<Record<EpisodeState, string>> = {
+  onDisk: "available",
+  downloading: "downloading",
+  notMonitored: "skipped",
+  noAirDate: "skipped",
+  notYetAired: "skipped",
+  missing: "missing",
+  unknown: "skipped",
+};
+
+function twoDigits(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+function unplacedNotice(relativePath: string): string {
+  return asString(
+    <div class="series-notice">
+      <p>
+        Cevarr cannot tell which episodes this file holds:{" "}
+        <span class="series-notice__file">{escapeHtml(relativePath)}</span>
+      </p>
+      <p>
+        Until it is linked to its episodes, Cevarr does not search for or grab any episode of this
+        series on its own.
+      </p>
+    </div>,
+  );
+}
+
+/** Why a monitored episode is still not monitored. */
+function unwatchedReason(seriesMonitored: boolean, seasonMonitored: boolean): string {
+  if (!seriesMonitored && !seasonMonitored) {
+    return "Series and season are not monitored";
+  }
+  return seriesMonitored ? "Season is not monitored" : "Series is not monitored";
+}
+
+function monitorForm(options: {
+  readonly action: string;
+  readonly monitored: boolean;
+  readonly name: string;
+  readonly class?: string;
+}): string {
+  const verb = options.monitored ? "Unmonitor" : "Monitor";
+  return asString(
+    <form method="post" action={`${options.action}/${verb.toLowerCase()}`} class={options.class}>
+      <button type="submit" class="button button--small" aria-label={`${verb} ${options.name}`}>
+        {verb}
+      </button>
+    </form>,
+  );
+}
+
+/** Searches and grabs for one season or episode. */
+function searchAndGrabForm(
+  itemId: number,
+  scope: { readonly name: "season" | "episode"; readonly value: number; readonly spoken: string },
+): string {
+  return asString(
+    <form method="post" action={`/tv/${String(itemId)}/auto-search`} class="inline-form">
+      <input type="hidden" name={scope.name} value={String(scope.value)} />
+      <button
+        type="submit"
+        class="button button--small"
+        aria-label={`Search and grab ${scope.spoken}`}
+      >
+        Search and grab
+      </button>
+    </form>,
+  );
+}
+
+/** The series whose seasons and episodes are listed. */
+interface ListedSeries {
+  readonly item: SeriesDetailPage["item"];
+  /** The last searches of the episodes that are still wanted. */
+  readonly searches: ReadonlyMap<number, LastSearch>;
+  readonly timezone: string;
+}
+
+function episodeRow(series: ListedSeries, season: SeasonDetail, episode: EpisodeDetail): string {
+  const { item } = series;
+  const search = episode.state === "missing" ? series.searches.get(episode.id) : undefined;
+  const code = episodeCode(season.seasonNumber, episode.episodeNumber);
+  const title = episode.title === "" ? `Episode ${String(episode.episodeNumber)}` : episode.title;
+  const state = badge(STATE_TONES[episode.state], EPISODE_STATE_WORDS[episode.state]);
+  const explained = episode.state === "notMonitored" && episode.monitored;
+  const files = episode.files
+    .map((held) =>
+      asString(
+        <span class="episodes__file">
+          {escapeHtml(held.quality ?? "unknown")}, {formatBytes(held.size)}
+        </span>,
+      ),
+    )
+    .join("");
+
+  return asString(
+    <tr id={`episode-${String(episode.id)}`}>
+      <td class="table__primary episodes__title">
+        <span class="table__mono">{code}</span> {escapeHtml(title)}
+      </td>
+      <td class="episodes__date">{timeElement(episode.airDate)}</td>
+      <td class="episodes__state">
+        {episode.state === "downloading" ? <a href="/queue">{state}</a> : state}
+        {explained ? (
+          <span class="table__sub">{unwatchedReason(item.monitor, season.monitored)}</span>
+        ) : undefined}
+        {search === undefined ? undefined : episodeSearchNote(search, series.timezone)}
+        {episode.state === "missing" && search === undefined ? (
+          <span class="table__sub">Not searched on its own yet</span>
+        ) : undefined}
+      </td>
+      <td class={files === "" ? "episodes__files episodes__files--none" : "episodes__files"}>
+        {files === "" ? "—" : files}
+      </td>
+      <td class="table__actions episodes__action">
+        {episode.state === "missing"
+          ? searchAndGrabForm(item.id, { name: "episode", value: episode.id, spoken: code })
+          : undefined}
+        <a
+          class="button button--small"
+          href={`/tv/${String(item.id)}/search?episode=${String(episode.id)}`}
+          aria-label={`Manual search ${code}`}
+        >
+          Manual search
+        </a>
+        {monitorForm({
+          action: `/tv/${String(item.id)}/episodes/${String(episode.id)}`,
+          monitored: episode.monitored,
+          name: code,
+          class: "inline-form",
+        })}
+      </td>
+    </tr>,
+  );
+}
+
+export function seasonCounts({ episodes, onDiskCount, missingCount }: SeasonDetail): string {
+  if (episodes.length === 0) {
+    return "No episodes recorded";
+  }
+  const onDisk = `${String(onDiskCount)} of ${String(episodes.length)} on disk`;
+  return missingCount === 0 ? onDisk : `${onDisk}, ${String(missingCount)} missing`;
+}
+
+/** The form is outside the details so that no control sits inside the summary. */
+function seasonBlock(series: ListedSeries, season: SeasonDetail, open: boolean): string {
+  const { item } = series;
+  const specials = season.seasonNumber === 0;
+  const named = season.title === "" ? `Season ${String(season.seasonNumber)}` : season.title;
+  const title = specials ? "Specials" : named;
+  const spoken = specials ? "specials" : `season ${String(season.seasonNumber)}`;
+  return asString(
+    <div class="season" id={`season-${String(season.id)}`}>
+      <div class="season__actions">
+        {season.missingCount > 0
+          ? searchAndGrabForm(item.id, { name: "season", value: season.id, spoken })
+          : undefined}
+        <a
+          class="button button--small"
+          href={`/tv/${String(item.id)}/search?season=${String(season.id)}`}
+          aria-label={`Manual search ${spoken}`}
+        >
+          Manual search
+        </a>
+        {monitorForm({
+          action: `/tv/${String(item.id)}/seasons/${String(season.id)}`,
+          monitored: season.monitored,
+          name: spoken,
+          class: "season__monitor",
+        })}
+      </div>
+      <details open={open}>
+        <summary class="season__summary">
+          <span class="table__mono">S{twoDigits(season.seasonNumber)}</span>{" "}
+          <span class="season__title">{escapeHtml(title)}</span>
+          <span class="season__counts">{seasonCounts(season)}</span>
+          {season.monitored ? undefined : badge("skipped", "Unmonitored")}
+        </summary>
+        {season.episodes.length === 0 ? undefined : (
+          <div class="table-wrap">
+            <table class="table episodes">
+              <thead>
+                <tr>
+                  <th>Episode</th>
+                  <th>Air date</th>
+                  <th>State</th>
+                  <th>File</th>
+                  <th>
+                    <span class="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {season.episodes.map((episode) => episodeRow(series, season, episode)).join("")}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </details>
+    </div>,
+  );
 }
 
 export function seriesDetailPage(options: {
@@ -305,38 +509,23 @@ export function seriesDetailPage(options: {
   /** Set while the subtitles module is active. */
   readonly subtitles?: boolean;
   readonly timezone: string;
+  /** A season to show open whatever its state. */
+  readonly openSeasonId?: number;
+  readonly lastSearch: LastSearch | null;
+  /** The last searches of the episodes that are still wanted. */
+  readonly episodeSearches: ReadonlyMap<number, LastSearch>;
+  readonly blocked: readonly BlockedImport[];
 }): string {
   const { detail, error, subtitles = false, timezone } = options;
   const { item, series, seasons, qualityProfile, mediaFiles, history } = detail;
 
-  const seasonRows = seasons
-    .map((season) =>
-      asString(
-        <tr>
-          <td class="table__mono">S{String(season.seasonNumber).padStart(2, "0")}</td>
-          <td>
-            {escapeHtml(season.title)}
-            <span class="table__sub">
-              {String(season.monitoredEpisodeCount)} of {String(season.episodeCount)} episodes
-              monitored
-            </span>
-          </td>
-          <td>
-            {season.monitored ? badge("available", "Monitored") : badge("skipped", "Unmonitored")}
-          </td>
-          <td class="table__actions">
-            <form
-              method="post"
-              action={`/tv/${String(item.id)}/seasons/${String(season.id)}/${season.monitored ? "unmonitor" : "monitor"}`}
-            >
-              <button type="submit" class="button button--small">
-                {season.monitored ? "Unmonitor" : "Monitor"}
-              </button>
-            </form>
-          </td>
-        </tr>,
-      ),
-    )
+  const listed = { item, searches: options.episodeSearches, timezone };
+  // One episode downloading does not make the rest any less missing.
+  const missing = seasons.some((season) => season.missingCount > 0);
+  // After a search for single episodes only, their rows say what it came to.
+  const searchShown = options.lastSearch !== null || options.episodeSearches.size === 0;
+  const seasonList = seasons
+    .map((season) => seasonBlock(listed, season, season.open || season.id === options.openSeasonId))
     .join("");
 
   const fileRows = mediaFiles
@@ -355,14 +544,26 @@ export function seriesDetailPage(options: {
     )
     .join("");
 
+  const codes = new Map(
+    seasons.flatMap((season) =>
+      season.episodes.map((episode) => [
+        episode.id,
+        episodeCode(season.seasonNumber, episode.episodeNumber),
+      ]),
+    ),
+  );
   const historyRows = history
-    .map((event) =>
-      asString(
+    .map((event) => {
+      const code = event.episodeId === null ? undefined : codes.get(event.episodeId);
+      return asString(
         <tr>
           <td>{escapeHtml(formatDateTime(event.createdAt, timezone))}</td>
           <td>{badge(event.eventType, eventLabel(event.eventType))}</td>
           <td class="table__mono">
             <div class="table__long">
+              {code === undefined ? undefined : (
+                <strong class="table__subject">{escapeHtml(`${item.title} ${code}`)}</strong>
+              )}
               {escapeHtml(historyDetails(event, item.title, options.clientNames))}
               <details>
                 <summary>Raw data</summary>
@@ -371,8 +572,8 @@ export function seriesDetailPage(options: {
             </div>
           </td>
         </tr>,
-      ),
-    )
+      );
+    })
     .join("");
 
   const firstAirDate = series?.firstAirDate ?? null;
@@ -381,7 +582,6 @@ export function seriesDetailPage(options: {
     <>
       <article class="detail">
         <div class="detail__body">
-          <p class="page-head__code">TV / ID {frameCode(item.id)}</p>
           {error === null ? undefined : (
             <p class="form__error" role="alert">
               {escapeHtml(error)}
@@ -391,14 +591,19 @@ export function seriesDetailPage(options: {
             {escapeHtml(item.overview === "" ? "No overview recorded." : item.overview)}
           </p>
           <div class="detail__actions">
+            <form method="post" action={`/tv/${String(item.id)}/auto-search`}>
+              <button type="submit" class="button button--primary">
+                Search and grab
+              </button>
+            </form>
+            <a href={`/tv/${String(item.id)}/search`} class="button">
+              Manual search
+            </a>
             <form method="post" action={`/tv/${String(item.id)}/refresh`}>
               <button type="submit" class="button">
                 Refresh metadata
               </button>
             </form>
-            <a href={`/tv/${String(item.id)}/search`} class="button button--primary">
-              Manual search
-            </a>
             <a href={`/tv/${String(item.id)}/edit`} class="button">
               Edit
             </a>
@@ -412,6 +617,8 @@ export function seriesDetailPage(options: {
           <div class="facts">
             <span class="facts__label">Status</span>
             <span class="facts__value">{badge(item.status)}</span>
+            {missing && searchShown ? lastSearchFact(options.lastSearch, timezone) : undefined}
+            {blockedImportFacts(options.blocked, `/tv/${String(item.id)}/import`)}
             <span class="facts__label">Monitoring</span>
             <span class="facts__value">{item.monitor ? "Monitored" : "Unmonitored"}</span>
             <span class="facts__label">Network</span>
@@ -433,26 +640,13 @@ export function seriesDetailPage(options: {
       </article>
       <article class="card">
         {librarySectionHead("Seasons", `${String(seasons.length)} recorded`)}
-        {seasonRows === ""
+        {detail.unplacedFile === null ? undefined : unplacedNotice(detail.unplacedFile)}
+        {seasonList === ""
           ? emptyState({
               title: "No seasons",
               description: "Refresh metadata to pull the season list from TMDB.",
             })
-          : asString(
-              <div class="table-wrap">
-                <table class="table">
-                  <thead>
-                    <tr>
-                      <th>Season</th>
-                      <th>Title</th>
-                      <th>Monitoring</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>{seasonRows}</tbody>
-                </table>
-              </div>,
-            )}
+          : seasonList}
       </article>
       <article class="card">
         {librarySectionHead("Media files", `${String(mediaFiles.length)} imported`)}

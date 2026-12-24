@@ -27,6 +27,7 @@ import {
   TorrentRejectedError,
 } from "./qbittorrent";
 import { AlreadyGrabbedError } from "./already-grabbed-error";
+import { recordBlockedImport } from "./blocked-import";
 import { findNextRelease } from "./retry";
 import { isLibraryModule } from "../libraries";
 
@@ -39,6 +40,24 @@ export interface RetryResult {
 /** A download row that is in flight or imported, so its release is not added again. */
 function isTaken(row: { readonly status: string } | null): boolean {
   return row !== null && row.status !== "deleted" && row.status !== "failed";
+}
+
+/** Whether a release is already in the queue or imported, by its torrent or its name. */
+export function isAlreadyGrabbed(
+  downloads: Pick<DownloadRepository, "findDownloadByClientId" | "listDownloadsByItem">,
+  {
+    itemId,
+    releaseTitle,
+    link,
+  }: { readonly itemId: number; readonly releaseTitle: string; readonly link: string },
+): boolean {
+  const hash = infoHashFromLink(link);
+  return (
+    (hash !== null && isTaken(downloads.findDownloadByClientId(hash))) ||
+    downloads
+      .listDownloadsByItem(itemId)
+      .some((row) => row.releaseTitle === releaseTitle && isTaken(row))
+  );
 }
 
 /** Whether two grabs of one item concern the same target; no episode covers all. */
@@ -98,6 +117,8 @@ export interface DownloadService {
     readonly episodeId?: number | null;
     /** Set by automatic searches, which never grab a target another grab holds. */
     readonly automatic?: boolean;
+    /** The reason the profile turned the release down, when it is grabbed anyway. */
+    readonly against?: string;
   }) => Promise<void>;
   readonly retryDownload: (downloadId: number) => Promise<RetryResult>;
   readonly failDownload: (downloadId: number, reason: string) => void;
@@ -269,7 +290,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   }
 
   async function send(input: Parameters<DownloadService["grab"]>[0]): Promise<void> {
-    const { itemId, releaseTitle, link, indexerId = null, episodeId = null } = input;
+    const { itemId, releaseTitle, link, indexerId = null, episodeId = null, against } = input;
     const item = library.findItemById(itemId);
     if (item === null || !isLibraryModule(item.module)) {
       return;
@@ -301,13 +322,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     }
 
     // Checked before the client is asked, so a duplicate never reaches it.
-    const hash = infoHashFromLink(link);
-    if (
-      (hash !== null && isTaken(downloads.findDownloadByClientId(hash))) ||
-      downloads
-        .listDownloadsByItem(itemId)
-        .some((row) => row.releaseTitle === releaseTitle && isTaken(row))
-    ) {
+    if (isAlreadyGrabbed(downloads, { itemId, releaseTitle, link })) {
       throw new AlreadyGrabbedError();
     }
 
@@ -349,7 +364,12 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       itemId,
       episodeId,
       eventType: "grab",
-      data: { clientId: clientHash, title: releaseTitle, category },
+      data: {
+        clientId: clientHash,
+        title: releaseTitle,
+        category,
+        ...(against === undefined ? {} : { against }),
+      },
     });
 
     library.touchItem(itemId);
@@ -770,7 +790,17 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       throw new Error("Imports are not set up.");
     }
     const download = requireDownload(downloadId);
-    const result = await importPipeline.importDownload(downloadId, input);
+    let result: ImportResult;
+    try {
+      result = await importPipeline.importDownload(downloadId, input);
+    } catch (error) {
+      recordBlockedImport(
+        { downloads, logger },
+        download,
+        error instanceof Error ? error.message : String(error),
+      );
+      throw error;
+    }
     settleImport(download);
     const client = downloads.findDownloadClient(download.downloadClientId);
     if (client !== null && removesImportedTorrents()) {
@@ -797,17 +827,23 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       return;
     }
     const sourcePath = torrentSourcePath(client.pathMapping, torrent);
+    let imported = false;
     try {
       if (sourcePath === null) {
         throw new Error("The torrent has no folder of its own; import it manually");
       }
       const result = await importPipeline.importDownload(download.id, { sourcePath });
+      imported = true;
       settleImport(download);
       if (removesImportedTorrents()) {
         await cleanupImportedTorrent(download, client, result);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      // An error after the import, such as from the client, blocks nothing.
+      if (!imported) {
+        recordBlockedImport({ downloads, logger }, download, message);
+      }
       if (importFailures.get(download.id) !== message) {
         importFailures.set(download.id, message);
         if (message.startsWith(IMPORT_WAITS)) {

@@ -1,5 +1,5 @@
 import { readCoreSettings } from "../core/core-settings";
-import type { NavEntry } from "../core/modules";
+import type { NavEntry, NavGroup } from "../core/modules";
 import type { SettingsService } from "../core/settings";
 import { flashBanner } from "./flash";
 import { asString, escapeHtml, cx } from "./html";
@@ -10,6 +10,8 @@ export interface ShellOptions {
   readonly title: string;
   readonly active: string;
   readonly subtitle?: string;
+  /** The page one level up, shown above the title. */
+  readonly crumb?: { readonly href: string; readonly label: string };
   readonly flash?: {
     readonly type: "success" | "error" | "info";
     readonly message: string;
@@ -19,18 +21,30 @@ export interface ShellOptions {
   readonly nav?: readonly NavEntry[];
 }
 
-const PRIMARY_NAV: readonly (NavEntry & { readonly icon: string })[] = [
-  { href: "/", label: "Dashboard", icon: "dashboard" },
-  { href: "/calendar", label: "Calendar", icon: "calendar" },
+type IconEntry = NavEntry & { readonly icon: string };
+
+const DASHBOARD: IconEntry = { href: "/", label: "Dashboard", icon: "dashboard" };
+const CALENDAR: IconEntry = { href: "/calendar", label: "Calendar", icon: "calendar" };
+
+const ACTIVITY_NAV: readonly IconEntry[] = [
   { href: "/queue", label: "Queue", icon: "queue" },
   { href: "/history", label: "History", icon: "history" },
-  { href: "/recently-deleted", label: "Undo history", icon: "undo" },
 ];
 
-const SYSTEM_NAV: readonly (NavEntry & { readonly icon: string })[] = [
+const SYSTEM_NAV: readonly IconEntry[] = [
   { href: "/scan", label: "Scan", icon: "scan" },
   { href: "/settings", label: "Settings", icon: "settings" },
 ];
+
+const GROUP_LABELS: Record<NavGroup, string> = {
+  library: "Library",
+  activity: "Activity",
+  system: "System",
+};
+
+const LIBRARY_PATHS: readonly string[] = LIBRARY_MODULES.map(
+  (module) => libraryFor(module).basePath,
+);
 
 const moduleNavigation = new WeakMap<SettingsService, readonly NavEntry[]>();
 
@@ -73,15 +87,13 @@ function moduleIcon(entry: NavEntry): string {
   return "movies";
 }
 
-// First enabled library module in nav order (TV precedes Movies in the module
-// registry: ALL_MODULES = [tvModule, moviesModule]). Lands on that module's
-// add form so the `a` shortcut opens "Add a title" rather than the library
-// list. Falls back to the dashboard ("/") when no library module is enabled.
+// The add form of the first enabled library, movies first, so the `a` shortcut opens
+// "Add a title" rather than a list. The dashboard when no library is enabled.
 function addTargetHref(navigation: readonly NavEntry[]): string {
-  const library = navigation.find((entry) =>
-    LIBRARY_MODULES.some((module) => libraryFor(module).basePath === entry.href),
+  const href = LIBRARY_MODULES.map((module) => libraryFor(module).basePath).find((path) =>
+    navigation.some((entry) => entry.href === path),
   );
-  return library === undefined ? "/" : `${library.href}/add`;
+  return href === undefined ? "/" : `${href}/add`;
 }
 
 function isActive(active: string, href: string): boolean {
@@ -108,51 +120,33 @@ function renderLink(entry: NavEntry & { readonly icon: string }, active: string)
   );
 }
 
-function renderNav(active: string, nav: readonly NavEntry[]): string {
-  const modules = nav.map((entry) => ({ ...entry, icon: moduleIcon(entry) }));
+function renderGroup(active: string, group: NavGroup, entries: readonly IconEntry[]): string {
+  const label = GROUP_LABELS[group];
   return asString(
-    <>
-      <div class="nav__group">
-        <p class="nav__heading" id="nav-library">
-          Library
-        </p>
-        <ul class="nav__list" aria-labelledby="nav-library">
-          {PRIMARY_NAV.map((entry) => renderLink(entry, active))}
-          {modules.map((entry) => renderLink(entry, active))}
-        </ul>
-      </div>
-      <div class="nav__group">
-        <p class="nav__heading" id="nav-system">
-          System
-        </p>
-        <ul class="nav__list" aria-labelledby="nav-system">
-          {SYSTEM_NAV.map((entry) => renderLink(entry, active))}
-        </ul>
-      </div>
-    </>,
+    <div class="nav__group">
+      <p class="nav__heading" id={`nav-${group}`}>
+        {label}
+      </p>
+      <ul class="nav__list" aria-labelledby={`nav-${group}`}>
+        {entries.map((entry) => renderLink(entry, active))}
+      </ul>
+    </div>,
   );
 }
 
-function pageCode(active: string): string {
-  const codes: readonly (readonly [string, string])[] = [
-    ["/movies/add", "Library / Acquire"],
-    ["/movies", "Library / Movies"],
-    ["/tv/add", "Library / Acquire"],
-    ["/tv", "Library / TV"],
-    ["/music/add", "Library / Acquire"],
-    ["/music", "Library / Music"],
-    ["/calendar", "Operations / Calendar"],
-    ["/queue", "Operations / Queue"],
-    ["/history", "Operations / History"],
-    ["/scan", "System / Scan"],
-    ["/settings", "System / Settings"],
-    ["/search", "Operations / Search"],
-    ["/recently-deleted", "Operations / Undo history"],
-    ["/subtitles", "Library / Subtitles"],
-    ["/", "Operations / Overview"],
-  ];
-  const match = codes.find(([prefix]) => isActive(active, prefix));
-  return (match?.[1] ?? "Operations").toUpperCase();
+/** Library pages keep their library order; other module entries follow the core ones. */
+function renderNav(active: string, nav: readonly NavEntry[]): string {
+  const modules = nav.map((entry) => ({ ...entry, icon: moduleIcon(entry) }));
+  const inGroup = (group: NavGroup): readonly IconEntry[] =>
+    modules.filter((entry) => (entry.group ?? "library") === group);
+  const library = inGroup("library");
+  const libraries = LIBRARY_PATHS.flatMap((path) => library.filter((entry) => entry.href === path));
+  const others = library.filter((entry) => !LIBRARY_PATHS.includes(entry.href));
+  return [
+    renderGroup(active, "library", [DASHBOARD, ...libraries, CALENDAR, ...others]),
+    renderGroup(active, "activity", [...ACTIVITY_NAV, ...inGroup("activity")]),
+    renderGroup(active, "system", [...SYSTEM_NAV, ...inGroup("system")]),
+  ].join("");
 }
 
 function themeBootScript(): string {
@@ -194,7 +188,7 @@ export function timezoneOf(settings: SettingsService): string {
 }
 
 export function shellPage(body: string, options: ShellOptions): string {
-  const { title, active, subtitle, flash, settings } = options;
+  const { title, active, subtitle, crumb, flash, settings } = options;
   const appName = settings === undefined ? "Cevarr" : readCoreSettings(settings).appName;
   const navigation = navigationFor(options);
   const addHref = addTargetHref(navigation);
@@ -292,16 +286,19 @@ export function shellPage(body: string, options: ShellOptions): string {
             <kbd class="kbd">?</kbd>
             <span>Keyboard shortcuts</span>
           </button>
-          <p class="sidebar__stamp" aria-hidden="true">
-            CEV / 01
-          </p>
         </div>
       </aside>
       <div class="shell__backdrop" data-nav-backdrop aria-hidden="true"></div>
 
       <main class="content" id="content" tabindex={-1}>
         <header class="page-head">
-          <p class="page-head__code">{escapeHtml(pageCode(active))}</p>
+          {crumb === undefined ? undefined : (
+            <nav class="page-head__crumb" aria-label="Breadcrumb">
+              <a class="back-link" href={escapeHtml(crumb.href)}>
+                {escapeHtml(crumb.label)}
+              </a>
+            </nav>
+          )}
           <h1 class="page-head__title">{escapeHtml(title)}</h1>
           {subtitle === undefined ? undefined : (
             <p class="page-head__subtitle">{escapeHtml(subtitle)}</p>
@@ -321,7 +318,6 @@ export function shellPage(body: string, options: ShellOptions): string {
           <h2 class="card__title" id="shortcuts-title">
             Keyboard shortcuts
           </h2>
-          <span class="section-head__meta">Help</span>
         </div>
         <dl class="shortcuts__list">
           <div class="shortcuts__row">
@@ -356,17 +352,26 @@ export function shellPage(body: string, options: ShellOptions): string {
           </div>
           <div class="shortcuts__row">
             <dt>
-              <kbd class="kbd">f</kbd>
+              <kbd class="kbd">F</kbd>
             </dt>
             <dd>Filter failed queue</dd>
           </div>
           <div class="shortcuts__row">
             <dt>
-              <kbd class="kbd">a</kbd>
+              <kbd class="kbd">A</kbd>
             </dt>
             <dd>Add a title</dd>
           </div>
         </dl>
+        <div class="shortcuts__switch">
+          <label class="shortcuts__label">
+            <input type="checkbox" data-shortcuts-switch aria-describedby="shortcuts-switch-hint" />{" "}
+            Use single-key shortcuts
+          </label>
+          <p class="form__hint" id="shortcuts-switch-hint">
+            Kept in this browser. When off, only Esc still works.
+          </p>
+        </div>
         <form method="dialog" class="shortcuts__close">
           <button class="button">Close</button>
         </form>

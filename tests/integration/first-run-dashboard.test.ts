@@ -486,6 +486,20 @@ describe("dashboard problems", () => {
     expect(card).toContain(`<span class="list__meta">${shown}</span>`);
   });
 
+  test("an upcoming episode links to its row on the series page", async () => {
+    const harness = bootDashboard();
+    const airs = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    const show = addSeries(harness.library, "Soon Show", [airs.toISOString().slice(0, 10)]);
+    const [episode] = harness.library.findEpisodesBySeries(show.id);
+
+    const html = await getDashboard(harness.app);
+    const card = html.slice(html.indexOf('id="upcoming-title"'));
+
+    expect(card).toContain(
+      `href="/tv/${String(show.id)}?season=${String(episode?.seasonId)}#episode-${String(episode?.id)}"`,
+    );
+  });
+
   test("the system card does not count or pass a disabled client", async () => {
     const harness = bootDashboard();
     seedClient(harness.downloads, false);

@@ -1,4 +1,5 @@
 /* eslint-disable import/max-dependencies -- the dashboard draws on every core repository */
+import { todayIn } from "../../core/day";
 import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
@@ -10,8 +11,17 @@ import { createWanted } from "../../core/releases/wanted";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import type { IndexerRow } from "../../core/indexers/types";
-import { asString, badge, escapeHtml, frameCode, moduleHref, statusTone } from "../html";
-import { eventLabel } from "../history-details";
+import {
+  asString,
+  badge,
+  escapeHtml,
+  moduleHref,
+  statusTone,
+  episodeHref,
+  episodeCode,
+} from "../html";
+import { eventLabel, eventRelease } from "../history-details";
+import { historySubject } from "../history-subject";
 import { noClientEnabled, queueErrorCategory } from "../../modules/downloads/display";
 import {
   isLibraryModule,
@@ -29,7 +39,6 @@ export interface DashboardDeps {
 
 export interface DashboardPageOptions {
   readonly deps: DashboardDeps;
-  readonly formatDate: (date: Date) => string;
   readonly formatDay: (date: string | null) => string;
   readonly formatDateTime: (createdAt: string, timezone: string) => string;
 }
@@ -75,14 +84,14 @@ function attentionBand(problems: readonly Problem[]): string {
 }
 
 export function dashboardPage(options: DashboardPageOptions): string {
-  const { deps, formatDate, formatDay, formatDateTime } = options;
+  const { deps, formatDay, formatDateTime } = options;
   const library = createLibraryRepository(deps.db);
   const downloadRepository = createDownloadRepository(deps.db);
   const { timezone } = readCoreSettings(deps.settings);
   const enabledModules = new Set((deps.modules ?? []).map((manifest) => manifest.id));
   const activeModules = NAV_ORDER_MODULES.filter((module) => enabledModules.has(module));
 
-  const wanted = createWanted({ db: deps.db });
+  const wanted = createWanted({ db: deps.db, settings: deps.settings });
   const libraries = activeModules.map((module) => ({
     ...libraryFor(module),
     module,
@@ -104,17 +113,19 @@ export function dashboardPage(options: DashboardPageOptions): string {
     completed: queue.filter((row) => row.status === "completed").length,
   };
 
-  const today = formatDate(new Date());
+  // Air dates are calendar dates, so the days are counted in UTC from today.
+  const today = todayIn(timezone);
   const nextWeek = new Date(today);
   nextWeek.setUTCDate(nextWeek.getUTCDate() + 7);
   const upcoming = library.findUpcomingEpisodes({
     from: today,
-    to: formatDate(nextWeek),
+    to: nextWeek.toISOString().slice(0, 10),
   });
   const history = downloadRepository.listHistory({ limit: 6 });
 
   const recentItems = withStatus(
     deps.db,
+    deps.settings,
     activeModules
       .flatMap((module) => library.findItems({ module, limit: 8, offset: 0 }).items)
       .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -145,8 +156,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
                           isLibraryModule(item.module)
                             ? libraryFor(item.module).shortLabel.toUpperCase()
                             : "MOVIE",
-                        )}{" "}
-                        / {frameCode(item.id)}
+                        )}
                       </span>
                       <span
                         class={`roll__mark roll__mark--${statusTone(item.status)}`}
@@ -186,7 +196,6 @@ export function dashboardPage(options: DashboardPageOptions): string {
     libraryTotal === 0
       ? asString(
           <article class="card">
-            <p class="page-head__code">FIRST FRAME</p>
             <h2 class="roll__title">Welcome to Cevarr</h2>
             <p class="text-muted">
               Point Cevarr at a root folder, add an indexer and a download client, then add your
@@ -350,11 +359,14 @@ export function dashboardPage(options: DashboardPageOptions): string {
               asString(
                 <li class="list__item">
                   <div>
-                    <a class="list__title" href={`/tv/${String(episode.itemId)}`}>
+                    <a
+                      class="list__title"
+                      href={episodeHref(episode.itemId, episode.seasonId, episode.id)}
+                    >
                       {escapeHtml(episode.seriesTitle)}
                     </a>
                     <span class="table__sub">
-                      S{String(episode.seasonNumber)}E{String(episode.episodeNumber)} ·{" "}
+                      {episodeCode(episode.seasonNumber, episode.episodeNumber)} ·{" "}
                       {escapeHtml(episode.title)}
                     </span>
                   </div>
@@ -365,6 +377,9 @@ export function dashboardPage(options: DashboardPageOptions): string {
           </ul>,
         );
 
+  const places = library.findEpisodePlaces(
+    history.flatMap((event) => (event.episodeId === null ? [] : [event.episodeId])),
+  );
   const historyItems =
     history.length === 0
       ? asString(<p class="text-muted">No activity recorded yet.</p>)
@@ -372,8 +387,13 @@ export function dashboardPage(options: DashboardPageOptions): string {
           <ul class="list">
             {history.map((event) => {
               const item = event.itemId === null ? null : library.findItemById(event.itemId);
-              const href = item === null ? null : moduleHref(item.module, item.id);
-              const label = item === null ? eventLabel(event.eventType) : item.title;
+              const { href, name } = historySubject(item, event.episodeId, places);
+              const label = name ?? eventLabel(event.eventType);
+              const release = eventRelease(event);
+              const sub =
+                release === undefined
+                  ? eventLabel(event.eventType)
+                  : `${eventLabel(event.eventType)} · ${release}`;
               return asString(
                 <li class="list__item">
                   <div>
@@ -384,7 +404,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
                         {escapeHtml(label)}
                       </a>
                     )}
-                    <span class="table__sub">{escapeHtml(eventLabel(event.eventType))}</span>
+                    <span class="table__sub">{escapeHtml(sub)}</span>
                   </div>
                   <span class="list__meta">
                     {escapeHtml(formatDateTime(event.createdAt, timezone))}

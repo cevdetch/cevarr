@@ -143,7 +143,7 @@ describe("DownloadService.grab", () => {
 
     expect(added.length).toBe(1);
     expect(added[0]?.body).toContain("films");
-    expect(createWanted({ db }).statuses([itemId]).get(itemId)).toBe("downloading");
+    expect(createWanted({ db, settings }).statuses([itemId]).get(itemId)).toBe("downloading");
 
     const rows = downloads.listDownloads({ itemId });
     expect(rows.length).toBe(1);
