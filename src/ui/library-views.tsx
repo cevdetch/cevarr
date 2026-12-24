@@ -189,12 +189,14 @@ export function libraryListPage(options: LibraryListPageOptions): string {
       asString(
         <tr>
           <td class="table__num">
-            <input
-              name="ids"
-              value={String(item.id)}
-              type="checkbox"
-              aria-label={`Select ${escapeHtml(item.title)}`}
-            />
+            <label class="table__check">
+              <input
+                name="ids"
+                value={String(item.id)}
+                type="checkbox"
+                aria-label={`Select ${escapeHtml(item.title)}`}
+              />
+            </label>
           </td>
           <td class="table__mono">{frameCode(item.id)}</td>
           <td class="table__primary">

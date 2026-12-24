@@ -339,12 +339,14 @@ function catalogueGroup(title: string, entries: readonly CatalogueRow[], open: b
       <tr>
         <td class="table__num">
           {entry.itemId === null ? (
-            <input
-              name="albums"
-              value={entry.providerId}
-              type="checkbox"
-              aria-label={`Want ${entry.title}`}
-            />
+            <label class="table__check">
+              <input
+                name="albums"
+                value={entry.providerId}
+                type="checkbox"
+                aria-label={`Want ${entry.title}`}
+              />
+            </label>
           ) : undefined}
         </td>
         <td>

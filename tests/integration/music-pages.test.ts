@@ -186,7 +186,6 @@ describe("music pages", () => {
     expect(await text(app.get("/music/artists"))).toContain("No artists yet");
     expect(await text(app.get("/music/add?query=depeche"))).toContain(`/music/add/${ARTIST_ID}`);
     expect(await text(app.get(`/music/add/${ARTIST_ID}`))).toContain("All studio albums");
-
     await addWith(app, "latest");
     const artist = app.service.music.findArtist(1);
     // A profile that was never on offer is not stored.
@@ -208,6 +207,7 @@ describe("music pages", () => {
     await addWith(app, "none");
     const page = await text(app.get("/music/artists/1"));
     expect(page).toContain("Violator &lt;1990&gt;");
+    expect(page).toContain('<label class="table__check">');
     // Inside a quoted attribute the angle brackets are harmless.
     expect(page.replaceAll(/[=]"[^"]*"/gu, "")).not.toContain("Violator <1990>");
 
