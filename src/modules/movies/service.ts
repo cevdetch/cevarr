@@ -116,7 +116,9 @@ export function createMovieService(context: MoviesDeps): MovieService {
         monitor: item.monitor,
         rootFolderId: item.rootFolderId,
         folderPath: item.folderPath,
-        status: createWanted({ db }).statuses([itemId]).get(itemId) ?? "missing",
+        status:
+          createWanted({ db, settings: context.settings }).statuses([itemId]).get(itemId) ??
+          "missing",
         provider: item.provider,
         providerId: item.providerId,
         qualityProfileId: qualityProfile === null ? null : qualityProfile.id,

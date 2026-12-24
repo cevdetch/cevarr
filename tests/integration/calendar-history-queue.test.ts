@@ -1,6 +1,7 @@
 /* eslint-disable import/max-dependencies -- integration test composes a full app */
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { formatDateTime, todayIn } from "../../src/ui/html";
+import { formatDateTime } from "../../src/ui/html";
+import { todayIn } from "../../src/core/day";
 import {
   APP_SETTINGS,
   createApp,
@@ -2574,7 +2575,7 @@ function linkFile(db: TestDatabase["db"], itemId: number, episodeId: number): vo
 /** State words in page order: shown in the week view, read out in the month view. */
 function statesOf(html: string): string[] {
   const spans = html.matchAll(
-    /class="(?:calendar__state calendar__state--\w+|sr-only)">\s*(?<state>Have|Downloading|Missing|Not yet aired)\s*</gu,
+    /class="(?:calendar__state calendar__state--[\w-]+|sr-only)">\s*(?<state>On disk|Downloading|Missing|Not yet aired)\s*</gu,
   );
   return [...spans].map((match) => match.groups?.state ?? "");
 }
@@ -2605,7 +2606,7 @@ describe("calendar entry state", () => {
 
     const html = await htmlOf(app, `/calendar?view=${view}&date=2020-03-02`);
 
-    expect(statesOf(html)).toEqual(["Have", "Downloading", "Missing"]);
+    expect(statesOf(html)).toEqual(["On disk", "Downloading", "Missing"]);
   });
 
   test("an episode that has not aired says so", async () => {

@@ -1,12 +1,14 @@
 /* eslint-disable import/max-dependencies -- the rule draws on library, files, downloads and profiles */
 import type { Database } from "bun:sqlite";
 import path from "node:path";
+import { todayFor } from "../day";
 import { createDownloadRepository } from "../downloads/repository";
 import type { DownloadRepository, DownloadRow } from "../downloads/types";
 import type { MediaFileRow } from "../import/types";
 import { isLibraryModule, LIBRARY_MODULES, libraryFor, type LibraryModule } from "../libraries";
 import type { EpisodeRow, ItemRow, LibraryRepository } from "../library/repository";
 import type { Logger } from "../logging";
+import type { SettingsService } from "../settings";
 import { filesStanding } from "./audio-standing";
 import { translateEpisode } from "./matcher";
 import { namedEpisodes, qualityOf } from "./parser";
@@ -64,6 +66,8 @@ export interface ReleaseStates {
   readonly episodes: ReadonlyMap<number, ReleaseState>;
   /** By item id, for items wanted as a whole. */
   readonly items: ReadonlyMap<number, ReleaseState>;
+  /** Ids of the episodes that are monitored, with their season and series. */
+  readonly watched: ReadonlySet<number>;
 }
 
 export interface SeriesFiles {
@@ -346,12 +350,15 @@ function standingOfWhole(item: LoadedItem, today: string): Standing {
     : { ...NOTHING, replaceable: new Map([[null, files]]) };
 }
 
+/** Whether the series, the season and the episode are all monitored. */
+function isWatched(item: LoadedItem, series: Series, episode: Episode): boolean {
+  return item.monitor && episode.monitored && series.monitoredSeasons.has(episode.seasonId);
+}
+
 function standingOfSeries(item: LoadedItem, series: Series, today: string): Standing {
-  const { files, inFlight, monitor } = item;
+  const { files, inFlight } = item;
   const isAired = ({ airDate }: Episode): boolean =>
     airDate !== null && airDate !== "" && airDate <= today;
-  const isWatched = (episode: Episode): boolean =>
-    monitor && episode.monitored && series.monitoredSeasons.has(episode.seasonId);
 
   const placed = placeFiles(files, series);
   if ("unplaced" in placed) {
@@ -367,7 +374,7 @@ function standingOfSeries(item: LoadedItem, series: Series, today: string): Stan
     const aired = isAired(episode);
     if (busy === null || busy.has(episode.id)) {
       arriving ||= current === undefined && (busy !== null || aired);
-    } else if (aired && isWatched(episode)) {
+    } else if (aired && isWatched(item, series, episode)) {
       if (current === undefined) {
         missing.push(episode.id);
       } else if (!kept.has(episode.id)) {
@@ -568,17 +575,18 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
  */
 export function createWanted(options: {
   readonly db: Database;
+  /** Says which time zone today is the day of. */
+  readonly settings: SettingsService;
   readonly now?: () => Date;
   readonly logger?: Logger;
 }): Wanted {
-  const { db, logger } = options;
+  const { db, settings, logger } = options;
   const now = options.now ?? ((): Date => new Date());
   const releases = createReleasesRepository(db);
   const downloads = createDownloadRepository(db);
   const reportedSeries = new Set<number>();
 
-  function standing(item: LoadedItem): Standing {
-    const today = now().toISOString().slice(0, 10);
+  function standing(item: LoadedItem, today: string): Standing {
     const result =
       item.series === null
         ? standingOfWhole(item, today)
@@ -665,7 +673,7 @@ export function createWanted(options: {
       if (item === undefined || !item.monitor) {
         return [];
       }
-      const { missing, replaceable } = standing(item);
+      const { missing, replaceable } = standing(item, todayFor(settings, now()));
       const profile = releases.findItemQualityProfile(itemId) ?? defaultProfileFor(item.module);
       const upgrades = [...replaceable].flatMap((files) => {
         const upgrade = upgradeOf(item, files, profile);
@@ -689,14 +697,25 @@ export function createWanted(options: {
         )
         .all(JSON.stringify(module === undefined ? LIBRARY_MODULES : [module]))
         .map((row) => row.id);
+      const today = todayFor(settings, now());
       return loadItems(db, ids).flatMap((item) =>
-        standing(item).missing.map((episodeId) => ({ itemId: item.id, episodeId })),
+        standing(item, today).missing.map((episodeId) => ({ itemId: item.id, episodeId })),
       );
     },
 
     releaseStates(itemIds, today): ReleaseStates {
       const loaded = loadItems(db, itemIds);
       return {
+        watched: new Set(
+          loaded.flatMap((item) => {
+            const { series } = item;
+            return series === null
+              ? []
+              : series.episodes
+                  .filter((episode) => isWatched(item, series, episode))
+                  .map((episode) => episode.id);
+          }),
+        ),
         episodes: new Map(
           loaded.flatMap((item) =>
             item.series === null ? [] : episodeStates(item, item.series, today),
@@ -711,8 +730,9 @@ export function createWanted(options: {
     },
 
     statuses(itemIds): ReadonlyMap<number, ItemStatus> {
+      const today = todayFor(settings, now());
       return new Map(
-        loadItems(db, itemIds).map((item) => [item.id, statusOf(item, standing(item))]),
+        loadItems(db, itemIds).map((item) => [item.id, statusOf(item, standing(item, today))]),
       );
     },
   };

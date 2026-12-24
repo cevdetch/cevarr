@@ -26,7 +26,7 @@ export function withSearchRoutes(app: AnyElysia, deps: SearchRoutesDeps): AnyEly
         const found = NAV_ORDER_MODULES.flatMap(
           (module) => library.findItems({ module, query: trimmed, limit: 50, offset: 0 }).items,
         );
-        results = withStatus(deps.db, found);
+        results = withStatus(deps.db, deps.settings, found);
       }
       return page(
         deps,

@@ -1,4 +1,5 @@
 /* eslint-disable import/max-dependencies -- the service joins the catalogue, the library and grabs */
+import { todayFor } from "../../core/day";
 import { grabIfStillWanted } from "../../core/downloads/automatic-grab";
 import type { Release } from "../../core/indexers/types";
 import { libraryFor } from "../../core/libraries";
@@ -249,7 +250,7 @@ export function createMusicService(context: MusicDeps): MusicService {
         rootFolderId: input.rootFolderId,
       });
     music.saveCatalogue(artist.id, groups);
-    const today = new Date().toISOString();
+    const today = todayFor(context.settings);
     // The catalogue lists the newest first.
     const albums = music
       .listCatalogue(artist.id)

@@ -38,6 +38,7 @@ async function searchAgain(
       {
         ...search,
         logger: context.logger,
+        settings: context.settings,
         library: context.library,
         downloads: context.downloads,
         downloadsService: context.downloadsService,

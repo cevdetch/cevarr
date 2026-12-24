@@ -1106,7 +1106,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const moduleField = formValue(form, "module")?.trim() ?? "";
       const scope = isLibraryModule(moduleField) ? moduleField : undefined;
       const library = createLibraryRepository(deps.db);
-      const missing = createWanted({ db: deps.db }).missing(scope);
+      const missing = createWanted({ db: deps.db, settings: deps.settings }).missing(scope);
       const items = missing.filter((target) => target.episodeId === null);
       const episodes = missing.flatMap(({ episodeId }) => (episodeId === null ? [] : [episodeId]));
       deps.db.transaction(() => {

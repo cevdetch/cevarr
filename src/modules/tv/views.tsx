@@ -19,7 +19,8 @@ import {
 import { blockedImportFacts, episodeSearchNote, lastSearchFact } from "../../ui/search-outcome";
 import type { BlockedImport } from "../../core/downloads/blocked-import";
 import type { LastSearch } from "../../core/search-outcomes";
-import type { EpisodeDetail, EpisodeState, SeasonDetail } from "./service";
+import { EPISODE_STATE_WORDS, type EpisodeState } from "../../core/releases/episode-state";
+import type { EpisodeDetail, SeasonDetail } from "./service";
 
 export function seriesAddPage(tmdbApiKeyMasked: string, query?: string | null): string {
   return libraryAddPage("tv", tmdbApiKeyMasked, query ?? null);
@@ -294,14 +295,14 @@ export interface SeriesDetailPage {
   }[];
 }
 
-const STATE_BADGES: Readonly<Record<EpisodeState, readonly [tone: string, label: string]>> = {
-  onDisk: ["available", "On disk"],
-  downloading: ["downloading", "Downloading"],
-  notMonitored: ["skipped", "Not monitored"],
-  noAirDate: ["skipped", "No air date"],
-  notYetAired: ["skipped", "Not yet aired"],
-  missing: ["missing", "Missing"],
-  unknown: ["skipped", "Unknown"],
+const STATE_TONES: Readonly<Record<EpisodeState, string>> = {
+  onDisk: "available",
+  downloading: "downloading",
+  notMonitored: "skipped",
+  noAirDate: "skipped",
+  notYetAired: "skipped",
+  missing: "missing",
+  unknown: "skipped",
 };
 
 function twoDigits(value: number): string {
@@ -379,8 +380,7 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
   const search = episode.state === "missing" ? series.searches.get(episode.id) : undefined;
   const code = `S${twoDigits(season.seasonNumber)}E${twoDigits(episode.episodeNumber)}`;
   const title = episode.title === "" ? `Episode ${String(episode.episodeNumber)}` : episode.title;
-  const [tone, label] = STATE_BADGES[episode.state];
-  const state = badge(tone, label);
+  const state = badge(STATE_TONES[episode.state], EPISODE_STATE_WORDS[episode.state]);
   const explained = episode.state === "notMonitored" && episode.monitored;
   const files = episode.files
     .map((held) =>

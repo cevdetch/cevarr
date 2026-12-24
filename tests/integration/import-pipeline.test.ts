@@ -31,12 +31,23 @@ import {
 import { discardLogLine } from "../fixtures/logs";
 
 const databases: Database[] = [];
+const directories: string[] = [];
 
 afterEach(() => {
   for (const database of databases.splice(0)) {
     database.close();
   }
+  for (const directory of directories.splice(0)) {
+    rmSync(directory, { force: true, recursive: true });
+  }
 });
+
+/** A scratch folder that is removed after the test. */
+function temporaryDirectory(prefix: string): string {
+  const directory = mkdtempSync(path.join(tmpdir(), prefix));
+  directories.push(directory);
+  return directory;
+}
 
 function makeItem(
   db: Database,
@@ -128,7 +139,7 @@ async function pollCompletedTorrent(removeTorrentSetting?: string): Promise<{
   readonly sourceDir: string;
   readonly deleted: readonly string[];
 }> {
-  const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-cleanup-"));
+  const directory = temporaryDirectory("cevarr-import-cleanup-");
   const database = createTestDatabase("cevarr-import-cleanup-");
   databases.push(database.db);
   runMigrations(database.db, loadCoreMigrations());
@@ -243,7 +254,7 @@ async function pollCompletedTorrent(removeTorrentSetting?: string): Promise<{
 
 describe("import pipeline integration", () => {
   test("movie imports as hardlink with matching inode", async () => {
-    const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-movie-"));
+    const directory = temporaryDirectory("cevarr-import-movie-");
     const database = createTestDatabase("cevarr-import-movie-");
     databases.push(database.db);
     runMigrations(database.db, loadCoreMigrations());
@@ -284,7 +295,7 @@ describe("import pipeline integration", () => {
   });
 
   test("sample file is ignored and import throws", async () => {
-    const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-sample-"));
+    const directory = temporaryDirectory("cevarr-import-sample-");
     const database = createTestDatabase("cevarr-import-sample-");
     databases.push(database.db);
     runMigrations(database.db, loadCoreMigrations());
@@ -314,7 +325,7 @@ describe("import pipeline integration", () => {
   });
 
   test("idempotent re-run does not duplicate media file rows", async () => {
-    const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-idempotent-"));
+    const directory = temporaryDirectory("cevarr-import-idempotent-");
     const database = createTestDatabase("cevarr-import-idempotent-");
     databases.push(database.db);
     runMigrations(database.db, loadCoreMigrations());
@@ -351,7 +362,7 @@ describe("import pipeline integration", () => {
   });
 
   test("tv pack file translates TVDB numbers to the mapped TMDB episode", async () => {
-    const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-tvdb-"));
+    const directory = temporaryDirectory("cevarr-import-tvdb-");
     const database = createTestDatabase("cevarr-import-tvdb-");
     databases.push(database.db);
     runMigrations(database.db, loadCoreMigrations());
@@ -452,7 +463,7 @@ describe("import pipeline integration", () => {
   });
 
   test("single-episode download names the file with the downloaded episode", async () => {
-    const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-tvep-"));
+    const directory = temporaryDirectory("cevarr-import-tvep-");
     const database = createTestDatabase("cevarr-import-tvep-");
     databases.push(database.db);
     runMigrations(database.db, loadCoreMigrations());
@@ -577,7 +588,7 @@ describe("import pipeline integration", () => {
   });
 
   test("download polling auto-imports a completed torrent", async () => {
-    const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-auto-"));
+    const directory = temporaryDirectory("cevarr-import-auto-");
     const database = createTestDatabase("cevarr-import-auto-");
     databases.push(database.db);
     runMigrations(database.db, loadCoreMigrations());
@@ -670,7 +681,9 @@ describe("import pipeline integration", () => {
       await service.poll();
 
       expect(downloads.findDownload(download.id)?.status).toBe("imported");
-      expect(createWanted({ db: database.db }).statuses([item.id]).get(item.id)).toBe("available");
+      expect(createWanted({ db: database.db, settings }).statuses([item.id]).get(item.id)).toBe(
+        "available",
+      );
       const files = database.db.query<{ path: string }, []>("SELECT path FROM media_files").all();
       expect(files.length).toBe(1);
       expect(existsSync(files[0]?.path ?? "")).toBe(true);
@@ -680,7 +693,7 @@ describe("import pipeline integration", () => {
   });
 
   test("hardlink falls back to copy when source and destination are on different filesystems", async () => {
-    const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-copy-"));
+    const directory = temporaryDirectory("cevarr-import-copy-");
     const database = createTestDatabase("cevarr-import-copy-");
     databases.push(database.db);
     runMigrations(database.db, loadCoreMigrations());
@@ -771,7 +784,7 @@ describe("import pipeline integration", () => {
   });
 
   test("upgrade imports new file, deletes old file, and records upgrade event", async () => {
-    const directory = mkdtempSync(path.join(tmpdir(), "cevarr-import-upgrade-"));
+    const directory = temporaryDirectory("cevarr-import-upgrade-");
     const database = createTestDatabase("cevarr-import-upgrade-");
     databases.push(database.db);
     runMigrations(database.db, loadCoreMigrations());

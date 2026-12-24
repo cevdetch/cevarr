@@ -311,7 +311,7 @@ describe("movies full loop", () => {
       throw new Error("expected added movie item");
     }
     const itemId = addedItem.id;
-    expect(createWanted({ db }).statuses([itemId]).get(itemId)).toBe("wanted");
+    expect(createWanted({ db, settings }).statuses([itemId]).get(itemId)).toBe("wanted");
     expect(addedItem.monitor).toBe(true);
 
     // 2. Manual search → page loads with query pre-filled.
@@ -359,7 +359,7 @@ describe("movies full loop", () => {
 
     globalThis.fetch = originalFetch;
 
-    expect(createWanted({ db }).statuses([itemId]).get(itemId)).toBe("downloading");
+    expect(createWanted({ db, settings }).statuses([itemId]).get(itemId)).toBe("downloading");
 
     const downloadRows = createDownloadRepository(db).listDownloads({ itemId });
     expect(downloadRows.length).toBe(1);
@@ -400,14 +400,14 @@ describe("movies full loop", () => {
     // 6. Movie should now be "available".
     const available = library.findItems({ module: "movies", type: "movie", limit: 10, offset: 0 });
     expect(available.total).toBe(1);
-    expect(createWanted({ db }).statuses([available.items[0]?.id ?? 0])).toEqual(
+    expect(createWanted({ db, settings }).statuses([available.items[0]?.id ?? 0])).toEqual(
       new Map([[available.items[0]?.id ?? 0, "available"]]),
     );
     expect(available.items[0]?.mediaFileId).not.toBeNull();
   });
 
   test("manual import pre-fills source path from the download's save path", async () => {
-    const { app, db, library } = bootMovies();
+    const { settings, app, db, library } = bootMovies();
 
     // Add a movie with a root folder.
     const rootFolder = library.addRootFolder(
@@ -480,7 +480,7 @@ describe("movies full loop", () => {
 
     const available = library.findItems({ module: "movies", type: "movie", limit: 10, offset: 0 });
     expect(available.total).toBe(1);
-    expect(createWanted({ db }).statuses([available.items[0]?.id ?? 0])).toEqual(
+    expect(createWanted({ db, settings }).statuses([available.items[0]?.id ?? 0])).toEqual(
       new Map([[available.items[0]?.id ?? 0, "available"]]),
     );
     expect(available.items[0]?.mediaFileId).not.toBeNull();

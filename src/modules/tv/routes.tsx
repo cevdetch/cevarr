@@ -16,7 +16,8 @@ import {
   itemPages,
   searchAndGrabPages,
 } from "../../ui/item-pages";
-import { asString, countOf, escapeHtml, formatDate, todayIn } from "../../ui/html";
+import { asString, countOf, escapeHtml, formatDate } from "../../ui/html";
+import { todayFor } from "../../core/day";
 import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
 import { seriesSearchScope } from "./search-scope";
@@ -32,9 +33,9 @@ import {
 const PAGE_SIZE = 25;
 
 /** How many episodes each series wants, by the wanted rule. */
-function missingByItem(db: TvDeps["db"]): ReadonlyMap<number, number> {
+function missingByItem({ db, settings }: TvDeps): ReadonlyMap<number, number> {
   const counts = new Map<number, number>();
-  for (const { itemId } of createWanted({ db }).missing("tv")) {
+  for (const { itemId } of createWanted({ db, settings }).missing("tv")) {
     counts.set(itemId, (counts.get(itemId) ?? 0) + 1);
   }
   return counts;
@@ -57,7 +58,7 @@ function backTo(target: {
 export function tvRoutes(context: TvDeps): AnyElysia {
   const service = createTvService(context);
   const scope = seriesSearchScope(context.library, (itemId) =>
-    service.getSeriesDetail(itemId, todayIn(timezoneOf(context.settings))),
+    service.getSeriesDetail(itemId, todayFor(context.settings)),
   );
 
   function setSeasonMonitor(
@@ -104,14 +105,14 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       const offset = offsetRaw === null ? 0 : Math.max(0, Number(offsetRaw) || 0);
 
       try {
-        const result = listLibrary(context.db, {
+        const result = listLibrary(context.db, context.settings, {
           module: "tv",
           filter,
           query,
           limit: PAGE_SIZE,
           offset,
         });
-        const missing = filter === "wanted" ? missingByItem(context.db) : new Map<number, number>();
+        const missing = filter === "wanted" ? missingByItem(context) : new Map<number, number>();
         const body = seriesListPage({
           title: "TV",
           filter,
@@ -435,13 +436,13 @@ export function tvRoutes(context: TvDeps): AnyElysia {
     .get("/tv/:id", ({ params, request }): Response => {
       const itemId = Number(params.id);
       const timezone = timezoneOf(context.settings);
-      const detail = service.getSeriesDetail(itemId, todayIn(timezone));
+      const detail = service.getSeriesDetail(itemId, todayFor(context.settings));
       if (detail === null) {
         return itemNotFound(context, "tv");
       }
       const searches = lastSearches(context.db, itemId);
       const wanted = new Set(
-        createWanted({ db: context.db })
+        createWanted({ db: context.db, settings: context.settings })
           .targets(itemId)
           .filter((target) => target.upgradeFrom === null)
           .map((target) => target.episodeId),

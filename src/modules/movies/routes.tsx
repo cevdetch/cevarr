@@ -41,7 +41,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       const offset = offsetRaw === null ? 0 : Math.max(0, Number(offsetRaw) || 0);
 
       try {
-        const result = listLibrary(context.db, {
+        const result = listLibrary(context.db, context.settings, {
           module: "movies",
           filter,
           query,

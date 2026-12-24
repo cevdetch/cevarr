@@ -316,7 +316,7 @@ describe("tv full loop", () => {
       throw new Error("expected added series item");
     }
     const itemId = addedItem.id;
-    expect(createWanted({ db }).statuses([itemId]).get(itemId)).toBe("wanted");
+    expect(createWanted({ db, settings }).statuses([itemId]).get(itemId)).toBe("wanted");
     expect(addedItem.monitor).toBe(true);
 
     // 2. Seasons/episodes were created from TMDB.
@@ -366,7 +366,7 @@ describe("tv full loop", () => {
 
     globalThis.fetch = originalFetch;
 
-    expect(createWanted({ db }).statuses([itemId]).get(itemId)).toBe("downloading");
+    expect(createWanted({ db, settings }).statuses([itemId]).get(itemId)).toBe("downloading");
 
     const downloadRows = createDownloadRepository(db).listDownloads({ itemId });
     expect(downloadRows.length).toBe(1);
@@ -412,7 +412,7 @@ describe("tv full loop", () => {
     // 7. Series should now be "available".
     const available = library.findItems({ module: "tv", type: "series", limit: 10, offset: 0 });
     expect(available.total).toBe(1);
-    expect(createWanted({ db }).statuses([available.items[0]?.id ?? 0])).toEqual(
+    expect(createWanted({ db, settings }).statuses([available.items[0]?.id ?? 0])).toEqual(
       new Map([[available.items[0]?.id ?? 0, "available"]]),
     );
     expect(available.items[0]?.mediaFileId).not.toBeNull();

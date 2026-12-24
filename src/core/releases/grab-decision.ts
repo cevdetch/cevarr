@@ -189,7 +189,7 @@ function fitsSeries(series: Series, title: string, part: ItemPart | undefined): 
 export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
   const { db, library, releases, downloads, indexers, seenReleases, settings, logger } = options;
   const now = options.now ?? ((): Date => new Date());
-  const wanted = createWanted({ db, now, logger });
+  const wanted = createWanted({ db, settings, now, logger });
   const music = createMusicRepository(db);
 
   function profileFor(item: ItemRow): QualityProfile {

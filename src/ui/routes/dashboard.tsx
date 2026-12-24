@@ -1,4 +1,5 @@
 /* eslint-disable import/max-dependencies -- the dashboard draws on every core repository */
+import { todayIn } from "../../core/day";
 import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
@@ -37,7 +38,6 @@ export interface DashboardDeps {
 
 export interface DashboardPageOptions {
   readonly deps: DashboardDeps;
-  readonly formatDate: (date: Date) => string;
   readonly formatDay: (date: string | null) => string;
   readonly formatDateTime: (createdAt: string, timezone: string) => string;
 }
@@ -83,14 +83,14 @@ function attentionBand(problems: readonly Problem[]): string {
 }
 
 export function dashboardPage(options: DashboardPageOptions): string {
-  const { deps, formatDate, formatDay, formatDateTime } = options;
+  const { deps, formatDay, formatDateTime } = options;
   const library = createLibraryRepository(deps.db);
   const downloadRepository = createDownloadRepository(deps.db);
   const { timezone } = readCoreSettings(deps.settings);
   const enabledModules = new Set((deps.modules ?? []).map((manifest) => manifest.id));
   const activeModules = NAV_ORDER_MODULES.filter((module) => enabledModules.has(module));
 
-  const wanted = createWanted({ db: deps.db });
+  const wanted = createWanted({ db: deps.db, settings: deps.settings });
   const libraries = activeModules.map((module) => ({
     ...libraryFor(module),
     module,
@@ -112,17 +112,19 @@ export function dashboardPage(options: DashboardPageOptions): string {
     completed: queue.filter((row) => row.status === "completed").length,
   };
 
-  const today = formatDate(new Date());
+  // Air dates are calendar dates, so the days are counted in UTC from today.
+  const today = todayIn(timezone);
   const nextWeek = new Date(today);
   nextWeek.setUTCDate(nextWeek.getUTCDate() + 7);
   const upcoming = library.findUpcomingEpisodes({
     from: today,
-    to: formatDate(nextWeek),
+    to: nextWeek.toISOString().slice(0, 10),
   });
   const history = downloadRepository.listHistory({ limit: 6 });
 
   const recentItems = withStatus(
     deps.db,
+    deps.settings,
     activeModules
       .flatMap((module) => library.findItems({ module, limit: 8, offset: 0 }).items)
       .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))

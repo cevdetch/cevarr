@@ -1,4 +1,5 @@
 /* eslint-disable import/max-dependencies -- one press draws on the wanted rule, indexers, plan and grab */
+import { todayFor } from "./day";
 import type { Database } from "bun:sqlite";
 import { AlreadyGrabbedError } from "./downloads/already-grabbed-error";
 import { grabIfStillWanted } from "./downloads/automatic-grab";
@@ -118,7 +119,14 @@ export function handOverFailure(title: string): string {
 
 export type SearchAndGrabDeps = Pick<
   ModuleContext,
-  "db" | "logger" | "library" | "indexers" | "downloads" | "downloadsService" | "grabDecision"
+  | "db"
+  | "logger"
+  | "settings"
+  | "library"
+  | "indexers"
+  | "downloads"
+  | "downloadsService"
+  | "grabDecision"
 > &
   SeenContext;
 
@@ -159,7 +167,7 @@ function nothingWanted(
   { module, item, episodeIds }: Press,
 ): PressResult {
   const { noun, wantedAs } = libraryFor(module);
-  const wanted = createWanted({ db: context.db });
+  const wanted = createWanted({ db: context.db, settings: context.settings });
   const unplaced = wantedAs === "episodes" ? wanted.seriesFiles(item.id).unplaced : null;
   if (unplaced !== null) {
     return nothing(
@@ -170,7 +178,7 @@ function nothingWanted(
   if (!item.monitor) {
     return because(`the ${noun} is not monitored`);
   }
-  const states = wanted.releaseStates([item.id], new Date().toISOString().slice(0, 10));
+  const states = wanted.releaseStates([item.id], todayFor(context.settings));
   const inScope: readonly (ReleaseState | undefined)[] =
     wantedAs === "item"
       ? [states.items.get(item.id)]

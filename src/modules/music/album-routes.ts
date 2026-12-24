@@ -69,7 +69,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
       const query = searchParams.get("query");
       const start = Math.trunc(Number(searchParams.get("offset") ?? "0"));
       const offset = Math.max(0, start || 0);
-      const { items, total } = listLibrary(context.db, {
+      const { items, total } = listLibrary(context.db, context.settings, {
         module: "music",
         filter,
         limit: PAGE_SIZE,
@@ -114,7 +114,10 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         item,
         album,
         artist,
-        status: createWanted({ db: context.db }).statuses([item.id]).get(item.id) ?? "missing",
+        status:
+          createWanted({ db: context.db, settings: context.settings })
+            .statuses([item.id])
+            .get(item.id) ?? "missing",
         tracks: music.listTracks(item.id),
         files: mediaFiles.findMediaFilesByItem(item.id),
         history: downloads.listHistory({ itemId: item.id, limit: 50 }),
