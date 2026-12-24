@@ -23,6 +23,7 @@ import type { ReleaseGroup } from "../../src/core/metadata/musicbrainz";
 import { ALL_MODULES } from "../../src/modules";
 import { musicRoutes } from "../../src/modules/music/routes";
 import { createMusicService, type MusicService } from "../../src/modules/music/service";
+import { formatDateTime } from "../../src/ui/html";
 import { withShellRoutes } from "../../src/ui/routes";
 import { flac } from "../fixtures/audio";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
@@ -186,7 +187,6 @@ describe("music pages", () => {
     expect(await text(app.get("/music/artists"))).toContain("No artists yet");
     expect(await text(app.get("/music/add?query=depeche"))).toContain(`/music/add/${ARTIST_ID}`);
     expect(await text(app.get(`/music/add/${ARTIST_ID}`))).toContain("All studio albums");
-
     await addWith(app, "latest");
     const artist = app.service.music.findArtist(1);
     // A profile that was never on offer is not stored.
@@ -194,6 +194,38 @@ describe("music pages", () => {
     expect(app.service.music.listAlbums()).toHaveLength(1);
     expect(await text(app.get("/music"))).toContain("Ultra");
     expect(await text(app.get("/music/add?query=depeche"))).toContain("In library");
+  });
+
+  test("artist and album pages name their title once and give dates in words", async () => {
+    const app = boot();
+    await addWith(app, "latest");
+    const [album] = app.service.music.listAlbums();
+
+    const artist = await text(app.get("/music/artists/1"));
+    const page = await text(app.get(`/music/${String(album?.itemId)}`));
+
+    expect(artist).toContain('<h1 class="page-head__title">Depeche Mode</h1>');
+    expect(artist).not.toMatch(/<h2[^>]*>\s*Depeche Mode/u);
+    expect(artist).toContain('<time datetime="1997-04-14">14 Apr 1997</time>');
+    expect(page).toContain('<h1 class="page-head__title">Ultra (1997)</h1>');
+    expect(page).not.toMatch(/<h2[^>]*>\s*Ultra/u);
+    expect(page).toContain('<time datetime="1997-04-14">14 Apr 1997</time>');
+    expect(artist + page).not.toContain("/ FRAME");
+  });
+
+  test("an album page gives history times in the configured time zone", async () => {
+    const app = boot();
+    await addWith(app, "latest");
+    const [album] = app.service.music.listAlbums();
+    const itemId = album?.itemId ?? 0;
+    const downloads = createDownloadRepository(app.deps.db);
+    downloads.createHistory({ itemId, episodeId: null, eventType: "grab", data: {} });
+    const [event] = downloads.listHistory({ itemId });
+    app.deps.settings.set("general.timezone", "Pacific/Kiritimati");
+
+    const page = await text(app.get(`/music/${String(itemId)}`));
+
+    expect(page).toContain(formatDateTime(event?.createdAt, "Pacific/Kiritimati"));
   });
 
   test("all studio albums leave live records out", async () => {
@@ -208,6 +240,7 @@ describe("music pages", () => {
     await addWith(app, "none");
     const page = await text(app.get("/music/artists/1"));
     expect(page).toContain("Violator &lt;1990&gt;");
+    expect(page).toContain('<label class="table__check">');
     // Inside a quoted attribute the angle brackets are harmless.
     expect(page.replaceAll(/[=]"[^"]*"/gu, "")).not.toContain("Violator <1990>");
 

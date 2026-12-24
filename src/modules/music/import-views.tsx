@@ -23,11 +23,13 @@ function fileRow(
   return asString(
     <tr>
       <td>
-        <input name="file" type="hidden" value={relativePath} />
-        {escapeHtml(relativePath)}
-        <span class="table__sub">
-          {escapeHtml(audio.error ?? audio.tags.title ?? "No title tag")}
-        </span>
+        <div class="table__long">
+          <input name="file" type="hidden" value={relativePath} />
+          {escapeHtml(relativePath)}
+          <span class="table__sub">
+            {escapeHtml(audio.error ?? audio.tags.title ?? "No title tag")}
+          </span>
+        </div>
       </td>
       <td class="table__num table__mono">{duration(audio.format.durationMs)}</td>
       <td class="table__num table__mono">{formatBytes(audio.size)}</td>

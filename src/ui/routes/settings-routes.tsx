@@ -795,7 +795,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
                 <p class="form__hint">
                   Codec and HDR preferences are kept from the media-type template. A rung's delay
                   holds below-cutoff releases of that quality as stopgaps until they have been seen
-                  that long — 0 falls back to the global delay in Download clients.
+                  that long. 0 falls back to the global delay in Download clients.
                 </p>
                 {audioLanguageFields(profile)}
                 <h3 class="card__title">Custom format scores</h3>
@@ -811,7 +811,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
                       {formatRows.length === 0 ? (
                         <tr>
                           <td colspan="2" class="text-muted">
-                            No custom formats yet — create some under Custom formats.
+                            No custom formats yet. Create some under Custom formats.
                           </td>
                         </tr>
                       ) : (

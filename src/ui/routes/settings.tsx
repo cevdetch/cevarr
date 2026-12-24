@@ -8,7 +8,7 @@ import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createReleasesRepository } from "../../core/releases/repository";
-import { asString, badge, emptyState, escapeHtml } from "../html";
+import { asString, badge, emptyState, escapeHtml, formatDateTime } from "../html";
 import {
   categoryField,
   isLibraryModule,
@@ -350,6 +350,11 @@ export function metadataSettings(settings: SettingsService): string {
   );
 }
 
+/** The libraries an indexer is searched for, in the words of the scope field. */
+function scopeLabel(scope: string): string {
+  return isLibraryModule(scope) ? `${libraryFor(scope).longLabel} only` : "All libraries";
+}
+
 function testStatus(lastTestOk: boolean | null): string {
   if (lastTestOk === null) {
     return asString(<span class="text-muted">Never tested</span>);
@@ -368,9 +373,9 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
       asString(
         <tr>
           <td>
-            <span class="table__mono">{String(indexer.id)}</span>
+            <span class="table__mono">{String(indexer.id)}</span>{" "}
             <strong>{escapeHtml(indexer.name)}</strong>
-            <span class="table__sub table__mono">{escapeHtml(indexer.url)}</span>
+            <span class="table__sub table__mono table__break">{escapeHtml(indexer.url)}</span>
           </td>
           <td>
             {badge(
@@ -378,10 +383,10 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
               indexer.enabled ? "enabled" : "disabled",
             )}
           </td>
-          <td>{escapeHtml(indexer.mediaScope)}</td>
+          <td>{escapeHtml(scopeLabel(indexer.mediaScope))}</td>
           <td>{String(indexer.priority)}</td>
           <td>{testStatus(indexer.lastTestOk)}</td>
-          <td>
+          <td class="table__actions">
             <div class="flex gap-2">
               <a
                 class="button button--small"
@@ -546,7 +551,7 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
           <td class="table__mono">{escapeHtml(client.baseUrl)}</td>
           <td>
             {escapeHtml(categories)}
-            <span class="table__sub table__mono">{escapeHtml(mapping)}</span>
+            <span class="table__sub table__mono table__break">{escapeHtml(mapping)}</span>
           </td>
           <td>{isDefault ? badge("available", "default") : undefined}</td>
           <td>
@@ -555,7 +560,7 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
               client.enabled ? "enabled" : "disabled",
             )}
           </td>
-          <td>
+          <td class="table__actions">
             <div class="flex gap-2 flex-wrap">
               <a
                 class="button button--small"
@@ -1047,7 +1052,7 @@ export function qualityProfilesSettings(db: Database): string {
           <td>{libraryFor(profile.mediaType).longLabel}</td>
           <td class="table__num">{String(profile.qualities.length)}</td>
           <td class="table__num">{String(profile.cutoff + 1)}</td>
-          <td>
+          <td class="table__actions">
             <div class="flex gap-2">
               <a
                 class="button button--small"
@@ -1281,7 +1286,7 @@ export function customFormatsSettings(db: Database): string {
                   )
                   .join(" AND ")}
           </td>
-          <td>
+          <td class="table__actions">
             <div class="flex gap-2">
               <a
                 class="button button--small"
@@ -1365,8 +1370,10 @@ export function rootFoldersSettings(db: Database): string {
               isLibraryModule(folder.module) ? libraryFor(folder.module).longLabel : "TV",
             )}
           </td>
-          <td class="table__mono">{escapeHtml(folder.path)}</td>
-          <td>
+          <td class="table__mono">
+            <div class="table__long">{escapeHtml(folder.path)}</div>
+          </td>
+          <td class="table__actions">
             <form
               method="post"
               action={`/settings/root-folders/${String(folder.id)}/delete`}
@@ -1449,7 +1456,13 @@ export function rootFoldersSettings(db: Database): string {
   );
 }
 
-export function jobsSettings(jobs?: JobsBridge): string {
+function cadence(intervalMs: number): string {
+  return intervalMs < 60_000
+    ? `${String(Math.trunc(intervalMs / 1000))} sec`
+    : `${String(Math.trunc(intervalMs / 1000 / 60))} min`;
+}
+
+export function jobsSettings(jobs?: JobsBridge, timezone = "UTC"): string {
   const jobDefinitions = jobs?.list() ?? [];
   const rows = jobDefinitions
     .map((job) => {
@@ -1457,13 +1470,9 @@ export function jobsSettings(jobs?: JobsBridge): string {
       return asString(
         <tr>
           <td class="table__mono">{escapeHtml(job.name)}</td>
-          <td>
-            {job.intervalMs === undefined
-              ? "Manual only"
-              : `${String(Math.trunc(job.intervalMs / 1000 / 60))} min`}
-          </td>
-          <td>{running ? badge("running") : badge("pending", "idle")}</td>
-          <td>
+          <td>{job.intervalMs === undefined ? "Manual only" : cadence(job.intervalMs)}</td>
+          <td>{running ? badge("running") : badge("idle")}</td>
+          <td class="table__actions">
             <form method="post" action={`/settings/jobs/${job.name}/run`}>
               <button
                 type="submit"
@@ -1485,10 +1494,10 @@ export function jobsSettings(jobs?: JobsBridge): string {
       asString(
         <tr>
           <td class="table__mono">{escapeHtml(run.jobName)}</td>
-          <td class="table__mono">{escapeHtml(run.startedAt)}</td>
-          <td class="table__mono">{escapeHtml(run.finishedAt ?? "—")}</td>
+          <td class="table__mono">{escapeHtml(formatDateTime(run.startedAt, timezone))}</td>
+          <td class="table__mono">{escapeHtml(formatDateTime(run.finishedAt, timezone))}</td>
           <td>{escapeHtml(run.status)}</td>
-          <td>{run.error ?? "—"}</td>
+          <td>{escapeHtml(run.error ?? "—")}</td>
         </tr>,
       ),
     )
@@ -1562,11 +1571,13 @@ export function blocklistSettings(db: Database): string {
     .map((entry) =>
       asString(
         <tr>
-          <td>{escapeHtml(entry.release_title)}</td>
+          <td>
+            <div class="table__long">{escapeHtml(entry.release_title)}</div>
+          </td>
           <td class="table__mono">{entry.item_id === null ? "—" : String(entry.item_id)}</td>
           <td class="table__mono">{entry.indexer_id === null ? "—" : String(entry.indexer_id)}</td>
           <td>{escapeHtml(entry.reason)}</td>
-          <td>
+          <td class="table__actions">
             <form method="post" action={`/settings/blocklist/${String(entry.id)}/remove`}>
               <button type="submit" class="button button--small">
                 Allow again
@@ -1734,7 +1745,7 @@ export function aboutSettings(settings: SettingsService): string {
         <span class="section-head__meta">12 / colophon</span>
       </div>
       <p>
-        Cevarr is a self-hosted media library. It watches your shows and films, searches indexers,
+        Cevarr is a self-hosted media library. It watches your series and movies, searches indexers,
         sends releases to a download client, and files the results into your library.
       </p>
       <h3 class="card__title mt-4">Metadata</h3>
@@ -1797,7 +1808,7 @@ export function settingsSection(options: {
       return rootFoldersSettings(options.db);
     }
     case "jobs": {
-      return jobsSettings(options.jobs);
+      return jobsSettings(options.jobs, readCoreSettings(options.settings).timezone);
     }
     case "blocklist": {
       return blocklistSettings(options.db);

@@ -1,5 +1,6 @@
 /* eslint-disable import/max-dependencies -- integration test composes a full app */
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { formatDateTime } from "../../src/ui/html";
 import {
   APP_SETTINGS,
   createApp,
@@ -30,6 +31,7 @@ import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
+import { todayIn } from "../../src/ui/routes/calendar";
 
 const databases: TestDatabase[] = [];
 const fakeClient = startFakeClient();
@@ -152,6 +154,7 @@ function testConfig(directory: string, activeIds: readonly string[]): AppConfig 
 function bootAll(options?: { readonly downloadsService?: DownloadService }): {
   app: ReturnType<typeof createApp>;
   db: TestDatabase["db"];
+  settings: ReturnType<typeof createSettingsService>;
 } {
   const database = createTestDatabase("cevarr-operational-");
   databases.push(database);
@@ -236,7 +239,7 @@ function bootAll(options?: { readonly downloadsService?: DownloadService }): {
     }),
   );
 
-  return { app, db: database.db };
+  return { app, db: database.db, settings };
 }
 
 describe("calendar, history, and queue retry", () => {
@@ -346,6 +349,9 @@ describe("calendar, history, and queue retry", () => {
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).not.toContain("Unmonitored Show");
+    expect(html).toContain(
+      '<form method="get" action="/calendar" class="form form--inline form--compact">',
+    );
   });
 
   test("GET /history renders paginated history events", async () => {
@@ -544,6 +550,64 @@ describe("calendar, history, and queue retry", () => {
     expect(historyBody(someHtml)).toContain("History Show");
   });
 
+  test("GET /history filters by event type and keeps it across pages", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const itemId = seedHistoryItem(db, "History Show", "history-event-type");
+    for (const release of ["First.Grab", "Second.Grab"]) {
+      downloads.createHistory({
+        itemId,
+        episodeId: null,
+        eventType: "grab",
+        data: { title: release },
+      });
+    }
+    downloads.createHistory({
+      itemId,
+      episodeId: null,
+      eventType: "failure",
+      data: { releaseTitle: "Broken.Release", reason: "qBittorrent state: missingFiles" },
+    });
+
+    const failed = await app.handle(new Request("http://localhost/history?event=failure"));
+    const failedHtml = await failed.text();
+    expect(failedHtml).toContain("Showing 1–1 of 1");
+    expect(historyBody(failedHtml)).toContain(
+      "Failed: The download client cannot find the files on disk",
+    );
+    expect(historyBody(failedHtml)).not.toContain("First.Grab");
+    expect(failedHtml).toContain('<option value="failure" selected>Failed</option>');
+
+    const paged = await app.handle(new Request("http://localhost/history?event=grab&limit=1"));
+    const pagedHtml = await paged.text();
+    expect(pagedHtml).toContain("Showing 1–1 of 2");
+    expect(pagedHtml).toContain("limit=1&amp;offset=1&amp;event=grab");
+
+    const unknown = await app.handle(new Request("http://localhost/history?event=nonsense"));
+    expect(await unknown.text()).toContain("Showing 1–3 of 3");
+  });
+
+  test("GET /history has no item ID field but keeps an item filter from the address", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const itemId = seedHistoryItem(db, "History Show", "history-hidden-item");
+    downloads.createHistory({
+      itemId,
+      episodeId: null,
+      eventType: "grab",
+      data: { title: "Some.Grab" },
+    });
+
+    const plain = await app.handle(new Request("http://localhost/history"));
+    expect(await plain.text()).not.toContain('name="itemId"');
+
+    const filtered = await app.handle(new Request(`http://localhost/history?itemId=${itemId}`));
+    const html = await filtered.text();
+    expect(html).toContain(`<input type="hidden" name="itemId" value="${itemId}"`);
+    expect(html).toContain("Showing events for one item only.");
+    expect(html).not.toContain("Item ID");
+  });
+
   test("GET /history filtered-empty page shows 'match your filters' and offers clear-filters link", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
@@ -562,7 +626,7 @@ describe("calendar, history, and queue retry", () => {
     expect(html).not.toContain("No history events recorded.");
     expect(html).toContain("Showing 0–0 of 0 · page 1 of 1");
     expect(html).toContain('href="/history"');
-    expect(html).toContain("Show all 1 events");
+    expect(html).toContain("Show all 1 event");
 
     const reset = await app.handle(new Request("http://localhost/history"));
     const resetHtml = await reset.text();
@@ -883,10 +947,10 @@ describe("calendar, history, and queue retry", () => {
     expect(html).toContain("data-queue-announcer");
     expect(html).not.toContain("Queue refreshed.");
     expect(html).toContain("3");
-    expect(html.match(/aria-sort="none"/gu)?.length ?? 0).toBe(2);
+    expect(html.match(/aria-sort="none"/gu)?.length ?? 0).toBe(3);
     expect(html).not.toContain("data-sort-direction");
     expect(/<button[^>]*data-sort-key[^>]*aria-sort/u.test(html)).toBe(false);
-    expect(html.match(/>↕<\/span>/gu)?.length ?? 0).toBe(2);
+    expect(html.match(/>↕<\/span>/gu)?.length ?? 0).toBe(3);
   });
 
   test("GET /queue with an empty queue renders the announcer so a read-once departure lands", async () => {
@@ -927,7 +991,7 @@ describe("calendar, history, and queue retry", () => {
     expect(html.match(/data-queue-announcer/gu)?.length ?? 0).toBe(1);
   });
 
-  test("GET /queue maps a qBittorrent state error to a plain category, raw text never shown", async () => {
+  test("GET /queue shows a qBittorrent state error in plain words with the raw text folded away", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
 
@@ -958,10 +1022,10 @@ describe("calendar, history, and queue retry", () => {
     expect(response.status).toBe(200);
     const html = await response.text();
 
-    // Plain category word shown; raw operational text never surfaces.
     expect(html).toContain("Download client reports an error");
-    expect(html).not.toContain("qBittorrent state: stalled_uploading");
-    expect(html).not.toContain("stalled_uploading");
+    expect(html).toContain(
+      "<summary>Error details</summary><code>qBittorrent state: stalled_uploading</code>",
+    );
 
     // Stored error is untouched (logs/history keep the full text).
     const row = downloads.findDownload(1);
@@ -1003,11 +1067,11 @@ describe("calendar, history, and queue retry", () => {
     const html = await response.text();
 
     expect(html).toContain("Removed in your download client");
-    expect(html).not.toContain("Torrent no longer present in download client");
+    expect(html).toContain("<code>Torrent no longer present in download client</code>");
     expect(downloads.findDownload(1)?.error).toBe("Torrent no longer present in download client");
   });
 
-  test("GET /queue maps an unknown stored error to the generic category", async () => {
+  test("GET /queue shows an unknown stored error in readable form", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
 
@@ -1038,12 +1102,12 @@ describe("calendar, history, and queue retry", () => {
     expect(response.status).toBe(200);
     const html = await response.text();
 
-    expect(html).toContain("Download error — check the torrent in your download client.");
-    expect(html).not.toContain("Some odd operator message");
+    expect(html).toContain("Some odd operator message");
+    expect(html).not.toContain("Check the torrent in your download client.");
     expect(downloads.findDownload(1)?.error).toBe("Some odd operator message");
   });
 
-  test("GET /api/queue maps the stored error to the plain category, raw text never in payload", async () => {
+  test("GET /api/queue sends the plain category and the stored text apart", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
 
@@ -1073,13 +1137,11 @@ describe("calendar, history, and queue retry", () => {
     const response = await app.handle(new Request("http://localhost/api/queue"));
     expect(response.status).toBe(200);
     const payload = (await response.json()) as {
-      downloads: readonly { error: string | null }[];
+      downloads: readonly { error: string | null; errorDetail: string | null }[];
     };
-    const body = JSON.stringify(payload);
     expect(payload.downloads).toHaveLength(1);
     expect(payload.downloads[0]?.error).toBe("Download client reports an error");
-    expect(body).not.toContain("qBittorrent state");
-    expect(body).not.toContain("stalled");
+    expect(payload.downloads[0]?.errorDetail).toBe("qBittorrent state: stalled");
 
     // Stored error is untouched (logs/history keep the full text).
     expect(downloads.findDownload(1)?.error).toBe("qBittorrent state: stalled");
@@ -1090,8 +1152,9 @@ describe("calendar, history, and queue retry", () => {
     expect(source).toContain("queueStatusTone");
     expect(source).toContain("data-badge-status");
     expect(source).toContain("badge badge--");
-    expect(source).toContain("(last check ok)");
-    expect(source).toContain("(check failed — retrying)");
+    expect(source).toContain("Page refreshed ");
+    expect(source).toContain("(refresh failed, retrying)");
+    expect(source).not.toContain("(last check ok)");
     expect(source).not.toContain('"Queue refreshed."');
     expect(source).toContain("pollFailed");
     // Row-set honesty: payload id-set projected onto the active filter's
@@ -1100,6 +1163,32 @@ describe("calendar, history, and queue retry", () => {
     expect(source).toContain("rowSetReloaded");
     expect(source).toContain("visibleStatuses");
     expect(source).toContain("expectedIds");
+  });
+
+  test("a table wrapper takes focus only while its table scrolls sideways", async () => {
+    const script = await Bun.file("public/js/app.js").text();
+    const styles = await Bun.file("public/css/app.css").text();
+
+    expect(styles).toMatch(/\.table-wrap \{\s*overflow-x: auto;/u);
+    expect(styles).not.toContain(".table td:last-child {\n    white-space: nowrap;");
+    expect(script).toContain("new ResizeObserver");
+    expect(script).toContain("wrap.scrollWidth > wrap.clientWidth");
+    expect(script).toContain("wrap.tabIndex = 0");
+    expect(script).toContain('wrap.removeAttribute("tabindex")');
+  });
+
+  test("the open navigation drawer keeps focus and makes the page behind it inert", async () => {
+    const script = await Bun.file("public/js/app.js").text();
+
+    expect(script).toContain("element.inert = open && !desktop.matches");
+    expect(script).toContain('event.key !== "Tab"');
+    expect(script).toContain('desktop.addEventListener("change"');
+  });
+
+  test("button elements size like link buttons", async () => {
+    const styles = await Bun.file("public/css/app.css").text();
+
+    expect(styles).toMatch(/button \{\s*all: unset;\s*box-sizing: border-box;/u);
   });
 
   test("poll script renders peers/seeders as em-dash when null or undefined", async () => {
@@ -2317,5 +2406,513 @@ describe("calendar, history, and queue retry", () => {
         (entry) => entry.kind === "download" && entry.title === "Bulk Guard Unknown Action Release",
       ),
     ).toHaveLength(0);
+  });
+});
+
+const QUEUE_STATUS_FIXTURE = ["downloading", "paused", "failed", "completed"] as const;
+
+function seedQueueStatuses(db: TestDatabase["db"]): DownloadRepository {
+  const downloads = createDownloadRepository(db);
+  seedQueueClients(downloads);
+  for (const status of QUEUE_STATUS_FIXTURE) {
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: `${status} Release`,
+      clientId: `hash-${status}`,
+      category: "movies",
+      status,
+      size: 0,
+    });
+  }
+  return downloads;
+}
+
+async function queueHtml(app: ReturnType<typeof createApp>): Promise<string> {
+  const response = await app.handle(new Request("http://localhost/queue"));
+  return response.text();
+}
+
+describe("queue status at a glance", () => {
+  test("GET /api/queue sends the real total, not a sum of overlapping counts", async () => {
+    const { app, db } = bootAll();
+    seedQueueStatuses(db);
+
+    const response = await app.handle(new Request("http://localhost/api/queue"));
+    const payload = (await response.json()) as { total: number };
+
+    expect(payload.total).toBe(QUEUE_STATUS_FIXTURE.length);
+    const source = await Bun.file("public/js/app.js").text();
+    expect(source).toContain("payload.total");
+    expect(source).not.toContain("Object.values(counts)");
+    const page = await queueHtml(app);
+    expect(page).toContain("data-queue-total>4 in the queue</span>");
+  });
+
+  test("a failed row shows its reason category under the status", async () => {
+    const { app, db } = bootAll();
+    const downloads = seedQueueStatuses(db);
+    downloads.updateDownload(3, { error: "qBittorrent state: stalled" });
+    downloads.updateDownload(2, { error: "qBittorrent state: stalled" });
+
+    const html = await queueHtml(app);
+
+    expect(html).toContain(
+      '<span class="table__sub table__reason" data-field="reason">Download client reports an error</span>',
+    );
+    expect(html.match(/data-field="reason" hidden/gu)?.length).toBe(3);
+    expect(html).toContain("<code>qBittorrent state: stalled</code>");
+    const source = await Bun.file("public/js/app.js").text();
+    expect(source).toContain('[data-field="reason"]');
+  });
+
+  test("unknown peers have no sort value, like unknown seeders", async () => {
+    const { app, db } = bootAll();
+    seedQueueStatuses(db);
+
+    const html = await queueHtml(app);
+
+    expect(html).toMatch(/data-field="numPeers" data-sort-value="">/u);
+    expect(html).not.toContain('data-sort-value="0"');
+    const source = await Bun.file("public/js/app.js").text();
+    expect(source).toContain("peers.dataset.sortValue");
+  });
+
+  test("the torrent hash sits behind the details toggle", async () => {
+    const { app, db } = bootAll();
+    seedQueueStatuses(db);
+
+    const html = await queueHtml(app);
+
+    expect(html).toMatch(
+      /<span class="table__sub table__mono table__break table__detail"[^>]*>\s*hash-failed/u,
+    );
+  });
+
+  test("the live update announcement takes its title from the release link", async () => {
+    const { app, db } = bootAll();
+    seedQueueStatuses(db);
+
+    const html = await queueHtml(app);
+
+    expect(html).toMatch(/<a href="\/queue" data-field="title">\s*failed Release/u);
+    const source = await Bun.file("public/js/app.js").text();
+    expect(source).toContain("row.querySelector('[data-field=\"title\"]')");
+  });
+});
+
+async function htmlOf(app: ReturnType<typeof createApp>, address: string): Promise<string> {
+  const response = await app.handle(new Request(`http://localhost${address}`));
+  return response.text();
+}
+
+function seedTitle(db: TestDatabase["db"], module: "movies" | "tv", title: string): number {
+  return createLibraryRepository(db).upsertItem({
+    module,
+    type: module === "tv" ? "series" : "movie",
+    title,
+    sortTitle: title,
+    year: 2020,
+    overview: "",
+    posterPath: "",
+    provider: "tmdb",
+    providerId: title,
+    monitor: true,
+    rootFolderId: null,
+    folderPath: "",
+  }).id;
+}
+
+/** Adds season 1 with one episode per air date and returns their ids in order. */
+function seedEpisodes(
+  db: TestDatabase["db"],
+  itemId: number,
+  airDates: readonly string[],
+): number[] {
+  const library = createLibraryRepository(db);
+  library.upsertSeries(itemId, {
+    itemId,
+    network: "",
+    firstAirDate: null,
+    status: "",
+    seasons: [
+      {
+        seasonNumber: 1,
+        title: "Season 1",
+        overview: "",
+        posterPath: "",
+        monitored: true,
+        episodes: airDates.map((airDate, index) => ({
+          episodeNumber: index + 1,
+          absoluteNumber: null,
+          title: `Episode ${String(index + 1)}`,
+          airDate,
+          overview: "",
+          stillPath: "",
+          monitored: true,
+        })),
+      },
+    ],
+  });
+  return library.findEpisodesBySeries(itemId).map((episode) => episode.id);
+}
+
+function linkFile(db: TestDatabase["db"], itemId: number, episodeId: number): void {
+  const file = db
+    .query<{ id: number }, [number, string]>(
+      "INSERT INTO media_files (item_id, path, relative_path, quality, imported_at) VALUES (?, ?, 'a.mkv', 'WEBDL-1080p', '2026-03-01T11:00:00.000Z') RETURNING id",
+    )
+    .get(itemId, `/data/${String(episodeId)}.mkv`);
+  db.query("INSERT INTO episode_files (media_file_id, episode_id) VALUES (?, ?)").run(
+    file?.id ?? 0,
+    episodeId,
+  );
+}
+
+/** State words in page order: shown in the week view, read out in the month view. */
+function statesOf(html: string): string[] {
+  const spans = html.matchAll(
+    /class="(?:calendar__state calendar__state--\w+|sr-only)">\s*(?<state>Have|Downloading|Missing|Not yet aired)\s*</gu,
+  );
+  return [...spans].map((match) => match.groups?.state ?? "");
+}
+
+describe("calendar entry state", () => {
+  test.each(["week", "month"])("the %s view says where each episode stands", async (view) => {
+    const { app, db } = bootAll();
+    const itemId = seedTitle(db, "tv", "Stated");
+    const [have, downloading] = seedEpisodes(db, itemId, [
+      "2020-03-02",
+      "2020-03-03",
+      "2020-03-04",
+    ]);
+    linkFile(db, itemId, have ?? 0);
+    const downloads = createDownloadRepository(db);
+    seedQueueClients(downloads);
+    downloads.createDownload({
+      itemId,
+      episodeId: downloading ?? null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle: "Stated S01E02 1080p",
+      clientId: "hash-stated",
+      category: "cevarr",
+      status: "downloading",
+      size: 0,
+    });
+
+    const html = await htmlOf(app, `/calendar?view=${view}&date=2020-03-02`);
+
+    expect(statesOf(html)).toEqual(["Have", "Downloading", "Missing"]);
+  });
+
+  test("an episode that has not aired says so", async () => {
+    const { app, db } = bootAll();
+    seedEpisodes(db, seedTitle(db, "tv", "Later"), ["2099-03-02"]);
+
+    const html = await htmlOf(app, "/calendar?date=2099-03-02");
+
+    expect(statesOf(html)).toEqual(["Not yet aired"]);
+  });
+
+  test("the month view gives episode numbers and explains its marks", async () => {
+    const { app, db } = bootAll();
+    seedEpisodes(db, seedTitle(db, "tv", "Numbered"), ["2020-03-02"]);
+
+    const html = await htmlOf(app, "/calendar?view=month&date=2020-03-02");
+
+    expect(html).toMatch(/class="calendar__episode-code">\s*S1E1\s*</u);
+    expect(html).toContain('class="calendar__legend"');
+  });
+});
+
+describe("calendar today", () => {
+  test("is the day in the given time zone", () => {
+    const now = new Date("2026-03-01T23:30:00.000Z");
+
+    expect(todayIn("UTC", now)).toBe("2026-03-01");
+    expect(todayIn("Europe/Istanbul", now)).toBe("2026-03-02");
+  });
+
+  // 25 hours apart, so at any moment at least one of them is not on the UTC day.
+  test.each(["Pacific/Kiritimati", "Pacific/Pago_Pago"])(
+    "the calendar marks today in %s",
+    async (zone) => {
+      const { app, settings } = bootAll();
+      settings.set("general.timezone", zone);
+      const today = todayIn(zone);
+
+      const html = await htmlOf(app, "/calendar?view=month");
+
+      const day = String(Number(today.slice(8)));
+      expect(html).toMatch(
+        new RegExp(
+          `calendar__month-day--today[^"]*">\\s*<span class="calendar__month-number">${day}<`,
+          "u",
+        ),
+      );
+      expect(html).toContain(`view=month&date=${today}`);
+    },
+  );
+});
+
+describe("calendar week label", () => {
+  test.each([
+    ["2026-09-23", "21 Sept", "27 Sept"],
+    ["2026-12-31", "28 Dec", "3 Jan"],
+    ["2027-01-03", "28 Dec", "3 Jan"],
+  ])("names the days shown for %s", async (date, first, last) => {
+    const { app } = bootAll();
+
+    const html = await htmlOf(app, `/calendar?date=${date}`);
+
+    expect(html).toContain(`<span class="section-head__meta">${first} – ${last}</span>`);
+    const columns = [...html.matchAll(/aria-label="\w{3} (?<day>\d+ \w+)"/gu)];
+    expect([columns[0]?.groups?.day, columns.at(-1)?.groups?.day]).toEqual([first, last]);
+  });
+});
+
+function monthDays(html: string): string[] {
+  const cells = html.matchAll(
+    /<div class="calendar__month-day(?<modifiers>[^"]*)">[\s\S]*?class="calendar__month-date">(?<date>[^<]+)</gu,
+  );
+  return [...cells]
+    .filter((cell) => !(cell.groups?.modifiers ?? "").includes("--outside"))
+    .map((cell) => cell.groups?.date ?? "");
+}
+
+describe("calendar month view", () => {
+  test.each([
+    { date: "2027-01-01", label: "January 2027", first: "Fri 1 Jan", last: "Sun 31 Jan" },
+    { date: "2026-12-01", label: "December 2026", first: "Tue 1 Dec", last: "Thu 31 Dec" },
+    { date: "2026-11-01", label: "November 2026", first: "Sun 1 Nov", last: "Mon 30 Nov" },
+    { date: "2026-12-31", label: "December 2026", first: "Tue 1 Dec", last: "Thu 31 Dec" },
+  ])("shows the month of $date, not of its Monday", async ({ date, label, first, last }) => {
+    const { app } = bootAll();
+
+    const html = await htmlOf(app, `/calendar?view=month&date=${date}`);
+
+    expect(html).toContain(`<span class="section-head__meta">${label}</span>`);
+    const days = monthDays(html);
+    expect(days[0]).toBe(first);
+    expect(days.at(-1)).toBe(last);
+  });
+
+  test("previous and next lead to the neighbouring months across a year", async () => {
+    const { app } = bootAll();
+
+    const html = await htmlOf(app, "/calendar?view=month&date=2027-01-01");
+
+    expect(html).toContain("?view=month&date=2026-12-01");
+    expect(html).toContain("?view=month&date=2027-02-01");
+  });
+
+  test("says which day is today in words", async () => {
+    const { app } = bootAll();
+
+    const html = await htmlOf(app, "/calendar?view=month");
+
+    expect(html).toMatch(
+      /calendar__month-day--today[^"]*">[\s\S]{0,200}?class="calendar__month-today">\s*Today\s*</u,
+    );
+    expect(html.match(/class="calendar__month-today"/gu)).toHaveLength(1);
+  });
+});
+
+describe("times on item pages and scans", () => {
+  const zone = "Pacific/Kiritimati";
+
+  test.each(["movies", "tv"] as const)(
+    "a %s page gives import and history times in the configured time zone",
+    async (module) => {
+      const { app, db, settings } = bootAll();
+      const itemId = seedTitle(db, module, "Zoned");
+      db.query(
+        "INSERT INTO media_files (item_id, path, relative_path, quality, imported_at) VALUES (?, '/data/a.mkv', 'a.mkv', 'WEBDL-1080p', '2026-03-01T11:00:00.000Z')",
+      ).run(itemId);
+      const downloads = createDownloadRepository(db);
+      downloads.createHistory({ itemId, episodeId: null, eventType: "grab", data: {} });
+      const [event] = downloads.listHistory({ itemId });
+      settings.set("general.timezone", zone);
+
+      const html = await htmlOf(app, `/${module}/${String(itemId)}`);
+
+      expect(html).toContain(formatDateTime("2026-03-01T11:00:00.000Z", zone));
+      expect(html).toContain(formatDateTime(event?.createdAt, zone));
+      expect(html).not.toContain(formatDateTime("2026-03-01T11:00:00.000Z"));
+    },
+  );
+
+  test("a scan session gives its start in the configured time zone", async () => {
+    const { app, db, settings } = bootAll();
+    const { id } = db
+      .query<{ id: number }, []>(
+        "INSERT INTO scan_sessions (root_folder, module, status, created_at) VALUES ('/data', 'movies', 'in_progress', '2026-03-01T11:00:00.000Z') RETURNING id",
+      )
+      .get() ?? { id: 0 };
+    settings.set("general.timezone", zone);
+
+    const html = await htmlOf(app, `/scan/${String(id)}`);
+
+    expect(html).toContain(formatDateTime("2026-03-01T11:00:00.000Z", zone));
+  });
+});
+
+describe("dates, events and titles as they are read", () => {
+  test("the queue gives the grab time in the configured time zone", async () => {
+    const { app, db, settings } = bootAll();
+    seedQueueStatuses(db);
+    settings.set("general.timezone", "Pacific/Kiritimati");
+    const [download] = createDownloadRepository(db).listDownloads();
+    const local = formatDateTime(download?.grabbedAt, "Pacific/Kiritimati");
+
+    const html = await queueHtml(app);
+
+    expect(local).not.toBe(formatDateTime(download?.grabbedAt));
+    expect(html).toContain(local);
+    expect(html).toContain('data-timezone="Pacific/Kiritimati"');
+  });
+
+  test("history and recent activity name events in words", async () => {
+    const { app, db } = bootAll();
+    const itemId = seedTitle(db, "movies", "The Movie");
+    createDownloadRepository(db).createHistory({
+      itemId,
+      episodeId: null,
+      eventType: "grab",
+      data: {},
+    });
+
+    const history = await htmlOf(app, "/history");
+    const detail = await htmlOf(app, `/movies/${String(itemId)}`);
+    const dashboard = await htmlOf(app, "/");
+
+    for (const html of [history, detail]) {
+      expect(html).toMatch(/data-badge-status="grab">\s*Grabbed\s*<\/span>/u);
+    }
+    expect(history).toContain("1 event<");
+    expect(dashboard).toContain('<span class="table__sub">Grabbed</span>');
+  });
+
+  test.each(["movies", "tv"] as const)("a %s page names its title once", async (module) => {
+    const { app, db } = bootAll();
+    const itemId = seedTitle(db, module, "Only Once");
+
+    const html = await htmlOf(app, `/${module}/${String(itemId)}`);
+
+    expect(html).toMatch(/<h1 class="page-head__title">Only Once \(2020\)<\/h1>/u);
+    expect(html).not.toMatch(/<h2[^>]*>\s*Only Once/u);
+    expect(html).not.toContain("/ FRAME");
+  });
+
+  test("a movie page gives the release date in words", async () => {
+    const { app, db } = bootAll();
+    const itemId = seedTitle(db, "movies", "Dated");
+    createLibraryRepository(db).upsertMovie(itemId, {
+      itemId,
+      runtime: 90,
+      releaseDate: "1964-05-17",
+      studio: "",
+      certification: "",
+    });
+
+    const html = await htmlOf(app, `/movies/${String(itemId)}`);
+
+    expect(html).toContain('<time datetime="1964-05-17">17 May 1964</time>');
+  });
+
+  test("search counts one match as one", async () => {
+    const { app, db } = bootAll();
+    seedTitle(db, "movies", "Solitary");
+
+    const html = await htmlOf(app, "/search?q=Solitary");
+
+    expect(html).toContain("1 match<");
+    expect(html).not.toContain("1 matches");
+    expect(html).not.toContain("both modules");
+    expect(html).not.toMatch(/>\s*Film\s*</u);
+  });
+});
+
+function seedRunningAndFailed(downloads: DownloadRepository): void {
+  seedQueueClients(downloads);
+  for (const [releaseTitle, status] of [
+    ["Running.Release", "downloading"],
+    ["Broken.Release", "failed"],
+  ] as const) {
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: 1,
+      releaseTitle,
+      clientId: releaseTitle,
+      category: "movies",
+      status,
+      size: 0,
+    });
+  }
+}
+
+async function pageText(app: ReturnType<typeof bootAll>["app"], address: string): Promise<string> {
+  const response = await app.handle(new Request(address));
+  return response.text();
+}
+
+describe("queue rows", () => {
+  test("GET /queue lists failed downloads first, each with an anchor and its age", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedRunningAndFailed(downloads);
+
+    const html = await pageText(app, "http://localhost/queue");
+
+    expect(html.indexOf("Broken.Release")).toBeLessThan(html.indexOf("Running.Release"));
+    expect(html).toContain('<tr id="download-2" data-download-id="2">');
+    expect(html).toContain('data-sort-key="grabbed"');
+    expect(html).toContain("just now</time>");
+  });
+
+  test("a failed row offers Retry first, and Remove says what happens", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedRunningAndFailed(downloads);
+
+    const html = await pageText(app, "http://localhost/queue?status=failed");
+
+    expect(html).toContain('button--primary queue__action">Retry</button>');
+    expect(html.indexOf("/queue/2/retry")).toBeLessThan(html.indexOf("/queue/2/resume"));
+    expect(html).toContain('button--danger-ghost queue__action">Remove</button>');
+    expect(html).toContain("downloaded files are kept");
+    expect(html).toContain("Undo is available for up to 15 minutes, until restart.");
+  });
+
+  test("GET /queue says when no download client is enabled", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedRunningAndFailed(downloads);
+    const notice = "No download client is enabled";
+
+    const before = await pageText(app, "http://localhost/queue");
+    db.run("UPDATE download_clients SET enabled = 0");
+    const after = await pageText(app, "http://localhost/queue");
+
+    expect(before).not.toContain(notice);
+    expect(after).toContain(notice);
+    expect(after).toContain('href="/settings?section=download-clients"');
+  });
+
+  test("the dashboard gives a failed download's reason and links to it", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedRunningAndFailed(downloads);
+    downloads.updateDownload(2, { error: "qBittorrent state: missingFiles" });
+
+    const html = await pageText(app, "http://localhost/");
+
+    expect(html).toContain("The download client cannot find the files on disk");
+    expect(html).toContain('href="/queue?status=failed#download-2"');
   });
 });

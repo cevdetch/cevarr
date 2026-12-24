@@ -1,6 +1,14 @@
 /* eslint-disable import/max-dependencies -- the pages show what every part of the module knows */
 import path from "node:path";
-import { asString, emptyState, escapeHtml, formatDateTime, moduleHref } from "../../ui/html";
+import {
+  asString,
+  countOf,
+  cx,
+  emptyState,
+  escapeHtml,
+  formatDateTime,
+  moduleHref,
+} from "../../ui/html";
 import { languageName } from "../../core/languages";
 import { SUBTITLE_LANGUAGES } from "./languages";
 import { candidateKey, type ChoiceReason, variantOf } from "./release-match";
@@ -67,11 +75,15 @@ function filePath(mediaFileId: number): string {
   return `/subtitles/files/${String(mediaFileId)}`;
 }
 
+/** Cards named like their page: the title stays for assistive technology only. */
+const PAGE_TITLES = new Set(["Subtitle history", "Subtitle settings"]);
+
 function card(title: string, meta: string, content: string): string {
+  const titleClass = cx("card__title", PAGE_TITLES.has(title) && "visually-hidden");
   return asString(
     <article class="card">
       <div class="section-head">
-        <h2 class="card__title">{escapeHtml(title)}</h2>
+        <h2 class={titleClass}>{escapeHtml(title)}</h2>
         <span class="section-head__meta">{escapeHtml(meta)}</span>
       </div>
       {content}
@@ -81,7 +93,7 @@ function card(title: string, meta: string, content: string): string {
 
 function table(headings: readonly string[], rows: readonly string[], empty: string): string {
   return asString(
-    <div class="table-wrap">
+    <div class="table-wrap table-wrap--cards">
       <table class="table mt-4">
         <thead>
           <tr>{headings.map((heading) => asString(<th>{heading}</th>)).join("")}</tr>
@@ -177,7 +189,7 @@ function stateDetails({ enabled, state }: SourceStatus): string {
       ? `${state.reason}. Paused until the account settings change.`
       : `${state.reason}.`;
   }
-  return state.remaining === null ? "" : `${String(state.remaining)} downloads left today.`;
+  return state.remaining === null ? "" : `${countOf(state.remaining, "download")} left today.`;
 }
 
 function sourceRow(source: SourceStatus, timezone: string): string {
@@ -258,7 +270,9 @@ export function overviewPage(options: {
           {href === null ? escapeHtml(row.title) : <a href={href}>{escapeHtml(row.title)}</a>}{" "}
           {episodes}
         </td>
-        <td class="table__mono">{escapeHtml(row.relativePath)}</td>
+        <td class="table__mono">
+          <div class="table__long">{escapeHtml(row.relativePath)}</div>
+        </td>
         <td>
           {escapeHtml(
             row.wishes
@@ -268,7 +282,7 @@ export function overviewPage(options: {
           )}
         </td>
         <td>{escapeHtml(formatDateTime(row.lastSearchedAt, timezone))}</td>
-        <td>
+        <td class="table__actions">
           <a
             class="button button--small"
             href={filePath(row.mediaFileId)}
@@ -284,7 +298,7 @@ export function overviewPage(options: {
     overview +
     card(
       "Missing subtitles",
-      `${String(missing.total)} files`,
+      countOf(missing.total, "file"),
       asString(
         <>
           <p class="form__hint">Files are checked after each import and every six hours.</p>
@@ -313,9 +327,11 @@ function existingRows(view: VideoView, sources: readonly SourceStatus[]): string
         <td>{escapeHtml(language)}</td>
         <td>{VARIANT_LABELS[found.variant]}</td>
         <td>{found.embedded ? "Inside the video" : "File beside the video"}</td>
-        <td class="table__mono">{escapeHtml(found.name ?? "—")}</td>
+        <td class="table__mono">
+          <div class="table__long">{escapeHtml(found.name ?? "—")}</div>
+        </td>
         <td>{own === undefined ? "—" : escapeHtml(sourceName(sources, own.provider))}</td>
-        <td>
+        <td class="table__actions">
           {own === undefined
             ? undefined
             : postButton(`${action}/remove`, "Remove and block", { id: String(own.id) })}
@@ -374,15 +390,17 @@ function resultRow(
     <tr>
       {shown === ALL_LANGUAGES ? <td>{escapeHtml(languageLabel(wish.language))}</td> : undefined}
       <td class="table__mono">
-        <span data-sort-value={escapeHtml(candidate.releaseName)}>
-          {url === null ? (
-            escapeHtml(candidate.releaseName)
-          ) : (
-            <a href={escapeHtml(url)} rel="noreferrer noopener">
-              {escapeHtml(candidate.releaseName)}
-            </a>
-          )}
-        </span>
+        <div class="table__long">
+          <span data-sort-value={escapeHtml(candidate.releaseName)}>
+            {url === null ? (
+              escapeHtml(candidate.releaseName)
+            ) : (
+              <a href={escapeHtml(url)} rel="noreferrer noopener">
+                {escapeHtml(candidate.releaseName)}
+              </a>
+            )}
+          </span>
+        </div>
       </td>
       <td class="nowrap">{escapeHtml(source)}</td>
       <td class="nowrap">
@@ -392,7 +410,7 @@ function resultRow(
         </span>
       </td>
       <td>{escapeHtml(flags.join(", "))}</td>
-      <td>
+      <td class="table__actions">
         {saved ? (
           <span class="badge badge--info">Saved</span>
         ) : (
@@ -442,7 +460,7 @@ function resultTable(list: ResultList, results: readonly SearchResult[]): string
     return resultRow(list, result, { rank: results.length - index, best });
   });
   return asString(
-    <div class="table-wrap">
+    <div class="table-wrap table-wrap--cards">
       <table class="table mt-4">
         <thead>
           <tr>
@@ -666,9 +684,11 @@ export function historyView(options: {
           {href === null ? escapeHtml(row.title) : <a href={href}>{escapeHtml(row.title)}</a>}
         </td>
         <td>{escapeHtml(wishLabel(row))}</td>
-        <td class="table__mono">{escapeHtml(row.releaseName)}</td>
+        <td class="table__mono">
+          <div class="table__long">{escapeHtml(row.releaseName)}</div>
+        </td>
         <td class="nowrap">{escapeHtml(sourceName(sources, row.provider))}</td>
-        <td>
+        <td class="table__actions">
           {row.mediaFileId === null ? undefined : (
             <a
               class="button button--small"

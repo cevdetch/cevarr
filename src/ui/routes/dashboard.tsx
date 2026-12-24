@@ -9,7 +9,10 @@ import { createLibraryRepository } from "../../core/library/repository";
 import { createWanted } from "../../core/releases/wanted";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
+import type { IndexerRow } from "../../core/indexers/types";
 import { asString, badge, escapeHtml, frameCode, moduleHref, statusTone } from "../html";
+import { eventLabel } from "../history-details";
+import { noClientEnabled, queueErrorCategory } from "../../modules/downloads/display";
 import {
   isLibraryModule,
   LIBRARY_MODULES,
@@ -27,11 +30,49 @@ export interface DashboardDeps {
 export interface DashboardPageOptions {
   readonly deps: DashboardDeps;
   readonly formatDate: (date: Date) => string;
-  readonly formatDay: (date: string | null, timezone: string) => string;
+  readonly formatDay: (date: string | null) => string;
   readonly formatDateTime: (createdAt: string, timezone: string) => string;
 }
 
 const ACTIVE_QUEUE_STATUSES = new Set(["grabbed", "downloading", "paused", "failed", "completed"]);
+
+interface Problem {
+  readonly status: string;
+  readonly label: string;
+  readonly message: string;
+  readonly href: string;
+  readonly action: string;
+}
+
+function indexerMessage(indexer: IndexerRow): string {
+  return indexer.consecutiveFailures > 1
+    ? `Indexer ${indexer.name} has failed ${String(indexer.consecutiveFailures)} times in a row.`
+    : `Indexer ${indexer.name} failed its last test.`;
+}
+
+function attentionBand(problems: readonly Problem[]): string {
+  if (problems.length === 0) {
+    return "";
+  }
+  return asString(
+    <section class="card attention" aria-labelledby="attention-title">
+      <h2 class="card__title" id="attention-title">
+        Needs attention
+      </h2>
+      <ul class="attention__list">
+        {problems.map((problem) =>
+          asString(
+            <li class="attention__item">
+              <span>{badge(problem.status, problem.label)}</span>
+              <span class="attention__message">{escapeHtml(problem.message)}</span>
+              <a href={problem.href}>{problem.action}</a>
+            </li>,
+          ),
+        )}
+      </ul>
+    </section>,
+  );
+}
 
 export function dashboardPage(options: DashboardPageOptions): string {
   const { deps, formatDate, formatDay, formatDateTime } = options;
@@ -87,7 +128,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
           <section class="roll" aria-labelledby="contact-roll-title">
             <div class="section-head">
               <h2 class="card__title" id="contact-roll-title">
-                Recent frames
+                Recently updated
               </h2>
               <span class="section-head__meta">
                 {String(recentItems.length)} of {String(libraryTotal)}
@@ -103,7 +144,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
                         {escapeHtml(
                           isLibraryModule(item.module)
                             ? libraryFor(item.module).shortLabel.toUpperCase()
-                            : "FILM",
+                            : "MOVIE",
                         )}{" "}
                         / {frameCode(item.id)}
                       </span>
@@ -126,14 +167,19 @@ export function dashboardPage(options: DashboardPageOptions): string {
   const rootFolderCount = LIBRARY_MODULES.flatMap((module) =>
     library.findRootFolders(module),
   ).length;
-  const clientCount = downloadRepository.listDownloadClients().length;
+  const clients = downloadRepository.listDownloadClients();
+  const enabledClientCount = clients.filter((client) => client.enabled).length;
   const indexerRegistry = createIndexerRegistry(deps.db, deps.logger, deps.settings);
-  const indexerCount = indexerRegistry.enabled().length;
+  const indexers = indexerRegistry.enabled();
+  const indexerCount = indexers.length;
+  const failingIndexers = indexers.filter(
+    (indexer) => indexer.lastTestOk === false || indexer.consecutiveFailures > 0,
+  );
   const tmdbConfigured = (deps.settings.getSecret("metadata.tmdbApiKey") ?? "") !== "";
 
   const needsRootFolder = rootFolderCount === 0;
   const needsIndexer = indexerCount === 0;
-  const needsClient = clientCount === 0;
+  const needsClient = clients.length === 0;
   const anyPrerequisiteMissing = needsRootFolder || needsIndexer || needsClient;
 
   const onboarding =
@@ -144,7 +190,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
             <h2 class="roll__title">Welcome to Cevarr</h2>
             <p class="text-muted">
               Point Cevarr at a root folder, add an indexer and a download client, then add your
-              first series or film. The contact sheet fills up from there.
+              first movie, series or artist. Titles you add show up here.
             </p>
             <div class="form__actions mt-4">
               {needsRootFolder ? (
@@ -221,17 +267,50 @@ export function dashboardPage(options: DashboardPageOptions): string {
     </div>,
   );
 
+  const failedFirst = queue.toSorted(
+    (a, b) => Number(b.status === "failed") - Number(a.status === "failed"),
+  );
+
+  const problems: Problem[] = [];
+  if (queueCounts.failed > 0) {
+    problems.push({
+      status: "failed",
+      label: "Failed",
+      message: `${String(queueCounts.failed)} ${queueCounts.failed === 1 ? "download" : "downloads"} failed.`,
+      href: "/queue?status=failed",
+      action: "Show failed downloads",
+    });
+  }
+  if (noClientEnabled(clients)) {
+    problems.push({
+      status: "paused",
+      label: "Disabled",
+      message: "No download client is enabled, so nothing new can be downloaded.",
+      href: "/settings?section=download-clients",
+      action: "Open download clients",
+    });
+  }
+  for (const indexer of failingIndexers) {
+    problems.push({
+      status: "failed",
+      label: "Failing",
+      message: indexerMessage(indexer),
+      href: "/settings?section=indexers",
+      action: "Open indexers",
+    });
+  }
+
   const queueItems =
     queue.length === 0
       ? asString(<p class="text-muted">Nothing is in the queue.</p>)
       : asString(
           <ul class="list">
-            {queue.slice(0, 5).map((row) => {
+            {failedFirst.slice(0, 5).map((row) => {
               const percent = Math.max(0, Math.min(100, Math.round(row.progress)));
               return asString(
                 <li class="list__item">
                   <div style="min-width:0;flex:1 1 220px">
-                    <p class="list__title">{escapeHtml(row.releaseTitle)}</p>
+                    <p class="list__title list__title--release">{escapeHtml(row.releaseTitle)}</p>
                     <div
                       class="progress mt-2"
                       role="progressbar"
@@ -242,6 +321,18 @@ export function dashboardPage(options: DashboardPageOptions): string {
                     >
                       <span class="progress__bar" style={`width:${String(percent)}%`}></span>
                     </div>
+                    {row.status === "failed" ? (
+                      <p class="list__reason">
+                        {escapeHtml(
+                          row.error === null || row.error === ""
+                            ? "No reason recorded"
+                            : queueErrorCategory(row.error),
+                        )}{" "}
+                        <a href={`/queue?status=failed#download-${String(row.id)}`}>
+                          Show in queue
+                        </a>
+                      </p>
+                    ) : undefined}
                   </div>
                   <span>{badge(row.status)}</span>
                 </li>,
@@ -267,7 +358,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
                       {escapeHtml(episode.title)}
                     </span>
                   </div>
-                  <span class="list__meta">{escapeHtml(formatDay(episode.airDate, timezone))}</span>
+                  <span class="list__meta">{escapeHtml(formatDay(episode.airDate))}</span>
                 </li>,
               ),
             )}
@@ -282,7 +373,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
             {history.map((event) => {
               const item = event.itemId === null ? null : library.findItemById(event.itemId);
               const href = item === null ? null : moduleHref(item.module, item.id);
-              const label = item === null ? event.eventType : item.title;
+              const label = item === null ? eventLabel(event.eventType) : item.title;
               return asString(
                 <li class="list__item">
                   <div>
@@ -293,7 +384,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
                         {escapeHtml(label)}
                       </a>
                     )}
-                    <span class="table__sub">{escapeHtml(event.eventType)}</span>
+                    <span class="table__sub">{escapeHtml(eventLabel(event.eventType))}</span>
                   </div>
                   <span class="list__meta">
                     {escapeHtml(formatDateTime(event.createdAt, timezone))}
@@ -332,19 +423,19 @@ export function dashboardPage(options: DashboardPageOptions): string {
       </div>
       <div class="health__item">
         <span
-          class={`health__dot health__dot--${clientCount > 0 ? "ok" : "warn"}`}
+          class={`health__dot health__dot--${enabledClientCount > 0 ? "ok" : "warn"}`}
           aria-hidden="true"
         ></span>
         <span class="health__label">Download clients</span>
         <span class="health__value">
           <a class="health__value--link" href="/settings?section=download-clients">
-            {String(clientCount)}
+            {String(enabledClientCount)}
           </a>
         </span>
       </div>
       <div class="health__item">
         <span
-          class={`health__dot health__dot--${indexerCount > 0 ? "ok" : "warn"}`}
+          class={`health__dot health__dot--${indexerCount > 0 && failingIndexers.length === 0 ? "ok" : "warn"}`}
           aria-hidden="true"
         ></span>
         <span class="health__label">Indexers</span>
@@ -359,10 +450,11 @@ export function dashboardPage(options: DashboardPageOptions): string {
 
   return asString(
     <>
+      {attentionBand(problems)}
       {onboarding}
       {stats}
       {frames}
-      <div class="ops-grid">
+      <div class="ops-grid ops-grid--four">
         <section class="card" aria-labelledby="queue-title">
           <div class="section-head">
             <h2 class="card__title" id="queue-title">

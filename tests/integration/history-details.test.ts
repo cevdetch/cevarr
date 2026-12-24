@@ -229,6 +229,14 @@ describe("history details cell", () => {
     expect(html).not.toContain("“hash-1”");
   });
 
+  test("GET /history keeps the item column wide enough to read", async () => {
+    const styles = await Bun.file("public/css/app.css").text();
+
+    expect(styles).toMatch(/\.table__item \{\s*min-width: 11rem;/u);
+    const source = await Bun.file("src/ui/routes/history.tsx").text();
+    expect(source).toContain('class="table__item"');
+  });
+
   test("GET /tv/:id history uses the summary, not raw JSON, in the main cell", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
@@ -353,16 +361,63 @@ describe("history failure summary", () => {
     expect(JSON.stringify(failure?.data)).toContain("Torrent no longer present in download client");
   });
 
-  test("GET /history shows generic category for an unknown stored reason", async () => {
+  test("GET /history shows an unknown stored reason without its secrets", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
-    seedFailureHistory(db, downloads, "Some odd operator message");
+    seedFailureHistory(db, downloads, "tracker said no for passkey=abc123");
 
     const response = await app.handle(new Request("http://localhost/history"));
     expect(response.status).toBe(200);
     const html = await response.text();
 
-    expect(html).toContain("Download error — check the torrent in your download client.");
-    expect(html).not.toContain("Some odd operator message");
+    expect(html).toContain("Failed: Tracker said no for passkey=[removed]");
+    expect(html).not.toContain("abc123");
+  });
+
+  test("the raw event data on a detail page hides secrets in the reason", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const itemId = bootFailureItem(db, downloads);
+    downloads.createHistory({
+      itemId,
+      episodeId: null,
+      eventType: "failure",
+      data: { releaseTitle: "The.Failed.Release", reason: "tracker said no for passkey=abc123" },
+    });
+
+    const module = createLibraryRepository(db).findItemById(itemId)?.module ?? "";
+    const response = await app.handle(new Request(`http://localhost/${module}/${String(itemId)}`));
+    const html = await response.text();
+
+    expect(html).toContain("Raw data");
+    expect(html).toContain("passkey=[removed]");
+    expect(html).not.toContain("abc123");
+  });
+});
+
+describe("history failure tone", () => {
+  test("a failure badge carries the failure tone on the page and detail pages", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const itemId = bootFailureItem(db, downloads);
+    downloads.createHistory({
+      itemId,
+      episodeId: null,
+      eventType: "failure",
+      data: { releaseTitle: "The.Failed.Release", reason: "x", attempts: 1 },
+    });
+    downloads.createHistory({ itemId, episodeId: null, eventType: "import", data: {} });
+
+    const paths = ["/history", `/tv/${String(itemId)}`];
+    const pages = await Promise.all(
+      paths.map(async (path) => {
+        const response = await app.handle(new Request(`http://localhost${path}`));
+        return response.text();
+      }),
+    );
+    for (const html of pages) {
+      expect(html).toContain('<span class="badge badge--danger" data-badge-status="failure">');
+      expect(html).toContain('<span class="badge badge--neutral" data-badge-status="import">');
+    }
   });
 });

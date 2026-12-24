@@ -27,12 +27,24 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
               ? `download · ${escapeHtml(entry.action)}`
               : escapeHtml(entry.kind)}
           </td>
-          <td>{escapeHtml(entry.title)}</td>
+          <td>
+            <div
+              class={
+                entry.kind === "download" ||
+                entry.kind === "blocklist" ||
+                entry.kind === "rootFolder"
+                  ? "table__long"
+                  : undefined
+              }
+            >
+              {escapeHtml(entry.title)}
+            </div>
+          </td>
           <td class="table__mono">{escapeHtml(age)}</td>
           <td class="table__mono">
             expires in {String(remainingMinutes)} minute{remainingMinutes === 1 ? "" : "s"}
           </td>
-          <td>
+          <td class="table__actions">
             <form method="post" action={`/undo/${entry.token}`}>
               <button type="submit" class="button button--small">
                 Undo
@@ -59,11 +71,11 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
     body: asString(
       <article class="card">
         <div class="section-head">
-          <h2 class="card__title">Undo history</h2>
+          <h2 class="card__title visually-hidden">Undo history</h2>
           <span class="section-head__meta">13 / safety net</span>
         </div>
         <p class="text-muted">
-          Changes made in the last 15 minutes can be undone here — deletions, pauses, resumes and
+          Changes made in the last 15 minutes can be undone here: deletions, pauses, resumes and
           retries. Undo is available until restart; after a restart, or once a change is older than
           15 minutes, it can no longer be recovered from this page.
         </p>

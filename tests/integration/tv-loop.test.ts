@@ -304,7 +304,7 @@ describe("tv full loop", () => {
     ) as { type: string; message: string; action?: { href: string; label: string } };
     expect(tvAddFlash.type).toBe("info");
     expect(tvAddFlash.message).toContain(
-      'Added "Game of Thrones". It is monitored — open the series and use Manual search to grab episodes.',
+      'Added "Game of Thrones". It is monitored. Open the series and use Manual search to grab episodes.',
     );
     expect(tvAddFlash.action).toEqual({
       href: `/tv/${addedItem.id}`,
@@ -326,7 +326,7 @@ describe("tv full loop", () => {
     // 3. Manual search → page loads with query pre-filled.
     const search = await getHtml(app, `/tv/${itemId}/search?query=Thrones`);
     const searchHtml = await search.text();
-    expect(searchHtml).toContain("Manual search — Game of Thrones");
+    expect(searchHtml).toMatch(/<h2 class="card__title">\s*Game of Thrones\s*<\/h2>/u);
     expect(searchHtml).toContain('value="Thrones"');
 
     // 4. Grab the release through the service-level grab.

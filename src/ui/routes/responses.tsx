@@ -72,8 +72,8 @@ export function errorPage(
     asString(
       <article class="card">
         <div class="section-head">
-          <h2 class="card__title">{escapeHtml(title)}</h2>
-          <span class="section-head__meta">Frame {String(status)}</span>
+          <h2 class="card__title visually-hidden">{escapeHtml(title)}</h2>
+          <span class="section-head__meta">Error {String(status)}</span>
         </div>
         <p class="error-message">{escapeHtml(message)}</p>
         <div class="form__actions mt-4">

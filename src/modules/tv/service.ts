@@ -482,7 +482,7 @@ export function createTvService(context: TvDeps): TvService {
       type: item.type,
       title: details.name,
       sortTitle: details.name,
-      year: details.firstAirDate === null ? null : new Date(details.firstAirDate).getFullYear(),
+      year: details.firstAirDate === null ? null : new Date(details.firstAirDate).getUTCFullYear(),
       overview: details.overview,
       posterPath: details.posterPath ?? "",
       provider: item.provider,

@@ -246,7 +246,7 @@ describe("library table header/body alignment", () => {
 
     const labels = headerLabels(html);
     expect(labels).toContain("Select");
-    expect(labels).toContain("Frame");
+    expect(labels).toContain("ID");
     expect(labels).toContain("Status");
     expect(labels).toContain("Quality");
     expect(labels).toContain("Detail");
@@ -300,9 +300,9 @@ describe("library table header/body alignment", () => {
     expect(html).toContain('data-sort-key="decision"');
     expect(html).toContain('data-sort-value="1"');
     expect(html).toContain('data-sort-value="0"');
-    expect(html.match(/aria-sort="none"/gu)?.length ?? 0).toBe(4);
+    expect(html.match(/aria-sort="none"/gu)?.length ?? 0).toBe(7);
     expect(html).not.toContain("data-sort-direction");
     expect(/<button[^>]*data-sort-key[^>]*aria-sort/u.test(html)).toBe(false);
-    expect(html.match(/>↕<\/span>/gu)?.length ?? 0).toBe(4);
+    expect(html.match(/>↕<\/span>/gu)?.length ?? 0).toBe(7);
   });
 });

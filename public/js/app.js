@@ -23,6 +23,91 @@ const queueStatusTone = (status) => {
   return tones[String(status || "").toLowerCase()] || "neutral";
 };
 
+// Rows without a value sort after the others in both directions.
+const compareSortValues = (first, second, { descending = false, text = false } = {}) => {
+  const read = (raw) => {
+    const value = String(raw ?? "").trim();
+    if (text) {
+      return value === "" || value === "—" ? null : value;
+    }
+    const number = Number.parseFloat(value.replaceAll(",", ""));
+    return Number.isFinite(number) ? number : null;
+  };
+  const a = read(first);
+  const b = read(second);
+  if (a === null || b === null) {
+    return Number(a === null) - Number(b === null);
+  }
+  const order = text ? a.localeCompare(b, undefined, { numeric: true }) : a - b;
+  return descending ? -order : order;
+};
+
+// Mirror of sinceLabel in src/modules/downloads/display.ts.
+const sinceLabel = (time, now = Date.now()) => {
+  const minutes = Math.floor((now - time) / 60_000);
+  if (minutes < 1) {
+    return "just now";
+  }
+  let count = minutes;
+  let unit = "minute";
+  if (minutes >= 1440) {
+    count = Math.floor(minutes / 1440);
+    unit = "day";
+  } else if (minutes >= 60) {
+    count = Math.floor(minutes / 60);
+    unit = "hour";
+  }
+  return `${String(count)} ${unit}${count === 1 ? "" : "s"} ago`;
+};
+
+const readStored = (key) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+const writeStored = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* storage can be unavailable in private contexts */
+  }
+};
+
+/* Sorting controls of each sortable table, by table. */
+const tableSorters = new Map();
+
+const isFailedRow = (row) => Number(row.querySelector('[data-badge-status="failed"]') !== null);
+
+// Moving a row drops keyboard focus, so rows move only when their order changed.
+const reorderRows = (body, ordered) => {
+  if (ordered.every((row, index) => row === body.rows[index])) {
+    return;
+  }
+  const held = body.contains(document.activeElement) ? document.activeElement : null;
+  body.append(...ordered);
+  held?.focus({ preventScroll: true });
+};
+
+// Where a row's button or link goes, to find it again after a swap.
+const actionTarget = (control) =>
+  control.closest("form")?.getAttribute("action") ?? control.getAttribute("href");
+
+// Swap a row's actions for newer ones, keeping focus on the matching control.
+const replaceActions = (cell, fresh) => {
+  const held = cell.contains(document.activeElement) ? document.activeElement : null;
+  const heldTarget = held ? actionTarget(held) : null;
+  cell.replaceChildren(...fresh.childNodes);
+  if (!held) {
+    return;
+  }
+  const controls = [...cell.querySelectorAll("button, a[href]")];
+  const next = controls.find((control) => actionTarget(control) === heldTarget) ?? controls[0];
+  next?.focus({ preventScroll: true });
+};
+
 const labelTables = (scope) => {
   const tables = (scope || document).querySelectorAll("table.table");
   for (const table of tables) {
@@ -33,7 +118,9 @@ const labelTables = (scope) => {
     if (!headerRow) {
       continue;
     }
-    const headers = Array.from(headerRow.cells, (cell) => (cell.textContent || "").trim());
+    const headers = Array.from(headerRow.cells, (cell) =>
+      (cell.textContent || "").replaceAll(/[↑↓↕]/gu, "").trim(),
+    );
     for (const body of table.tBodies) {
       for (const row of body.rows) {
         if (row.querySelector("th")) {
@@ -238,27 +325,26 @@ for (const toggle of document.querySelectorAll("[data-details-toggle]")) {
   });
 }
 
-/* Language filter (search results) -------------------------------------- */
+/* Scrollable tables ---------------------------------------------------- */
 
-for (const filter of document.querySelectorAll("[data-language-filter]")) {
-  const table = document.querySelector(`#${filter.dataset.languageFilter}`);
-  const chips = [...filter.querySelectorAll("[data-language]")];
-  const status = filter.querySelector("[data-language-status]");
-  const rows = table ? [...table.tBodies[0].rows] : [];
-  filter.hidden = rows.length === 0;
-  for (const chip of chips) {
-    chip.addEventListener("click", () => {
-      const { language } = chip.dataset;
-      for (const other of chips) {
-        other.setAttribute("aria-pressed", String(other === chip));
-      }
-      for (const row of rows) {
-        row.hidden = language !== "" && !row.dataset.languages.split(" ").includes(language);
-      }
-      const shown = rows.filter((row) => !row.hidden).length;
-      status.textContent = `Showing ${shown} of ${rows.length} releases.`;
-    });
+// A table wrapper joins the tab order only while it has something to scroll to.
+const scrollObserver = new ResizeObserver((entries) => {
+  for (const { target } of entries) {
+    const wrap = target.closest(".table-wrap");
+    if (wrap.scrollWidth > wrap.clientWidth) {
+      wrap.tabIndex = 0;
+      wrap.setAttribute("role", "region");
+      wrap.setAttribute("aria-label", "Table, scrolls sideways");
+    } else {
+      wrap.removeAttribute("tabindex");
+      wrap.removeAttribute("role");
+      wrap.removeAttribute("aria-label");
+    }
   }
+});
+
+for (const element of document.querySelectorAll(".table-wrap, .table-wrap > table")) {
+  scrollObserver.observe(element);
 }
 
 /* Busy state for POST forms -------------------------------------------- */
@@ -413,19 +499,33 @@ globalThis.addEventListener("pageshow", () => {
   const shell = document.querySelector(".shell");
   if (navToggle && shell) {
     const navBackdrop = document.querySelector("[data-nav-backdrop]");
+    const desktop = globalThis.matchMedia("(min-width: 900px)");
+    const drawer = document.querySelector("#site-nav");
+    const behindDrawer = document.querySelectorAll(
+      ".skip-link, #content, .topbar > :not([data-nav-toggle])",
+    );
     const navOpen = () => shell.dataset.navOpen === "true";
+    const drawerControls = () =>
+      [...(drawer?.querySelectorAll("a[href], button:not(:disabled)") ?? [])].filter((control) =>
+        control.checkVisibility({ visibilityProperty: true }),
+      );
     const setNavOpen = (open, restoreFocus = false) => {
       shell.dataset.navOpen = open ? "true" : "false";
       navToggle.setAttribute("aria-expanded", String(open));
       navToggle.setAttribute("aria-label", open ? "Close navigation" : "Open navigation");
       document.body.classList.toggle("shell-nav-open", open);
-      if (!open && restoreFocus) {
+      for (const element of behindDrawer) {
+        element.inert = open && !desktop.matches;
+      }
+      if (open) {
+        drawerControls()[0]?.focus();
+      } else if (restoreFocus) {
         navToggle.focus();
       }
     };
 
     navToggle.addEventListener("click", () => {
-      setNavOpen(!navOpen());
+      setNavOpen(!navOpen(), true);
     });
     navBackdrop?.addEventListener("click", () => {
       setNavOpen(false, true);
@@ -435,12 +535,47 @@ globalThis.addEventListener("pageshow", () => {
         setNavOpen(false, true);
       }
     });
-    globalThis.matchMedia("(min-width: 900px)").addEventListener("change", (event) => {
+    // Tab wraps from one end of the open drawer to the other.
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Tab" || !navOpen() || desktop.matches) {
+        return;
+      }
+      const controls = drawerControls();
+      const edge = event.shiftKey ? controls.at(0) : controls.at(-1);
+      if (drawer?.contains(document.activeElement) && document.activeElement !== edge) {
+        return;
+      }
+      event.preventDefault();
+      (event.shiftKey ? controls.at(-1) : controls.at(0))?.focus();
+    });
+    desktop.addEventListener("change", (event) => {
       if (event.matches) {
         setNavOpen(false);
       }
     });
     setNavOpen(false);
+  }
+
+  /* Settings sections: show the current one without moving the page ---- */
+
+  const settingsNav = document.querySelector(".settings__nav");
+  const currentSection = settingsNav?.querySelector('[aria-current="page"]');
+  if (currentSection) {
+    settingsNav.scrollLeft +=
+      currentSection.getBoundingClientRect().left - settingsNav.getBoundingClientRect().left - 8;
+  }
+
+  /* Short search placeholder where the field is narrow ----------------- */
+
+  const globalSearch = document.querySelector("#global-search");
+  if (globalSearch) {
+    const narrow = globalThis.matchMedia("(max-width: 760px)");
+    const wide = globalSearch.placeholder;
+    const fit = () => {
+      globalSearch.placeholder = narrow.matches ? "Search" : wide;
+    };
+    narrow.addEventListener("change", fit);
+    fit();
   }
 
   /* Combobox search ---------------------------------------------------- */
@@ -624,79 +759,177 @@ globalThis.addEventListener("pageshow", () => {
       table.before(sortStatus);
       return { el: sortStatus, isNew: true };
     };
-    for (const button of sortButtons) {
-      button.addEventListener("click", () => {
-        const key = button.dataset.sortKey || "";
-        const headerCell = button.closest("th");
-        const currentSort = headerCell?.getAttribute("aria-sort") || "none";
-        const isText = button.dataset.sortType === "text";
-        // Text starts at A, numbers start at the highest.
-        const ascending = isText ? currentSort !== "ascending" : currentSort === "descending";
-        const direction = ascending ? "asc" : "desc";
+    const originalRows = Array.from(tbody.rows);
+    const arrowText = { ascending: "↑", descending: "↓", none: "↕" };
+    const markHeaders = (active, state) => {
+      for (const button of sortButtons) {
+        const current = button === active ? state : "none";
+        button.closest("th")?.setAttribute("aria-sort", current);
         const arrow = button.querySelector(".sort-arrow");
         if (arrow) {
-          arrow.textContent = direction === "asc" ? "↑" : "↓";
+          arrow.textContent = arrowText[current];
         }
-        button.removeAttribute("aria-sort");
-        delete button.dataset.sortDirection;
-        if (headerCell) {
-          headerCell.setAttribute("aria-sort", direction === "asc" ? "ascending" : "descending");
+      }
+    };
+    const announce = (text) => {
+      const { el: announcer, isNew } = getSortStatus();
+      if (isNew) {
+        queueMicrotask(() => {
+          announcer.textContent = text;
+        });
+      } else {
+        announcer.textContent = text;
+      }
+    };
+    const sorter = {
+      onSort: null,
+      sort(key, direction) {
+        const button = [...sortButtons].find((entry) => entry.dataset.sortKey === key);
+        if (!button) {
+          return false;
         }
-        for (const other of sortButtons) {
-          if (other !== button) {
-            other.removeAttribute("aria-sort");
-            delete other.dataset.sortDirection;
-            const otherHeader = other.closest("th");
-            if (otherHeader) {
-              otherHeader.setAttribute("aria-sort", "none");
-            }
-            const otherArrow = other.querySelector(".sort-arrow");
-            if (otherArrow) {
-              otherArrow.textContent = "↕";
-            }
-          }
-        }
-        const rows = Array.from(tbody.rows);
-        const cellIndex = Array.from(table.tHead.rows.item(0).cells).findIndex(
-          (cell) => cell.querySelector("[data-sort-key]") === button,
-        );
+        const descending = direction === "desc";
+        markHeaders(button, descending ? "descending" : "ascending");
+        const { cellIndex } = button.closest("th");
         const rawValue = (row) => {
           const cell = row.cells.item(cellIndex);
-          const tagged = cell?.querySelector("[data-sort-value]");
+          const tagged = cell?.matches("[data-sort-value]")
+            ? cell
+            : cell?.querySelector("[data-sort-value]");
           return (tagged ? tagged.dataset.sortValue : cell?.textContent) || "";
         };
-        const numeric = (row) => {
-          const raw = rawValue(row);
-          const parsed = Number.parseFloat(String(raw || "").replaceAll(",", ""));
-          return Number.isFinite(parsed) ? parsed : 0;
-        };
-        const compare = isText
-          ? (a, b) =>
-              rawValue(a).trim().localeCompare(rawValue(b).trim(), undefined, { numeric: true })
-          : (a, b) => numeric(a) - numeric(b);
-        rows.sort((a, b) => (direction === "asc" ? compare(a, b) : compare(b, a)));
-        for (const row of rows) {
-          tbody.append(row);
-        }
+        const options = { descending, text: button.dataset.sortType === "text" };
+        const rows = Array.from(tbody.rows);
+        rows.sort((a, b) => compareSortValues(rawValue(a), rawValue(b), options));
+        tbody.append(...rows);
         const rawLabel = (button.textContent || "")
           .replaceAll(/[↑↓↕]/gu, "")
           .trim()
           .replaceAll(/\s+/gu, " ");
         const label = rawLabel || key.charAt(0).toUpperCase() + key.slice(1);
-        const { el: announcer, isNew } = getSortStatus();
-        const text = `Sorted by ${label}, ${direction === "asc" ? "ascending" : "descending"}. ${rows.filter((row) => !row.hidden).length} rows.`;
-        if (isNew) {
-          queueMicrotask(() => {
-            announcer.textContent = text;
-          });
-        } else {
-          announcer.textContent = text;
-        }
+        announce(
+          `Sorted by ${label}, ${descending ? "descending" : "ascending"}. ${rows.filter((row) => !row.hidden).length} rows.`,
+        );
+        return true;
+      },
+      reset() {
+        markHeaders(null, "none");
+        tbody.append(...originalRows.filter((row) => row.isConnected));
+      },
+    };
+    tableSorters.set(table, sorter);
+    for (const button of sortButtons) {
+      button.addEventListener("click", () => {
+        const currentSort = button.closest("th")?.getAttribute("aria-sort") || "none";
+        const isText = button.dataset.sortType === "text";
+        // Text starts at A, numbers start at the highest.
+        const ascending = isText ? currentSort !== "ascending" : currentSort === "descending";
+        const key = button.dataset.sortKey || "";
+        const direction = ascending ? "asc" : "desc";
+        sorter.sort(key, direction);
+        sorter.onSort?.(key, direction);
       });
     }
   }
 
+  /* Release tools (search results) ------------------------------------- */
+
+  for (const tools of document.querySelectorAll("[data-release-tools]")) {
+    const table = document.querySelector(`#${tools.dataset.releaseTools}`);
+    const tbody = table?.tBodies.item(0);
+    if (!tbody) {
+      continue;
+    }
+    const chips = [...tools.querySelectorAll("[data-language]")];
+    const text = tools.querySelector("[data-release-text]");
+    const sort = tools.querySelector("[data-release-sort]");
+    const hideRejected = tools.querySelector("[data-release-hide-rejected]");
+    const count = tools.querySelector("[data-release-count]");
+    const empty = document.querySelector("[data-release-empty]");
+    const sorter = tableSorters.get(table);
+    let language = "";
+
+    const apply = () => {
+      const needle = text.value.trim().toLowerCase();
+      const rows = [...tbody.rows];
+      let shown = 0;
+      let rejectedHidden = 0;
+      for (const row of rows) {
+        const title = row.dataset.title || "";
+        const matches =
+          (language === "" || row.dataset.languages.split(" ").includes(language)) &&
+          title.toLowerCase().includes(needle);
+        const rejected = hideRejected.checked && row.querySelector("[data-rejected]") !== null;
+        row.hidden = !matches || rejected;
+        if (matches && rejected) {
+          rejectedHidden += 1;
+        }
+        if (!row.hidden) {
+          shown += 1;
+        }
+      }
+      count.textContent = `${String(shown)} of ${String(rows.length)} shown${
+        rejectedHidden > 0 ? `, ${String(rejectedHidden)} rejected hidden` : ""
+      }`;
+      empty.hidden = shown > 0;
+      table.closest(".table-wrap").hidden = shown === 0;
+    };
+    const chooseLanguage = (chosen) => {
+      language = chosen;
+      for (const chip of chips) {
+        chip.setAttribute("aria-pressed", String(chip.dataset.language === chosen));
+      }
+      apply();
+    };
+    const chooseSort = () => {
+      const [key, direction] = sort.value.split(":");
+      if (!key || !sorter?.sort(key, direction)) {
+        sorter?.reset();
+      }
+    };
+
+    for (const chip of chips) {
+      chip.addEventListener("click", () => {
+        chooseLanguage(chip.dataset.language);
+      });
+    }
+    text.addEventListener("input", apply);
+    hideRejected.addEventListener("change", () => {
+      writeStored("cevarr-release-hide-rejected", String(hideRejected.checked));
+      apply();
+    });
+    sort.addEventListener("change", () => {
+      writeStored("cevarr-release-sort", sort.value);
+      chooseSort();
+    });
+    if (sorter) {
+      sorter.onSort = (key, direction) => {
+        sort.value = `${key}:${direction}`;
+        writeStored("cevarr-release-sort", sort.value);
+      };
+    }
+    document.querySelector("[data-release-clear]")?.addEventListener("click", () => {
+      text.value = "";
+      hideRejected.checked = false;
+      writeStored("cevarr-release-hide-rejected", "false");
+      chooseLanguage("");
+      text.focus();
+    });
+
+    const storedSort = readStored("cevarr-release-sort");
+    if ([...sort.options].some((option) => option.value === storedSort)) {
+      sort.value = storedSort;
+      chooseSort();
+    }
+    hideRejected.checked = readStored("cevarr-release-hide-rejected") === "true";
+    tools.hidden = false;
+    apply();
+  }
+
   /* Queue polling ------------------------------------------------------ */
+
+  // Set up with the confirm dialog below; live rows gain new forms.
+  let wireConfirm = null;
 
   const queue = document.querySelector("[data-queue-live]");
   if (queue) {
@@ -734,11 +967,10 @@ globalThis.addEventListener("pageshow", () => {
         const statusCell = row.querySelector('[data-field="status"]');
         const badgeEl = statusCell?.querySelector("[data-badge-status], .badge");
         const previous = badgeEl?.dataset.badgeStatus || badgeEl?.textContent || "";
-        const titleCell = row.querySelector("td");
-        const titleLink = titleCell?.querySelector("a");
+        const titleLink = row.querySelector('[data-field="title"]');
         snapshot.set(String(row.dataset.downloadId || ""), {
           status: previous.trim().toLowerCase(),
-          title: (titleLink?.textContent || titleCell?.textContent || "").trim(),
+          title: (titleLink?.textContent || "").trim(),
         });
       }
       return snapshot;
@@ -756,6 +988,12 @@ globalThis.addEventListener("pageshow", () => {
         badgeEl.className = `badge badge--${queueStatusTone(download.status)}`;
         badgeEl.textContent = download.status;
       }
+      const reason = row.querySelector('[data-field="reason"]');
+      if (reason && download.status) {
+        const failed = download.status === "failed" && download.error && download.error !== "—";
+        reason.textContent = failed ? download.error : "";
+        reason.hidden = !failed;
+      }
       const progress = row.querySelector('[data-field="progress"]');
       if (progress) {
         const value = Math.max(0, Math.min(100, Number(download.progress) || 0));
@@ -768,6 +1006,11 @@ globalThis.addEventListener("pageshow", () => {
         if (label) {
           label.textContent = `${String(value)}%`;
         }
+      }
+      const detail = row.querySelector('[data-field="detail"]');
+      if (detail) {
+        detail.hidden = !download.errorDetail;
+        detail.querySelector("code").textContent = download.errorDetail || "";
       }
       const error = row.querySelector('[data-field="error"]');
       if (error) {
@@ -783,6 +1026,7 @@ globalThis.addEventListener("pageshow", () => {
           download.numPeers === null || download.numPeers === undefined
             ? "—"
             : String(download.numPeers);
+        peers.dataset.sortValue = download.numPeers ?? "";
       }
       const seeders = row.querySelector('[data-field="numSeeders"]');
       if (seeders) {
@@ -790,6 +1034,65 @@ globalThis.addEventListener("pageshow", () => {
           download.numSeeders === null || download.numSeeders === undefined
             ? "—"
             : String(download.numSeeders);
+      }
+    };
+
+    // Without a chosen column sort, the "All" view keeps failed downloads on top.
+    const liftFailed = () => {
+      const table = queue.querySelector("#queue-details");
+      if (
+        activeFilter !== "all" ||
+        !table ||
+        table.querySelector('[aria-sort="ascending"], [aria-sort="descending"]')
+      ) {
+        return;
+      }
+      const rows = [...table.tBodies[0].rows];
+      reorderRows(
+        table.tBodies[0],
+        rows.toSorted((a, b) => isFailedRow(b) - isFailedRow(a)),
+      );
+    };
+
+    // Which buttons a row offers depends on its status, and the server decides.
+    const staleActions = new Set();
+    const refreshActions = async () => {
+      if (staleActions.size === 0) {
+        return;
+      }
+      try {
+        const response = await fetch(`${location.pathname}${location.search}`, {
+          headers: { accept: "text/html" },
+        });
+        if (!response.ok) {
+          return;
+        }
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        // A form waiting in the confirm dialog has to go back to its row first.
+        if (document.querySelector("[data-confirm-slot] form")) {
+          return;
+        }
+        for (const id of staleActions) {
+          const selector = `[data-download-id="${id}"] .table__actions`;
+          const cell = queue.querySelector(selector);
+          const fresh = page.querySelector(selector);
+          if (!cell || !fresh) {
+            continue;
+          }
+          replaceActions(cell, fresh);
+          for (const form of cell.querySelectorAll("form[data-confirm]")) {
+            wireConfirm?.(form);
+          }
+          staleActions.delete(id);
+        }
+      } catch {
+        // The next refresh tries again.
+      }
+    };
+
+    const refreshAges = () => {
+      for (const node of queue.querySelectorAll("time[data-since]")) {
+        node.textContent = sinceLabel(Date.parse(node.dateTime));
       }
     };
 
@@ -855,6 +1158,7 @@ globalThis.addEventListener("pageshow", () => {
           const previous = before.get(String(download.id));
           const nextStatus = String(download.status || "").toLowerCase();
           if (previous && nextStatus && previous.status !== nextStatus) {
+            staleActions.add(String(download.id));
             changes.push({
               title: previous.title || String(download.id),
               from: previous.status,
@@ -863,6 +1167,8 @@ globalThis.addEventListener("pageshow", () => {
           }
           updateRow(download);
         }
+        liftFailed();
+        refreshAges();
         const counts = payload.counts || {};
         for (const [key, value] of Object.entries(counts)) {
           const node = document.querySelector(`[data-queue-count="${key}"]`);
@@ -870,16 +1176,20 @@ globalThis.addEventListener("pageshow", () => {
             node.textContent = String(value);
           }
         }
-        // The "All" chip count is the total of the per-status counts.
         const allNode = document.querySelector('[data-queue-count="all"]');
         if (allNode) {
-          const total = Object.values(counts)
-            .map((value) => Number(value) || 0)
-            .reduce((sum, value) => sum + value, 0);
-          allNode.textContent = String(total);
+          allNode.textContent = String(payload.total);
+        }
+        const totalNode = document.querySelector("[data-queue-total]");
+        if (totalNode) {
+          totalNode.textContent = totalNode.textContent.replace(
+            /\d+(?= in the queue)/u,
+            String(payload.total),
+          );
         }
         if (updatedNode) {
-          const timeText = `Updated ${new Date().toLocaleTimeString()}`;
+          const timeZone = updatedNode.dataset.timezone || "UTC";
+          const timeText = `Page refreshed ${new Date().toLocaleTimeString("en-GB", { timeZone })}`;
           if (pollStateNode && updatedNode.contains(pollStateNode)) {
             let sibling = updatedNode.firstChild;
             while (sibling) {
@@ -895,7 +1205,7 @@ globalThis.addEventListener("pageshow", () => {
           }
         }
         if (pollStateNode) {
-          pollStateNode.textContent = " (last check ok)";
+          pollStateNode.textContent = "";
         }
         if (announcer) {
           if (pollFailed) {
@@ -921,9 +1231,10 @@ globalThis.addEventListener("pageshow", () => {
             announcer.textContent = `${String(changes.length)} status changes in queue.`;
           }
         }
+        await refreshActions();
       } catch {
         if (pollStateNode) {
-          pollStateNode.textContent = " (check failed — retrying)";
+          pollStateNode.textContent = " (refresh failed, retrying)";
         }
         if (announcer && !pollFailed) {
           announcer.textContent = "Queue refresh failed. Will retry.";
@@ -1060,17 +1371,20 @@ globalThis.addEventListener("pageshow", () => {
       }
     };
 
-    for (const form of document.querySelectorAll("form[data-confirm]")) {
+    wireConfirm = (form) => {
       if (!(form instanceof HTMLFormElement)) {
-        continue;
+        return;
       }
       const message = form.dataset.confirm;
       if (!message) {
-        continue;
+        return;
       }
       form.addEventListener("submit", (event) => {
         armForm(form, message, event);
       });
+    };
+    for (const form of document.querySelectorAll("form[data-confirm]")) {
+      wireConfirm(form);
     }
   }
 

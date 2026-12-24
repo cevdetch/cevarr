@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createMusicRepository } from "../../core/music/repository";
+import { createWanted, type ReleaseState } from "../../core/releases/wanted";
 import type { SettingsService } from "../../core/settings";
 import { asString, escapeHtml, cx } from "../html";
 import { icon } from "../icons";
@@ -12,6 +13,8 @@ export interface CalendarDeps {
 
 export interface CalendarContext {
   readonly deps: CalendarDeps;
+  /** The day that was asked for; the month view shows its month. */
+  readonly date: string;
   readonly from: string;
   readonly to: string;
   readonly monitored: boolean;
@@ -23,6 +26,16 @@ function formatDate(date: Date): string {
   const month = String(date.getUTCMonth() + 1).padStart(2, "0");
   const day = String(date.getUTCDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+/** The current day, YYYY-MM-DD, in the given time zone. */
+export function todayIn(timeZone: string, now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone,
+  }).format(now);
 }
 
 function addDays(date: Date, days: number): Date {
@@ -72,14 +85,75 @@ interface CalendarEntry {
   readonly title: string;
   /** What of the title comes out: an episode, or an album. */
   readonly detail: string;
+  readonly kind: "episode" | "album";
+  /** Absent when the files do not say. */
+  readonly state: ReleaseState | undefined;
 }
 
+interface StateText {
+  readonly mark: string;
+  readonly episode: string;
+  readonly album: string;
+}
+
+const STATE_TEXT: Readonly<Record<ReleaseState, StateText>> = {
+  have: { mark: "✓", episode: "Have", album: "Have" },
+  downloading: { mark: "↓", episode: "Downloading", album: "Downloading" },
+  missing: { mark: "!", episode: "Missing", album: "Missing" },
+  upcoming: { mark: "○", episode: "Not yet aired", album: "Not yet released" },
+};
+
 function entryLine(entry: CalendarEntry): string {
+  const { state } = entry;
   return asString(
     <li class="calendar__episode">
       <a href={entry.href}>{escapeHtml(entry.title)}</a>
       <span class="calendar__episode-code">{escapeHtml(entry.detail)}</span>
+      {state === undefined ? undefined : (
+        <span class={`calendar__state calendar__state--${state}`}>
+          {STATE_TEXT[state][entry.kind]}
+        </span>
+      )}
     </li>,
+  );
+}
+
+function monthLine(entry: CalendarEntry): string {
+  const { state } = entry;
+  return asString(
+    <li>
+      <a href={entry.href} title={`${entry.title} ${entry.detail}`}>
+        {state === undefined ? undefined : (
+          <>
+            <span class={`calendar__mark calendar__state--${state}`} aria-hidden="true">
+              {STATE_TEXT[state].mark}
+            </span>
+            <span class="sr-only">{STATE_TEXT[state][entry.kind]}</span>
+          </>
+        )}
+        <span>{escapeHtml(entry.title)}</span>
+        {entry.kind === "episode" ? (
+          <span class="calendar__episode-code">{escapeHtml(entry.detail)}</span>
+        ) : undefined}
+      </a>
+    </li>,
+  );
+}
+
+function monthLegend(): string {
+  return asString(
+    <ul class="calendar__legend">
+      {Object.entries(STATE_TEXT).map(([state, { mark, episode }]) =>
+        asString(
+          <li>
+            <span class={`calendar__mark calendar__state--${state}`} aria-hidden="true">
+              {mark}
+            </span>
+            {episode}
+          </li>,
+        ),
+      )}
+    </ul>,
   );
 }
 
@@ -90,29 +164,35 @@ function entriesByDay(
 ): Map<string, CalendarEntry[]> {
   const { db } = context.deps;
   const options = { ...range, monitored: context.monitored };
-  const episodes = createLibraryRepository(db)
-    .findUpcomingEpisodes(options)
-    .map((episode) => ({
+  const episodes = createLibraryRepository(db).findUpcomingEpisodes(options);
+  const albums = createMusicRepository(db).albumsReleased(options);
+  const itemIds = new Set([...episodes, ...albums].map((row) => row.itemId));
+  const states = createWanted({ db }).releaseStates([...itemIds], todayIn(context.timezone));
+  const entries: CalendarEntry[] = [
+    ...episodes.map((episode) => ({
       day: episode.airDate ?? "",
       href: `/tv/${String(episode.itemId)}`,
       title: episode.seriesTitle,
       detail: `S${String(episode.seasonNumber)}E${String(episode.episodeNumber)}`,
-    }));
-  const albums = createMusicRepository(db)
-    .albumsReleased(options)
-    .map((album) => ({
+      kind: "episode" as const,
+      state: states.episodes.get(episode.id),
+    })),
+    ...albums.map((album) => ({
       day: album.releaseDate,
       href: `/music/${String(album.itemId)}`,
       title: album.artistCredit,
       detail: album.title,
-    }));
-  return Map.groupBy([...episodes, ...albums], (entry) => entry.day);
+      kind: "album" as const,
+      state: states.items.get(album.itemId),
+    })),
+  ];
+  return Map.groupBy(entries, (entry) => entry.day);
 }
 
 export function weekView(context: CalendarContext): string {
   const start = pageStartDate(new Date(`${context.from}T00:00:00Z`));
   const byDay = entriesByDay(context, { from: context.from, to: context.to });
-  const today = formatDate(new Date());
+  const today = todayIn(context.timezone);
 
   const days = Array.from({ length: 7 }, (_, index) => {
     const date = addDays(start, index);
@@ -140,7 +220,7 @@ export function weekView(context: CalendarContext): string {
 }
 
 export function monthView(context: CalendarContext): string {
-  const reference = pageStartDate(new Date(`${context.from}T00:00:00Z`));
+  const reference = new Date(`${context.date}T00:00:00Z`);
   const monthStart = new Date(Date.UTC(reference.getUTCFullYear(), reference.getUTCMonth(), 1));
   const monthEnd = new Date(Date.UTC(reference.getUTCFullYear(), reference.getUTCMonth() + 1, 0));
   const gridStart = addDays(monthStart, -((monthStart.getUTCDay() + 6) % 7));
@@ -149,7 +229,7 @@ export function monthView(context: CalendarContext): string {
   const to = formatDate(addDays(gridEnd, 0));
 
   const byDay = entriesByDay(context, { from, to });
-  const today = formatDate(new Date());
+  const today = todayIn(context.timezone);
 
   const heads = dayNames
     .map((day) => asString(<div class="calendar__month-head">{day}</div>))
@@ -172,19 +252,15 @@ export function monthView(context: CalendarContext): string {
       asString(
         <div class={classes}>
           <span class="calendar__month-number">{String(date.getUTCDate())}</span>
+          <span class="calendar__month-date">
+            {escapeHtml(`${formatWeekday(date)} ${dayLabel(date)}`)}
+          </span>
+          {dateString === today ? <span class="calendar__month-today">Today</span> : undefined}
           {items.length === 0 ? undefined : (
             <ul class="calendar__month-list">
               {items
                 .slice(0, 3)
-                .map((entry) =>
-                  asString(
-                    <li>
-                      <a href={entry.href} title={`${entry.title} ${entry.detail}`}>
-                        {escapeHtml(entry.title)}
-                      </a>
-                    </li>,
-                  ),
-                )
+                .map((entry) => monthLine(entry))
                 .join("")}
             </ul>
           )}
@@ -194,10 +270,13 @@ export function monthView(context: CalendarContext): string {
   }
 
   return asString(
-    <div class="calendar__month">
-      {heads}
-      {cells.join("")}
-    </div>,
+    <>
+      {monthLegend()}
+      <div class="calendar__month">
+        {heads}
+        {cells.join("")}
+      </div>
+    </>,
   );
 }
 
@@ -207,18 +286,20 @@ export function calendarControls(options: {
   readonly monitored: boolean;
   readonly from: string;
   readonly to: string;
+  /** The current day in the configured time zone. */
+  readonly today: string;
 }): string {
   const step = options.view === "week" ? 7 : 0;
   const base = pageStartDate(options.referenceDate);
   const previous =
     options.view === "week" ? addDays(base, -step) : addMonths(addMonths(base, -1), 0);
   const next = options.view === "week" ? addDays(base, step) : addMonths(base, 1);
-  const today = new Date();
+  const today = new Date(`${options.today}T00:00:00Z`);
   const params = (date: Date): string =>
     `?view=${options.view}&date=${formatDate(date)}${options.monitored ? "&monitored=true" : ""}`;
   const range =
     options.view === "week"
-      ? `${escapeHtml(dayLabel(base))} – ${escapeHtml(dayLabel(addDays(base, 6)))}`
+      ? `${escapeHtml(dayLabel(new Date(options.from)))} – ${escapeHtml(dayLabel(new Date(options.to)))}`
       : new Intl.DateTimeFormat("en-GB", {
           month: "long",
           year: "numeric",
@@ -226,7 +307,7 @@ export function calendarControls(options: {
         }).format(base);
 
   return asString(
-    <div class="toolbar">
+    <div class="toolbar toolbar--centered">
       <div class="chips" aria-label="Calendar view">
         <a
           class={cx("chip", options.view === "week" && "chip--current")}
@@ -241,7 +322,7 @@ export function calendarControls(options: {
           Month
         </a>
       </div>
-      <form method="get" action="/calendar" class="form">
+      <form method="get" action="/calendar" class="form form--inline form--compact">
         <input type="hidden" name="view" value={options.view} />
         <input type="hidden" name="date" value={formatDate(base)} />
         <label class="checkbox">

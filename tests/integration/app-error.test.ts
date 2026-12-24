@@ -41,7 +41,7 @@ describe("HTML error pages", () => {
     const html = await response.text();
     expect(html).toContain("Not Found");
     expect(html).toContain("doesn&#039;t exist");
-    expect(html).toContain("Frame 404");
+    expect(html).toContain("Error 404");
     expect(html).toContain("Back to dashboard");
   });
 

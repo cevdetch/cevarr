@@ -1,11 +1,12 @@
 /* eslint-disable import/max-dependencies -- movies routes compose module services */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
+import { tmdbSearchFailure } from "../../ui/library-views";
 import type { MoviesDeps } from "../../core/modules";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
-import { hasModulePage, htmlPage } from "../../ui/layout";
+import { hasModulePage, htmlPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
 import { downloadClientNames, importPages, itemNotFound, itemPages } from "../../ui/item-pages";
-import { asString, escapeHtml } from "../../ui/html";
+import { asString, countOf, escapeHtml } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
 import { createMovieService } from "./service";
@@ -99,7 +100,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         context.logger.error("TMDB movie search failed", {
           error: error instanceof Error ? error.message : String(error),
         });
-        return htmlPage(addErrorPage("TMDB search failed."), {
+        return htmlPage(addErrorPage(tmdbSearchFailure(error), query.trim()), {
           title: "Add movie",
           active: "/movies/add",
           settings: context.settings,
@@ -114,7 +115,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
                 <span class="table__sub">{escapeHtml(result.overview)}</span>
               </td>
               <td>{result.year === null ? "—" : String(result.year)}</td>
-              <td class="table__num">
+              <td class="table__num table__actions">
                 <a
                   href={`/movies/add/${result.id}/configure`}
                   class="button button--small button--primary"
@@ -129,8 +130,8 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       const body = asString(
         <article class="card">
           <div class="section-head">
-            <h2 class="card__title">Add movie — results for &quot;{escapeHtml(query)}&quot;</h2>
-            <span class="section-head__meta">{String(results.length)} matches</span>
+            <h2 class="card__title">Results for &quot;{escapeHtml(query)}&quot;</h2>
+            <span class="section-head__meta">{countOf(results.length, "match", "matches")}</span>
           </div>
           {list === "" ? (
             <div class="empty">
@@ -382,9 +383,13 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         error: null,
         clientNames: downloadClientNames(context.downloads, itemId),
         subtitles: hasModulePage(context.settings, "/subtitles"),
+        timezone: timezoneOf(context.settings),
       });
       return htmlPage(body, {
-        title: detail.item.title,
+        title:
+          detail.item.year === null
+            ? detail.item.title
+            : `${detail.item.title} (${String(detail.item.year)})`,
         active: "/movies",
         settings: context.settings,
       });

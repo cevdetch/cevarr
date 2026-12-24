@@ -127,7 +127,7 @@ function mapMovieSearchResult(result: unknown): MovieSearchResult {
   return {
     id: stringValue(item.id),
     title: stringValue(item.title ?? item.name),
-    year: releaseDate === null ? null : new Date(releaseDate).getFullYear(),
+    year: releaseDate === null ? null : new Date(releaseDate).getUTCFullYear(),
     overview: stringValue(item.overview),
     posterPath: optionalString(item.poster_path),
   };
@@ -174,7 +174,7 @@ function findResultFromPayload(payload: unknown, kind: "movie" | "series"): Find
   return {
     id: stringValue(item.id),
     title: stringValue(item.title ?? item.name),
-    year: releaseDate === null ? null : new Date(releaseDate).getFullYear(),
+    year: releaseDate === null ? null : new Date(releaseDate).getUTCFullYear(),
     type: kind,
     posterPath: optionalString(item.poster_path),
   };
@@ -220,7 +220,7 @@ function mapMovieDetails(payload: unknown): MovieDetails {
   return {
     id: stringValue(item.id),
     title: stringValue(item.title ?? item.name),
-    year: releaseDate === null ? null : new Date(releaseDate).getFullYear(),
+    year: releaseDate === null ? null : new Date(releaseDate).getUTCFullYear(),
     overview: stringValue(item.overview),
     posterPath: optionalString(item.poster_path),
     runtime: optionalNumber(item.runtime),

@@ -2,8 +2,8 @@ import type { Database } from "bun:sqlite";
 import type { Logger } from "../../core/logging";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createLibraryRepository } from "../../core/library/repository";
-import { asString, escapeHtml, formatDateTime, moduleHref } from "../html";
-import { historyDetails } from "../history-details";
+import { asString, badge, countOf, escapeHtml, formatDateTime, moduleHref } from "../html";
+import { EVENT_LABELS, eventLabel, historyDetails } from "../history-details";
 
 export interface HistoryPageOptions {
   readonly db: Database;
@@ -25,6 +25,8 @@ export function historyPage(options: HistoryPageOptions): {
       ? undefined
       : Number(itemIdRaw);
   const titleQuery = (searchParams.get("title") ?? "").trim();
+  const eventRaw = searchParams.get("event") ?? "";
+  const eventType = Object.hasOwn(EVENT_LABELS, eventRaw) ? eventRaw : undefined;
   const limitRaw = searchParams.get("limit");
   const limit = limitRaw === null ? 50 : Math.max(1, Math.min(200, Number(limitRaw) || 50));
   const offsetRaw = searchParams.get("offset");
@@ -32,7 +34,7 @@ export function historyPage(options: HistoryPageOptions): {
 
   const downloads = createDownloadRepository(db);
   const library = createLibraryRepository(db);
-  const filters = { itemId, titleQuery: titleQuery === "" ? undefined : titleQuery };
+  const filters = { itemId, eventType, titleQuery: titleQuery === "" ? undefined : titleQuery };
   const total = downloads.countHistory(filters);
   const unfilteredTotal = downloads.countHistory();
   const history = downloads.listHistory({ ...filters, limit, offset });
@@ -57,12 +59,14 @@ export function historyPage(options: HistoryPageOptions): {
       const details = historyDetails(event, title, clientNames);
       return asString(
         <tr>
-          <td>{escapeHtml(formatDateTime(event.createdAt, timezone()))}</td>
-          <td>
-            <span class="badge">{escapeHtml(event.eventType)}</span>
+          <td class="nowrap">{escapeHtml(formatDateTime(event.createdAt, timezone()))}</td>
+          <td>{badge(event.eventType, eventLabel(event.eventType))}</td>
+          <td class="table__item">
+            {href === null ? escapeHtml(title) : <a href={href}>{escapeHtml(title)}</a>}
           </td>
-          <td>{href === null ? escapeHtml(title) : <a href={href}>{escapeHtml(title)}</a>}</td>
-          <td class="table__mono">{escapeHtml(details === "" ? "—" : details)}</td>
+          <td class="table__mono">
+            <div class="table__long">{escapeHtml(details === "" ? "—" : details)}</div>
+          </td>
         </tr>,
       );
     })
@@ -84,14 +88,17 @@ export function historyPage(options: HistoryPageOptions): {
     if (titleQuery !== "") {
       params.set("title", titleQuery);
     }
+    if (eventType !== undefined) {
+      params.set("event", eventType);
+    }
     return `/history?${params.toString()}`;
   };
 
   const body = asString(
     <article class="card">
       <div class="section-head">
-        <h2 class="card__title">History</h2>
-        <span class="section-head__meta">{String(total)} events</span>
+        <h2 class="card__title visually-hidden">History</h2>
+        <span class="section-head__meta">{countOf(total, "event")}</span>
       </div>
       <form method="get" action="/history" class="toolbar">
         <div class="form">
@@ -110,19 +117,26 @@ export function historyPage(options: HistoryPageOptions): {
             />
           </div>
           <div class="form__field">
-            <label class="form__label" for="history-item-id">
-              Item ID
+            <label class="form__label" for="history-event">
+              Event
             </label>
-            <input
-              id="history-item-id"
-              name="itemId"
-              type="number"
-              min="1"
-              class="form__control"
-              value={itemIdRaw ?? ""}
-            />
+            <select id="history-event" name="event" class="form__control">
+              <option value="">All events</option>
+              {Object.entries(EVENT_LABELS)
+                .map(([value, label]) =>
+                  asString(
+                    <option value={value} selected={value === eventType ? true : undefined}>
+                      {label}
+                    </option>,
+                  ),
+                )
+                .join("")}
+            </select>
           </div>
         </div>
+        {itemId === undefined ? undefined : (
+          <input type="hidden" name="itemId" value={String(itemId)} />
+        )}
         <div class="toolbar__actions">
           <button type="submit" class="button">
             Filter
@@ -132,7 +146,9 @@ export function historyPage(options: HistoryPageOptions): {
           </a>
         </div>
       </form>
-      <p class="form__hint">Title and Item ID filters combine (both must match).</p>
+      {itemId === undefined ? undefined : (
+        <p class="form__hint">Showing events for one item only. Reset shows all items.</p>
+      )}
       <div class="table-wrap">
         <table class="table mt-4">
           <thead>
@@ -151,7 +167,7 @@ export function historyPage(options: HistoryPageOptions): {
                     <span>
                       No events match your filters.{" "}
                       <a href="/history" class="button button--small button--ghost">
-                        Show all {escapeHtml(String(unfilteredTotal))} events
+                        Show all {countOf(unfilteredTotal, "event")}
                       </a>
                     </span>
                   ) : (

@@ -34,7 +34,7 @@ export function withSearchRoutes(app: AnyElysia, deps: SearchRoutesDeps): AnyEly
         "Search",
         "/search",
         200,
-        "Find a frame in the library",
+        "Find a title in the library",
       );
     })
     .get("/api/search", ({ request }): Response => {
@@ -53,7 +53,7 @@ export function withSearchRoutes(app: AnyElysia, deps: SearchRoutesDeps): AnyEly
             id: item.id,
             title: item.title,
             year: item.year,
-            module: isLibraryModule(item.module) ? libraryFor(item.module).shortLabel : "Film",
+            module: isLibraryModule(item.module) ? libraryFor(item.module).shortLabel : "Movie",
             href: moduleHref(item.module, item.id) ?? "/",
           })),
         },

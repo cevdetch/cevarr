@@ -2,6 +2,7 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import { Elysia, type AnyElysia } from "elysia";
 import { AlreadyGrabbedError } from "../core/downloads/already-grabbed-error";
+import { createMediaFilesRepository } from "../core/import/repository";
 import type { Release } from "../core/indexers/types";
 import { libraryFor, type LibraryModule } from "../core/libraries";
 import { removeItem } from "../core/library/removal";
@@ -11,7 +12,7 @@ import { audioFilter } from "../core/releases/audio-filter";
 import { releaseAudioLabel } from "../core/releases/release-audio";
 import { registerSnapshot } from "../core/undo";
 import { redirectWithFlash, undoAction } from "./flash";
-import { asString, escapeHtml } from "./html";
+import { asString, escapeHtml, formatBytes } from "./html";
 import { chosenId, libraryChoices, type Choice, type Choices } from "./library-choices";
 import {
   libraryImportFormPage,
@@ -20,6 +21,7 @@ import {
   type LibraryManualSearchPageOptions,
 } from "./library-views";
 import { errorPage, formValue, page } from "./routes/responses";
+import { timezoneOf } from "./layout";
 
 type ItemPagesDeps = Pick<
   ModuleContext,
@@ -123,11 +125,11 @@ function editPage(
   options: { readonly choices: Choices; readonly profileId: number | null },
 ): string {
   const { choices, profileId } = options;
-  const { noun, longLabel } = libraryFor(module);
+  const { longLabel } = libraryFor(module);
   const back = itemPath(module, item.id);
   return asString(
     <article class="card">
-      {librarySectionHead(`Edit ${noun} — ${item.title}`, `Library / ${longLabel}`)}
+      {librarySectionHead(item.title, `Library / ${longLabel}`)}
       <form method="post" action={`${back}/edit`} class="form form--wide mt-4">
         <div class="form__field">
           <label class="form__label" for="monitor">
@@ -172,7 +174,7 @@ function deletePage(module: LibraryModule, item: ItemRow): string {
   const back = itemPath(module, item.id);
   return asString(
     <article class="card">
-      {librarySectionHead(`Delete ${noun} — ${item.title}`, `Library / ${longLabel}`)}
+      {librarySectionHead(item.title, `Library / ${longLabel}`)}
       <p class="text-muted">
         {DELETE_NOTES[module]} Files on disk are kept unless you tick the box below. Deleted files
         cannot be restored.
@@ -193,6 +195,28 @@ function deletePage(module: LibraryModule, item: ItemRow): string {
       </form>
     </article>,
   );
+}
+
+function onDiskSentence(db: ItemPagesDeps["db"], { id, module }: ItemRow): string {
+  const files = createMediaFilesRepository(db).findMediaFilesByItem(id);
+  if (files.length === 0) {
+    return "Nothing on disk yet.";
+  }
+  if (module === "tv") {
+    return `${String(files.length)} episode ${files.length === 1 ? "file" : "files"} on disk.`;
+  }
+  if (module === "music") {
+    let total = 0;
+    for (const { size } of files) {
+      total += size;
+    }
+    const qualities = [...new Set(files.map((entry) => entry.quality ?? "unknown quality"))];
+    return `On disk: ${String(files.length)} ${files.length === 1 ? "file" : "files"}, ${qualities.join(" and ")}, ${formatBytes(total)}.`;
+  }
+  const described = files.map(
+    (entry) => `${entry.quality ?? "unknown quality"}, ${formatBytes(entry.size)}`,
+  );
+  return `On disk: ${described.join("; ")}.`;
 }
 
 function rankedResults(
@@ -393,7 +417,9 @@ export function itemPages(
           context.grabDecision.queries(item, wantedAs === "item" ? undefined : "")[0] ?? title,
         ...ranked,
         error,
+        onDisk: onDiskSentence(context.db, item),
         profile: releases.findItemQualityProfile(id),
+        timezone: timezoneOf(context.settings),
       });
       return show(body, "Manual search");
     })

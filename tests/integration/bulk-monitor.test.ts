@@ -201,5 +201,7 @@ describe("bulk monitor / unmonitor", () => {
     expect(html).toMatch(/aria-label="Select Series 2"/u);
     const idInputs = html.matchAll(/name="ids" value="\d+" type="checkbox"/gu);
     expect([...idInputs]).toHaveLength(2);
+    const labelled = html.matchAll(/<label class="table__check">\s*<input name="ids"/gu);
+    expect([...labelled]).toHaveLength(2);
   });
 });

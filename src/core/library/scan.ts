@@ -621,7 +621,7 @@ export function createScanService(options: {
         if (best !== undefined) {
           matchedTitle = best.name;
           matchedYear =
-            best.firstAirDate === null ? null : new Date(best.firstAirDate).getFullYear();
+            best.firstAirDate === null ? null : new Date(best.firstAirDate).getUTCFullYear();
           matchedProviderId = best.id;
           confidence = SCAN_CONFIDENCE_HIGH;
         }

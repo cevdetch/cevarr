@@ -60,6 +60,7 @@
 
   button {
     all: unset;
+    box-sizing: border-box;
     font: inherit;
     line-height: inherit;
     cursor: pointer;
@@ -125,6 +126,7 @@
     --color-input-border: #5c6b60;
 
     --color-accent: #f2a93b;
+    --color-accent-text: #f2a93b;
     --color-accent-hover: #f7bd62;
     --color-accent-active: #df9a2f;
     --color-accent-ink: #1a1206;
@@ -212,6 +214,7 @@
     --color-input-border: #8f8776;
 
     --color-accent: #f2a93b;
+    --color-accent-text: #8a4b00;
     --color-accent-hover: #e79b28;
     --color-accent-active: #cf8a1c;
     --color-accent-ink: #1a1206;
@@ -541,7 +544,7 @@
 
   .nav__link:hover .nav__icon,
   .nav__link--current .nav__icon {
-    color: var(--color-accent);
+    color: var(--color-accent-text);
   }
 
   .sidebar__foot {
@@ -618,7 +621,7 @@
     font-family: var(--font-mono);
     font-size: var(--text-2xs);
     letter-spacing: 0.16em;
-    color: var(--color-accent);
+    color: var(--color-accent-text);
   }
 
   .page-head__title {
@@ -676,7 +679,7 @@
     font-size: var(--text-2xs);
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: var(--color-accent);
+    color: var(--color-accent-text);
   }
 
   .auth__title {
@@ -826,12 +829,11 @@
     .js .shell[data-nav-open="true"] .sidebar {
       visibility: visible;
       transform: translateX(0);
-      transition:
-        transform 160ms ease,
-        visibility 0s;
+      transition: transform 160ms ease;
     }
 
-    .js .nav__link {
+    .js .nav__link,
+    .js .sidebar__hint {
       min-height: 44px;
     }
 
@@ -842,6 +844,14 @@
     .js .shell[data-nav-open="true"] .shell__backdrop {
       opacity: 1;
       pointer-events: auto;
+    }
+
+    /* The reduced-motion rule gives every element a near-zero transition,
+       which would keep the drawer's links hidden, and unfocusable, as it opens. */
+    @media (prefers-reduced-motion: reduce) {
+      .js .sidebar * {
+        transition-property: none;
+      }
     }
 
     body.shell-nav-open {
@@ -1065,7 +1075,11 @@
 
   .button:disabled {
     color: var(--color-text-subtle);
-    opacity: 0.7;
+  }
+
+  .button--primary:disabled {
+    background: var(--color-raised);
+    border-color: var(--color-border-strong);
   }
 
   .is-busy {
@@ -1223,7 +1237,7 @@
   }
 
   .icon-button[aria-expanded="true"] {
-    color: var(--color-accent);
+    color: var(--color-accent-text);
     background: var(--color-raised);
     border-color: var(--color-border);
   }
@@ -1283,7 +1297,7 @@
     font-size: var(--text-sm);
     color: var(--color-text);
     background: var(--color-surface);
-    border: 1px solid var(--color-border);
+    border: 1px solid var(--color-input-border);
     border-radius: var(--radius);
     appearance: none;
   }
@@ -1370,6 +1384,21 @@
     font-size: var(--text-sm);
   }
 
+  /* The field is narrow on phones, so the panel takes the width of the screen. */
+  @media (max-width: 760px) {
+    .search__results {
+      position: fixed;
+      top: var(--topbar-height);
+      right: var(--space-4);
+      left: var(--space-4);
+    }
+
+    .search__option-title {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+
   /* forms */
 
   .form {
@@ -1381,6 +1410,12 @@
 
   .form--wide {
     max-width: none;
+  }
+
+  .form--inline {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-2);
   }
 
   .form__field {
@@ -1453,7 +1488,13 @@
   .form__control[readonly] {
     color: var(--color-text-muted);
     background: var(--color-raised);
-    border-color: var(--color-border);
+    border-color: var(--color-input-border);
+  }
+
+  .back-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
   }
 
   .form__hint {
@@ -1516,9 +1557,11 @@
   }
 
   .confirm__text {
+    min-width: 0;
     font-size: var(--text-sm);
     font-weight: 560;
-    color: var(--color-danger);
+    color: var(--color-text);
+    overflow-wrap: anywhere;
   }
 
   .confirm .button {
@@ -1581,7 +1624,7 @@
     text-align: left;
     vertical-align: top;
     border-bottom: 1px solid var(--color-border);
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .table th {
@@ -1612,7 +1655,7 @@
     margin: 1px 2px 1px 0;
   }
 
-  .table td:last-child {
+  .table__actions {
     white-space: nowrap;
   }
 
@@ -1638,11 +1681,74 @@
     color: var(--color-text-muted);
   }
 
-  .table__truncate {
-    max-width: 28rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  /* The title column takes the spare width. */
+  @media (min-width: 761px) {
+    .table .table__primary {
+      width: 100%;
+    }
+
+    .table:has(.table__primary) :is(th, td):not(.table__primary) {
+      white-space: nowrap;
+    }
+  }
+
+  /* The padding leaves room for focus outlines, which a scroll box would clip. */
+  .table-wrap {
+    overflow-x: auto;
+    padding: 4px;
+    margin: -4px;
+  }
+
+  .table__sub[hidden] {
+    display: none;
+  }
+
+  /* A failed download's reason wraps instead of widening its column. */
+  .table__reason {
+    min-width: 9rem;
+    max-width: 14rem;
+    white-space: normal;
+  }
+
+  /* Between the card layout and a wide screen, the queue table tightens so
+     that the row actions stay in view. */
+  @media (min-width: 761px) and (max-width: 1280px) {
+    #queue-details th,
+    #queue-details td {
+      padding-inline: var(--space-1);
+    }
+
+    #queue-details .table__long {
+      min-width: 9.5rem;
+    }
+
+    #queue-details .table__reason {
+      min-width: 7rem;
+    }
+
+    #queue-details .progress {
+      min-width: 3rem;
+    }
+  }
+
+  .table-wrap > [data-details-toggle] {
+    position: sticky;
+    left: 0;
+  }
+
+  /* Release names, paths and hashes may break anywhere; the floor keeps them readable. */
+  .table__long {
+    min-width: 13rem;
+    overflow-wrap: anywhere;
+  }
+
+  .table__break {
+    min-width: 7rem;
+    overflow-wrap: anywhere;
+  }
+
+  .table__item {
+    min-width: 11rem;
   }
 
   [data-details-toggle] {
@@ -1659,6 +1765,10 @@
 
   .js .table--details .table__detail {
     display: table-cell;
+  }
+
+  .js .table--details .table__sub.table__detail {
+    display: block;
   }
 
   @media (max-width: 760px) {
@@ -1706,7 +1816,12 @@
 
     .js .table td:last-child {
       border-bottom: 0;
-      white-space: normal;
+    }
+
+    .js .table .table__long,
+    .js .table .table__break,
+    .js .table .table__item {
+      min-width: 0;
     }
 
     .js .table td::before {
@@ -1774,8 +1889,199 @@
     }
   }
 
+  /* A library card holds the checkbox and title on one line and the rest under
+     it. The title link opens the item, so the separate button is left out. */
+  @media (max-width: 760px) {
+    .js .table-wrap--library tbody tr {
+      position: relative;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      column-gap: var(--space-3);
+      padding-left: calc(44px + var(--space-3) * 2);
+    }
+
+    .js .table-wrap--library td {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-2);
+      width: auto;
+      padding: var(--space-1) 0;
+      border-bottom: 0;
+    }
+
+    .js .table-wrap--library td:nth-child(1) {
+      position: absolute;
+      top: var(--space-2);
+      left: var(--space-2);
+    }
+
+    .js .table-wrap--library td.table__primary {
+      display: block;
+      order: -1;
+      width: 100%;
+    }
+
+    .js .table-wrap--library td > .table__sub {
+      margin-top: 0;
+    }
+
+    .js .table-wrap--library td.table__actions {
+      display: none;
+    }
+
+    /* Only the values that do not explain themselves keep their label. */
+    .js .table-wrap--library td:is(:nth-child(1), .table__primary, :nth-child(4))::before {
+      content: none;
+    }
+  }
+
   .js .table tr[hidden] {
     display: none;
+  }
+
+  /* A panel too narrow for its columns shows each row as a card, so the row
+     actions stay in view. */
+  .table-wrap--cards {
+    container: cards / inline-size;
+  }
+
+  @container cards (max-width: 849px) {
+    .js .table-wrap--cards .table,
+    .js .table-wrap--cards .table :is(tbody, tr, th, td) {
+      display: block;
+      width: 100%;
+    }
+
+    .js .table-wrap--cards .table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .js .table-wrap--cards .table tr {
+      margin-bottom: var(--space-3);
+      padding: var(--space-2) var(--space-3);
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius);
+    }
+
+    .js .table-wrap--cards .table tr[hidden] {
+      display: none;
+    }
+
+    .js .table-wrap--cards .table td {
+      display: grid;
+      grid-template-columns: minmax(5.5rem, 36%) minmax(0, 1fr);
+      gap: var(--space-3);
+      padding: var(--space-2) 0;
+      border-bottom: 1px dashed var(--color-border);
+      text-align: left;
+      white-space: normal;
+    }
+
+    .js .table-wrap--cards .table td:last-child {
+      border-bottom: 0;
+    }
+
+    .js .table-wrap--cards .table :is(.table__long, .table__break, .table__reason) {
+      min-width: 0;
+      max-width: none;
+    }
+
+    .js .table-wrap--cards .table td::before {
+      content: attr(data-label);
+      font-family: var(--font-mono);
+      font-size: var(--text-2xs);
+      font-weight: 560;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--color-text-subtle);
+      padding-top: 1px;
+    }
+
+    .js .table-wrap--cards .table td > .table__sub {
+      grid-column: 2;
+      margin-top: calc(2px - var(--space-3));
+    }
+
+    .js .table-wrap--cards .table td:is(.table__title, [data-label=""], [colspan]) {
+      display: block;
+    }
+
+    .js .table-wrap--cards .table td:is(.table__title, [data-label=""], [colspan])::before {
+      content: none;
+    }
+
+    .js .table-wrap--cards .table td > .badge {
+      justify-self: start;
+    }
+
+    .js .table-wrap--cards .table td.table__detail {
+      display: none;
+    }
+
+    .js .table-wrap--cards .table--details td.table__detail {
+      display: grid;
+    }
+
+    /* Sortable tables keep their sort buttons, and the queue its "select all",
+       above the cards. */
+    .js .table-wrap--cards .table:has(th[aria-sort]) thead {
+      position: static;
+      display: block;
+      width: auto;
+      height: auto;
+      margin: 0 0 var(--space-2);
+      overflow: visible;
+      clip-path: none;
+    }
+
+    .js .table-wrap--cards .table:has(th[aria-sort]) thead tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-3);
+      margin: 0;
+      padding: 0 var(--space-3);
+      background: transparent;
+      border: 0;
+    }
+
+    .js .table-wrap--cards .table:has(th[aria-sort]) thead th {
+      width: auto;
+      padding: 0;
+      background: transparent;
+      border: 0;
+    }
+
+    .js .table-wrap--cards .table:has(th[aria-sort]) thead th:not(:first-child, [aria-sort]) {
+      display: none;
+    }
+
+    .js .table-wrap--cards #queue-details thead .queue__select::after {
+      content: "Select all";
+    }
+
+    /* The "Sort by" select replaces the headers of the release table, so no
+       invisible sort buttons stay in the tab order. */
+    .js .table-wrap--cards #release-details thead {
+      display: none;
+    }
+  }
+
+  /* On phones the release name takes the whole card. */
+  @media (max-width: 760px) {
+    .js .table td.table__title {
+      display: block;
+    }
+
+    .js .table td.table__title::before {
+      content: none;
+    }
   }
 
   /* badges and status */
@@ -1947,15 +2253,120 @@
   }
 
   .chip__count {
-    opacity: 0.7;
+    font-variant-numeric: tabular-nums;
   }
 
-  .language-filter {
+  /* The button sits beside the query, so that results start higher. */
+  .release-search {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-1) var(--space-2);
+  }
+
+  .release-search .form__field {
+    display: contents;
+  }
+
+  .release-search :is(.form__label, .form__hint) {
+    grid-column: 1 / -1;
+  }
+
+  .release-search .form__control {
+    grid-area: 2 / 1;
+  }
+
+  .release-search .form__actions {
+    grid-area: 2 / 2;
+  }
+
+  .release-search .form__hint {
+    grid-row: 3;
+  }
+
+  .release-tools {
     margin: var(--space-2) 0 var(--space-3);
   }
 
-  .language-filter .form__hint {
+  .release-tools .form__hint {
     margin-top: var(--space-2);
+  }
+
+  .release-tools__fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--space-3);
+    margin-top: var(--space-3);
+  }
+
+  .release-tools__fields .form__field {
+    flex: 1 1 14rem;
+    max-width: 20rem;
+  }
+
+  .release-tools__check {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 2.25rem;
+  }
+
+  @media (max-width: 760px) {
+    /* One row that scrolls, and filter beside sort, to keep the results near. */
+    .release-tools .chips {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding: var(--space-1) 0;
+    }
+
+    .release-tools .chip {
+      flex: none;
+    }
+
+    .release-tools__fields {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .release-tools__check {
+      grid-column: 1 / -1;
+    }
+  }
+
+  .profile-summary summary,
+  .table__error summary {
+    cursor: pointer;
+    min-height: 24px;
+  }
+
+  .table__error code {
+    display: block;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .list__reason {
+    flex-basis: 100%;
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .list__reason a {
+    display: inline-block;
+    min-height: 24px;
+  }
+
+  @media (max-width: 760px) {
+    .table__error summary,
+    .list__reason a {
+      min-height: 44px;
+    }
+
+    .list__reason a {
+      display: inline-flex;
+      align-items: center;
+    }
   }
 
   .toolbar {
@@ -1974,6 +2385,14 @@
 
   .toolbar .form__field {
     flex: 1 1 auto;
+  }
+
+  .toolbar .form--compact {
+    flex: 0 0 auto;
+  }
+
+  .toolbar--centered {
+    align-items: center;
   }
 
   .toolbar__actions {
@@ -2019,7 +2438,7 @@
     font-family: var(--font-mono);
     font-size: var(--text-2xs);
     letter-spacing: 0.14em;
-    color: var(--color-accent);
+    color: var(--color-accent-text);
   }
 
   .empty__title {
@@ -2043,17 +2462,29 @@
     box-shadow: var(--shadow-sm);
   }
 
+  /* Two, four or eight across, so that eight frames fill whole rows. */
   .roll__strip {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-3);
+  }
+
+  @media (min-width: 600px) {
+    .roll__strip {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1800px) {
+    .roll__strip {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+    }
   }
 
   .roll__frame {
     position: relative;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
     min-height: 172px;
     padding: var(--space-3);
     color: var(--color-text);
@@ -2144,6 +2575,7 @@
   }
 
   .roll__meta {
+    margin-top: auto;
     font-family: var(--font-mono);
     font-size: var(--text-2xs);
     letter-spacing: 0.06em;
@@ -2153,10 +2585,15 @@
 
   /* dashboard: stats and health */
 
+  /* Tiles share each row, so the last row is filled as well. */
   .stat-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--space-3);
+  }
+
+  .stat-grid > * {
+    flex: 1 1 150px;
   }
 
   .stat {
@@ -2199,6 +2636,49 @@
 
   .ops-grid > .card + .card {
     margin-top: 0;
+  }
+
+  /* The dashboard's four cards sit in pairs or in one row, never three and one. */
+  @media (min-width: 700px) {
+    .ops-grid--four {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1600px) {
+    .ops-grid--four {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  .attention__list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .attention__item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2) 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .attention__item:last-child {
+    padding-bottom: 0;
+  }
+
+  /* A notice card without a heading needs no rule above its first line. */
+  .attention__list:first-child .attention__item:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .attention__message {
+    flex: 1 1 14rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .health {
@@ -2278,7 +2758,12 @@
   }
 
   .list__title {
+    overflow-wrap: break-word;
     font-weight: 560;
+  }
+
+  .list__title--release {
+    overflow-wrap: anywhere;
   }
 
   .list__meta {
@@ -2356,7 +2841,83 @@
     margin-top: 0;
   }
 
-  @media (max-width: 899px) {
+  .settings__panel .table-wrap {
+    container-type: inline-size;
+  }
+
+  /* A panel too narrow for its columns shows each row as a card, as on a phone,
+     so the row actions stay in view. */
+  @container (max-width: 699px) {
+    .js .settings__panel .table,
+    .js .settings__panel .table :is(tbody, tr, th, td) {
+      display: block;
+      width: 100%;
+    }
+
+    .js .settings__panel .table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .js .settings__panel .table tr {
+      margin-bottom: var(--space-3);
+      padding: var(--space-2) var(--space-3);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius);
+    }
+
+    .js .settings__panel .table td {
+      display: grid;
+      grid-template-columns: minmax(5.5rem, 36%) minmax(0, 1fr);
+      gap: var(--space-3);
+      padding: var(--space-2) 0;
+      border-bottom: 1px dashed var(--color-border);
+      white-space: normal;
+    }
+
+    .js .settings__panel .table td:last-child {
+      border-bottom: 0;
+    }
+
+    .js .settings__panel .table :is(.table__long, .table__break) {
+      min-width: 0;
+    }
+
+    .js .settings__panel .table td::before {
+      content: attr(data-label);
+      font-family: var(--font-mono);
+      font-size: var(--text-2xs);
+      font-weight: 560;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--color-text-subtle);
+      padding-top: 1px;
+    }
+
+    .js .settings__panel .table td > .table__sub {
+      grid-column: 2;
+      margin-top: calc(2px - var(--space-3));
+    }
+
+    .js .settings__panel .table td:is([data-label=""], [colspan]) {
+      display: block;
+    }
+
+    .js .settings__panel .table td:is([data-label=""], [colspan])::before {
+      content: none;
+    }
+
+    .js .settings__panel .table td > .badge {
+      justify-self: start;
+    }
+  }
+
+  /* Beside the sidebar the settings rail leaves too little room for a table, so
+     the sections sit above the panel. */
+  @media (max-width: 1100px) {
     .settings {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -2371,26 +2932,18 @@
       background: transparent;
     }
 
-    .settings__group {
-      flex: 0 0 auto;
-      display: flex;
-      flex-direction: column;
-      margin: 0;
-      padding: 0;
-      border: none;
-      background: transparent;
+    /* The groups give way to one set of chips that wraps. */
+    .settings__group,
+    .settings__list {
+      display: contents;
     }
 
     .settings__group__label {
-      padding: 0;
-      margin-bottom: var(--space-1);
-      font-size: var(--text-2xs);
-      font-weight: 620;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      color: var(--color-text-subtle);
-      border-bottom: none;
-      white-space: nowrap;
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
     }
 
     .settings__list {
@@ -2496,6 +3049,36 @@
     color: var(--color-text-subtle);
   }
 
+  .calendar__state {
+    display: block;
+    color: var(--color-text-muted);
+  }
+
+  .calendar__mark {
+    margin-right: var(--space-1);
+    font-weight: 700;
+  }
+
+  .calendar__state--have {
+    color: var(--color-success);
+  }
+
+  .calendar__state--missing {
+    color: var(--color-danger);
+  }
+
+  .calendar__state--downloading {
+    color: var(--color-text);
+  }
+
+  .calendar__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-4);
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+  }
+
   .calendar__month {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -2522,7 +3105,7 @@
   }
 
   .calendar__month-day--outside {
-    opacity: 0.45;
+    background: var(--color-sunken);
   }
 
   .calendar__month-day--today {
@@ -2533,6 +3116,20 @@
     font-family: var(--font-mono);
     font-size: var(--text-2xs);
     color: var(--color-text-subtle);
+  }
+
+  .calendar__month-date {
+    display: none;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--color-text);
+  }
+
+  .calendar__month-today {
+    margin-left: var(--space-2);
+    font-size: var(--text-2xs);
+    font-weight: 620;
+    color: var(--color-text);
   }
 
   .calendar__month-list {
@@ -2548,13 +3145,36 @@
     color: var(--color-text);
   }
 
+  /* The state mark, title and episode code wrap as one line of text. */
+  .calendar__month-list li > a {
+    display: block;
+    align-content: center;
+    overflow-wrap: break-word;
+  }
+
+  .calendar__month-list .calendar__episode-code {
+    display: inline-block;
+    margin-left: var(--space-1);
+    color: var(--color-text-muted);
+  }
+
+  .calendar__month-day--outside .calendar__month-number,
+  .calendar__month-day--outside .calendar__month-list a {
+    color: var(--color-text-muted);
+  }
+
   @media (max-width: 760px) {
     .calendar__month {
       grid-template-columns: minmax(0, 1fr);
     }
 
-    .calendar__month-head {
+    .calendar__month-head,
+    .calendar__month-number {
       display: none;
+    }
+
+    .calendar__month-date {
+      display: inline;
     }
 
     .calendar__month-day {
@@ -2643,13 +3263,6 @@
     border: 1px solid var(--color-border);
   }
 
-  .detail__title {
-    font-size: var(--text-xl);
-    font-weight: 660;
-    letter-spacing: -0.025em;
-    line-height: 1.15;
-  }
-
   .detail__overview {
     max-width: 68ch;
     margin-top: var(--space-3);
@@ -2670,6 +3283,24 @@
     height: 20px;
     background: var(--color-border);
     margin: var(--space-2) 0;
+  }
+
+  /* A divider means nothing once the actions wrap, so it goes where the column
+     is too narrow for one line: sooner when there are more actions. */
+  .detail__body {
+    container-type: inline-size;
+  }
+
+  @container (max-width: 419px) {
+    .detail__actions--divider {
+      display: none;
+    }
+  }
+
+  @container (max-width: 779px) {
+    .detail__actions:has(> :nth-child(6)) .detail__actions--divider {
+      display: none;
+    }
   }
 
   .facts {
@@ -2710,12 +3341,214 @@
     font-size: var(--text-3xl);
     line-height: 1;
     letter-spacing: -0.06em;
-    color: var(--color-accent);
+    color: var(--color-accent-text);
   }
 
   .error-message {
     margin: var(--space-3) 0 var(--space-5);
     color: var(--color-text-muted);
+  }
+
+  /* target sizes */
+
+  .stat__link,
+  a.section-head__meta,
+  .list__title a,
+  a.list__title,
+  .health__value--link,
+  .attention__item a,
+  .facts__value a,
+  .table td a:not(.button, .chip, .icon-button),
+  .calendar__month-list a {
+    display: inline-flex;
+    align-items: center;
+    min-width: 24px;
+    min-height: 24px;
+  }
+
+  .health__value--link {
+    justify-content: flex-end;
+  }
+
+  .calendar__episode a {
+    min-height: 24px;
+  }
+
+  summary {
+    min-height: 24px;
+  }
+
+  label:has(> input[type="checkbox"]) {
+    min-height: 24px;
+  }
+
+  .table__check,
+  .queue__select {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-width: 24px;
+    min-height: 24px;
+  }
+
+  .form--compact {
+    align-items: stretch;
+  }
+
+  .toolbar .form:not(.form--compact) .button {
+    align-self: stretch;
+  }
+
+  .queue-bulk__controls select,
+  .queue-bulk__controls .button {
+    min-height: 40px;
+  }
+
+  @media (max-width: 760px) {
+    .button,
+    .chip,
+    .form__control,
+    .queue-bulk__controls select,
+    .queue-bulk__controls .button,
+    .search__input,
+    .confirm-dialog .button {
+      min-height: 44px;
+    }
+
+    .search__input {
+      height: 44px;
+    }
+
+    .icon-button,
+    .brand,
+    .table__check,
+    .queue__select {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    .icon-button {
+      width: 44px;
+      height: 44px;
+    }
+
+    .brand {
+      align-items: center;
+      justify-content: center;
+    }
+
+    .js .table td > .table__check {
+      justify-self: start;
+    }
+
+    .stat__link,
+    .back-link,
+    a.section-head__meta,
+    .list__title a,
+    a.list__title,
+    .health__value--link,
+    .attention__item a,
+    .facts__value a,
+    .table td a:not(.button, .chip, .icon-button),
+    .calendar__month-list a,
+    .settings__link,
+    .search__option,
+    summary,
+    label:has(> input[type="checkbox"]) {
+      min-height: 44px;
+    }
+
+    .stat__link,
+    .health__value--link {
+      min-width: 44px;
+    }
+
+    .calendar__episode a {
+      display: grid;
+      align-content: center;
+      min-height: 44px;
+    }
+
+    .settings__link {
+      display: flex;
+      align-items: center;
+      white-space: nowrap;
+    }
+
+    /* One row that scrolls; the script brings the current section into view. */
+    .settings__nav {
+      flex-wrap: nowrap;
+      min-width: 0;
+      overflow-x: auto;
+    }
+
+    .settings__group,
+    .settings__list {
+      display: flex;
+      flex-direction: row;
+      flex: 0 0 auto;
+    }
+
+    summary {
+      padding-block: 11px;
+    }
+
+    .js .table td > .badge {
+      justify-self: start;
+    }
+
+    .js #queue-details thead {
+      position: static;
+      display: block;
+      width: auto;
+      height: auto;
+      margin: 0 0 var(--space-2);
+      overflow: visible;
+      clip: auto;
+    }
+
+    .js #queue-details thead tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-3);
+      margin: 0;
+      padding: 0 var(--space-3);
+      background: transparent;
+      border: 0;
+    }
+
+    .js #queue-details thead th {
+      display: block;
+      width: auto;
+      padding: 0;
+      background: transparent;
+      border: 0;
+    }
+
+    .js #queue-details thead th:not(:first-child, [aria-sort]) {
+      display: none;
+    }
+
+    .js #queue-details thead .queue__select::after {
+      content: "Select all";
+    }
+  }
+
+  @media (max-width: 360px) {
+    .topbar {
+      gap: var(--space-1);
+    }
+
+    .topbar .icon-button {
+      width: 40px;
+      min-width: 40px;
+    }
+
+    .topbar .brand {
+      min-width: 40px;
+    }
   }
 }
 
@@ -2827,6 +3660,7 @@
   cursor: pointer;
   font: inherit;
   font-weight: inherit;
+  min-height: 24px;
   padding: 0;
   text-transform: inherit;
   letter-spacing: inherit;
@@ -2840,7 +3674,12 @@
 
 .sort-arrow {
   font-size: 0.75em;
-  opacity: 0.7;
+}
+
+@media (max-width: 760px) {
+  .table-wrap--cards .sort-button {
+    min-height: 44px;
+  }
 }
 
 @media print {

@@ -249,7 +249,7 @@ describe("first-run dashboard", () => {
       "Add an indexer",
       "Add a download client",
       "Add TV",
-      "Add a film",
+      "Add a movie",
     ]);
     expect(html).toContain('href="/settings?section=root-folders"');
     expect(html).toContain('href="/settings?section=indexers"');
@@ -264,7 +264,7 @@ describe("first-run dashboard", () => {
 
     let html = await getDashboard(harness.app);
     expect(html).not.toContain("Add a root folder");
-    expectOrder(html, ["Add an indexer", "Add a download client", "Add TV", "Add a film"]);
+    expectOrder(html, ["Add an indexer", "Add a download client", "Add TV", "Add a movie"]);
 
     harness.indexers.add({
       name: "Fake Indexer",
@@ -279,7 +279,7 @@ describe("first-run dashboard", () => {
     html = await getDashboard(harness.app);
     expect(html).not.toContain("Add a root folder");
     expect(html).not.toContain("Add an indexer");
-    expectOrder(html, ["Add a download client", "Add TV", "Add a film"]);
+    expectOrder(html, ["Add a download client", "Add TV", "Add a movie"]);
 
     harness.downloads.createDownloadClient({
       name: "Test Client",
@@ -296,7 +296,7 @@ describe("first-run dashboard", () => {
     expect(html).not.toContain("Add a root folder");
     expect(html).not.toContain("Add an indexer");
     expect(html).not.toContain("Add a download client");
-    expectOrder(html, ["Add TV", "Add a film"]);
+    expectOrder(html, ["Add TV", "Add a movie"]);
   });
 
   test("wanted stats split per enabled module and count episodes, and link to what is wanted", async () => {
@@ -359,5 +359,144 @@ describe("first-run dashboard", () => {
     );
     expect(moviesResponse.status).toBe(200);
     expect(await moviesResponse.text()).toContain("Wanted Film");
+  });
+});
+
+function attentionBand(html: string): string {
+  return /<section class="card attention"[\s\S]*?<\/section>/u.exec(html)?.[0] ?? "";
+}
+
+function seedDownload(
+  downloads: ReturnType<typeof createDownloadRepository>,
+  title: string,
+  status: "downloading" | "failed",
+): void {
+  downloads.createDownload({
+    itemId: null,
+    episodeId: null,
+    indexerId: null,
+    downloadClientId: 1,
+    releaseTitle: title,
+    clientId: `hash-${title}`,
+    category: "movies",
+    status,
+    size: 0,
+  });
+}
+
+function seedClient(
+  downloads: ReturnType<typeof createDownloadRepository>,
+  enabled: boolean,
+): void {
+  downloads.createDownloadClient({
+    name: "Test Client",
+    type: "qbittorrent",
+    baseUrl: "http://localhost:8080",
+    username: "admin",
+    password: "admin",
+    categoryMap: [],
+    pathMapping: [],
+    enabled,
+  });
+}
+
+function seedIndexer(
+  indexers: ReturnType<typeof createIndexerRegistry>,
+  name: string,
+  enabled: boolean,
+): number {
+  return indexers.add({
+    name,
+    url: "http://fake",
+    apiKey: null,
+    enabled,
+    priority: 1,
+    mediaScope: "movies",
+    rateLimitMs: 0,
+  }).id;
+}
+
+describe("dashboard problems", () => {
+  test("no attention band when nothing is wrong", async () => {
+    const harness = bootDashboard();
+    seedClient(harness.downloads, true);
+    seedDownload(harness.downloads, "Fine Release", "downloading");
+    harness.indexers.setHealth(seedIndexer(harness.indexers, "Healthy", true), 0, true);
+
+    expect(await getDashboard(harness.app)).not.toContain("Needs attention");
+  });
+
+  test("an unconfigured install has no attention band", async () => {
+    expect(await getDashboard(bootDashboard().app)).not.toContain("Needs attention");
+  });
+
+  test("the band opens the page and links each problem to its fix", async () => {
+    const harness = bootDashboard();
+    seedClient(harness.downloads, false);
+    seedDownload(harness.downloads, "Broken One", "failed");
+    seedDownload(harness.downloads, "Broken Two", "failed");
+    harness.indexers.setHealth(seedIndexer(harness.indexers, "Once <b>", true), 1, false);
+    harness.indexers.setHealth(seedIndexer(harness.indexers, "Often", true), 3, false);
+    harness.indexers.setHealth(seedIndexer(harness.indexers, "Switched Off", false), 4, false);
+
+    const html = await getDashboard(harness.app);
+    const band = attentionBand(html);
+
+    expectOrder(html, ["Needs attention", 'class="stat-grid"']);
+    expect(band).toContain("2 downloads failed");
+    expect(band).toContain('href="/queue?status=failed"');
+    expect(band).toContain("No download client is enabled");
+    expect(band).toContain('href="/settings?section=download-clients"');
+    expect(band).toContain("Indexer Once &lt;b&gt; failed its last test");
+    expect(band).toContain("Indexer Often has failed 3 times in a row");
+    expect(band).toContain('href="/settings?section=indexers"');
+    expect(band).not.toContain("Switched Off");
+  });
+
+  test("the queue card keeps failed downloads ahead of newer ones", async () => {
+    const harness = bootDashboard();
+    seedClient(harness.downloads, true);
+    seedDownload(harness.downloads, "Old Failure", "failed");
+    harness.db.run("UPDATE downloads SET grabbed_at = '2000-01-01T00:00:00.000Z'");
+    for (const number of [1, 2, 3, 4, 5, 6]) {
+      seedDownload(harness.downloads, `Newer ${String(number)}`, "downloading");
+    }
+
+    const html = await getDashboard(harness.app);
+    const card = html.slice(html.indexOf('id="queue-title"'), html.indexOf('id="upcoming-title"'));
+
+    expect(card).toContain("Old Failure");
+    expectOrder(card, ["Old Failure", "Newer"]);
+  });
+
+  test("an air date keeps its day in a time zone west of UTC", async () => {
+    const harness = bootDashboard();
+    harness.settings.set("general.timezone", "America/New_York");
+    const airs = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    addSeries(harness.library, "Western Show", [airs.toISOString().slice(0, 10)]);
+
+    const html = await getDashboard(harness.app);
+    const card = html.slice(html.indexOf('id="upcoming-title"'));
+
+    const shown = new Intl.DateTimeFormat("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    }).format(airs);
+    expect(card).toContain(`<span class="list__meta">${shown}</span>`);
+  });
+
+  test("the system card does not count or pass a disabled client", async () => {
+    const harness = bootDashboard();
+    seedClient(harness.downloads, false);
+
+    const html = await getDashboard(harness.app);
+
+    expect(html).toContain(
+      '<a class="health__value--link" href="/settings?section=download-clients">0</a>',
+    );
+    expect(html).toMatch(
+      /health__dot--warn"[^>]*><\/span>\s*<span class="health__label">Download clients/u,
+    );
   });
 });

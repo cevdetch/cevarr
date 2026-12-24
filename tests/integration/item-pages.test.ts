@@ -20,6 +20,7 @@ import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { AlreadyGrabbedError } from "../../src/core/downloads/already-grabbed-error";
 import { importPages, itemPages } from "../../src/ui/item-pages";
 import { readFlash } from "../../src/ui/flash";
+import { libraryListPage } from "../../src/ui/library-views";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { discardLogLine } from "../fixtures/logs";
@@ -182,7 +183,7 @@ describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) =
     const address = `${basePath}/${String(id)}/delete`;
 
     const question = await get(address);
-    expect(await question.text()).toContain(`Delete ${noun} — One`);
+    expect(await question.text()).toMatch(/<h2 class="card__title">\s*One\s*<\/h2>/u);
     expect(context.library.findItemById(id)).not.toBeNull();
 
     const deleted = await post(address);
@@ -233,6 +234,38 @@ describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) =
     const twice = await post(`${basePath}/grab`, fields);
 
     expect([withoutClient.status, unreachable.status, twice.status]).toEqual([400, 502, 409]);
+  });
+});
+
+describe("library list", () => {
+  test("gives the table the whole card and keeps the search on one row", () => {
+    const html = libraryListPage({
+      title: "Movies",
+      itemLabel: "movie",
+      itemLabelPlural: "movies",
+      module: "movies",
+      filter: "all",
+      query: null,
+      items: [
+        {
+          id: 1,
+          title: "One",
+          year: 2020,
+          status: "wanted",
+          monitor: true,
+          quality: null,
+          mediaFileId: null,
+        },
+      ],
+      total: 1,
+      limit: 50,
+      offset: 0,
+      error: null,
+    });
+
+    expect(html).toContain('action="/movies/1/monitor" class="form form--wide mt-4"');
+    expect(html).toContain('class="form form--inline" role="search"');
+    expect(html).toContain('<th class="table__primary">Movie</th>');
   });
 });
 
@@ -325,6 +358,33 @@ async function searchPage(
   };
 }
 
+test("manual search shows the publish day and keeps the exact time", async () => {
+  const { context, add, get } = boot("movies");
+  context.settings.set("general.timezone", "Europe/Istanbul");
+  Object.assign(context.indexers, {
+    search: async () => [
+      {
+        title: "One.2020.1080p.WEB-DL.x264-GRP",
+        size: 1,
+        seeders: 1,
+        leechers: 0,
+        peers: 1,
+        infohash: null,
+        guid: "one",
+        indexer: "Indexer",
+        category: null,
+        publishDate: "2026-03-01T23:30:00.000Z",
+        link: "magnet:?one",
+      },
+    ],
+  });
+  const answer = await get(`/movies/${String(add("movies", "One"))}/search?query=one`);
+
+  expect(await answer.text()).toContain(
+    '<time datetime="2026-03-01T23:30:00.000Z" title="2 Mar 2026, 02:30">2 Mar 2026</time>',
+  );
+});
+
 test.each([
   ["movies", "One 2020"],
   ["tv", "One"],
@@ -361,6 +421,14 @@ describe("language filter of the manual search", () => {
     ]);
     expect(rows.toSorted()).toEqual(["original", "other", "tr", "tr original"]);
     expect(html).toContain("Multi · maybe Turkish");
+  });
+
+  test("shows release names whole and marks only the grab cell as actions", async () => {
+    const { html } = await searchPage("movies", "?query=film");
+
+    expect(html).toMatch(/<div class="table__long">\s*Film\.2020\./u);
+    expect(html).not.toContain("table__truncate");
+    expect(html.match(/<td class="table__actions">/gu)).toHaveLength(4);
   });
 
   test("is not there before a search, nor for music", async () => {

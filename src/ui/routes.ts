@@ -10,6 +10,7 @@ import { registerModuleNavigation } from "./layout";
 import { errorPage, page } from "./routes/responses";
 import {
   calendarControls,
+  todayIn,
   weekRange,
   weekView,
   monthView,
@@ -55,11 +56,12 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
             const day = String(date.getUTCDate()).padStart(2, "0");
             return `${year}-${month}-${day}`;
           },
-          formatDay: (date, tz) =>
+          // An air date is a calendar date, so it is read and shown in UTC.
+          formatDay: (date) =>
             new Intl.DateTimeFormat("en-GB", {
               day: "numeric",
               month: "short",
-              timeZone: tz,
+              timeZone: "UTC",
             }).format(new Date(date ?? "")),
           formatDateTime: (createdAt, tz) =>
             new Intl.DateTimeFormat("en-GB", {
@@ -71,7 +73,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
         "Dashboard",
         "/",
         200,
-        "Contact sheet of the library",
+        "Overview of the library",
       ),
     )
     .get("/calendar", ({ request }): Response => {
@@ -79,7 +81,8 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
       const monitored = url.searchParams.get("monitored") === "true";
       const view = url.searchParams.get("view") === "month" ? "month" : "week";
       const dateRaw = url.searchParams.get("date");
-      const referenceDate = dateRaw === null ? new Date() : new Date(`${dateRaw}T00:00:00Z`);
+      const today = todayIn(timezone());
+      const referenceDate = new Date(`${dateRaw ?? today}T00:00:00Z`);
       if (Number.isNaN(referenceDate.getTime())) {
         return calendarMessage(deps, "That date could not be read. Pick a date and try again.");
       }
@@ -87,6 +90,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
       const { from, to } = weekRange(referenceDate);
       const context: CalendarContext = {
         deps,
+        date: referenceDate.toISOString().slice(0, 10),
         from,
         to,
         monitored,
@@ -98,6 +102,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
         monitored,
         from,
         to,
+        today,
       })}
       ${view === "week" ? weekView(context) : monthView(context)}`;
 
@@ -107,7 +112,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
         "Calendar",
         "/calendar",
         200,
-        view === "week" ? "This week's transmissions" : "Month at a glance",
+        view === "week" ? "Episodes and albums by week" : "Month at a glance",
       );
     })
     .get("/history", ({ request }): Response => {

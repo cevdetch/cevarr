@@ -1,11 +1,12 @@
 /* eslint-disable import/max-dependencies -- tv routes compose module services */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
+import { tmdbSearchFailure } from "../../ui/library-views";
 import type { TvDeps } from "../../core/modules";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
-import { hasModulePage, htmlPage } from "../../ui/layout";
+import { hasModulePage, htmlPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
 import { downloadClientNames, importPages, itemNotFound, itemPages } from "../../ui/item-pages";
-import { asString, escapeHtml } from "../../ui/html";
+import { asString, countOf, escapeHtml, formatDate } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
 import { createTvService } from "./service";
@@ -99,7 +100,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         context.logger.error("TMDB series search failed", {
           error: error instanceof Error ? error.message : String(error),
         });
-        return htmlPage(addErrorPage("TMDB search failed."), {
+        return htmlPage(addErrorPage(tmdbSearchFailure(error), query.trim()), {
           title: "Add series",
           active: "/tv/add",
           settings: context.settings,
@@ -113,8 +114,8 @@ export function tvRoutes(context: TvDeps): AnyElysia {
                 <strong>{escapeHtml(result.name)}</strong>
                 <span class="table__sub">{escapeHtml(result.overview)}</span>
               </td>
-              <td>{escapeHtml(result.firstAirDate ?? "—")}</td>
-              <td class="table__num">
+              <td>{escapeHtml(formatDate(result.firstAirDate))}</td>
+              <td class="table__num table__actions">
                 <a
                   href={`/tv/add/${result.id}/configure`}
                   class="button button--small button--primary"
@@ -129,8 +130,8 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       const body = asString(
         <article class="card">
           <div class="section-head">
-            <h2 class="card__title">Add series — results for &quot;{escapeHtml(query)}&quot;</h2>
-            <span class="section-head__meta">{String(results.length)} matches</span>
+            <h2 class="card__title">Results for &quot;{escapeHtml(query)}&quot;</h2>
+            <span class="section-head__meta">{countOf(results.length, "match", "matches")}</span>
           </div>
           {list === "" ? (
             <div class="empty">
@@ -305,7 +306,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       }
 
       const year =
-        series.firstAirDate === null ? null : new Date(series.firstAirDate).getFullYear();
+        series.firstAirDate === null ? null : new Date(series.firstAirDate).getUTCFullYear();
       const monitor = monitorRaw === "true";
       const rootFolderId =
         rootFolderIdRaw === "" || rootFolderIdRaw === null ? null : Number(rootFolderIdRaw);
@@ -353,7 +354,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         // of a plain success that implies the loop is running.
         return redirectWithFlash(`/tv/${itemId}`, {
           type: "info",
-          message: `Added "${title}". It is monitored — open the series and use Manual search to grab episodes.`,
+          message: `Added "${title}". It is monitored. Open the series and use Manual search to grab episodes.`,
           action: { href: `/tv/${itemId}`, label: "Open series" },
         });
       }
@@ -370,9 +371,13 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         error: null,
         clientNames: downloadClientNames(context.downloads, itemId),
         subtitles: hasModulePage(context.settings, "/subtitles"),
+        timezone: timezoneOf(context.settings),
       });
       return htmlPage(body, {
-        title: detail.item.title,
+        title:
+          detail.item.year === null
+            ? detail.item.title
+            : `${detail.item.title} (${String(detail.item.year)})`,
         active: "/tv",
         settings: context.settings,
       });

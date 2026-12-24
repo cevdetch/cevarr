@@ -875,7 +875,10 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     const { length } = rank(loaded.video, kept);
     return {
       ok: true,
-      message: length === 0 ? "No subtitles were found." : `Found ${length} subtitles.`,
+      message:
+        length === 0
+          ? "No subtitles were found."
+          : `Found ${length} ${length === 1 ? "subtitle" : "subtitles"}.`,
     };
   }
 

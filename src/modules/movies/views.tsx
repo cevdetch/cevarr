@@ -1,13 +1,15 @@
 import {
   asString,
   badge,
+  countOf,
   emptyState,
   escapeHtml,
   formatBytes,
   formatDateTime,
   frameCode,
+  timeElement,
 } from "../../ui/html";
-import { historyDetails } from "../../ui/history-details";
+import { eventLabel, historyDetails, rawEventData } from "../../ui/history-details";
 import {
   libraryAddErrorPage,
   libraryAddPage,
@@ -20,8 +22,8 @@ export function movieAddPage(tmdbApiKeyMasked: string, query?: string | null): s
   return libraryAddPage("movies", tmdbApiKeyMasked, query ?? null);
 }
 
-export function addErrorPage(message: string): string {
-  return libraryAddErrorPage("movies", message);
+export function addErrorPage(message: string, query: string | null = null): string {
+  return libraryAddErrorPage("movies", message, query);
 }
 
 export interface MovieConfigurePageOptions {
@@ -186,7 +188,7 @@ export function movieListPage(options: {
 }): string {
   return libraryListPage({
     title: options.title,
-    itemLabel: "film",
+    itemLabel: "movie",
     itemLabelPlural: "movies",
     module: "movies",
     filter: options.filter,
@@ -248,18 +250,21 @@ export function movieDetailPage(options: {
   readonly clientNames?: Readonly<Record<string, string>>;
   /** Set while the subtitles module is active. */
   readonly subtitles?: boolean;
+  readonly timezone: string;
 }): string {
-  const { detail, error, subtitles = false } = options;
+  const { detail, error, subtitles = false, timezone } = options;
   const { item, movie, qualityProfile, mediaFiles, history } = detail;
 
   const fileRows = mediaFiles
     .map((file) =>
       asString(
         <tr>
-          <td class="table__mono">{escapeHtml(file.relativePath)}</td>
+          <td class="table__mono">
+            <div class="table__long">{escapeHtml(file.relativePath)}</div>
+          </td>
           <td>{escapeHtml(file.quality ?? "unknown")}</td>
           <td class="table__num table__mono">{formatBytes(file.size)}</td>
-          <td>{escapeHtml(formatDateTime(file.importedAt))}</td>
+          <td>{escapeHtml(formatDateTime(file.importedAt, timezone))}</td>
           {subtitles ? subtitlesCell(file) : undefined}
         </tr>,
       ),
@@ -270,14 +275,16 @@ export function movieDetailPage(options: {
     .map((event) =>
       asString(
         <tr>
-          <td>{escapeHtml(formatDateTime(event.createdAt))}</td>
-          <td>{badge(event.eventType, event.eventType)}</td>
+          <td>{escapeHtml(formatDateTime(event.createdAt, timezone))}</td>
+          <td>{badge(event.eventType, eventLabel(event.eventType))}</td>
           <td class="table__mono">
-            {escapeHtml(historyDetails(event, item.title, options.clientNames))}
-            <details>
-              <summary>Raw data</summary>
-              {escapeHtml(JSON.stringify(event.data))}
-            </details>
+            <div class="table__long">
+              {escapeHtml(historyDetails(event, item.title, options.clientNames))}
+              <details>
+                <summary>Raw data</summary>
+                {escapeHtml(rawEventData(event.data))}
+              </details>
+            </div>
           </td>
         </tr>,
       ),
@@ -288,11 +295,7 @@ export function movieDetailPage(options: {
     <>
       <article class="detail">
         <div class="detail__body">
-          <p class="page-head__code">MOVIES / FRAME {frameCode(item.id)}</p>
-          <h2 class="detail__title">
-            {escapeHtml(item.title)}
-            {item.year === null ? "" : ` (${String(item.year)})`}
-          </h2>
+          <p class="page-head__code">MOVIES / ID {frameCode(item.id)}</p>
           {error === null ? undefined : (
             <p class="form__error" role="alert">
               {escapeHtml(error)}
@@ -328,7 +331,7 @@ export function movieDetailPage(options: {
             <span class="facts__label">Studio</span>
             <span class="facts__value">{escapeHtml(movie?.studio ?? "—")}</span>
             <span class="facts__label">Release date</span>
-            <span class="facts__value">{escapeHtml(movie?.releaseDate ?? "—")}</span>
+            <span class="facts__value">{timeElement(movie?.releaseDate)}</span>
             <span class="facts__label">Runtime</span>
             <span class="facts__value">
               {movie === null || movie.runtime === null ? "—" : `${String(movie.runtime)} min`}
@@ -373,7 +376,7 @@ export function movieDetailPage(options: {
             )}
       </article>
       <article class="card">
-        {librarySectionHead("History", `${String(history.length)} events`)}
+        {librarySectionHead("History", countOf(history.length, "event"))}
         {historyRows === ""
           ? asString(<p class="text-muted">No history for this movie yet.</p>)
           : asString(
