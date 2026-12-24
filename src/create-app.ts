@@ -306,6 +306,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       downloads,
       downloadsService,
       modules: registry.modules,
+      search: moduleContext,
     }),
   );
 

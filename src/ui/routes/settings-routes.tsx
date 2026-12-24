@@ -18,6 +18,8 @@ import {
   isCustomFormatCondition,
   type CustomFormatCondition,
 } from "../../core/releases";
+import { recordBlockEvent } from "../../core/releases/block-events";
+import { blockedReleasesPath } from "./blocked-releases";
 import { asString, escapeHtml, frameCode } from "../html";
 import { redirectWithFlash, undoAction } from "../flash";
 import { registerSnapshot } from "../../core/undo";
@@ -106,6 +108,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         db: deps.db,
         jobs: deps.jobs,
         logger: deps.logger,
+        page: Number(url.searchParams.get("page") ?? "1"),
       });
       return page(deps, body, "Settings", "/settings", 200, "Wiring, sources and standards");
     })
@@ -1102,47 +1105,45 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         message: `Job "${name}" started.`,
       });
     })
-    .post("/settings/blocklist/:id/remove", ({ params }): Response => {
+    .post("/settings/blocklist/:id/remove", async ({ params, request }): Promise<Response> => {
       const id = Number(params.id);
       const repository = createReleasesRepository(deps.db);
-      const blocklistEntry = repository.listBlocklist().find((entry) => entry.id === id);
-      if (blocklistEntry === undefined) {
+      const entry = repository.listBlocklist().find((row) => row.id === id);
+      if (entry === undefined || !repository.removeFromBlocklist(id)) {
         return errorPage(
           deps,
-          "Blocklist entry not found",
-          "That entry has already been removed.",
+          "Blocked release not found",
+          "That release has already been unblocked.",
           404,
           undefined,
           "/settings",
         );
       }
-      const removed = repository.removeFromBlocklist(id);
-      if (!removed) {
-        return errorPage(
-          deps,
-          "Blocklist entry not found",
-          "That entry has already been removed.",
-          404,
-          undefined,
-          "/settings",
-        );
-      }
-      deps.logger.info("blocklist entry removed", { id });
-      const token = registerSnapshot({
-        kind: "blocklist",
-        entries: [
-          {
-            itemId: blocklistEntry.item_id,
-            releaseTitle: blocklistEntry.release_title,
-            indexerId: blocklistEntry.indexer_id,
-            reason: blocklistEntry.reason,
-          },
-        ],
-      });
-      return redirectWithFlash("/settings?section=blocklist", {
+      deps.logger.info("release unblocked", { id });
+      const unblocked = {
+        itemId: entry.item_id,
+        releaseTitle: entry.release_title,
+        indexerId: entry.indexer_id,
+        reason: entry.reason,
+        createdAt: entry.created_at,
+      };
+      recordBlockEvent(
+        {
+          downloads: createDownloadRepository(deps.db),
+          library: createLibraryRepository(deps.db),
+        },
+        "release_unblocked",
+        { ...unblocked, episodeId: null },
+      );
+      const token = registerSnapshot({ kind: "blocklist", entries: [unblocked] });
+      const form = request.headers.has("content-type") ? await request.formData() : null;
+      const listPage = form === null ? 1 : Number(formValue(form, "page") ?? "1");
+      return redirectWithFlash(blockedReleasesPath(Number.isInteger(listPage) ? listPage : 1), {
         type: "success",
-        message: "Blocklist entry removed.",
-        action: { href: `/undo/${token}`, label: "Undo", method: "post" as const },
+        message: repository.isBlocklisted(entry.release_title)
+          ? `${entry.release_title} unblocked. It is still blocked by another entry in this list.`
+          : `${entry.release_title} unblocked. Nothing was grabbed.`,
+        ...undoAction(token),
       });
     })
     .post("/settings/blocklist/prune", async ({ request }): Promise<Response> => {
@@ -1155,10 +1156,10 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         });
       }
       const removed = createReleasesRepository(deps.db).pruneBlocklistOlderThan(days);
-      deps.logger.info("blocklist pruned", { days, removed });
+      deps.logger.info("blocked releases pruned", { days, removed });
       return redirectWithFlash("/settings?section=blocklist", {
         type: "success",
-        message: `Pruned ${String(removed)} blocklist ${removed === 1 ? "entry" : "entries"} older than ${String(days)} days.`,
+        message: `Unblocked ${String(removed)} ${removed === 1 ? "release" : "releases"} blocked more than ${String(days)} days ago.`,
       });
     })
     .post("/settings/library/unmonitor-wanted", async ({ request }): Promise<Response> => {

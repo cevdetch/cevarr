@@ -1595,6 +1595,34 @@
     display: none;
   }
 
+  /* An extra choice on a removal. With scripts it is asked in the confirmation,
+     on its own line above the buttons; without them it sits in the row. */
+  .confirm-option {
+    max-width: 18rem;
+    margin-bottom: var(--space-2);
+    white-space: normal;
+  }
+
+  .table__actions .confirm-option {
+    min-width: 12rem;
+  }
+
+  .js .table__actions .confirm-option {
+    display: none;
+  }
+
+  .confirm-dialog [data-confirm-slot]:has(.confirm-option),
+  .confirm-dialog form:has(> .confirm-option) {
+    display: contents;
+  }
+
+  .confirm-dialog .confirm-option {
+    flex-basis: 100%;
+    max-width: none;
+    margin: 0;
+    order: -1;
+  }
+
   .form__legend {
     font-family: var(--font-mono);
     font-size: var(--text-2xs);

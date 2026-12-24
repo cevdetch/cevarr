@@ -151,6 +151,10 @@ const isTypingTarget = (target) => {
 const restoreConfirmForm = (armed) => {
   delete armed.form.dataset.confirmed;
   delete armed.form.dataset.confirmArmed;
+  // A cancelled removal does not keep its extra choice.
+  for (const box of armed.form.querySelectorAll(".confirm-option input")) {
+    box.checked = false;
+  }
   if (armed.placeholder?.isConnected) {
     armed.placeholder.replaceWith(armed.form);
   }
@@ -1341,6 +1345,11 @@ globalThis.addEventListener("pageshow", () => {
       closeConfirm(false);
     });
     confirmDialog.addEventListener("keydown", (event) => {
+      // Enter on a checkbox would otherwise confirm.
+      if (event.key === "Enter" && event.target.type === "checkbox") {
+        event.preventDefault();
+        return;
+      }
       if (event.key !== "Escape" || !armedForm) {
         return;
       }

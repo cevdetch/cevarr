@@ -25,7 +25,7 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
           <td class="table__mono">
             {entry.kind === "download" && entry.action !== undefined
               ? `download · ${escapeHtml(entry.action)}`
-              : escapeHtml(entry.kind)}
+              : escapeHtml(entry.kind === "blocklist" ? "blocked release" : entry.kind)}
           </td>
           <td>
             <div

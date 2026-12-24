@@ -23,7 +23,8 @@ import { shellPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
 import { redirectWithFlash, undoAction } from "../../ui/flash";
 import { icon } from "../../ui/icons";
-import { applyAction, applyToAll, isQueueAction } from "./actions";
+import { applyAction, applyToAll, isQueueAction, type AfterRemoval } from "./actions";
+import { blockAndSearch, type BlockOutcome } from "./block-and-search";
 
 interface QueueRow {
   readonly id: number;
@@ -159,7 +160,29 @@ function filterDownloads(downloads: readonly QueueRow[], filter: string): readon
   return downloads.filter((row) => statuses.has(row.status));
 }
 
-function actionButtons(download: QueueRow): string {
+/** The removal's extra; the confirmation dialog shows it with the form. */
+function blockOption(id: number): string {
+  const field = `block-${String(id)}`;
+  return asString(
+    <div class="confirm-option">
+      <label class="checkbox">
+        <input
+          type="checkbox"
+          id={field}
+          name="block"
+          value="true"
+          aria-describedby={`${field}-help`}
+        />{" "}
+        Block this release and search again
+      </label>
+      <p class="form__hint" id={`${field}-help`}>
+        Cevarr will not grab it again, and looks for another one if it is still wanted.
+      </p>
+    </div>,
+  );
+}
+
+function actionButtons(download: QueueRow, canBlock: boolean): string {
   const parts: string[] = [];
   const module = download.module ?? "movies";
   if (download.status === "grabbed" || download.status === "downloading") {
@@ -215,6 +238,7 @@ function actionButtons(download: QueueRow): string {
           action={`/queue/${String(download.id)}/delete`}
           data-confirm={`Remove ${escapeHtml(download.releaseTitle)} from the queue? The torrent is removed from the download client and downloaded files are kept. If the client cannot be reached, the torrent stays there. Undo is available for up to 15 minutes, until restart.`}
         >
+          {canBlock ? blockOption(download.id) : undefined}
           <button type="submit" class="button button--small button--danger-ghost queue__action">
             Remove
           </button>
@@ -297,6 +321,7 @@ function queueTable(options: {
   readonly filter: string;
   readonly enabledModules: ReadonlySet<string>;
   readonly timezone: string;
+  readonly canBlock: boolean;
 }): string {
   const { downloads, total, filter, timezone } = options;
   if (downloads.length === 0) {
@@ -484,7 +509,9 @@ function queueTable(options: {
                     {String(download.attempts)}
                   </td>
                   <td class="table__actions">
-                    <div class="flex gap-2 flex-wrap">{actionButtons(download)}</div>
+                    <div class="flex gap-2 flex-wrap">
+                      {actionButtons(download, options.canBlock)}
+                    </div>
                   </td>
                 </tr>,
               ),
@@ -625,13 +652,19 @@ function queuePage(options: {
         download off the queue and keeps downloaded files. Completed downloads are ready to import.
       </p>
       {queueUndoBand()}
-      <div class="flex gap-2 items-center">
+      <div class="flex gap-2 items-center flex-wrap">
         {icon("queue")}
         <span class="section-head__meta" data-queue-total>
           {filter === "all"
             ? `${String(options.downloads.length)} in the queue`
             : `${String(visible.length)} shown · ${String(options.downloads.length)} in the queue`}
         </span>
+        <a
+          class="button button--small button--ghost queue__action"
+          href="/settings?section=blocklist"
+        >
+          Blocked releases
+        </a>
       </div>
       {queueTable({
         downloads: visible,
@@ -639,6 +672,7 @@ function queuePage(options: {
         filter,
         enabledModules,
         timezone: timezoneOf(options.context.settings),
+        canBlock: options.context.search !== undefined,
       })}
     </>,
   );
@@ -724,7 +758,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
     if (download === null) {
       return new Response("Download not found.", { status: 404 });
     }
-    const { client, undoToken } = await applyAction(context.downloadsService, action, download);
+    const { client, undoToken } = await applyAction(context.downloadsService, action, { download });
     const done = action === "pause" ? "paused" : "resumed";
     if (client === "unreachable") {
       return redirectWithFlash("/queue", {
@@ -795,19 +829,51 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       );
       return redirectWithFlash(queuePath, { type: incomplete ? "error" : "info", message });
     })
-    .post("/queue/:id/delete", async ({ params }): Promise<Response> => {
+    .post("/queue/:id/delete", async ({ params, request, server }): Promise<Response> => {
       const download = context.downloads.findDownload(Number(params.id));
       if (download === null) {
         return new Response("Download not found.", { status: 404 });
       }
-      const { client, undoToken } = await applyAction(context.downloadsService, "remove", download);
-      const removed = `${download.releaseTitle} removed from the queue.`;
+      // A removal sent without the box ticked has no body, or one without the field.
+      const form = request.headers.has("content-type")
+        ? // eslint-disable-next-line typescript/no-deprecated -- trusted same-origin form parsing
+          await request.formData()
+        : null;
+      const search = form?.get("block") === "true" ? context.search : undefined;
+      let outcome: BlockOutcome | undefined;
+      let afterRemoval: AfterRemoval | undefined;
+      if (search !== undefined) {
+        // Indexers can take longer than the server's idle timeout.
+        server?.timeout(request, 0);
+        afterRemoval = async (): Promise<BlockOutcome["snapshot"]> => {
+          outcome = await blockAndSearch(context, search, download);
+          return outcome.snapshot;
+        };
+      }
+      const { client, undoToken } = await applyAction(context.downloadsService, "remove", {
+        download,
+        afterRemoval,
+      });
+      const message = [`${download.releaseTitle} removed from the queue.`];
+      if (client !== "done") {
+        message.push(
+          "The download client could not be reached, so the torrent is still there. Remove it in the client.",
+        );
+      }
+      if (outcome !== undefined) {
+        message.push(outcome.message);
+        if (outcome.snapshot.blocked !== undefined) {
+          const kept =
+            typeof outcome.snapshot.replacedBy === "string"
+              ? "; it does not remove the new download"
+              : "";
+          message.push(`Undo restores the download and unblocks the release${kept}.`);
+        }
+      }
+      const failed = client !== "done" && outcome !== undefined;
       return redirectWithFlash("/queue", {
-        type: "info",
-        message:
-          client === "done"
-            ? removed
-            : `${removed} The download client could not be reached, so the torrent is still there. Remove it in the client.`,
+        type: failed ? "error" : (outcome?.type ?? "info"),
+        message: message.join(" "),
         ...undoAction(undoToken),
       });
     })
@@ -818,7 +884,9 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
         return new Response("Download not found.", { status: 404 });
       }
       try {
-        const { retry, undoToken } = await applyAction(context.downloadsService, "retry", download);
+        const { retry, undoToken } = await applyAction(context.downloadsService, "retry", {
+          download,
+        });
         const grabbed = retry?.grabbed === true;
         return redirectWithFlash("/queue", {
           type: grabbed ? "success" : "info",

@@ -5,7 +5,7 @@ import { findQuality } from "./quality";
 import { parseReleaseFor } from "./rules";
 import { scoreCustomFormats } from "./formats";
 
-const REASON_BLOCKLISTED = "Blocklisted";
+const REASON_BLOCKLISTED = "Blocked";
 const REASON_BELOW_CUTOFF = "Below quality cutoff";
 const REASON_LANGUAGE = "Language not allowed";
 const REASON_NO_QUALITY = "No recognizable quality";

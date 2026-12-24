@@ -168,6 +168,13 @@ export interface DownloadsDeps {
    * right library. Optional for test fakes; omitted means both libraries.
    */
   readonly modules?: readonly (ModuleManifest | string)[];
+  /**
+   * What searching again after a removal needs. Optional for test fakes; without
+   * it the queue does not offer to block a release.
+   */
+  readonly search?: Pick<ModuleContext, "db" | "indexers" | "grabDecision"> & {
+    readonly seenReleases?: SeenReleases;
+  };
 }
 
 export interface JobHandlerDeps {

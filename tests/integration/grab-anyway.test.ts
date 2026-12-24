@@ -231,7 +231,7 @@ describe("grab anyway on the search page", () => {
     for (const title of ["Two.2020", "One.2020.NOLINK", "One.2020.BLOCKED"]) {
       expect(rowOf(html, title)).not.toContain("<form");
     }
-    expect(rowOf(html, "One.2020.BLOCKED")).toContain("Blocklisted");
+    expect(rowOf(html, "One.2020.BLOCKED")).toContain("Blocked releases");
     expect(rowOf(html, "One.2020.1080p.WEB-DL")).toContain('action="/movies/grab"');
     expect(rowOf(html, "One.2020.1080p.WEB-DL")).not.toContain("/grab/anyway");
   });

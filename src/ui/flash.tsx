@@ -36,7 +36,8 @@ export function readCookie(cookieHeader: string | null, name: string): string | 
 }
 
 function isSafeActionHref(href: string): boolean {
-  return href.startsWith("/") && !href.startsWith("//");
+  // Browsers read a backslash as a slash and drop tabs and line breaks.
+  return /^\/(?!\/)[^\\\t\r\n]*$/u.test(href);
 }
 
 export function readFlash(cookieHeader: string | null): Flash | undefined {

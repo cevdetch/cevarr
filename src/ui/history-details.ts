@@ -36,6 +36,8 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = {
   retry: "Retried",
   failure: "Failed",
   blocked: "Import blocked",
+  release_blocked: "Release blocked",
+  release_unblocked: "Release unblocked",
 };
 
 /** What happened, in words. */
@@ -98,6 +100,19 @@ export function historyDetails(
       const next = dataString(data, "next");
       if (next !== undefined) {
         summary.push(`with “${next}”`);
+      }
+      break;
+    }
+    case "release_blocked":
+    case "release_unblocked": {
+      summary.push(eventType === "release_blocked" ? "Blocked" : "Unblocked");
+      const release = dataString(data, "releaseTitle");
+      if (release !== undefined) {
+        summary.push(`“${release}”`);
+      }
+      const reason = dataString(data, "reason");
+      if (eventType === "release_blocked" && reason !== undefined) {
+        summary.push(`(${reason})`);
       }
       break;
     }

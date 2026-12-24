@@ -110,7 +110,7 @@ describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
       'data-confirm="Unmonitor all wanted items in the selected scope? They will no longer be searched for or grabbed until re-monitored."',
     );
     expect(html).toContain(
-      'data-confirm="Prune blocklist entries older than the number of days entered? Pruned entries are deleted and cannot be restored."',
+      'data-confirm="Prune releases blocked before the number of days entered? They are unblocked, and this cannot be undone."',
     );
   });
 

@@ -253,11 +253,6 @@ export function withAuth(app: AnyElysia, deps: AuthAppDependencies): AnyElysia {
 
       const req = request as Request;
       let html = await responseValue.text();
-      const session = sessions.get(req);
-      if (session !== undefined) {
-        html = injectCsrfFields(html, session.csrfToken);
-      }
-
       let clearFlash = false;
       if (req.method === "GET") {
         const flash = readFlash(req.headers.get("cookie"));
@@ -265,6 +260,12 @@ export function withAuth(app: AnyElysia, deps: AuthAppDependencies): AnyElysia {
           html = injectFlash(html, flash);
           clearFlash = true;
         }
+      }
+
+      // After the flash, whose action can be a form as well.
+      const session = sessions.get(req);
+      if (session !== undefined) {
+        html = injectCsrfFields(html, session.csrfToken);
       }
 
       const headers = new Headers(responseValue.headers);

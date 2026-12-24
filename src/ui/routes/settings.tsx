@@ -8,6 +8,7 @@ import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createReleasesRepository } from "../../core/releases/repository";
+import { blockedReleasesTable } from "./blocked-releases";
 import { asString, badge, emptyState, escapeHtml, formatDateTime } from "../html";
 import {
   categoryField,
@@ -75,7 +76,7 @@ const SECTIONS = [
   { id: "general", label: "General", group: "System" },
   { id: "metadata", label: "Metadata", group: "System" },
   { id: "jobs", label: "Jobs", group: "System" },
-  { id: "blocklist", label: "Blocklist", group: "System" },
+  { id: "blocklist", label: "Blocked releases", group: "System" },
   { id: "about", label: "About / credits", group: "System" },
 ] as const;
 
@@ -1564,51 +1565,27 @@ export function jobsSettings(jobs?: JobsBridge, timezone = "UTC"): string {
   );
 }
 
-export function blocklistSettings(db: Database): string {
-  const repository = createReleasesRepository(db);
-  const entries = repository.listBlocklist();
-  const rows = entries
-    .map((entry) =>
-      asString(
-        <tr>
-          <td>
-            <div class="table__long">{escapeHtml(entry.release_title)}</div>
-          </td>
-          <td class="table__mono">{entry.item_id === null ? "—" : String(entry.item_id)}</td>
-          <td class="table__mono">{entry.indexer_id === null ? "—" : String(entry.indexer_id)}</td>
-          <td>{escapeHtml(entry.reason)}</td>
-          <td class="table__actions">
-            <form method="post" action={`/settings/blocklist/${String(entry.id)}/remove`}>
-              <button type="submit" class="button button--small">
-                Allow again
-              </button>
-            </form>
-          </td>
-        </tr>,
-      ),
-    )
-    .join("");
-
+export function blocklistSettings(db: Database, timezone: string, page = 1): string {
   return asString(
     <>
       <article class="card">
         <div class="section-head">
-          <h2 class="card__title">Blocklist</h2>
+          <h2 class="card__title">Blocked releases</h2>
           <span class="section-head__meta">10 / rejects</span>
         </div>
         <p class="text-muted">
-          Failed releases are blocklisted automatically. Remove an entry to let Cevarr try that
-          release again.
+          Cevarr does not grab these. A failed download blocks its release. Unblock a release to let
+          Cevarr try it again.
         </p>
         <form
           method="post"
           action="/settings/blocklist/prune"
           class="form mt-4"
-          data-confirm="Prune blocklist entries older than the number of days entered? Pruned entries are deleted and cannot be restored."
+          data-confirm="Prune releases blocked before the number of days entered? They are unblocked, and this cannot be undone."
         >
           <div class="form__field">
             <label class="form__label" for="blocklist-prune-days">
-              Prune entries older than (days)
+              Prune releases blocked more than (days) ago
             </label>
             <input
               id="blocklist-prune-days"
@@ -1621,38 +1598,14 @@ export function blocklistSettings(db: Database): string {
               required
             />
             <p class="form__hint">
-              Removes blocklist entries created more than this many days ago, so those releases can
-              be tried again.
+              Unblocks releases blocked more than this many days ago, so they can be tried again.
             </p>
           </div>
           <button type="submit" class="button">
-            Prune older blocklist entries
+            Prune older blocked releases
           </button>
         </form>
-        <div class="table-wrap">
-          <table class="table mt-4">
-            <thead>
-              <tr>
-                <th>Release</th>
-                <th>Item</th>
-                <th>Indexer</th>
-                <th>Reason</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.length === 0 ? (
-                <tr>
-                  <td colspan="5" class="text-muted">
-                    No blocklisted releases.
-                  </td>
-                </tr>
-              ) : (
-                rows
-              )}
-            </tbody>
-          </table>
-        </div>
+        {blockedReleasesTable(db, timezone, page)}
       </article>
       <article class="card">
         <div class="section-head">
@@ -1784,6 +1737,8 @@ export function settingsSection(options: {
   readonly db: Database;
   readonly jobs?: JobsBridge;
   readonly logger: Logger;
+  /** The page of a section that has a long list. */
+  readonly page?: number;
 }): string {
   switch (options.section) {
     case "general": {
@@ -1811,7 +1766,11 @@ export function settingsSection(options: {
       return jobsSettings(options.jobs, readCoreSettings(options.settings).timezone);
     }
     case "blocklist": {
-      return blocklistSettings(options.db);
+      return blocklistSettings(
+        options.db,
+        readCoreSettings(options.settings).timezone,
+        options.page,
+      );
     }
     case "modules": {
       return modulesSettings(options.modules);
@@ -1832,13 +1791,14 @@ export function settingsPage(options: {
   readonly db: Database;
   readonly jobs?: JobsBridge;
   readonly logger: Logger;
+  readonly page?: number;
 }): string {
-  const { section, settings, modules, db, jobs, logger } = options;
+  const { section, settings, modules, db, jobs, logger, page } = options;
   return asString(
     <div class="settings">
       {sectionNav(section)}
       <div class="settings__panel">
-        {settingsSection({ section, settings, modules, db, jobs, logger })}
+        {settingsSection({ section, settings, modules, db, jobs, logger, page })}
       </div>
     </div>,
   );

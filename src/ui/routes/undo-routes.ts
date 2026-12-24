@@ -13,6 +13,7 @@ import { registerSnapshot, takeSnapshot, type UndoDownloadPayload } from "../../
 import { redirectWithFlash, type Flash } from "../flash";
 import { errorPage } from "./responses";
 import { libraryFor } from "../../core/libraries";
+import { BLOCKED_ON_REMOVAL, recordBlockEvent } from "../../core/releases/block-events";
 
 export interface UndoRoutesDeps {
   readonly db: Database;
@@ -21,10 +22,16 @@ export interface UndoRoutesDeps {
   readonly downloadsService: Pick<DownloadService, "restore">;
 }
 
-function undoDownloadFlash(snapshot: UndoDownloadPayload): Flash {
+function undoDownloadFlash(snapshot: UndoDownloadPayload, unblocked: boolean): Flash {
   const { releaseTitle: title, action, previousStatus, replacedBy = null } = snapshot;
   if (action === "removed") {
-    return { type: "success", message: `${title} restored to the queue.` };
+    const restored = `${title} restored to the queue${unblocked ? " and unblocked" : ""}.`;
+    return replacedBy === null
+      ? { type: "success", message: restored }
+      : {
+          type: "info",
+          message: `${restored} The new download (${replacedBy}) was not removed. Remove it from the queue if you don't want it.`,
+        };
   }
   if (action === "paused") {
     return previousStatus === "paused"
@@ -43,6 +50,40 @@ function undoDownloadFlash(snapshot: UndoDownloadPayload): Flash {
     };
   }
   return { type: "success", message: `${title} returned to ${previousStatus}.` };
+}
+
+/** Lifts the block a removal added, and no other. */
+function unblockRemoved(db: Database, snapshot: UndoDownloadPayload): boolean {
+  const { blocked, releaseTitle } = snapshot;
+  if (blocked === undefined) {
+    return false;
+  }
+  const releases = createReleasesRepository(db);
+  // An id can be used again, so the title and the time have to match as well.
+  const entry = releases
+    .listBlocklist()
+    .find(
+      (row) =>
+        row.id === blocked.id &&
+        row.release_title === releaseTitle &&
+        row.created_at === blocked.createdAt &&
+        row.reason === BLOCKED_ON_REMOVAL,
+    );
+  if (entry === undefined || !releases.removeFromBlocklist(entry.id)) {
+    return false;
+  }
+  const download = createDownloadRepository(db).findDownload(snapshot.downloadId);
+  recordBlockEvent(
+    { downloads: createDownloadRepository(db), library: createLibraryRepository(db) },
+    "release_unblocked",
+    {
+      itemId: entry.item_id,
+      episodeId: download?.episodeId ?? null,
+      releaseTitle,
+      reason: entry.reason,
+    },
+  );
+  return true;
 }
 
 /** Why a change to a download was not undone. */
@@ -199,20 +240,20 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
       }
       case "blocklist": {
         const repository = createReleasesRepository(deps.db);
+        const repositories = {
+          downloads: createDownloadRepository(deps.db),
+          library: createLibraryRepository(deps.db),
+        };
         for (const entry of snapshot.entries) {
-          repository.addToBlocklist({
-            itemId: entry.itemId,
-            releaseTitle: entry.releaseTitle,
-            indexerId: entry.indexerId,
-            reason: entry.reason,
-          });
+          repository.addToBlocklist(entry);
+          recordBlockEvent(repositories, "release_blocked", { ...entry, episodeId: null });
         }
         return redirectWithFlash("/settings?section=blocklist", {
           type: "success",
           message:
             snapshot.entries.length === 1
-              ? `Blocklist entry "${snapshot.entries[0]?.releaseTitle ?? ""}" restored.`
-              : `Restored ${snapshot.entries.length} blocklist entr${snapshot.entries.length === 1 ? "y" : "ies"}.`,
+              ? `${snapshot.entries[0]?.releaseTitle ?? ""} blocked again.`
+              : `${String(snapshot.entries.length)} releases blocked again.`,
         });
       }
       case "download": {
@@ -225,7 +266,9 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         }
         return redirectWithFlash(
           "/queue",
-          result === "restored" ? undoDownloadFlash(snapshot) : undoRefusedFlash(snapshot, result),
+          result === "restored"
+            ? undoDownloadFlash(snapshot, unblockRemoved(deps.db, snapshot))
+            : undoRefusedFlash(snapshot, result),
         );
       }
       default: {

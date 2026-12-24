@@ -11,6 +11,7 @@ import {
 } from "./html";
 import { libraryFor, type LibraryModule } from "../core/libraries";
 import { sinceLabel } from "../modules/downloads/display";
+import { REASON_BLOCKLISTED } from "../core/releases";
 import { TmdbError } from "../core/metadata/types";
 
 /** Words of the shared pages that differ between libraries. */
@@ -884,6 +885,11 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             {release.reason === null ? undefined : (
               <span class="table__sub">{escapeHtml(release.reason)}</span>
             )}
+            {release.reason === REASON_BLOCKLISTED ? (
+              <a class="table__sub" href="/settings?section=blocklist">
+                Blocked releases
+              </a>
+            ) : undefined}
           </td>
           <td
             class="table__num table__mono table__detail"

@@ -1,0 +1,93 @@
+import { isLibraryModule } from "../../core/libraries";
+import type { DownloadsDeps } from "../../core/modules";
+import type { DownloadRow } from "../../core/downloads/types";
+import { createReleasesRepository } from "../../core/releases/repository";
+import { BLOCKED_ON_REMOVAL, recordBlockEvent } from "../../core/releases/block-events";
+import { searchAndGrab } from "../../core/search-and-grab";
+import type { UndoDownloadPayload } from "../../core/undo";
+
+export interface BlockOutcome {
+  readonly snapshot: Pick<UndoDownloadPayload, "blocked" | "replacedBy">;
+  readonly type: "success" | "error" | "info";
+  /** What happened to the block and to the search. */
+  readonly message: string;
+}
+
+type Search = NonNullable<DownloadsDeps["search"]>;
+
+/** Searches for what the removed download was for: its episode, else its item. */
+async function searchAgain(
+  context: DownloadsDeps,
+  search: Search,
+  download: DownloadRow,
+): Promise<{
+  readonly type: BlockOutcome["type"];
+  readonly message: string;
+  readonly grabbed: string | null;
+}> {
+  const item = download.itemId === null ? null : context.library.findItemById(download.itemId);
+  if (item === null || !isLibraryModule(item.module)) {
+    return {
+      type: "info",
+      message: "Nothing was searched for: no library item is linked to it.",
+      grabbed: null,
+    };
+  }
+  try {
+    const result = await searchAndGrab(
+      {
+        ...search,
+        logger: context.logger,
+        library: context.library,
+        downloads: context.downloads,
+        downloadsService: context.downloadsService,
+      },
+      {
+        module: item.module,
+        item,
+        episodeIds: download.episodeId === null ? undefined : new Set([download.episodeId]),
+      },
+    );
+    return {
+      type: result.type,
+      message: result.message,
+      grabbed: result.grabbed ? result.releaseTitle : null,
+    };
+  } catch (error) {
+    context.logger.error("search after removal failed", {
+      downloadId: download.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return {
+      type: "error",
+      message: "Search failed. Search again from the item page.",
+      grabbed: null,
+    };
+  }
+}
+
+/** Blocks the release of a removed download, then searches for another one. */
+export async function blockAndSearch(
+  context: DownloadsDeps,
+  search: Search,
+  download: DownloadRow,
+): Promise<BlockOutcome> {
+  const releases = createReleasesRepository(search.db);
+  const { releaseTitle, itemId, episodeId, indexerId } = download;
+  let blocked: UndoDownloadPayload["blocked"];
+  if (!releases.isBlocklisted(releaseTitle)) {
+    const createdAt = new Date().toISOString();
+    const reason = BLOCKED_ON_REMOVAL;
+    const id = releases.addToBlocklist({ itemId, releaseTitle, indexerId, reason, createdAt });
+    blocked = { id, createdAt };
+    recordBlockEvent(context, "release_blocked", { itemId, episodeId, releaseTitle, reason });
+  }
+  const found = await searchAgain(context, search, download);
+  const state =
+    blocked === undefined ? "The release was already blocked." : "The release is now blocked.";
+  return {
+    snapshot: { blocked, replacedBy: found.grabbed },
+    type: found.type,
+    message: `${state} ${found.message}`,
+  };
+}
