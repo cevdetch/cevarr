@@ -1,0 +1,139 @@
+import type { CustomFormat, QualityProfile } from "../../core/releases/types";
+import { asString, escapeHtml, frameCode } from "../html";
+import { audioLanguageFields } from "./audio-languages";
+import { ladderFields, type Ladder, type LadderErrors, type Moved } from "./quality-ladder";
+import { sectionNav } from "./settings";
+
+/** What the editor shows: the stored profile, or what was typed and not yet saved. */
+export interface ProfileDraft {
+  readonly name: string;
+  readonly ladder: Ladder;
+  readonly languages: readonly string[];
+  /** Format scores as typed, by format id. */
+  readonly scores: ReadonlyMap<number, string>;
+}
+
+export interface ProfileErrors extends LadderErrors {
+  readonly name?: string;
+}
+
+function formatRows(
+  formats: readonly CustomFormat[],
+  scores: ReadonlyMap<number, string>,
+): readonly string[] {
+  return formats.map((format) => {
+    const conditions =
+      format.conditions.length === 0
+        ? "no conditions"
+        : format.conditions.map((c) => `${c.field} ${c.operator} "${c.value}"`).join(" AND ");
+    return asString(
+      <tr>
+        <td>
+          <strong>{escapeHtml(format.name)}</strong>
+          <span class="table__sub">{escapeHtml(conditions)}</span>
+        </td>
+        <td>
+          <input
+            id={`format-score-${String(format.id)}`}
+            name={`formatScore_${String(format.id)}`}
+            type="number"
+            step="1"
+            class="form__control"
+            aria-label={escapeHtml(`Score of ${format.name}`)}
+            value={escapeHtml(scores.get(format.id) ?? "0")}
+          />
+        </td>
+      </tr>,
+    );
+  });
+}
+
+export function profileEditor(options: {
+  readonly profile: QualityProfile;
+  readonly formats: readonly CustomFormat[];
+  readonly draft: ProfileDraft;
+  readonly errors?: ProfileErrors;
+  readonly moved?: Moved;
+}): string {
+  const { profile, formats, draft, errors = {}, moved } = options;
+  const action = `/settings/quality-profiles/${String(profile.id)}`;
+  const rows = formatRows(formats, draft.scores);
+  return asString(
+    <div class="settings">
+      {sectionNav("quality-profiles")}
+      <div class="settings__panel">
+        <article class="card">
+          <div class="section-head">
+            <h2 class="card__title">Edit quality profile</h2>
+            <span class="section-head__meta">{frameCode(profile.id)}</span>
+          </div>
+          <form method="post" action={action} class="form form--wide" data-order-form>
+            {/* Enter in a field uses the first button of a form. */}
+            <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">
+              Save profile
+            </button>
+            <div class="form__field">
+              <label class="form__label" for="profile-name">
+                Name
+              </label>
+              <input
+                id="profile-name"
+                name="name"
+                class="form__control"
+                required
+                value={escapeHtml(draft.name)}
+                aria-invalid={errors.name === undefined ? undefined : "true"}
+                aria-describedby={errors.name === undefined ? undefined : "name-error"}
+              />
+              {errors.name === undefined ? undefined : (
+                <p class="form__error" id="name-error">
+                  {escapeHtml(errors.name)}
+                </p>
+              )}
+            </div>
+            {ladderFields({ profile, ladder: draft.ladder, errors, focus: moved?.focus })}
+            <p class="visually-hidden" role="status" data-order-status>
+              {escapeHtml(moved?.message ?? "")}
+            </p>
+            {audioLanguageFields({ ...profile, languages: draft.languages })}
+            <h3 class="card__title">Custom format scores</h3>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Format</th>
+                    <th>Score</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.length === 0 ? (
+                    <tr>
+                      <td colspan="2" class="text-muted">
+                        No custom formats yet. Create some under Custom formats.
+                      </td>
+                    </tr>
+                  ) : (
+                    rows.join("")
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <p class="form__hint">
+              Releases matching a format gain its score; higher totals rank first between equal
+              qualities. 0 leaves the format unattached. Codec and HDR preferences are kept from the
+              media-type template.
+            </p>
+            <div class="form__actions">
+              <button type="submit" class="button button--primary">
+                Save profile
+              </button>
+              <a href="/settings?section=quality-profiles" class="button button--ghost">
+                Back to profiles
+              </a>
+            </div>
+          </form>
+        </article>
+      </div>
+    </div>,
+  );
+}

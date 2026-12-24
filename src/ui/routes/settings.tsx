@@ -8,6 +8,8 @@ import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createReleasesRepository } from "../../core/releases/repository";
+import { qualityName } from "../../core/releases/known-qualities";
+import type { QualityProfile } from "../../core/releases/types";
 import { blockedReleasesTable } from "./blocked-releases";
 import { asString, badge, emptyState, escapeHtml, formatDateTime } from "../html";
 import {
@@ -1039,6 +1041,11 @@ export function indexerEditPage(options: {
   );
 }
 
+function cutoffName({ qualities, cutoff }: QualityProfile): string {
+  const quality = qualities[Math.min(cutoff, qualities.length - 1)];
+  return quality === undefined ? "" : qualityName(quality);
+}
+
 export function qualityProfilesSettings(db: Database): string {
   const repository = createReleasesRepository(db);
   const profiles = repository.listQualityProfiles();
@@ -1052,7 +1059,7 @@ export function qualityProfilesSettings(db: Database): string {
           </td>
           <td>{libraryFor(profile.mediaType).longLabel}</td>
           <td class="table__num">{String(profile.qualities.length)}</td>
-          <td class="table__num">{String(profile.cutoff + 1)}</td>
+          <td>{escapeHtml(cutoffName(profile))}</td>
           <td class="table__actions">
             <div class="flex gap-2">
               <a
@@ -1085,7 +1092,7 @@ export function qualityProfilesSettings(db: Database): string {
       </div>
       <p class="text-muted">
         A profile is an ordered ladder of qualities plus the audio languages to look for. The cutoff
-        stops upgrades once a file reaches that rank.
+        stops upgrades once a file reaches that quality.
       </p>
       <form method="post" action="/settings/quality-profiles" class="form form--wide mt-4">
         <div class="form__field">
@@ -1123,7 +1130,7 @@ export function qualityProfilesSettings(db: Database): string {
               <th>Profile</th>
               <th>Media type</th>
               <th class="table__num">Qualities</th>
-              <th class="table__num">Cutoff</th>
+              <th>Stops upgrading at</th>
               <th></th>
             </tr>
           </thead>

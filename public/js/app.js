@@ -411,6 +411,50 @@ document.addEventListener("submit", (event) => {
   form.append(status);
 });
 
+// The list buttons of an ordered list change it in place. The server answers with
+// the whole form, of which only the list is taken, so typed values stay.
+(() => {
+  const form = document.querySelector("[data-order-form]");
+  if (!(form instanceof HTMLFormElement)) {
+    return;
+  }
+  let waiting = false;
+  let native = false;
+  const change = async (button) => {
+    waiting = true;
+    try {
+      const body = new URLSearchParams(new FormData(form));
+      body.set("move", button.value);
+      const response = await fetch(form.action, { method: "POST", body });
+      const next = new DOMParser().parseFromString(await response.text(), "text/html");
+      const list = next.querySelector("[data-order]");
+      if (!response.ok || !list) {
+        throw new Error("The list did not come back");
+      }
+      form.querySelector("[data-order]").replaceWith(list);
+      list.querySelector("[autofocus]")?.focus();
+      form.querySelector("[data-order-status]").textContent =
+        next.querySelector("[data-order-status]")?.textContent.trim() ?? "";
+    } catch {
+      // Without the answer, send the form as a browser does without scripts.
+      native = true;
+      form.requestSubmit(button);
+    } finally {
+      waiting = false;
+    }
+  };
+  form.addEventListener("submit", (event) => {
+    const button = event.submitter;
+    if (native || !(button instanceof HTMLButtonElement) || button.name !== "move") {
+      return;
+    }
+    event.preventDefault();
+    if (!waiting && button.getAttribute("aria-disabled") !== "true") {
+      change(button);
+    }
+  });
+})();
+
 globalThis.addEventListener("pageshow", () => {
   for (const form of document.querySelectorAll("form[data-busy]")) {
     clearBusy(form);
