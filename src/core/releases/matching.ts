@@ -2,11 +2,17 @@ import type { Release } from "../indexers/types";
 import { isLibraryModule, libraryFor, type LibraryModule } from "../libraries";
 import type { ItemRow, LibraryRepository } from "../library/repository";
 import type { MusicRepository } from "../music/repository";
-import { matchRelease, matchReplacement, matchSeasonPack } from "./matcher";
+import { matchRelease, matchReplacement, matchSeasonPack, judgeTitle } from "./matcher";
 import { otherTitles } from "./other-titles";
 import { parseRelease } from "./parser";
 import type { ReleasesRepository } from "./repository";
 import { matchMusicRelease, musicSearchQueries, type AlbumFacts, type MusicMatch } from "./music";
+
+export interface Refusal {
+  readonly reason: string;
+  /** It cannot be told, so a person may grab it all the same. */
+  readonly unsure: boolean;
+}
 
 /** How the releases of every library are told apart. Album data is read once per matcher. */
 export interface ReleaseMatcher {
@@ -19,8 +25,8 @@ export interface ReleaseMatcher {
   readonly replaces: (item: ItemRow, currentTitle: string, release: Release) => boolean;
   /** Whether a video release is named for the item: the film, or an episode or season of it. */
   readonly names: (item: ItemRow, release: Release) => boolean;
-  /** Why the release is not the item, or null. Only albums are judged here. */
-  readonly refusal: (item: ItemRow, release: Release) => string | null;
+  /** Why the release is not, or may not be, the item; null when it is. */
+  readonly refusal: (item: ItemRow, release: Release) => Refusal | null;
   /** False when the title names a year that no edition has. */
   readonly yearFits: (item: ItemRow, release: Release) => boolean;
   /**
@@ -100,6 +106,36 @@ export function createReleaseMatcher(sources: {
     return candidates.find((item) => item.id === alias?.id) ?? null;
   }
 
+  const allTitles = new Map<number, readonly string[]>();
+
+  /** Every title the item is known by, whatever its profile asks for. */
+  function titlesOf(item: ItemRow): readonly string[] {
+    const known = allTitles.get(item.id) ?? [
+      item.title,
+      ...(sources.library.findTitles([item.id]).get(item.id) ?? []).map((row) => row.title),
+    ];
+    allTitles.set(item.id, known);
+    return known;
+  }
+
+  function videoRefusal(item: ItemRow, release: Release): Refusal | null {
+    if (!isLibraryModule(item.module)) {
+      return null;
+    }
+    const match = judgeTitle(release, item, { titles: titlesOf(item), module: item.module });
+    if (match === "named") {
+      return null;
+    }
+    return match === "maybe"
+      ? { reason: "May be another title", unsure: true }
+      : { reason: "Another title", unsure: false };
+  }
+
+  function albumRefusal(item: ItemRow, release: Release): Refusal | null {
+    const { reason } = matchAlbum(item, release);
+    return reason === null ? null : { reason, unsure: false };
+  }
+
   return {
     find: (release, candidates, module): ItemRow | null => {
       if (libraryFor(module).media === "video") {
@@ -126,8 +162,8 @@ export function createReleaseMatcher(sources: {
       isLibraryModule(item.module) &&
       (findVideo(release, [item], item.module) !== null ||
         (item.module === "tv" && matchSeasonPack(release, [item, ...aliasesOf([item])]) !== null)),
-    refusal: (item, release): string | null =>
-      isAudio(item) ? matchAlbum(item, release).reason : null,
+    refusal: (item, release): Refusal | null =>
+      isAudio(item) ? albumRefusal(item, release) : videoRefusal(item, release),
     yearFits: (item, release): boolean => !isAudio(item) || matchAlbum(item, release).yearFits,
     queries: (item, about): readonly string[] => {
       const album = isAudio(item) ? factsOf(item) : null;

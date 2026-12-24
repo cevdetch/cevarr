@@ -16,7 +16,7 @@ export interface CoreSettings {
   readonly removeTorrentAfterImport: boolean;
   /** Null when none is chosen; the client may have been deleted since. */
   readonly defaultClientId: number | null;
-  /** How long a release below the cutoff waits; 0 is off. */
+  /** How long a release below the cutoff waits; 0 is no wait. */
   readonly delayMinutes: number;
   readonly maxConcurrentSearches: number;
   readonly searchTimeoutMs: number;

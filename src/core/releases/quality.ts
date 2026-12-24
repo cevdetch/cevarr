@@ -47,6 +47,23 @@ export function compareQuality(left: Quality, right: Quality): number {
   return qualityRank(left) - qualityRank(right);
 }
 
+/** Sources from best to worst for two files a profile's list cannot order. */
+const HELD_SOURCES: readonly (readonly string[])[] = [
+  ["REMUX"],
+  ["BluRay"],
+  ["WEB-DL", "WEB"],
+  ["WEB-Rip"],
+  ["HDTV"],
+  ["DVD", "DVDRip"],
+];
+
+/** Where a video quality stands by resolution and then source, whatever a profile lists; lower is better. */
+export function absoluteRank({ resolution, source }: Quality): number {
+  const normalized = SOURCE_ALIASES[source.toLowerCase()] ?? source;
+  const tier = HELD_SOURCES.findIndex((sources) => sources.includes(normalized));
+  return resolutionRank(resolution) * 100 + (tier === -1 ? HELD_SOURCES.length : tier);
+}
+
 export function findQuality(profile: QualityProfile, quality: Quality): number {
   const key = qualityKey(quality);
   for (let index = 0; index < profile.qualities.length; index += 1) {
@@ -79,7 +96,7 @@ export function qualityDelayFor(
 
 /**
  * Effective stopgap delay for a below-cutoff release: the profile's per-rung
- * delay wins; a rung with 0 falls back to the global setting (0 = off).
+ * delay wins; a rung with 0 falls back to the global setting (0 = no wait).
  */
 export function effectiveDelayMinutes(
   profile: QualityProfile,

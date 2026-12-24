@@ -251,20 +251,16 @@ describe("movie auto-search delay profile", () => {
     expect(harness.grabs.length).toBe(0);
   });
 
-  test("delay off keeps the quality-profile rejection", async () => {
+  test("delay off grabs a below-cutoff release at once when there is no file", async () => {
     const harness = boot();
     strictProfile(harness);
     const belowCutoff = { ...release, title: "The.Matrix.1999.1080p.BluRay.x264-GROUP" };
-    harness.seenReleases.mark(harness.indexerId, belowCutoff.title);
-    harness.db
-      .prepare("UPDATE seen_releases SET first_seen_at = ? WHERE guid = ?")
-      .run(new Date(Date.now() - 31 * 60_000).toISOString(), belowCutoff.title);
     const service = movieService(harness, [belowCutoff]);
 
     const result = await service.autoSearchMovie(harness.itemId);
 
-    expect(result.grabbed).toBe(false);
-    expect(result.reason).toMatch(/quality profile/iu);
+    expect(result.grabbed).toBe(true);
+    expect(harness.grabs.length).toBe(1);
   });
 });
 

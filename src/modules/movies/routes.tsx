@@ -5,6 +5,8 @@ import type { MoviesDeps } from "../../core/modules";
 import { libraryFor } from "../../core/libraries";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
 import { blockedImports } from "../../core/downloads/blocked-import";
+import { todayFor } from "../../core/day";
+import { createWanted } from "../../core/releases/wanted";
 import { lastSearches } from "../../core/search-outcomes";
 import { hasModulePage, htmlPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
@@ -336,6 +338,16 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       }
 
       if (monitor) {
+        const states = createWanted({ db: context.db, settings: context.settings }).releaseStates(
+          [itemId],
+          todayFor(context.settings),
+        );
+        if (states.items.get(itemId) === "upcoming") {
+          return redirectWithFlash("/movies", {
+            type: "info",
+            message: `Added "${title}". It is not released until ${states.releaseDates.get(itemId) ?? ""}.`,
+          });
+        }
         const search = await service.autoSearchMovie(itemId);
         if (search.grabbed) {
           return redirectWithFlash("/movies", {

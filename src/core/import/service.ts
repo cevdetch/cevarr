@@ -24,6 +24,7 @@ import type { AlbumChoice, AlbumImporter } from "./audio/album";
 import { planPlacements, type PlacementPlan } from "./planner";
 import { readFileLanguages } from "./file-languages";
 import { executePlan, isTemporaryFile, type ImportFs } from "./executor";
+import { BetterFilesError, worsePlacements } from "./worse-files";
 
 export interface ImportFileCandidate {
   readonly path: string;
@@ -51,6 +52,8 @@ export interface ImportResult {
   readonly files: readonly ImportedFile[];
   /** Source video files the import placed from (for post-import cleanup). */
   readonly sourceFiles: readonly string[];
+  /** Files not taken because what is on disk is better. */
+  readonly leftOut: number;
 }
 
 export interface ImportSettings {
@@ -68,6 +71,10 @@ export interface ImportPipeline {
       readonly template?: string | null;
       /** How the admin gave the files of an album to its tracks. */
       readonly choice?: AlbumChoice;
+      /** Take files that are worse than those on disk too. */
+      readonly replaceBetter?: boolean;
+      /** Refuse rather than leave worse files out, so that the admin can be asked. */
+      readonly askFirst?: boolean;
     },
   ) => Promise<ImportResult>;
   /**
@@ -353,6 +360,33 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
     return plan;
   }
 
+  /** The plan without the files that are worse than what they would replace. */
+  async function keepBetter(
+    plan: PlacementPlan,
+    context: {
+      readonly item: ItemRow;
+      readonly module: LibraryModule;
+      readonly download: DownloadRow;
+      readonly askFirst: boolean;
+    },
+  ): Promise<{ readonly plan: PlacementPlan; readonly leftOut: number }> {
+    const { askFirst, ...subject } = context;
+    const worse = await worsePlacements(plan, {
+      ...subject,
+      db,
+      downloads,
+      exists: (file) => isPresent(fs, file),
+    });
+    if (worse.size === 0) {
+      return { plan, leftOut: 0 };
+    }
+    if (askFirst || worse.size === plan.placements.length) {
+      throw new BetterFilesError([...worse.values()], plan.placements.length);
+    }
+    const placements = plan.placements.filter((placement) => !worse.has(placement));
+    return { plan: { ...plan, placements }, leftOut: worse.size };
+  }
+
   async function runImport(
     downloadId: number,
     input: Parameters<ImportPipeline["importDownload"]>[1],
@@ -383,7 +417,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
     const rootFolder = rootFolderRow.path;
 
     const template = input.template ?? importSettings.template ?? null;
-    const plan =
+    const planned =
       libraryFor(module).media === "audio"
         ? await planAlbum(item, { ...input, rootFolder, mode: importSettings.mode })
         : planVideos({
@@ -394,6 +428,15 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
             rootFolder,
             template,
             mode: importSettings.mode,
+          });
+    const { plan, leftOut } =
+      input.replaceBetter === true || download.replaceBetter
+        ? { plan: planned, leftOut: 0 }
+        : await keepBetter(planned, {
+            item,
+            module,
+            download,
+            askFirst: input.askFirst === true,
           });
     const { importResult, removedPaths, copyReason } = await executePlan(plan, {
       db,
@@ -407,6 +450,8 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       releaseTitle: download.releaseTitle,
       episodeId: download.episodeId ?? null,
       settings: { template },
+      leftOut,
+      sourcePath: input.sourcePath,
     });
 
     if (copyReason !== null) {
@@ -441,6 +486,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       mode: importResult.mode,
       files: importResult.files,
       sourceFiles: importResult.sourceFiles,
+      leftOut,
     };
   }
 

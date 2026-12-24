@@ -60,6 +60,13 @@ const STATUS_TONES: Record<string, BadgeTone> = {
   deleted: "neutral",
 };
 
+/** Statuses a badge or a row words differently from their name. */
+const STATUS_WORDS: Record<string, string> = { upcoming: "not yet released" };
+
+export function statusWords(status: string): string {
+  return STATUS_WORDS[status] ?? status;
+}
+
 export function statusTone(status: string): BadgeTone {
   return STATUS_TONES[status.toLowerCase()] ?? "neutral";
 }
@@ -67,7 +74,7 @@ export function statusTone(status: string): BadgeTone {
 export function badge(status: string, label?: string): string {
   return asString(
     <span class={`badge badge--${statusTone(status)}`} data-badge-status={status.toLowerCase()}>
-      {escapeHtml(label ?? status)}
+      {escapeHtml(label ?? statusWords(status))}
     </span>,
   );
 }

@@ -167,6 +167,19 @@ export function parseRelease(title: string): ParsedRelease {
 /** "S01-S05" and the like: more than one season. */
 const SEASON_RANGE = /\bS\d{1,3}[ ._]?-[ ._]?S?\d{1,3}\b/iu;
 
+const SEASON_SPAN =
+  /(?<![\p{L}\d])(?:S|Seasons?[ ._-]*)(?<first>\d{1,3})[ ._]?(?:-|to)[ ._]?(?:S|Season[ ._]*)?(?<last>\d{1,3})(?![\p{L}\d])/iu;
+
+/** The first and last season of a name such as "S01-S05"; null without a span. */
+export function seasonSpan(name: string): readonly [number, number] | null {
+  const found = SEASON_SPAN.exec(name);
+  if (found === null) {
+    return null;
+  }
+  const [first, last] = [Number(found.groups?.first), Number(found.groups?.last)];
+  return [Math.min(first, last), Math.max(first, last)];
+}
+
 /** SxxEyy, with any further episodes of a multi-episode name. */
 const EPISODE_NAME =
   /(?<![\p{L}\d])S(?<season>\d{1,3})[ ._]?E(?<first>\d{1,3})(?<rest>(?:[ ._-]?E\d{1,3}|-(?:\d{1,3}x)?\d{1,3}(?![\dpi]))*)(?!\d)/giu;

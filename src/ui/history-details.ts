@@ -93,6 +93,12 @@ export function historyDetails(
         summary.push(`“${release}”`);
       }
       summary.push(...copyNote(data));
+      const leftOut = Number(data["leftOutCount"] ?? 0);
+      if (leftOut > 0) {
+        const from = dataString(data, "leftOutPath");
+        const where = from === undefined ? "" : `, still in ${from}`;
+        summary.push(`(left out as worse than on disk: ${String(leftOut)}${where})`);
+      }
       break;
     }
     case "upgrade": {

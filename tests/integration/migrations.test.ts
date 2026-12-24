@@ -80,14 +80,15 @@ describe("runMigrations", () => {
       "core:18:music",
       "core:19:original_language",
       "core:20:search_outcomes",
+      "core:21:replace_better",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(20);
+    expect(firstRun).toHaveLength(21);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(20);
+    expect(migrationCount(db)).toBe(21);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);

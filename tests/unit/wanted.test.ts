@@ -4,10 +4,14 @@ import {
   createDownloadRepository,
   APP_SETTINGS,
   createLibraryRepository,
+  createReleasesRepository,
   createSettingsService,
   createWanted,
+  type ItemStatus,
   runMigrations,
 } from "../../src/core";
+import { defaultProfileFor } from "../../src/core/releases/quality";
+import { type ComparedFile, isWorse } from "../../src/core/releases/wanted";
 import { createMediaFilesRepository } from "../../src/core/import/repository";
 import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
@@ -143,6 +147,83 @@ describe("a movie", () => {
   });
 });
 
+function movieReleased(releaseDate: string): { box: Library; id: number } {
+  const box = boot();
+  const id = box.addMovie("Film");
+  box.library.upsertMovie(id, {
+    itemId: id,
+    runtime: null,
+    releaseDate,
+    studio: "",
+    certification: "",
+  });
+  return { box, id };
+}
+
+describe("a movie before its release date", () => {
+  test("is upcoming, neither missing nor wanted", () => {
+    const { box, id } = movieReleased(FUTURE);
+
+    expect(box.statusOf(id)).toBe("upcoming");
+    expect(wantedFor(box.db).missing()).toEqual([]);
+    expect(wantedFor(box.db).targets(id)).toEqual([]);
+    expect(wantedFor(box.db).releaseStates([id], AIRED).items.get(id)).toBe("upcoming");
+  });
+
+  test("is upcoming when it is not monitored either", () => {
+    const { box, id } = movieReleased(FUTURE);
+    box.library.updateItemMonitor(id, false);
+
+    expect(box.statusOf(id)).toBe("upcoming");
+  });
+
+  test.each<[string, string, ItemStatus]>([
+    ["on the release day", "2026-03-15", "wanted"],
+    ["the day before", "2026-03-16", "upcoming"],
+    ["without a date", "", "wanted"],
+    ["in the release month", "2026-03", "wanted"],
+    ["before the release year", "2027", "upcoming"],
+  ])("%s", (_name, releaseDate, status) => {
+    const { box, id } = movieReleased(releaseDate);
+    const wanted = createWanted({
+      db: box.db,
+      settings: createSettingsService(box.db, APP_SETTINGS),
+      now: () => new Date("2026-03-15T12:00:00Z"),
+    });
+
+    expect(wanted.statuses([id]).get(id)).toBe(status);
+  });
+
+  test("stays as it is once it has a file", () => {
+    const { box, id } = movieReleased(FUTURE);
+    const releases = createReleasesRepository(box.db);
+    const profile = releases.createQualityProfile({
+      name: "2160p",
+      mediaType: "movies",
+      qualities: [
+        { resolution: "2160p", source: "BluRay" },
+        { resolution: "1080p", source: "WEB-DL" },
+      ],
+      codecPreference: [],
+      hdrPreference: [],
+      languages: [],
+      cutoff: 0,
+    });
+    releases.setItemQualityProfile(id, profile.id);
+    box.addFile(id, "Film.2020.1080p.WEB-DL.mkv");
+
+    expect(box.statusOf(id)).toBe("available");
+    expect(wantedFor(box.db).targets(id)).toHaveLength(1);
+  });
+
+  test("is downloading while a release of it is in flight", () => {
+    const { box, id } = movieReleased(FUTURE);
+    box.addDownload(id, "downloading");
+
+    expect(box.statusOf(id)).toBe("downloading");
+  });
+});
+
 describe("a series", () => {
   test("is wanted while any aired monitored episode has no file", () => {
     const { db, library, addFile, statusOf } = boot();
@@ -180,6 +261,57 @@ describe("a series", () => {
 
     expect(statusOf(id)).toBe("available");
     expect(wantedFor(db).missing()).toEqual([]);
+  });
+});
+
+function compared(quality: string | null, relativePath = "Film.mkv", language = ""): ComparedFile {
+  return { quality, relativePath, language, releaseTitle: null };
+}
+
+function worse(
+  next: ComparedFile,
+  current: ComparedFile,
+  languages: readonly string[] = [],
+): boolean {
+  const profile = { ...defaultProfileFor("movies"), languages };
+  return isWorse([next], [current], { profile, original: "en" });
+}
+
+describe("a release or file that is worse than what is on disk", () => {
+  test("is one of a lower quality, not an equal or a higher one", () => {
+    expect(worse(compared("1080p web-dl"), compared("1080p bluray"))).toBe(true);
+    expect(worse(compared("1080p web-dl"), compared("1080p web-dl"))).toBe(false);
+    expect(worse(compared("1080p bluray"), compared("1080p web-dl"))).toBe(false);
+  });
+
+  test("compares qualities outside the list by resolution, then source", () => {
+    expect(worse(compared("720p web-dl"), compared("1080p web-dl"))).toBe(true);
+    expect(worse(compared("1080p web-dl"), compared("720p web-dl"))).toBe(false);
+    expect(worse(compared("720p bluray"), compared("720p web-dl"))).toBe(false);
+  });
+
+  test("is not judged when the quality on disk is unknown or nothing is on disk", () => {
+    const profile = defaultProfileFor("movies");
+
+    expect(worse(compared("720p web-dl"), compared(null))).toBe(false);
+    expect(isWorse([compared("720p web-dl")], [], { profile, original: "en" })).toBe(false);
+  });
+
+  test("goes by the audio language first, then by quality", () => {
+    const german = (quality: string): ComparedFile => compared(quality, "Film.mkv", "de");
+    const languages = ["tr", "de"];
+    const turkish = compared("1080p web-dl", "Film.mkv", "tr");
+
+    expect(worse(german("1080p bluray"), turkish, languages)).toBe(true);
+    expect(worse(turkish, german("1080p bluray"), languages)).toBe(false);
+    expect(worse(german("1080p web-dl"), german("1080p bluray"), languages)).toBe(true);
+  });
+
+  test("goes by quality alone when the languages of a file were not read", () => {
+    const unread = { ...compared("1080p web-dl"), language: null };
+
+    expect(worse(compared("720p web-dl", "Film.mkv", "tr"), unread, ["tr"])).toBe(true);
+    expect(worse(compared("2160p web-dl", "Film.mkv", "en"), unread, ["tr"])).toBe(false);
   });
 });
 

@@ -17,6 +17,7 @@ import {
   escapeHtml,
   moduleHref,
   statusTone,
+  statusWords,
   episodeHref,
   episodeCode,
 } from "../html";
@@ -165,7 +166,8 @@ export function dashboardPage(options: DashboardPageOptions): string {
                     </span>
                     <span class="roll__title">{escapeHtml(item.title)}</span>
                     <span class="roll__meta">
-                      {item.year === null ? "—" : String(item.year)} · {escapeHtml(item.status)}
+                      {item.year === null ? "—" : String(item.year)} ·{" "}
+                      {escapeHtml(statusWords(item.status))}
                     </span>
                   </a>,
                 );

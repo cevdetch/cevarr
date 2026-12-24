@@ -197,6 +197,11 @@ function nothingWanted(
     ["missing", "not monitored", "not monitored"],
     ["upcoming", wantedAs === "item" ? "not released" : "not aired", ""],
   ];
+  const releaseDate = states.releaseDates.get(item.id);
+  const { media } = libraryFor(module);
+  if (media === "video" && states.items.get(item.id) === "upcoming") {
+    return because(`not released until ${releaseDate ?? ""}`);
+  }
   const tallies = reasons.flatMap(([state, short, alone]) => {
     const count = inScope.filter((entry) => entry === state).length;
     return count === 0 ? [] : [{ count, short, alone: alone === "" ? `${short} yet` : alone }];

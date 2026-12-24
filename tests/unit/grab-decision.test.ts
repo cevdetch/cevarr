@@ -764,3 +764,307 @@ describe("grab decision: translated titles", () => {
     expect(h.decision.plan("movies", [found, { ...found }]).grabs[0]?.fallbacks).toEqual([]);
   });
 });
+
+function refused(
+  { h, part }: { readonly h: Harness; readonly part?: Parameters<GrabDecision["rank"]>[2] },
+  itemId: number,
+  names: readonly string[],
+): string[] {
+  const ranked = h.decision.rank(
+    itemId,
+    names.map((name) => release(name)),
+    part,
+  );
+  return names.filter(
+    (name) => ranked.find((entry) => entry.release.title === name)?.refusal === "otherItem",
+  );
+}
+
+function namedFilm(h: Harness, title: string, others: readonly string[] = []): number {
+  const id = addItem(h, "movies", title);
+  const item = h.library.findItemById(id);
+  if (item === null) {
+    throw new Error("expected the film");
+  }
+  h.library.upsertItem({
+    ...item,
+    originalLanguage: "fr",
+    titles: others.map((name, index) => ({ language: `x${String(index)}`, title: name })),
+  });
+  return id;
+}
+
+describe("grab decision: another title in manual search", () => {
+  test("a name that goes on in unknown words may be another title, whatever its quality", () => {
+    const h = boot();
+    const id = namedFilm(h, "The Film");
+
+    const ranked = h.decision.rank(id, [
+      release("The.Film.Two.1080p.WEB-DL"),
+      release("The.Film.Two.480p.DVDRip"),
+    ]);
+
+    for (const entry of ranked) {
+      expect(entry).toMatchObject({
+        accepted: false,
+        refusal: "unsureTitle",
+        reason: expect.stringMatching(/^May be another title(?:; .+)?$/u) as string,
+      });
+    }
+  });
+
+  test("another film is turned down whatever its quality, with the reason", () => {
+    const h = boot();
+    const id = namedFilm(h, "The Film");
+
+    const [best, other] = h.decision.rank(id, [
+      release("Another.Film.1999.1080p.WEB-DL"),
+      release("The.Film.1999.1080p.WEB-DL"),
+    ]);
+
+    expect([best?.release.title, best?.accepted]).toEqual(["The.Film.1999.1080p.WEB-DL", true]);
+    expect(other).toMatchObject({ accepted: false, refusal: "otherItem", reason: "Another title" });
+    expect(
+      refused({ h }, id, [
+        "The.Film.Returns.1999.1080p.WEB-DL",
+        "Another.Film.720p",
+        "The.Film.Two",
+      ]),
+    ).toEqual(["The.Film.Returns.1999.1080p.WEB-DL", "Another.Film.720p"]);
+  });
+
+  test.each([
+    ["Le Fabuleux Destin d'Amélie Poulain", "Le.Fabuleux.Destin.d.Amelie.Poulain.1999"],
+    ["Amelie", "Amélie.1999"],
+    ["Amelie", "Amelie.From.Montmartre.1999"],
+    ["Amelie", "Amelie.From.Montmartre.AKA.Amelie.1999"],
+    ["Amelie", "Фильм / Amelie (1999)"],
+    ["Amelie", "[group] Amelie (1999)"],
+    ["Amelie", "www.Example.org - Amelie 1999"],
+    ["Amelie", "Amelie.1998"],
+    ["Amelie", "Amelie.2005"],
+    ["Amelie", "Amelie.1999.1080p.Remastered.2011"],
+    ["Fast & Furious", "Fast.and.Furious.1999"],
+    ["Fast and Furious", "Fast.&.Furious.1999"],
+    ["The Matrix", "Matrix.1999"],
+    ["Matrix", "The.Matrix.1999"],
+    ["1917", "1917.1999"],
+    ["1917", "1917"],
+    ["Blade Runner 2049", "Blade.Runner.2049.1999"],
+    ["Blade Runner 2049", "Blade.Runner.2049"],
+  ])("%s is named by %s", (title, name) => {
+    const h = boot();
+    const id = namedFilm(
+      h,
+      title,
+      ["Le Fabuleux Destin d'Amélie Poulain", "Amelie From Montmartre"].filter(() =>
+        title.startsWith("Amelie"),
+      ),
+    );
+
+    expect(refused({ h }, id, [`${name}.1080p.WEB-DL`])).toEqual([]);
+  });
+
+  test("a year in the title does not stand for the release year", () => {
+    const h = boot();
+    const id = namedFilm(h, "Blade Runner");
+
+    expect(refused({ h }, id, ["Blade.Runner.2049.2017.1080p.WEB-DL"])).toHaveLength(1);
+  });
+
+  test("a film of the title but another year comes last", () => {
+    const h = boot();
+    const id = namedFilm(h, "The Film");
+    const names = [
+      "The.Film.1960.1080p.WEB-DL",
+      "The.Film.2000.1080p.WEB-DL",
+      "The.Film.1999.1080p.WEB-DL.OLDER",
+    ];
+
+    const ranked = h.decision.rank(
+      id,
+      names.map((name) => release(name)),
+    );
+
+    expect(ranked.map((entry) => entry.release.title).at(-1)).toBe(names[0]);
+  });
+
+  test("a series search keeps to the title, the season and the episode", () => {
+    const h = boot();
+    const id = addSeries(h, [
+      { number: 1, tvdbNumber: 1 },
+      { number: 2, tvdbNumber: 2 },
+      { season: 2, number: 1 },
+    ]);
+    const names = [
+      "The.Show.S01E01.1080p.WEB-DL",
+      "Show.US.S01E01.1080p.WEB-DL",
+      "The.Show.2019.S01E01.1080p.WEB-DL",
+      "The.Show.S01E02.1080p.WEB-DL",
+      "The.Show.S02E01.1080p.WEB-DL",
+      "The.Show.S01.1080p.WEB-DL",
+      "The.Show.Season.2.1080p.WEB-DL",
+      "The.Show.S01-S05.1080p.WEB-DL",
+      "The.Show.S02-S05.1080p.WEB-DL",
+      "The.Show.Complete.Series.S01-S02.1080p.WEB-DL",
+      "The.Show.Complete.1080p.WEB-DL",
+      "[group] The Show - 1043 1080p WEB-DL",
+      "The.Show.1x01.1080p.WEB-DL",
+      "The.Other.Show.S01E01.1080p.WEB-DL",
+      "Other.Thing.1080p.WEB-DL",
+    ];
+    const others = ["The.Other.Show.S01E01.1080p.WEB-DL", "Other.Thing.1080p.WEB-DL"];
+    const first = h.library.findSeasonsBySeries(id).find((season) => season.seasonNumber === 1);
+
+    expect(refused({ h }, id, names)).toEqual(others);
+    expect(refused({ h, part: { field: "season", id: first?.id ?? 0 } }, id, names)).toEqual([
+      "The.Show.S02E01.1080p.WEB-DL",
+      "The.Show.Season.2.1080p.WEB-DL",
+      "The.Show.S02-S05.1080p.WEB-DL",
+      ...others,
+    ]);
+    expect(refused({ h, part: { field: "episode", id: episodeId(h, id, 2) } }, id, names)).toEqual([
+      "The.Show.S01E01.1080p.WEB-DL",
+      "Show.US.S01E01.1080p.WEB-DL",
+      "The.Show.2019.S01E01.1080p.WEB-DL",
+      "The.Show.S02E01.1080p.WEB-DL",
+      "The.Show.Season.2.1080p.WEB-DL",
+      "The.Show.S02-S05.1080p.WEB-DL",
+      "The.Show.1x01.1080p.WEB-DL",
+      ...others,
+    ]);
+  });
+});
+
+/** A monitored film under a 2160p cutoff, with 1080p below it. */
+function strictFilm(globalDelay = 0): { h: Harness; id: number } {
+  const h = boot();
+  const id = addItem(h, "movies", "The Film");
+  h.settings.set("downloads.delayMinutes", String(globalDelay));
+  strictMovieProfile(h.releases, { itemId: id });
+  return { h, id };
+}
+
+const BELOW = "The.Film.1999.1080p.WEB-DL";
+const AT_CUTOFF = "The.Film.1999.2160p.BluRay";
+
+function failedStandIn(h: Harness, id: number, found: readonly string[]): string | null {
+  const failed = "The.Film.1999.2160p.BluRay-FAILED";
+  addDownload(h, id, { title: failed, status: "failed" });
+  const best = h.decision.replacement(id, {
+    currentTitle: failed,
+    releases: found.map((name) => release(name)),
+    excludeTitles: new Set<string>(),
+  });
+  return best?.title ?? null;
+}
+
+describe("grab decision: below the cutoff with nothing on disk", () => {
+  test("is grabbed at once without a delay, unless one at the cutoff can be", () => {
+    const { h } = strictFilm();
+
+    const alone = [release(BELOW)];
+    const both = [...alone, release(AT_CUTOFF)];
+
+    expect(titles(h.decision.plan("movies", alone))).toEqual([BELOW]);
+    expect(titles(h.decision.plan("movies", both))).toEqual([AT_CUTOFF]);
+  });
+
+  test("keeps the other releases below the cutoff as fallbacks", () => {
+    const { h } = strictFilm();
+
+    const found = [release(`${BELOW}-A`), release(`${BELOW}-B`)];
+
+    const [grab] = h.decision.plan("movies", found).grabs;
+
+    expect(grab?.fallbacks).toHaveLength(1);
+  });
+
+  test("is not grabbed again while the download is in flight, and is upgraded later", () => {
+    const { h, id } = strictFilm();
+    addDownload(h, id, { title: BELOW, status: "downloading" });
+    const found = [release(`${BELOW}-AGAIN`), release(AT_CUTOFF)];
+    expect(h.decision.plan("movies", found).grabs).toEqual([]);
+
+    h.db.query("UPDATE downloads SET status = 'imported'").run();
+    addFile(h, id, { name: "a.mkv", quality: "1080p WEB-DL" });
+
+    expect(h.decision.plan("movies", [release(`${BELOW}-AGAIN`)]).grabs).toEqual([]);
+    expect(titles(h.decision.plan("movies", found))).toEqual([AT_CUTOFF]);
+  });
+
+  test("stands in for a failed download, once any delay has passed", () => {
+    const { h, id } = strictFilm();
+    expect(failedStandIn(h, id, [BELOW])).toBe(BELOW);
+    expect(failedStandIn(h, id, [BELOW, AT_CUTOFF])).toBe(AT_CUTOFF);
+
+    h.settings.set("downloads.delayMinutes", "30");
+    expect(failedStandIn(h, id, [BELOW])).toBeNull();
+    h.seenReleases.mark(h.lowId, BELOW);
+    age(h, BELOW, 31);
+    expect(failedStandIn(h, id, [BELOW])).toBe(BELOW);
+  });
+
+  test("does not stand in when there is a file", () => {
+    const { h, id } = strictFilm();
+    addFile(h, id, { name: "a.mkv", quality: "1080p WEB-DL" });
+
+    expect(failedStandIn(h, id, [BELOW])).toBeNull();
+  });
+
+  test("is accepted in manual search for a film without a file, delay or not", () => {
+    const { h, id } = strictFilm(30);
+
+    expect(h.decision.rank(id, [release(BELOW)])[0]).toMatchObject({
+      accepted: true,
+      reason: null,
+      refusal: null,
+    });
+
+    addFile(h, id, { name: "a.mkv", quality: "1080p WEB-DL" });
+    expect(h.decision.rank(id, [release(BELOW)])[0]).toMatchObject({
+      accepted: false,
+      reason: "Below quality cutoff",
+      refusal: "profile",
+    });
+  });
+
+  test("is judged in a series by the episodes a release holds, or the asked one", () => {
+    const h = boot();
+    const id = addSeries(h, [
+      { number: 1 },
+      { number: 2 },
+      { season: 2, number: 1 },
+      { season: 3, number: 1 },
+    ]);
+    addFile(h, id, { name: "The.Show.S01E01.mkv", quality: "1080p BluRay", episodes: [1] });
+    addFile(h, id, { name: "The.Show.S02E01.mkv", quality: "1080p BluRay" });
+    const onDisk = h.db.query<{ id: number }, []>("SELECT max(id) AS id FROM media_files").get();
+    const seasons = h.library.findSeasonsBySeries(id);
+    const seasonId = (number: number): number =>
+      seasons.find((season) => season.seasonNumber === number)?.id ?? 0;
+    const second = h.library
+      .findEpisodesBySeries(id)
+      .find((episode) => episode.seasonId === seasonId(2));
+    h.mediaFiles.linkEpisode({ mediaFileId: onDisk?.id ?? 0, episodeId: second?.id ?? 0 });
+
+    const held = "The.Show.S01E01.720p.WEB-DL";
+    const lacking = "The.Show.S01E02.720p.WEB-DL";
+    const partly = "The.Show.S01.720p.WEB-DL";
+    const complete = "The.Show.S02.720p.WEB-DL";
+    const span = "The.Show.S02-S03.720p.WEB-DL";
+    const unknown = "The.Show.Complete.720p.WEB-DL";
+    const found = [held, lacking, partly, complete, span, unknown].map((name) => release(name));
+    const accepted = (part?: Parameters<GrabDecision["rank"]>[2]): string[] =>
+      h.decision
+        .rank(id, found, part)
+        .flatMap((entry) => (entry.accepted ? [entry.release.title] : []))
+        .toSorted();
+
+    expect(accepted()).toEqual([partly, lacking, span].toSorted());
+    expect(accepted({ field: "season", id: seasonId(1) })).toEqual([partly, lacking].toSorted());
+    expect(accepted({ field: "episode", id: episodeId(h, id, 2) })).toEqual(
+      [partly, lacking].toSorted(),
+    );
+  });
+});

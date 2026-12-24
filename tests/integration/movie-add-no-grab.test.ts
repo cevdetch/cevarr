@@ -44,6 +44,13 @@ const FAKE_TMDB_MOVIE = {
   certification: "R",
 };
 
+/** The release date the fake TMDB gives the film. */
+let { releaseDate } = FAKE_TMDB_MOVIE;
+
+afterEach(() => {
+  ({ releaseDate } = FAKE_TMDB_MOVIE);
+});
+
 const fakeFetch = (async (_input: Request | URL | string): Promise<Response> => {
   const urlString = _input instanceof Request ? _input.url : String(_input);
   if (urlString.includes("/search/movie")) {
@@ -67,7 +74,7 @@ const fakeFetch = (async (_input: Request | URL | string): Promise<Response> => 
       JSON.stringify({
         id: FAKE_TMDB_MOVIE.id,
         title: FAKE_TMDB_MOVIE.title,
-        release_date: FAKE_TMDB_MOVIE.releaseDate,
+        release_date: releaseDate,
         overview: FAKE_TMDB_MOVIE.overview,
         poster_path: FAKE_TMDB_MOVIE.posterPath,
         runtime: FAKE_TMDB_MOVIE.runtime,
@@ -183,6 +190,35 @@ function decodeFlash(response: Response): { type: string; message: string; actio
 }
 
 describe("movie add without a grab", () => {
+  test("says when an unreleased film comes out, as information", async () => {
+    releaseDate = "2999-03-31";
+    const app = bootMoviesWithoutIndexer();
+    const get = async (address: string): Promise<string> => {
+      const response = await app.handle(new Request(`http://localhost${address}`));
+      return response.text();
+    };
+
+    const added = decodeFlash(await postConfigure(app, "true"));
+    const pressed = decodeFlash(
+      await app.handle(new Request("http://localhost/movies/1/auto-search", { method: "POST" })),
+    );
+
+    expect(added).toEqual({
+      type: "info",
+      message: 'Added "The Matrix". It is not released until 2999-03-31.',
+    });
+    expect(pressed).toEqual({
+      type: "info",
+      message: "Nothing wanted here: not released until 2999-03-31.",
+    });
+    for (const html of await Promise.all([get("/movies"), get("/movies/1")])) {
+      expect(html).toContain("not yet released");
+      expect(html).not.toContain('data-badge-status="missing"');
+    }
+    expect(await get("/movies?filter=missing")).not.toContain('href="/movies/1"');
+    expect(await get("/movies?filter=wanted")).not.toContain('href="/movies/1"');
+  });
+
   test("monitored add with no indexer flashes an error, never a success", async () => {
     const app = bootMoviesWithoutIndexer();
 

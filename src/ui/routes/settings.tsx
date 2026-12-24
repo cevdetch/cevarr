@@ -653,9 +653,9 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
             value={String(delayMinutes)}
           />
           <p class="form__hint">
-            0 = off. Fallback wait for below-cutoff releases whose quality rung has no delay of its
-            own in its quality profile. A release is only grabbed as a stopgap after it has been
-            available this long.
+            0 = no wait. Wait for below-cutoff releases whose quality rung has no delay of its own
+            in its quality profile. With no file and nothing at the cutoff, a release below it is
+            grabbed once it has been available this long.
           </p>
         </div>
         <div class="form__actions">
@@ -1085,7 +1085,7 @@ export function qualityProfilesSettings(db: Database): string {
       <p class="text-muted">
         A profile is an ordered ladder of qualities plus the audio languages to look for. The
         quality cutoff stops upgrades once a file reaches that quality. A release below it is
-        grabbed on its own only after a delay, when there is no file.
+        grabbed on its own only when there is no file, after its delay if it has one.
       </p>
       <form method="post" action="/settings/quality-profiles" class="form form--wide mt-4">
         <div class="form__field">

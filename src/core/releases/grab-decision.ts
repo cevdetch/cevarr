@@ -1,6 +1,7 @@
 /* eslint-disable import/max-dependencies -- the choice draws on library, files, downloads and releases */
 import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../core-settings";
+import { todayFor } from "../day";
 import { infoHashFromLink, normalizeInfoHash } from "../downloads/qbittorrent";
 import type { DownloadRepository } from "../downloads/types";
 import type { IndexerRegistry } from "../indexers/registry";
@@ -12,7 +13,7 @@ import type { SettingsService } from "../settings";
 import { createMusicRepository } from "../music/repository";
 import { translateEpisode } from "./matcher";
 import { createReleaseMatcher, type ReleaseMatcher } from "./matching";
-import { namedEpisodes, parseRelease } from "./parser";
+import { namedEpisodes, seasonSpan, parseRelease } from "./parser";
 import { defaultProfileFor, effectiveDelayMinutes } from "./quality";
 import { REASON_BELOW_CUTOFF, rankReleases } from "./ranking";
 import type { ReleasesRepository } from "./repository";
@@ -72,9 +73,8 @@ export interface GrabDecision {
   ) => GrabPlan;
   /**
    * All releases ranked under the item's profile, for manual search. No wanted
-   * check; a release that is not the album is turned down with the reason.
-   * A release the profile turns down that is for something else than the item,
-   * or than the asked part of it, is marked as such.
+   * check. A release for another title, or for another season or episode than
+   * the asked one, is turned down whatever its quality.
    */
   readonly rank: (
     itemId: number,
@@ -139,11 +139,35 @@ export function releaseGuid(release: Release): string {
   return release.guid ?? release.infohash ?? release.title;
 }
 
-/** Refused for being something else, which no override changes; a blocked release stays blocked. */
-function turnedDown(entry: RankedRelease, reason: string): RankedRelease {
-  return entry.refusal === "blocklisted"
-    ? entry
-    : { ...entry, accepted: false, reason, refusal: "otherItem" };
+/** False for a film release dated more than a year from the film. */
+function yearNear(item: ItemRow, release: Release): boolean {
+  const { year } = parseRelease(release.title);
+  return (
+    item.module !== "movies" ||
+    item.year === null ||
+    year === null ||
+    Math.abs(year - item.year) <= 1
+  );
+}
+
+/**
+ * Refused for being something else, which no override changes unless it cannot
+ * be told; a blocked release stays blocked.
+ */
+function turnedDown(
+  entry: RankedRelease,
+  reason: string,
+  refusal: "otherItem" | "unsureTitle" = "otherItem",
+): RankedRelease {
+  return entry.refusal === "blocklisted" ? entry : { ...entry, accepted: false, reason, refusal };
+}
+
+/** The episodes of a season, by TVDB numbering where the series has it. */
+function seasonEpisodes(series: Series, season: number): Series["episodes"] {
+  const byTvdb = series.episodes.filter((episode) => episode.tvdbSeasonNumber === season);
+  return byTvdb.length > 0
+    ? byTvdb
+    : series.episodes.filter((episode) => series.seasonNumbers.get(episode.seasonId) === season);
 }
 
 /** The episodes a season pack or an episode release holds; empty when any of them is unknown. */
@@ -154,10 +178,7 @@ function episodesHeld(series: Series, title: string): Series["episodes"] {
   }
   const { season, episodes } = named;
   if (episodes.length === 0) {
-    const byTvdb = series.episodes.filter((episode) => episode.tvdbSeasonNumber === season);
-    return byTvdb.length > 0
-      ? byTvdb
-      : series.episodes.filter((episode) => series.seasonNumbers.get(episode.seasonId) === season);
+    return seasonEpisodes(series, season);
   }
   const held = episodes.flatMap(
     (number) =>
@@ -171,20 +192,92 @@ function episodesHeld(series: Series, title: string): Series["episodes"] {
   return held.length === episodes.length ? held : [];
 }
 
-/** Whether a release is for the part of the series, or for the series at all without one. */
-function fitsSeries(series: Series, title: string, part: ItemPart | undefined): boolean {
-  const held = episodesHeld(series, title);
-  if (part === undefined) {
-    return held.length > 0;
+/** "Season.2" is read as "Season 2". */
+function spaced(title: string): string {
+  return namedEpisodes(title) === null ? title.replaceAll(/[._]+/gu, " ") : title;
+}
+
+/** The episodes a release holds, a span of seasons included; empty when not known. */
+export function contentsOf(series: Series, title: string): Series["episodes"] {
+  const span = seasonSpan(title);
+  if (span === null) {
+    return episodesHeld(series, spaced(title));
   }
-  if (part.field === "episode") {
-    return held.some((episode) => episode.id === part.id);
+  const [first, last] = span;
+  return Array.from({ length: last - first + 1 }, (_, index) =>
+    seasonEpisodes(series, first + index),
+  ).flat();
+}
+
+/**
+ * Whether a release is for the season or episode asked for; null when its name
+ * tells neither.
+ */
+function fitsPart(series: Series, title: string, part: ItemPart): boolean | null {
+  const asked = series.episodes.filter(
+    (episode) => (part.field === "episode" ? episode.id : episode.seasonId) === part.id,
+  );
+  const isAsked = (episode: Series["episodes"][number] | null): boolean =>
+    episode !== null && asked.some((entry) => entry.id === episode.id);
+  const span = seasonSpan(title);
+  if (span !== null) {
+    const [first, last] = span;
+    return asked
+      .flatMap((episode) => [episode.tvdbSeasonNumber, series.seasonNumbers.get(episode.seasonId)])
+      .some((season) => typeof season === "number" && season >= first && season <= last);
   }
-  // A pack may reach into another library season; named episodes may not.
-  const inSeason = held.filter((episode) => episode.seasonId === part.id);
-  return (
-    inSeason.length > 0 &&
-    (namedEpisodes(title)?.episodes.length === 0 || inSeason.length === held.length)
+  const read = spaced(title);
+  const named = namedEpisodes(read);
+  if (named === null) {
+    return null;
+  }
+  if (named.episodes.length === 0) {
+    return episodesHeld(series, read).some((episode) => isAsked(episode));
+  }
+  return named.episodes.some((number) =>
+    isAsked(
+      translateEpisode({
+        episodes: series.episodes,
+        seasonNumbers: series.seasonNumbers,
+        releaseSeason: named.season,
+        releaseEpisode: number,
+      }),
+    ),
+  );
+}
+
+/** Lifts a refusal that does not hold for the item. */
+type Allowed = (entry: RankedRelease) => RankedRelease;
+
+/** A release as a search for one season or episode sees it. */
+function forPart(
+  series: Series,
+  entry: RankedRelease,
+  { part, allowed }: { readonly part: ItemPart; readonly allowed: Allowed },
+): RankedRelease {
+  const fits = fitsPart(series, entry.release.title, part);
+  if (fits === false) {
+    return turnedDown(entry, `Another ${part.field}`);
+  }
+  // A name that tells no episode is not offered against the profile for one.
+  return fits === null && entry.refusal === "profile"
+    ? turnedDown(entry, entry.reason ?? "")
+    : allowed(entry);
+}
+
+/** Allowed by the profile in all but the cutoff. */
+function isBelowCutoff({ reason, audio }: RankedRelease): boolean {
+  return reason === REASON_BELOW_CUTOFF && audio !== null;
+}
+
+/** A sort keeps the order of equals: a wrong year only comes last. */
+function yearFirst(
+  matcher: ReleaseMatcher,
+  item: ItemRow,
+  found: readonly Release[],
+): readonly Release[] {
+  return found.toSorted(
+    (left, right) => Number(matcher.yearFits(item, right)) - Number(matcher.yearFits(item, left)),
   );
 }
 
@@ -280,6 +373,57 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     return firstSeen === null ? 0 : (now().getTime() - new Date(firstSeen).getTime()) / 60_000;
   }
 
+  /** Allowed releases below the cutoff, best first: those to take now, else one to wait for. */
+  function belowCutoff(
+    ranked: readonly RankedRelease[],
+    {
+      profile,
+      globalDelay,
+      rows,
+    }: {
+      readonly profile: QualityProfile;
+      readonly globalDelay: number;
+      readonly rows: readonly IndexerRow[];
+    },
+  ): {
+    readonly ready: readonly Release[];
+    readonly waiting: GrabPlan["held"][number] | undefined;
+  } {
+    const found = ranked
+      .filter((entry) => isBelowCutoff(entry))
+      .map(({ release, qualityIndex }) => ({
+        release,
+        delayMinutes: effectiveDelayMinutes(profile, qualityIndex, globalDelay),
+      }));
+    const ready = found.filter(({ release, delayMinutes }) => {
+      const indexerId = rows.find((row) => row.name === release.indexer)?.id ?? null;
+      return delayMinutes === 0 || ageMinutes(release, indexerId) >= delayMinutes;
+    });
+    return {
+      ready: ready.map((entry) => entry.release),
+      waiting: ready.length === 0 ? found[0] : undefined,
+    };
+  }
+
+  /** Whether what is asked for, or anything the release holds of a series, has no file. */
+  function lacksFile(
+    item: ItemRow,
+    series: Series | null,
+    { title, part }: { readonly title: string; readonly part: ItemPart | undefined },
+  ): boolean {
+    const states = wanted.releaseStates([item.id], todayFor(settings, now()));
+    if (series === null) {
+      const state = states.items.get(item.id);
+      return state !== undefined && state !== "have";
+    }
+    const ids =
+      part?.field === "episode" ? [part.id] : contentsOf(series, title).map(({ id }) => id);
+    return ids.some((id) => {
+      const state = states.episodes.get(id);
+      return state !== undefined && state !== "have";
+    });
+  }
+
   function plan(
     module: LibraryModule,
     found: readonly Release[],
@@ -329,36 +473,21 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       );
       const planned = grab(
         target,
-        acceptable
-          .map((entry) => entry.release)
-          // A sort keeps the order of equals: a wrong year only comes last.
-          .toSorted(
-            (left, right) =>
-              Number(matcher.yearFits(item, right)) - Number(matcher.yearFits(item, left)),
-          ),
+        yearFirst(
+          matcher,
+          item,
+          acceptable.map((entry) => entry.release),
+        ),
       );
       if (planned || target.upgradeFrom !== null) {
         continue;
       }
 
-      // Stopgap: a below-cutoff release for a missing file, once delayed long enough.
-      const stopgaps = ranked
-        .filter((entry) => entry.reason === REASON_BELOW_CUTOFF && entry.audio !== null)
-        .map((entry) => ({
-          release: entry.release,
-          delayMinutes: effectiveDelayMinutes(profile, entry.qualityIndex, globalDelay),
-        }))
-        .filter((entry) => entry.delayMinutes > 0);
-      const aged = stopgaps.filter(
-        (entry) =>
-          ageMinutes(entry.release, indexerIdFor(entry.release.indexer)) >= entry.delayMinutes,
-      );
-      const stopgapPlanned = grab(
-        target,
-        aged.map((entry) => entry.release),
-      );
-      if (!stopgapPlanned && stopgaps[0] !== undefined) {
-        held.push(stopgaps[0]);
+      // Nothing on disk: a release below the cutoff, once any delay has passed.
+      const { ready, waiting } = belowCutoff(ranked, { profile, globalDelay, rows });
+      const stopgapPlanned = grab(target, yearFirst(matcher, item, ready));
+      if (!stopgapPlanned && waiting !== undefined) {
+        held.push(waiting);
       }
     }
     return { grabs, held };
@@ -375,23 +504,40 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     }
     const matcher = createReleaseMatcher({ music, library, releases });
     const series = isByEpisode(item) ? loadSeries(library, item.id) : null;
-    const isItem = (release: Release): boolean =>
-      matcher.names(item, release) && (series === null || fitsSeries(series, release.title, part));
-    const video = isLibraryModule(item.module) && libraryFor(item.module).media === "video";
+    /** Below the cutoff is no reason to refuse what there is no file of. */
+    const allowed = (entry: RankedRelease): RankedRelease =>
+      isBelowCutoff(entry) && lacksFile(item, series, { title: entry.release.title, part })
+        ? { ...entry, accepted: true, reason: null, refusal: null }
+        : entry;
     return rankUnder(item, found, {
       blocklisted: blocklist(),
       rows: indexers.enabled(),
     })
       .map((entry): RankedRelease => {
-        const reason = matcher.refusal(item, entry.release);
-        if (reason !== null) {
-          return turnedDown(entry, reason);
+        const refusal = matcher.refusal(item, entry.release);
+        if (refusal !== null && !refusal.unsure) {
+          return turnedDown(entry, refusal.reason);
         }
-        const elsewhere =
-          video && entry.refusal === "profile" && !isItem(entry.release) ? entry.reason : null;
-        return elsewhere === null ? entry : turnedDown(entry, elsewhere);
+        const judged =
+          series === null || part === undefined
+            ? allowed(entry)
+            : forPart(series, entry, { part, allowed });
+        return refusal === null || judged.refusal === "otherItem"
+          ? judged
+          : turnedDown(
+              judged,
+              // The profile's own reason counts as well, as both can be overridden.
+              [refusal.reason, judged.refusal === "profile" ? judged.reason : null]
+                .filter((reason) => reason !== null)
+                .join("; "),
+              "unsureTitle",
+            );
       })
-      .toSorted((left, right) => Number(right.accepted) - Number(left.accepted));
+      .toSorted(
+        (left, right) =>
+          Number(right.accepted) - Number(left.accepted) ||
+          Number(yearNear(item, right.release)) - Number(yearNear(item, left.release)),
+      );
   }
 
   function releasesByEpisode(
@@ -449,13 +595,19 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       ? episodeIdFor(loadSeries(library, item.id), currentTitle)
       : null;
     const target = wanted.targets(item.id).find((entry) => entry.episodeId === episodeId);
-    const best = ranked.find(
-      (entry) =>
-        entry.accepted &&
-        (entry.release.link ?? "") !== "" &&
-        (target === undefined || improves(entry, target, profile)),
+    const linked = ranked.filter((entry) => (entry.release.link ?? "") !== "");
+    const best = linked.find(
+      (entry) => entry.accepted && (target === undefined || improves(entry, target, profile)),
     );
-    return best?.release ?? null;
+    if (best !== undefined) {
+      return best.release;
+    }
+    if (target === undefined || target.upgradeFrom !== null) {
+      return null;
+    }
+    const { delayMinutes: globalDelay } = readCoreSettings(settings);
+    const { ready } = belowCutoff(linked, { profile, globalDelay, rows: indexers.enabled() });
+    return ready[0] ?? null;
   }
 
   return {

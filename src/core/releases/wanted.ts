@@ -12,17 +12,19 @@ import type { SettingsService } from "../settings";
 import { filesStanding } from "./audio-standing";
 import { translateEpisode } from "./matcher";
 import { namedEpisodes, qualityOf } from "./parser";
-import { defaultProfileFor, findQuality } from "./quality";
+import { MUSIC_QUALITIES } from "./music-quality";
+import { absoluteRank, defaultProfileFor, findQuality, resolutionRank } from "./quality";
 import { createReleasesRepository } from "./repository";
 import { parseQualityFor, parseReleaseFor } from "./rules";
-import type { QualityProfile, RankedRelease } from "./types";
+import type { Quality, QualityProfile, RankedRelease } from "./types";
 
 /**
  * Wanted: monitored and missing. Missing: aired or released, and without a
  * file. Downloading: a file it lacks is in flight. Available: has files, and
- * nothing it lacks is wanted.
+ * nothing it lacks is wanted. Upcoming: a movie that is not released yet and has
+ * no file.
  */
-export type ItemStatus = "available" | "downloading" | "wanted" | "missing";
+export type ItemStatus = "available" | "downloading" | "wanted" | "missing" | "upcoming";
 
 export interface ItemStanding {
   readonly status: ItemStatus;
@@ -63,6 +65,206 @@ export function improves(
   );
 }
 
+/** A file on disk, or one that would replace it. */
+export interface ComparedFile {
+  readonly quality: string | null;
+  readonly relativePath: string;
+  /** As stored for a file: see FileAudio. */
+  readonly language: string | null;
+  /** The title of the release it comes from. */
+  readonly releaseTitle: string | null;
+  /** The name a file of an import arrived under, when it is to be renamed. */
+  readonly fileName?: string;
+}
+
+/**
+ * Ladder indexes of what a file's quality and its release title say, -1 for
+ * one outside the ladder; empty when neither is known.
+ */
+function ladderIndexes(
+  { quality, relativePath, releaseTitle }: Omit<ComparedFile, "language">,
+  profile: QualityProfile,
+): readonly number[] {
+  const { mediaType } = profile;
+  const own =
+    quality === null
+      ? qualityOf(parseReleaseFor(mediaType, path.basename(relativePath)))
+      : parseQualityFor(mediaType, quality);
+  // The quality of an audio file is measured, so its title cannot know better.
+  if (libraryFor(mediaType).media === "audio" && own !== null) {
+    return [findQuality(profile, own)];
+  }
+  const released =
+    releaseTitle === null ? null : qualityOf(parseReleaseFor(mediaType, releaseTitle));
+  return [own, released].flatMap((entry) => (entry === null ? [] : [findQuality(profile, entry)]));
+}
+
+/** A quality and its place in the profile's list, -1 outside it. */
+interface Placed {
+  readonly quality: Quality;
+  readonly index: number;
+}
+
+/** Two listed qualities go by the list; otherwise resolution and then source decide. */
+function isLower(left: Placed, right: Placed, profile: QualityProfile): boolean {
+  if (left.index !== -1 && right.index !== -1) {
+    return left.index > right.index;
+  }
+  if (libraryFor(profile.mediaType).media !== "audio") {
+    return absoluteRank(left.quality) > absoluteRank(right.quality);
+  }
+  const rank = ({ quality }: Placed): number => {
+    const index = findQuality({ ...profile, qualities: MUSIC_QUALITIES }, quality);
+    return index === -1 ? MUSIC_QUALITIES.length : index;
+  };
+  return rank(left) > rank(right);
+}
+
+/** The best of these; null when there are none. */
+function bestOf(qualities: readonly Placed[], profile: QualityProfile): Placed | null {
+  let kept: Placed | null = null;
+  for (const next of qualities) {
+    if (kept === null || isLower(kept, next, profile)) {
+      kept = next;
+    }
+  }
+  return kept;
+}
+
+/**
+ * Whether there is some quality that a smaller share of the incoming tracks
+ * reaches than of those on disk, as when the best or the worst track drops.
+ */
+function smallerShare(
+  next: readonly Placed[],
+  current: readonly Placed[],
+  profile: QualityProfile,
+): boolean {
+  const reaching = (tracks: readonly Placed[], mark: Placed): number =>
+    tracks.filter((track) => !isLower(track, mark, profile)).length;
+  return current.some(
+    (mark) => reaching(next, mark) * current.length < reaching(current, mark) * next.length,
+  );
+}
+
+/** What a file says of itself, and what the release it comes from says. */
+function qualitiesSaid(
+  { quality, relativePath, releaseTitle }: ComparedFile,
+  { mediaType }: QualityProfile,
+): { readonly own: Quality | null; readonly released: Quality | null } {
+  return {
+    own:
+      quality === null
+        ? qualityOf(parseReleaseFor(mediaType, path.basename(relativePath)))
+        : parseQualityFor(mediaType, quality),
+    released: releaseTitle === null ? null : qualityOf(parseReleaseFor(mediaType, releaseTitle)),
+  };
+}
+
+function onLadder(quality: Quality | null, profile: QualityProfile): Placed | null {
+  return quality === null ? null : { quality, index: findQuality(profile, quality) };
+}
+
+/** The quality of a file on disk: the better of what it and its release say. */
+function heldQuality(file: ComparedFile, profile: QualityProfile): Placed | null {
+  const { own, released } = qualitiesSaid(file, profile);
+  // The quality of an audio file is measured, so its title cannot know better.
+  if (libraryFor(profile.mediaType).media === "audio" && own !== null) {
+    return onLadder(own, profile);
+  }
+  const said = [own, released].flatMap((quality) => onLadder(quality, profile) ?? []);
+  return bestOf(said, profile);
+}
+
+/**
+ * The quality of a file of an import. The release is believed unless the file
+ * names a lower resolution: what is inside often says WEB where the release
+ * says WEB-DL.
+ */
+function arrivingQuality(file: ComparedFile, profile: QualityProfile): Placed | null {
+  const { own, released } = qualitiesSaid(file, profile);
+  if (libraryFor(profile.mediaType).media === "audio") {
+    return onLadder(own ?? released, profile);
+  }
+  if (released === null) {
+    return onLadder(own, profile);
+  }
+  const name = path.basename(file.fileName ?? file.relativePath);
+  const resolution = own?.resolution ?? parseReleaseFor(profile.mediaType, name).resolution;
+  const lower =
+    resolution !== null && resolutionRank(resolution) > resolutionRank(released.resolution);
+  return onLadder(lower ? (own ?? { resolution, source: released.source }) : released, profile);
+}
+
+/** Why a replacement loses something: it is worse, or its quality cannot be read. */
+export type Loss = "worse" | "unread";
+
+/**
+ * What putting `next` in the place of `current` loses: a worse audio language,
+ * or the same one in a lower quality, or a known quality for an unknown one.
+ * Null when nothing is lost. A language that cannot be judged leaves only the
+ * quality to compare.
+ */
+export function lossOf(
+  next: readonly ComparedFile[],
+  current: readonly ComparedFile[],
+  { profile, original }: { readonly profile: QualityProfile; readonly original: string | null },
+): Loss | null {
+  if (next.length === 0 || current.length === 0) {
+    return null;
+  }
+  const audio = libraryFor(profile.mediaType).media === "audio";
+  // A file nothing can be told of, such as an extra, does not stand for the others.
+  const known = current.flatMap((file) => heldQuality(file, profile) ?? []);
+  // Nobody speaks on an album.
+  const choice = { languages: audio ? [] : profile.languages, original };
+  const standingOf = (files: readonly ComparedFile[]): number | null =>
+    filesStanding(
+      choice,
+      files.map(({ language, relativePath, releaseTitle }) => ({
+        language,
+        name: path.basename(relativePath),
+        releaseTitle,
+      })),
+    );
+  // Tracks that cannot be read leave the language to the release, as when it was grabbed.
+  const nextStanding = standingOf(
+    next.map((file) =>
+      file.releaseTitle === null ? file : { ...file, language: file.language ?? "" },
+    ),
+  );
+  // The language of a file counts whether or not its quality is known.
+  const telling = current.filter(
+    (file) => heldQuality(file, profile) !== null || standingOf([file]) !== null,
+  );
+  const currentStanding = standingOf(telling.length === 0 ? current : telling);
+  if (nextStanding !== null && currentStanding !== null && nextStanding !== currentStanding) {
+    return nextStanding > currentStanding ? "worse" : null;
+  }
+  if (known.length === 0) {
+    return null;
+  }
+  const arriving = next.map((file) => arrivingQuality(file, profile));
+  if (arriving.includes(null)) {
+    return "unread";
+  }
+  const coming = arriving.flatMap((quality) => quality ?? []);
+  if (audio) {
+    return smallerShare(coming, known, profile) ? "worse" : null;
+  }
+  const after = bestOf(coming, profile);
+  const before = bestOf(known, profile);
+  return after !== null && before !== null && isLower(after, before, profile) ? "worse" : null;
+}
+
+export function isWorse(
+  next: readonly ComparedFile[],
+  current: readonly ComparedFile[],
+  context: { readonly profile: QualityProfile; readonly original: string | null },
+): boolean {
+  return lossOf(next, current, context) !== null;
+}
+
 /** Where one episode or album stands against what is on disk. */
 export type ReleaseState = "have" | "downloading" | "missing" | "upcoming";
 
@@ -71,6 +273,8 @@ export interface ReleaseStates {
   readonly episodes: ReadonlyMap<number, ReleaseState>;
   /** By item id, for items wanted as a whole. */
   readonly items: ReadonlyMap<number, ReleaseState>;
+  /** By item id, the release date of items wanted as a whole; empty when unknown. */
+  readonly releaseDates: ReadonlyMap<number, string>;
   /** Ids of the episodes that are monitored, with their season and series. */
   readonly watched: ReadonlySet<number>;
 }
@@ -134,7 +338,7 @@ interface LoadedItem {
   readonly module: LibraryModule;
   readonly monitor: boolean;
   readonly originalLanguage: string | null;
-  /** The day an album comes out, or the year or month when no more is known. */
+  /** The day it comes out, or the year or month when no more is known; empty when unknown. */
   readonly releaseDate: string;
   readonly series: Series | null;
   readonly files: readonly LibraryFile[];
@@ -344,12 +548,19 @@ const NOTHING: Standing = {
   unplaced: null,
 };
 
+/** Whether it comes out after the given day; an unknown date does not count. */
+function comesLater({ releaseDate }: LoadedItem, today: string): boolean {
+  return releaseDate > today.slice(0, releaseDate.length);
+}
+
 function standingOfWhole(item: LoadedItem, today: string): Standing {
-  const { files, inFlight, monitor, releaseDate } = item;
+  const { files, inFlight, monitor, module } = item;
   if (inFlight.length > 0) {
     return { ...NOTHING, arriving: files.length === 0 };
   }
-  if (!monitor || releaseDate > today.slice(0, releaseDate.length)) {
+  // A movie that already has a file stays upgradeable, whatever its date says.
+  const waits = files.length === 0 || libraryFor(module).media !== "video";
+  if (!monitor || (waits && comesLater(item, today))) {
     return NOTHING;
   }
   return files.length === 0
@@ -393,14 +604,14 @@ function standingOfSeries(item: LoadedItem, series: Series, today: string): Stan
 }
 
 function wholeState(item: LoadedItem, today: string): ReleaseState {
-  const { files, inFlight, releaseDate } = item;
+  const { files, inFlight } = item;
   if (files.length > 0) {
     return "have";
   }
   if (inFlight.length > 0) {
     return "downloading";
   }
-  return releaseDate > today.slice(0, releaseDate.length) ? "upcoming" : "missing";
+  return comesLater(item, today) ? "upcoming" : "missing";
 }
 
 function episodeStates(
@@ -426,14 +637,18 @@ function episodeStates(
   });
 }
 
-function statusOf(item: LoadedItem, standing: Standing): ItemStatus {
+function statusOf(item: LoadedItem, standing: Standing, today: string): ItemStatus {
   if (standing.missing.length > 0) {
     return "wanted";
   }
   if (standing.arriving) {
     return "downloading";
   }
-  return item.files.length > 0 ? "available" : "missing";
+  if (item.files.length > 0) {
+    return "available";
+  }
+  const unreleasedMovie = libraryFor(item.module).media === "video" && comesLater(item, today);
+  return unreleasedMovie ? "upcoming" : "missing";
 }
 
 function groupBy<Row, Value>(
@@ -471,8 +686,9 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
       [string]
     >(
       `SELECT i.id, i.module, i.type, i.monitor, i.original_language AS originalLanguage,
-              a.release_date AS releaseDate
+              COALESCE(a.release_date, m.release_date) AS releaseDate
        FROM items i LEFT JOIN albums a ON a.item_id = i.id
+       LEFT JOIN movies m ON m.item_id = i.id
        WHERE i.id IN ${LISTED} ORDER BY i.id`,
     )
     .all(ids);
@@ -613,7 +829,10 @@ export function createWanted(options: {
     return new Map(
       loadItems(db, itemIds).map((item) => {
         const current = standing(item, today);
-        return [item.id, { status: statusOf(item, current), missing: current.missing.length }];
+        return [
+          item.id,
+          { status: statusOf(item, current, today), missing: current.missing.length },
+        ];
       }),
     );
   }
@@ -623,22 +842,9 @@ export function createWanted(options: {
    * download's title; -1 when neither is known or either is outside the ladder.
    */
   function ladderIndex(file: LibraryFile, profile: QualityProfile): number {
-    const { mediaType } = profile;
-    const own =
-      file.quality === null
-        ? qualityOf(parseReleaseFor(mediaType, path.basename(file.relativePath)))
-        : parseQualityFor(mediaType, file.quality);
-    // The quality of an audio file is measured, so its title cannot know better.
-    if (libraryFor(mediaType).media === "audio" && own !== null) {
-      return findQuality(profile, own);
-    }
     const source =
       file.sourceDownloadId === null ? null : downloads.findDownload(file.sourceDownloadId);
-    const released =
-      source === null ? null : qualityOf(parseReleaseFor(mediaType, source.releaseTitle));
-    const indexes = [own, released].flatMap((quality) =>
-      quality === null ? [] : [findQuality(profile, quality)],
-    );
+    const indexes = ladderIndexes({ ...file, releaseTitle: source?.releaseTitle ?? null }, profile);
     return indexes.length === 0 || indexes.includes(-1) ? -1 : Math.min(...indexes);
   }
 
@@ -743,6 +949,7 @@ export function createWanted(options: {
             item.series === null ? [[item.id, wholeState(item, today)] as const] : [],
           ),
         ),
+        releaseDates: new Map(loaded.map((item) => [item.id, item.releaseDate])),
       };
     },
 

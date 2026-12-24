@@ -461,7 +461,7 @@ document.addEventListener("submit", (event) => {
       note.textContent =
         minutes > 0
           ? list.dataset.belowWait.replace("{n}", () => String(minutes))
-          : list.dataset.belowNever;
+          : list.dataset.belowNow;
       row.querySelector("[data-line]").hidden = index !== at;
     }
   };
