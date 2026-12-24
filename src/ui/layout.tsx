@@ -87,15 +87,13 @@ function moduleIcon(entry: NavEntry): string {
   return "movies";
 }
 
-// First enabled library module in nav order (TV precedes Movies in the module
-// registry: ALL_MODULES = [tvModule, moviesModule]). Lands on that module's
-// add form so the `a` shortcut opens "Add a title" rather than the library
-// list. Falls back to the dashboard ("/") when no library module is enabled.
+// The add form of the first enabled library, movies first, so the `a` shortcut opens
+// "Add a title" rather than a list. The dashboard when no library is enabled.
 function addTargetHref(navigation: readonly NavEntry[]): string {
-  const library = navigation.find((entry) =>
-    LIBRARY_MODULES.some((module) => libraryFor(module).basePath === entry.href),
+  const href = LIBRARY_MODULES.map((module) => libraryFor(module).basePath).find((path) =>
+    navigation.some((entry) => entry.href === path),
   );
-  return library === undefined ? "/" : `${library.href}/add`;
+  return href === undefined ? "/" : `${href}/add`;
 }
 
 function isActive(active: string, href: string): boolean {

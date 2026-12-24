@@ -295,7 +295,7 @@ describe("calendar, history, and queue retry", () => {
     const html = await response.text();
     expect(html).toContain("Calendar");
     expect(html).toContain("The Show");
-    expect(html).toContain("S1E1");
+    expect(html).toContain("S01E01");
   });
 
   test("GET /calendar filters monitored episodes", async () => {
@@ -2437,6 +2437,25 @@ async function queueHtml(app: ReturnType<typeof createApp>): Promise<string> {
 }
 
 describe("queue status at a glance", () => {
+  test("a refused connection reads in words and keeps the stored text, whatever the status", async () => {
+    const { app, db } = bootAll();
+    const downloads = seedQueueStatuses(db);
+    const id = downloads.listDownloads()[0]?.id ?? 0;
+    downloads.updateDownload(id, { error: "connect ECONNREFUSED <client>:8080" });
+
+    const html = await queueHtml(app);
+    const response = await app.handle(new Request("http://localhost/api/queue"));
+    const payload = (await response.json()) as {
+      downloads: readonly { id: number; errorDetail: string | null }[];
+    };
+
+    expect(html).toContain("Connection refused. Check that the service is running");
+    expect(html).toContain("<code>connect ECONNREFUSED &lt;client&gt;:8080</code>");
+    expect(payload.downloads.find((row) => row.id === id)?.errorDetail).toBe(
+      "connect ECONNREFUSED <client>:8080",
+    );
+  });
+
   test("GET /api/queue sends the real total, not a sum of overlapping counts", async () => {
     const { app, db } = bootAll();
     seedQueueStatuses(db);
@@ -2509,10 +2528,15 @@ async function htmlOf(app: ReturnType<typeof createApp>, address: string): Promi
   return response.text();
 }
 
-function seedTitle(db: TestDatabase["db"], module: "movies" | "tv", title: string): number {
+function seedTitle(
+  db: TestDatabase["db"],
+  module: "movies" | "tv" | "music",
+  title: string,
+): number {
+  const types = { movies: "movie", tv: "series", music: "artist" } as const;
   return createLibraryRepository(db).upsertItem({
     module,
-    type: module === "tv" ? "series" : "movie",
+    type: types[module],
     title,
     sortTitle: title,
     year: 2020,
@@ -2624,7 +2648,7 @@ describe("calendar entry state", () => {
 
     const html = await htmlOf(app, "/calendar?view=month&date=2020-03-02");
 
-    expect(html).toMatch(/class="calendar__episode-code">\s*S1E1\s*</u);
+    expect(html).toMatch(/class="calendar__episode-code">\s*S01E01\s*</u);
     expect(html).toContain('class="calendar__legend"');
   });
 });
@@ -2834,6 +2858,29 @@ describe("dates, events and titles as they are read", () => {
     expect(html).not.toContain("1 matches");
     expect(html).not.toContain("both modules");
     expect(html).not.toMatch(/>\s*Film\s*</u);
+  });
+
+  test("search lists movies before TV and music", async () => {
+    const { app, db } = bootAll();
+    for (const module of ["music", "tv", "movies"] as const) {
+      seedTitle(db, module, `Ordered ${module}`);
+    }
+
+    const html = await htmlOf(app, "/search?q=Ordered");
+    const found = [...html.matchAll(/id="search-(?<module>movies|tv|music)"/gu)];
+
+    expect(found.map((match) => match.groups?.["module"])).toEqual(["movies", "tv", "music"]);
+  });
+
+  test("delete buttons in the profile list are quiet and carry no number", async () => {
+    const { app } = bootAll();
+
+    const html = await htmlOf(app, "/settings?section=quality-profiles");
+
+    expect(html).toContain("button--danger-ghost");
+    expect(html).not.toMatch(/button--danger(?!-)/u);
+    expect(html).not.toMatch(/<span class="table__mono">\d+<\/span>\s*<strong>/u);
+    expect(html).toMatch(/<th>\s*Quality cutoff\s*<\/th>/u);
   });
 });
 

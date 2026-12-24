@@ -8,7 +8,8 @@ import {
   formatBytes,
   timeElement,
 } from "./html";
-import { libraryFor, type LibraryModule } from "../core/libraries";
+import { LIBRARY_MODULES, libraryFor, type LibraryModule } from "../core/libraries";
+import { noDownloadClientNotice } from "./client-notice";
 import { sinceLabel } from "../modules/downloads/display";
 import { REASON_BLOCKLISTED } from "../core/releases";
 import { TmdbError } from "../core/metadata/types";
@@ -172,7 +173,7 @@ export interface LibraryListPageItem {
   readonly monitor: boolean;
   readonly quality: string | null;
   readonly mediaFileId: number | null;
-  /** Wanted episodes, on the list that asks for them. */
+  /** Wanted episodes, shown beside the status; series only. */
   readonly missing?: number;
 }
 
@@ -192,6 +193,36 @@ export interface LibraryListPageOptions {
   readonly limit: number;
   readonly offset: number;
   readonly error: string | null;
+}
+
+/** Stops searching for everything wanted, in this library or all of them. */
+function unmonitorWanted(current: LibraryModule): string {
+  return asString(
+    <form
+      method="post"
+      action="/settings/library/unmonitor-wanted"
+      class="form form--inline mt-4"
+      data-confirm="Unmonitor all wanted items in the selected scope? They will no longer be searched for or grabbed until re-monitored."
+    >
+      <input name="from" value={current} type="hidden" />
+      <label class="visually-hidden" for="unmonitor-scope">
+        Scope
+      </label>
+      <select id="unmonitor-scope" name="module" class="form__control">
+        <option value="both">All libraries</option>
+        {LIBRARY_MODULES.map((module) =>
+          asString(
+            <option value={module} selected={module === current ? true : undefined}>
+              {`${libraryFor(module).longLabel} only`}
+            </option>,
+          ),
+        )}
+      </select>
+      <button type="submit" class="button button--small button--ghost">
+        Unmonitor all wanted items
+      </button>
+    </form>,
+  );
 }
 
 export function libraryListPage(options: LibraryListPageOptions): string {
@@ -230,13 +261,15 @@ export function libraryListPage(options: LibraryListPageOptions): string {
             <span class="table__sub">
               {item.by === undefined ? undefined : `${escapeHtml(item.by)} · `}
               {item.year === null ? "Year unknown" : String(item.year)}
-              {item.monitor ? undefined : " · unmonitored"}
-              {item.missing === undefined
-                ? undefined
-                : ` · ${countOf(item.missing, "episode")} missing`}
+              {item.monitor ? undefined : " · unmonitored"}{" "}
             </span>
           </td>
-          <td>{badge(item.status)}</td>
+          <td>
+            {badge(item.status)}
+            {item.missing === undefined || item.missing === 0 ? undefined : (
+              <span class="table__count">· {String(item.missing)} missing</span>
+            )}
+          </td>
           <td>{escapeHtml(item.quality ?? "—")}</td>
           <td class="table__num table__actions">
             <a href={`/${module}/${String(item.id)}`} class="button button--small">
@@ -295,6 +328,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
           </a>
         </div>
       </div>
+      {filter === "wanted" && rows !== "" ? unmonitorWanted(module) : undefined}
       {rows === ""
         ? emptyState({
             title:
@@ -617,6 +651,8 @@ export interface LibraryManualSearchPageOptions {
     readonly count: number;
   }[];
   readonly error: string | null;
+  /** No enabled download client exists, so nothing is offered for grabbing. */
+  readonly noClient: boolean;
   readonly profile: {
     readonly name: string;
     readonly qualities: readonly { readonly resolution: string; readonly source: string }[];
@@ -731,7 +767,7 @@ function profileSummary(
     <div class="profile-summary mt-4">
       <p>
         Quality profile: <strong>{escapeHtml(profile.name)}</strong>. Allowed, in order:{" "}
-        {names.join(", ")}. Cutoff: {cutoff}.
+        {names.join(", ")}. Quality cutoff: {cutoff}.
       </p>
       <details>
         <summary>Profile details</summary>
@@ -758,7 +794,8 @@ function profileSummary(
           </table>
         </div>
         <p class="form__hint">
-          Releases below the cutoff are upgraded when a better match appears.
+          A release below the quality cutoff is grabbed on its own only after a delay, when there is
+          no file. A file below it is replaced once a release at or above it appears.
         </p>
       </details>
     </div>,
@@ -794,7 +831,7 @@ function publishedCell(publishDate: string | null, timezone: string): string {
 function languageLine(language: string | null, maybe: readonly string[]): string | undefined {
   const parts = [
     ...(language === null ? [] : [language]),
-    ...(maybe.length === 0 ? [] : [`maybe ${maybe.join(", ")}`]),
+    ...(maybe.length === 0 ? [] : [`may include ${maybe.join(" or ")}`]),
   ];
   return parts.length === 0
     ? undefined
@@ -826,14 +863,14 @@ export function releaseFields(release: {
 
 /** Grab for an accepted release; for a rejected one, grab anyway where that is possible. */
 function releaseAction(
-  { module, itemId, scope, query }: LibraryManualSearchPageOptions,
+  { module, itemId, scope, query, noClient }: LibraryManualSearchPageOptions,
   release: LibraryManualSearchPageOptions["results"][number],
 ): string {
   const { accepted, override } = release;
   if (override === "queued") {
     return asString(<span class="text-muted">Already grabbed</span>);
   }
-  if (!accepted && override !== "offer") {
+  if (noClient || (!accepted && override !== "offer")) {
     return asString(<span class="text-muted">—</span>);
   }
   return asString(
@@ -919,7 +956,8 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
     )
     .join("");
 
-  return asString(
+  const notice = options.noClient ? noDownloadClientNotice() : "";
+  const card = asString(
     <article class="card">
       {librarySectionHead(itemTitle)}
       {error === null ? undefined : (
@@ -1028,4 +1066,5 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
       </p>
     </article>,
   );
+  return `${notice}${card}`;
 }

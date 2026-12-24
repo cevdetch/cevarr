@@ -2,7 +2,8 @@ import type { Database } from "bun:sqlite";
 import type { Logger } from "../../core/logging";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createLibraryRepository } from "../../core/library/repository";
-import { asString, badge, countOf, escapeHtml, formatDateTime, itemOrEpisodeHref } from "../html";
+import { asString, badge, countOf, escapeHtml, formatDateTime } from "../html";
+import { historySubject } from "../history-subject";
 import { icon } from "../icons";
 import { EVENT_LABELS, eventLabel, historyDetails } from "../history-details";
 
@@ -47,13 +48,14 @@ export function historyPage(options: HistoryPageOptions): {
     }
   }
 
+  const places = library.findEpisodePlaces(
+    history.flatMap((event) => (event.episodeId === null ? [] : [event.episodeId])),
+  );
+
   const rows = history
     .map((event) => {
       const item = event.itemId === null ? null : library.findItemById(event.itemId);
-      const href =
-        item === null
-          ? null
-          : itemOrEpisodeHref(library, { module: item.module, itemId: item.id }, event.episodeId);
+      const { href, name } = historySubject(item, event.episodeId, places);
       let title: string;
       if (item === null) {
         title = event.itemId === null ? "—" : `Item ${String(event.itemId)}`;
@@ -61,12 +63,13 @@ export function historyPage(options: HistoryPageOptions): {
         ({ title } = item);
       }
       const details = historyDetails(event, title, clientNames);
+      const shown = name ?? title;
       return asString(
         <tr>
           <td class="nowrap">{escapeHtml(formatDateTime(event.createdAt, timezone()))}</td>
           <td>{badge(event.eventType, eventLabel(event.eventType))}</td>
           <td class="table__item">
-            {href === null ? escapeHtml(title) : <a href={href}>{escapeHtml(title)}</a>}
+            {href === null ? escapeHtml(shown) : <a href={href}>{escapeHtml(shown)}</a>}
           </td>
           <td class="table__mono">
             <div class="table__long">{escapeHtml(details === "" ? "—" : details)}</div>

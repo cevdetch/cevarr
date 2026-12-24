@@ -1,6 +1,6 @@
 import type { ListedItem } from "../../core/library/listing";
 import { asString, badge, countOf, emptyState, escapeHtml, moduleHref } from "../html";
-import { libraryFor, NAV_ORDER_MODULES } from "../../core/libraries";
+import { LIBRARY_MODULES, libraryFor } from "../../core/libraries";
 
 export interface SearchPageOptions {
   readonly query: string;
@@ -48,11 +48,11 @@ export function searchPage(options: SearchPageOptions): string {
     return `${form}${emptyState({
       title: "No matches",
       description: `Nothing in the library matches "${query.trim()}".`,
-      action: { href: "/tv/add", label: "Add a series" },
+      action: { href: "/movies/add", label: "Add a movie" },
     })}`;
   }
 
-  const groups = NAV_ORDER_MODULES.map((module) => {
+  const groups = LIBRARY_MODULES.map((module) => {
     const items = results.filter((item) => item.module === module);
     if (items.length === 0) {
       return "";

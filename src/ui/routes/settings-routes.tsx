@@ -40,6 +40,7 @@ import { profileEditor } from "./profile-editor";
 import { ladderValues, moveQuality, readLadder, storedLadder } from "./quality-ladder";
 import { errorPage, formValue, page } from "./responses";
 import {
+  libraryFor,
   categoryField,
   isLibraryModule,
   LIBRARY_MODULES,
@@ -136,7 +137,13 @@ function submitProfile(
   ): Response =>
     page(
       deps,
-      profileEditor({ profile, formats, ...shown }),
+      profileEditor({
+        profile,
+        formats,
+        globalDelay: readCoreSettings(deps.settings).delayMinutes,
+        unsaved: true,
+        ...shown,
+      }),
       "Edit quality profile",
       "/settings",
       status,
@@ -823,6 +830,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const body = profileEditor({
         profile,
         formats: repository.listCustomFormats(),
+        globalDelay: readCoreSettings(deps.settings).delayMinutes,
         draft: {
           name: profile.name,
           ladder: storedLadder(profile),
@@ -1105,6 +1113,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const form = await request.formData();
       const moduleField = formValue(form, "module")?.trim() ?? "";
       const scope = isLibraryModule(moduleField) ? moduleField : undefined;
+      const from = formValue(form, "from") ?? "";
+      const back = isLibraryModule(from) ? from : (scope ?? "movies");
       const library = createLibraryRepository(deps.db);
       const missing = createWanted({ db: deps.db, settings: deps.settings }).missing(scope);
       const items = missing.filter((target) => target.episodeId === null);
@@ -1137,7 +1147,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       ]
         .filter(({ count }) => count > 0)
         .map(({ count, noun }) => `${String(count)} wanted ${noun}${count === 1 ? "" : "s"}`);
-      return redirectWithFlash("/settings?section=blocklist", {
+      return redirectWithFlash(`${libraryFor(back).basePath}?filter=wanted`, {
         type: missing.length === 0 ? "info" : "success",
         message:
           missing.length === 0

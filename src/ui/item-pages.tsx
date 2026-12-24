@@ -345,7 +345,36 @@ interface Confirmation {
   readonly replaces: boolean;
 }
 
-/** Asks before grabbing a release the profile turns down. Going back is the main action. */
+/** The series episodes a season or episode scope holds. */
+function scopedEpisodes(
+  { library }: Pick<ItemPagesDeps, "library">,
+  itemId: number,
+  { field, id }: SearchScope,
+): ReadonlySet<number> {
+  const episodes = library.findEpisodesBySeries(itemId);
+  return new Set(
+    episodes
+      .filter((episode) => (field === "season" ? episode.seasonId : episode.id) === id)
+      .map((episode) => episode.id),
+  );
+}
+
+/** Whether the item, or the season or episode of the scope, has a file on disk. */
+function hasFile(
+  { db, library }: Pick<ItemPagesDeps, "db" | "library">,
+  itemId: number,
+  scope: SearchScope | undefined,
+): boolean {
+  const mediaFiles = createMediaFilesRepository(db);
+  const files = mediaFiles.findMediaFilesByItem(itemId);
+  if (scope === undefined) {
+    return files.length > 0;
+  }
+  const episodes = scopedEpisodes({ library }, itemId, scope);
+  return files.some((file) => mediaFiles.findEpisodeIds(file.id).some((id) => episodes.has(id)));
+}
+
+/** Asks before grabbing a release the profile turns down. */
 function grabAnywayPage(confirmation: Confirmation): string {
   const { module, item, release, scope, reason, backHref, query } = confirmation;
   return asString(
@@ -373,10 +402,10 @@ function grabAnywayPage(confirmation: Confirmation): string {
         <input name="query" value={escapeHtml(query)} type="hidden" />
         <input name="override" value="1" type="hidden" />
         <div class="form__actions">
-          <a href={escapeHtml(backHref)} class="button button--primary">
+          <a href={escapeHtml(backHref)} class="button button--ghost">
             Back to results
           </a>
-          <button type="submit" class="button button--ghost">
+          <button type="submit" class="button button--primary">
             Grab anyway
           </button>
         </div>
@@ -626,6 +655,7 @@ export function itemPages(
         onDisk: scope?.onDisk ?? onDiskSentence(context.db, item),
         scope,
         profile: releases.findItemQualityProfile(id),
+        noClient: !context.downloads.listDownloadClients().some((client) => client.enabled),
         timezone: timezoneOf(context.settings),
       });
       return show(body, "Manual search");
@@ -664,7 +694,7 @@ export function itemPages(
         backHref: resultsHref,
         query,
         onDisk: scope?.onDisk ?? onDiskSentence(context.db, item),
-        replaces: createMediaFilesRepository(context.db).findMediaFilesByItem(item.id).length > 0,
+        replaces: hasFile(context, item.id, scope),
       });
       return show(body, "Grab anyway");
     })
@@ -699,20 +729,6 @@ export function itemPages(
         message: `Grabbed "${title}".`,
       });
     });
-}
-
-/** The series episodes a season or episode scope holds. */
-function scopedEpisodes(
-  { library }: Pick<ItemPagesDeps, "library">,
-  itemId: number,
-  { field, id }: SearchScope,
-): ReadonlySet<number> {
-  const episodes = library.findEpisodesBySeries(itemId);
-  return new Set(
-    episodes
-      .filter((episode) => (field === "season" ? episode.seasonId : episode.id) === id)
-      .map((episode) => episode.id),
-  );
 }
 
 /** "Search and grab" for one item, or for the season or episode the form names. */

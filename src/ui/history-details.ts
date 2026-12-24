@@ -45,6 +45,18 @@ export function eventLabel(eventType: string): string {
   return EVENT_LABELS[eventType] ?? eventType.charAt(0).toUpperCase() + eventType.slice(1);
 }
 
+/** The release an event is about, when it names one. */
+export function eventRelease(event: {
+  readonly eventType: string;
+  readonly data: Record<string, unknown>;
+}): string | undefined {
+  const { eventType, data } = event;
+  if (eventType === "grab") {
+    return dataString(data, "title");
+  }
+  return dataString(data, "releaseTitle") ?? dataString(data, "next");
+}
+
 export function historyDetails(
   event: { readonly eventType: string; readonly data: Record<string, unknown> },
   title: string,
@@ -130,6 +142,10 @@ export function historyDetails(
         summary.push("Failed");
       } else {
         summary.push(`Failed: ${queueErrorCategory(reason)}`);
+      }
+      const release = dataString(data, "releaseTitle");
+      if (release !== undefined) {
+        summary.push(`“${release}”`);
       }
       break;
     }

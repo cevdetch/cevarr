@@ -32,15 +32,6 @@ import {
 
 const PAGE_SIZE = 25;
 
-/** How many episodes each series wants, by the wanted rule. */
-function missingByItem({ db, settings }: TvDeps): ReadonlyMap<number, number> {
-  const counts = new Map<number, number>();
-  for (const { itemId } of createWanted({ db, settings }).missing("tv")) {
-    counts.set(itemId, (counts.get(itemId) ?? 0) + 1);
-  }
-  return counts;
-}
-
 /** Back to the series with the season open, at the row that changed. */
 function backTo(target: {
   readonly itemId: number;
@@ -112,13 +103,12 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           limit: PAGE_SIZE,
           offset,
         });
-        const missing = filter === "wanted" ? missingByItem(context) : new Map<number, number>();
         const body = seriesListPage({
           title: "TV",
           filter,
           query,
           items: result.items.map((item) => ({
-            missing: missing.get(item.id),
+            missing: item.missing,
             id: item.id,
             title: item.title,
             year: item.year,

@@ -421,3 +421,77 @@ describe("history failure tone", () => {
     }
   });
 });
+
+function seedEpisodeHistory(db: TestDatabase["db"], title = "Severance"): number {
+  const library = createLibraryRepository(db);
+  const downloads = createDownloadRepository(db);
+  const rootFolder = library.addRootFolder("tv", "/data/media/tv");
+  const item = library.upsertItem({
+    module: "tv",
+    type: "series",
+    title,
+    sortTitle: title,
+    year: 2022,
+    overview: "",
+    posterPath: "",
+    provider: "tmdb",
+    providerId: "episode-history",
+    monitor: true,
+    rootFolderId: rootFolder.id,
+    folderPath: "",
+  });
+  db.run("INSERT INTO series (item_id, network, status) VALUES (?, '', '')", [item.id]);
+  const season = db
+    .query("INSERT INTO seasons (series_id, season_number, title) VALUES (?, 1, 'Season 1')")
+    .run(item.id).lastInsertRowid;
+  const episode = db
+    .query(
+      "INSERT INTO episodes (series_id, season_id, episode_number, title) VALUES (?, ?, 4, 'Four')",
+    )
+    .run(item.id, season).lastInsertRowid;
+  downloads.createHistory({
+    itemId: item.id,
+    episodeId: Number(episode),
+    eventType: "failure",
+    data: { releaseTitle: "Show.S01E04.<b>.1080p", reason: "gone", attempts: 1 },
+  });
+  return item.id;
+}
+
+async function pageText(app: ReturnType<typeof createApp>, path: string): Promise<string> {
+  const response = await app.handle(new Request(`http://localhost${path}`));
+  expect(response.status).toBe(200);
+  return response.text();
+}
+
+describe("history names the episode", () => {
+  test("history, the series page and the dashboard say which episode and release", async () => {
+    const { app, db } = bootAll();
+    const itemId = seedEpisodeHistory(db);
+    const release = "“Show.S01E04.&lt;b&gt;.1080p”";
+
+    const history = await pageText(app, "/history");
+    expect(history).toContain(">Severance S01E04</a>");
+    expect(history).toContain(release);
+    expect(history).not.toContain("<b>.1080p");
+
+    const series = await pageText(app, `/tv/${String(itemId)}`);
+    expect(series).toContain("Severance S01E04");
+    expect(series).toContain(release);
+
+    const dashboard = await pageText(app, "/");
+    expect(dashboard).toContain("Severance S01E04");
+    expect(dashboard).toContain("Failed · Show.S01E04.&lt;b&gt;.1080p");
+  });
+
+  test("a title with markup is escaped beside the episode", async () => {
+    const { app, db } = bootAll();
+    seedEpisodeHistory(db, "A <i> Show");
+
+    const pages = await Promise.all(["/history", "/"].map(async (path) => pageText(app, path)));
+    for (const html of pages) {
+      expect(html).toContain("A &lt;i&gt; Show S01E04");
+      expect(html).not.toContain("A <i> Show");
+    }
+  });
+});

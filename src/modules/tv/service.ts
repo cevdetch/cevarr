@@ -82,6 +82,7 @@ export interface SeriesDetail {
   }[];
   readonly history: readonly {
     readonly id: number;
+    readonly episodeId: number | null;
     readonly eventType: string;
     readonly data: Record<string, unknown>;
     readonly createdAt: string;
@@ -428,6 +429,7 @@ export function createTvService(context: TvDeps): TvService {
       })),
       history: historyRows.map((event) => ({
         id: event.id,
+        episodeId: event.episodeId,
         eventType: event.eventType,
         data: event.data,
         createdAt: event.createdAt,

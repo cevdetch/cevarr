@@ -405,7 +405,7 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
                 action={`/settings/indexers/${String(indexer.id)}/delete`}
                 data-confirm={`Remove indexer ${escapeHtml(indexer.name)}?`}
               >
-                <button type="submit" class="button button--small button--danger">
+                <button type="submit" class="button button--small button--danger-ghost">
                   Remove
                 </button>
               </form>
@@ -588,7 +588,7 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
                 action={`/settings/download-clients/${String(client.id)}/delete`}
                 data-confirm={`Remove download client ${escapeHtml(client.name)}?`}
               >
-                <button type="submit" class="button button--small button--danger">
+                <button type="submit" class="button button--small button--danger-ghost">
                   Remove
                 </button>
               </form>
@@ -1048,7 +1048,6 @@ export function qualityProfilesSettings(db: Database): string {
       asString(
         <tr>
           <td>
-            <span class="table__mono">{String(profile.id)}</span>{" "}
             <strong>{escapeHtml(profile.name)}</strong>
           </td>
           <td>{libraryFor(profile.mediaType).longLabel}</td>
@@ -1067,7 +1066,7 @@ export function qualityProfilesSettings(db: Database): string {
                 action={`/settings/quality-profiles/${String(profile.id)}/delete`}
                 data-confirm={`Delete quality profile ${escapeHtml(profile.name)}?`}
               >
-                <button type="submit" class="button button--small button--danger">
+                <button type="submit" class="button button--small button--danger-ghost">
                   Delete
                 </button>
               </form>
@@ -1084,8 +1083,9 @@ export function qualityProfilesSettings(db: Database): string {
         <h2 class="card__title">Quality profiles</h2>
       </div>
       <p class="text-muted">
-        A profile is an ordered ladder of qualities plus the audio languages to look for. The cutoff
-        stops upgrades once a file reaches that quality.
+        A profile is an ordered ladder of qualities plus the audio languages to look for. The
+        quality cutoff stops upgrades once a file reaches that quality. A release below it is
+        grabbed on its own only after a delay, when there is no file.
       </p>
       <form method="post" action="/settings/quality-profiles" class="form form--wide mt-4">
         <div class="form__field">
@@ -1123,7 +1123,7 @@ export function qualityProfilesSettings(db: Database): string {
               <th>Profile</th>
               <th>Media type</th>
               <th class="table__num">Qualities</th>
-              <th>Stops upgrading at</th>
+              <th>Quality cutoff</th>
               <th></th>
             </tr>
           </thead>
@@ -1300,7 +1300,7 @@ export function customFormatsSettings(db: Database): string {
                 action={`/settings/custom-formats/${String(format.id)}/delete`}
                 data-confirm={`Delete custom format ${escapeHtml(format.name)}? Scores using it will be removed.`}
               >
-                <button type="submit" class="button button--small button--danger">
+                <button type="submit" class="button button--small button--danger-ghost">
                   Delete
                 </button>
               </form>
@@ -1379,7 +1379,7 @@ export function rootFoldersSettings(db: Database): string {
               action={`/settings/root-folders/${String(folder.id)}/delete`}
               data-confirm={`Remove root folder ${escapeHtml(folder.path)}?`}
             >
-              <button type="submit" class="button button--small button--danger">
+              <button type="submit" class="button button--small button--danger-ghost">
                 Remove
               </button>
             </form>
@@ -1602,39 +1602,6 @@ export function blocklistSettings(db: Database, timezone: string, page = 1): str
           </button>
         </form>
         {blockedReleasesTable(db, timezone, page)}
-      </article>
-      <article class="card">
-        <div class="section-head">
-          <h2 class="card__title">Library</h2>
-        </div>
-        <p class="text-muted">
-          Unmonitor every movie, episode and album that is wanted: monitored, out, without a file
-          and not downloading. Cevarr stops searching for them. Series stay monitored for new
-          episodes.
-        </p>
-        <form
-          method="post"
-          action="/settings/library/unmonitor-wanted"
-          class="form mt-4"
-          data-confirm="Unmonitor all wanted items in the selected scope? They will no longer be searched for or grabbed until re-monitored."
-        >
-          <div class="form__field">
-            <label class="form__label" for="unmonitor-scope">
-              Scope
-            </label>
-            <select id="unmonitor-scope" name="module" class="form__control">
-              <option value="both" selected>
-                All libraries
-              </option>
-              {LIBRARY_MODULES.map((module) =>
-                asString(<option value={module}>{`${libraryFor(module).longLabel} only`}</option>),
-              )}
-            </select>
-          </div>
-          <button type="submit" class="button">
-            Unmonitor all wanted items
-          </button>
-        </form>
       </article>
     </>,
   );

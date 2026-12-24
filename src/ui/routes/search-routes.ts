@@ -6,7 +6,7 @@ import { createLibraryRepository } from "../../core/library/repository";
 import { moduleHref } from "../html";
 import { page } from "./responses";
 import { searchPage } from "./search";
-import { isLibraryModule, libraryFor, NAV_ORDER_MODULES } from "../../core/libraries";
+import { isLibraryModule, libraryFor, LIBRARY_MODULES } from "../../core/libraries";
 
 export interface SearchRoutesDeps {
   readonly db: Database;
@@ -23,7 +23,7 @@ export function withSearchRoutes(app: AnyElysia, deps: SearchRoutesDeps): AnyEly
       let results: readonly ListedItem[] = [];
       if (trimmed.length >= 2) {
         const library = createLibraryRepository(deps.db);
-        const found = NAV_ORDER_MODULES.flatMap(
+        const found = LIBRARY_MODULES.flatMap(
           (module) => library.findItems({ module, query: trimmed, limit: 50, offset: 0 }).items,
         );
         results = withStatus(deps.db, deps.settings, found);
@@ -44,7 +44,7 @@ export function withSearchRoutes(app: AnyElysia, deps: SearchRoutesDeps): AnyEly
         return Response.json({ results: [] }, { headers: { "cache-control": "no-store" } });
       }
       const library = createLibraryRepository(deps.db);
-      const items = NAV_ORDER_MODULES.flatMap(
+      const items = LIBRARY_MODULES.flatMap(
         (module) => library.findItems({ module, query, limit: 10, offset: 0 }).items,
       ).slice(0, 10);
       return Response.json(

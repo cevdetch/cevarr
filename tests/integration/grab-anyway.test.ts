@@ -210,7 +210,40 @@ function addSeries(harness: Harness): {
   return { itemId, season: first, episode: pilot };
 }
 
+/** A file on disk that holds one episode. */
+function addEpisodeFile(harness: Harness, itemId: number, episodeId: number): void {
+  const file = harness.db
+    .query(
+      "INSERT INTO media_files (item_id, path, relative_path, quality, imported_at) VALUES (?, '/a', 'a', '1080p WEB-DL', '')",
+    )
+    .run(itemId);
+  harness.db
+    .query("INSERT INTO episode_files (media_file_id, episode_id) VALUES (?, ?)")
+    .run(Number(file.lastInsertRowid), episodeId);
+}
+
 describe("grab anyway on the search page", () => {
+  test("says there is no download client and offers no grab", async () => {
+    const harness = boot("movies", [release("One.2020"), release("One.2020.1080p.WEB-DL")]);
+    const itemId = harness.add("One");
+    const address = `/movies/${String(itemId)}/search?query=one`;
+    const notice = "No download client is enabled, so nothing new can be downloaded.";
+
+    expect(await harness.get(address)).not.toContain(notice);
+    harness.db.query("UPDATE download_clients SET enabled = 0").run();
+    const disabled = await harness.get(address);
+    harness.db.query("DELETE FROM download_clients").run();
+    const none = await harness.get(address);
+
+    for (const html of [disabled, none]) {
+      expect(html).toContain(notice);
+      expect(html).toContain('href="/settings?section=download-clients"');
+      expect(html.indexOf(notice)).toBeLessThan(html.indexOf("<table"));
+      expect(html).not.toContain('action="/movies/grab"');
+      expect(html).not.toContain('action="/movies/grab/anyway"');
+    }
+  });
+
   test("is offered only where the profile is the reason", async () => {
     const feed = [
       release("One.2020.1080p.WEB-DL"),
@@ -320,12 +353,8 @@ describe("grab anyway on the search page", () => {
 describe("confirming a grab against the profile", () => {
   test("names the release and the reason, and leads back with scope and words", async () => {
     const harness = boot("tv");
-    const { itemId, season } = addSeries(harness);
-    harness.db
-      .query(
-        "INSERT INTO media_files (item_id, path, relative_path, quality, imported_at) VALUES (?, '/a', 'a', '1080p WEB-DL', '')",
-      )
-      .run(itemId);
+    const { itemId, season, episode } = addSeries(harness);
+    addEpisodeFile(harness, itemId, episode);
     const title = 'Show.S01E01."<b>"';
 
     const response = await harness.post("/tv/grab/anyway", {
@@ -366,6 +395,48 @@ describe("confirming a grab against the profile", () => {
 
     expect(await without.text()).not.toContain("replaces");
     expect(await withFile.text()).toContain("even if that file is better");
+  });
+
+  test("warns about a series file only for the season or episode that has one", async () => {
+    const harness = boot("tv");
+    const { itemId, season, episode } = addSeries(harness);
+    const later = harness.db
+      .query<{ id: number; season_id: number }, []>(
+        "SELECT id, season_id FROM episodes ORDER BY id DESC LIMIT 1",
+      )
+      .get();
+    const warned = async (scope: Record<string, number>, title: string): Promise<boolean> => {
+      const field = Object.entries(scope).map(([name, id]) => [name, String(id)]);
+      const response = await harness.post("/tv/grab/anyway", {
+        itemId: String(itemId),
+        ...(Object.fromEntries(field) as Record<string, string>),
+        title,
+        link: LINK,
+      });
+      const html = await response.text();
+      return html.includes("replaces and deletes an episode file");
+    };
+    addEpisodeFile(harness, itemId, episode);
+
+    expect(await warned({ episode }, "Show.S01E01")).toBeTrue();
+    expect(await warned({ season }, "Show.S01")).toBeTrue();
+    expect(await warned({ episode: later?.id ?? 0 }, "Show.S02E01")).toBeFalse();
+    expect(await warned({ season: later?.season_id ?? 0 }, "Show Season 2")).toBeFalse();
+  });
+
+  test("shows the grab as the main action and going back as the quiet one", async () => {
+    const harness = boot("movies");
+    const itemId = harness.add("One");
+
+    const response = await harness.post("/movies/grab/anyway", {
+      itemId: String(itemId),
+      title: "One.2020",
+      link: LINK,
+    });
+    const html = await response.text();
+
+    expect(html).toContain('class="button button--ghost">Back to results</a>');
+    expect(html).toContain('class="button button--primary">Grab anyway</button>');
   });
 
   test("turns down what cannot be overridden", async () => {

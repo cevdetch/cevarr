@@ -12,6 +12,7 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
   readonly title: string;
   readonly active: string;
   readonly subtitle: string;
+  readonly crumb: { readonly href: string; readonly label: string };
 } {
   const { timezone } = options;
   const entries = listSnapshots();
@@ -72,9 +73,6 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
       <article class="card">
         <div class="section-head">
           <h2 class="card__title visually-hidden">Undo history</h2>
-          <a class="back-link" href="/history">
-            Back to history
-          </a>
         </div>
         <p class="text-muted">
           Changes made in the last 15 minutes can be undone here: deletions, pauses, resumes and
@@ -98,6 +96,7 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
       </article>,
     ),
     title: "Undo history",
+    crumb: { href: "/history", label: "History" },
     active: "/history",
     subtitle: "Undo changes made in the last 15 minutes, until restart",
   };

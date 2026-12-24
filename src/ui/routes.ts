@@ -123,7 +123,8 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
         settings: deps.settings,
         timezone,
       });
-      return page(deps, result.body, result.title, result.active, 200, result.subtitle);
+      const { body, title, active, subtitle, crumb } = result;
+      return page(deps, body, title, active, 200, subtitle, crumb);
     });
 
   const withSearch = withSearchRoutes(shell, deps);

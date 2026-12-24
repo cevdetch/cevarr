@@ -55,6 +55,8 @@ interface Harness {
   readonly addEpisode: (place: EpisodePlace, options?: EpisodeOptions) => number;
   readonly addFile: (seriesId: number, name: string, episodeIds?: readonly number[]) => number;
   readonly addDownload: (itemId: number, episodeId: number) => void;
+  /** A stored search that found nothing for the episode. */
+  readonly addSearch: (itemId: number, episodeId: number) => void;
   readonly detail: (itemId: number) => SeriesDetail;
   readonly states: (itemId: number) => Record<number, string>;
   readonly page: (path: string) => Promise<{ status: number; html: string }>;
@@ -200,6 +202,19 @@ function boot(): Harness {
     });
   }
 
+  function addSearch(itemId: number, episodeId: number): void {
+    insert("search_outcomes", {
+      item_id: itemId,
+      episode_id: episodeId,
+      searched_at: PAST,
+      source: "backlog",
+      found: 0,
+      rejected: 0,
+      failed: 0,
+      failed_indexers: "[]",
+    });
+  }
+
   function detail(itemId: number): SeriesDetail {
     const found = service.getSeriesDetail(itemId, TODAY);
     if (found === null) {
@@ -246,6 +261,7 @@ function boot(): Harness {
     addEpisode,
     addFile,
     addDownload,
+    addSearch,
     detail,
     states,
     page,
@@ -728,6 +744,25 @@ describe("search from an episode or a season", () => {
     expect(tv.grabbed).toEqual(["Show.S01E01.1080p.WEB-DL", "Show.S01E01.1080p.WEB-DL"]);
   });
 
+  test("a missing episode with no stored search says it was not searched", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const season = tv.addSeason(show, 1);
+    const unsearched = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 });
+    const searched = tv.addEpisode({ seriesId: show, seasonId: season, number: 2 });
+    const onDisk = tv.addEpisode({ seriesId: show, seasonId: season, number: 3 });
+    tv.addFile(show, "Show.S01E03.mkv", [onDisk]);
+    tv.addSearch(show, searched);
+
+    const { html } = await tv.page(`/tv/${String(show)}`);
+    const note = "Not searched on its own yet";
+
+    expect(episodeRow(html, unsearched)).toContain(note);
+    expect(episodeRow(html, searched)).not.toContain(note);
+    expect(episodeRow(html, searched)).toContain("Searched ");
+    expect(episodeRow(html, onDisk)).not.toContain(note);
+  });
+
   test("every episode and season has a named search button", async () => {
     const tv = boot();
     const show = tv.addSeries();
@@ -747,7 +782,7 @@ describe("search from an episode or a season", () => {
     expect(html).toContain('aria-label="Manual search specials"');
   });
 
-  test("the wanted list says how many episodes each series is missing", async () => {
+  test("the library says how many episodes each series is missing, on every view", async () => {
     const tv = boot();
     const show = tv.addSeries();
     const season = tv.addSeason(show, 1);
@@ -756,10 +791,16 @@ describe("search from an episode or a season", () => {
     const one = tv.addSeries({ title: "Other" });
     tv.addEpisode({ seriesId: one, seasonId: tv.addSeason(one, 1), number: 1 });
 
-    const wanted = await tv.page("/tv?filter=wanted");
-    expect(wanted.html).toContain("2 episodes missing");
-    expect(wanted.html).toContain("1 episode missing");
-    const everything = await tv.page("/tv");
-    expect(everything.html).not.toContain("episodes missing");
+    const onDisk = tv.addSeries({ title: "Complete" });
+    const full = tv.addEpisode({ seriesId: onDisk, seasonId: tv.addSeason(onDisk, 1), number: 1 });
+    tv.addFile(onDisk, "Complete.S01E01.mkv", [full]);
+
+    const views = ["/tv", "/tv?filter=wanted", "/tv?filter=monitored"];
+    const pages = await Promise.all(views.map(async (view) => tv.page(view)));
+    for (const { html } of pages) {
+      expect(html).toContain('<span class="table__count">· 2 missing</span>');
+      expect(html).toContain('<span class="table__count">· 1 missing</span>');
+      expect(html).not.toContain("· 0 missing");
+    }
   });
 });

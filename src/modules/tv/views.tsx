@@ -7,6 +7,7 @@ import {
   formatBytes,
   formatDateTime,
   timeElement,
+  episodeCode,
 } from "../../ui/html";
 import { eventLabel, historyDetails, rawEventData } from "../../ui/history-details";
 import {
@@ -289,6 +290,7 @@ export interface SeriesDetailPage {
   }[];
   readonly history: readonly {
     readonly id: number;
+    readonly episodeId: number | null;
     readonly eventType: string;
     readonly data: Record<string, unknown>;
     readonly createdAt: string;
@@ -378,7 +380,7 @@ interface ListedSeries {
 function episodeRow(series: ListedSeries, season: SeasonDetail, episode: EpisodeDetail): string {
   const { item } = series;
   const search = episode.state === "missing" ? series.searches.get(episode.id) : undefined;
-  const code = `S${twoDigits(season.seasonNumber)}E${twoDigits(episode.episodeNumber)}`;
+  const code = episodeCode(season.seasonNumber, episode.episodeNumber);
   const title = episode.title === "" ? `Episode ${String(episode.episodeNumber)}` : episode.title;
   const state = badge(STATE_TONES[episode.state], EPISODE_STATE_WORDS[episode.state]);
   const explained = episode.state === "notMonitored" && episode.monitored;
@@ -404,6 +406,9 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
           <span class="table__sub">{unwatchedReason(item.monitor, season.monitored)}</span>
         ) : undefined}
         {search === undefined ? undefined : episodeSearchNote(search, series.timezone)}
+        {episode.state === "missing" && search === undefined ? (
+          <span class="table__sub">Not searched on its own yet</span>
+        ) : undefined}
       </td>
       <td class={files === "" ? "episodes__files episodes__files--none" : "episodes__files"}>
         {files === "" ? "—" : files}
@@ -539,14 +544,26 @@ export function seriesDetailPage(options: {
     )
     .join("");
 
+  const codes = new Map(
+    seasons.flatMap((season) =>
+      season.episodes.map((episode) => [
+        episode.id,
+        episodeCode(season.seasonNumber, episode.episodeNumber),
+      ]),
+    ),
+  );
   const historyRows = history
-    .map((event) =>
-      asString(
+    .map((event) => {
+      const code = event.episodeId === null ? undefined : codes.get(event.episodeId);
+      return asString(
         <tr>
           <td>{escapeHtml(formatDateTime(event.createdAt, timezone))}</td>
           <td>{badge(event.eventType, eventLabel(event.eventType))}</td>
           <td class="table__mono">
             <div class="table__long">
+              {code === undefined ? undefined : (
+                <strong class="table__subject">{escapeHtml(`${item.title} ${code}`)}</strong>
+              )}
               {escapeHtml(historyDetails(event, item.title, options.clientNames))}
               <details>
                 <summary>Raw data</summary>
@@ -555,8 +572,8 @@ export function seriesDetailPage(options: {
             </div>
           </td>
         </tr>,
-      ),
-    )
+      );
+    })
     .join("");
 
   const firstAirDate = series?.firstAirDate ?? null;

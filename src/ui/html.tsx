@@ -87,6 +87,15 @@ export function moduleHref(module: string | null, itemId: number | null): string
   return `${basePath}/${String(itemId)}`;
 }
 
+function two(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+/** An episode's number as written everywhere: S02E04. */
+export function episodeCode(seasonNumber: number, episodeNumber: number): string {
+  return `S${two(seasonNumber)}E${two(episodeNumber)}`;
+}
+
 /** The series page with the season open, at the episode. */
 export function episodeHref(itemId: number, seasonId: number, episodeId: number): string {
   return `/tv/${String(itemId)}?season=${String(seasonId)}#episode-${String(episodeId)}`;

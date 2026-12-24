@@ -92,7 +92,10 @@ describe("shell routes", () => {
     expect(historyHtml).toMatch(
       /<a class="button button--small" href="\/recently-deleted">[\s\S]{0,400}?Undo history\s*<\/a>/u,
     );
-    expect(undoHtml).toMatch(/<a class="back-link" href="\/history">\s*Back to history\s*<\/a>/u);
+    expect(undoHtml).toMatch(
+      /<nav class="page-head__crumb"[^>]*>\s*<a class="back-link" href="\/history">\s*History\s*<\/a>/u,
+    );
+    expect(undoHtml).not.toContain("Back to history");
     expect(undoHtml).toMatch(/href="\/history"\s+aria-current="page"/u);
   });
 

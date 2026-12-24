@@ -6,7 +6,13 @@ import {
   type DownloadsDeps,
 } from "../../core/modules";
 import type { DownloadRow } from "../../core/downloads/types";
-import { errorDetail, noClientEnabled, queueErrorCategory, sinceLabel } from "./display";
+import {
+  errorDetail,
+  isConnectionError,
+  noClientEnabled,
+  queueErrorCategory,
+  sinceLabel,
+} from "./display";
 import { listSnapshots } from "../../core/undo";
 import { Elysia, type AnyElysia } from "elysia";
 import {
@@ -20,6 +26,7 @@ import {
 } from "../../ui/html";
 import { shellPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
+import { noDownloadClientNotice } from "../../ui/client-notice";
 import { redirectWithFlash, undoAction } from "../../ui/flash";
 import { icon } from "../../ui/icons";
 import { applyAction, applyToAll, isQueueAction, type AfterRemoval } from "./actions";
@@ -181,6 +188,10 @@ function blockOption(id: number): string {
   );
 }
 
+/** Said after what a removal does, in both confirmations. */
+const REMOVAL_NOTE =
+  "The torrent is removed and downloaded files are kept. An unreachable client keeps the torrent. Undo is available for up to 15 minutes, until restart.";
+
 function actionButtons(download: QueueRow, canBlock: boolean): string {
   const parts: string[] = [];
   const module = download.module ?? "movies";
@@ -230,20 +241,39 @@ function actionButtons(download: QueueRow, canBlock: boolean): string {
     );
   }
   if (download.status !== "completed") {
+    const action = `/queue/${String(download.id)}/delete`;
+    const title = escapeHtml(download.releaseTitle);
+    const failed = download.status === "failed";
     parts.push(
       asString(
         <form
           method="post"
-          action={`/queue/${String(download.id)}/delete`}
-          data-confirm={`Remove ${escapeHtml(download.releaseTitle)} from the queue? The torrent is removed from the download client and downloaded files are kept. If the client cannot be reached, the torrent stays there. Undo is available for up to 15 minutes, until restart.`}
+          action={action}
+          data-confirm={`Remove ${title} from the queue? ${REMOVAL_NOTE}`}
         >
-          {canBlock ? blockOption(download.id) : undefined}
+          {canBlock && !failed ? blockOption(download.id) : undefined}
           <button type="submit" class="button button--small button--danger-ghost queue__action">
             Remove
           </button>
         </form>,
       ),
     );
+    if (canBlock && failed) {
+      parts.push(
+        asString(
+          <form
+            method="post"
+            action={action}
+            data-confirm={`Block ${title} and search again? ${REMOVAL_NOTE}`}
+          >
+            <input name="block" value="true" type="hidden" />
+            <button type="submit" class="button button--small queue__action">
+              Block and search again
+            </button>
+          </form>,
+        ),
+      );
+    }
   }
   return parts.join("");
 }
@@ -304,8 +334,15 @@ function grabbedCell(grabbedAt: string, timezone: string): string {
   );
 }
 
+/** The stored text, where the plain words in the row do not say all of it. */
+function shownDetail(download: Pick<QueueRow, "status" | "error">): string | null {
+  return download.status === "failed" || isConnectionError(download.error)
+    ? errorDetail(download.error)
+    : null;
+}
+
 function errorDisclosure(download: QueueRow): string {
-  const detail = download.status === "failed" ? errorDetail(download.error) : null;
+  const detail = shownDetail(download);
   return asString(
     <details class="table__error" data-field="detail" hidden={detail === null ? true : undefined}>
       <summary>Error details</summary>
@@ -614,6 +651,21 @@ function enabledModuleIds(context: DownloadsDeps): ReadonlySet<string> {
   return new Set(context.modules.map((entry) => (typeof entry === "string" ? entry : entry.id)));
 }
 
+/** What the actions do; folded away on phones. */
+function queueHelp(): string {
+  const help =
+    "Paused downloads stay in the client. Resume starts the torrent again in the client. Retry looks for another release to grab, and keeps this one if none is found. Remove takes the download off the queue and keeps downloaded files. Completed downloads are ready to import.";
+  return asString(
+    <>
+      <p class="text-muted queue__help-wide">{help}</p>
+      <details class="queue__help">
+        <summary>What the actions do</summary>
+        <p class="text-muted">{help}</p>
+      </details>
+    </>,
+  );
+}
+
 function queuePage(options: {
   readonly context: DownloadsDeps;
   readonly downloads: readonly QueueRow[];
@@ -631,24 +683,8 @@ function queuePage(options: {
   const body = asString(
     <>
       {queueFilterChips({ downloads: options.downloads, filter })}
-      {noClient ? (
-        <section class="card attention" aria-label="Download client">
-          <ul class="attention__list">
-            <li class="attention__item">
-              <span>{badge("paused", "Disabled")}</span>
-              <span class="attention__message">
-                No download client is enabled, so nothing new can be downloaded.
-              </span>
-              <a href="/settings?section=download-clients">Open download clients</a>
-            </li>
-          </ul>
-        </section>
-      ) : undefined}
-      <p class="text-muted">
-        Paused downloads stay in the client. Resume starts the torrent again in the client. Retry
-        looks for another release to grab, and keeps this one if none is found. Remove takes the
-        download off the queue and keeps downloaded files. Completed downloads are ready to import.
-      </p>
+      {noClient ? noDownloadClientNotice() : undefined}
+      {queueHelp()}
       {queueUndoBand()}
       <div class="flex gap-2 items-center flex-wrap">
         {icon("queue")}
@@ -704,7 +740,7 @@ function apiPayload(downloads: readonly QueueRow[]): string {
           ? Math.round(download.progress * 100)
           : Math.round(download.progress),
       error: queueErrorCategory(download.error),
-      errorDetail: download.status === "failed" ? errorDetail(download.error) : null,
+      errorDetail: shownDetail(download),
       attempts: download.attempts,
       numPeers: download.numPeers,
       numSeeders: download.numSeeders,

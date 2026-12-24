@@ -304,6 +304,34 @@ describe("removal from the queue", () => {
     expect(html).toContain("Blocked releases");
   });
 
+  test("gives a failed download blocking and searching again as an action of its own", async () => {
+    const h = boot();
+    const title = 'Film."<b>".2020';
+    const id = h.addDownload(h.addItem("movies", "Film"), { title, status: "failed" });
+
+    const html = await h.page("/queue");
+
+    const forms = html.split("<form").filter((part) => part.includes(`action="${remove(id)}"`));
+    const own = forms.find((part) => part.includes("Block and search again")) ?? "";
+    const plain = forms.find((part) => part.includes(">Remove</button>")) ?? "";
+    expect(forms).toHaveLength(2);
+    expect(own).toContain('name="block" value="true" type="hidden"');
+    expect(own).toContain('data-confirm="Block Film.&quot;&lt;b&gt;&quot;.2020 and search again?');
+    expect(plain).not.toContain('name="block"');
+    expect(html).not.toContain("<b>");
+    expect(html).not.toContain("Block this release and search again");
+  });
+
+  test("folds the explanation away on phones", async () => {
+    const h = boot();
+    h.addDownload(h.addItem("movies", "Film"));
+
+    const html = await h.page("/queue");
+
+    expect(html).toContain('<details class="queue__help">');
+    expect(html).toContain('<p class="text-muted queue__help-wide">');
+  });
+
   test("without the tick blocks and searches nothing", async () => {
     const h = boot();
     const item = h.addItem("movies", "Film");

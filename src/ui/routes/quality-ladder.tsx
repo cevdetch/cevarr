@@ -146,6 +146,17 @@ export function moveQuality(
   return { ladder: { ...ladder, rungs }, moved: { focus: move, message: position(rungs, name) } };
 }
 
+const BELOW_NEVER = "Below the cutoff: never grabbed on its own";
+/** {n} stands for the minutes; the script fills it in too. */
+const BELOW_WAIT = "Below the cutoff: grabbed on its own only when there is no file, after {n} min";
+
+/** What happens to a release of a quality below the cutoff. A delay of 0 uses the general one. */
+function belowNote(delay: string, globalDelay: number): string {
+  const own = Math.trunc(Number(delay));
+  const minutes = own > 0 ? own : globalDelay;
+  return minutes > 0 ? BELOW_WAIT.replace("{n}", () => String(minutes)) : BELOW_NEVER;
+}
+
 /** A button that changes the list; it sends the form back without saving. */
 function moveButton(options: {
   readonly move: string;
@@ -153,13 +164,14 @@ function moveButton(options: {
   readonly label: string;
   readonly focus: string | undefined;
   readonly unusable?: boolean;
+  readonly quiet?: boolean;
 }): string {
   return asString(
     <button
       type="submit"
       name="move"
       value={escapeHtml(options.move)}
-      class="button button--small"
+      class={options.quiet === true ? "button button--small button--ghost" : "button button--small"}
       formnovalidate
       aria-label={escapeHtml(options.label)}
       autofocus={options.focus === options.move ? true : undefined}
@@ -175,9 +187,13 @@ function listRow(options: {
   readonly index: number;
   readonly count: number;
   readonly focus: string | undefined;
+  /** Where the cutoff is in the list, or -1 while none is chosen. */
+  readonly cutoffIndex: number;
+  readonly globalDelay: number;
 }): string {
-  const { rung, index, count, focus } = options;
+  const { rung, index, count, focus, cutoffIndex, globalDelay } = options;
   const { name } = rung;
+  const below = cutoffIndex !== -1 && index > cutoffIndex;
   return asString(
     <li class="order__row">
       <span class="order__number" aria-hidden="true">
@@ -214,6 +230,12 @@ function listRow(options: {
         })}
         {moveButton({ move: `remove:${name}`, text: "Remove", label: `Remove ${name}`, focus })}
       </span>
+      <span class="order__note" data-below hidden={below ? undefined : true}>
+        {below ? escapeHtml(belowNote(rung.delay, globalDelay)) : ""}
+      </span>
+      <span class="order__line" data-line hidden={index === cutoffIndex ? undefined : true}>
+        Quality cutoff
+      </span>
     </li>,
   );
 }
@@ -230,7 +252,7 @@ function cutoffField(
   return asString(
     <div class="form__field">
       <label class="form__label" for="profile-cutoff">
-        Stop upgrading at
+        Quality cutoff
       </label>
       <select
         id="profile-cutoff"
@@ -271,18 +293,28 @@ export function ladderFields(options: {
   readonly ladder: Ladder;
   readonly errors: LadderErrors;
   readonly focus?: string;
+  /** The delay set under Download clients, in minutes. */
+  readonly globalDelay: number;
 }): string {
-  const { profile, ladder, errors, focus } = options;
+  const { profile, ladder, errors, focus, globalDelay } = options;
+  const cutoffIndex = ladder.rungs.findIndex((rung) => rung.name === ladder.cutoff);
   const listed = new Set(ladder.rungs.map((rung) => rung.name));
   const others = [...offeredFor(profile).keys()].filter((name) => !listed.has(name));
   return asString(
-    <div class="order" data-order>
+    <div
+      class="order"
+      data-order
+      data-global-delay={String(globalDelay)}
+      data-below-wait={BELOW_WAIT}
+      data-below-never={BELOW_NEVER}
+    >
       <h3 class="card__title" id="qualities-title">
         Qualities
       </h3>
       <p class="form__hint">
         Best first. A quality that is not in the list is never taken. A delay holds a release below
-        the cutoff until it has been seen that long; 0 uses the delay set under Download clients.
+        the quality cutoff until it has been seen that long; 0 uses the delay set under Download
+        clients.
       </p>
       {errors.list === undefined ? undefined : (
         <p class="form__error" role="alert">
@@ -294,7 +326,14 @@ export function ladderFields(options: {
       ) : (
         <ol class="order__list" aria-labelledby="qualities-title">
           {ladder.rungs.map((rung, index) =>
-            listRow({ rung, index, count: ladder.rungs.length, focus }),
+            listRow({
+              rung,
+              index,
+              count: ladder.rungs.length,
+              focus,
+              cutoffIndex,
+              globalDelay,
+            }),
           )}
         </ol>
       )}
@@ -313,6 +352,7 @@ export function ladderFields(options: {
                   text: `Add ${name}`,
                   label: `Add ${name}`,
                   focus,
+                  quiet: true,
                 })}
               </li>,
             ),

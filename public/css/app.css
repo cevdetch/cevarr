@@ -1125,6 +1125,13 @@
     border-color: transparent;
   }
 
+  /* Quiet in a list, plain red once it is the thing being confirmed. */
+  .confirm-dialog .button--danger-ghost {
+    color: var(--color-danger-ink);
+    background: var(--color-danger);
+    border-color: var(--color-danger);
+  }
+
   .button--ghost {
     background: transparent;
     border-color: transparent;
@@ -1599,6 +1606,31 @@
     cursor: default;
   }
 
+  .order__note {
+    grid-column: 2 / -1;
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+  }
+
+  .order__line {
+    grid-column: 1 / -1;
+    font-size: var(--text-xs);
+    font-weight: 560;
+  }
+
+  .order__line:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .order__line::before,
+  .order__line::after {
+    content: "";
+    flex: 1;
+    border-top: 2px solid var(--color-text-muted);
+  }
+
   .order__others {
     display: flex;
     flex-wrap: wrap;
@@ -1661,10 +1693,65 @@
     gap: var(--space-2);
   }
 
+  .queue__help {
+    display: none;
+  }
+
+  .queue__help summary {
+    cursor: pointer;
+  }
+
+  @media (max-width: 760px) {
+    .queue__help {
+      display: block;
+    }
+
+    .queue__help summary {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-height: 44px;
+    }
+
+    .queue__help summary::before {
+      content: "▸";
+    }
+
+    .queue__help[open] summary::before {
+      content: "▾";
+    }
+
+    .queue__help-wide {
+      display: none;
+    }
+
+    .queue-bulk__controls {
+      flex-wrap: nowrap;
+    }
+
+    .queue-bulk__controls .form__field {
+      flex: 1;
+      min-width: 0;
+      margin: 0;
+    }
+
+    .queue-bulk__controls .form__label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .queue-bulk__controls select {
+      width: 100%;
+    }
+  }
+
   .confirm__text {
     min-width: 0;
     font-size: var(--text-sm);
-    font-weight: 560;
     color: var(--color-text);
     overflow-wrap: anywhere;
   }
@@ -1845,7 +1932,7 @@
 
   /* Between the card layout and a wide screen, the queue table tightens so
      that the row actions stay in view. */
-  @media (min-width: 761px) and (max-width: 1280px) {
+  @media (min-width: 761px) and (max-width: 1520px) {
     #queue-details th,
     #queue-details td {
       padding-inline: var(--space-1);
@@ -1873,6 +1960,17 @@
   .table__long {
     min-width: 13rem;
     overflow-wrap: anywhere;
+  }
+
+  .table__subject {
+    display: block;
+  }
+
+  .table__count {
+    margin-left: var(--space-1);
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+    white-space: nowrap;
   }
 
   .table__break {
@@ -3832,6 +3930,13 @@
       justify-self: start;
     }
 
+    /* Short words such as "TV", "Edit" or a short title are narrow as well. */
+    .button,
+    .back-link,
+    .table td.table__primary > a {
+      min-width: 44px;
+    }
+
     .stat__link,
     .back-link,
     a.section-head__meta,
@@ -3924,6 +4029,42 @@
 
     .js #queue-details thead .queue__select::after {
       content: "Select all";
+    }
+
+    /* The sort headers on one line, and each checkbox beside its release name, so
+       the first download starts high on the screen. */
+    .js #queue-details thead tr {
+      gap: 0 var(--space-3);
+      padding: 0;
+    }
+
+    .js #queue-details thead .sort-button {
+      letter-spacing: 0;
+    }
+
+    .js #queue-details tbody tr {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr);
+      column-gap: var(--space-2);
+    }
+
+    .js #queue-details tbody td {
+      grid-column: 1 / -1;
+    }
+
+    .js #queue-details tbody td:nth-child(1) {
+      grid-column: 1;
+      align-content: center;
+    }
+
+    .js #queue-details tbody td:nth-child(2) {
+      display: block;
+      grid-column: 2;
+      align-content: center;
+    }
+
+    .js #queue-details tbody td:nth-child(-n + 2)::before {
+      content: none;
     }
   }
 

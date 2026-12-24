@@ -447,6 +447,26 @@ document.addEventListener("submit", (event) => {
       waiting = false;
     }
   };
+  // The cutoff line and what happens below it follow the cutoff and the delays.
+  const showCutoff = () => {
+    const list = form.querySelector("[data-order]");
+    const rows = [...list.querySelectorAll(".order__row")];
+    const chosen = form.elements.cutoff.value;
+    const at = rows.findIndex((row) => row.querySelector("[name=quality]").value === chosen);
+    for (const [index, row] of rows.entries()) {
+      const own = Math.trunc(Number(row.querySelector("[name=qualityDelay]").value));
+      const minutes = own > 0 ? own : Number(list.dataset.globalDelay);
+      const note = row.querySelector("[data-below]");
+      note.hidden = at === -1 || index <= at;
+      note.textContent =
+        minutes > 0
+          ? list.dataset.belowWait.replace("{n}", () => String(minutes))
+          : list.dataset.belowNever;
+      row.querySelector("[data-line]").hidden = index !== at;
+    }
+  };
+  form.addEventListener("input", showCutoff);
+  form.addEventListener("change", showCutoff);
   form.addEventListener("submit", (event) => {
     const button = event.submitter;
     if (native || !(button instanceof HTMLButtonElement) || button.name !== "move") {
@@ -455,6 +475,29 @@ document.addEventListener("submit", (event) => {
     event.preventDefault();
     if (!waiting && button.getAttribute("aria-disabled") !== "true") {
       change(button);
+    }
+  });
+})();
+
+// Leaving the profile editor with unsaved changes asks first. This comes after the
+// list buttons, which keep the page by preventing their own submit.
+(() => {
+  const form = document.querySelector("[data-order-form]");
+  if (!(form instanceof HTMLFormElement)) {
+    return;
+  }
+  const values = () => new URLSearchParams(new FormData(form)).toString();
+  const stored = values();
+  let sending = false;
+  form.addEventListener("submit", (event) => {
+    sending = !event.defaultPrevented;
+  });
+  globalThis.addEventListener("pageshow", () => {
+    sending = false;
+  });
+  globalThis.addEventListener("beforeunload", (event) => {
+    if (!sending && (Object.hasOwn(form.dataset, "unsaved") || values() !== stored)) {
+      event.preventDefault();
     }
   });
 })();

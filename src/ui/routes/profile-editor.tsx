@@ -54,8 +54,12 @@ export function profileEditor(options: {
   readonly draft: ProfileDraft;
   readonly errors?: ProfileErrors;
   readonly moved?: Moved;
+  readonly globalDelay: number;
+  /** The draft differs from what is stored, so leaving the page asks first. */
+  readonly unsaved?: boolean;
 }): string {
-  const { profile, formats, draft, errors = {}, moved } = options;
+  const { profile, formats, draft, errors = {}, moved, globalDelay } = options;
+  const unsaved = options.unsaved === true ? true : undefined;
   const action = `/settings/quality-profiles/${String(profile.id)}`;
   const rows = formatRows(formats, draft.scores);
   return asString(
@@ -66,7 +70,13 @@ export function profileEditor(options: {
           <div class="section-head">
             <h2 class="card__title">Edit quality profile</h2>
           </div>
-          <form method="post" action={action} class="form form--wide" data-order-form>
+          <form
+            method="post"
+            action={action}
+            class="form form--wide"
+            data-order-form
+            data-unsaved={unsaved}
+          >
             {/* Enter in a field uses the first button of a form. */}
             <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">
               Save profile
@@ -90,7 +100,13 @@ export function profileEditor(options: {
                 </p>
               )}
             </div>
-            {ladderFields({ profile, ladder: draft.ladder, errors, focus: moved?.focus })}
+            {ladderFields({
+              profile,
+              ladder: draft.ladder,
+              errors,
+              focus: moved?.focus,
+              globalDelay,
+            })}
             <p class="visually-hidden" role="status" data-order-status>
               {escapeHtml(moved?.message ?? "")}
             </p>

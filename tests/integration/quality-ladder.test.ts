@@ -85,6 +85,7 @@ function ladder(...qualities: readonly string[]): [string, string][] {
 
 interface App {
   readonly db: Database;
+  readonly setGlobalDelay: (minutes: number) => void;
   readonly repository: ReturnType<typeof createReleasesRepository>;
   readonly send: (url: string, fields: Fields) => Promise<Response>;
   readonly profile: (name: string) => QualityProfile;
@@ -98,10 +99,14 @@ function boot(): App {
   databases.push(database);
   const { db } = database;
   runMigrations(db, loadCoreMigrations());
+  const settings = createSettingsService(db, [
+    { key: "app.name", default: "Cevarr" },
+    { key: "downloads.delayMinutes", default: "0" },
+  ]);
   const app = withSettingsRoutes(new Elysia(), {
     db,
     logger: createLogger({ level: "error", sink: discardLogLine }),
-    settings: createSettingsService(db, [{ key: "app.name", default: "Cevarr" }]),
+    settings,
   });
   const repository = createReleasesRepository(db);
   const send = async (url: string, fields: Fields): Promise<Response> => {
@@ -110,6 +115,9 @@ function boot(): App {
   };
   return {
     db,
+    setGlobalDelay: (minutes: number): void => {
+      settings.set("downloads.delayMinutes", String(minutes));
+    },
     repository,
     send,
     profile: (name: string): QualityProfile => {
@@ -349,6 +357,98 @@ describe("saving an edited quality profile", () => {
     expect(chosenCutoff(text)).toBe("MP3 320");
     expect(text).toContain("Enter a name.");
     expect(text).toMatch(/name="name"[^>]*aria-invalid="true"/u);
+  });
+});
+
+/** What each row of the list says, and whether the cutoff line is under it. */
+function rows(html: string): { readonly note: string; readonly line: boolean }[] {
+  return (html.match(/<li class="order__row">[\s\S]*?<\/li>/gu) ?? []).map((row) => ({
+    note:
+      /<span class="order__note" data-below(?![^>]* hidden)[^>]*>(?<text>[^<]*)</u.exec(row)
+        ?.groups?.["text"] ?? "",
+    line: /<span class="order__line" data-line(?![^>]* hidden)[^>]*>\s*Quality cutoff/u.test(row),
+  }));
+}
+
+const NEVER = "Below the cutoff: never grabbed on its own";
+
+function waits(minutes: number): string {
+  return `Below the cutoff: grabbed on its own only when there is no file, after ${String(minutes)} min`;
+}
+
+describe("the quality cutoff in the list", () => {
+  const fields: Fields = [
+    ["name", "Lossless"],
+    ["quality", "FLAC 24bit"],
+    ["qualityDelay", "0"],
+    ["quality", "FLAC 16bit"],
+    ["qualityDelay", "0"],
+    ["quality", "MP3 320"],
+    ["qualityDelay", "90"],
+    ["quality", "AAC 256"],
+    ["qualityDelay", "0"],
+    ["cutoff", "FLAC 16bit"],
+  ];
+
+  test("draws a line after the saved cutoff and says what happens below it", async () => {
+    const app = boot();
+    const { id } = app.profile("Lossless");
+    await app.save(id, fields);
+    const html = await app.open(id);
+    expect(html).not.toContain("Stop upgrading at");
+    expect(html).toMatch(/for="profile-cutoff">\s*Quality cutoff/u);
+    expect(rows(html)).toEqual([
+      { note: "", line: false },
+      { note: "", line: true },
+      { note: waits(90), line: false },
+      { note: NEVER, line: false },
+    ]);
+  });
+
+  test("counts the delay set under Download clients for a quality without its own", async () => {
+    const app = boot();
+    const { id } = app.profile("Lossless");
+    app.setGlobalDelay(30);
+    await app.save(id, fields);
+    const html = await app.open(id);
+    expect(rows(html).map(({ note }) => note)).toEqual(["", "", waits(90), waits(30)]);
+    expect(html).toContain('data-global-delay="30"');
+
+    const moved = await app.save(id, [...formFields(html), ["move", "up:AAC 256"]]);
+    expect(rows(moved.text).map(({ note }) => note)).toEqual(["", "", waits(30), waits(90)]);
+  });
+
+  test("draws no line while no cutoff is chosen", async () => {
+    const app = boot();
+    const { id } = app.profile("Lossless");
+    await app.save(id, fields);
+    const fieldsNow = formFields(await app.open(id));
+    const { text } = await app.save(id, [...fieldsNow, ["move", "remove:FLAC 16bit"]]);
+    expect(rows(text)).toEqual([
+      { note: "", line: false },
+      { note: "", line: false },
+      { note: "", line: false },
+    ]);
+  });
+});
+
+describe("unsaved changes to a quality profile", () => {
+  const marked = /<form[^>]*data-order-form[^>]*data-unsaved/u;
+
+  test("are not marked on the saved profile", async () => {
+    const app = boot();
+    expect(await app.open(app.profile("Lossless").id)).not.toMatch(marked);
+  });
+
+  test("are marked when the form comes back without being saved", async () => {
+    const app = boot();
+    const { id } = app.profile("Lossless");
+    const moved = await press(app, id, "add:AAC 256");
+    expect(moved.text).toMatch(marked);
+    const fields = formFields(await app.open(id));
+    const unnamed = withField(fields, "name", "");
+    const refused = await app.save(id, unnamed);
+    expect(refused.text).toMatch(marked);
   });
 });
 

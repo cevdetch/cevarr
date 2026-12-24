@@ -428,7 +428,7 @@ describe("language filter of the manual search", () => {
       "other: Other languages 1",
     ]);
     expect(rows.toSorted()).toEqual(["original", "other", "tr", "tr original"]);
-    expect(html).toContain("Multi · maybe Turkish");
+    expect(html).toContain("Multi · may include Turkish");
   });
 
   test("shows release names whole and marks only the grab cell as actions", async () => {

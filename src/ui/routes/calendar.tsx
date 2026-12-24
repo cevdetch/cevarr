@@ -9,7 +9,7 @@ import {
 import { createWanted, type ReleaseState } from "../../core/releases/wanted";
 import { todayIn } from "../../core/day";
 import type { SettingsService } from "../../core/settings";
-import { asString, escapeHtml, cx, episodeHref } from "../html";
+import { asString, escapeHtml, cx, episodeCode, episodeHref } from "../html";
 import { icon } from "../icons";
 
 export interface CalendarDeps {
@@ -194,7 +194,7 @@ function entriesByDay(
       day: episode.airDate ?? "",
       href: episodeHref(episode.itemId, episode.seasonId, episode.id),
       title: episode.seriesTitle,
-      detail: `S${String(episode.seasonNumber)}E${String(episode.episodeNumber)}`,
+      detail: episodeCode(episode.seasonNumber, episode.episodeNumber),
       kind: "episode" as const,
       state: episodeStateText(
         episodeState(

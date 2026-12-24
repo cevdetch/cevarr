@@ -7,7 +7,7 @@ describe("shellPage add-target", () => {
     active: "/",
   };
 
-  test("full module order (tv then movies) renders /tv as the add target", () => {
+  test("movies are the add target whatever the order of the entries", () => {
     const html = shellPage("body", {
       ...base,
       nav: [
@@ -15,7 +15,7 @@ describe("shellPage add-target", () => {
         { href: "/movies", label: "Movies" },
       ],
     });
-    expect(html).toContain('data-add-href="/tv/add"');
+    expect(html).toContain('data-add-href="/movies/add"');
   });
 
   test("movies-only renders /movies as the add target", () => {

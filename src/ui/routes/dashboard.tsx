@@ -18,9 +18,10 @@ import {
   moduleHref,
   statusTone,
   episodeHref,
-  itemOrEpisodeHref,
+  episodeCode,
 } from "../html";
-import { eventLabel } from "../history-details";
+import { eventLabel, eventRelease } from "../history-details";
+import { historySubject } from "../history-subject";
 import { noClientEnabled, queueErrorCategory } from "../../modules/downloads/display";
 import {
   isLibraryModule,
@@ -365,7 +366,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
                       {escapeHtml(episode.seriesTitle)}
                     </a>
                     <span class="table__sub">
-                      S{String(episode.seasonNumber)}E{String(episode.episodeNumber)} ·{" "}
+                      {episodeCode(episode.seasonNumber, episode.episodeNumber)} ·{" "}
                       {escapeHtml(episode.title)}
                     </span>
                   </div>
@@ -376,6 +377,9 @@ export function dashboardPage(options: DashboardPageOptions): string {
           </ul>,
         );
 
+  const places = library.findEpisodePlaces(
+    history.flatMap((event) => (event.episodeId === null ? [] : [event.episodeId])),
+  );
   const historyItems =
     history.length === 0
       ? asString(<p class="text-muted">No activity recorded yet.</p>)
@@ -383,15 +387,13 @@ export function dashboardPage(options: DashboardPageOptions): string {
           <ul class="list">
             {history.map((event) => {
               const item = event.itemId === null ? null : library.findItemById(event.itemId);
-              const href =
-                item === null
-                  ? null
-                  : itemOrEpisodeHref(
-                      library,
-                      { module: item.module, itemId: item.id },
-                      event.episodeId,
-                    );
-              const label = item === null ? eventLabel(event.eventType) : item.title;
+              const { href, name } = historySubject(item, event.episodeId, places);
+              const label = name ?? eventLabel(event.eventType);
+              const release = eventRelease(event);
+              const sub =
+                release === undefined
+                  ? eventLabel(event.eventType)
+                  : `${eventLabel(event.eventType)} · ${release}`;
               return asString(
                 <li class="list__item">
                   <div>
@@ -402,7 +404,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
                         {escapeHtml(label)}
                       </a>
                     )}
-                    <span class="table__sub">{escapeHtml(eventLabel(event.eventType))}</span>
+                    <span class="table__sub">{escapeHtml(sub)}</span>
                   </div>
                   <span class="list__meta">
                     {escapeHtml(formatDateTime(event.createdAt, timezone))}

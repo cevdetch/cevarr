@@ -169,6 +169,13 @@ export interface AddSeriesInput extends CreateItemInput {
   readonly seasons: readonly SeriesSeasonInput[];
 }
 
+export interface EpisodePlace {
+  readonly itemId: number;
+  readonly seasonId: number;
+  readonly seasonNumber: number;
+  readonly episodeNumber: number;
+}
+
 export interface LibraryRepository {
   readonly findItemByProvider: (provider: string, providerId: string) => ItemRow | null;
   readonly findItemById: (itemId: number) => ItemRow | null;
@@ -192,6 +199,8 @@ export interface LibraryRepository {
   readonly findEpisodesBySeries: (seriesId: number) => readonly EpisodeRow[];
   /** The season an episode of the series is in, or null when the series has no such episode. */
   readonly findSeasonOfEpisode: (seriesId: number, episodeId: number) => number | null;
+  /** Series and numbers of these episodes, keyed by episode id, in one query. */
+  readonly findEpisodePlaces: (episodeIds: readonly number[]) => ReadonlyMap<number, EpisodePlace>;
   readonly findUpcomingEpisodes: (options: {
     readonly from: string;
     readonly to: string;
@@ -580,6 +589,18 @@ export function createLibraryRepository(db: Database): LibraryRepository {
       }));
     },
 
+    findEpisodePlaces(episodeIds: readonly number[]): ReadonlyMap<number, EpisodePlace> {
+      const rows = db
+        .query<EpisodePlace & { id: number }, [string]>(
+          `SELECT e.id, e.series_id AS itemId, e.season_id AS seasonId,
+                  s.season_number AS seasonNumber, e.episode_number AS episodeNumber
+           FROM episodes e
+           JOIN seasons s ON s.id = e.season_id
+           WHERE e.id IN (SELECT value FROM json_each(?))`,
+        )
+        .all(JSON.stringify(episodeIds));
+      return new Map(rows.map(({ id, ...place }) => [id, place]));
+    },
     findSeasonOfEpisode(seriesId: number, episodeId: number): number | null {
       const row = db
         .query<{ seasonId: number }, [number, number]>(

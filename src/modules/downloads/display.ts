@@ -58,6 +58,24 @@ function stalledText(minutes: number): string {
   return `Stalled: no progress for ${String(span[0])} ${String(span[1])}${span[0] === 1 ? "" : "s"}`;
 }
 
+/** Network failures, which arrive as codes rather than sentences. */
+const CONNECTION_ERRORS: readonly (readonly [RegExp, string])[] = [
+  [/\bECONNREFUSED\b/u, "Connection refused. Check that the service is running"],
+  [/\bETIMEDOUT\b/u, "The connection timed out"],
+  [/\b(?:ENOTFOUND|EAI_AGAIN)\b/u, "The address was not found"],
+  [/\bECONNRESET\b/u, "The connection was lost"],
+  [/^Unable to connect\b/u, "Could not connect"],
+];
+
+function connectionText(error: string): string | undefined {
+  return CONNECTION_ERRORS.find(([pattern]) => pattern.test(error))?.[1];
+}
+
+/** Whether the plain words leave out something the stored error says. */
+export function isConnectionError(error: string | null): boolean {
+  return error !== null && connectionText(error) !== undefined;
+}
+
 function readableError(error: string): string {
   const safe = redactSecrets(error).trim();
   if (!/[a-z]{3}/iu.test(safe.replaceAll(/\[[^\]]*removed\]/gu, ""))) {
@@ -104,7 +122,7 @@ export function queueErrorCategory(error: string | null): string {
   if (error === RETRY_REFUSED_REASON) {
     return "Not retried; another download for it is in progress";
   }
-  return readableError(error);
+  return connectionText(error) ?? readableError(error);
 }
 
 /** How long ago a moment was, in the largest whole unit. */

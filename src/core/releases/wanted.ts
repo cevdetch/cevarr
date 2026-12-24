@@ -24,6 +24,11 @@ import type { QualityProfile, RankedRelease } from "./types";
  */
 export type ItemStatus = "available" | "downloading" | "wanted" | "missing";
 
+export interface ItemStanding {
+  readonly status: ItemStatus;
+  readonly missing: number;
+}
+
 /** A movie or album (episodeId null), or an episode. */
 export interface MissingTarget {
   readonly itemId: number;
@@ -86,6 +91,8 @@ export interface Wanted {
   /** Everything wanted that has no file, of one library or of all. */
   readonly missing: (module?: LibraryModule) => readonly MissingTarget[];
   readonly statuses: (itemIds: readonly number[]) => ReadonlyMap<number, ItemStatus>;
+  /** The status of each item with the number of episodes, or whole items, it is missing. */
+  readonly standings: (itemIds: readonly number[]) => ReadonlyMap<number, ItemStanding>;
   /** State of every episode and whole item, monitored or not, as of the given day. */
   readonly releaseStates: (itemIds: readonly number[], today: string) => ReleaseStates;
   /** Which files each episode of a series has. */
@@ -601,6 +608,16 @@ export function createWanted(options: {
     return result;
   }
 
+  function standings(itemIds: readonly number[]): ReadonlyMap<number, ItemStanding> {
+    const today = todayFor(settings, now());
+    return new Map(
+      loadItems(db, itemIds).map((item) => {
+        const current = standing(item, today);
+        return [item.id, { status: statusOf(item, current), missing: current.missing.length }];
+      }),
+    );
+  }
+
   /**
    * Ladder index of a file: the better of its own quality and the one in its source
    * download's title; -1 when neither is known or either is outside the ladder.
@@ -730,10 +747,9 @@ export function createWanted(options: {
     },
 
     statuses(itemIds): ReadonlyMap<number, ItemStatus> {
-      const today = todayFor(settings, now());
-      return new Map(
-        loadItems(db, itemIds).map((item) => [item.id, statusOf(item, standing(item, today))]),
-      );
+      return new Map([...standings(itemIds)].map(([id, { status }]) => [id, status]));
     },
+
+    standings,
   };
 }
