@@ -1,8 +1,9 @@
-import type {
-  ClientOutcome,
-  DownloadService,
-  RetryFailure,
-  RetryResult,
+import {
+  canBeRemoved,
+  type ClientOutcome,
+  type DownloadService,
+  type RetryFailure,
+  type RetryResult,
 } from "../../core/downloads/service";
 import { type DownloadRow, RETRY_REFUSED_REASON } from "../../core/downloads/types";
 import { registerSnapshot, type UndoDownloadPayload } from "../../core/undo";
@@ -15,8 +16,16 @@ const APPLIES_TO: Readonly<Record<QueueAction, (status: string) => boolean>> = {
   pause: (status) => status === "grabbed" || status === "downloading",
   resume: (status) => status === "paused" || status === "failed",
   retry: (status) => status === "failed",
-  remove: (status) => status !== "completed",
+  remove: canBeRemoved,
 };
+
+/** Why a queue button does nothing for a download in this state, or null when it applies. */
+export function ineligibleReason(action: QueueAction, status: string): string | null {
+  if (APPLIES_TO[action](status)) {
+    return null;
+  }
+  return status === "deleted" ? "it is no longer in the queue" : `it is ${status} now`;
+}
 
 export function isQueueAction(value: unknown): value is QueueAction {
   return typeof value === "string" && Object.hasOwn(APPLIES_TO, value);
@@ -28,6 +37,8 @@ export interface AppliedAction {
   /** Undoes the change; null when nothing changed. */
   readonly undoToken: string | null;
   readonly retry: RetryResult | null;
+  /** Nothing was removed: it had finished or left the queue, or is being removed already. */
+  readonly gone?: boolean;
 }
 
 /** What follows a removal and belongs to its undo. */
@@ -58,7 +69,9 @@ export async function applyAction(
   if (action === "retry") {
     const retry = await service.retryDownload(id);
     const undoToken =
-      retry.reason === RETRY_REFUSED_REASON || retry.failure !== undefined
+      retry.reason === RETRY_REFUSED_REASON ||
+      retry.failure !== undefined ||
+      retry.note !== undefined
         ? null
         : registerSnapshot({
             ...change,
@@ -68,7 +81,11 @@ export async function applyAction(
     return { client: "done", undoToken, retry };
   }
   if (action === "remove") {
-    const { torrent, stillInClient } = await service.remove(id);
+    const removed = await service.remove(id);
+    if (removed === null) {
+      return { client: "done", undoToken: null, retry: null, gone: true };
+    }
+    const { torrent, stillInClient } = removed;
     const client = stillInClient ? "unreachable" : "done";
     // The undo is offered only once what follows is done, so the two never run at once.
     const followed = await afterRemoval?.(client);
@@ -127,8 +144,9 @@ function retriedMessage(results: readonly RetryResult[], failed: number): string
   const queued = results.filter((result) => !result.grabbed && result.reason === null).length;
   const total = results.length + failed;
   const start = `Retried ${counted(total)}: ${String(grabbed)} grabbed a replacement release`;
+  const notes = results.flatMap((result) => (result.note === undefined ? [] : [result.note]));
   if (grabbed === total) {
-    return `${start}.`;
+    return [`${start}.`, ...notes].join(" ");
   }
   const causes = new Set(
     results.flatMap((result) =>
@@ -138,6 +156,7 @@ function retriedMessage(results: readonly RetryResult[], failed: number): string
   return [
     `${start}, ${String(queued)} queued for another attempt, ${String(total - grabbed - queued)} not retried.`,
     ...[...causes].slice(0, CAUSE_LIMIT),
+    ...notes,
   ].join(" ");
 }
 
@@ -145,19 +164,29 @@ function retriedMessage(results: readonly RetryResult[], failed: number): string
 export async function applyToAll(
   service: DownloadService,
   action: QueueAction,
-  downloads: readonly (DownloadRow | null)[],
+  {
+    ids,
+    find,
+  }: { readonly ids: readonly number[]; readonly find: (id: number) => DownloadRow | null },
 ): Promise<BulkResult> {
   const applied: AppliedAction[] = [];
   let skipped = 0;
   let failed = 0;
-  for (const download of downloads) {
+  for (const id of ids) {
+    // Read in turn: the ones before can take a while, and it may have changed meanwhile.
+    const download = find(id);
     if (download === null || !APPLIES_TO[action](download.status)) {
       skipped += 1;
       continue;
     }
     try {
       // eslint-disable-next-line eslint/no-await-in-loop -- one request at a time to the client
-      applied.push(await applyAction(service, action, { download }));
+      const entry = await applyAction(service, action, { download });
+      if (entry.gone === true) {
+        skipped += 1;
+      } else {
+        applied.push(entry);
+      }
     } catch {
       failed += 1;
     }

@@ -503,7 +503,7 @@ describe("removal from the queue", () => {
     expect(h.blocked()).toEqual([FILM]);
   });
 
-  test("of an imported download keeps the file and finds nothing wanted", async () => {
+  test("of an imported download changes nothing", async () => {
     const h = boot();
     const item = h.addItem("movies", "Film");
     h.insert("media_files", {
@@ -518,8 +518,9 @@ describe("removal from the queue", () => {
 
     const result = await h.press(remove(id), TICKED);
 
-    expect(result.message).toContain("Nothing wanted here: already on disk.");
+    expect(result.message).toContain("was not removed: it is imported now.");
     expect(h.words).toEqual([]);
+    expect(h.blocked()).toEqual([]);
     expect(h.db.query("SELECT COUNT(*) AS n FROM media_files").get()).toEqual({ n: 1 });
   });
 

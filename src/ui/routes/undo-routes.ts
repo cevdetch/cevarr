@@ -5,6 +5,8 @@ import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
 import type { DownloadService, RestoreResult } from "../../core/downloads/service";
 import { createDownloadRepository } from "../../core/downloads/repository";
+import type { DownloadRepository } from "../../core/downloads/types";
+import { undoRefusal } from "../../core/downloads/undo-rule";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createLibraryRepository } from "../../core/library/repository";
@@ -37,9 +39,7 @@ function undoDownloadFlash(snapshot: UndoDownloadPayload, unblocked: boolean): F
         };
   }
   if (action === "paused") {
-    return previousStatus === "paused"
-      ? { type: "info", message: `${title} was already paused; it stays paused.` }
-      : { type: "success", message: `${title} resumed (was paused).` };
+    return { type: "success", message: `${title} resumed (was paused).` };
   }
   if (action === "resumed") {
     return previousStatus === "paused"
@@ -100,13 +100,18 @@ const DOWNLOAD_UNDONE: Readonly<Record<UndoDownloadPayload["action"], string>> =
 function undoRefusedFlash(
   snapshot: UndoDownloadPayload,
   result: Exclude<RestoreResult, "restored" | "gone">,
+  downloads: DownloadRepository,
 ): Flash {
   const { releaseTitle: title, action } = snapshot;
   if (result === "taken") {
     return { type: "info", message: `${title} is already in the queue again.` };
   }
   if (result === "changed") {
-    return { type: "info", message: `${title} was imported or removed meanwhile.` };
+    const refusal = undoRefusal(downloads, snapshot);
+    return {
+      type: "info",
+      message: refusal?.message ?? `${title} has changed since, so nothing was changed.`,
+    };
   }
   if (result === "missing") {
     return {
@@ -322,7 +327,7 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
           "/queue",
           result === "restored"
             ? undoDownloadFlash(snapshot, unblockRemoved(deps.db, snapshot))
-            : undoRefusedFlash(snapshot, result),
+            : undoRefusedFlash(snapshot, result, createDownloadRepository(deps.db)),
         );
       }
       case "fileLink": {

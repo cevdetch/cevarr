@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { createDownloadRepository } from "../../core/downloads/repository";
+import { undoRefusal } from "../../core/downloads/undo-rule";
 import type { DownloadRepository } from "../../core/downloads/types";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { createLibraryRepository } from "../../core/library/repository";
@@ -46,25 +47,7 @@ export function downloadOvertaken(
   downloads: DownloadRepository,
   snapshot: UndoDownloadPayload,
 ): boolean {
-  const download = downloads.findDownload(snapshot.downloadId);
-  if (download === null) {
-    return true;
-  }
-  if (snapshot.action === "removed") {
-    // Back in the queue already, as this download or as a newer one of the same torrent.
-    const newest = downloads.findDownloadByClientId(download.clientId);
-    return (
-      download.status !== "deleted" ||
-      (newest !== null &&
-        newest.id !== download.id &&
-        newest.status !== "deleted" &&
-        newest.status !== "failed")
-    );
-  }
-  return (
-    download.status === "imported" ||
-    (download.status === "deleted" && (snapshot.replacedBy ?? null) === null)
-  );
+  return undoRefusal(downloads, snapshot) !== null;
 }
 
 /** Every item and episode is monitored as it was before the change. */

@@ -29,6 +29,10 @@ import {
 } from "./qbittorrent";
 import { BetterFilesError, keptFilesOnDisk } from "../import/worse-files";
 import { AlreadyGrabbedError } from "./already-grabbed-error";
+import { checkQueueFirst, handOverProblem } from "./hand-over";
+import { NoDownloadLinkError } from "./no-download-link-error";
+import { TorrentUnmatchedError } from "./torrent-unmatched-error";
+import { isTaken, keptNote, NEEDS_TORRENT, undoRefusal } from "./undo-rule";
 import { recordBlockedImport } from "./blocked-import";
 import { findNextRelease } from "./retry";
 import { isLibraryModule } from "../libraries";
@@ -40,6 +44,7 @@ export type RetryFailure =
   | "unreachable"
   | "rejected"
   | "queued"
+  | "unconfirmed"
   | "search"
   | "none";
 
@@ -54,6 +59,8 @@ export interface RetryResult {
   readonly failure?: RetryFailure;
   /** Set when the same torrent is watched again. */
   readonly watched?: RetryMiss;
+  /** Set when the row changed during a grab and was left as it was found. */
+  readonly note?: string;
 }
 
 function failedRetry(failure: RetryFailure, reason: string): RetryResult {
@@ -61,7 +68,7 @@ function failedRetry(failure: RetryFailure, reason: string): RetryResult {
 }
 
 const RETRY_UNREACHABLE =
-  "the download client could not be reached. Check it in Settings → Download clients, then retry.";
+  "the download client could not be reached or refused the login. Check it in Settings → Download clients, then retry.";
 
 const RETRY_GONE: Readonly<Record<RetryMiss, RetryResult>> = {
   none: failedRetry(
@@ -77,11 +84,6 @@ const RETRY_GONE: Readonly<Record<RetryMiss, RetryResult>> = {
     "the torrent is no longer in the download client, and there is no item to search for.",
   ),
 };
-
-/** A download row that is in flight or imported, so its release is not added again. */
-function isTaken(row: { readonly status: string } | null): boolean {
-  return row !== null && row.status !== "deleted" && row.status !== "failed";
-}
 
 /** Whether a release is already in the queue or imported, by its torrent or its name. */
 export function isAlreadyGrabbed(
@@ -116,6 +118,11 @@ export class GrabReservedError extends Error {
 
 /** Whether the download client took a change. Unreachable: nothing was changed. */
 export type ClientOutcome = "done" | "unreachable";
+
+/** A finished download waits for its import, and one that left the queue is not in it. */
+export function canBeRemoved(status: string): boolean {
+  return status !== "completed" && status !== "imported" && status !== "deleted";
+}
 
 export interface RemovedDownload {
   /** What `restore` needs to add the torrent again. */
@@ -170,7 +177,8 @@ export interface DownloadService {
   readonly pause: (downloadId: number) => Promise<ClientOutcome>;
   readonly resume: (downloadId: number) => Promise<ClientOutcome>;
   /** Takes the download off the queue, even when the client cannot be reached; its files stay. */
-  readonly remove: (downloadId: number) => Promise<RemovedDownload>;
+  /** Null when it has finished or left the queue, or is being removed already. */
+  readonly remove: (downloadId: number) => Promise<RemovedDownload | null>;
   /** Undoes a change. */
   readonly restore: (change: DownloadChange) => Promise<RestoreResult>;
   /**
@@ -216,9 +224,6 @@ const COMPLETE_TORRENT_STATES = new Set([
 const STALLED_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 const TRANSITIONAL_TORRENT_STATES = new Set(["moving", "checkingUP", "checkingResumeData"]);
 const PAUSED_TORRENT_STATES = new Set(["pausedDL", "stoppedDL"]);
-
-/** Statuses of a download that the client has to have. */
-const NEEDS_TORRENT = new Set(["grabbed", "downloading", "paused", "completed"]);
 
 function mapRemotePath(mappings: DownloadClientRow["pathMapping"], remotePath: string): string {
   let best: { readonly remote: string; readonly local: string } | null = null;
@@ -342,7 +347,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       return;
     }
     if (link.trim() === "") {
-      throw new Error("The selected release has no download link.");
+      throw new NoDownloadLinkError();
     }
 
     const clientRow = resolveClient();
@@ -386,7 +391,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       throw new Failure(message, { cause: error });
     }
     if (clientHash === "") {
-      throw new Error("The download client did not report a torrent hash.");
+      throw new TorrentUnmatchedError("The download client did not report a torrent hash.");
     }
 
     if (isTaken(downloads.findDownloadByClientId(clientHash))) {
@@ -575,21 +580,36 @@ export function createDownloadService(options: DownloadServiceOptions): Download
           `the download client refused "${next.title}". Choose another release with Manual search on the item page.`,
         );
       }
-      return failedRetry("unreachable", RETRY_UNREACHABLE);
+      const { kind, happened } = handOverProblem(error, next.title);
+      if (kind === "unreachable") {
+        return failedRetry("unreachable", RETRY_UNREACHABLE);
+      }
+      return kind === "noLink"
+        ? failedRetry(
+            "rejected",
+            `${happened}. Choose another release with Manual search on the item page.`,
+          )
+        : failedRetry("unconfirmed", `${happened}. ${checkQueueFirst("retrying")}`);
     }
 
-    downloads.updateDownload(downloadId, {
-      status: "deleted",
-      error: `Replaced by ${next.title}`,
-      completedAt: null,
-    });
     downloads.createHistory({
       itemId,
       episodeId: download.episodeId ?? null,
       eventType: "retry",
       data: { previous: download.releaseTitle, next: next.title },
     });
-    return { grabbed: true, releaseTitle: next.title, reason: null };
+    const grabbed = { grabbed: true, releaseTitle: next.title, reason: null };
+    // Resumed, removed or finished while the replacement was grabbed: that stands.
+    const current = downloads.findDownload(downloadId);
+    if (current !== null && current.status !== download.status) {
+      return { ...grabbed, note: keptNote(download.releaseTitle, current) };
+    }
+    downloads.updateDownload(downloadId, {
+      status: "deleted",
+      error: `Replaced by ${next.title}`,
+      completedAt: null,
+    });
+    return grabbed;
   }
 
   function failDownload(downloadId: number, reason: string): void {
@@ -687,7 +707,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     return outcome;
   }
 
-  async function remove(downloadId: number): Promise<RemovedDownload> {
+  async function removeOnce(downloadId: number): Promise<RemovedDownload | null> {
     const download = requireDownload(downloadId);
     let torrent: RemovedTorrent | null = null;
     try {
@@ -697,6 +717,10 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         downloadId,
         error: error instanceof Error ? error.message : String(error),
       });
+    }
+    // It may have finished while the client was asked.
+    if (!canBeRemoved(requireDownload(downloadId).status)) {
+      return null;
     }
     const outcome = await del(download, false);
     downloads.createHistory({
@@ -708,14 +732,25 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     return { torrent, stillInClient: outcome === "unreachable" };
   }
 
+  /** Downloads whose removal is under way. */
+  const removing = new Set<number>();
+
+  async function remove(downloadId: number): Promise<RemovedDownload | null> {
+    if (removing.has(downloadId)) {
+      return null;
+    }
+    removing.add(downloadId);
+    try {
+      return await removeOnce(downloadId);
+    } finally {
+      removing.delete(downloadId);
+    }
+  }
+
   async function restoreRemoved(
     download: DownloadRow,
     { previousStatus, torrent = null }: DownloadChange,
   ): Promise<RestoreResult> {
-    const newest = downloads.findDownloadByClientId(download.clientId);
-    if (newest !== null && newest.id !== download.id && isTaken(newest)) {
-      return "taken";
-    }
     // The poller fails a running download whose torrent the client does not list.
     if (torrent !== null || NEEDS_TORRENT.has(previousStatus)) {
       try {
@@ -751,30 +786,33 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     if (download === null) {
       return "gone";
     }
+    const refused = undoRefusal(downloads, { ...change, releaseTitle: download.releaseTitle });
+    if (refused !== null) {
+      return refused.result;
+    }
     if (action === "removed") {
       return restoreRemoved(download, change);
     }
-    if (download.status === "imported" || (download.status === "deleted" && replacedBy === null)) {
-      return "changed";
-    }
-    let outcome: ClientOutcome = "done";
-    if (action === "paused" && previousStatus !== "paused") {
-      outcome = await resume(downloadId);
-    } else if (action === "resumed" && previousStatus === "paused") {
-      outcome = await pause(downloadId);
-    }
-    if (outcome === "unreachable") {
-      return "failed";
-    }
-    // A retry is not undone over a download that has finished since.
-    if (previousError !== undefined && download.status === "completed") {
-      return "changed";
+    const resumes = action === "paused";
+    if (resumes || (action === "resumed" && previousStatus === "paused")) {
+      const outcome = await command(download, resumes ? "resume" : "pause", async (adapter) => {
+        await (resumes
+          ? adapter.resumeTorrent(download.clientId)
+          : adapter.pauseTorrent(download.clientId));
+      });
+      if (outcome === "unreachable") {
+        return "failed";
+      }
+      // The row may have moved on while the client was asked.
+      const status = downloads.findDownload(downloadId)?.status ?? "";
+      if (status !== "paused" && status !== "grabbed" && status !== "downloading") {
+        return "changed";
+      }
     }
     const error = previousError ?? (replacedBy === null ? undefined : "");
     downloads.updateDownload(downloadId, {
       status: previousStatus,
-      // A later failure keeps its own reason.
-      ...(error === undefined || download.status === "failed" ? {} : { error }),
+      ...(error === undefined ? {} : { error }),
     });
     return "restored";
   }
