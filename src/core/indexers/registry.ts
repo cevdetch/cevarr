@@ -327,6 +327,7 @@ export function createIndexerRegistry(
             name: row.name,
             error,
           });
+          options.onFailure?.({ id: row.id, name: row.name });
         }
         await runWorker();
       };

@@ -2111,6 +2111,7 @@
     top: var(--space-2);
     right: 0;
     display: flex;
+    justify-content: flex-end;
     gap: var(--space-2);
   }
 
@@ -2122,9 +2123,14 @@
 
   .season__summary {
     min-height: 3.25rem;
-    padding: var(--space-3) 12rem var(--space-3) 0;
+    padding: var(--space-3) 14rem var(--space-3) 0;
     cursor: pointer;
     overflow-wrap: anywhere;
+  }
+
+  /* A third button, on a season with something missing. */
+  .season:has(.season__actions > :nth-child(3)) .season__summary {
+    padding-right: 21.5rem;
   }
 
   .season__title {
@@ -2151,18 +2157,23 @@
     outline-offset: -2px;
   }
 
-  .episodes__action .button + .inline-form {
+  /* Right aligned, so the buttons every row has line up. */
+  .table__actions.episodes__action {
+    text-align: right;
+  }
+
+  .table__actions.episodes__action > :not(:first-child) {
     margin-left: var(--space-2);
   }
 
   /* The same column widths in every season. */
-  @container (min-width: 48.0625rem) {
+  @container (min-width: 62.0625rem) {
     .table.episodes {
       table-layout: fixed;
     }
 
     .table.episodes th:nth-child(2) {
-      width: 8rem;
+      width: 7.5rem;
     }
 
     .table.episodes th:nth-child(3) {
@@ -2170,28 +2181,58 @@
     }
 
     .table.episodes th:nth-child(4) {
-      width: 10rem;
+      width: 11rem;
     }
 
     .table.episodes th:nth-child(5) {
-      width: 12rem;
+      width: 23rem;
     }
   }
 
-  /* On phones the season buttons stack, to leave the summary its width. */
-  @container (max-width: 30rem) {
+  /* Three buttons would cover the middle of this summary, so they go under it. */
+  @container (min-width: 34.0625rem) and (max-width: 42rem) {
+    .season:has(.season__actions > :nth-child(3)) .season__summary {
+      padding-bottom: 4.5rem;
+      padding-right: 0;
+    }
+
+    .season:has(.season__actions > :nth-child(3)) .season__actions {
+      top: 4.25rem;
+      right: auto;
+      left: 0;
+    }
+  }
+
+  /* In a narrow season the buttons stack, to leave the summary its width. */
+  @container (max-width: 34rem) {
     .season__actions {
       flex-direction: column;
     }
 
+    .season__actions .button {
+      width: 100%;
+    }
+
     .season__summary {
       min-height: 7rem;
-      padding-right: 7rem;
+    }
+
+    .season__summary,
+    .season:has(.season__actions > :nth-child(3)) .season__summary {
+      padding-right: 9.5rem;
+    }
+
+    .season:has(.season__actions > :nth-child(3)) .season__summary {
+      min-height: 10.25rem;
     }
   }
 
+  .episodes__state .table__sub {
+    white-space: normal;
+  }
+
   /* Episodes become cards where the season is too narrow for the columns. */
-  @container (max-width: 48rem) {
+  @container (max-width: 62rem) {
     .season__counts {
       display: block;
       margin-inline: 0;
@@ -2218,7 +2259,8 @@
       grid-template-areas:
         "title title"
         "state date"
-        "files action";
+        "files files"
+        "action action";
       align-items: center;
       gap: var(--space-1) var(--space-3);
       margin-bottom: var(--space-2);
@@ -2260,29 +2302,36 @@
       grid-area: files;
     }
 
-    .table.episodes .episodes__files--none {
-      visibility: hidden;
+    .season .table.episodes tbody td.episodes__files--none {
+      display: none;
     }
 
-    .table.episodes .episodes__action {
+    .season .table.episodes tbody td.episodes__action {
       grid-area: action;
-      text-align: right;
-      white-space: nowrap;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: var(--space-2);
+    }
+
+    .table__actions.episodes__action > :not(:first-child) {
+      margin-left: 0;
     }
   }
 
-  /* On phones the buttons get their own line, so the state is never cut off. */
+  /* On phones Search and grab takes a line of its own above the other two. */
   @container (max-width: 30rem) {
-    .table.episodes tbody tr {
-      grid-template-areas:
-        "title title"
-        "state date"
-        "files files"
-        "action action";
+    .season .table.episodes tbody td.episodes__action {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     }
 
-    .season .table.episodes tbody td.episodes__files--none {
-      display: none;
+    .episodes__action > .inline-form:first-child {
+      grid-column: 1 / -1;
+    }
+
+    .episodes__action .button {
+      width: 100%;
     }
   }
 
@@ -2357,6 +2406,17 @@
     border-radius: var(--radius);
   }
 
+  /* A page opened at one of its rows starts below the message, so it stays in view. */
+  .content:has(:target) > .flash {
+    position: sticky;
+    top: calc(var(--topbar-height) + var(--space-3));
+    z-index: calc(var(--z-sticky) - 1);
+  }
+
+  .content:has(> .flash) :target {
+    scroll-margin-top: 14rem;
+  }
+
   .flash__mark {
     flex: 0 0 auto;
     width: 7px;
@@ -2367,7 +2427,9 @@
 
   .flash__text {
     flex: 1 1 auto;
+    min-width: 0;
     max-width: 80ch;
+    overflow-wrap: anywhere;
   }
 
   .flash__dismiss {

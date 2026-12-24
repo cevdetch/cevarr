@@ -1,12 +1,10 @@
-import { grabIfStillWanted } from "./downloads/automatic-grab";
 import { readFileLanguages } from "./import/file-languages";
-import { isLibraryModule, libraryFor, type LibraryModule } from "./libraries";
+import { libraryFor, type LibraryModule } from "./libraries";
 import type { JobHandlerDeps } from "./modules";
 import type { Release } from "./indexers/types";
-import { findMonitoredItems, type ItemRow } from "./library/repository";
-import { episodeWords } from "./releases/episode-words";
-import { type PlannedGrab, releaseGuid } from "./releases/grab-decision";
-import type { GrabTarget } from "./releases/wanted";
+import { findMonitoredItems } from "./library/repository";
+import { releaseGuid } from "./releases/grab-decision";
+import { grabPlanned, markSeen, searchAll, wantedQueries } from "./search-and-grab";
 
 export interface RssSyncStats {
   readonly indexersPolled: number;
@@ -31,33 +29,6 @@ export interface MetadataRefreshStats {
 export interface JobHandlers {
   readonly rssSync: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
   readonly backlogSearch: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
-}
-
-function markSeen(context: JobHandlerDeps, found: readonly Release[]): void {
-  const rows = context.indexers.enabled();
-  for (const release of found) {
-    const indexerId = rows.find((row) => row.name === release.indexer)?.id;
-    if (indexerId !== undefined) {
-      context.seenReleases.mark(indexerId, releaseGuid(release));
-    }
-  }
-}
-
-async function grabPlanned(
-  context: JobHandlerDeps,
-  module: LibraryModule,
-  planned: PlannedGrab,
-): Promise<Release | null> {
-  try {
-    return await grabIfStillWanted(context, planned);
-  } catch (error) {
-    context.logger.error(`${module} grab failed`, {
-      item: planned.target.itemId,
-      title: planned.release.title,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return null;
-  }
 }
 
 async function rssSync(
@@ -124,59 +95,6 @@ async function rssSync(
 
 const BACKLOG_ITEM_LIMIT = 50;
 const BACKLOG_GRAB_LIMIT = 20;
-/** Series with more wanted episodes are searched once by title. */
-const EPISODE_QUERY_LIMIT = 5;
-
-function backlogQueries(
-  context: JobHandlerDeps,
-  item: ItemRow,
-  targets: readonly GrabTarget[],
-): readonly string[] {
-  if (isLibraryModule(item.module) && libraryFor(item.module).wantedAs === "item") {
-    return context.grabDecision.queries(item);
-  }
-  if (targets.length > EPISODE_QUERY_LIMIT) {
-    return context.grabDecision.queries(item, "");
-  }
-  const seasonNumbers = new Map(
-    context.library.findSeasonsBySeries(item.id).map((row) => [row.id, row.seasonNumber]),
-  );
-  const wanted = new Set(targets.map((target) => target.episodeId));
-  return context.library
-    .findEpisodesBySeries(item.id)
-    .filter((episode) => wanted.has(episode.id))
-    .flatMap((episode) =>
-      context.grabDecision.queries(
-        item,
-        episodeWords(episode, seasonNumbers.get(episode.seasonId) ?? 0),
-      ),
-    );
-}
-
-/** Run an item's searches; a failed one is logged and the rest still count. */
-async function searchBacklog(
-  context: JobHandlerDeps,
-  module: LibraryModule,
-  item: ItemRow & { readonly queries: readonly string[] },
-): Promise<readonly Release[]> {
-  const found = new Map<string, Release>();
-  for (const query of item.queries) {
-    try {
-      const results = await context.indexers.search({ query, mediaType: module });
-      for (const release of results) {
-        found.set(JSON.stringify([release.indexer, releaseGuid(release)]), release);
-      }
-    } catch (error) {
-      context.logger.error("backlog search failed", {
-        item: item.id,
-        title: item.title,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-  return [...found.values()];
-}
-
 async function backlogSearch(
   context: JobHandlerDeps,
   module: LibraryModule,
@@ -207,8 +125,16 @@ async function backlogSearch(
     cursor.lastItemId = item.id;
     itemsSearched += 1;
 
-    const queries = backlogQueries(context, item, targets);
-    const found = await searchBacklog(context, module, { ...item, queries });
+    const found = await searchAll(context, module, {
+      queries: wantedQueries(context, item, targets),
+      onError: (error) => {
+        context.logger.error("backlog search failed", {
+          item: item.id,
+          title: item.title,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      },
+    });
     releasesFound += found.length;
     markSeen(context, found);
 

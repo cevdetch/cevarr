@@ -736,11 +736,11 @@ describe("search from an episode or a season", () => {
     expect(episodeRow(html, episode)).toContain(
       `href="/tv/${String(show)}/search?episode=${String(episode)}"`,
     );
-    expect(episodeRow(html, episode)).toContain('aria-label="Search S02E04"');
+    expect(episodeRow(html, episode)).toContain('aria-label="Manual search S02E04"');
     expect(html).toContain(`href="/tv/${String(show)}/search?season=${String(season)}"`);
-    expect(html).toContain('aria-label="Search season 2"');
+    expect(html).toContain('aria-label="Manual search season 2"');
     expect(html).toContain(`href="/tv/${String(show)}/search?season=${String(specials)}"`);
-    expect(html).toContain('aria-label="Search specials"');
+    expect(html).toContain('aria-label="Manual search specials"');
   });
 
   test("the wanted list says how many episodes each series is missing", async () => {

@@ -6,7 +6,13 @@ import { libraryFilter, listLibrary } from "../../core/library/listing";
 import { createWanted } from "../../core/releases/wanted";
 import { hasModulePage, htmlPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
-import { downloadClientNames, importPages, itemNotFound, itemPages } from "../../ui/item-pages";
+import {
+  downloadClientNames,
+  importPages,
+  itemNotFound,
+  itemPages,
+  searchAndGrabPages,
+} from "../../ui/item-pages";
 import { asString, countOf, escapeHtml, formatDate, todayIn } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
@@ -47,6 +53,9 @@ function backTo(target: {
 
 export function tvRoutes(context: TvDeps): AnyElysia {
   const service = createTvService(context);
+  const scope = seriesSearchScope(context.library, (itemId) =>
+    service.getSeriesDetail(itemId, todayIn(timezoneOf(context.settings))),
+  );
 
   function setSeasonMonitor(
     params: { readonly id: string; readonly seasonId: string },
@@ -411,12 +420,11 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       });
 
       if (monitor) {
-        // No TV auto-search runs at add time (unlike movies): searching is
-        // per-episode via Manual search, so say what did not happen instead
-        // of a plain success that implies the loop is running.
+        // No TV auto-search runs at add time (unlike movies), so say what did
+        // not happen instead of a plain success that implies the loop is running.
         return redirectWithFlash(`/tv/${itemId}`, {
           type: "info",
-          message: `Added "${title}". It is monitored. Open the series and use Manual search to grab episodes.`,
+          message: `Added "${title}". It is monitored. Open the series and use Search and grab, or Manual search to pick a release.`,
           action: { href: `/tv/${itemId}`, label: "Open series" },
         });
       }
@@ -480,13 +488,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
     .post("/tv/:id/episodes/:episodeId/unmonitor", ({ params }): Response =>
       setEpisodeMonitor(params, false),
     )
-    .use(
-      itemPages(context, "tv", {
-        grab: service.grabSeries,
-        scope: seriesSearchScope(context.library, (itemId) =>
-          service.getSeriesDetail(itemId, todayIn(timezoneOf(context.settings))),
-        ),
-      }),
-    )
+    .use(searchAndGrabPages(context, "tv", { scope }))
+    .use(itemPages(context, "tv", { grab: service.grabSeries, scope }))
     .use(importPages(context, "tv"));
 }

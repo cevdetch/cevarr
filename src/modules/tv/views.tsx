@@ -345,6 +345,25 @@ function monitorForm(options: {
   );
 }
 
+/** Searches and grabs for one season or episode. */
+function searchAndGrabForm(
+  itemId: number,
+  scope: { readonly name: "season" | "episode"; readonly value: number; readonly spoken: string },
+): string {
+  return asString(
+    <form method="post" action={`/tv/${String(itemId)}/auto-search`} class="inline-form">
+      <input type="hidden" name={scope.name} value={String(scope.value)} />
+      <button
+        type="submit"
+        class="button button--small"
+        aria-label={`Search and grab ${scope.spoken}`}
+      >
+        Search and grab
+      </button>
+    </form>,
+  );
+}
+
 function episodeRow(
   item: SeriesDetailPage["item"],
   season: SeasonDetail,
@@ -381,12 +400,15 @@ function episodeRow(
         {files === "" ? "—" : files}
       </td>
       <td class="table__actions episodes__action">
+        {episode.state === "missing"
+          ? searchAndGrabForm(item.id, { name: "episode", value: episode.id, spoken: code })
+          : undefined}
         <a
           class="button button--small"
           href={`/tv/${String(item.id)}/search?episode=${String(episode.id)}`}
-          aria-label={`Search ${code}`}
+          aria-label={`Manual search ${code}`}
         >
-          Search
+          Manual search
         </a>
         {monitorForm({
           action: `/tv/${String(item.id)}/episodes/${String(episode.id)}`,
@@ -416,12 +438,15 @@ function seasonBlock(item: SeriesDetailPage["item"], season: SeasonDetail, open:
   return asString(
     <div class="season" id={`season-${String(season.id)}`}>
       <div class="season__actions">
+        {season.missingCount > 0
+          ? searchAndGrabForm(item.id, { name: "season", value: season.id, spoken })
+          : undefined}
         <a
           class="button button--small"
           href={`/tv/${String(item.id)}/search?season=${String(season.id)}`}
-          aria-label={`Search ${spoken}`}
+          aria-label={`Manual search ${spoken}`}
         >
-          Search
+          Manual search
         </a>
         {monitorForm({
           action: `/tv/${String(item.id)}/seasons/${String(season.id)}`,
@@ -531,14 +556,19 @@ export function seriesDetailPage(options: {
             {escapeHtml(item.overview === "" ? "No overview recorded." : item.overview)}
           </p>
           <div class="detail__actions">
+            <form method="post" action={`/tv/${String(item.id)}/auto-search`}>
+              <button type="submit" class="button button--primary">
+                Search and grab
+              </button>
+            </form>
+            <a href={`/tv/${String(item.id)}/search`} class="button">
+              Manual search
+            </a>
             <form method="post" action={`/tv/${String(item.id)}/refresh`}>
               <button type="submit" class="button">
                 Refresh metadata
               </button>
             </form>
-            <a href={`/tv/${String(item.id)}/search`} class="button button--primary">
-              Manual search
-            </a>
             <a href={`/tv/${String(item.id)}/edit`} class="button">
               Edit
             </a>

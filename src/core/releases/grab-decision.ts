@@ -49,6 +49,12 @@ export interface ReplacementOptions {
   readonly excludeTitles: ReadonlySet<string>;
 }
 
+/** Narrows a plan to one item, and within it to some of its episodes. */
+export interface PlanOptions {
+  readonly itemId?: number;
+  readonly episodeIds?: ReadonlySet<number>;
+}
+
 export interface GrabDecision {
   /** Wanted targets of one item; empty when nothing may be grabbed. */
   readonly wantedTargets: (itemId: number) => readonly GrabTarget[];
@@ -56,7 +62,7 @@ export interface GrabDecision {
   readonly plan: (
     module: LibraryModule,
     releases: readonly Release[],
-    options?: { readonly itemId?: number },
+    options?: PlanOptions,
   ) => GrabPlan;
   /**
    * All releases ranked under the item's profile, for manual search. No wanted
@@ -172,7 +178,11 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
   function groupByTarget(
     module: LibraryModule,
     found: readonly Release[],
-    context: { readonly candidates: readonly ItemRow[]; readonly matcher: ReleaseMatcher },
+    context: {
+      readonly candidates: readonly ItemRow[];
+      readonly matcher: ReleaseMatcher;
+      readonly episodeIds: ReadonlySet<number> | undefined;
+    },
   ): Iterable<{ readonly item: ItemRow; readonly target: GrabTarget; readonly found: Release[] }> {
     const loaded = new Map<number, ReturnType<typeof loadItem>>();
     const groups = new Map<string, { item: ItemRow; target: GrabTarget; found: Release[] }>();
@@ -189,7 +199,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       }
       const episodeId = state.series === null ? null : episodeIdFor(state.series, release.title);
       const target = state.targets.find((entry) => entry.episodeId === episodeId);
-      if (target === undefined) {
+      if (target === undefined || context.episodeIds?.has(target.episodeId ?? 0) === false) {
         continue;
       }
       const key = `${String(item.id)}:${String(episodeId)}`;
@@ -209,7 +219,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
   function plan(
     module: LibraryModule,
     found: readonly Release[],
-    planOptions: { readonly itemId?: number } = {},
+    planOptions: PlanOptions = {},
   ): GrabPlan {
     const { itemId } = planOptions;
     const candidates = findMonitoredItems(library, module).filter(
@@ -245,7 +255,8 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       return first !== undefined;
     };
 
-    for (const group of groupByTarget(module, usable, { candidates, matcher })) {
+    const scope = { candidates, matcher, episodeIds: planOptions.episodeIds };
+    for (const group of groupByTarget(module, usable, scope)) {
       const { item, target } = group;
       const profile = profileFor(item);
       const ranked = rankUnder(item, group.found, { blocklisted, rows });

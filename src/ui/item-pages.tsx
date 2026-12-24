@@ -10,6 +10,7 @@ import type { ItemRow } from "../core/library/repository";
 import type { ModuleContext } from "../core/modules";
 import { audioFilter } from "../core/releases/audio-filter";
 import { releaseAudioLabel } from "../core/releases/release-audio";
+import { handOverFailure, searchAndGrab, type SearchAndGrabDeps } from "../core/search-and-grab";
 import { registerSnapshot } from "../core/undo";
 import { redirectWithFlash, undoAction } from "./flash";
 import { asString, escapeHtml, formatBytes } from "./html";
@@ -300,13 +301,10 @@ function grabFailed(
       { href: "/settings?section=download-clients", label: "Configure download clients" },
     );
   }
-  return errorPage(
-    deps,
-    "Could not send to download client",
-    `Cevarr could not hand "${title}" to your download client. Check that the client is reachable in Settings → Download clients, then try the grab again.`,
-    502,
-    { href: searchHref, label: "Back to manual search" },
-  );
+  return errorPage(deps, "Could not send to download client", handOverFailure(title), 502, {
+    href: searchHref,
+    label: "Back to manual search",
+  });
 }
 
 function finder(
@@ -485,6 +483,62 @@ export function itemPages(
         message: `Grabbed "${title}".`,
       });
     });
+}
+
+/** The series episodes a season or episode scope holds. */
+function scopedEpisodes(
+  { library }: Pick<ItemPagesDeps, "library">,
+  itemId: number,
+  { field, id }: SearchScope,
+): ReadonlySet<number> {
+  const episodes = library.findEpisodesBySeries(itemId);
+  return new Set(
+    episodes
+      .filter((episode) => (field === "season" ? episode.seasonId : episode.id) === id)
+      .map((episode) => episode.id),
+  );
+}
+
+/** "Search and grab" for one item, or for the season or episode the form names. */
+export function searchAndGrabPages(
+  context: SearchAndGrabDeps & Pick<ItemPagesDeps, "settings">,
+  module: LibraryModule,
+  { scope: scopeOf }: Pick<ItemPageOptions, "scope"> = {},
+): AnyElysia {
+  const { basePath } = libraryFor(module);
+  const find = finder(context, module);
+
+  return new Elysia().post(
+    `${basePath}/:id/auto-search`,
+    async ({ request, params, server }): Promise<Response> => {
+      // A press without a scope has no body.
+      const form = request.headers.has("content-type") ? await request.formData() : new FormData();
+      const item = find(params.id);
+      const scope = item === null ? null : scopeOf?.(item, (name) => formValue(form, name));
+      if (item === null || scope === null) {
+        return itemNotFound(context, module);
+      }
+      // Several searches can take longer than the server keeps a silent request open.
+      server?.timeout(request, 0);
+      const { type, message, action, grabbed } = await searchAndGrab(context, {
+        module,
+        item,
+        episodeIds: scope === undefined ? undefined : scopedEpisodes(context, item.id, scope),
+      });
+      if (!grabbed) {
+        context.logger.info("search and grab grabbed nothing", {
+          module,
+          itemId: item.id,
+          reason: message,
+        });
+      }
+      return redirectWithFlash(scope?.backHref ?? itemPath(module, item.id), {
+        type,
+        message,
+        action,
+      });
+    },
+  );
 }
 
 /** Imports a finished download by hand, for libraries whose files are videos. */

@@ -5,7 +5,13 @@ import type { MoviesDeps } from "../../core/modules";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
 import { hasModulePage, htmlPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
-import { downloadClientNames, importPages, itemNotFound, itemPages } from "../../ui/item-pages";
+import {
+  downloadClientNames,
+  importPages,
+  itemNotFound,
+  itemPages,
+  searchAndGrabPages,
+} from "../../ui/item-pages";
 import { asString, countOf, escapeHtml } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
@@ -416,26 +422,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         message: "Metadata refreshed.",
       });
     })
-    .post("/movies/:id/auto-search", async ({ params }): Promise<Response> => {
-      const itemId = Number(params.id);
-      const item = context.library.findItemById(itemId);
-      if (item === null) {
-        return new Response("Movie not found.", { status: 404 });
-      }
-      const result = await service.autoSearchMovie(itemId);
-      if (!result.grabbed) {
-        context.logger.error("movie manual auto-search grabbed nothing", {
-          itemId,
-          reason: result.reason ?? null,
-        });
-      }
-      return redirectWithFlash(`/movies/${itemId}`, {
-        type: result.grabbed ? "success" : "error",
-        message: result.grabbed
-          ? `Grabbed ${result.releaseTitle ?? "a release"}.`
-          : "No release grabbed. Check Settings → Indexers, then auto-search again.",
-      });
-    })
+    .use(searchAndGrabPages(context, "movies"))
     .use(itemPages(context, "movies"))
     .use(importPages(context, "movies"));
 }

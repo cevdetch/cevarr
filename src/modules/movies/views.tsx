@@ -305,14 +305,19 @@ export function movieDetailPage(options: {
             {escapeHtml(item.overview === "" ? "No overview recorded." : item.overview)}
           </p>
           <div class="detail__actions">
+            <form method="post" action={`/movies/${String(item.id)}/auto-search`}>
+              <button type="submit" class="button button--primary">
+                Search and grab
+              </button>
+            </form>
+            <a href={`/movies/${String(item.id)}/search`} class="button">
+              Manual search
+            </a>
             <form method="post" action={`/movies/${String(item.id)}/refresh`}>
               <button type="submit" class="button">
                 Refresh metadata
               </button>
             </form>
-            <a href={`/movies/${String(item.id)}/search`} class="button button--primary">
-              Manual search
-            </a>
             <a href={`/movies/${String(item.id)}/edit`} class="button">
               Edit
             </a>

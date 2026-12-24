@@ -304,7 +304,7 @@ describe("tv full loop", () => {
     ) as { type: string; message: string; action?: { href: string; label: string } };
     expect(tvAddFlash.type).toBe("info");
     expect(tvAddFlash.message).toContain(
-      'Added "Game of Thrones". It is monitored. Open the series and use Manual search to grab episodes.',
+      'Added "Game of Thrones". It is monitored. Open the series and use Search and grab, or Manual search to pick a release.',
     );
     expect(tvAddFlash.action).toEqual({
       href: `/tv/${addedItem.id}`,
@@ -451,7 +451,7 @@ describe("tv full loop", () => {
     };
     expect(flash.type).toBe("info");
     expect(flash.message).toContain('Added "Game of Thrones". It is monitored');
-    expect(flash.message).toContain("use Manual search to grab episodes");
+    expect(flash.message).toContain("use Search and grab");
     expect(flash.action).toEqual({
       href: `/tv/${item.id}`,
       label: "Open series",
