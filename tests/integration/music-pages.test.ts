@@ -23,6 +23,7 @@ import type { ReleaseGroup } from "../../src/core/metadata/musicbrainz";
 import { ALL_MODULES } from "../../src/modules";
 import { musicRoutes } from "../../src/modules/music/routes";
 import { createMusicService, type MusicService } from "../../src/modules/music/service";
+import { formatDateTime } from "../../src/ui/html";
 import { withShellRoutes } from "../../src/ui/routes";
 import { flac } from "../fixtures/audio";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
@@ -210,6 +211,21 @@ describe("music pages", () => {
     expect(page).not.toMatch(/<h2[^>]*>\s*Ultra/u);
     expect(page).toContain('<time datetime="1997-04-14">14 Apr 1997</time>');
     expect(artist + page).not.toContain("/ FRAME");
+  });
+
+  test("an album page gives history times in the configured time zone", async () => {
+    const app = boot();
+    await addWith(app, "latest");
+    const [album] = app.service.music.listAlbums();
+    const itemId = album?.itemId ?? 0;
+    const downloads = createDownloadRepository(app.deps.db);
+    downloads.createHistory({ itemId, episodeId: null, eventType: "grab", data: {} });
+    const [event] = downloads.listHistory({ itemId });
+    app.deps.settings.set("general.timezone", "Pacific/Kiritimati");
+
+    const page = await text(app.get(`/music/${String(itemId)}`));
+
+    expect(page).toContain(formatDateTime(event?.createdAt, "Pacific/Kiritimati"));
   });
 
   test("all studio albums leave live records out", async () => {

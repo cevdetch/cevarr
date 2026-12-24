@@ -23,6 +23,7 @@ test("the calendar shows albums on their day, and only those with an exact one",
   seedAlbum(db, "Some Day", { releaseDate: "2027-03" });
   const context: CalendarContext = {
     deps: { db, settings: createSettingsService(db, []) },
+    date: "2027-03-01",
     from: "2027-03-01",
     to: "2027-03-07",
     monitored: true,

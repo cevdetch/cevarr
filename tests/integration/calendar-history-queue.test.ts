@@ -1119,6 +1119,20 @@ describe("calendar, history, and queue retry", () => {
     expect(script).toContain('wrap.removeAttribute("tabindex")');
   });
 
+  test("the open navigation drawer keeps focus and makes the page behind it inert", async () => {
+    const script = await Bun.file("public/js/app.js").text();
+
+    expect(script).toContain("element.inert = open && !desktop.matches");
+    expect(script).toContain('event.key !== "Tab"');
+    expect(script).toContain('desktop.addEventListener("change"');
+  });
+
+  test("button elements size like link buttons", async () => {
+    const styles = await Bun.file("public/css/app.css").text();
+
+    expect(styles).toMatch(/button \{\s*all: unset;\s*box-sizing: border-box;/u);
+  });
+
   test("poll script renders peers/seeders as em-dash when null or undefined", async () => {
     const source = await Bun.file("public/js/app.js").text();
     expect(source).toContain("download.numPeers === null || download.numPeers === undefined");
@@ -2454,6 +2468,92 @@ describe("calendar week label", () => {
     expect(html).toContain(`<span class="section-head__meta">${first} – ${last}</span>`);
     const columns = [...html.matchAll(/aria-label="\w{3} (?<day>\d+ \w+)"/gu)];
     expect([columns[0]?.groups?.day, columns.at(-1)?.groups?.day]).toEqual([first, last]);
+  });
+});
+
+function monthDays(html: string): string[] {
+  const cells = html.matchAll(
+    /<div class="calendar__month-day(?<modifiers>[^"]*)">[\s\S]*?class="calendar__month-date">(?<date>[^<]+)</gu,
+  );
+  return [...cells]
+    .filter((cell) => !(cell.groups?.modifiers ?? "").includes("--outside"))
+    .map((cell) => cell.groups?.date ?? "");
+}
+
+describe("calendar month view", () => {
+  test.each([
+    { date: "2027-01-01", label: "January 2027", first: "Fri 1 Jan", last: "Sun 31 Jan" },
+    { date: "2026-12-01", label: "December 2026", first: "Tue 1 Dec", last: "Thu 31 Dec" },
+    { date: "2026-11-01", label: "November 2026", first: "Sun 1 Nov", last: "Mon 30 Nov" },
+    { date: "2026-12-31", label: "December 2026", first: "Tue 1 Dec", last: "Thu 31 Dec" },
+  ])("shows the month of $date, not of its Monday", async ({ date, label, first, last }) => {
+    const { app } = bootAll();
+
+    const html = await htmlOf(app, `/calendar?view=month&date=${date}`);
+
+    expect(html).toContain(`<span class="section-head__meta">${label}</span>`);
+    const days = monthDays(html);
+    expect(days[0]).toBe(first);
+    expect(days.at(-1)).toBe(last);
+  });
+
+  test("previous and next lead to the neighbouring months across a year", async () => {
+    const { app } = bootAll();
+
+    const html = await htmlOf(app, "/calendar?view=month&date=2027-01-01");
+
+    expect(html).toContain("?view=month&date=2026-12-01");
+    expect(html).toContain("?view=month&date=2027-02-01");
+  });
+
+  test("says which day is today in words", async () => {
+    const { app } = bootAll();
+
+    const html = await htmlOf(app, "/calendar?view=month");
+
+    expect(html).toMatch(
+      /calendar__month-day--today[^"]*">[\s\S]{0,200}?class="calendar__month-today">\s*Today\s*</u,
+    );
+    expect(html.match(/class="calendar__month-today"/gu)).toHaveLength(1);
+  });
+});
+
+describe("times on item pages and scans", () => {
+  const zone = "Pacific/Kiritimati";
+
+  test.each(["movies", "tv"] as const)(
+    "a %s page gives import and history times in the configured time zone",
+    async (module) => {
+      const { app, db, settings } = bootAll();
+      const itemId = seedTitle(db, module, "Zoned");
+      db.query(
+        "INSERT INTO media_files (item_id, path, relative_path, quality, imported_at) VALUES (?, '/data/a.mkv', 'a.mkv', 'WEBDL-1080p', '2026-03-01T11:00:00.000Z')",
+      ).run(itemId);
+      const downloads = createDownloadRepository(db);
+      downloads.createHistory({ itemId, episodeId: null, eventType: "grab", data: {} });
+      const [event] = downloads.listHistory({ itemId });
+      settings.set("general.timezone", zone);
+
+      const html = await htmlOf(app, `/${module}/${String(itemId)}`);
+
+      expect(html).toContain(formatDateTime("2026-03-01T11:00:00.000Z", zone));
+      expect(html).toContain(formatDateTime(event?.createdAt, zone));
+      expect(html).not.toContain(formatDateTime("2026-03-01T11:00:00.000Z"));
+    },
+  );
+
+  test("a scan session gives its start in the configured time zone", async () => {
+    const { app, db, settings } = bootAll();
+    const { id } = db
+      .query<{ id: number }, []>(
+        "INSERT INTO scan_sessions (root_folder, module, status, created_at) VALUES ('/data', 'movies', 'in_progress', '2026-03-01T11:00:00.000Z') RETURNING id",
+      )
+      .get() ?? { id: 0 };
+    settings.set("general.timezone", zone);
+
+    const html = await htmlOf(app, `/scan/${String(id)}`);
+
+    expect(html).toContain(formatDateTime("2026-03-01T11:00:00.000Z", zone));
   });
 });
 

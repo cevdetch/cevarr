@@ -326,7 +326,7 @@ describe("tv full loop", () => {
     // 3. Manual search → page loads with query pre-filled.
     const search = await getHtml(app, `/tv/${itemId}/search?query=Thrones`);
     const searchHtml = await search.text();
-    expect(searchHtml).toContain("Manual search — Game of Thrones");
+    expect(searchHtml).toMatch(/<h2 class="card__title">\s*Game of Thrones\s*<\/h2>/u);
     expect(searchHtml).toContain('value="Thrones"');
 
     // 4. Grab the release through the service-level grab.

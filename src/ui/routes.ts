@@ -87,6 +87,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
       const { from, to } = weekRange(referenceDate);
       const context: CalendarContext = {
         deps,
+        date: referenceDate.toISOString().slice(0, 10),
         from,
         to,
         monitored,

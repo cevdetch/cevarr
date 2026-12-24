@@ -2,7 +2,7 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { MoviesDeps } from "../../core/modules";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
-import { hasModulePage, htmlPage } from "../../ui/layout";
+import { hasModulePage, htmlPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
 import { downloadClientNames, importPages, itemNotFound, itemPages } from "../../ui/item-pages";
 import { asString, countOf, escapeHtml } from "../../ui/html";
@@ -129,7 +129,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       const body = asString(
         <article class="card">
           <div class="section-head">
-            <h2 class="card__title">Add movie — results for &quot;{escapeHtml(query)}&quot;</h2>
+            <h2 class="card__title">Results for &quot;{escapeHtml(query)}&quot;</h2>
             <span class="section-head__meta">{countOf(results.length, "match", "matches")}</span>
           </div>
           {list === "" ? (
@@ -382,6 +382,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         error: null,
         clientNames: downloadClientNames(context.downloads, itemId),
         subtitles: hasModulePage(context.settings, "/subtitles"),
+        timezone: timezoneOf(context.settings),
       });
       return htmlPage(body, {
         title:

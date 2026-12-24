@@ -124,11 +124,11 @@ function editPage(
   options: { readonly choices: Choices; readonly profileId: number | null },
 ): string {
   const { choices, profileId } = options;
-  const { noun, longLabel } = libraryFor(module);
+  const { longLabel } = libraryFor(module);
   const back = itemPath(module, item.id);
   return asString(
     <article class="card">
-      {librarySectionHead(`Edit ${noun} — ${item.title}`, `Library / ${longLabel}`)}
+      {librarySectionHead(item.title, `Library / ${longLabel}`)}
       <form method="post" action={`${back}/edit`} class="form form--wide mt-4">
         <div class="form__field">
           <label class="form__label" for="monitor">
@@ -173,7 +173,7 @@ function deletePage(module: LibraryModule, item: ItemRow): string {
   const back = itemPath(module, item.id);
   return asString(
     <article class="card">
-      {librarySectionHead(`Delete ${noun} — ${item.title}`, `Library / ${longLabel}`)}
+      {librarySectionHead(item.title, `Library / ${longLabel}`)}
       <p class="text-muted">
         {DELETE_NOTES[module]} Files on disk are kept unless you tick the box below. Deleted files
         cannot be restored.

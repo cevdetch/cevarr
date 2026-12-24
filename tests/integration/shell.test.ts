@@ -64,6 +64,24 @@ describe("shell routes", () => {
     expect(html).toContain("data-nav-backdrop");
   });
 
+  test("the search submit button is hidden and out of the tab order", async () => {
+    const { app } = shellApp();
+    const response = await app.handle(new Request("http://localhost/"));
+
+    expect(await response.text()).toMatch(
+      /<button type="submit" class="visually-hidden" tabindex="-1">\s*Search\s*<\/button>/u,
+    );
+  });
+
+  test("a page that is only a list does not show its title twice", async () => {
+    const { app } = shellApp();
+    const response = await app.handle(new Request("http://localhost/history"));
+    const html = await response.text();
+
+    expect(html).toContain('<h1 class="page-head__title">History</h1>');
+    expect(html).toContain('<h2 class="card__title visually-hidden">History</h2>');
+  });
+
   test("GET / renders the keyboard shortcuts help dialog", async () => {
     const { app } = shellApp();
     const response = await app.handle(new Request("http://localhost/"));

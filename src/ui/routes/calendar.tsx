@@ -12,6 +12,8 @@ export interface CalendarDeps {
 
 export interface CalendarContext {
   readonly deps: CalendarDeps;
+  /** The day that was asked for; the month view shows its month. */
+  readonly date: string;
   readonly from: string;
   readonly to: string;
   readonly monitored: boolean;
@@ -140,7 +142,7 @@ export function weekView(context: CalendarContext): string {
 }
 
 export function monthView(context: CalendarContext): string {
-  const reference = pageStartDate(new Date(`${context.from}T00:00:00Z`));
+  const reference = new Date(`${context.date}T00:00:00Z`);
   const monthStart = new Date(Date.UTC(reference.getUTCFullYear(), reference.getUTCMonth(), 1));
   const monthEnd = new Date(Date.UTC(reference.getUTCFullYear(), reference.getUTCMonth() + 1, 0));
   const gridStart = addDays(monthStart, -((monthStart.getUTCDay() + 6) % 7));
@@ -172,6 +174,10 @@ export function monthView(context: CalendarContext): string {
       asString(
         <div class={classes}>
           <span class="calendar__month-number">{String(date.getUTCDate())}</span>
+          <span class="calendar__month-date">
+            {escapeHtml(`${formatWeekday(date)} ${dayLabel(date)}`)}
+          </span>
+          {dateString === today ? <span class="calendar__month-today">Today</span> : undefined}
           {items.length === 0 ? undefined : (
             <ul class="calendar__month-list">
               {items

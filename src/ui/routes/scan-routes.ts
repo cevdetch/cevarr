@@ -1,3 +1,4 @@
+/* eslint-disable import/max-dependencies -- scan routes compose the shared pages */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { Elysia, AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
@@ -6,6 +7,7 @@ import type { MetadataProvider } from "../../core/metadata/types";
 import type { SettingsService } from "../../core/settings";
 import { createLibraryRepository } from "../../core/library/repository";
 import { redirectWithFlash } from "../flash";
+import { timezoneOf } from "../layout";
 import { errorPage, formValue, page } from "./responses";
 import { scanPage, scanService, scanSessionPage } from "./scan";
 import { isLibraryModule } from "../../core/libraries";
@@ -88,7 +90,8 @@ export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia 
         );
       }
       const results = service.listResults(sessionId);
-      return page(deps, scanSessionPage(session, results), "Scan session", "/scan");
+      const body = scanSessionPage(session, results, timezoneOf(deps.settings));
+      return page(deps, body, "Scan session", "/scan");
     })
     .post("/scan/:sessionId/execute", async ({ params }): Promise<Response> => {
       const sessionId = Number(params.sessionId);

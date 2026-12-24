@@ -8,7 +8,7 @@ import type { MusicDeps } from "../../core/modules";
 import type { AlbumRow } from "../../core/music/repository";
 import { createWanted } from "../../core/releases/wanted";
 import { redirectWithFlash } from "../../ui/flash";
-import { htmlPage } from "../../ui/layout";
+import { htmlPage, timezoneOf } from "../../ui/layout";
 import { downloadClientNames, itemNotFound, itemPages } from "../../ui/item-pages";
 import { libraryListPage } from "../../ui/library-views";
 import { errorPage, formValue } from "../../ui/routes/responses";
@@ -115,6 +115,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         folder: folder?.path ?? null,
         query: grabDecision.queries(item)[0] ?? item.title,
         waiting: downloads.listDownloads({ itemId: item.id, status: "completed" }),
+        timezone: timezoneOf(settings),
       });
       return show(body, item.year === null ? item.title : `${item.title} (${String(item.year)})`);
     })

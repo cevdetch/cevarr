@@ -75,8 +75,7 @@ export function scanPage(deps: ScanPageOptions): string {
     <div class="ops-grid">
       <article class="card">
         <div class="section-head">
-          <h2 class="card__title">Library scan</h2>
-          <span class="section-head__meta">New session</span>
+          <h2 class="card__title">New scan</h2>
         </div>
         <p class="text-muted">
           A scan lists video files under the chosen root folder, asks TMDB for a match, and stages
@@ -115,6 +114,7 @@ export function scanPage(deps: ScanPageOptions): string {
 export function scanSessionPage(
   session: NonNullable<ReturnType<ReturnType<typeof createScanService>["getSession"]>>,
   results: ReturnType<ReturnType<typeof createScanService>["listResults"]>,
+  timezone: string,
 ): string {
   const pending = results.filter((result) => result.status === "pending");
   const confirmed = results.filter((result) => result.status === "confirmed");
@@ -180,7 +180,7 @@ export function scanSessionPage(
         <span class="facts__label">Root</span>
         <span class="facts__value mono">{escapeHtml(session.rootFolder)}</span>
         <span class="facts__label">Started</span>
-        <span class="facts__value">{escapeHtml(formatDateTime(session.createdAt))}</span>
+        <span class="facts__value">{escapeHtml(formatDateTime(session.createdAt, timezone))}</span>
       </div>
       <div class="toolbar mt-4">
         <div class="toolbar__actions">

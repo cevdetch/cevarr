@@ -60,6 +60,7 @@
 
   button {
     all: unset;
+    box-sizing: border-box;
     font: inherit;
     line-height: inherit;
     cursor: pointer;
@@ -828,12 +829,11 @@
     .js .shell[data-nav-open="true"] .sidebar {
       visibility: visible;
       transform: translateX(0);
-      transition:
-        transform 160ms ease,
-        visibility 0s;
+      transition: transform 160ms ease;
     }
 
-    .js .nav__link {
+    .js .nav__link,
+    .js .sidebar__hint {
       min-height: 44px;
     }
 
@@ -844,6 +844,14 @@
     .js .shell[data-nav-open="true"] .shell__backdrop {
       opacity: 1;
       pointer-events: auto;
+    }
+
+    /* The reduced-motion rule gives every element a near-zero transition,
+       which would keep the drawer's links hidden, and unfocusable, as it opens. */
+    @media (prefers-reduced-motion: reduce) {
+      .js .sidebar * {
+        transition-property: none;
+      }
     }
 
     body.shell-nav-open {
@@ -1289,7 +1297,7 @@
     font-size: var(--text-sm);
     color: var(--color-text);
     background: var(--color-surface);
-    border: 1px solid var(--color-border);
+    border: 1px solid var(--color-input-border);
     border-radius: var(--radius);
     appearance: none;
   }
@@ -1480,7 +1488,13 @@
   .form__control[readonly] {
     color: var(--color-text-muted);
     background: var(--color-raised);
-    border-color: var(--color-border);
+    border-color: var(--color-input-border);
+  }
+
+  .back-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
   }
 
   .form__hint {
@@ -1543,9 +1557,11 @@
   }
 
   .confirm__text {
+    min-width: 0;
     font-size: var(--text-sm);
     font-weight: 560;
-    color: var(--color-danger);
+    color: var(--color-text);
+    overflow-wrap: anywhere;
   }
 
   .confirm .button {
@@ -2315,10 +2331,15 @@
 
   /* dashboard: stats and health */
 
+  /* Tiles share each row, so the last row is filled as well. */
   .stat-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--space-3);
+  }
+
+  .stat-grid > * {
+    flex: 1 1 150px;
   }
 
   .stat {
@@ -2560,7 +2581,83 @@
     margin-top: 0;
   }
 
-  @media (max-width: 899px) {
+  .settings__panel .table-wrap {
+    container-type: inline-size;
+  }
+
+  /* A panel too narrow for its columns shows each row as a card, as on a phone,
+     so the row actions stay in view. */
+  @container (max-width: 699px) {
+    .js .settings__panel .table,
+    .js .settings__panel .table :is(tbody, tr, th, td) {
+      display: block;
+      width: 100%;
+    }
+
+    .js .settings__panel .table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .js .settings__panel .table tr {
+      margin-bottom: var(--space-3);
+      padding: var(--space-2) var(--space-3);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius);
+    }
+
+    .js .settings__panel .table td {
+      display: grid;
+      grid-template-columns: minmax(5.5rem, 36%) minmax(0, 1fr);
+      gap: var(--space-3);
+      padding: var(--space-2) 0;
+      border-bottom: 1px dashed var(--color-border);
+      white-space: normal;
+    }
+
+    .js .settings__panel .table td:last-child {
+      border-bottom: 0;
+    }
+
+    .js .settings__panel .table :is(.table__long, .table__break) {
+      min-width: 0;
+    }
+
+    .js .settings__panel .table td::before {
+      content: attr(data-label);
+      font-family: var(--font-mono);
+      font-size: var(--text-2xs);
+      font-weight: 560;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--color-text-subtle);
+      padding-top: 1px;
+    }
+
+    .js .settings__panel .table td > .table__sub {
+      grid-column: 2;
+      margin-top: calc(2px - var(--space-3));
+    }
+
+    .js .settings__panel .table td:is([data-label=""], [colspan]) {
+      display: block;
+    }
+
+    .js .settings__panel .table td:is([data-label=""], [colspan])::before {
+      content: none;
+    }
+
+    .js .settings__panel .table td > .badge {
+      justify-self: start;
+    }
+  }
+
+  /* Beside the sidebar the settings rail leaves too little room for a table, so
+     the sections sit above the panel. */
+  @media (max-width: 1100px) {
     .settings {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -2739,6 +2836,20 @@
     color: var(--color-text-subtle);
   }
 
+  .calendar__month-date {
+    display: none;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--color-text);
+  }
+
+  .calendar__month-today {
+    margin-left: var(--space-2);
+    font-size: var(--text-2xs);
+    font-weight: 620;
+    color: var(--color-text);
+  }
+
   .calendar__month-list {
     display: flex;
     flex-direction: column;
@@ -2762,8 +2873,13 @@
       grid-template-columns: minmax(0, 1fr);
     }
 
-    .calendar__month-head {
+    .calendar__month-head,
+    .calendar__month-number {
       display: none;
+    }
+
+    .calendar__month-date {
+      display: inline;
     }
 
     .calendar__month-day {
@@ -2872,12 +2988,6 @@
     height: 20px;
     background: var(--color-border);
     margin: var(--space-2) 0;
-  }
-
-  /* A button element would otherwise add its padding to the minimum height and
-     stand taller than the links beside it. */
-  .detail__actions .button {
-    box-sizing: border-box;
   }
 
   /* A divider means nothing once the actions wrap, so it goes where the column
@@ -3038,6 +3148,7 @@
     }
 
     .stat__link,
+    .back-link,
     a.section-head__meta,
     .list__title a,
     a.list__title,
@@ -3067,6 +3178,35 @@
     .settings__link {
       display: flex;
       align-items: center;
+      white-space: nowrap;
+    }
+
+    /* One row that scrolls, with the current section first so it shows without
+       scripting. */
+    .settings__nav {
+      flex-wrap: nowrap;
+      min-width: 0;
+      overflow-x: auto;
+    }
+
+    .settings__group,
+    .settings__list {
+      display: flex;
+      flex-direction: row;
+      flex: 0 0 auto;
+    }
+
+    .settings__group:has([aria-current="page"]),
+    .settings__list > li:has([aria-current="page"]) {
+      order: -1;
+    }
+
+    .settings__group__label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
     }
 
     summary {

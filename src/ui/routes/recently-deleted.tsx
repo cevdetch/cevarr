@@ -71,7 +71,7 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
     body: asString(
       <article class="card">
         <div class="section-head">
-          <h2 class="card__title">Undo history</h2>
+          <h2 class="card__title visually-hidden">Undo history</h2>
           <span class="section-head__meta">13 / safety net</span>
         </div>
         <p class="text-muted">

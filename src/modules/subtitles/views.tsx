@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   asString,
   countOf,
+  cx,
   emptyState,
   escapeHtml,
   formatDateTime,
@@ -74,11 +75,15 @@ function filePath(mediaFileId: number): string {
   return `/subtitles/files/${String(mediaFileId)}`;
 }
 
+/** Cards named like their page: the title stays for assistive technology only. */
+const PAGE_TITLES = new Set(["Subtitle history", "Subtitle settings"]);
+
 function card(title: string, meta: string, content: string): string {
+  const titleClass = cx("card__title", PAGE_TITLES.has(title) && "visually-hidden");
   return asString(
     <article class="card">
       <div class="section-head">
-        <h2 class="card__title">{escapeHtml(title)}</h2>
+        <h2 class={titleClass}>{escapeHtml(title)}</h2>
         <span class="section-head__meta">{escapeHtml(meta)}</span>
       </div>
       {content}

@@ -73,10 +73,17 @@ export function subtitlesCell(file: {
   );
 }
 
-export function librarySectionHead(title: string, meta: string): string {
+/** A title the page heading already shows stays for assistive technology only. */
+export function librarySectionHead(
+  title: string,
+  meta: string,
+  options: { readonly repeatsPageTitle?: boolean } = {},
+): string {
   return asString(
     <div class="section-head">
-      <h2 class="card__title">{escapeHtml(title)}</h2>
+      <h2 class={cx("card__title", options.repeatsPageTitle === true && "visually-hidden")}>
+        {escapeHtml(title)}
+      </h2>
       <span class="section-head__meta">{escapeHtml(meta)}</span>
     </div>,
   );
@@ -236,7 +243,9 @@ export function libraryListPage(options: LibraryListPageOptions): string {
 
   return asString(
     <article class="card">
-      {librarySectionHead(title, countOf(total, itemLabel, itemLabelPlural))}
+      {librarySectionHead(title, countOf(total, itemLabel, itemLabelPlural), {
+        repeatsPageTitle: true,
+      })}
       {tabs}
       {error === null ? undefined : (
         <p class="form__error" role="alert">
@@ -351,7 +360,9 @@ export function libraryAddPage(
   const itemLabelTitle = itemLabel.charAt(0).toUpperCase() + itemLabel.slice(1);
   return asString(
     <article class="card">
-      {librarySectionHead(`Add ${itemLabelTitle}`, `Acquire / ${libraryFor(module).longLabel}`)}
+      {librarySectionHead(`Add ${itemLabelTitle}`, `Acquire / ${libraryFor(module).longLabel}`, {
+        repeatsPageTitle: true,
+      })}
       <p class="text-muted">
         Search TMDB for a {itemLabel}. You choose the{" "}
         {module === "tv"
@@ -400,7 +411,9 @@ export function libraryAddErrorPage(module: LibraryModule, message: string): str
   const itemLabel = module === "tv" ? "series" : "movie";
   return asString(
     <article class="card">
-      {librarySectionHead(`Add ${itemLabel}`, `Acquire / ${libraryFor(module).longLabel}`)}
+      {librarySectionHead(`Add ${itemLabel}`, `Acquire / ${libraryFor(module).longLabel}`, {
+        repeatsPageTitle: true,
+      })}
       <p class="form__error" role="alert">
         {escapeHtml(message)}
       </p>
@@ -485,7 +498,13 @@ export function libraryImportFormPage(options: LibraryImportFormPageOptions): st
           )}
       {forms}
       <p class="form__hint mt-4">
-        <a href={base}>Back to {noun}</a> · <a href={basePath}>Back to {WORDS[module].back}</a>
+        <a class="back-link" href={base}>
+          Back to {noun}
+        </a>{" "}
+        ·{" "}
+        <a class="back-link" href={basePath}>
+          Back to {WORDS[module].back}
+        </a>
       </p>
     </article>,
   );
@@ -705,7 +724,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
 
   return asString(
     <article class="card">
-      {librarySectionHead(`Manual search — ${itemTitle}`, "Operations / Search")}
+      {librarySectionHead(itemTitle, "Operations / Search")}
       {error === null ? undefined : (
         <p class="form__error" role="alert" id="search-query-error">
           {escapeHtml(error)}
@@ -814,8 +833,13 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             </div>,
           )}
       <p class="form__hint mt-4">
-        <a href={`/${module}/${String(itemId)}`}>Back to {libraryFor(module).noun}</a> ·{" "}
-        <a href={`/${module}`}>Back to {WORDS[module].back}</a>
+        <a class="back-link" href={`/${module}/${String(itemId)}`}>
+          Back to {libraryFor(module).noun}
+        </a>{" "}
+        ·{" "}
+        <a class="back-link" href={`/${module}`}>
+          Back to {WORDS[module].back}
+        </a>
       </p>
     </article>,
   );

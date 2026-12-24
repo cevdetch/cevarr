@@ -91,6 +91,7 @@ describe("indexer edit routes", () => {
     const response = await getHtml(app, "/settings?section=indexers");
     const html = await response.text();
     expect(html).toContain("/settings/indexers/1/edit");
+    expect(html).toMatch(/<span class="table__mono">1<\/span>\s+<strong/u);
   });
 
   test("GET /settings/indexers/1/edit renders edit form", async () => {

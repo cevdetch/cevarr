@@ -90,7 +90,7 @@ export function historyPage(options: HistoryPageOptions): {
   const body = asString(
     <article class="card">
       <div class="section-head">
-        <h2 class="card__title">History</h2>
+        <h2 class="card__title visually-hidden">History</h2>
         <span class="section-head__meta">{countOf(total, "event")}</span>
       </div>
       <form method="get" action="/history" class="toolbar">

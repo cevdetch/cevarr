@@ -183,7 +183,7 @@ describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) =
     const address = `${basePath}/${String(id)}/delete`;
 
     const question = await get(address);
-    expect(await question.text()).toContain(`Delete ${noun} — One`);
+    expect(await question.text()).toMatch(/<h2 class="card__title">\s*One\s*<\/h2>/u);
     expect(context.library.findItemById(id)).not.toBeNull();
 
     const deleted = await post(address);

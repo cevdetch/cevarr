@@ -304,8 +304,9 @@ export function seriesDetailPage(options: {
   readonly clientNames?: Readonly<Record<string, string>>;
   /** Set while the subtitles module is active. */
   readonly subtitles?: boolean;
+  readonly timezone: string;
 }): string {
-  const { detail, error, subtitles = false } = options;
+  const { detail, error, subtitles = false, timezone } = options;
   const { item, series, seasons, qualityProfile, mediaFiles, history } = detail;
 
   const seasonRows = seasons
@@ -347,7 +348,7 @@ export function seriesDetailPage(options: {
           </td>
           <td>{escapeHtml(file.quality ?? "unknown")}</td>
           <td class="table__num table__mono">{formatBytes(file.size)}</td>
-          <td>{escapeHtml(formatDateTime(file.importedAt))}</td>
+          <td>{escapeHtml(formatDateTime(file.importedAt, timezone))}</td>
           {subtitles ? subtitlesCell(file) : undefined}
         </tr>,
       ),
@@ -358,7 +359,7 @@ export function seriesDetailPage(options: {
     .map((event) =>
       asString(
         <tr>
-          <td>{escapeHtml(formatDateTime(event.createdAt))}</td>
+          <td>{escapeHtml(formatDateTime(event.createdAt, timezone))}</td>
           <td>{badge(event.eventType, eventLabel(event.eventType))}</td>
           <td class="table__mono">
             <div class="table__long">

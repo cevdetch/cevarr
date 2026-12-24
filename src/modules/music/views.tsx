@@ -148,7 +148,7 @@ export function artistsPage(artists: readonly ArtistSummary[]): string {
   );
   return asString(
     <article class="card">
-      {librarySectionHead("Artists", countOf(artists.length, "artist"))}
+      {librarySectionHead("Artists", countOf(artists.length, "artist"), { repeatsPageTitle: true })}
       {musicTabs("artists")}
       <div class="toolbar">
         <div class="toolbar__actions">
@@ -219,7 +219,7 @@ export function searchPage(options: {
   });
   return asString(
     <article class="card">
-      {librarySectionHead("Add an artist", "Acquire / Music")}
+      {librarySectionHead("Add an artist", "Acquire / Music", { repeatsPageTitle: true })}
       <p class="text-muted">
         Search MusicBrainz for an artist. You choose the profile, the folder and the albums next.
       </p>
@@ -541,6 +541,7 @@ export interface AlbumPageOptions {
   readonly profileName: string | null;
   readonly folder: string | null;
   readonly query: string;
+  readonly timezone: string;
   /** Finished downloads that are not imported, with the reason when one is known. */
   readonly waiting: readonly { readonly id: number; readonly error: string }[];
 }
@@ -552,7 +553,7 @@ export function albumPage(options: AlbumPageOptions): string {
   const historyRows = history.map((event) =>
     asString(
       <tr>
-        <td>{escapeHtml(formatDateTime(event.createdAt))}</td>
+        <td>{escapeHtml(formatDateTime(event.createdAt, options.timezone))}</td>
         <td>{badge(event.eventType, eventLabel(event.eventType))}</td>
         <td class="table__mono">
           <div class="table__long">
@@ -743,7 +744,9 @@ export function editionsPage(options: {
         </table>
       </div>
       <p class="form__hint mt-4">
-        <a href={base}>Back to album</a>
+        <a class="back-link" href={base}>
+          Back to album
+        </a>
       </p>
     </article>,
   );

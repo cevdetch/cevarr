@@ -249,7 +249,7 @@ export function shellPage(body: string, options: ShellOptions): string {
             data-search-results
             hidden
           ></div>
-          <button type="submit" class="visually-hidden">
+          <button type="submit" class="visually-hidden" tabindex={-1}>
             Search
           </button>
         </form>

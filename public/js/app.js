@@ -435,19 +435,33 @@ globalThis.addEventListener("pageshow", () => {
   const shell = document.querySelector(".shell");
   if (navToggle && shell) {
     const navBackdrop = document.querySelector("[data-nav-backdrop]");
+    const desktop = globalThis.matchMedia("(min-width: 900px)");
+    const drawer = document.querySelector("#site-nav");
+    const behindDrawer = document.querySelectorAll(
+      ".skip-link, #content, .topbar > :not([data-nav-toggle])",
+    );
     const navOpen = () => shell.dataset.navOpen === "true";
+    const drawerControls = () =>
+      [...(drawer?.querySelectorAll("a[href], button:not(:disabled)") ?? [])].filter((control) =>
+        control.checkVisibility({ visibilityProperty: true }),
+      );
     const setNavOpen = (open, restoreFocus = false) => {
       shell.dataset.navOpen = open ? "true" : "false";
       navToggle.setAttribute("aria-expanded", String(open));
       navToggle.setAttribute("aria-label", open ? "Close navigation" : "Open navigation");
       document.body.classList.toggle("shell-nav-open", open);
-      if (!open && restoreFocus) {
+      for (const element of behindDrawer) {
+        element.inert = open && !desktop.matches;
+      }
+      if (open) {
+        drawerControls()[0]?.focus();
+      } else if (restoreFocus) {
         navToggle.focus();
       }
     };
 
     navToggle.addEventListener("click", () => {
-      setNavOpen(!navOpen());
+      setNavOpen(!navOpen(), true);
     });
     navBackdrop?.addEventListener("click", () => {
       setNavOpen(false, true);
@@ -457,7 +471,20 @@ globalThis.addEventListener("pageshow", () => {
         setNavOpen(false, true);
       }
     });
-    globalThis.matchMedia("(min-width: 900px)").addEventListener("change", (event) => {
+    // Tab wraps from one end of the open drawer to the other.
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Tab" || !navOpen() || desktop.matches) {
+        return;
+      }
+      const controls = drawerControls();
+      const edge = event.shiftKey ? controls.at(0) : controls.at(-1);
+      if (drawer?.contains(document.activeElement) && document.activeElement !== edge) {
+        return;
+      }
+      event.preventDefault();
+      (event.shiftKey ? controls.at(-1) : controls.at(0))?.focus();
+    });
+    desktop.addEventListener("change", (event) => {
       if (event.matches) {
         setNavOpen(false);
       }

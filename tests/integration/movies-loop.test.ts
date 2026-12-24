@@ -285,8 +285,9 @@ describe("movies full loop", () => {
     // 2. Manual search → page loads with query pre-filled.
     const search = await getHtml(app, `/movies/${itemId}/search?query=Matrix`);
     const searchHtml = await search.text();
-    expect(searchHtml).toContain("Manual search — The Matrix");
+    expect(searchHtml).toMatch(/<h2 class="card__title">\s*The Matrix\s*<\/h2>/u);
     expect(searchHtml).toContain('value="Matrix"');
+    expect(searchHtml).toContain(`class="back-link" href="/movies/${itemId}"`);
 
     // 3. Grab the release through the service-level grab.
     const { createMovieService } = await import("../../src/modules/movies/service");

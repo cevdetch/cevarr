@@ -368,7 +368,7 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
       asString(
         <tr>
           <td>
-            <span class="table__mono">{String(indexer.id)}</span>
+            <span class="table__mono">{String(indexer.id)}</span>{" "}
             <strong>{escapeHtml(indexer.name)}</strong>
             <span class="table__sub table__mono table__break">{escapeHtml(indexer.url)}</span>
           </td>
