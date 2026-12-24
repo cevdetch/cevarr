@@ -701,7 +701,7 @@ describe("search from an episode or a season", () => {
     const grabScoped = async (field: "episode" | "season", id: number): Promise<void> => {
       const grabbed = await tv.post("/tv/grab", {
         itemId: String(show),
-        title: "Show.S01E01",
+        title: "Show.S01E01.1080p.WEB-DL",
         link: "magnet:?x",
         [field]: String(id),
       });
@@ -721,7 +721,7 @@ describe("search from an episode or a season", () => {
     expect(unlinked.headers.get("location")).toBe(
       `/tv/${String(show)}/search?episode=${String(episode)}`,
     );
-    expect(tv.grabbed).toEqual(["Show.S01E01", "Show.S01E01"]);
+    expect(tv.grabbed).toEqual(["Show.S01E01.1080p.WEB-DL", "Show.S01E01.1080p.WEB-DL"]);
   });
 
   test("every episode and season has a named search button", async () => {

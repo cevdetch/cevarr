@@ -66,6 +66,10 @@ export function historyDetails(
       if (release !== undefined) {
         summary.push(`“${release}”`);
       }
+      const against = dataString(data, "against");
+      if (against !== undefined) {
+        summary.push(`against the profile: ${against}`);
+      }
       break;
     }
     case "import": {

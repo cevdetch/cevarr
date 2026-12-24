@@ -603,6 +603,8 @@ export interface LibraryManualSearchPageOptions {
     readonly indexer: string;
     readonly indexerId?: number | null;
     readonly link: string | null;
+    /** For a rejected release: whether it can be grabbed anyway, or is in the queue. */
+    readonly override?: "offer" | "queued" | null;
   }[];
   /** Languages to filter the results by, best first; empty for no filter. */
   readonly languages: readonly {
@@ -795,6 +797,55 @@ function languageLine(language: string | null, maybe: readonly string[]): string
     : asString(<span class="table__sub">{escapeHtml(parts.join(" · "))}</span>);
 }
 
+/** What a release form carries back to the server, every value escaped. */
+export function releaseFields(release: {
+  readonly itemId: number;
+  readonly title: string;
+  readonly link: string | null;
+  readonly indexerId?: number | null;
+  readonly scope?: SearchScope | undefined;
+}): string {
+  const { itemId, title, link, indexerId, scope } = release;
+  const fields = [
+    ["itemId", String(itemId)],
+    ...(scope === undefined ? [] : [[scope.field, String(scope.id)]]),
+    ["title", title],
+    ["link", link ?? ""],
+    ["indexerId", indexerId === undefined || indexerId === null ? "" : String(indexerId)],
+  ];
+  return fields
+    .map(([name = "", value = ""]) =>
+      asString(<input name={name} value={escapeHtml(value)} type="hidden" />),
+    )
+    .join("");
+}
+
+/** Grab for an accepted release; for a rejected one, grab anyway where that is possible. */
+function releaseAction(
+  { module, itemId, scope, query }: LibraryManualSearchPageOptions,
+  release: LibraryManualSearchPageOptions["results"][number],
+): string {
+  const { accepted, override } = release;
+  if (override === "queued") {
+    return asString(<span class="text-muted">Already grabbed</span>);
+  }
+  if (!accepted && override !== "offer") {
+    return asString(<span class="text-muted">—</span>);
+  }
+  return asString(
+    <form method="post" action={accepted ? `/${module}/grab` : `/${module}/grab/anyway`}>
+      {releaseFields({ ...release, itemId, scope })}
+      {accepted ? undefined : <input name="query" value={escapeHtml(query ?? "")} type="hidden" />}
+      <button
+        type="submit"
+        class={`button button--small ${accepted ? "button--primary" : "button--ghost"}`}
+      >
+        {accepted ? "Grab" : "Grab anyway"}
+      </button>
+    </form>,
+  );
+}
+
 export function libraryManualSearchPage(options: LibraryManualSearchPageOptions): string {
   const { module, itemId, itemTitle, query, suggestion, results, error, profile, scope } = options;
 
@@ -853,32 +904,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             )}
           </td>
           <td class="table__detail">{escapeHtml(release.releaseGroup ?? "—")}</td>
-          <td class="table__actions">
-            {release.accepted
-              ? asString(
-                  <form method="post" action={`/${module}/grab`}>
-                    <input name="itemId" value={String(itemId)} type="hidden" />
-                    {scope === undefined ? undefined : (
-                      <input name={scope.field} value={String(scope.id)} type="hidden" />
-                    )}
-                    <input name="title" value={escapeHtml(release.title)} type="hidden" />
-                    <input name="link" value={release.link ?? ""} type="hidden" />
-                    <input
-                      name="indexerId"
-                      value={
-                        release.indexerId === undefined || release.indexerId === null
-                          ? ""
-                          : String(release.indexerId)
-                      }
-                      type="hidden"
-                    />
-                    <button type="submit" class="button button--small button--primary">
-                      Grab
-                    </button>
-                  </form>,
-                )
-              : asString(<span class="text-muted">—</span>)}
-          </td>
+          <td class="table__actions">{releaseAction(options, release)}</td>
         </tr>,
       ),
     )

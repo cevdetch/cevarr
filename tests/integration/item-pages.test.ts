@@ -22,6 +22,7 @@ import { importPages, itemPages } from "../../src/ui/item-pages";
 import { readFlash } from "../../src/ui/flash";
 import { libraryListPage } from "../../src/ui/library-views";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { seedAlbum } from "../fixtures/music";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { discardLogLine } from "../fixtures/logs";
 import { loadCoreMigrations } from "../fixtures/migrations";
@@ -113,6 +114,13 @@ function flashOf(response: Response): string | undefined {
   return readFlash(response.headers.get("set-cookie"))?.message;
 }
 
+/** A release title each library accepts for its item. */
+const ACCEPTED_TITLES: Readonly<Record<LibraryModule, string>> = {
+  movies: "One.2020.1080p.WEB-DL",
+  tv: "One.S01.1080p.WEB-DL",
+  music: "Depeche Mode - Violator (1990) [FLAC]",
+};
+
 describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) => {
   const { basePath, noun } = libraryFor(module);
 
@@ -193,22 +201,21 @@ describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) =
 
   test("grab goes back to the search and says what happened", async () => {
     const grabbed: unknown[] = [];
-    const { add, post } = boot(module, async (release) => {
+    const { context, add, post } = boot(module, async (release) => {
       grabbed.push(release);
       await Promise.resolve();
     });
-    const itemId = add(module, "One");
-    const fields = { itemId: String(itemId), title: "One.Release", link: "magnet:?one" };
+    const itemId = module === "music" ? seedAlbum(context.db, "Violator") : add(module, "One");
+    const title = ACCEPTED_TITLES[module];
+    const fields = { itemId: String(itemId), title, link: "magnet:?one" };
 
     const sent = await post(`${basePath}/grab`, { ...fields, indexerId: "4" });
     const unlinked = await post(`${basePath}/grab`, { ...fields, link: "" });
 
     expect(sent.headers.get("location")).toBe(`${basePath}/${String(itemId)}/search`);
-    expect(flashOf(sent)).toBe('Grabbed "One.Release".');
+    expect(flashOf(sent)).toBe(`Grabbed "${title}".`);
     expect(flashOf(unlinked)).toBe("That release has no link.");
-    expect(grabbed).toEqual([
-      { itemId, releaseTitle: "One.Release", link: "magnet:?one", indexerId: 4 },
-    ]);
+    expect(grabbed).toEqual([{ itemId, releaseTitle: title, link: "magnet:?one", indexerId: 4 }]);
   });
 
   test("a grab that fails says why", async () => {
@@ -216,7 +223,8 @@ describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) =
     const { context, add, post } = boot(module, async () => {
       await Promise.reject(failure);
     });
-    const fields = { itemId: String(add(module, "One")), title: "R", link: "magnet:?one" };
+    const itemId = module === "music" ? seedAlbum(context.db, "Violator") : add(module, "One");
+    const fields = { itemId: String(itemId), title: ACCEPTED_TITLES[module], link: "magnet:?one" };
 
     const withoutClient = await post(`${basePath}/grab`, fields);
     context.downloads.createDownloadClient({

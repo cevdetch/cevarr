@@ -159,6 +159,7 @@ export interface TvService {
     readonly releaseTitle: string;
     readonly link: string;
     readonly indexerId?: number | null;
+    readonly against?: string;
   }) => Promise<void>;
   /**
    * Assemble TMDB seasons + episodes for a series with the TVDB numbering
@@ -663,6 +664,7 @@ export function createTvService(context: TvDeps): TvService {
     readonly releaseTitle: string;
     readonly link: string;
     readonly indexerId?: number | null;
+    readonly against?: string;
   }): Promise<void> {
     // Release titles use TVDB numbering; translate to the stored (TMDB)
     // episode before grabbing so the download links to the right episode.

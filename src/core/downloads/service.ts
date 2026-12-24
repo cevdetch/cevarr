@@ -42,6 +42,24 @@ function isTaken(row: { readonly status: string } | null): boolean {
   return row !== null && row.status !== "deleted" && row.status !== "failed";
 }
 
+/** Whether a release is already in the queue or imported, by its torrent or its name. */
+export function isAlreadyGrabbed(
+  downloads: Pick<DownloadRepository, "findDownloadByClientId" | "listDownloadsByItem">,
+  {
+    itemId,
+    releaseTitle,
+    link,
+  }: { readonly itemId: number; readonly releaseTitle: string; readonly link: string },
+): boolean {
+  const hash = infoHashFromLink(link);
+  return (
+    (hash !== null && isTaken(downloads.findDownloadByClientId(hash))) ||
+    downloads
+      .listDownloadsByItem(itemId)
+      .some((row) => row.releaseTitle === releaseTitle && isTaken(row))
+  );
+}
+
 /** Whether two grabs of one item concern the same target; no episode covers all. */
 function sharesTarget(left: number | null, right: number | null): boolean {
   return left === null || right === null || left === right;
@@ -99,6 +117,8 @@ export interface DownloadService {
     readonly episodeId?: number | null;
     /** Set by automatic searches, which never grab a target another grab holds. */
     readonly automatic?: boolean;
+    /** The reason the profile turned the release down, when it is grabbed anyway. */
+    readonly against?: string;
   }) => Promise<void>;
   readonly retryDownload: (downloadId: number) => Promise<RetryResult>;
   readonly failDownload: (downloadId: number, reason: string) => void;
@@ -270,7 +290,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   }
 
   async function send(input: Parameters<DownloadService["grab"]>[0]): Promise<void> {
-    const { itemId, releaseTitle, link, indexerId = null, episodeId = null } = input;
+    const { itemId, releaseTitle, link, indexerId = null, episodeId = null, against } = input;
     const item = library.findItemById(itemId);
     if (item === null || !isLibraryModule(item.module)) {
       return;
@@ -302,13 +322,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     }
 
     // Checked before the client is asked, so a duplicate never reaches it.
-    const hash = infoHashFromLink(link);
-    if (
-      (hash !== null && isTaken(downloads.findDownloadByClientId(hash))) ||
-      downloads
-        .listDownloadsByItem(itemId)
-        .some((row) => row.releaseTitle === releaseTitle && isTaken(row))
-    ) {
+    if (isAlreadyGrabbed(downloads, { itemId, releaseTitle, link })) {
       throw new AlreadyGrabbedError();
     }
 
@@ -350,7 +364,12 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       itemId,
       episodeId,
       eventType: "grab",
-      data: { clientId: clientHash, title: releaseTitle, category },
+      data: {
+        clientId: clientHash,
+        title: releaseTitle,
+        category,
+        ...(against === undefined ? {} : { against }),
+      },
     });
 
     library.touchItem(itemId);

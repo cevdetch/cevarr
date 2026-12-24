@@ -849,6 +849,18 @@ globalThis.addEventListener("pageshow", () => {
     const sorter = tableSorters.get(table);
     let language = "";
 
+    // The language and title filters stay with this search, for the way back from a grab.
+    const address = new URLSearchParams(location.search);
+    address.sort();
+    const filterKey = `cevarr-release-filter:${location.pathname}?${address.toString()}`;
+    const rememberFilters = () => {
+      try {
+        sessionStorage.setItem(filterKey, JSON.stringify({ language, text: text.value }));
+      } catch {
+        /* storage can be unavailable in private contexts */
+      }
+    };
+
     const apply = () => {
       const needle = text.value.trim().toLowerCase();
       const rows = [...tbody.rows];
@@ -873,6 +885,7 @@ globalThis.addEventListener("pageshow", () => {
       }`;
       empty.hidden = shown > 0;
       table.closest(".table-wrap").hidden = shown === 0;
+      rememberFilters();
     };
     const chooseLanguage = (chosen) => {
       language = chosen;
@@ -880,6 +893,19 @@ globalThis.addEventListener("pageshow", () => {
         chip.setAttribute("aria-pressed", String(chip.dataset.language === chosen));
       }
       apply();
+    };
+    const restoreFilters = () => {
+      try {
+        const stored = JSON.parse(sessionStorage.getItem(filterKey) ?? "null");
+        if (stored) {
+          text.value = String(stored.text ?? "");
+          if (chips.some((chip) => chip.dataset.language === stored.language)) {
+            chooseLanguage(stored.language);
+          }
+        }
+      } catch {
+        /* storage can be unavailable in private contexts */
+      }
     };
     const chooseSort = () => {
       const [key, direction] = sort.value.split(":");
@@ -923,6 +949,7 @@ globalThis.addEventListener("pageshow", () => {
     }
     hideRejected.checked = readStored("cevarr-release-hide-rejected") === "true";
     tools.hidden = false;
+    restoreFilters();
     apply();
   }
 

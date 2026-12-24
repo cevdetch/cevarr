@@ -115,6 +115,11 @@ export interface RankedRelease {
   readonly meetsCutoff: boolean;
   readonly accepted: boolean;
   readonly reason: string | null;
+  /**
+   * What the reason is about, null without one. Only a refusal by the profile can
+   * be overridden in manual search.
+   */
+  readonly refusal: "profile" | "blocklisted" | "otherItem" | null;
   // Sum of the profile's scores for every custom format this release matches.
   readonly customFormatScore: number;
   readonly matchedFormats: readonly string[];
