@@ -241,7 +241,7 @@ export function calendarControls(options: {
           Month
         </a>
       </div>
-      <form method="get" action="/calendar" class="form">
+      <form method="get" action="/calendar" class="form form--inline form--compact">
         <input type="hidden" name="view" value={options.view} />
         <input type="hidden" name="date" value={formatDate(base)} />
         <label class="checkbox">

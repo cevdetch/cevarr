@@ -197,7 +197,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
             />
           </td>
           <td class="table__mono">{frameCode(item.id)}</td>
-          <td>
+          <td class="table__primary">
             <a href={`/${module}/${String(item.id)}`}>{escapeHtml(item.title)}</a>
             <span class="table__sub">
               {item.by === undefined ? undefined : `${escapeHtml(item.by)} · `}
@@ -231,9 +231,9 @@ export function libraryListPage(options: LibraryListPageOptions): string {
           {escapeHtml(error)}
         </p>
       )}
-      <div class="toolbar">
+      <div class="toolbar toolbar--centered">
         {libraryFilterChips(module, filter, query)}
-        <form method="get" action={`/${module}`} class="form" role="search">
+        <form method="get" action={`/${module}`} class="form form--inline" role="search">
           <div class="form__field">
             <label class="visually-hidden" for={`${module}-query`}>
               Search {itemLabelPlural}
@@ -278,7 +278,11 @@ export function libraryListPage(options: LibraryListPageOptions): string {
             },
           })
         : asString(
-            <form method="post" action={`/${module}/${firstId}/monitor`} class="form mt-4">
+            <form
+              method="post"
+              action={`/${module}/${firstId}/monitor`}
+              class="form form--wide mt-4"
+            >
               <div class="toolbar__actions">
                 <span class="selection-count">0 selected</span>
                 <button type="button" class="button button--ghost button--small" data-select-all>
@@ -310,7 +314,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
                     <tr>
                       <th class="table__num">Select</th>
                       <th>Frame</th>
-                      <th>{itemLabelTitle}</th>
+                      <th class="table__primary">{itemLabelTitle}</th>
                       <th>Status</th>
                       <th>Quality</th>
                       <th class="table__num">Detail</th>

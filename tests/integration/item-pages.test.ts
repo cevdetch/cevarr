@@ -20,6 +20,7 @@ import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { AlreadyGrabbedError } from "../../src/core/downloads/already-grabbed-error";
 import { importPages, itemPages } from "../../src/ui/item-pages";
 import { readFlash } from "../../src/ui/flash";
+import { libraryListPage } from "../../src/ui/library-views";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { discardLogLine } from "../fixtures/logs";
@@ -233,6 +234,38 @@ describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) =
     const twice = await post(`${basePath}/grab`, fields);
 
     expect([withoutClient.status, unreachable.status, twice.status]).toEqual([400, 502, 409]);
+  });
+});
+
+describe("library list", () => {
+  test("gives the table the whole card and keeps the search on one row", () => {
+    const html = libraryListPage({
+      title: "Movies",
+      itemLabel: "film",
+      itemLabelPlural: "films",
+      module: "movies",
+      filter: "all",
+      query: null,
+      items: [
+        {
+          id: 1,
+          title: "One",
+          year: 2020,
+          status: "wanted",
+          monitor: true,
+          quality: null,
+          mediaFileId: null,
+        },
+      ],
+      total: 1,
+      limit: 50,
+      offset: 0,
+      error: null,
+    });
+
+    expect(html).toContain('action="/movies/1/monitor" class="form form--wide mt-4"');
+    expect(html).toContain('class="form form--inline" role="search"');
+    expect(html).toContain('<th class="table__primary">Film</th>');
   });
 });
 

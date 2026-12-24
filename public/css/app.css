@@ -1383,6 +1383,12 @@
     max-width: none;
   }
 
+  .form--inline {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
   .form__field {
     display: flex;
     flex-direction: column;
@@ -1636,6 +1642,17 @@
     margin-top: 2px;
     font-size: var(--text-xs);
     color: var(--color-text-muted);
+  }
+
+  /* The title column takes the spare width. */
+  @media (min-width: 761px) {
+    .table .table__primary {
+      width: 100%;
+    }
+
+    .table:has(.table__primary) :is(th, td):not(.table__primary) {
+      white-space: nowrap;
+    }
   }
 
   /* The padding leaves room for focus outlines, which a scroll box would clip. */
@@ -2030,6 +2047,14 @@
 
   .toolbar .form__field {
     flex: 1 1 auto;
+  }
+
+  .toolbar .form--compact {
+    flex: 0 0 auto;
+  }
+
+  .toolbar--centered {
+    align-items: center;
   }
 
   .toolbar__actions {

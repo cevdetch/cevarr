@@ -346,6 +346,9 @@ describe("calendar, history, and queue retry", () => {
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).not.toContain("Unmonitored Show");
+    expect(html).toContain(
+      '<form method="get" action="/calendar" class="form form--inline form--compact">',
+    );
   });
 
   test("GET /history renders paginated history events", async () => {
