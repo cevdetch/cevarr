@@ -356,17 +356,26 @@ export function shellPage(body: string, options: ShellOptions): string {
           </div>
           <div class="shortcuts__row">
             <dt>
-              <kbd class="kbd">f</kbd>
+              <kbd class="kbd">F</kbd>
             </dt>
             <dd>Filter failed queue</dd>
           </div>
           <div class="shortcuts__row">
             <dt>
-              <kbd class="kbd">a</kbd>
+              <kbd class="kbd">A</kbd>
             </dt>
             <dd>Add a title</dd>
           </div>
         </dl>
+        <div class="shortcuts__switch">
+          <label class="shortcuts__label">
+            <input type="checkbox" data-shortcuts-switch aria-describedby="shortcuts-switch-hint" />{" "}
+            Use single-key shortcuts
+          </label>
+          <p class="form__hint" id="shortcuts-switch-hint">
+            Kept in this browser. When off, only Esc still works.
+          </p>
+        </div>
         <form method="dialog" class="shortcuts__close">
           <button class="button">Close</button>
         </form>

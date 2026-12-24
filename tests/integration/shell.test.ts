@@ -97,8 +97,9 @@ describe("shell routes", () => {
     expect(html).toContain("Open calendar");
     expect(html).toContain("Filter failed queue");
     expect(html).toContain("Add a title");
-    expect(html).toContain('<kbd class="kbd">f</kbd>');
-    expect(html).toContain('<kbd class="kbd">a</kbd>');
+    expect(html).toContain('<kbd class="kbd">F</kbd>');
+    expect(html).toContain("data-shortcuts-switch");
+    expect(html).toContain('<kbd class="kbd">A</kbd>');
   });
 
   test("GET / renders the shared destructive-action confirm dialog", async () => {

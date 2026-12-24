@@ -68,6 +68,10 @@ const readStored = (key) => {
   }
 };
 
+/** Single-key shortcuts can be turned off, for speech input and keys pressed by accident. */
+const SHORTCUTS_KEY = "cevarr-single-key-shortcuts";
+const shortcutsOn = () => readStored(SHORTCUTS_KEY) !== "off";
+
 const writeStored = (key, value) => {
   try {
     localStorage.setItem(key, value);
@@ -620,9 +624,11 @@ globalThis.addEventListener("pageshow", () => {
     const narrow = globalThis.matchMedia("(max-width: 760px)");
     const wide = globalSearch.placeholder;
     const fit = () => {
-      globalSearch.placeholder = narrow.matches ? "Search" : wide;
+      const roomy = shortcutsOn() ? wide : wide.replace(/ \(.\)$/u, "");
+      globalSearch.placeholder = narrow.matches ? "Search" : roomy;
     };
     narrow.addEventListener("change", fit);
+    document.addEventListener("cevarr:shortcuts", fit);
     fit();
   }
 
@@ -1488,7 +1494,32 @@ globalThis.addEventListener("pageshow", () => {
     shortcutsTrigger.addEventListener("click", openShortcuts);
   }
 
+  const shortcutsSwitch = document.querySelector("[data-shortcuts-switch]");
+  // Without storage the choice lasts until the page is left.
+  let shortcutsActive = shortcutsOn();
+  if (shortcutsSwitch instanceof HTMLInputElement) {
+    shortcutsSwitch.checked = shortcutsActive;
+    shortcutsSwitch.addEventListener("change", () => {
+      shortcutsActive = shortcutsSwitch.checked;
+      writeStored(SHORTCUTS_KEY, shortcutsActive ? "on" : "off");
+      document.dispatchEvent(new Event("cevarr:shortcuts"));
+    });
+  }
+  // Another tab may have changed it.
+  globalThis.addEventListener("storage", (event) => {
+    if (event.key === SHORTCUTS_KEY || event.key === null) {
+      shortcutsActive = shortcutsOn();
+      if (shortcutsSwitch instanceof HTMLInputElement) {
+        shortcutsSwitch.checked = shortcutsActive;
+      }
+      document.dispatchEvent(new Event("cevarr:shortcuts"));
+    }
+  });
+
   document.addEventListener("keydown", (event) => {
+    if (!shortcutsActive) {
+      return;
+    }
     if (shortcutsDialog instanceof HTMLElement && shortcutsDialog.hasAttribute("open")) {
       return;
     }
