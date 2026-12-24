@@ -5,6 +5,7 @@ import {
   emptyState,
   escapeHtml,
   formatBytes,
+  manualSearchHref,
   formatDateTime,
   timeElement,
 } from "../../ui/html";
@@ -19,6 +20,7 @@ import {
 import { blockedImportFacts, lastSearchFact } from "../../ui/search-outcome";
 import type { BlockedImport } from "../../core/downloads/blocked-import";
 import type { LastSearch } from "../../core/search-outcomes";
+import { videoQuery } from "../../core/releases/matching";
 
 export function movieAddPage(tmdbApiKeyMasked: string, query?: string | null): string {
   return libraryAddPage("movies", tmdbApiKeyMasked, query ?? null);
@@ -313,7 +315,13 @@ export function movieDetailPage(options: {
                 Search and grab
               </button>
             </form>
-            <a href={`/movies/${String(item.id)}/search`} class="button">
+            <a
+              href={manualSearchHref(
+                `/movies/${String(item.id)}`,
+                videoQuery(item.title, String(item.year ?? "")),
+              )}
+              class="button"
+            >
               Manual search
             </a>
             <form method="post" action={`/movies/${String(item.id)}/refresh`}>

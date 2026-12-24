@@ -4,6 +4,7 @@ import { readCoreSettings } from "../../core/core-settings";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { libraryFor, type LibraryModule } from "../../core/libraries";
+import { type Press, type SearchAndGrabDeps, searchSelected } from "../../core/search-and-grab";
 import { lastSearchesFor } from "../../core/search-outcomes";
 import { hasItems, wantedEntries, type WantedEntry } from "../../core/wanted-list";
 import { noDownloadClientNotice, noIndexerNotice } from "../client-notice";
@@ -134,18 +135,91 @@ function wantedBody(deps: ShellRoutesDeps, params: URLSearchParams): string {
       rows.map((entry) => entry.itemId),
     ),
     timeZone: readCoreSettings(deps.settings).timezone,
+    selected: new Set(params.getAll("selected")),
+    searchable: deps.search !== undefined,
   });
   return `${head}${list}`;
 }
 
-function unmonitorSelected(
+interface ServerTimeouts {
+  readonly timeout: (request: Request, seconds: number) => void;
+}
+
+type PostedForm = Awaited<ReturnType<Request["formData"]>>;
+
+/** The posted rows that are wanted, in the order they were listed. */
+function selectedEntries(deps: ShellRoutesDeps, form: PostedForm): readonly WantedEntry[] {
+  const wanted = new Map(
+    wantedEntries(deps, enabledModules(deps)).map((entry) => [entryKey(entry), entry]),
+  );
+  return [...new Set(form.getAll("ids"))].flatMap((id) =>
+    typeof id === "string" ? (wanted.get(id) ?? []) : [],
+  );
+}
+
+/** One press per item: the selected episodes of a series are searched together. */
+function pressesOf(search: SearchAndGrabDeps, entries: readonly WantedEntry[]): readonly Press[] {
+  return [...Map.groupBy(entries, (entry) => entry.itemId)].flatMap(([itemId, group]): Press[] => {
+    const item = search.library.findItemById(itemId);
+    const [first] = group;
+    if (item === null || first === undefined) {
+      return [];
+    }
+    const episodeIds = group.flatMap(({ episode }) => episode?.id ?? []);
+    return [
+      {
+        module: first.module,
+        item,
+        episodeIds: episodeIds.length > 0 ? new Set(episodeIds) : undefined,
+      },
+    ];
+  });
+}
+
+/** The list with these rows still selected. */
+function withSelected(address: string, keys: readonly string[]): string {
+  const url = new URL(address, "http://localhost");
+  for (const key of keys) {
+    url.searchParams.append("selected", key);
+  }
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+async function searchSelectedRows(
   deps: ShellRoutesDeps,
-  form: Awaited<ReturnType<Request["formData"]>>,
-): Response {
-  const selected = new Set(form.getAll("ids").filter((value) => typeof value === "string"));
-  const targets = wantedEntries(deps, enabledModules(deps))
-    .filter((entry) => selected.has(entryKey(entry)))
-    .map(({ itemId, episode }) => ({ itemId, episodeId: episode?.id ?? null }));
+  search: SearchAndGrabDeps,
+  form: PostedForm,
+): Promise<Response> {
+  const back = wantedReturn(formValue(form, "return")) ?? "/wanted";
+  const entries = selectedEntries(deps, form);
+  if (entries.length === 0) {
+    return redirectWithFlash(back, { type: "info", message: "Nothing was selected." });
+  }
+  const { type, message, action, unreached } = await searchSelected(
+    search,
+    pressesOf(search, entries),
+  );
+  deps.logger.info("wanted items searched", { selected: entries.length, message });
+  const again = entries.filter(({ itemId, episode }) =>
+    unreached.some(
+      ({ item, episodeIds }) =>
+        item.id === itemId && (episode === null || episodeIds?.has(episode.id) === true),
+    ),
+  );
+  return redirectWithFlash(
+    withSelected(
+      back,
+      again.map((entry) => entryKey(entry)),
+    ),
+    { type, message, action },
+  );
+}
+
+function unmonitorSelected(deps: ShellRoutesDeps, form: PostedForm): Response {
+  const targets = selectedEntries(deps, form).map(({ itemId, episode }) => ({
+    itemId,
+    episodeId: episode?.id ?? null,
+  }));
   const back = wantedReturn(formValue(form, "return")) ?? "/wanted";
   const { items, episodes, token, counted } = unmonitorTargets(deps.db, targets, {
     module: "both",
@@ -160,6 +234,7 @@ function unmonitorSelected(
 }
 
 export function withWantedRoutes(app: AnyElysia, deps: ShellRoutesDeps): AnyElysia {
+  const { search } = deps;
   return app
     .get("/wanted", ({ request }: { readonly request: Request }): Response => {
       const body = wantedBody(deps, new URL(request.url).searchParams);
@@ -169,5 +244,23 @@ export function withWantedRoutes(app: AnyElysia, deps: ShellRoutesDeps): AnyElys
       "/wanted/unmonitor",
       async ({ request }: { readonly request: Request }): Promise<Response> =>
         unmonitorSelected(deps, await request.formData()),
+    )
+    .post(
+      "/wanted/search",
+      async ({
+        request,
+        server,
+      }: {
+        readonly request: Request;
+        readonly server: ServerTimeouts | null;
+      }): Promise<Response> => {
+        if (search === undefined) {
+          return new Response("Not found", { status: 404 });
+        }
+        const form = await request.formData();
+        // Several searches can take longer than the server keeps a silent request open.
+        server?.timeout(request, 0);
+        return searchSelectedRows(deps, search, form);
+      },
     );
 }

@@ -1,4 +1,10 @@
-import type { ClientOutcome, DownloadService, RetryResult } from "../../core/downloads/service";
+import {
+  canBeRemoved,
+  type ClientOutcome,
+  type DownloadService,
+  type RetryFailure,
+  type RetryResult,
+} from "../../core/downloads/service";
 import { type DownloadRow, RETRY_REFUSED_REASON } from "../../core/downloads/types";
 import { registerSnapshot, type UndoDownloadPayload } from "../../core/undo";
 
@@ -10,8 +16,16 @@ const APPLIES_TO: Readonly<Record<QueueAction, (status: string) => boolean>> = {
   pause: (status) => status === "grabbed" || status === "downloading",
   resume: (status) => status === "paused" || status === "failed",
   retry: (status) => status === "failed",
-  remove: (status) => status !== "completed",
+  remove: canBeRemoved,
 };
+
+/** Why a queue button does nothing for a download in this state, or null when it applies. */
+export function ineligibleReason(action: QueueAction, status: string): string | null {
+  if (APPLIES_TO[action](status)) {
+    return null;
+  }
+  return status === "deleted" ? "it is no longer in the queue" : `it is ${status} now`;
+}
 
 export function isQueueAction(value: unknown): value is QueueAction {
   return typeof value === "string" && Object.hasOwn(APPLIES_TO, value);
@@ -23,6 +37,8 @@ export interface AppliedAction {
   /** Undoes the change; null when nothing changed. */
   readonly undoToken: string | null;
   readonly retry: RetryResult | null;
+  /** Nothing was removed: it had finished or left the queue, or is being removed already. */
+  readonly gone?: boolean;
 }
 
 /** What follows a removal and belongs to its undo. */
@@ -53,13 +69,23 @@ export async function applyAction(
   if (action === "retry") {
     const retry = await service.retryDownload(id);
     const undoToken =
-      retry.reason === RETRY_REFUSED_REASON
+      retry.reason === RETRY_REFUSED_REASON ||
+      retry.failure !== undefined ||
+      retry.note !== undefined
         ? null
-        : registerSnapshot({ ...change, replacedBy: retry.grabbed ? retry.releaseTitle : null });
+        : registerSnapshot({
+            ...change,
+            replacedBy: retry.grabbed ? retry.releaseTitle : null,
+            previousError: download.error,
+          });
     return { client: "done", undoToken, retry };
   }
   if (action === "remove") {
-    const { torrent, stillInClient } = await service.remove(id);
+    const removed = await service.remove(id);
+    if (removed === null) {
+      return { client: "done", undoToken: null, retry: null, gone: true };
+    }
+    const { torrent, stillInClient } = removed;
     const client = stillInClient ? "unreachable" : "done";
     // The undo is offered only once what follows is done, so the two never run at once.
     const followed = await afterRemoval?.(client);
@@ -79,41 +105,88 @@ export async function applyAction(
 
 export interface BulkResult {
   readonly message: string;
-  /** Some downloads were not changed as asked, because the client did not answer. */
+  /** Some downloads were not changed as asked. */
   readonly incomplete: boolean;
+  /** Where the next step is taken. */
+  readonly action?: SettingsLink;
 }
+
+export interface SettingsLink {
+  readonly href: string;
+  readonly label: string;
+}
+
+/** The settings page that puts a failed retry right, if one does. */
+export function retryFix(
+  failures: readonly (RetryFailure | undefined)[],
+): SettingsLink | undefined {
+  if (failures.some((failure) => failure === "noClient" || failure === "unreachable")) {
+    return { href: "/settings?section=download-clients", label: "Open settings" };
+  }
+  return failures.includes("search")
+    ? { href: "/settings?section=indexers", label: "Open settings" }
+    : undefined;
+}
+
+/** How many different causes a bulk retry spells out. */
+const CAUSE_LIMIT = 3;
 
 function counted(count: number): string {
   return `${String(count)} ${count === 1 ? "download" : "downloads"}`;
 }
 
 function retriedMessage(results: readonly RetryResult[], failed: number): string {
+  const [first] = results;
+  if (failed === 0 && results.every((result) => result.failure === "noClient")) {
+    return `No downloads were retried: ${first?.reason ?? ""}`;
+  }
   const grabbed = results.filter((result) => result.grabbed).length;
   const queued = results.filter((result) => !result.grabbed && result.reason === null).length;
   const total = results.length + failed;
   const start = `Retried ${counted(total)}: ${String(grabbed)} grabbed a replacement release`;
-  return grabbed === total
-    ? `${start}.`
-    : `${start}, ${String(queued)} queued for another attempt, ${String(total - grabbed - queued)} could not be grabbed now.`;
+  const notes = results.flatMap((result) => (result.note === undefined ? [] : [result.note]));
+  if (grabbed === total) {
+    return [`${start}.`, ...notes].join(" ");
+  }
+  const causes = new Set(
+    results.flatMap((result) =>
+      result.grabbed || result.reason === null ? [] : [`Not retried: ${result.reason}`],
+    ),
+  );
+  return [
+    `${start}, ${String(queued)} queued for another attempt, ${String(total - grabbed - queued)} not retried.`,
+    ...[...causes].slice(0, CAUSE_LIMIT),
+    ...notes,
+  ].join(" ");
 }
 
 /** Applies an action to every download it fits, and says what happened to the rest. */
 export async function applyToAll(
   service: DownloadService,
   action: QueueAction,
-  downloads: readonly (DownloadRow | null)[],
+  {
+    ids,
+    find,
+  }: { readonly ids: readonly number[]; readonly find: (id: number) => DownloadRow | null },
 ): Promise<BulkResult> {
   const applied: AppliedAction[] = [];
   let skipped = 0;
   let failed = 0;
-  for (const download of downloads) {
+  for (const id of ids) {
+    // Read in turn: the ones before can take a while, and it may have changed meanwhile.
+    const download = find(id);
     if (download === null || !APPLIES_TO[action](download.status)) {
       skipped += 1;
       continue;
     }
     try {
       // eslint-disable-next-line eslint/no-await-in-loop -- one request at a time to the client
-      applied.push(await applyAction(service, action, { download }));
+      const entry = await applyAction(service, action, { download });
+      if (entry.gone === true) {
+        skipped += 1;
+      } else {
+        applied.push(entry);
+      }
     } catch {
       failed += 1;
     }
@@ -123,8 +196,8 @@ export async function applyToAll(
   const changed = action === "remove" ? applied.length : applied.length - unreachable;
   const verb = DONE[action];
   const parts: string[] = [];
+  const results = applied.flatMap((entry) => (entry.retry === null ? [] : [entry.retry]));
   if (action === "retry" && applied.length + failed > 0) {
-    const results = applied.flatMap((entry) => (entry.retry === null ? [] : [entry.retry]));
     parts.push(retriedMessage(results, failed));
   } else if (changed > 0) {
     parts.push(`${verb.charAt(0).toUpperCase()}${verb.slice(1)} ${counted(changed)}.`);
@@ -141,5 +214,10 @@ export async function applyToAll(
   if (skipped > 0) {
     parts.push(`${String(skipped)} skipped (not eligible for ${action}).`);
   }
-  return { message: parts.join(" "), incomplete: unreachable > 0 || failed > 0 };
+  return {
+    message: parts.join(" "),
+    incomplete:
+      unreachable > 0 || failed > 0 || results.some((result) => result.failure !== undefined),
+    action: retryFix(results.map((result) => result.failure)),
+  };
 }

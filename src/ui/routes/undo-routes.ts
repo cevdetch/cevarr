@@ -5,6 +5,8 @@ import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
 import type { DownloadService, RestoreResult } from "../../core/downloads/service";
 import { createDownloadRepository } from "../../core/downloads/repository";
+import type { DownloadRepository } from "../../core/downloads/types";
+import { undoRefusal } from "../../core/downloads/undo-rule";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createLibraryRepository } from "../../core/library/repository";
@@ -15,6 +17,8 @@ import { redirectWithFlash, type Flash } from "../flash";
 import { errorPage } from "./responses";
 import { libraryFor } from "../../core/libraries";
 import { BLOCKED_ON_REMOVAL, recordBlockEvent } from "../../core/releases/block-events";
+import { monitorUndone, recordUndone } from "./undo-history";
+import { fileLinkRefusal } from "./undo-overtaken";
 
 export interface UndoRoutesDeps {
   readonly db: Database;
@@ -35,9 +39,7 @@ function undoDownloadFlash(snapshot: UndoDownloadPayload, unblocked: boolean): F
         };
   }
   if (action === "paused") {
-    return previousStatus === "paused"
-      ? { type: "info", message: `${title} was already paused; it stays paused.` }
-      : { type: "success", message: `${title} resumed (was paused).` };
+    return { type: "success", message: `${title} resumed (was paused).` };
   }
   if (action === "resumed") {
     return previousStatus === "paused"
@@ -87,17 +89,29 @@ function unblockRemoved(db: Database, snapshot: UndoDownloadPayload): boolean {
   return true;
 }
 
+const DOWNLOAD_UNDONE: Readonly<Record<UndoDownloadPayload["action"], string>> = {
+  removed: "the removal from the queue of",
+  paused: "the pause of",
+  resumed: "the resume of",
+  retried: "the retry of",
+};
+
 /** Why a change to a download was not undone. */
 function undoRefusedFlash(
   snapshot: UndoDownloadPayload,
   result: Exclude<RestoreResult, "restored" | "gone">,
+  downloads: DownloadRepository,
 ): Flash {
   const { releaseTitle: title, action } = snapshot;
   if (result === "taken") {
     return { type: "info", message: `${title} is already in the queue again.` };
   }
   if (result === "changed") {
-    return { type: "info", message: `${title} was imported or removed meanwhile.` };
+    const refusal = undoRefusal(downloads, snapshot);
+    return {
+      type: "info",
+      message: refusal?.message ?? `${title} has changed since, so nothing was changed.`,
+    };
   }
   if (result === "missing") {
     return {
@@ -152,6 +166,11 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
                 { href: "/music/add", label: "Add an artist" },
               );
         }
+        recordUndone(deps.db, {
+          what: "the deletion of",
+          title: snapshot.title,
+          itemId: result.id,
+        });
         return redirectWithFlash(`${basePath}/${String(result.id)}`, {
           type: "success",
           message: `Restored "${snapshot.title}".`,
@@ -167,6 +186,10 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
           priority: snapshot.indexer.priority,
           mediaScope: snapshot.indexer.mediaScope,
           rateLimitMs: snapshot.indexer.rateLimitMs,
+        });
+        recordUndone(deps.db, {
+          what: "the deletion of the indexer",
+          title: snapshot.indexer.name,
         });
         return redirectWithFlash("/settings?section=indexers", {
           type: "success",
@@ -185,6 +208,10 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
           pathMapping: snapshot.client.pathMapping,
           enabled: snapshot.client.enabled,
         });
+        recordUndone(deps.db, {
+          what: "the deletion of the download client",
+          title: snapshot.client.name,
+        });
         return redirectWithFlash("/settings?section=download-clients", {
           type: "success",
           message: `Download client "${snapshot.client.name}" restored.`,
@@ -201,6 +228,10 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
             { href: "/settings?section=quality-profiles", label: "Back to quality profiles" },
           );
         }
+        recordUndone(deps.db, {
+          what: "the deletion of the quality profile",
+          title: snapshot.name,
+        });
         return redirectWithFlash("/settings?section=quality-profiles", {
           type: "success",
           message: `Quality profile "${snapshot.name}" restored.`,
@@ -212,6 +243,10 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
           name: snapshot.format.name,
           conditions: snapshot.format.conditions,
         });
+        recordUndone(deps.db, {
+          what: "the deletion of the custom format",
+          title: snapshot.format.name,
+        });
         return redirectWithFlash("/settings?section=custom-formats", {
           type: "success",
           message: `Custom format "${snapshot.format.name}" restored.`,
@@ -220,6 +255,10 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
       case "rootFolder": {
         const library = createLibraryRepository(deps.db);
         library.addRootFolder(snapshot.folder.module, snapshot.folder.path);
+        recordUndone(deps.db, {
+          what: "the removal of the root folder",
+          title: snapshot.folder.path,
+        });
         return redirectWithFlash("/settings?section=root-folders", {
           type: "success",
           message: `Root folder "${snapshot.folder.path}" restored.`,
@@ -233,6 +272,7 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         for (const episodeId of snapshot.episodes ?? []) {
           library.updateEpisodeMonitor(episodeId, true);
         }
+        recordUndone(deps.db, monitorUndone(library, snapshot));
         const path = snapshot.module === "both" ? "/" : libraryFor(snapshot.module).basePath;
         return redirectWithFlash(snapshot.backHref ?? path, {
           type: "success",
@@ -248,6 +288,15 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         for (const entry of snapshot.entries) {
           repository.addToBlocklist(entry);
           recordBlockEvent(repositories, "release_blocked", { ...entry, episodeId: null });
+        }
+        const [first, ...others] = snapshot.entries;
+        if (first !== undefined) {
+          recordUndone(
+            deps.db,
+            others.length === 0
+              ? { what: "the unblock of", releaseTitle: first.releaseTitle, itemId: first.itemId }
+              : { what: `the unblock of ${String(snapshot.entries.length)} releases` },
+          );
         }
         return redirectWithFlash("/settings?section=blocklist", {
           type: "success",
@@ -265,11 +314,20 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
             label: "Back to queue",
           });
         }
+        if (result === "restored") {
+          const download = createDownloadRepository(deps.db).findDownload(snapshot.downloadId);
+          recordUndone(deps.db, {
+            what: DOWNLOAD_UNDONE[snapshot.action],
+            releaseTitle: snapshot.releaseTitle,
+            itemId: download?.itemId ?? null,
+            episodeId: download?.episodeId ?? null,
+          });
+        }
         return redirectWithFlash(
           "/queue",
           result === "restored"
             ? undoDownloadFlash(snapshot, unblockRemoved(deps.db, snapshot))
-            : undoRefusedFlash(snapshot, result),
+            : undoRefusedFlash(snapshot, result, createDownloadRepository(deps.db)),
         );
       }
       case "fileLink": {
@@ -280,32 +338,11 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
             href: `/tv/${String(itemId)}`,
             label: "Back to the series",
           });
-        const file = mediaFiles.findMediaFilesByItem(itemId).find((row) => row.id === mediaFileId);
-        if (
-          file?.path !== snapshot.path ||
-          file.size !== snapshot.size ||
-          file.importedAt !== snapshot.importedAt
-        ) {
-          return refuse("This is no longer the file that was linked. Nothing was changed.");
-        }
-        const episodes = new Set(
-          createLibraryRepository(deps.db)
-            .findEpisodesBySeries(itemId)
-            .map((episode) => episode.id),
-        );
-        if (![...before, ...after].every((episodeId) => episodes.has(episodeId))) {
-          return refuse("An episode of this file is no longer in the series. Nothing was changed.");
+        const refusal = fileLinkRefusal(deps.db, snapshot);
+        if (refusal !== null) {
+          return refuse(refusal);
         }
         const links = mediaFiles.findEpisodeIds(mediaFileId);
-        if (
-          !file.episodesByHand ||
-          links.length !== after.length ||
-          !after.every((episodeId) => links.includes(episodeId))
-        ) {
-          return refuse(
-            "The episodes of this file were changed after that save. Nothing was changed.",
-          );
-        }
         deps.db.transaction(() => {
           for (const episodeId of links) {
             mediaFiles.unlinkEpisode({ mediaFileId, episodeId });
@@ -314,6 +351,11 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
             mediaFiles.linkEpisode({ mediaFileId, episodeId });
           }
           mediaFiles.setEpisodesByHand(mediaFileId, snapshot.beforeByHand);
+          recordUndone(deps.db, {
+            what: "the episode change of",
+            title: snapshot.title,
+            itemId,
+          });
         })();
         return redirectWithFlash(`/tv/${String(itemId)}`, {
           type: "success",

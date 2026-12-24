@@ -1,14 +1,17 @@
+import type { Database } from "bun:sqlite";
 import type { SettingsService } from "../../core/settings";
 import { listSnapshots } from "../../core/undo";
 import { asString, escapeHtml, formatDateTime } from "../html";
+import { isOvertaken } from "./undo-overtaken";
 
 /** Kinds whose stored name is not the words to show. */
 const KIND_LABELS: Readonly<Record<string, string>> = {
-  blocklist: "blocked release",
+  blocklist: "unblocked release",
   fileLink: "file link",
 };
 
 export interface RecentlyDeletedOptions {
+  readonly db: Database;
   readonly settings: SettingsService;
   readonly timezone: () => string;
 }
@@ -21,7 +24,7 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
   readonly crumb: { readonly href: string; readonly label: string };
 } {
   const { timezone } = options;
-  const entries = listSnapshots();
+  const entries = listSnapshots(isOvertaken(options.db));
 
   const rows = entries
     .map((entry) => {
@@ -55,7 +58,7 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
           <td class="table__actions">
             <form method="post" action={`/undo/${entry.token}`}>
               <button type="submit" class="button button--small">
-                Undo
+                {entry.kind === "blocklist" ? "Block again" : "Undo"}
               </button>
             </form>
           </td>
@@ -82,11 +85,10 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
           <h2 class="card__title visually-hidden">Undo history</h2>
         </div>
         <p class="text-muted">
-          Changes made in the last 15 minutes can be undone here: deletions, pauses, resumes and
-          retries. Undo is available until restart; after a restart, or once a change is older than
-          15 minutes, it can no longer be recovered from this page.
+          Changes made in the last 15 minutes can be undone here until restart: deletions, queue
+          changes, monitoring, unblocks and file links.
         </p>
-        <div class="table-wrap">
+        <div class="table-wrap table-wrap--undo">
           <table class="table mt-4">
             <thead>
               <tr>

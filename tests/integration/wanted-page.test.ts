@@ -303,11 +303,34 @@ describe("the wanted page", () => {
     const { html } = await app.get("/wanted");
 
     expect(html).toContain(`action="/movies/${String(film)}/auto-search"`);
-    expect(html).toContain(`href="/movies/${String(film)}/search"`);
+    expect(html).toContain(`href="/movies/${String(film)}/search?query=Arrival+2020"`);
     expect(html).toContain(`action="/tv/${String(show)}/auto-search"`);
     expect(html).toContain(`name="episode" value="${String(pilot)}"`);
-    expect(html).toContain(`href="/tv/${String(show)}/search?episode=${String(pilot)}"`);
+    expect(html).toContain(
+      `href="/tv/${String(show)}/search?episode=${String(pilot)}&query=Severance+S01E04"`,
+    );
     expect(html).toContain('name="return" value="/wanted#wanted-list"');
+  });
+
+  test("links to manual search with the words to search for", async () => {
+    const app = await boot();
+    const { album } = fill(app);
+    const odd = app.addMovie('"Odd" & <Sons>', PAST);
+    const show = app.addSeries("Mapped");
+    const episode = app.addEpisode({ seriesId: show, seasonId: app.addSeason(show, 2), number: 1 });
+    app.db
+      .query("UPDATE episodes SET tvdb_season_number = 3, tvdb_episode_number = 7 WHERE id = ?")
+      .run(episode);
+
+    const { html } = await app.get("/wanted");
+
+    expect(html).toContain(`href="/music/${String(album)}/search?query=Artist+Kid+A"`);
+    expect(html).toContain(
+      `href="/movies/${String(odd)}/search?query=%22Odd%22+%26+%3CSons%3E+2020"`,
+    );
+    expect(html).toContain(
+      `href="/tv/${String(show)}/search?episode=${String(episode)}&query=Mapped+S03E07"`,
+    );
   });
 
   test("answers quickly, with the same queries however large the library is", async () => {
@@ -334,6 +357,31 @@ describe("the wanted page", () => {
     expect(elapsed).toBeLessThan(1500);
     expect(await queriesFor(large)).toBe(await queriesFor(small));
   });
+});
+
+// The phone cards change how rows and cells are displayed, which can drop the roles they imply.
+test("keeps the table roles stated, for the card layout on phones", async () => {
+  const app = await boot();
+  fill(app);
+
+  const { html } = await app.get("/wanted");
+
+  const table =
+    /<div class="table-wrap table-wrap--cards table-wrap--wanted.*?<\/table>/su.exec(html)?.[0] ??
+    "";
+  const tags = [...table.matchAll(/<(?<tag>table|thead|tbody|tr|th|td)\b(?<rest>[^>]*)>/gu)];
+  const roles: Record<string, string> = {
+    table: "table",
+    thead: "rowgroup",
+    tbody: "rowgroup",
+    tr: "row",
+    th: "columnheader",
+    td: "cell",
+  };
+  expect(tags.length).toBeGreaterThan(20);
+  for (const found of tags) {
+    expect(found.groups?.["rest"]).toContain(`role="${roles[found.groups?.["tag"] ?? ""] ?? ""}"`);
+  }
 });
 
 describe("returning from Search and grab", () => {
@@ -455,5 +503,23 @@ describe("unmonitoring selected rows", () => {
 
     expect(response.status).toBe(403);
     expect(app.library.findItemById(film)?.monitor).toBe(true);
+  });
+  test("needs the CSRF token to search the selected rows", async () => {
+    const app = await boot({ auth: true });
+    const { film } = fill(app);
+    const signedIn = await app.post("/login", [
+      ["username", "admin"],
+      ["password", "correct-horse"],
+    ]);
+    const cookie = signedIn.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0] ?? "")
+      .join("; ");
+
+    const response = await app.post("/wanted/search", [["ids", `item:${String(film)}`]], {
+      cookie,
+    });
+
+    expect(response.status).toBe(403);
   });
 });

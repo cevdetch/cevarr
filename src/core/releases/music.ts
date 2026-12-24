@@ -364,7 +364,9 @@ function plain(value: string): string {
     .trim();
 }
 
-export function musicSearchQueries(facts: AlbumFacts): string[] {
+export function musicSearchQueries(
+  facts: Pick<AlbumFacts, "title" | "artistNames" | "variousArtists" | "year">,
+): string[] {
   const credited = facts.artistNames[0] ?? "";
   const artist = facts.variousArtists ? "VA" : plain(credited);
   const album = plain(facts.title);

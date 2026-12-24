@@ -1,3 +1,4 @@
+/* eslint-disable import/max-dependencies -- the series page draws on the shared page parts */
 import {
   asString,
   badge,
@@ -5,6 +6,7 @@ import {
   emptyState,
   escapeHtml,
   formatBytes,
+  manualSearchHref,
   formatDateTime,
   timeElement,
   episodeCode,
@@ -22,6 +24,9 @@ import type { BlockedImport } from "../../core/downloads/blocked-import";
 import type { LastSearch } from "../../core/search-outcomes";
 import { EPISODE_STATE_WORDS, type EpisodeState } from "../../core/releases/episode-state";
 import type { EpisodeDetail, SeasonDetail, UnplacedFile } from "./service";
+import type { EpisodeRow } from "../../core/library/repository";
+import { episodeWords, seasonWords } from "../../core/releases/episode-words";
+import { videoQuery } from "../../core/releases/matching";
 
 export function seriesAddPage(tmdbApiKeyMasked: string, query?: string | null): string {
   return libraryAddPage("tv", tmdbApiKeyMasked, query ?? null);
@@ -422,6 +427,17 @@ interface ListedSeries {
   /** The last searches of the episodes that are still wanted. */
   readonly searches: ReadonlyMap<number, LastSearch>;
   readonly timezone: string;
+  /** Every episode with its numbering, by id: what a search calls it. */
+  readonly numbered: ReadonlyMap<number, EpisodeRow>;
+}
+
+/** The manual search of one season or episode of a series, with the words naming it. */
+function partSearchHref(
+  item: ListedSeries["item"],
+  part: readonly ["episode" | "season", number],
+  about: string,
+): string {
+  return manualSearchHref(`/tv/${String(item.id)}`, videoQuery(item.title, about), part);
 }
 
 function episodeRow(series: ListedSeries, season: SeasonDetail, episode: EpisodeDetail): string {
@@ -473,7 +489,18 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
           : undefined}
         <a
           class="button button--small"
-          href={`/tv/${String(item.id)}/search?episode=${String(episode.id)}`}
+          href={partSearchHref(
+            item,
+            ["episode", episode.id],
+            episodeWords(
+              series.numbered.get(episode.id) ?? {
+                ...episode,
+                tvdbSeasonNumber: null,
+                tvdbEpisodeNumber: null,
+              },
+              season.seasonNumber,
+            ),
+          )}
           aria-label={`Manual search ${code}`}
         >
           Manual search
@@ -498,11 +525,90 @@ export function seasonCounts({ episodes, onDiskCount, missingCount }: SeasonDeta
 }
 
 /** The form is outside the details so that no control sits inside the summary. */
+/** The longest list of media files shown with every season open. */
+const SHORT_FILE_LIST = 20;
+
+function seasonName({ seasonNumber, title }: SeasonDetail): string {
+  if (seasonNumber === 0) {
+    return "Specials";
+  }
+  return title === "" ? `Season ${String(seasonNumber)}` : title;
+}
+
+function fileTable(
+  files: SeriesDetailPage["mediaFiles"],
+  { subtitles, timezone }: { readonly subtitles: boolean; readonly timezone: string },
+): string {
+  const rows = files
+    .map((file) =>
+      asString(
+        <tr id={`media-file-${String(file.id)}`}>
+          <td class="table__mono">
+            <div class="table__long">{escapeHtml(file.relativePath)}</div>
+          </td>
+          <td>{escapeHtml(file.quality ?? "unknown")}</td>
+          <td class="table__num table__mono">{formatBytes(file.size)}</td>
+          <td>{escapeHtml(formatDateTime(file.importedAt, timezone))}</td>
+          {subtitles ? subtitlesCell(file) : undefined}
+        </tr>,
+      ),
+    )
+    .join("");
+  return asString(
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Path</th>
+            <th>Quality</th>
+            <th class="table__num">Size</th>
+            <th>Imported</th>
+            {subtitles ? <th>Subtitles</th> : undefined}
+          </tr>
+        </thead>
+        <tbody>{rows}</tbody>
+      </table>
+    </div>,
+  );
+}
+
+/**
+ * Files without an episode first, then one disclosure per season. A file that
+ * covers several seasons is listed under the first.
+ */
+function fileList(
+  { seasons, mediaFiles }: Pick<SeriesDetailPage, "seasons" | "mediaFiles">,
+  shown: { readonly subtitles: boolean; readonly timezone: string },
+): string {
+  const open = mediaFiles.length <= SHORT_FILE_LIST;
+  let rest = mediaFiles;
+  const groups = seasons.map((season) => {
+    const ids = new Set(season.episodes.flatMap(({ files }) => files.map(({ id }) => id)));
+    const held = rest.filter((file) => ids.has(file.id));
+    rest = rest.filter((file) => !held.includes(file));
+    if (held.length === 0) {
+      return "";
+    }
+    const size = held.reduce((sum, file) => sum + file.size, 0);
+    return asString(
+      <details class="season" open={open}>
+        <summary class="season__summary">
+          <span class="season__title">{escapeHtml(seasonName(season))}</span>{" "}
+          <span class="season__counts">
+            {countOf(held.length, "file", "files")} · {formatBytes(size)}
+          </span>
+        </summary>
+        {fileTable(held, shown)}
+      </details>,
+    );
+  });
+  return `${rest.length === 0 ? "" : fileTable(rest, shown)}${groups.join("")}`;
+}
+
 function seasonBlock(series: ListedSeries, season: SeasonDetail, open: boolean): string {
   const { item } = series;
   const specials = season.seasonNumber === 0;
-  const named = season.title === "" ? `Season ${String(season.seasonNumber)}` : season.title;
-  const title = specials ? "Specials" : named;
+  const title = seasonName(season);
   const spoken = specials ? "specials" : `season ${String(season.seasonNumber)}`;
   return asString(
     <div class="season" id={`season-${String(season.id)}`}>
@@ -512,7 +618,14 @@ function seasonBlock(series: ListedSeries, season: SeasonDetail, open: boolean):
           : undefined}
         <a
           class="button button--small"
-          href={`/tv/${String(item.id)}/search?season=${String(season.id)}`}
+          href={partSearchHref(
+            item,
+            ["season", season.id],
+            seasonWords(
+              season.episodes.flatMap(({ id }) => series.numbered.get(id) ?? []),
+              season.seasonNumber,
+            ),
+          )}
           aria-label={`Manual search ${spoken}`}
         >
           Manual search
@@ -568,34 +681,25 @@ export function seriesDetailPage(options: {
   readonly lastSearch: LastSearch | null;
   /** The last searches of the episodes that are still wanted. */
   readonly episodeSearches: ReadonlyMap<number, LastSearch>;
+  /** The episodes of the series as stored, with their numbering. */
+  readonly episodes: readonly EpisodeRow[];
   readonly blocked: readonly BlockedImport[];
 }): string {
   const { detail, error, subtitles = false, timezone } = options;
   const { item, series, seasons, qualityProfile, mediaFiles, history } = detail;
 
-  const listed = { item, searches: options.episodeSearches, timezone };
+  const listed = {
+    item,
+    searches: options.episodeSearches,
+    timezone,
+    numbered: new Map(options.episodes.map((episode) => [episode.id, episode])),
+  };
   // One episode downloading does not make the rest any less missing.
   const missing = seasons.some((season) => season.missingCount > 0);
   // After a search for single episodes only, their rows say what it came to.
   const searchShown = options.lastSearch !== null || options.episodeSearches.size === 0;
   const seasonList = seasons
     .map((season) => seasonBlock(listed, season, season.open || season.id === options.openSeasonId))
-    .join("");
-
-  const fileRows = mediaFiles
-    .map((file) =>
-      asString(
-        <tr>
-          <td class="table__mono">
-            <div class="table__long">{escapeHtml(file.relativePath)}</div>
-          </td>
-          <td>{escapeHtml(file.quality ?? "unknown")}</td>
-          <td class="table__num table__mono">{formatBytes(file.size)}</td>
-          <td>{escapeHtml(formatDateTime(file.importedAt, timezone))}</td>
-          {subtitles ? subtitlesCell(file) : undefined}
-        </tr>,
-      ),
-    )
     .join("");
 
   const codes = new Map(
@@ -650,7 +754,10 @@ export function seriesDetailPage(options: {
                 Search and grab
               </button>
             </form>
-            <a href={`/tv/${String(item.id)}/search`} class="button">
+            <a
+              href={manualSearchHref(`/tv/${String(item.id)}`, videoQuery(item.title, ""))}
+              class="button"
+            >
               Manual search
             </a>
             <form method="post" action={`/tv/${String(item.id)}/refresh`}>
@@ -707,27 +814,12 @@ export function seriesDetailPage(options: {
       </article>
       <article class="card">
         {librarySectionHead("Media files", `${String(mediaFiles.length)} imported`)}
-        {fileRows === ""
+        {mediaFiles.length === 0
           ? emptyState({
               title: "No media files",
               description: "Search for a release, or run a library scan to match existing files.",
             })
-          : asString(
-              <div class="table-wrap">
-                <table class="table">
-                  <thead>
-                    <tr>
-                      <th>Path</th>
-                      <th>Quality</th>
-                      <th class="table__num">Size</th>
-                      <th>Imported</th>
-                      {subtitles ? <th>Subtitles</th> : undefined}
-                    </tr>
-                  </thead>
-                  <tbody>{fileRows}</tbody>
-                </table>
-              </div>,
-            )}
+          : fileList(detail, { subtitles, timezone })}
       </article>
       <article class="card">
         {librarySectionHead("History", countOf(history.length, "event"))}

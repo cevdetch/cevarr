@@ -70,6 +70,9 @@ interface Harness {
   readonly add: (title: string) => number;
   readonly block: (releaseTitle: string) => void;
   readonly get: (address: string) => Promise<string>;
+  /** The words the indexers were asked for. */
+  readonly asked: string[];
+  readonly failIndexers: () => void;
   readonly post: (address: string, fields: Record<string, string>) => Promise<Response>;
   /** The history data of the grabs made. */
   readonly grabbed: () => readonly Record<string, unknown>[];
@@ -96,6 +99,8 @@ function boot(module: LibraryModule, feed: readonly Release[] = []): Harness {
     pathMapping: [],
     enabled: true,
   });
+  const asked: string[] = [];
+  const outage = { failing: false };
   const context: Parameters<typeof itemPages>[0] = {
     db,
     logger,
@@ -106,8 +111,12 @@ function boot(module: LibraryModule, feed: readonly Release[] = []): Harness {
     grabDecision,
     indexers: {
       ...createIndexerRegistry(db, logger, settings),
-      search: async () => {
+      search: async ({ query }) => {
         await Promise.resolve();
+        asked.push(query);
+        if (outage.failing) {
+          throw new Error("timed out");
+        }
         return [...feed];
       },
     },
@@ -140,6 +149,10 @@ function boot(module: LibraryModule, feed: readonly Release[] = []): Harness {
     grabDecision,
     block: (releaseTitle): void => {
       releases.addToBlocklist({ itemId: null, releaseTitle, indexerId: null, reason: "" });
+    },
+    asked,
+    failIndexers: (): void => {
+      outage.failing = true;
     },
     add: (title) =>
       library.upsertItem({
@@ -241,10 +254,49 @@ describe("grab anyway on the search page", () => {
     for (const html of [disabled, none]) {
       expect(html).toContain(notice);
       expect(html).toContain('href="/settings?section=download-clients"');
+      expect(html.split(notice)).toHaveLength(2);
       expect(html.indexOf(notice)).toBeLessThan(html.indexOf("<table"));
       expect(html).not.toContain('action="/movies/grab"');
       expect(html).not.toContain('action="/movies/grab/anyway"');
     }
+  });
+
+  test("shows the grabs it cannot make as disabled, with the reason", async () => {
+    const harness = boot("movies", [
+      release("One.2020"),
+      release("One.2020.1080p.WEB-DL"),
+      release("Two.2020"),
+    ]);
+    const itemId = harness.add("One");
+    harness.db.query("UPDATE download_clients SET enabled = 0").run();
+
+    const html = await harness.get(`/movies/${String(itemId)}/search?query=one`);
+    const refused = await harness.post("/movies/grab", {
+      itemId: String(itemId),
+      title: "One.2020.1080p.WEB-DL",
+      link: LINK,
+    });
+
+    const disabled = /<button[^>]*disabled[^>]*aria-describedby="no-client-reason"[^>]*>/su;
+    expect(rowOf(html, "One.2020.1080p.WEB-DL")).toMatch(disabled);
+    expect(rowOf(html, "One.2020.1080p.WEB-DL")).toContain("Grab");
+    expect(rowOf(html, "One.2020")).toContain("Grab anyway");
+    expect(rowOf(html, "Two.2020")).not.toContain("<button");
+    expect(html.match(/id="no-client-reason"/gu)).toHaveLength(1);
+    expect(html).toContain("3 releases");
+    expect(refused.status).not.toBe(303);
+    expect(harness.grabbed()).toEqual([]);
+  });
+
+  test("says it above an empty result too", async () => {
+    const harness = boot("movies");
+    const itemId = harness.add("One");
+    harness.db.query("UPDATE download_clients SET enabled = 0").run();
+
+    const html = await harness.get(`/movies/${String(itemId)}/search`);
+
+    expect(html).toContain("No download client is enabled, so nothing new can be downloaded.");
+    expect(html).not.toContain('id="no-client-reason"');
   });
 
   test("is offered only where the profile is the reason", async () => {
@@ -376,6 +428,75 @@ describe("grab anyway on the search page", () => {
     expect(rowOf(html, "Depeche Mode - Ultra (1997)")).not.toContain("<form");
     expect(other.status).toBe(409);
     expect(harness.grabbed()).toEqual([]);
+  });
+});
+
+describe("arriving on manual search", () => {
+  test("only an address with words searches", async () => {
+    const harness = boot("movies", [release("One.2020.1080p.WEB-DL")]);
+    const itemId = harness.add("One");
+
+    const bare = await harness.get(`/movies/${String(itemId)}/search`);
+    await harness.get(`/movies/${String(itemId)}/search?query=+`);
+
+    expect(harness.asked).toEqual([]);
+    expect(bare).toContain("No search yet");
+
+    const arrived = await harness.get(`/movies/${String(itemId)}/search?query=One+2020`);
+
+    expect(harness.asked).toEqual(["One 2020"]);
+    expect(arrived).toContain('data-title="One.2020.1080p.WEB-DL"');
+  });
+
+  test("still shows the form and the error when the indexers fail", async () => {
+    const harness = boot("movies");
+    const itemId = harness.add("One");
+    harness.failIndexers();
+
+    const html = await harness.get(`/movies/${String(itemId)}/search?query=One+2020`);
+
+    expect(html).toContain('id="search-query-error"');
+    expect(html).toContain("Search failed. Check your indexers in Settings → Indexers");
+    expect(html).toMatch(/<input[^>]*name="query"[^>]*value="One 2020"/su);
+  });
+
+  test("the way back from a refused grab searches again", async () => {
+    const harness = boot("movies");
+    const itemId = harness.add('One & "Two"');
+    const fields = { itemId: String(itemId), title: "Other.Film.1999", link: LINK };
+
+    const refused = await harness.post("/movies/grab", fields);
+    const searched = await harness.post("/movies/grab", { ...fields, query: "own words" });
+
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain(
+      `href="/movies/${String(itemId)}/search?query=One+%26+%22Two%22+2020"`,
+    );
+    expect(await searched.text()).toContain(
+      `href="/movies/${String(itemId)}/search?query=own+words"`,
+    );
+    expect(harness.asked).toEqual([]);
+  });
+});
+
+describe("above the results", () => {
+  test("the profile and filters are folded into one closed disclosure", async () => {
+    const harness = boot("movies", [release("One.2020.1080p.WEB-DL")]);
+    const itemId = harness.add("One");
+
+    const html = await harness.get(`/movies/${String(itemId)}/search?query=one`);
+    const bare = await harness.get(`/movies/${String(itemId)}/search`);
+
+    const fold =
+      /<details[^>]*data-release-options[^>]*>.*?data-release-count/su.exec(html)?.[0] ?? "";
+    expect(fold).not.toMatch(/<details[^>]*\sopen/u);
+    expect(fold).toContain("quality profile");
+    expect(fold).toContain("data-release-text");
+    expect(fold).toContain("data-release-hide-rejected");
+    expect(fold.indexOf("data-release-active")).toBeLessThan(fold.indexOf("</summary>"));
+    expect(html).toContain("1 release");
+    expect(bare).toContain("data-release-options");
+    expect(bare).not.toContain("data-release-text");
   });
 });
 

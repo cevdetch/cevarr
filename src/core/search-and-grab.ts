@@ -2,6 +2,7 @@
 import { todayFor } from "./day";
 import type { Database } from "bun:sqlite";
 import { AlreadyGrabbedError } from "./downloads/already-grabbed-error";
+import { checkQueueFirst, handOverProblem } from "./downloads/hand-over";
 import { grabIfStillWanted } from "./downloads/automatic-grab";
 import { TorrentRejectedError } from "./downloads/qbittorrent";
 import { readFileLanguages } from "./import/file-languages";
@@ -118,8 +119,16 @@ export async function grabPlanned(
 }
 
 /** What to say when the download client did not take a release. */
-export function handOverFailure(title: string): string {
-  return `Cevarr could not hand "${title}" to your download client. Check that the client is reachable in Settings → Download clients, then try the grab again.`;
+export function handOverFailure(title: string, error: unknown): string {
+  const { kind, happened } = handOverProblem(error, title);
+  if (kind === "unreachable") {
+    return `Cevarr could not hand "${title}" to your download client. Check that the client is reachable in Settings → Download clients, then try the grab again.`;
+  }
+  const next =
+    kind === "noLink"
+      ? "Choose another release with Manual search on the item page."
+      : checkQueueFirst("trying again");
+  return `${happened.charAt(0).toUpperCase()}${happened.slice(1)}. ${next}`;
 }
 
 export type SearchAndGrabDeps = Pick<
@@ -149,6 +158,8 @@ export interface PressResult {
   readonly type: "success" | "error" | "info";
   readonly message: string;
   readonly action?: { readonly href: string; readonly label: string };
+  /** The indexers answered and offered nothing that can be grabbed. */
+  readonly noReplacement?: boolean;
 }
 
 const INDEXER_SETTINGS = { href: "/settings?section=indexers", label: "Open settings" };
@@ -253,9 +264,17 @@ async function search(
   return { found, failedIndexers, threw };
 }
 
+/** Names the indexers that did not answer. `place` is where to look, plain or as a link. */
+export function indexerFailureSentence(
+  names: Iterable<string>,
+  place = "Settings → Indexers",
+): string {
+  return `Search failed on ${[...names].join(", ")}. Check ${place}.`;
+}
+
 function failureSentence({ failedIndexers, threw }: Search): string | null {
   if (failedIndexers.size > 0) {
-    return `Search failed on ${[...failedIndexers].join(", ")}. Check Settings → Indexers.`;
+    return indexerFailureSentence(failedIndexers);
   }
   return threw ? "Search failed." : null;
 }
@@ -274,7 +293,7 @@ function nothingFound(context: SearchAndGrabDeps, module: LibraryModule, run: Se
       action: INDEXER_SETTINGS,
     };
   }
-  return nothing("info", "No indexer returned releases.");
+  return { ...nothing("info", "No indexer returned releases."), noReplacement: true };
 }
 
 /** Why none of the releases found is planned or held. */
@@ -322,17 +341,27 @@ function grabbedSentence(titles: readonly string[]): string | null {
   return `Grabbed ${counted(titles.length, "release")}: ${named}${rest > 0 ? ` and ${String(rest)} more` : ""}.`;
 }
 
+type Problem = Pick<PressResult, "message" | "action">;
+
+/** What is left of what a press may ask of the indexers and hand to the download client. */
+interface Budget {
+  queries: number;
+  grabs: number;
+}
+
+function fullBudget(): Budget {
+  return { queries: PRESS_QUERY_LIMIT, grabs: PRESS_GRAB_LIMIT };
+}
+
 interface Grabs {
   readonly grabbed: readonly { readonly episodeId: number | null; readonly title: string }[];
   /** Why a planned release was not grabbed. */
-  readonly problem: Pick<PressResult, "message" | "action"> | null;
+  readonly problem: Problem | null;
+  /** The rest would fail the same way. */
+  readonly stopped: boolean;
 }
 
-function grabProblem(
-  context: SearchAndGrabDeps,
-  error: unknown,
-  title: string,
-): Pick<PressResult, "message" | "action"> {
+function grabProblem(context: SearchAndGrabDeps, error: unknown, title: string): Problem {
   if (!context.downloads.listDownloadClients().some((client) => client.enabled)) {
     return {
       message:
@@ -343,17 +372,27 @@ function grabProblem(
   if (error instanceof AlreadyGrabbedError) {
     return { message: `"${title}" is already in the queue.` };
   }
-  return { message: handOverFailure(title), action: CLIENT_SETTINGS };
+  if (error instanceof TorrentRejectedError) {
+    return {
+      message: `The download client refused "${title}". Choose another release with Manual search on the item page.`,
+    };
+  }
+  const message = handOverFailure(title, error);
+  return handOverProblem(error, title).kind === "unreachable"
+    ? { message, action: CLIENT_SETTINGS }
+    : { message };
 }
 
 async function grabAll(
   context: SearchAndGrabDeps,
   module: LibraryModule,
-  planned: readonly PlannedGrab[],
+  { planned, budget }: { readonly planned: readonly PlannedGrab[]; readonly budget: Budget },
 ): Promise<Grabs> {
   const grabbed: { episodeId: number | null; title: string }[] = [];
   let problem: Grabs["problem"] = null;
-  for (const next of planned.slice(0, PRESS_GRAB_LIMIT)) {
+  let stopped = false;
+  for (const next of planned.slice(0, budget.grabs)) {
+    budget.grabs -= 1;
     let failure: unknown = null;
     // eslint-disable-next-line eslint/no-await-in-loop -- each grab is rechecked after the one before
     const release = await grabPlanned(context, module, {
@@ -368,11 +407,12 @@ async function grabAll(
       problem = grabProblem(context, failure, next.release.title);
       // A client that does not answer would fail the rest the same way.
       if (!(failure instanceof AlreadyGrabbedError || failure instanceof TorrentRejectedError)) {
+        stopped = true;
         break;
       }
     }
   }
-  return { grabbed, problem };
+  return { grabbed, problem, stopped };
 }
 
 /**
@@ -400,7 +440,20 @@ function seasonQueries(
   return grabDecision.queries(item, seasonWords(inSeason, season.seasonNumber));
 }
 
-async function pressOnce(context: SearchAndGrabDeps, press: Press): Promise<PressResult> {
+/** A press, and what a press of several items needs to know about it. */
+interface Run {
+  readonly result: PressResult;
+  readonly searched: Search | null;
+  readonly grabs: Grabs["grabbed"];
+  readonly held: GrabPlan["held"];
+  readonly problem: Problem | null;
+  /** The problem would fail every item after this one. */
+  readonly stopped: boolean;
+  /** The shared budget ran out before everything was asked for or taken. */
+  readonly cut: boolean;
+}
+
+async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budget): Promise<Run> {
   const { module, item, episodeIds } = press;
   const { grabDecision } = context;
   await readFileLanguages(context.db, item.id);
@@ -408,14 +461,25 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press): Promise<Pres
     .wantedTargets(item.id)
     .filter((target) => episodeIds?.has(target.episodeId ?? 0) !== false);
   if (targets.length === 0) {
-    return nothingWanted(context, press);
+    return {
+      result: nothingWanted(context, press),
+      searched: null,
+      grabs: [],
+      held: [],
+      problem: null,
+      stopped: false,
+      cut: false,
+    };
   }
 
   const queries = [
     ...seasonQueries(context, item, targets),
     ...wantedQueries(context, item, targets),
   ];
-  const searched = await search(context, press, queries.slice(0, PRESS_QUERY_LIMIT));
+  const asked = queries.slice(0, Math.min(PRESS_QUERY_LIMIT, budget.queries));
+  budget.queries -= asked.length;
+  const short = asked.length < Math.min(queries.length, PRESS_QUERY_LIMIT);
+  const searched = await search(context, press, asked);
   /** Kept after the grabs, so that it never delays or stops one. */
   const record = (grabbed: Grabs["grabbed"], held: GrabPlan["held"]): void => {
     recordSearch(context, {
@@ -428,17 +492,30 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press): Promise<Pres
       held,
       failed: searched.threw,
       failedIndexers: searched.failedIndexers,
-      truncated: searchedByTitle(targets) || queries.length > PRESS_QUERY_LIMIT,
-      partial: episodeIds !== undefined,
+      truncated: searchedByTitle(targets) || queries.length > asked.length,
+      // A search cut short cannot say that the item has no releases.
+      partial: episodeIds !== undefined || (short && searched.found.length === 0),
     });
   };
   if (searched.found.length === 0) {
     record([], []);
-    return nothingFound(context, module, searched);
+    return {
+      result: nothingFound(context, module, searched),
+      searched,
+      grabs: [],
+      held: [],
+      problem: null,
+      stopped: false,
+      cut: short,
+    };
   }
   markSeen(context, searched.found);
   const plan = grabDecision.plan(module, searched.found, { itemId: item.id, episodeIds });
-  const { grabbed, problem } = await grabAll(context, module, plan.grabs);
+  const allowed = budget.grabs;
+  const { grabbed, problem, stopped } = await grabAll(context, module, {
+    planned: plan.grabs,
+    budget,
+  });
   record(grabbed, plan.held);
   const titles = grabbed.map((entry) => entry.title);
 
@@ -471,16 +548,42 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press): Promise<Pres
     type = "error";
   }
   return {
-    grabbed: titles.length > 0,
-    releaseTitle,
-    type,
-    message: sentences.filter((sentence) => sentence !== null).join(" "),
-    action: problem?.action,
+    result: {
+      grabbed: titles.length > 0,
+      releaseTitle,
+      type,
+      message: sentences.filter((sentence) => sentence !== null).join(" "),
+      action: problem?.action,
+      noReplacement: plan.grabs.length === 0 && held === null,
+    },
+    searched,
+    grabs: grabbed,
+    held: plan.held,
+    problem,
+    stopped,
+    cut: short || (!stopped && plan.grabs.length > allowed),
   };
 }
 
 /** Items with a press in progress, by database. */
 const running = new WeakMap<Database, Set<number>>();
+
+function itemsBeingSearched(db: Database): Set<number> {
+  const busy = running.get(db) ?? new Set<number>();
+  running.set(db, busy);
+  return busy;
+}
+
+/** Runs a press while its item is marked as being searched. */
+async function markedPress(context: SearchAndGrabDeps, press: Press, budget: Budget): Promise<Run> {
+  const busy = itemsBeingSearched(context.db);
+  busy.add(press.item.id);
+  try {
+    return await pressOnce(context, press, budget);
+  } finally {
+    busy.delete(press.item.id);
+  }
+}
 
 /**
  * Searches for what one item, or part of a series, wants and grabs what the one
@@ -490,17 +593,152 @@ export async function searchAndGrab(
   context: SearchAndGrabDeps,
   press: Press,
 ): Promise<PressResult> {
-  const busy = running.get(context.db) ?? new Set<number>();
-  running.set(context.db, busy);
-  const { id } = press.item;
-  if (busy.has(id)) {
+  if (itemsBeingSearched(context.db).has(press.item.id)) {
     const { noun } = libraryFor(press.module);
     return nothing("info", `A search for this ${noun} is already running. Wait for it to finish.`);
   }
-  busy.add(id);
+  const { result } = await markedPress(context, press, fullBudget());
+  return result;
+}
+
+export interface SelectionResult extends Problem {
+  readonly type: PressResult["type"];
+  /** Presses to make again: not reached, or cut short. */
+  readonly unreached: readonly Press[];
+}
+
+/** The selected rows a press stands for. */
+function selectedCount(presses: readonly Press[]): number {
+  return presses.reduce((sum, press) => sum + (press.episodeIds?.size ?? 1), 0);
+}
+
+interface Tally {
+  readonly runs: { readonly press: Press; readonly run: Run }[];
+  readonly skipped: Press[];
+  readonly unindexed: Press[];
+  readonly limited: Press[];
+  /** Left after a problem that would fail them all. */
+  readonly abandoned: Press[];
+}
+
+/** What a press cut short has left: all but the episodes it grabbed. */
+function stillWanted(press: Press, { grabs }: Run): Press {
+  if (press.episodeIds === undefined) {
+    return press;
+  }
+  const taken = new Set(grabs.map(({ episodeId }) => episodeId));
+  return { ...press, episodeIds: new Set([...press.episodeIds].filter((id) => !taken.has(id))) };
+}
+
+/** Presses each in turn, all of them out of one budget. */
+async function pressAll(context: SearchAndGrabDeps, presses: readonly Press[]): Promise<Tally> {
+  const budget = fullBudget();
+  const tally: Tally = { runs: [], skipped: [], unindexed: [], limited: [], abandoned: [] };
+  for (const [index, press] of presses.entries()) {
+    if (context.indexers.select(press.module).length === 0) {
+      tally.unindexed.push(press);
+    } else if (itemsBeingSearched(context.db).has(press.item.id)) {
+      tally.skipped.push(press);
+    } else if (budget.queries === 0 || budget.grabs === 0) {
+      tally.limited.push(press);
+    } else {
+      // eslint-disable-next-line eslint/no-await-in-loop -- each press draws on what the one before left
+      const run = await markedPress(context, press, budget);
+      tally.runs.push({ press, run });
+      if (run.stopped) {
+        tally.abandoned.push(...presses.slice(index + 1));
+        break;
+      }
+    }
+  }
+  return tally;
+}
+
+function selectionResult(presses: readonly Press[], tally: Tally): SelectionResult {
+  const { runs, skipped, unindexed, limited, abandoned } = tally;
+  const titles = runs.flatMap(({ run }) => run.grabs.map(({ title }) => title));
+  const problem = runs.find(({ run }) => run.problem !== null)?.run.problem ?? null;
+  const searches = runs.flatMap(({ run }) => run.searched ?? []);
+  const failure = failureSentence({
+    found: [],
+    failedIndexers: new Set(searches.flatMap(({ failedIndexers }) => [...failedIndexers])),
+    threw: searches.some(({ threw }) => threw),
+  });
+  const unreached = [
+    ...runs.filter(({ run }) => run.cut).map(({ press, run }) => stillWanted(press, run)),
+    ...limited,
+  ];
+  const attempted = runs.filter(({ run }) => run.searched !== null).map(({ press }) => press);
+  const cutShort = unreached.slice(0, unreached.length - limited.length);
+  const searched = selectedCount(attempted) - selectedCount(cutShort);
+  const libraries = [...new Set(unindexed.map(({ module }) => libraryFor(module).longLabel))];
+  const grabbed = grabbedSentence(titles);
+  const sentences = [
+    `Searched ${String(searched)} of ${String(selectedCount(presses))} selected.`,
+    grabbed ?? (searches.length > 0 && problem === null ? "Nothing was grabbed." : null),
+    heldSentence(runs.flatMap(({ run }) => run.held)),
+    problem?.message ?? null,
+    skipped.length > 0
+      ? `${String(selectedCount(skipped))} skipped: already being searched.`
+      : null,
+    libraries.length > 0
+      ? `No indexer is enabled for ${libraries.join(" and ")}. Add or enable one in Settings → Indexers.`
+      : null,
+    unreached.length > 0
+      ? `${String(selectedCount(unreached))} not reached because of the limit of ${String(PRESS_QUERY_LIMIT)} searches and ${String(PRESS_GRAB_LIMIT)} grabs for one press. ${selectedCount(unreached) === 1 ? "It is" : "They are"} still selected.`
+      : null,
+    abandoned.length > 0
+      ? `${String(selectedCount(abandoned))} not searched after that and still selected.`
+      : null,
+    failure,
+  ];
+  const failed = problem !== null || failure !== null || libraries.length > 0;
+  let type: PressResult["type"] = "info";
+  if (titles.length > 0) {
+    type = "success";
+  } else if (failed) {
+    type = "error";
+  }
+  const indexersAtFault = failure !== null || libraries.length > 0;
+  return {
+    type,
+    message: sentences.filter((sentence) => sentence !== null).join(" "),
+    action: problem?.action ?? (indexersAtFault ? INDEXER_SETTINGS : undefined),
+    unreached: [...unreached, ...abandoned],
+  };
+}
+
+/** Databases with a press of several items in progress. */
+const selecting = new WeakSet<Database>();
+
+/**
+ * Search and grab for several items at once, within the limits of one press.
+ * A second one is refused while one runs, so that two cannot exceed them.
+ */
+export async function searchSelected(
+  context: SearchAndGrabDeps,
+  presses: readonly Press[],
+): Promise<SelectionResult> {
+  const refused = (message: string): SelectionResult => ({
+    type: "error",
+    message,
+    unreached: presses,
+  });
+  if (selecting.has(context.db)) {
+    return refused("A search of selected items is already running. Wait for it to finish.");
+  }
+  if (!context.downloads.listDownloadClients().some((client) => client.enabled)) {
+    return {
+      ...refused(
+        "Nothing was searched: no download client is enabled. Add one in Settings → Download clients.",
+      ),
+      action: CLIENT_SETTINGS,
+    };
+  }
+  selecting.add(context.db);
   try {
-    return await pressOnce(context, press);
+    return selectionResult(presses, await pressAll(context, presses));
   } finally {
-    busy.delete(id);
+    selecting.delete(context.db);
   }
 }

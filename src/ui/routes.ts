@@ -4,6 +4,7 @@ import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../core/core-settings";
 import type { Logger } from "../core/logging";
 import type { ModuleManifest, NavEntry } from "../core/modules";
+import type { SearchAndGrabDeps } from "../core/search-and-grab";
 import type { SettingsService } from "../core/settings";
 import type { createScanService } from "../core/library/scan";
 import { todayIn } from "../core/day";
@@ -35,6 +36,8 @@ export interface ShellRoutesDeps {
   readonly nav?: readonly NavEntry[];
   readonly modules?: readonly ModuleManifest[];
   readonly jobs?: JobsBridge;
+  /** What searching from the wanted page needs; without it the page offers no bulk search. */
+  readonly search?: SearchAndGrabDeps;
 }
 
 function calendarMessage(deps: ShellRoutesDeps, message: string): Response {
@@ -121,6 +124,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
     })
     .get("/recently-deleted", (): Response => {
       const result = recentlyDeletedPage({
+        db: deps.db,
         settings: deps.settings,
         timezone,
       });

@@ -197,6 +197,7 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
       nav: registry.nav,
       modules: registry.modules,
       jobs: options.jobs,
+      search: context,
     }),
   );
   for (const manifest of registry.modules) {

@@ -4,6 +4,20 @@ export const IMPORT_WAITS = "The import waits:";
 /** Why a retry leaves a download as it is. */
 export const RETRY_REFUSED_REASON = "Another download for the same title is in progress.";
 
+/** Why nothing can be grabbed for a download because of its clients, else null. */
+export function missingClientReason(
+  clients: readonly Pick<DownloadClientRow, "id" | "enabled">[],
+  downloadClientId: number,
+): string | null {
+  const enable = "in Settings → Download clients, then retry.";
+  if (!clients.some((client) => client.enabled)) {
+    return `no download client is enabled. Add or enable one ${enable}`;
+  }
+  return clients.some((client) => client.id === downloadClientId && !client.enabled)
+    ? `its download client is disabled. Enable it ${enable}`
+    : null;
+}
+
 export interface DownloadClientRow {
   readonly id: number;
   readonly name: string;

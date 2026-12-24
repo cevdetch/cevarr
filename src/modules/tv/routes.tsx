@@ -444,6 +444,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           [...searches.episodes].filter(([episodeId]) => wanted.has(episodeId)),
         ),
         blocked: blockedImports(context.downloads, itemId),
+        episodes: context.library.findEpisodesBySeries(itemId),
         detail,
         error: null,
         clientNames: downloadClientNames(context.downloads, itemId),

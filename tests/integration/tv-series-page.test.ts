@@ -653,6 +653,33 @@ describe("search from an episode or a season", () => {
     );
   });
 
+  test("the manual search links carry the words the search page suggests", async () => {
+    const tv = boot();
+    const show = tv.addSeries({ title: 'Law & "Order"' });
+    const season = tv.addSeason(show, 2);
+    const episode = tv.addEpisode(
+      { seriesId: show, seasonId: season, number: 4 },
+      { tvdb: [3, 7] },
+    );
+
+    const { html } = await tv.page(`/tv/${String(show)}?season=${String(season)}`);
+    const links = [...html.matchAll(/href="(?<href>\/tv\/\d+\/search\?[^"]*)"/gu)].map(
+      (match) => match.groups?.["href"] ?? "",
+    );
+    const words = links.map((href) => new URL(href, "http://localhost").searchParams.get("query"));
+
+    expect(words.toSorted((a, b) => String(a).localeCompare(String(b)))).toEqual([
+      'Law & "Order"',
+      'Law & "Order" S03',
+      'Law & "Order" S03E07',
+    ]);
+    const arrived = await Promise.all(links.map(async (href) => tv.page(href)));
+    expect(arrived.map(({ status }) => status)).toEqual([200, 200, 200]);
+    expect(links).toContain(
+      `/tv/${String(show)}/search?episode=${String(episode)}&query=Law+%26+%22Order%22+S03E07`,
+    );
+  });
+
   test("says what is on disk for the episode and escapes its title", async () => {
     const tv = boot();
     const show = tv.addSeries();
@@ -773,12 +800,17 @@ describe("search from an episode or a season", () => {
     const { html } = await tv.page(`/tv/${String(show)}?season=${String(season)}`);
 
     expect(episodeRow(html, episode)).toContain(
-      `href="/tv/${String(show)}/search?episode=${String(episode)}"`,
+      `href="/tv/${String(show)}/search?episode=${String(episode)}&query=Show+S02E04"`,
     );
+    expect(html).toContain(`href="/tv/${String(show)}/search?query=Show"`);
     expect(episodeRow(html, episode)).toContain('aria-label="Manual search S02E04"');
-    expect(html).toContain(`href="/tv/${String(show)}/search?season=${String(season)}"`);
+    expect(html).toContain(
+      `href="/tv/${String(show)}/search?season=${String(season)}&query=Show+S02"`,
+    );
     expect(html).toContain('aria-label="Manual search season 2"');
-    expect(html).toContain(`href="/tv/${String(show)}/search?season=${String(specials)}"`);
+    expect(html).toContain(
+      `href="/tv/${String(show)}/search?season=${String(specials)}&query=Show+S00"`,
+    );
     expect(html).toContain('aria-label="Manual search specials"');
   });
 
@@ -802,5 +834,55 @@ describe("search from an episode or a season", () => {
       expect(html).toContain('<span class="table__count">· 1 missing</span>');
       expect(html).not.toContain("· 0 missing");
     }
+  });
+});
+
+/** The media files part of a series page. */
+function mediaFilesCard(html: string): string {
+  const start = html.indexOf("Media files");
+  return html.slice(start, html.indexOf(">History<", start));
+}
+
+describe("media files by season", () => {
+  test("groups them, unplaced files first and a file over two seasons once", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const first = tv.addSeason(show, 1);
+    const second = tv.addSeason(show, 2);
+    const one = tv.addEpisode({ seriesId: show, seasonId: first, number: 1 });
+    const two = tv.addEpisode({ seriesId: show, seasonId: second, number: 1 });
+    const later = tv.addFile(show, "Later.mkv", [two]);
+    tv.addFile(show, "Both.mkv", [one, two]);
+    tv.addFile(show, 'Loose "<x>".mkv');
+
+    const { html } = await tv.page(`/tv/${String(show)}`);
+    const card = mediaFilesCard(html);
+
+    expect(card.split("Both.mkv")).toHaveLength(2);
+    expect(card.indexOf("Loose")).toBeLessThan(card.indexOf("<details"));
+    expect(card).not.toContain("<x>");
+    expect(card.indexOf("Season 1")).toBeLessThan(card.indexOf("Both.mkv"));
+    expect(card.indexOf("Both.mkv")).toBeLessThan(card.indexOf("Season 2"));
+    expect(card.indexOf("Season 2")).toBeLessThan(card.indexOf("Later.mkv"));
+    expect(card).toContain("1 file · 1.4 GB");
+    expect(card).toContain(`id="media-file-${String(later)}"`);
+    expect(card.match(/<details[^>]*\sopen/gu)).toHaveLength(2);
+  });
+
+  test("folds the seasons when the list is long", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const season = tv.addSeason(show, 1);
+    const episode = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 });
+    for (let number = 1; number <= 21; number += 1) {
+      tv.addFile(show, `File.${String(number)}.mkv`, [episode]);
+    }
+
+    const { html } = await tv.page(`/tv/${String(show)}`);
+    const card = mediaFilesCard(html);
+
+    expect(card).toMatch(/<details[^>]*>/u);
+    expect(card).not.toMatch(/<details[^>]*\sopen/u);
+    expect(card).toContain("21 files · ");
   });
 });

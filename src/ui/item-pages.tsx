@@ -10,6 +10,7 @@ import { libraryFor, type LibraryModule } from "../core/libraries";
 import { removeItem } from "../core/library/removal";
 import type { ItemRow } from "../core/library/repository";
 import type { ModuleContext } from "../core/modules";
+import { handOverProblem } from "../core/downloads/hand-over";
 import { audioFilter } from "../core/releases/audio-filter";
 import { releaseAudioLabel } from "../core/releases/release-audio";
 import type { RankedRelease } from "../core/releases/types";
@@ -464,6 +465,19 @@ interface GrabForm {
   /** The search page of the item or its part, without and with the words searched for. */
   readonly searchHref: string;
   readonly resultsHref: string;
+  /** Where a link back leads: the results again, searching if no words were sent. */
+  readonly backHref: string;
+}
+
+/** The words an automatic search starts with. */
+function suggestedQuery(
+  { grabDecision }: Pick<ItemPagesDeps, "grabDecision">,
+  item: ItemRow,
+  { module, scope }: { readonly module: LibraryModule; readonly scope: SearchScope | undefined },
+): string {
+  const { wantedAs } = libraryFor(module);
+  const about = scope?.about ?? (wantedAs === "item" ? undefined : "");
+  return grabDecision.queries(item, about)[0] ?? item.title;
 }
 
 /** Reads a grab form; a response when it names no release of an item of this library. */
@@ -513,6 +527,10 @@ async function readGrabForm(
     override: formValue(form, "override") === "1",
     searchHref,
     resultsHref: hrefWith(query === "" ? part : [...part, ["query", query]]),
+    backHref: hrefWith([
+      ...part,
+      ["query", query || suggestedQuery(deps, item, { module, scope })],
+    ]),
   };
 }
 
@@ -556,7 +574,11 @@ function grabFailed(
       { href: "/settings?section=download-clients", label: "Configure download clients" },
     );
   }
-  return errorPage(deps, "Could not send to download client", handOverFailure(title), 502, {
+  const heading =
+    handOverProblem(error, title).kind === "unconfirmed"
+      ? "Grab not confirmed"
+      : "Could not send to download client";
+  return errorPage(deps, heading, handOverFailure(title, error), 502, {
     href: searchHref,
     label: "Back to manual search",
   });
@@ -569,7 +591,7 @@ export function itemPages(
   { grab = context.downloadsService.grab, scope: scopeOf }: ItemPageOptions = {},
 ): AnyElysia {
   const { settings, logger, library, releases } = context;
-  const { basePath, noun, pluralNoun, wantedAs } = libraryFor(module);
+  const { basePath, noun, pluralNoun } = libraryFor(module);
   const find = finder(context, module);
   const show = (body: string, title: string): Response => page({ settings }, body, title, basePath);
   const notFound = (): Response => itemNotFound(context, module);
@@ -674,9 +696,16 @@ export function itemPages(
       const query = searchParams.get("query")?.trim() ?? "";
       let ranked: ReturnType<typeof rankedResults> = { results: [], languages: [] };
       let error: string | null = null;
+      const failedIndexers: string[] = [];
       if (query !== "") {
         try {
-          const found = await context.indexers.search({ query, mediaType: module });
+          const found = await context.indexers.search({
+            query,
+            mediaType: module,
+            onFailure: ({ name }) => {
+              failedIndexers.push(name);
+            },
+          });
           ranked = rankedResults(context, item, { found, scope });
         } catch (searchError) {
           logger.error("manual search failed", {
@@ -693,14 +722,16 @@ export function itemPages(
         itemId: id,
         itemTitle: title,
         query: query === "" ? null : query,
-        // The words an automatic search starts with, so that one press is enough.
-        suggestion:
-          context.grabDecision.queries(
-            item,
-            scope?.about ?? (wantedAs === "item" ? undefined : ""),
-          )[0] ?? title,
+        // Filled in so that one press is enough.
+        suggestion: suggestedQuery(context, item, { module, scope }),
         ...ranked,
         error,
+        failedIndexers,
+        // A search that threw got no answer from any of them.
+        unanswered:
+          error !== null ||
+          (failedIndexers.length > 0 &&
+            failedIndexers.length >= context.indexers.select(module).length),
         onDisk: scope?.onDisk ?? onDiskSentence(context.db, item),
         scope,
         profile: releases.findItemQualityProfile(id),
@@ -744,16 +775,12 @@ export function itemPages(
       if (form instanceof Response) {
         return form;
       }
-      const { item, scope, release, override, searchHref, resultsHref } = form;
+      const { item, scope, release, override, searchHref, resultsHref, backHref } = form;
       const { releaseTitle: title } = release;
       const verdict = verdictOn(context, release, scope);
       const rejected = verdict?.accepted !== true;
       if (rejected && !(override && canOverride(verdict?.refusal))) {
-        return notGrabbed(context, {
-          title,
-          reason: verdict?.reason ?? null,
-          backHref: resultsHref,
-        });
+        return notGrabbed(context, { title, reason: verdict?.reason ?? null, backHref });
       }
       // The import would refuse a worse file, so the choice is made before the download.
       const worse = rejected || override ? null : worseThanOnDisk(context, item, title);
@@ -768,7 +795,7 @@ export function itemPages(
         });
       } catch (error) {
         logger.error("grab failed", { module, itemId: item.id, title, error: messageOf(error) });
-        const failed = { error, title, searchHref: rejected ? resultsHref : searchHref };
+        const failed = { error, title, searchHref: backHref };
         return grabFailed(context, failed);
       }
       return redirectWithFlash(rejected ? resultsHref : searchHref, {

@@ -49,9 +49,14 @@ async function searchAgain(
       },
       { module: item.module, item, episodeIds: episodeIds.size === 0 ? undefined : episodeIds },
     );
+    // A message that already points to Manual search needs no second mention.
+    const next =
+      result.noReplacement === true && !result.message.includes("Manual search")
+        ? " Manual search on the item page can look further."
+        : "";
     return {
       type: result.type,
-      message: result.message,
+      message: `${result.message}${next}`,
       grabbed: result.grabbed ? result.releaseTitle : null,
     };
   } catch (error) {

@@ -1,3 +1,6 @@
+import { ClientConnectionError } from "./client-connection-error";
+import { TorrentUnmatchedError } from "./torrent-unmatched-error";
+
 export interface TorrentInfo {
   readonly hash: string;
   readonly name: string;
@@ -168,19 +171,25 @@ export function createQbittorrentAdapter(
     if (sessionCookie !== null) {
       return;
     }
-    const response = await fetchFn(joinUrl(baseUrl, "/api/v2/auth/login"), {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: loginBody(username, password),
-    });
+    let response: Response;
+    try {
+      response = await fetchFn(joinUrl(baseUrl, "/api/v2/auth/login"), {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: loginBody(username, password),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "qBittorrent did not answer";
+      throw new ClientConnectionError(message, { cause: error });
+    }
     if (!response.ok) {
-      throw new Error(`qBittorrent login failed: HTTP ${response.status}`);
+      throw new ClientConnectionError(`qBittorrent login failed: HTTP ${response.status}`);
     }
     // qBittorrent 4.x sets SID, 5.x sets QBT_SID_<port>. Keep the exact name
     // because the API validates the cookie name as well as the value.
     const cookie = sessionCookieFromResponse(response);
     if (cookie === null) {
-      throw new Error("qBittorrent login failed: no session cookie");
+      throw new ClientConnectionError("qBittorrent login failed: no session cookie");
     }
     sessionCookie = cookie;
   }
@@ -404,7 +413,7 @@ export function createQbittorrentAdapter(
       if (matched !== null) {
         return matched;
       }
-      throw new Error(
+      throw new TorrentUnmatchedError(
         "qBittorrent accepted the torrent but it could not be matched to a hash yet. Check the client queue.",
       );
     },

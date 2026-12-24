@@ -1,0 +1,57 @@
+import type { Database } from "bun:sqlite";
+import { createDownloadRepository } from "../../core/downloads/repository";
+import { createLibraryRepository, type LibraryRepository } from "../../core/library/repository";
+import type { UndoMonitorPayload } from "../../core/undo";
+
+export interface Undone {
+  /** What was undone, worded to be followed by the name in quotes if there is one. */
+  readonly what: string;
+  readonly title?: string | undefined;
+  readonly releaseTitle?: string;
+  readonly itemId?: number | null;
+  readonly episodeId?: number | null;
+}
+
+/** Adds one history row for an undo, linked to the item while it exists. */
+export function recordUndone(db: Database, undone: Undone): void {
+  const { what, title, releaseTitle, itemId = null, episodeId = null } = undone;
+  const exists = itemId !== null && createLibraryRepository(db).findItemById(itemId) !== null;
+  createDownloadRepository(db).createHistory({
+    itemId: exists ? itemId : null,
+    episodeId: exists ? episodeId : null,
+    eventType: "undone",
+    data: {
+      what,
+      ...(title === undefined ? {} : { title }),
+      ...(releaseTitle === undefined ? {} : { releaseTitle }),
+    },
+  });
+}
+
+function counted(count: number, noun: string): string {
+  return `${String(count)} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** A monitoring change, naming the movie or series when it was the only one. */
+export function monitorUndone(library: LibraryRepository, snapshot: UndoMonitorPayload): Undone {
+  const items = [...snapshot.previous.keys()];
+  const episodes = snapshot.episodes ?? [];
+  const places = library.findEpisodePlaces(episodes);
+  const owners = new Set([...items, ...[...places.values()].map((place) => place.itemId)]);
+  const [itemId] = owners;
+  if (owners.size !== 1 || itemId === undefined) {
+    const changed = [
+      items.length === 0 ? "" : counted(items.length, "item"),
+      episodes.length === 0 ? "" : counted(episodes.length, "episode"),
+    ].filter((part) => part !== "");
+    return { what: `a monitoring change for ${changed.join(" and ")}` };
+  }
+  const [episodeId] = episodes;
+  const of = episodes.length === 0 ? "" : ` ${counted(episodes.length, "episode")} of`;
+  return {
+    what: `a monitoring change for${of}`,
+    title: library.findItemById(itemId)?.title,
+    itemId,
+    episodeId: episodes.length === 1 && items.length === 0 ? (episodeId ?? null) : null,
+  };
+}

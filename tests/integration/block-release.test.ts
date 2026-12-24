@@ -343,7 +343,7 @@ describe("removal from the queue", () => {
     expect(result.type).toBe("info");
     expect(h.blocked()).toEqual([]);
     expect(h.words).toEqual([]);
-    expect(h.events()).toEqual([]);
+    expect(h.events()).toEqual(["removed"]);
     expect(h.grabbed(item)).toEqual([]);
   });
 
@@ -503,7 +503,7 @@ describe("removal from the queue", () => {
     expect(h.blocked()).toEqual([FILM]);
   });
 
-  test("of an imported download keeps the file and finds nothing wanted", async () => {
+  test("of an imported download changes nothing", async () => {
     const h = boot();
     const item = h.addItem("movies", "Film");
     h.insert("media_files", {
@@ -518,8 +518,9 @@ describe("removal from the queue", () => {
 
     const result = await h.press(remove(id), TICKED);
 
-    expect(result.message).toContain("Nothing wanted here: already on disk.");
+    expect(result.message).toContain("was not removed: it is imported now.");
     expect(h.words).toEqual([]);
+    expect(h.blocked()).toEqual([]);
     expect(h.db.query("SELECT COUNT(*) AS n FROM media_files").get()).toEqual({ n: 1 });
   });
 
@@ -668,7 +669,7 @@ describe("blocked releases", () => {
     const undone = await h.press(result.undo ?? "");
     expect(undone.message).toBe(`${FILM} blocked again.`);
     expect(h.releases.listBlocklist()).toMatchObject([{ created_at: "2020-02-02T00:00:00.000Z" }]);
-    expect(h.events()).toEqual(["release_unblocked", "release_blocked"]);
+    expect(h.events()).toEqual(["release_unblocked", "release_blocked", "undone"]);
   });
 
   test("says when the release is still blocked by another entry", async () => {

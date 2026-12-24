@@ -438,12 +438,22 @@ describe("undo persistent safety net", () => {
       new Request(`http://localhost/queue/${String(id)}/pause`, { method: "POST" }),
     );
     expect(pause.status).toBe(303);
+    const pauseToken = undoTokenFromCookie(pause.headers.get("set-cookie") ?? "");
+
+    const paused = await app.handle(new Request("http://localhost/queue"));
+    expect(await paused.text()).toContain(`/undo/${pauseToken}`);
 
     const resume = await app.handle(
       new Request(`http://localhost/queue/${String(id)}/resume`, { method: "POST" }),
     );
     expect(resume.status).toBe(303);
     expect(downloads.findDownload(id)?.status).toBe("downloading");
+
+    // Resumed by hand, so there is no pause left to undo.
+    const resumed = await app.handle(new Request("http://localhost/queue"));
+    const resumedHtml = await resumed.text();
+    expect(resumedHtml).not.toContain(`/undo/${pauseToken}`);
+    expect(resumedHtml).toContain("resumed");
 
     downloads.updateDownload(id, { status: "failed" });
     const retry = await app.handle(
@@ -454,14 +464,12 @@ describe("undo persistent safety net", () => {
     const band = await app.handle(new Request("http://localhost/queue"));
     const bandHtml = await band.text();
     expect(bandHtml).toContain("Recent queue changes");
-    expect(bandHtml).toContain("paused");
-    expect(bandHtml).toContain("resumed");
+    expect(bandHtml).not.toContain(`/undo/${pauseToken}`);
     expect(bandHtml).toContain("retried");
 
     const listing = await app.handle(new Request("http://localhost/recently-deleted"));
     const listingHtml = await listing.text();
-    expect(listingHtml).toContain("paused");
-    expect(listingHtml).toContain("resumed");
+    expect(listingHtml).not.toContain(`/undo/${pauseToken}`);
     expect(listingHtml).toContain("retried");
   });
 
@@ -602,7 +610,8 @@ describe("undo persistent safety net", () => {
     const { app, db } = bootAll();
     const { id } = seedDownload(db);
     const downloads = createDownloadRepository(db);
-    downloads.updateDownload(id, { status: "failed", error: "" });
+    // A retry that kept the torrent leaves the row waiting for it.
+    downloads.updateDownload(id, { status: "grabbed", error: "" });
 
     const token = registerSnapshot({
       kind: "download",

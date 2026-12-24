@@ -39,6 +39,9 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = {
   release_blocked: "Release blocked",
   release_unblocked: "Release unblocked",
   file_linked: "File linked",
+  file_unlinked: "File unlinked",
+  removed: "Removed from queue",
+  undone: "Undone",
 };
 
 /** What happened, in words. */
@@ -87,7 +90,8 @@ export function historyDetails(
       }
       break;
     }
-    case "file_linked": {
+    case "file_linked":
+    case "file_unlinked": {
       const fileName = dataString(data, "fileName") ?? "A file";
       const episodes = dataString(data, "episodes");
       const previous = dataString(data, "previous");
@@ -98,6 +102,22 @@ export function historyDetails(
         summary.push(to === undefined ? `Linked ${fileName}` : `Linked ${fileName} to ${to}`);
       } else {
         summary.push(`Changed ${fileName} from ${previous} to ${to ?? "no episode"}`);
+      }
+      break;
+    }
+    case "removed": {
+      summary.push("Removed from the queue");
+      const release = dataString(data, "releaseTitle");
+      if (release !== undefined) {
+        summary.push(`“${release}”`);
+      }
+      break;
+    }
+    case "undone": {
+      summary.push(`Undid ${dataString(data, "what") ?? "a change"}`);
+      const name = dataString(data, "releaseTitle") ?? dataString(data, "title");
+      if (name !== undefined) {
+        summary.push(`“${name}”`);
       }
       break;
     }

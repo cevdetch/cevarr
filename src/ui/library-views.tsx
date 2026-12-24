@@ -12,6 +12,7 @@ import { LIBRARY_MODULES, libraryFor, type LibraryModule } from "../core/librari
 import { noDownloadClientNotice } from "./client-notice";
 import { sinceLabel } from "../modules/downloads/display";
 import { REASON_BLOCKLISTED } from "../core/releases";
+import { indexerFailureSentence } from "../core/search-and-grab";
 import { TmdbError } from "../core/metadata/types";
 
 /** Words of the shared pages that differ between libraries. */
@@ -616,6 +617,10 @@ export interface LibraryManualSearchPageOptions {
   readonly query: string | null;
   /** Fills the search field before the first search. */
   readonly suggestion: string;
+  /** The indexers that did not answer this search. */
+  readonly failedIndexers?: readonly string[];
+  /** No indexer answered, so nothing is known about what exists. */
+  readonly unanswered?: boolean;
   /** The zone release dates are shown in. */
   readonly timezone: string;
   readonly results: readonly {
@@ -707,46 +712,6 @@ function languageChips({
   );
 }
 
-/** Works in the browser, as another request would ask the indexers again. */
-function releaseTools(
-  options: Pick<LibraryManualSearchPageOptions, "languages" | "results">,
-): string | undefined {
-  if (options.results.length === 0) {
-    return undefined;
-  }
-  return asString(
-    <div class="release-tools" data-release-tools="release-details" hidden>
-      {languageChips(options)}
-      <div class="release-tools__fields">
-        <div class="form__field">
-          <label class="form__label" for="release-text">
-            Filter titles
-          </label>
-          <input
-            id="release-text"
-            class="form__control"
-            type="search"
-            autocomplete="off"
-            data-release-text
-          />
-        </div>
-        <div class="form__field">
-          <label class="form__label" for="release-sort">
-            Sort by
-          </label>
-          <select id="release-sort" class="form__control" data-release-sort>
-            {SORT_CHOICES.map(([value, label]) => asString(<option value={value}>{label}</option>))}
-          </select>
-        </div>
-        <label class="release-tools__check">
-          <input type="checkbox" data-release-hide-rejected /> Hide rejected
-        </label>
-      </div>
-      <p class="form__hint" role="status" data-release-count></p>
-    </div>,
-  );
-}
-
 /** The profile in one sentence, with the ranked table behind a disclosure. */
 function profileSummary(
   module: LibraryModule,
@@ -799,6 +764,131 @@ function profileSummary(
           appears.
         </p>
       </details>
+    </div>,
+  );
+}
+
+/** Works in the browser, as another request would ask the indexers again. */
+function releaseFilters(
+  options: Pick<LibraryManualSearchPageOptions, "languages" | "results">,
+): string | undefined {
+  if (options.results.length === 0) {
+    return undefined;
+  }
+  return asString(
+    <div data-release-controls hidden>
+      {languageChips(options)}
+      <div class="release-tools__fields">
+        <div class="form__field">
+          <label class="form__label" for="release-text">
+            Filter titles
+          </label>
+          <input
+            id="release-text"
+            class="form__control"
+            type="search"
+            autocomplete="off"
+            data-release-text
+          />
+        </div>
+        <div class="form__field">
+          <label class="form__label" for="release-sort">
+            Sort by
+          </label>
+          <select id="release-sort" class="form__control" data-release-sort>
+            {SORT_CHOICES.map(([value, label]) => asString(<option value={value}>{label}</option>))}
+          </select>
+        </div>
+        <label class="release-tools__check">
+          <input type="checkbox" data-release-hide-rejected /> Hide rejected
+        </label>
+      </div>
+    </div>,
+  );
+}
+
+function failedIndexersLine(names: readonly string[]): string {
+  return indexerFailureSentence(
+    names.map((name) => escapeHtml(name)),
+    asString(<a href="/settings?section=indexers">Settings → Indexers</a>),
+  );
+}
+
+/** What stands where the releases would, when there are none. */
+function noReleases({
+  query,
+  failedIndexers = [],
+  unanswered = false,
+}: LibraryManualSearchPageOptions): string {
+  const asked = query?.trim() ?? "";
+  if (asked === "") {
+    return emptyState({
+      title: "No search yet",
+      description: "Search with the words above, or change them first.",
+    });
+  }
+  const failure =
+    failedIndexers.length === 0
+      ? ""
+      : asString(
+          <p class="form__error mb-2" role="alert">
+            {failedIndexersLine(failedIndexers)}
+          </p>,
+        );
+  const empty = unanswered
+    ? { title: "Search failed", description: "No indexer answered, so there are no releases." }
+    : {
+        title: "No releases found",
+        description: `Nothing matched "${asked}". Try a shorter query or check indexer health.`,
+      };
+  return `${failure}${emptyState(empty)}`;
+}
+
+/** How many releases there are, who did not answer, and why none of them can be grabbed. */
+function releaseStatus({
+  results,
+  noClient,
+  failedIndexers = [],
+}: LibraryManualSearchPageOptions): string | undefined {
+  if (results.length === 0) {
+    return undefined;
+  }
+  return asString(
+    <div class="release-tools__status">
+      <p class="form__hint" role="status" data-release-count>
+        {results.length === 1 ? "1 release" : `${String(results.length)} releases`}
+      </p>
+      {failedIndexers.length === 0 ? undefined : (
+        <p class="release-tools__reason" role="status">
+          {failedIndexersLine(failedIndexers)}
+        </p>
+      )}
+      {noClient ? (
+        <p class="release-tools__reason" id="no-client-reason">
+          No download client is enabled, so nothing new can be downloaded.{" "}
+          <a href="/settings?section=download-clients">Open download clients</a>
+        </p>
+      ) : undefined}
+    </div>,
+  );
+}
+
+/** The profile and the filters in one closed disclosure, with the count under it. */
+function releaseTools(options: LibraryManualSearchPageOptions): string {
+  const { module, profile } = options;
+  const name = profile === null ? "No quality profile" : `Quality profile: ${profile.name}`;
+  return asString(
+    <div class="release-tools" data-release-tools="release-details">
+      <details class="release-options" data-release-options>
+        <summary>
+          <span data-release-lead></span>
+          {escapeHtml(name)}
+          <span data-release-active></span>
+        </summary>
+        {profileSummary(module, profile)}
+        {releaseFilters(options)}
+      </details>
+      {releaseStatus(options)}
     </div>,
   );
 }
@@ -873,25 +963,31 @@ function releaseAction(
   if (override === "queued") {
     return asString(<span class="text-muted">Already grabbed</span>);
   }
-  if (noClient || (!accepted && override !== "offer")) {
+  if (!accepted && override !== "offer") {
     return asString(<span class="text-muted">—</span>);
+  }
+  const buttonClass = `button button--small ${direct ? "button--primary" : "button--ghost"}`;
+  const label = direct ? "Grab" : "Grab anyway";
+  if (noClient) {
+    return asString(
+      <button type="button" class={buttonClass} disabled aria-describedby="no-client-reason">
+        {label}
+      </button>,
+    );
   }
   return asString(
     <form method="post" action={direct ? `/${module}/grab` : `/${module}/grab/anyway`}>
       {releaseFields({ ...release, itemId, scope })}
       {direct ? undefined : <input name="query" value={escapeHtml(query ?? "")} type="hidden" />}
-      <button
-        type="submit"
-        class={`button button--small ${direct ? "button--primary" : "button--ghost"}`}
-      >
-        {direct ? "Grab" : "Grab anyway"}
+      <button type="submit" class={buttonClass}>
+        {label}
       </button>
     </form>,
   );
 }
 
 export function libraryManualSearchPage(options: LibraryManualSearchPageOptions): string {
-  const { module, itemId, itemTitle, query, suggestion, results, error, profile, scope } = options;
+  const { module, itemId, itemTitle, query, suggestion, results, error, scope } = options;
 
   const rows = results
     .map((release) =>
@@ -959,7 +1055,8 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
     )
     .join("");
 
-  const notice = options.noClient ? noDownloadClientNotice() : "";
+  // With results, the reason stands beside their count.
+  const notice = options.noClient && results.length === 0 ? noDownloadClientNotice() : "";
   const card = asString(
     <article class="card">
       {librarySectionHead(itemTitle)}
@@ -1006,7 +1103,6 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
         </div>
       </form>
       <p class="mt-4">{escapeHtml(options.onDisk)}</p>
-      {profileSummary(module, profile)}
       <h3 class="form__legend mt-4">Releases</h3>
       {releaseTools(options)}
       <div data-release-empty hidden>
@@ -1019,13 +1115,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
         </button>
       </div>
       {results.length === 0
-        ? emptyState({
-            title: query === null || query.trim() === "" ? "No search yet" : "No releases found",
-            description:
-              query === null || query.trim() === ""
-                ? "Search with the words above, or change them first."
-                : `Nothing matched "${query.trim()}". Try a shorter query or check indexer health.`,
-          })
+        ? noReleases(options)
         : asString(
             <div class="table-wrap table-wrap--cards">
               <button

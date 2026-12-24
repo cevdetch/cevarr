@@ -1,5 +1,9 @@
 import type { Database } from "bun:sqlite";
 import { isLibraryModule, type LibraryModule } from "./libraries";
+import { VARIOUS_ARTISTS_ID, yearOf } from "./music/repository";
+import { episodeWords } from "./releases/episode-words";
+import { videoQuery } from "./releases/matching";
+import { musicSearchQueries } from "./releases/music";
 import { createWanted, type MissingTarget } from "./releases/wanted";
 import type { SettingsService } from "./settings";
 
@@ -9,6 +13,8 @@ interface EpisodePlace {
   readonly seasonNumber: number;
   readonly episodeNumber: number;
   readonly title: string;
+  readonly tvdbSeasonNumber: number | null;
+  readonly tvdbEpisodeNumber: number | null;
 }
 
 /** A movie or album that is wanted, or an episode. */
@@ -21,6 +27,8 @@ export interface WantedEntry {
   readonly episode: EpisodePlace | null;
   /** Air or release date; empty when none is known. */
   readonly date: string;
+  /** The words a manual search starts with. */
+  readonly query: string;
 }
 
 interface ItemName {
@@ -29,9 +37,30 @@ interface ItemName {
   readonly title: string;
   readonly sortTitle: string;
   readonly releaseDate: string | null;
+  readonly year: number | null;
+  /** Null unless the item is an album. */
+  readonly artistCredit: string | null;
+  readonly artistProviderId: string | null;
 }
 
 const LISTED = "(SELECT value FROM json_each(?))";
+
+function searchWords(item: ItemName, episode: EpisodePlace | null): string {
+  const { title, artistCredit, releaseDate } = item;
+  if (episode !== null) {
+    return videoQuery(title, episodeWords(episode, episode.seasonNumber));
+  }
+  if (artistCredit === null) {
+    return videoQuery(title, String(item.year ?? ""));
+  }
+  const [query = title] = musicSearchQueries({
+    title,
+    artistNames: [artistCredit],
+    variousArtists: item.artistProviderId === VARIOUS_ARTISTS_ID,
+    year: yearOf(releaseDate),
+  });
+  return query;
+}
 
 /** Everything wanted in these libraries, in a fixed number of queries. */
 export function wantedEntries(
@@ -44,9 +73,11 @@ export function wantedEntries(
   const items = new Map(
     db
       .query<ItemName, [string]>(
-        `SELECT i.id, i.module, i.title, i.sort_title AS sortTitle,
-                COALESCE(a.release_date, m.release_date) AS releaseDate
+        `SELECT i.id, i.module, i.title, i.sort_title AS sortTitle, i.year,
+                COALESCE(a.release_date, m.release_date) AS releaseDate,
+                a.artist_credit AS artistCredit, r.provider_id AS artistProviderId
          FROM items i LEFT JOIN albums a ON a.item_id = i.id
+         LEFT JOIN artists r ON r.id = a.artist_id
          LEFT JOIN movies m ON m.item_id = i.id
          WHERE i.id IN ${LISTED}`,
       )
@@ -57,7 +88,9 @@ export function wantedEntries(
     db
       .query<EpisodePlace & { readonly airDate: string | null }, [string]>(
         `SELECT e.id, e.season_id AS seasonId, s.season_number AS seasonNumber,
-                e.episode_number AS episodeNumber, e.title, e.air_date AS airDate
+                e.episode_number AS episodeNumber, e.title, e.air_date AS airDate,
+                e.tvdb_season_number AS tvdbSeasonNumber,
+                e.tvdb_episode_number AS tvdbEpisodeNumber
          FROM episodes e JOIN seasons s ON s.id = e.season_id
          WHERE e.id IN ${LISTED}`,
       )
@@ -75,7 +108,8 @@ export function wantedEntries(
       return [];
     }
     const date = episode === null ? item.releaseDate : episode.airDate;
-    return [{ itemId, module, title, sortTitle, episode, date: date ?? "" }];
+    const query = searchWords(item, episode);
+    return [{ itemId, module, title, sortTitle, episode, date: date ?? "", query }];
   });
 }
 

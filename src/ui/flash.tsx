@@ -138,10 +138,8 @@ export function flashCookie(flash: Flash): string {
 }
 
 /** The Undo button of a message, when the change can be undone. */
-export function undoAction(token: string | null): Pick<Flash, "action"> {
-  return token === null
-    ? {}
-    : { action: { href: `/undo/${token}`, label: "Undo", method: "post" } };
+export function undoAction(token: string | null, label = "Undo"): Pick<Flash, "action"> {
+  return token === null ? {} : { action: { href: `/undo/${token}`, label, method: "post" } };
 }
 
 export function clearFlashCookie(): string {
