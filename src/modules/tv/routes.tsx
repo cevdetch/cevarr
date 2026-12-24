@@ -5,7 +5,7 @@ import { libraryFilter, listLibrary } from "../../core/library/listing";
 import { hasModulePage, htmlPage } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
 import { downloadClientNames, importPages, itemNotFound, itemPages } from "../../ui/item-pages";
-import { asString, escapeHtml } from "../../ui/html";
+import { asString, countOf, escapeHtml, formatDate } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
 import { createTvService } from "./service";
@@ -113,7 +113,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
                 <strong>{escapeHtml(result.name)}</strong>
                 <span class="table__sub">{escapeHtml(result.overview)}</span>
               </td>
-              <td>{escapeHtml(result.firstAirDate ?? "—")}</td>
+              <td>{escapeHtml(formatDate(result.firstAirDate))}</td>
               <td class="table__num table__actions">
                 <a
                   href={`/tv/add/${result.id}/configure`}
@@ -130,7 +130,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         <article class="card">
           <div class="section-head">
             <h2 class="card__title">Add series — results for &quot;{escapeHtml(query)}&quot;</h2>
-            <span class="section-head__meta">{String(results.length)} matches</span>
+            <span class="section-head__meta">{countOf(results.length, "match", "matches")}</span>
           </div>
           {list === "" ? (
             <div class="empty">
@@ -353,7 +353,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         // of a plain success that implies the loop is running.
         return redirectWithFlash(`/tv/${itemId}`, {
           type: "info",
-          message: `Added "${title}". It is monitored — open the series and use Manual search to grab episodes.`,
+          message: `Added "${title}". It is monitored. Open the series and use Manual search to grab episodes.`,
           action: { href: `/tv/${itemId}`, label: "Open series" },
         });
       }
@@ -372,7 +372,10 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         subtitles: hasModulePage(context.settings, "/subtitles"),
       });
       return htmlPage(body, {
-        title: detail.item.title,
+        title:
+          detail.item.year === null
+            ? detail.item.title
+            : `${detail.item.title} (${String(detail.item.year)})`,
         active: "/tv",
         settings: context.settings,
       });

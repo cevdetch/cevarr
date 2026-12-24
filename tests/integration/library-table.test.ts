@@ -246,7 +246,7 @@ describe("library table header/body alignment", () => {
 
     const labels = headerLabels(html);
     expect(labels).toContain("Select");
-    expect(labels).toContain("Frame");
+    expect(labels).toContain("ID");
     expect(labels).toContain("Status");
     expect(labels).toContain("Quality");
     expect(labels).toContain("Detail");

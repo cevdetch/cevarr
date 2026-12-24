@@ -2,8 +2,8 @@ import type { Database } from "bun:sqlite";
 import type { Logger } from "../../core/logging";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createLibraryRepository } from "../../core/library/repository";
-import { asString, badge, escapeHtml, formatDateTime, moduleHref } from "../html";
-import { historyDetails } from "../history-details";
+import { asString, badge, countOf, escapeHtml, formatDateTime, moduleHref } from "../html";
+import { eventLabel, historyDetails } from "../history-details";
 
 export interface HistoryPageOptions {
   readonly db: Database;
@@ -58,7 +58,7 @@ export function historyPage(options: HistoryPageOptions): {
       return asString(
         <tr>
           <td class="nowrap">{escapeHtml(formatDateTime(event.createdAt, timezone()))}</td>
-          <td>{badge(event.eventType)}</td>
+          <td>{badge(event.eventType, eventLabel(event.eventType))}</td>
           <td>{href === null ? escapeHtml(title) : <a href={href}>{escapeHtml(title)}</a>}</td>
           <td class="table__mono">
             <div class="table__long">{escapeHtml(details === "" ? "—" : details)}</div>
@@ -91,7 +91,7 @@ export function historyPage(options: HistoryPageOptions): {
     <article class="card">
       <div class="section-head">
         <h2 class="card__title">History</h2>
-        <span class="section-head__meta">{String(total)} events</span>
+        <span class="section-head__meta">{countOf(total, "event")}</span>
       </div>
       <form method="get" action="/history" class="toolbar">
         <div class="form">
@@ -151,7 +151,7 @@ export function historyPage(options: HistoryPageOptions): {
                     <span>
                       No events match your filters.{" "}
                       <a href="/history" class="button button--small button--ghost">
-                        Show all {escapeHtml(String(unfilteredTotal))} events
+                        Show all {countOf(unfilteredTotal, "event")}
                       </a>
                     </span>
                   ) : (

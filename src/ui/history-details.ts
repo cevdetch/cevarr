@@ -22,6 +22,19 @@ function copyNote(data: Record<string, unknown>): string[] {
     : [];
 }
 
+const EVENT_LABELS: Readonly<Record<string, string>> = {
+  grab: "Grabbed",
+  import: "Imported",
+  upgrade: "Upgraded",
+  retry: "Retried",
+  failure: "Failed",
+};
+
+/** What happened, in words. */
+export function eventLabel(eventType: string): string {
+  return EVENT_LABELS[eventType] ?? eventType.charAt(0).toUpperCase() + eventType.slice(1);
+}
+
 export function historyDetails(
   event: { readonly eventType: string; readonly data: Record<string, unknown> },
   title: string,

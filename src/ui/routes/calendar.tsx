@@ -218,7 +218,7 @@ export function calendarControls(options: {
     `?view=${options.view}&date=${formatDate(date)}${options.monitored ? "&monitored=true" : ""}`;
   const range =
     options.view === "week"
-      ? `${escapeHtml(dayLabel(base))} – ${escapeHtml(dayLabel(addDays(base, 6)))}`
+      ? `${escapeHtml(dayLabel(new Date(options.from)))} – ${escapeHtml(dayLabel(new Date(options.to)))}`
       : new Intl.DateTimeFormat("en-GB", {
           month: "long",
           year: "numeric",
@@ -226,7 +226,7 @@ export function calendarControls(options: {
         }).format(base);
 
   return asString(
-    <div class="toolbar">
+    <div class="toolbar toolbar--centered">
       <div class="chips" aria-label="Calendar view">
         <a
           class={cx("chip", options.view === "week" && "chip--current")}

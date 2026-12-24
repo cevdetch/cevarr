@@ -11,6 +11,7 @@ import { createDownloadRepository } from "../../core/downloads/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import type { IndexerRow } from "../../core/indexers/types";
 import { asString, badge, escapeHtml, frameCode, moduleHref, statusTone } from "../html";
+import { eventLabel } from "../history-details";
 import {
   isLibraryModule,
   LIBRARY_MODULES,
@@ -126,7 +127,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
           <section class="roll" aria-labelledby="contact-roll-title">
             <div class="section-head">
               <h2 class="card__title" id="contact-roll-title">
-                Recent frames
+                Recently updated
               </h2>
               <span class="section-head__meta">
                 {String(recentItems.length)} of {String(libraryTotal)}
@@ -142,7 +143,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
                         {escapeHtml(
                           isLibraryModule(item.module)
                             ? libraryFor(item.module).shortLabel.toUpperCase()
-                            : "FILM",
+                            : "MOVIE",
                         )}{" "}
                         / {frameCode(item.id)}
                       </span>
@@ -188,7 +189,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
             <h2 class="roll__title">Welcome to Cevarr</h2>
             <p class="text-muted">
               Point Cevarr at a root folder, add an indexer and a download client, then add your
-              first series or film. The contact sheet fills up from there.
+              first movie, series or artist. Titles you add show up here.
             </p>
             <div class="form__actions mt-4">
               {needsRootFolder ? (
@@ -359,7 +360,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
             {history.map((event) => {
               const item = event.itemId === null ? null : library.findItemById(event.itemId);
               const href = item === null ? null : moduleHref(item.module, item.id);
-              const label = item === null ? event.eventType : item.title;
+              const label = item === null ? eventLabel(event.eventType) : item.title;
               return asString(
                 <li class="list__item">
                   <div>
@@ -370,7 +371,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
                         {escapeHtml(label)}
                       </a>
                     )}
-                    <span class="table__sub">{escapeHtml(event.eventType)}</span>
+                    <span class="table__sub">{escapeHtml(eventLabel(event.eventType))}</span>
                   </div>
                   <span class="list__meta">
                     {escapeHtml(formatDateTime(event.createdAt, timezone))}
@@ -440,7 +441,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
       {onboarding}
       {stats}
       {frames}
-      <div class="ops-grid">
+      <div class="ops-grid ops-grid--four">
         <section class="card" aria-labelledby="queue-title">
           <div class="section-head">
             <h2 class="card__title" id="queue-title">

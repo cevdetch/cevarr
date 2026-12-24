@@ -143,6 +143,59 @@ export function formatDay(value: string | null | undefined, timeZone = "UTC"): s
   }
 }
 
+const CALENDAR_DATE = /^\d{4}(?:-\d{2}(?:-\d{2})?)?$/u;
+
+function dayFormatter(timeZone: string, day: "numeric" | undefined): Intl.DateTimeFormat {
+  const options: Intl.DateTimeFormatOptions = { day, month: "short", year: "numeric" };
+  try {
+    return new Intl.DateTimeFormat("en-GB", { ...options, timeZone });
+  } catch {
+    return new Intl.DateTimeFormat("en-GB", { ...options, timeZone: "UTC" });
+  }
+}
+
+/**
+ * A day, as "17 May 1964". A date without a time is a calendar day and is not moved by the
+ * time zone; a year or a month on its own stays as short as it is.
+ */
+export function formatDate(value: string | null | undefined, timeZone = "UTC"): string {
+  if (value === null || value === undefined || value === "") {
+    return "—";
+  }
+  const calendar = CALENDAR_DATE.test(value);
+  const date = new Date(value);
+  if ((calendar && value.length === 4) || Number.isNaN(date.getTime())) {
+    return value;
+  }
+  const day = calendar && value.length === 7 ? undefined : "numeric";
+  return dayFormatter(calendar ? "UTC" : timeZone, day).format(date);
+}
+
+/** The day in a `<time>` element that keeps the exact value, and the time of day if it has one. */
+export function timeElement(value: string | null | undefined, timeZone = "UTC"): string {
+  if (value === null || value === undefined || value === "") {
+    return "—";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return escapeHtml(value);
+  }
+  const calendar = CALENDAR_DATE.test(value);
+  return asString(
+    <time
+      datetime={calendar ? value : date.toISOString()}
+      title={calendar ? undefined : escapeHtml(formatDateTime(value, timeZone))}
+    >
+      {escapeHtml(formatDate(value, timeZone))}
+    </time>,
+  );
+}
+
+/** A number with its noun, as "1 match" or "2 matches". */
+export function countOf(count: number, one: string, many = `${one}s`): string {
+  return `${String(count)} ${count === 1 ? one : many}`;
+}
+
 export function formatBytes(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) {
     return "—";

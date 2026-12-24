@@ -10,16 +10,18 @@ import type {
   TrackRow,
 } from "../../core/music/repository";
 import type { ItemRow } from "../../core/library/repository";
-import { historyDetails } from "../../ui/history-details";
+import { eventLabel, historyDetails } from "../../ui/history-details";
 import {
   asString,
   badge,
+  countOf,
   cx,
   emptyState,
   escapeHtml,
   formatBytes,
   formatDateTime,
   frameCode,
+  timeElement,
 } from "../../ui/html";
 import type { Choice, Choices } from "../../ui/library-choices";
 import { librarySectionHead } from "../../ui/library-views";
@@ -146,7 +148,7 @@ export function artistsPage(artists: readonly ArtistSummary[]): string {
   );
   return asString(
     <article class="card">
-      {librarySectionHead("Artists", `${String(artists.length)} artists`)}
+      {librarySectionHead("Artists", countOf(artists.length, "artist"))}
       {musicTabs("artists")}
       <div class="toolbar">
         <div class="toolbar__actions">
@@ -359,7 +361,7 @@ function catalogueGroup(title: string, entries: readonly CatalogueRow[], open: b
             <span class="table__sub">{escapeHtml(kinds.join(", "))}</span>
           )}
         </td>
-        <td class="table__mono">{escapeHtml(entry.releaseDate ?? "—")}</td>
+        <td class="table__mono">{timeElement(entry.releaseDate)}</td>
         <td>{entry.itemId === null ? undefined : badge("available", "In library")}</td>
       </tr>,
     );
@@ -404,7 +406,6 @@ export function artistPage(options: {
       <article class="detail">
         <div class="detail__body">
           <p class="page-head__code">MUSIC / ARTIST {frameCode(artist.id)}</p>
-          <h2 class="detail__title">{escapeHtml(artist.name)}</h2>
           <p class="detail__overview">{escapeHtml(artist.disambiguation)}</p>
           <div class="detail__actions">
             <form method="post" action={`${base}/refresh`}>
@@ -552,7 +553,7 @@ export function albumPage(options: AlbumPageOptions): string {
     asString(
       <tr>
         <td>{escapeHtml(formatDateTime(event.createdAt))}</td>
-        <td>{badge(event.eventType, event.eventType)}</td>
+        <td>{badge(event.eventType, eventLabel(event.eventType))}</td>
         <td class="table__mono">
           <div class="table__long">
             {escapeHtml(historyDetails(event, item.title, clientNames))}
@@ -566,11 +567,7 @@ export function albumPage(options: AlbumPageOptions): string {
       <article class="detail">
         <div class="detail__body">
           <img class="cover" src={`${base}/cover`} alt="" width="220" height="220" />
-          <p class="page-head__code">MUSIC / FRAME {frameCode(item.id)}</p>
-          <h2 class="detail__title">
-            {escapeHtml(item.title)}
-            {item.year === null ? "" : ` (${String(item.year)})`}
-          </h2>
+          <p class="page-head__code">MUSIC / ID {frameCode(item.id)}</p>
           <p class="detail__overview">
             by <a href={`/music/artists/${String(artist.id)}`}>{escapeHtml(album.artistCredit)}</a>
           </p>
@@ -606,7 +603,7 @@ export function albumPage(options: AlbumPageOptions): string {
             <span class="facts__label">Type</span>
             <span class="facts__value">{escapeHtml(kind)}</span>
             <span class="facts__label">Released</span>
-            <span class="facts__value">{escapeHtml(album.releaseDate ?? "—")}</span>
+            <span class="facts__value">{timeElement(album.releaseDate)}</span>
             <span class="facts__label">Edition</span>
             <span class="facts__value">
               {escapeHtml(album.editionLabel === "" ? "Not read yet" : album.editionLabel)}
@@ -651,7 +648,7 @@ export function albumPage(options: AlbumPageOptions): string {
       <article class="card">
         {librarySectionHead(
           "Tracks",
-          `${String(files.length)} files for ${String(tracks.length)} tracks`,
+          `${countOf(files.length, "file")} for ${countOf(tracks.length, "track")}`,
         )}
         {tracks.length === 0
           ? emptyState({
@@ -662,7 +659,7 @@ export function albumPage(options: AlbumPageOptions): string {
           : trackTable(album, tracks, files)}
       </article>
       <article class="card">
-        {librarySectionHead("History", `${String(history.length)} events`)}
+        {librarySectionHead("History", countOf(history.length, "event"))}
         {historyRows.length === 0
           ? asString(<p class="text-muted">No history for this album yet.</p>)
           : asString(
@@ -720,7 +717,7 @@ export function editionsPage(options: {
     );
   return asString(
     <article class="card">
-      {librarySectionHead(`Editions — ${item.title}`, `${String(editions.length)} editions`)}
+      {librarySectionHead(`Editions — ${item.title}`, countOf(editions.length, "edition"))}
       <p class="text-muted">
         Downloads are checked against the track list of one edition. Cevarr picks the usual one, and
         takes another when the files fit it exactly. An edition you choose here is kept.

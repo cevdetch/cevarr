@@ -1,4 +1,14 @@
-import { asString, badge, cx, emptyState, escapeHtml, formatBytes, frameCode } from "./html";
+import {
+  asString,
+  badge,
+  countOf,
+  cx,
+  emptyState,
+  escapeHtml,
+  formatBytes,
+  frameCode,
+  timeElement,
+} from "./html";
 import { libraryFor, type LibraryModule } from "../core/libraries";
 
 /** Words of the shared pages that differ between libraries. */
@@ -226,7 +236,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
 
   return asString(
     <article class="card">
-      {librarySectionHead(title, `${String(total)} ${itemLabelPlural}`)}
+      {librarySectionHead(title, countOf(total, itemLabel, itemLabelPlural))}
       {tabs}
       {error === null ? undefined : (
         <p class="form__error" role="alert">
@@ -310,12 +320,12 @@ export function libraryListPage(options: LibraryListPageOptions): string {
                   Unmonitor selected
                 </button>
               </div>
-              <div class="table-wrap">
+              <div class="table-wrap table-wrap--library">
                 <table class="table">
                   <thead>
                     <tr>
                       <th class="table__num">Select</th>
-                      <th>Frame</th>
+                      <th>ID</th>
                       <th class="table__primary">{itemLabelTitle}</th>
                       <th>Status</th>
                       <th>Quality</th>
@@ -337,14 +347,17 @@ export function libraryAddPage(
   tmdbApiKeyMasked: string,
   query: string | null = null,
 ): string {
-  const itemLabel = module === "tv" ? "series" : "film";
+  const itemLabel = module === "tv" ? "series" : "movie";
   const itemLabelTitle = itemLabel.charAt(0).toUpperCase() + itemLabel.slice(1);
   return asString(
     <article class="card">
       {librarySectionHead(`Add ${itemLabelTitle}`, `Acquire / ${libraryFor(module).longLabel}`)}
       <p class="text-muted">
-        Search TMDB for a {itemLabel}. You choose the root folder, quality profile and
-        {module === "tv" ? " seasons" : ""} on the next step before anything is written to disk.
+        Search TMDB for a {itemLabel}. You choose the{" "}
+        {module === "tv"
+          ? "root folder, quality profile and seasons"
+          : "root folder and quality profile"}{" "}
+        on the next step before anything is written to disk.
       </p>
       <form method="get" action={`/${module}/add`} class="form form--wide mt-4" role="search">
         <div class="form__field">
@@ -384,7 +397,7 @@ export function libraryAddPage(
 }
 
 export function libraryAddErrorPage(module: LibraryModule, message: string): string {
-  const itemLabel = module === "tv" ? "series" : "film";
+  const itemLabel = module === "tv" ? "series" : "movie";
   return asString(
     <article class="card">
       {librarySectionHead(`Add ${itemLabel}`, `Acquire / ${libraryFor(module).longLabel}`)}
@@ -485,6 +498,8 @@ export interface LibraryManualSearchPageOptions {
   readonly query: string | null;
   /** Fills the search field before the first search. */
   readonly suggestion: string;
+  /** The zone release dates are shown in. */
+  readonly timezone: string;
   readonly results: readonly {
     readonly title: string;
     readonly resolution: string | null;
@@ -586,7 +601,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
           <td>
             {escapeHtml(release.indexer)}
             {release.publishDate === null ? undefined : (
-              <span class="table__sub">{escapeHtml(release.publishDate)}</span>
+              <span class="table__sub">{timeElement(release.publishDate, options.timezone)}</span>
             )}
           </td>
           <td>

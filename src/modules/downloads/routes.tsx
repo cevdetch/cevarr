@@ -16,7 +16,7 @@ import {
   formatDateTime,
   frameCode,
 } from "../../ui/html";
-import { shellPage } from "../../ui/layout";
+import { shellPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
 import { redirectWithFlash, undoAction } from "../../ui/flash";
 import { icon } from "../../ui/icons";
@@ -102,7 +102,7 @@ export function queueErrorCategory(error: string | null): string {
     return "Removed in your download client";
   }
   if (error.startsWith(IMPORT_WAITS)) {
-    return "Import waits for you — open the album to finish it";
+    return "Import waits for you. Open the album to finish it";
   }
   if (error.startsWith("qBittorrent state:")) {
     return "Download client reports an error";
@@ -119,7 +119,7 @@ export function queueErrorCategory(error: string | null): string {
   if (error === RETRY_REFUSED_REASON) {
     return "Not retried; another download for it is in progress";
   }
-  return "Download error — check the torrent in your download client.";
+  return "Download error. Check the torrent in your download client.";
 }
 
 function failureReason(download: QueueRow): string | null {
@@ -292,8 +292,9 @@ function queueTable(options: {
   readonly total: number;
   readonly filter: string;
   readonly enabledModules: ReadonlySet<string>;
+  readonly timezone: string;
 }): string {
-  const { downloads, total, filter } = options;
+  const { downloads, total, filter, timezone } = options;
   if (downloads.length === 0) {
     if (filter !== "all" && total > 0) {
       return asString(
@@ -324,7 +325,7 @@ function queueTable(options: {
     <div class="card" data-queue-live data-queue-url="/api/queue" data-queue-filter={filter}>
       <div class="section-head">
         <h2 class="card__title">{queueHeading(filter)}</h2>
-        <p class="queue__updated" data-queue-updated>
+        <p class="queue__updated" data-queue-updated data-timezone={escapeHtml(timezone)}>
           Live updates every 15 seconds
           <span class="queue__poll-state" data-queue-poll-state></span>
         </p>
@@ -436,7 +437,7 @@ function queueTable(options: {
                         {escapeHtml(download.releaseTitle)}
                       </a>
                       <span class="table__sub">
-                        {escapeHtml(formatDateTime(download.grabbedAt))}
+                        {escapeHtml(formatDateTime(download.grabbedAt, timezone))}
                       </span>
                     </div>
                   </td>
@@ -618,6 +619,7 @@ function queuePage(options: {
         total: options.downloads.length,
         filter,
         enabledModules,
+        timezone: timezoneOf(options.context.settings),
       })}
     </>,
   );
@@ -625,7 +627,7 @@ function queuePage(options: {
     shellPage(body, {
       title: "Queue",
       active: "/queue",
-      subtitle: "Downloads in flight",
+      subtitle: "Current downloads",
       settings: options.context.settings,
       flash: options.flash,
     }),

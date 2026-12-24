@@ -188,6 +188,11 @@ function documentPage(options: {
 </html>`;
 }
 
+/** The zone that times are shown in. */
+export function timezoneOf(settings: SettingsService): string {
+  return readCoreSettings(settings).timezone;
+}
+
 export function shellPage(body: string, options: ShellOptions): string {
   const { title, active, subtitle, flash, settings } = options;
   const appName = settings === undefined ? "Cevarr" : readCoreSettings(settings).appName;
@@ -421,8 +426,7 @@ export function authPage(options: {
         {options.body}
       </main>
       <p class="auth__footer">
-        One admin. One library. Runs locally — indexers and TMDB are external services you
-        configure.
+        One admin. One library. Runs locally. Indexers and TMDB are external services you configure.
       </p>
     </div>,
   );

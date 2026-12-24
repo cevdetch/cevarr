@@ -249,7 +249,7 @@ describe("first-run dashboard", () => {
       "Add an indexer",
       "Add a download client",
       "Add TV",
-      "Add a film",
+      "Add a movie",
     ]);
     expect(html).toContain('href="/settings?section=root-folders"');
     expect(html).toContain('href="/settings?section=indexers"');
@@ -264,7 +264,7 @@ describe("first-run dashboard", () => {
 
     let html = await getDashboard(harness.app);
     expect(html).not.toContain("Add a root folder");
-    expectOrder(html, ["Add an indexer", "Add a download client", "Add TV", "Add a film"]);
+    expectOrder(html, ["Add an indexer", "Add a download client", "Add TV", "Add a movie"]);
 
     harness.indexers.add({
       name: "Fake Indexer",
@@ -279,7 +279,7 @@ describe("first-run dashboard", () => {
     html = await getDashboard(harness.app);
     expect(html).not.toContain("Add a root folder");
     expect(html).not.toContain("Add an indexer");
-    expectOrder(html, ["Add a download client", "Add TV", "Add a film"]);
+    expectOrder(html, ["Add a download client", "Add TV", "Add a movie"]);
 
     harness.downloads.createDownloadClient({
       name: "Test Client",
@@ -296,7 +296,7 @@ describe("first-run dashboard", () => {
     expect(html).not.toContain("Add a root folder");
     expect(html).not.toContain("Add an indexer");
     expect(html).not.toContain("Add a download client");
-    expectOrder(html, ["Add TV", "Add a film"]);
+    expectOrder(html, ["Add TV", "Add a movie"]);
   });
 
   test("wanted stats split per enabled module and count episodes, and link to what is wanted", async () => {

@@ -1,5 +1,5 @@
 import type { ListedItem } from "../../core/library/listing";
-import { asString, badge, emptyState, escapeHtml, frameCode, moduleHref } from "../html";
+import { asString, badge, countOf, emptyState, escapeHtml, frameCode, moduleHref } from "../html";
 import { libraryFor, NAV_ORDER_MODULES } from "../../core/libraries";
 
 export interface SearchPageOptions {
@@ -26,7 +26,7 @@ export function searchPage(options: SearchPageOptions): string {
           autocomplete="off"
         />
         <p class="form__hint">
-          Enter at least two characters. Search matches titles in both modules.
+          Enter at least two characters. Search matches titles in every library.
         </p>
       </div>
       <div class="form__actions">
@@ -40,7 +40,7 @@ export function searchPage(options: SearchPageOptions): string {
   if (query.trim().length < 2) {
     return `${form}${emptyState({
       title: "Start with a title",
-      description: "Type a show or film name above to search the whole library.",
+      description: "Type a title above to search the whole library.",
     })}`;
   }
 
@@ -63,13 +63,13 @@ export function searchPage(options: SearchPageOptions): string {
           <h2 class="card__title" id={`search-${module}`}>
             {libraryFor(module).longLabel}
           </h2>
-          <span class="section-head__meta">{String(items.length)} matches</span>
+          <span class="section-head__meta">{countOf(items.length, "match", "matches")}</span>
         </div>
         <div class="table-wrap">
           <table class="table">
             <thead>
               <tr>
-                <th>Frame</th>
+                <th>ID</th>
                 <th>Title</th>
                 <th>Year</th>
                 <th>Status</th>
@@ -99,7 +99,7 @@ export function searchPage(options: SearchPageOptions): string {
     <>
       {form}
       <p class="section-head__meta">
-        {String(results.length)} matches for "{escapeHtml(query.trim())}"
+        {countOf(results.length, "match", "matches")} for "{escapeHtml(query.trim())}"
       </p>
       {groups}
     </>,

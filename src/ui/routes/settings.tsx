@@ -8,7 +8,7 @@ import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createReleasesRepository } from "../../core/releases/repository";
-import { asString, badge, emptyState, escapeHtml } from "../html";
+import { asString, badge, emptyState, escapeHtml, formatDateTime } from "../html";
 import {
   categoryField,
   isLibraryModule,
@@ -1457,7 +1457,7 @@ function cadence(intervalMs: number): string {
     : `${String(Math.trunc(intervalMs / 1000 / 60))} min`;
 }
 
-export function jobsSettings(jobs?: JobsBridge): string {
+export function jobsSettings(jobs?: JobsBridge, timezone = "UTC"): string {
   const jobDefinitions = jobs?.list() ?? [];
   const rows = jobDefinitions
     .map((job) => {
@@ -1489,8 +1489,8 @@ export function jobsSettings(jobs?: JobsBridge): string {
       asString(
         <tr>
           <td class="table__mono">{escapeHtml(run.jobName)}</td>
-          <td class="table__mono">{escapeHtml(run.startedAt)}</td>
-          <td class="table__mono">{escapeHtml(run.finishedAt ?? "—")}</td>
+          <td class="table__mono">{escapeHtml(formatDateTime(run.startedAt, timezone))}</td>
+          <td class="table__mono">{escapeHtml(formatDateTime(run.finishedAt, timezone))}</td>
           <td>{escapeHtml(run.status)}</td>
           <td>{escapeHtml(run.error ?? "—")}</td>
         </tr>,
@@ -1740,7 +1740,7 @@ export function aboutSettings(settings: SettingsService): string {
         <span class="section-head__meta">12 / colophon</span>
       </div>
       <p>
-        Cevarr is a self-hosted media library. It watches your shows and films, searches indexers,
+        Cevarr is a self-hosted media library. It watches your series and movies, searches indexers,
         sends releases to a download client, and files the results into your library.
       </p>
       <h3 class="card__title mt-4">Metadata</h3>
@@ -1803,7 +1803,7 @@ export function settingsSection(options: {
       return rootFoldersSettings(options.db);
     }
     case "jobs": {
-      return jobsSettings(options.jobs);
+      return jobsSettings(options.jobs, readCoreSettings(options.settings).timezone);
     }
     case "blocklist": {
       return blocklistSettings(options.db);

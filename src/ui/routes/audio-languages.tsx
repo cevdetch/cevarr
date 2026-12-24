@@ -46,10 +46,10 @@ export function audioLanguageFields({ mediaType, languages }: QualityProfile): s
     <>
       <h3 class="card__title">Audio languages</h3>
       <p class="form__hint">
-        For dubbed films and series, choose the dub first and Original language second: the original
-        is taken when there is no dub yet, and replaced once one appears. A language that is not
-        chosen is never taken. A better language counts more than a better quality, as long as the
-        quality is within the cutoff. Releases are also searched for by the title in these
+        For dubbed movies and series, choose the dub first and Original language second: the
+        original is taken when there is no dub yet, and replaced once one appears. A language that
+        is not chosen is never taken. A better language counts more than a better quality, as long
+        as the quality is within the cutoff. Releases are also searched for by the title in these
         languages.
       </p>
       {fields}

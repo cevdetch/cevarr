@@ -909,7 +909,8 @@ globalThis.addEventListener("pageshow", () => {
           );
         }
         if (updatedNode) {
-          const timeText = `Updated ${new Date().toLocaleTimeString()}`;
+          const timeZone = updatedNode.dataset.timezone || "UTC";
+          const timeText = `Updated ${new Date().toLocaleTimeString("en-GB", { timeZone })}`;
           if (pollStateNode && updatedNode.contains(pollStateNode)) {
             let sibling = updatedNode.firstChild;
             while (sibling) {
@@ -953,7 +954,7 @@ globalThis.addEventListener("pageshow", () => {
         }
       } catch {
         if (pollStateNode) {
-          pollStateNode.textContent = " (check failed — retrying)";
+          pollStateNode.textContent = " (check failed, retrying)";
         }
         if (announcer && !pollFailed) {
           announcer.textContent = "Queue refresh failed. Will retry.";

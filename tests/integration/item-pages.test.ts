@@ -241,8 +241,8 @@ describe("library list", () => {
   test("gives the table the whole card and keeps the search on one row", () => {
     const html = libraryListPage({
       title: "Movies",
-      itemLabel: "film",
-      itemLabelPlural: "films",
+      itemLabel: "movie",
+      itemLabelPlural: "movies",
       module: "movies",
       filter: "all",
       query: null,
@@ -265,7 +265,7 @@ describe("library list", () => {
 
     expect(html).toContain('action="/movies/1/monitor" class="form form--wide mt-4"');
     expect(html).toContain('class="form form--inline" role="search"');
-    expect(html).toContain('<th class="table__primary">Film</th>');
+    expect(html).toContain('<th class="table__primary">Movie</th>');
   });
 });
 
@@ -357,6 +357,33 @@ async function searchPage(
     ),
   };
 }
+
+test("manual search shows the publish day and keeps the exact time", async () => {
+  const { context, add, get } = boot("movies");
+  context.settings.set("general.timezone", "Europe/Istanbul");
+  Object.assign(context.indexers, {
+    search: async () => [
+      {
+        title: "One.2020.1080p.WEB-DL.x264-GRP",
+        size: 1,
+        seeders: 1,
+        leechers: 0,
+        peers: 1,
+        infohash: null,
+        guid: "one",
+        indexer: "Indexer",
+        category: null,
+        publishDate: "2026-03-01T23:30:00.000Z",
+        link: "magnet:?one",
+      },
+    ],
+  });
+  const answer = await get(`/movies/${String(add("movies", "One"))}/search?query=one`);
+
+  expect(await answer.text()).toContain(
+    '<time datetime="2026-03-01T23:30:00.000Z" title="2 Mar 2026, 02:30">2 Mar 2026</time>',
+  );
+});
 
 test.each([
   ["movies", "One 2020"],

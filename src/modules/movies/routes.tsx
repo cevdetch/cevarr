@@ -5,7 +5,7 @@ import { libraryFilter, listLibrary } from "../../core/library/listing";
 import { hasModulePage, htmlPage } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
 import { downloadClientNames, importPages, itemNotFound, itemPages } from "../../ui/item-pages";
-import { asString, escapeHtml } from "../../ui/html";
+import { asString, countOf, escapeHtml } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
 import { Elysia, type AnyElysia } from "elysia";
 import { createMovieService } from "./service";
@@ -130,7 +130,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         <article class="card">
           <div class="section-head">
             <h2 class="card__title">Add movie — results for &quot;{escapeHtml(query)}&quot;</h2>
-            <span class="section-head__meta">{String(results.length)} matches</span>
+            <span class="section-head__meta">{countOf(results.length, "match", "matches")}</span>
           </div>
           {list === "" ? (
             <div class="empty">
@@ -384,7 +384,10 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         subtitles: hasModulePage(context.settings, "/subtitles"),
       });
       return htmlPage(body, {
-        title: detail.item.title,
+        title:
+          detail.item.year === null
+            ? detail.item.title
+            : `${detail.item.title} (${String(detail.item.year)})`,
         active: "/movies",
         settings: context.settings,
       });

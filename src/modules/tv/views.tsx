@@ -1,13 +1,15 @@
 import {
   asString,
   badge,
+  countOf,
   emptyState,
   escapeHtml,
   formatBytes,
   formatDateTime,
   frameCode,
+  timeElement,
 } from "../../ui/html";
-import { historyDetails } from "../../ui/history-details";
+import { eventLabel, historyDetails } from "../../ui/history-details";
 import {
   libraryAddErrorPage,
   libraryAddPage,
@@ -96,7 +98,7 @@ export function seriesConfigurePage(options: SeriesConfigurePageOptions): string
         <span class="facts__label">Provider</span>
         <span class="facts__value mono">TMDB {escapeHtml(providerId)}</span>
         <span class="facts__label">First air date</span>
-        <span class="facts__value">{escapeHtml(firstAirDate ?? "—")}</span>
+        <span class="facts__value">{timeElement(firstAirDate)}</span>
         <span class="facts__label">Seasons</span>
         <span class="facts__value">{String(seasons.length)}</span>
       </div>
@@ -357,7 +359,7 @@ export function seriesDetailPage(options: {
       asString(
         <tr>
           <td>{escapeHtml(formatDateTime(event.createdAt))}</td>
-          <td>{badge(event.eventType, event.eventType)}</td>
+          <td>{badge(event.eventType, eventLabel(event.eventType))}</td>
           <td class="table__mono">
             <div class="table__long">
               {escapeHtml(historyDetails(event, item.title, options.clientNames))}
@@ -378,11 +380,7 @@ export function seriesDetailPage(options: {
     <>
       <article class="detail">
         <div class="detail__body">
-          <p class="page-head__code">TV / FRAME {frameCode(item.id)}</p>
-          <h2 class="detail__title">
-            {escapeHtml(item.title)}
-            {item.year === null ? "" : ` (${String(item.year)})`}
-          </h2>
+          <p class="page-head__code">TV / ID {frameCode(item.id)}</p>
           {error === null ? undefined : (
             <p class="form__error" role="alert">
               {escapeHtml(error)}
@@ -418,7 +416,7 @@ export function seriesDetailPage(options: {
             <span class="facts__label">Network</span>
             <span class="facts__value">{escapeHtml(series?.network ?? "—")}</span>
             <span class="facts__label">First air date</span>
-            <span class="facts__value">{escapeHtml(firstAirDate ?? "—")}</span>
+            <span class="facts__value">{timeElement(firstAirDate)}</span>
             <span class="facts__label">Quality profile</span>
             <span class="facts__value">{escapeHtml(qualityProfile?.name ?? "None")}</span>
             <span class="facts__label">Root folder</span>
@@ -480,7 +478,7 @@ export function seriesDetailPage(options: {
             )}
       </article>
       <article class="card">
-        {librarySectionHead("History", `${String(history.length)} events`)}
+        {librarySectionHead("History", countOf(history.length, "event"))}
         {historyRows === ""
           ? asString(<p class="text-muted">No history for this series yet.</p>)
           : asString(

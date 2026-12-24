@@ -195,6 +195,23 @@ describe("music pages", () => {
     expect(await text(app.get("/music/add?query=depeche"))).toContain("In library");
   });
 
+  test("artist and album pages name their title once and give dates in words", async () => {
+    const app = boot();
+    await addWith(app, "latest");
+    const [album] = app.service.music.listAlbums();
+
+    const artist = await text(app.get("/music/artists/1"));
+    const page = await text(app.get(`/music/${String(album?.itemId)}`));
+
+    expect(artist).toContain('<h1 class="page-head__title">Depeche Mode</h1>');
+    expect(artist).not.toMatch(/<h2[^>]*>\s*Depeche Mode/u);
+    expect(artist).toContain('<time datetime="1997-04-14">14 Apr 1997</time>');
+    expect(page).toContain('<h1 class="page-head__title">Ultra (1997)</h1>');
+    expect(page).not.toMatch(/<h2[^>]*>\s*Ultra/u);
+    expect(page).toContain('<time datetime="1997-04-14">14 Apr 1997</time>');
+    expect(artist + page).not.toContain("/ FRAME");
+  });
+
   test("all studio albums leave live records out", async () => {
     const app = boot();
     await addWith(app, "albums");

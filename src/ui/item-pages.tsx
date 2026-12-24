@@ -20,6 +20,7 @@ import {
   type LibraryManualSearchPageOptions,
 } from "./library-views";
 import { errorPage, formValue, page } from "./routes/responses";
+import { timezoneOf } from "./layout";
 
 type ItemPagesDeps = Pick<
   ModuleContext,
@@ -394,6 +395,7 @@ export function itemPages(
         ...ranked,
         error,
         profile: releases.findItemQualityProfile(id),
+        timezone: timezoneOf(context.settings),
       });
       return show(body, "Manual search");
     })

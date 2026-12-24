@@ -362,7 +362,7 @@ describe("history failure summary", () => {
     expect(response.status).toBe(200);
     const html = await response.text();
 
-    expect(html).toContain("Download error — check the torrent in your download client.");
+    expect(html).toContain("Download error. Check the torrent in your download client.");
     expect(html).not.toContain("Some odd operator message");
   });
 });

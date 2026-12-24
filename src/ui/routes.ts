@@ -71,7 +71,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
         "Dashboard",
         "/",
         200,
-        "Contact sheet of the library",
+        "Overview of the library",
       ),
     )
     .get("/calendar", ({ request }): Response => {
@@ -107,7 +107,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
         "Calendar",
         "/calendar",
         200,
-        view === "week" ? "This week's transmissions" : "Month at a glance",
+        view === "week" ? "Episodes and albums by week" : "Month at a glance",
       );
     })
     .get("/history", ({ request }): Response => {

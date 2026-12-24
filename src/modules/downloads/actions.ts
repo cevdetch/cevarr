@@ -78,7 +78,7 @@ function retriedMessage(results: readonly RetryResult[], failed: number): string
   const grabbed = results.filter((result) => result.grabbed).length;
   const queued = results.filter((result) => !result.grabbed && result.reason === null).length;
   const total = results.length + failed;
-  const start = `Retried ${counted(total)} — ${String(grabbed)} grabbed a replacement release`;
+  const start = `Retried ${counted(total)}: ${String(grabbed)} grabbed a replacement release`;
   return grabbed === total
     ? `${start}.`
     : `${start}, ${String(queued)} queued for another attempt, ${String(total - grabbed - queued)} could not be grabbed now.`;

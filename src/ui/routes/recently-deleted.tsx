@@ -75,7 +75,7 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
           <span class="section-head__meta">13 / safety net</span>
         </div>
         <p class="text-muted">
-          Changes made in the last 15 minutes can be undone here — deletions, pauses, resumes and
+          Changes made in the last 15 minutes can be undone here: deletions, pauses, resumes and
           retries. Undo is available until restart; after a restart, or once a change is older than
           15 minutes, it can no longer be recovered from this page.
         </p>

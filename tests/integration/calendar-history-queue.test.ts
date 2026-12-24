@@ -1,5 +1,6 @@
 /* eslint-disable import/max-dependencies -- integration test composes a full app */
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { formatDateTime } from "../../src/ui/html";
 import {
   APP_SETTINGS,
   createApp,
@@ -152,6 +153,7 @@ function testConfig(directory: string, activeIds: readonly string[]): AppConfig 
 function bootAll(options?: { readonly downloadsService?: DownloadService }): {
   app: ReturnType<typeof createApp>;
   db: TestDatabase["db"];
+  settings: ReturnType<typeof createSettingsService>;
 } {
   const database = createTestDatabase("cevarr-operational-");
   databases.push(database);
@@ -236,7 +238,7 @@ function bootAll(options?: { readonly downloadsService?: DownloadService }): {
     }),
   );
 
-  return { app, db: database.db };
+  return { app, db: database.db, settings };
 }
 
 describe("calendar, history, and queue retry", () => {
@@ -565,7 +567,7 @@ describe("calendar, history, and queue retry", () => {
     expect(html).not.toContain("No history events recorded.");
     expect(html).toContain("Showing 0–0 of 0 · page 1 of 1");
     expect(html).toContain('href="/history"');
-    expect(html).toContain("Show all 1 events");
+    expect(html).toContain("Show all 1 event");
 
     const reset = await app.handle(new Request("http://localhost/history"));
     const resetHtml = await reset.text();
@@ -1041,7 +1043,7 @@ describe("calendar, history, and queue retry", () => {
     expect(response.status).toBe(200);
     const html = await response.text();
 
-    expect(html).toContain("Download error — check the torrent in your download client.");
+    expect(html).toContain("Download error. Check the torrent in your download client.");
     expect(html).not.toContain("Some odd operator message");
     expect(downloads.findDownload(1)?.error).toBe("Some odd operator message");
   });
@@ -1094,7 +1096,7 @@ describe("calendar, history, and queue retry", () => {
     expect(source).toContain("data-badge-status");
     expect(source).toContain("badge badge--");
     expect(source).toContain("(last check ok)");
-    expect(source).toContain("(check failed — retrying)");
+    expect(source).toContain("(check failed, retrying)");
     expect(source).not.toContain('"Queue refreshed."');
     expect(source).toContain("pollFailed");
     // Row-set honesty: payload id-set projected onto the active filter's
@@ -2414,5 +2416,119 @@ describe("queue status at a glance", () => {
     expect(html).toMatch(/<a href="\/queue" data-field="title">\s*failed Release/u);
     const source = await Bun.file("public/js/app.js").text();
     expect(source).toContain("row.querySelector('[data-field=\"title\"]')");
+  });
+});
+
+async function htmlOf(app: ReturnType<typeof createApp>, address: string): Promise<string> {
+  const response = await app.handle(new Request(`http://localhost${address}`));
+  return response.text();
+}
+
+function seedTitle(db: TestDatabase["db"], module: "movies" | "tv", title: string): number {
+  return createLibraryRepository(db).upsertItem({
+    module,
+    type: module === "tv" ? "series" : "movie",
+    title,
+    sortTitle: title,
+    year: 2020,
+    overview: "",
+    posterPath: "",
+    provider: "tmdb",
+    providerId: title,
+    monitor: true,
+    rootFolderId: null,
+    folderPath: "",
+  }).id;
+}
+
+describe("calendar week label", () => {
+  test.each([
+    ["2026-09-23", "21 Sept", "27 Sept"],
+    ["2026-12-31", "28 Dec", "3 Jan"],
+    ["2027-01-03", "28 Dec", "3 Jan"],
+  ])("names the days shown for %s", async (date, first, last) => {
+    const { app } = bootAll();
+
+    const html = await htmlOf(app, `/calendar?date=${date}`);
+
+    expect(html).toContain(`<span class="section-head__meta">${first} – ${last}</span>`);
+    const columns = [...html.matchAll(/aria-label="\w{3} (?<day>\d+ \w+)"/gu)];
+    expect([columns[0]?.groups?.day, columns.at(-1)?.groups?.day]).toEqual([first, last]);
+  });
+});
+
+describe("dates, events and titles as they are read", () => {
+  test("the queue gives the grab time in the configured time zone", async () => {
+    const { app, db, settings } = bootAll();
+    seedQueueStatuses(db);
+    settings.set("general.timezone", "Pacific/Kiritimati");
+    const [download] = createDownloadRepository(db).listDownloads();
+    const local = formatDateTime(download?.grabbedAt, "Pacific/Kiritimati");
+
+    const html = await queueHtml(app);
+
+    expect(local).not.toBe(formatDateTime(download?.grabbedAt));
+    expect(html).toContain(local);
+    expect(html).toContain('data-timezone="Pacific/Kiritimati"');
+  });
+
+  test("history and recent activity name events in words", async () => {
+    const { app, db } = bootAll();
+    const itemId = seedTitle(db, "movies", "The Movie");
+    createDownloadRepository(db).createHistory({
+      itemId,
+      episodeId: null,
+      eventType: "grab",
+      data: {},
+    });
+
+    const history = await htmlOf(app, "/history");
+    const detail = await htmlOf(app, `/movies/${String(itemId)}`);
+    const dashboard = await htmlOf(app, "/");
+
+    for (const html of [history, detail]) {
+      expect(html).toMatch(/data-badge-status="grab">\s*Grabbed\s*<\/span>/u);
+    }
+    expect(history).toContain("1 event<");
+    expect(dashboard).toContain('<span class="table__sub">Grabbed</span>');
+  });
+
+  test.each(["movies", "tv"] as const)("a %s page names its title once", async (module) => {
+    const { app, db } = bootAll();
+    const itemId = seedTitle(db, module, "Only Once");
+
+    const html = await htmlOf(app, `/${module}/${String(itemId)}`);
+
+    expect(html).toMatch(/<h1 class="page-head__title">Only Once \(2020\)<\/h1>/u);
+    expect(html).not.toMatch(/<h2[^>]*>\s*Only Once/u);
+    expect(html).not.toContain("/ FRAME");
+  });
+
+  test("a movie page gives the release date in words", async () => {
+    const { app, db } = bootAll();
+    const itemId = seedTitle(db, "movies", "Dated");
+    createLibraryRepository(db).upsertMovie(itemId, {
+      itemId,
+      runtime: 90,
+      releaseDate: "1964-05-17",
+      studio: "",
+      certification: "",
+    });
+
+    const html = await htmlOf(app, `/movies/${String(itemId)}`);
+
+    expect(html).toContain('<time datetime="1964-05-17">17 May 1964</time>');
+  });
+
+  test("search counts one match as one", async () => {
+    const { app, db } = bootAll();
+    seedTitle(db, "movies", "Solitary");
+
+    const html = await htmlOf(app, "/search?q=Solitary");
+
+    expect(html).toContain("1 match<");
+    expect(html).not.toContain("1 matches");
+    expect(html).not.toContain("both modules");
+    expect(html).not.toMatch(/>\s*Film\s*</u);
   });
 });

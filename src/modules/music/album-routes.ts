@@ -116,7 +116,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         query: grabDecision.queries(item)[0] ?? item.title,
         waiting: downloads.listDownloads({ itemId: item.id, status: "completed" }),
       });
-      return show(body, item.title);
+      return show(body, item.year === null ? item.title : `${item.title} (${String(item.year)})`);
     })
     .get("/music/:id/cover", async ({ params, request, server }): Promise<Response> => {
       waitFor(server, request);

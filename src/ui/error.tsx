@@ -8,7 +8,7 @@ export function errorPage(title: string, message: string, status: number): strin
           <span class="brand__mark" aria-hidden="true"></span>
           <span>Cevarr</span>
         </div>
-        <p class="auth__kicker">Frame {String(status)}</p>
+        <p class="auth__kicker">Error {String(status)}</p>
         <h1 class="auth__title">{escapeHtml(title)}</h1>
         <p class="error-message">{escapeHtml(message)}</p>
         <div class="form__actions">
