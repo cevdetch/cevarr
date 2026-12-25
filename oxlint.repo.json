@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
+  // The whole repo passes this list; changed lines meet all of .oxlintrc.json. These rules still have
+  // older findings. Remove a line here once its findings are fixed.
+  "extends": ["./.oxlintrc.json"],
+  "settings": { "jsx-a11y": { "attributes": { "for": ["for"] } } },
+  "rules": {
+    "complexity": "off",
+    "import/consistent-type-specifier-style": "off",
+    "jsx-a11y/control-has-associated-label": "off",
+    "jsx-a11y/heading-has-content": "off",
+    "jsx-a11y/role-supports-aria-props": "off",
+    "max-depth": "off",
+    "max-lines": "off",
+    "max-lines-per-function": "off",
+    "max-statements": "off",
+    "no-useless-assignment": "off",
+    "sort-imports": "off",
+    "typescript/dot-notation": "off",
+    "typescript/explicit-function-return-type": "off",
+    "typescript/prefer-optional-chain": "off",
+    "typescript/prefer-readonly-parameter-types": "off",
+    "unicorn/prefer-string-raw": "off"
+  }
+}
