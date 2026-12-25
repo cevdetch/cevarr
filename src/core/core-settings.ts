@@ -9,6 +9,7 @@ export interface CoreSettings {
   /** Language of descriptions, by the code TMDB takes. */
   readonly metadataLanguage: string;
   readonly musicbrainzContact: string;
+  readonly openLibraryContact: string;
   readonly importMode: ImportMode;
   /** Null for the built-in naming. */
   readonly importTemplate: string | null;
@@ -54,6 +55,7 @@ export function readCoreSettings(settings: SettingsService): CoreSettings {
     timezone: text("general.timezone", isTimezone),
     metadataLanguage: text("metadata.language", isMetadataLanguage),
     musicbrainzContact: text("metadata.musicbrainzContact"),
+    openLibraryContact: text("metadata.openLibraryContact"),
     importMode: IMPORT_MODES.find((mode) => mode === importMode) ?? "hardlink",
     importTemplate: text("imports.template") || null,
     autoImport: isOn("downloads.autoImport"),
