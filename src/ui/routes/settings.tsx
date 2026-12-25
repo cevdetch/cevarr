@@ -356,6 +356,50 @@ export function metadataSettings(settings: SettingsService): string {
   );
 }
 
+/** A rejected add: the reason, and what was typed. */
+export interface AddAttempt {
+  readonly error: string;
+  readonly values: Readonly<Record<string, string>>;
+}
+
+/** The add form below a list, open while the list is empty or after a rejected add. */
+function addPanel(options: {
+  readonly label: string;
+  readonly empty: boolean;
+  readonly attempt: AddAttempt | undefined;
+  readonly form: string;
+}): string {
+  const { label, empty, attempt, form } = options;
+  return asString(
+    <details class="settings-add mt-4" open={empty || attempt !== undefined}>
+      <summary class="button settings-add__toggle">{label}</summary>
+      {attempt === undefined ? (
+        ""
+      ) : (
+        <p class="form__error mt-4" role="alert">
+          {escapeHtml(attempt.error)}
+        </p>
+      )}
+      {form}
+    </details>,
+  );
+}
+
+function typed(attempt: AddAttempt | undefined, name: string): string {
+  return escapeHtml(attempt?.values[name] ?? "");
+}
+
+function enabledButton(action: string, enabled: boolean): string {
+  return asString(
+    <form method="post" action={action}>
+      <input type="hidden" name="enabled" value={String(!enabled)} />
+      <button type="submit" class="button button--small">
+        {enabled ? "Disable" : "Enable"}
+      </button>
+    </form>,
+  );
+}
+
 /** The libraries an indexer is searched for, in the words of the scope field. */
 function scopeLabel(scope: string): string {
   return isLibraryModule(scope) ? `${libraryFor(scope).longLabel} only` : "All libraries";
@@ -371,7 +415,14 @@ function testStatus(lastTestOk: boolean | null): string {
   return asString(<span class="text-error">Last test failed</span>);
 }
 
-export function indexersSettings(db: Database, logger: Logger, settings: SettingsService): string {
+export function indexersSettings(options: {
+  readonly db: Database;
+  readonly logger: Logger;
+  readonly settings: SettingsService;
+  readonly attempt?: AddAttempt;
+}): string {
+  const { db, logger, settings, attempt } = options;
+  const { timezone } = readCoreSettings(settings);
   const registry = createIndexerRegistry(db, logger, settings);
   const indexers = registry.list();
   const rows = indexers
@@ -391,15 +442,25 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
           </td>
           <td>{escapeHtml(scopeLabel(indexer.mediaScope))}</td>
           <td>{String(indexer.priority)}</td>
-          <td>{testStatus(indexer.lastTestOk)}</td>
+          <td>
+            {testStatus(indexer.lastTestOk)}
+            {indexer.lastTestedAt === null
+              ? undefined
+              : asString(
+                  <span class="table__sub">
+                    {escapeHtml(formatDateTime(indexer.lastTestedAt, timezone))}
+                  </span>,
+                )}
+          </td>
           <td class="table__actions">
-            <div class="flex gap-2">
+            <div class="flex gap-2 flex-wrap">
               <a
                 class="button button--small"
                 href={`/settings/indexers/${String(indexer.id)}/edit`}
               >
                 Edit
               </a>
+              {enabledButton(`/settings/indexers/${String(indexer.id)}/enabled`, indexer.enabled)}
               <form method="post" action={`/settings/indexers/${String(indexer.id)}/test`}>
                 <button type="submit" class="button button--small">
                   Test
@@ -431,78 +492,6 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
         searched for. Priority breaks ties when several indexers return the same release; the higher
         number wins.
       </p>
-      <form method="post" action="/settings/indexers" class="form form--wide mt-4">
-        <div class="form__field">
-          <label class="form__label" for="indexer-name">
-            Name
-          </label>
-          <input
-            id="indexer-name"
-            name="name"
-            class="form__control"
-            required
-            placeholder="e.g. My tracker"
-          />
-        </div>
-        <div class="form__field">
-          <label class="form__label" for="indexer-url">
-            Torznab URL
-          </label>
-          <input
-            id="indexer-url"
-            name="url"
-            class="form__control"
-            type="url"
-            required
-            placeholder="https://tracker.example/api"
-          />
-        </div>
-        <div class="form__field">
-          <label class="form__label" for="indexer-api-key">
-            API key
-          </label>
-          <input
-            id="indexer-api-key"
-            name="apiKey"
-            class="form__control"
-            type="password"
-            autocomplete="off"
-          />
-        </div>
-        <div class="form__field">
-          <label class="form__label" for="indexer-scope">
-            Scope
-          </label>
-          <select id="indexer-scope" name="mediaScope" class="form__control">
-            <option value="both">All libraries</option>
-            {LIBRARY_MODULES.map((module) =>
-              asString(<option value={module}>{`${libraryFor(module).longLabel} only`}</option>),
-            )}
-          </select>
-        </div>
-        <div class="form__field">
-          <label class="form__label" for="indexer-priority">
-            Priority
-          </label>
-          <input
-            id="indexer-priority"
-            name="priority"
-            class="form__control"
-            type="number"
-            min="0"
-            max="100"
-            value="0"
-          />
-          <p class="form__hint">
-            Higher numbers win ties. Leave at zero unless you run several indexers.
-          </p>
-        </div>
-        <div class="form__actions">
-          <button type="submit" class="button button--primary">
-            Add indexer
-          </button>
-        </div>
-      </form>
       <div class="table-wrap">
         <table class="table mt-4">
           <thead>
@@ -511,7 +500,7 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
               <th>State</th>
               <th>Scope</th>
               <th>Priority</th>
-              <th>Health</th>
+              <th>Last check</th>
               <th></th>
             </tr>
           </thead>
@@ -528,11 +517,100 @@ export function indexersSettings(db: Database, logger: Logger, settings: Setting
           </tbody>
         </table>
       </div>
+      {addPanel({
+        label: "Add an indexer",
+        empty: indexers.length === 0,
+        attempt,
+        form: asString(
+          <form method="post" action="/settings/indexers" class="form form--wide mt-4">
+            <div class="form__field">
+              <label class="form__label" for="indexer-name">
+                Name
+              </label>
+              <input
+                id="indexer-name"
+                name="name"
+                class="form__control"
+                required
+                value={typed(attempt, "name")}
+                placeholder="e.g. My tracker"
+              />
+            </div>
+            <div class="form__field">
+              <label class="form__label" for="indexer-url">
+                Torznab URL
+              </label>
+              <input
+                id="indexer-url"
+                name="url"
+                class="form__control"
+                type="url"
+                required
+                value={typed(attempt, "url")}
+                placeholder="https://tracker.example/api"
+              />
+            </div>
+            <div class="form__field">
+              <label class="form__label" for="indexer-api-key">
+                API key
+              </label>
+              <input
+                id="indexer-api-key"
+                name="apiKey"
+                class="form__control"
+                type="password"
+                autocomplete="off"
+              />
+            </div>
+            <div class="form__field">
+              <label class="form__label" for="indexer-scope">
+                Scope
+              </label>
+              <select id="indexer-scope" name="mediaScope" class="form__control">
+                <option value="both">All libraries</option>
+                {LIBRARY_MODULES.map((module) =>
+                  asString(
+                    <option value={module} selected={attempt?.values.mediaScope === module}>
+                      {`${libraryFor(module).longLabel} only`}
+                    </option>,
+                  ),
+                )}
+              </select>
+            </div>
+            <div class="form__field">
+              <label class="form__label" for="indexer-priority">
+                Priority
+              </label>
+              <input
+                id="indexer-priority"
+                name="priority"
+                class="form__control"
+                type="number"
+                min="0"
+                max="100"
+                value={attempt === undefined ? "0" : typed(attempt, "priority")}
+              />
+              <p class="form__hint">
+                Higher numbers win ties. Leave at zero unless you run several indexers.
+              </p>
+            </div>
+            <div class="form__actions">
+              <button type="submit" class="button button--primary">
+                Add indexer
+              </button>
+            </div>
+          </form>,
+        ),
+      })}
     </article>,
   );
 }
 
-export function downloadClientsSettings(db: Database, settings: SettingsService): string {
+export function downloadClientsSettings(
+  db: Database,
+  settings: SettingsService,
+  attempt?: AddAttempt,
+): string {
   const repository = createDownloadRepository(db);
   const clients = repository.listDownloadClients();
   const { autoImport, defaultClientId, delayMinutes, removeTorrentAfterImport } =
@@ -583,6 +661,10 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
                   </button>
                 </form>
               )}
+              {enabledButton(
+                `/settings/download-clients/${String(client.id)}/enabled`,
+                client.enabled,
+              )}
               <form method="post" action={`/settings/download-clients/${String(client.id)}/test`}>
                 <button type="submit" class="button button--small">
                   Test
@@ -614,6 +696,129 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
         label downloads, and map its remote download path to a path this machine can read for
         automatic import.
       </p>
+      <div class="table-wrap">
+        <table class="table mt-4">
+          <thead>
+            <tr>
+              <th>Client</th>
+              <th>Base URL</th>
+              <th>Categories / paths</th>
+              <th>Default</th>
+              <th>State</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td colspan="6" class="text-muted">
+                  No download clients configured.
+                </td>
+              </tr>
+            ) : (
+              rows
+            )}
+          </tbody>
+        </table>
+      </div>
+      {addPanel({
+        label: "Add a download client",
+        empty: clients.length === 0,
+        attempt,
+        form: asString(
+          <form method="post" action="/settings/download-clients" class="form form--wide mt-4">
+            <div class="form__field">
+              <label class="form__label" for="download-client-name">
+                Name
+              </label>
+              <input
+                id="download-client-name"
+                name="name"
+                class="form__control"
+                required
+                value={typed(attempt, "name")}
+                placeholder="e.g. qBittorrent"
+              />
+            </div>
+            <div class="form__field">
+              <label class="form__label" for="download-client-base-url">
+                Base URL
+              </label>
+              <input
+                id="download-client-base-url"
+                name="baseUrl"
+                class="form__control"
+                type="url"
+                required
+                value={typed(attempt, "baseUrl")}
+                placeholder="http://localhost:8080"
+              />
+            </div>
+            <div class="form__field">
+              <label class="form__label" for="download-client-username">
+                Username
+              </label>
+              <input
+                id="download-client-username"
+                name="username"
+                class="form__control"
+                autocomplete="off"
+                value={typed(attempt, "username")}
+              />
+            </div>
+            <div class="form__field">
+              <label class="form__label" for="download-client-password">
+                Password
+              </label>
+              <input
+                id="download-client-password"
+                name="password"
+                class="form__control"
+                type="password"
+                autocomplete="new-password"
+              />
+            </div>
+            {categoryFields(
+              LIBRARY_MODULES.map((module) => ({
+                module,
+                category: attempt?.values[categoryField(module)] ?? "",
+              })),
+            )}
+            <div class="form__field">
+              <label class="form__label" for="download-client-remote-path">
+                Remote download path
+              </label>
+              <input
+                id="download-client-remote-path"
+                name="remotePath"
+                class="form__control"
+                placeholder="/downloads"
+                value={typed(attempt, "remotePath")}
+              />
+              <p class="form__hint">The path qBittorrent reports, e.g. its /downloads mount.</p>
+            </div>
+            <div class="form__field">
+              <label class="form__label" for="download-client-local-path">
+                Local download path
+              </label>
+              <input
+                id="download-client-local-path"
+                name="localPath"
+                class="form__control"
+                placeholder="/data/downloads"
+                value={typed(attempt, "localPath")}
+              />
+              <p class="form__hint">Where Cevarr sees the same files, used for automatic import.</p>
+            </div>
+            <div class="form__actions">
+              <button type="submit" class="button button--primary">
+                Add client
+              </button>
+            </div>
+          </form>,
+        ),
+      })}
+      <h3 class="card__title mt-4">Options</h3>
       <form method="post" action="/settings/download-clients/auto-import" class="form mt-4">
         <div class="form__field">
           <label class="checkbox" for="download-client-auto-import">
@@ -626,7 +831,8 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
             <span>Import completed downloads automatically</span>
           </label>
           <p class="form__hint">
-            Uses the path mapping below to find finished files, then moves them into the library.
+            Uses the path mapping of the client to find finished files, then imports them into the
+            library.
           </p>
         </div>
         <div class="form__field">
@@ -669,111 +875,6 @@ export function downloadClientsSettings(db: Database, settings: SettingsService)
           </button>
         </div>
       </form>
-      <form method="post" action="/settings/download-clients" class="form form--wide mt-4">
-        <div class="form__field">
-          <label class="form__label" for="download-client-name">
-            Name
-          </label>
-          <input
-            id="download-client-name"
-            name="name"
-            class="form__control"
-            required
-            placeholder="e.g. qBittorrent"
-          />
-        </div>
-        <div class="form__field">
-          <label class="form__label" for="download-client-base-url">
-            Base URL
-          </label>
-          <input
-            id="download-client-base-url"
-            name="baseUrl"
-            class="form__control"
-            type="url"
-            required
-            placeholder="http://localhost:8080"
-          />
-        </div>
-        <div class="form__field">
-          <label class="form__label" for="download-client-username">
-            Username
-          </label>
-          <input
-            id="download-client-username"
-            name="username"
-            class="form__control"
-            autocomplete="off"
-          />
-        </div>
-        <div class="form__field">
-          <label class="form__label" for="download-client-password">
-            Password
-          </label>
-          <input
-            id="download-client-password"
-            name="password"
-            class="form__control"
-            type="password"
-            autocomplete="new-password"
-          />
-        </div>
-        {categoryFields([])}
-        <div class="form__field">
-          <label class="form__label" for="download-client-remote-path">
-            Remote download path
-          </label>
-          <input
-            id="download-client-remote-path"
-            name="remotePath"
-            class="form__control"
-            placeholder="/downloads"
-          />
-          <p class="form__hint">The path qBittorrent reports, e.g. its /downloads mount.</p>
-        </div>
-        <div class="form__field">
-          <label class="form__label" for="download-client-local-path">
-            Local download path
-          </label>
-          <input
-            id="download-client-local-path"
-            name="localPath"
-            class="form__control"
-            placeholder="/data/downloads"
-          />
-          <p class="form__hint">Where Cevarr sees the same files, used for automatic import.</p>
-        </div>
-        <div class="form__actions">
-          <button type="submit" class="button button--primary">
-            Add client
-          </button>
-        </div>
-      </form>
-      <div class="table-wrap">
-        <table class="table mt-4">
-          <thead>
-            <tr>
-              <th>Client</th>
-              <th>Base URL</th>
-              <th>Categories / paths</th>
-              <th>Default</th>
-              <th>State</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 ? (
-              <tr>
-                <td colspan="6" class="text-muted">
-                  No download clients configured.
-                </td>
-              </tr>
-            ) : (
-              rows
-            )}
-          </tbody>
-        </table>
-      </div>
     </article>,
   );
 }
@@ -1045,7 +1146,7 @@ function cutoffName({ qualities, cutoff }: QualityProfile): string {
   return quality === undefined ? "" : qualityName(quality);
 }
 
-export function qualityProfilesSettings(db: Database): string {
+export function qualityProfilesSettings(db: Database, attempt?: AddAttempt): string {
   const repository = createReleasesRepository(db);
   const profiles = repository.listQualityProfiles();
   const rows = profiles
@@ -1092,35 +1193,6 @@ export function qualityProfilesSettings(db: Database): string {
         quality cutoff stops upgrades once a file reaches that quality. A release below it is
         grabbed on its own only when there is no file, after its delay if it has one.
       </p>
-      <form method="post" action="/settings/quality-profiles" class="form form--wide mt-4">
-        <div class="form__field">
-          <label class="form__label" for="quality-profile-name">
-            Name
-          </label>
-          <input
-            id="quality-profile-name"
-            name="name"
-            class="form__control"
-            required
-            placeholder="e.g. TV Standard"
-          />
-        </div>
-        <div class="form__field">
-          <label class="form__label" for="quality-profile-media-type">
-            Media type
-          </label>
-          <select id="quality-profile-media-type" name="mediaType" class="form__control" required>
-            {LIBRARY_MODULES.map((module) =>
-              asString(<option value={module}>{libraryFor(module).longLabel}</option>),
-            )}
-          </select>
-        </div>
-        <div class="form__actions">
-          <button type="submit" class="button button--primary">
-            Create profile
-          </button>
-        </div>
-      </form>
       <div class="table-wrap">
         <table class="table mt-4">
           <thead>
@@ -1145,6 +1217,52 @@ export function qualityProfilesSettings(db: Database): string {
           </tbody>
         </table>
       </div>
+      {addPanel({
+        label: "Add a quality profile",
+        empty: profiles.length === 0,
+        attempt,
+        form: asString(
+          <form method="post" action="/settings/quality-profiles" class="form form--wide mt-4">
+            <div class="form__field">
+              <label class="form__label" for="quality-profile-name">
+                Name
+              </label>
+              <input
+                id="quality-profile-name"
+                name="name"
+                class="form__control"
+                required
+                value={typed(attempt, "name")}
+                placeholder="e.g. TV Standard"
+              />
+            </div>
+            <div class="form__field">
+              <label class="form__label" for="quality-profile-media-type">
+                Media type
+              </label>
+              <select
+                id="quality-profile-media-type"
+                name="mediaType"
+                class="form__control"
+                required
+              >
+                {LIBRARY_MODULES.map((module) =>
+                  asString(
+                    <option value={module} selected={attempt?.values.mediaType === module}>
+                      {libraryFor(module).longLabel}
+                    </option>,
+                  ),
+                )}
+              </select>
+            </div>
+            <div class="form__actions">
+              <button type="submit" class="button button--primary">
+                Create profile
+              </button>
+            </div>
+          </form>,
+        ),
+      })}
     </article>,
   );
 }
@@ -1228,6 +1346,18 @@ function customFormatConditionRow(row: CustomFormatFormRow, index: number): stri
   );
 }
 
+/** The condition rows typed into a rejected add. */
+function attemptedConditions(attempt: AddAttempt | undefined): CustomFormatFormRow[] {
+  if (attempt === undefined) {
+    return [];
+  }
+  return Array.from({ length: 4 }, (_, index) => ({
+    field: attempt.values[`field_${String(index)}`] ?? "",
+    operator: attempt.values[`operator_${String(index)}`] ?? "is",
+    value: typed(attempt, `value_${String(index)}`),
+  }));
+}
+
 /** Name + condition rows shared by the create form and the edit page. Always padded so blank rows are available for new conditions. */
 export function customFormatFormFields(
   rows: readonly CustomFormatFormRow[],
@@ -1271,7 +1401,7 @@ export function customFormatFormFields(
   );
 }
 
-export function customFormatsSettings(db: Database): string {
+export function customFormatsSettings(db: Database, attempt?: AddAttempt): string {
   const repository = createReleasesRepository(db);
   const formats = repository.listCustomFormats();
   const rows = formats
@@ -1326,14 +1456,6 @@ export function customFormatsSettings(db: Database): string {
         it a score on a quality profile: releases matching the format get that score added, and
         higher scores rank first between releases of equal quality.
       </p>
-      <form method="post" action="/settings/custom-formats" class="form form--wide mt-4">
-        {customFormatFormFields([], null)}
-        <div class="form__actions">
-          <button type="submit" class="button button--primary">
-            Create format
-          </button>
-        </div>
-      </form>
       <div class="table-wrap">
         <table class="table mt-4">
           <thead>
@@ -1356,11 +1478,26 @@ export function customFormatsSettings(db: Database): string {
           </tbody>
         </table>
       </div>
+      {addPanel({
+        label: "Add a custom format",
+        empty: formats.length === 0,
+        attempt,
+        form: asString(
+          <form method="post" action="/settings/custom-formats" class="form form--wide mt-4">
+            {customFormatFormFields(attemptedConditions(attempt), typed(attempt, "name"))}
+            <div class="form__actions">
+              <button type="submit" class="button button--primary">
+                Create format
+              </button>
+            </div>
+          </form>,
+        ),
+      })}
     </article>,
   );
 }
 
-export function rootFoldersSettings(db: Database): string {
+export function rootFoldersSettings(db: Database, attempt?: AddAttempt): string {
   const repository = createLibraryRepository(db);
   const folders = LIBRARY_MODULES.flatMap((module) => repository.findRootFolders(module));
   const rows = folders
@@ -1403,36 +1540,6 @@ export function rootFoldersSettings(db: Database): string {
         Root folders are the top-level directories Cevarr scans and imports into. Add one per
         module, or several when your library spans disks.
       </p>
-      <form method="post" action="/settings/root-folders" class="form form--wide mt-4">
-        <div class="form__field">
-          <label class="form__label" for="root-folder-module">
-            Module
-          </label>
-          <select id="root-folder-module" name="module" class="form__control" required>
-            {NAV_ORDER_MODULES.map((module) =>
-              asString(<option value={module}>{libraryFor(module).longLabel}</option>),
-            )}
-          </select>
-        </div>
-        <div class="form__field">
-          <label class="form__label" for="root-folder-path">
-            Absolute path
-          </label>
-          <input
-            id="root-folder-path"
-            name="path"
-            class="form__control"
-            required
-            placeholder="/data/media/tv"
-          />
-          <p class="form__hint">Must be a directory this container can read and write.</p>
-        </div>
-        <div class="form__actions">
-          <button type="submit" class="button button--primary">
-            Add folder
-          </button>
-        </div>
-      </form>
       <div class="table-wrap">
         <table class="table mt-4">
           <thead>
@@ -1456,6 +1563,48 @@ export function rootFoldersSettings(db: Database): string {
           </tbody>
         </table>
       </div>
+      {addPanel({
+        label: "Add a root folder",
+        empty: folders.length === 0,
+        attempt,
+        form: asString(
+          <form method="post" action="/settings/root-folders" class="form form--wide mt-4">
+            <div class="form__field">
+              <label class="form__label" for="root-folder-module">
+                Module
+              </label>
+              <select id="root-folder-module" name="module" class="form__control" required>
+                {NAV_ORDER_MODULES.map((module) =>
+                  asString(
+                    <option value={module} selected={attempt?.values.module === module}>
+                      {libraryFor(module).longLabel}
+                    </option>,
+                  ),
+                )}
+              </select>
+            </div>
+            <div class="form__field">
+              <label class="form__label" for="root-folder-path">
+                Absolute path
+              </label>
+              <input
+                id="root-folder-path"
+                name="path"
+                class="form__control"
+                required
+                value={typed(attempt, "path")}
+                placeholder="/data/media/tv"
+              />
+              <p class="form__hint">Must be a directory this container can read and write.</p>
+            </div>
+            <div class="form__actions">
+              <button type="submit" class="button button--primary">
+                Add folder
+              </button>
+            </div>
+          </form>,
+        ),
+      })}
     </article>,
   );
 }
@@ -1704,6 +1853,7 @@ export function settingsSection(options: {
   readonly logger: Logger;
   /** The page of a section that has a long list. */
   readonly page?: number;
+  readonly attempt?: AddAttempt;
 }): string {
   switch (options.section) {
     case "general": {
@@ -1713,19 +1863,19 @@ export function settingsSection(options: {
       return metadataSettings(options.settings);
     }
     case "indexers": {
-      return indexersSettings(options.db, options.logger, options.settings);
+      return indexersSettings(options);
     }
     case "download-clients": {
-      return downloadClientsSettings(options.db, options.settings);
+      return downloadClientsSettings(options.db, options.settings, options.attempt);
     }
     case "quality-profiles": {
-      return qualityProfilesSettings(options.db);
+      return qualityProfilesSettings(options.db, options.attempt);
     }
     case "custom-formats": {
-      return customFormatsSettings(options.db);
+      return customFormatsSettings(options.db, options.attempt);
     }
     case "root-folders": {
-      return rootFoldersSettings(options.db);
+      return rootFoldersSettings(options.db, options.attempt);
     }
     case "jobs": {
       return jobsSettings(options.jobs, readCoreSettings(options.settings).timezone);
@@ -1757,13 +1907,14 @@ export function settingsPage(options: {
   readonly jobs?: JobsBridge;
   readonly logger: Logger;
   readonly page?: number;
+  readonly attempt?: AddAttempt;
 }): string {
-  const { section, settings, modules, db, jobs, logger, page } = options;
+  const { section, settings, modules, db, jobs, logger, page, attempt } = options;
   return asString(
     <div class="settings">
       {sectionNav(section)}
       <div class="settings__panel">
-        {settingsSection({ section, settings, modules, db, jobs, logger, page })}
+        {settingsSection({ section, settings, modules, db, jobs, logger, page, attempt })}
       </div>
     </div>,
   );

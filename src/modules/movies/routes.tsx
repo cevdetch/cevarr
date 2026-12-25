@@ -29,6 +29,9 @@ import {
   movieDetailPage,
 } from "./views";
 
+const ADD_TRAIL = [{ href: libraryFor("movies").basePath, label: libraryFor("movies").longLabel }];
+const CONFIGURE_TRAIL = [...ADD_TRAIL, { href: "/movies/add", label: "Add movie" }];
+
 const PAGE_SIZE = 25;
 
 export function moviesRoutes(context: MoviesDeps): AnyElysia {
@@ -59,6 +62,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
             title: item.title,
             year: item.year,
             status: item.status,
+            failed: item.failed,
             monitor: item.monitor,
             quality: item.quality,
             mediaFileId: item.mediaFileId,
@@ -67,6 +71,8 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           limit: PAGE_SIZE,
           offset,
           error: null,
+          clients: context.downloads.listDownloadClients(),
+          selected: url.searchParams.getAll("selected"),
         });
         return htmlPage(body, {
           title: "Movies",
@@ -101,6 +107,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         return htmlPage(movieAddPage(context.settings.mask("metadata.tmdbApiKey") ?? "", query), {
           title: "Add movie",
           active: "/movies/add",
+          crumb: ADD_TRAIL,
           settings: context.settings,
         });
       }
@@ -114,6 +121,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         return htmlPage(addErrorPage(tmdbSearchFailure(error), query.trim()), {
           title: "Add movie",
           active: "/movies/add",
+          crumb: ADD_TRAIL,
           settings: context.settings,
         });
       }
@@ -177,6 +185,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       return htmlPage(body, {
         title: "Add movie",
         active: "/movies/add",
+        crumb: ADD_TRAIL,
         settings: context.settings,
       });
     })
@@ -204,6 +213,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         return htmlPage(addErrorPage("TMDB lookup failed."), {
           title: "Configure movie",
           active: "/movies/add",
+          crumb: CONFIGURE_TRAIL,
           settings: context.settings,
         });
       }
@@ -229,6 +239,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       return htmlPage(body, {
         title: "Configure movie",
         active: "/movies/add",
+        crumb: CONFIGURE_TRAIL,
         settings: context.settings,
       });
     })
@@ -270,6 +281,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         return htmlPage(body, {
           title: "Configure movie",
           active: "/movies/add",
+          crumb: CONFIGURE_TRAIL,
           settings: context.settings,
         });
       }
@@ -293,6 +305,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         return htmlPage(addErrorPage("TMDB lookup failed."), {
           title: "Configure movie",
           active: "/movies/add",
+          crumb: CONFIGURE_TRAIL,
           settings: context.settings,
         });
       }
@@ -406,6 +419,11 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         timezone: timezoneOf(context.settings),
         lastSearch: lastSearches(context.db, itemId).item,
         blocked: blockedImports(context.downloads, itemId),
+        downloads:
+          createWanted({ db: context.db, settings: context.settings })
+            .downloads([itemId])
+            .get(itemId) ?? [],
+        clients: context.downloads.listDownloadClients(),
       });
       return htmlPage(body, {
         title:

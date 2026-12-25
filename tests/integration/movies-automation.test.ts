@@ -119,6 +119,20 @@ const release = {
   link: "magnet:?xt=urn:btih:5555555555555555555555555555555555555555",
 };
 
+/** Nothing is searched for without an enabled download client. */
+function addClient(harness: Harness): void {
+  createDownloadRepository(harness.db).createDownloadClient({
+    name: "Client",
+    baseUrl: "http://client.test",
+    username: "u",
+    password: "p",
+    type: "qbittorrent",
+    categoryMap: [],
+    pathMapping: [],
+    enabled: true,
+  });
+}
+
 function movieService(
   harness: Harness,
   results: readonly (typeof release)[],
@@ -127,6 +141,7 @@ function movieService(
     enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
     search: async () => results,
   } as unknown as IndexerRegistry;
+  addClient(harness);
   return createMovieService({
     db: harness.db,
     grabDecision: testGrabDecision(harness.db, indexers),
@@ -305,6 +320,7 @@ describe("movie auto-search", () => {
         throw new Error("indexer down");
       },
     } as unknown as IndexerRegistry;
+    addClient(harness);
     const service = createMovieService({
       db: harness.db,
       grabDecision: testGrabDecision(harness.db, indexers),

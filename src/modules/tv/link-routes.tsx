@@ -3,11 +3,13 @@ import { Elysia, type AnyElysia } from "elysia";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import type { TvDeps } from "../../core/modules";
 import type { MediaFileRow } from "../../core/import/types";
+import { libraryFor } from "../../core/libraries";
+import type { ItemRow } from "../../core/library/repository";
 import { createWanted, fileEpisodes, loadSeries } from "../../core/releases/wanted";
 import { registerSnapshot } from "../../core/undo";
 import { redirectWithFlash, undoAction } from "../../ui/flash";
 import { episodeCode, episodeHref } from "../../ui/html";
-import { itemNotFound } from "../../ui/item-pages";
+import { itemCrumb, itemNotFound } from "../../ui/item-pages";
 import { shellPage, timezoneOf } from "../../ui/layout";
 import { suggestedEpisodes } from "./link-suggestion";
 import { linkEpisodesPage, type LinkChoice } from "./link-views";
@@ -20,6 +22,7 @@ interface Params {
 interface Found {
   readonly itemId: number;
   readonly title: string;
+  readonly item: ItemRow;
   readonly file: MediaFileRow;
   /** The episodes the file is linked to. */
   readonly links: readonly number[];
@@ -81,11 +84,13 @@ export function linkRoutes(context: TvDeps): AnyElysia {
     const filled = new Set(
       files.filter((row) => row.id !== file.id).flatMap((row) => episodesOf(row)),
     );
-    return { itemId: item.id, title: item.title, file, links, current, filled };
+    return { itemId: item.id, title: item.title, item, file, links, current, filled };
   }
 
   /** The episodes of the series with their season numbers, in season order, specials last. */
-  function choices(found: Found): readonly LinkChoice[] {
+  function choices(found: Found, ticks?: ReadonlySet<number>): readonly LinkChoice[] {
+    // A refused save shows the boxes as they were sent, not as they are stored.
+    const ticked = ticks ?? new Set(found.current);
     const numbers = new Map(
       library.findSeasonsBySeries(found.itemId).map((season) => [season.id, season.seasonNumber]),
     );
@@ -98,7 +103,7 @@ export function linkRoutes(context: TvDeps): AnyElysia {
         title: episode.title,
         airDate: episode.airDate,
         hasFile: found.filled.has(episode.id),
-        checked: found.current.includes(episode.id),
+        checked: ticked.has(episode.id),
       }))
       .toSorted(
         (a, b) =>
@@ -108,8 +113,8 @@ export function linkRoutes(context: TvDeps): AnyElysia {
       );
   }
 
-  function page(found: Found, error: string | null): Response {
-    const all = choices(found);
+  function page(found: Found, error: string | null, ticks?: ReadonlySet<number>): Response {
+    const all = choices(found, ticks);
     const likely = new Set(
       suggestedEpisodes({
         relativePath: found.file.relativePath,
@@ -138,7 +143,10 @@ export function linkRoutes(context: TvDeps): AnyElysia {
       shellPage(body, {
         title: hasChoice(found) ? "Change episodes" : "Link to episodes",
         active: "/tv",
-        crumb: { href: `/tv/${String(found.itemId)}`, label: found.title },
+        crumb: [
+          { href: libraryFor("tv").basePath, label: libraryFor("tv").longLabel },
+          itemCrumb("tv", found.item),
+        ],
         settings: context.settings,
       }),
       {
@@ -232,8 +240,10 @@ export function linkRoutes(context: TvDeps): AnyElysia {
       if (found instanceof Response) {
         return found;
       }
-      // The button for no episode wins over whatever is ticked.
-      const ticked = form.has("none") ? [] : form.getAll("episode");
-      return link(found, new Set(ticked.map(Number)));
+      const ticked = new Set(form.getAll("episode").map(Number));
+      if (form.has("none") && ticked.size > 0) {
+        return page(found, "Untick every episode first, or save the ticked ones.", ticked);
+      }
+      return link(found, ticked);
     });
 }

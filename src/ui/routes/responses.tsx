@@ -27,6 +27,7 @@ export function page(
   status = 200,
   subtitle?: string,
   crumb?: ShellOptions["crumb"],
+  help?: ShellOptions["help"],
 ): Response {
   return htmlResponse(
     shellPage(body, {
@@ -34,6 +35,7 @@ export function page(
       active,
       subtitle,
       crumb,
+      help,
       settings: deps.settings,
     }),
     status,
@@ -78,10 +80,7 @@ export function errorPage(
     deps,
     asString(
       <article class="card">
-        <div class="section-head">
-          <h2 class="card__title visually-hidden">{escapeHtml(title)}</h2>
-          <span class="section-head__meta">Error {String(status)}</span>
-        </div>
+        <h2 class="card__title visually-hidden">{escapeHtml(title)}</h2>
         <p class="error-message">{escapeHtml(message)}</p>
         <div class="form__actions mt-4">
           <a class="button button--primary" href={escapeHtml(action.href)}>
@@ -93,6 +92,7 @@ export function errorPage(
             </a>
           )}
         </div>
+        <p class="error-code">Error {String(status)}</p>
       </article>,
     ),
     title,

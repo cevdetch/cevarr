@@ -32,7 +32,7 @@ export function isQueueAction(value: unknown): value is QueueAction {
 }
 
 export interface AppliedAction {
-  /** Unreachable: a pause or resume changed nothing; a removal left the torrent in the client. */
+  /** Unreachable or disabled: no pause or resume; a removal left the torrent in the client. */
   readonly client: ClientOutcome;
   /** Undoes the change; null when nothing changed. */
   readonly undoToken: string | null;
@@ -85,8 +85,11 @@ export async function applyAction(
     if (removed === null) {
       return { client: "done", undoToken: null, retry: null, gone: true };
     }
-    const { torrent, stillInClient } = removed;
-    const client = stillInClient ? "unreachable" : "done";
+    const { torrent, stillInClient, disabled } = removed;
+    let client: ClientOutcome = stillInClient ? "unreachable" : "done";
+    if (disabled === true) {
+      client = "disabled";
+    }
     // The undo is offered only once what follows is done, so the two never run at once.
     const followed = await afterRemoval?.(client);
     return {
@@ -116,12 +119,17 @@ export interface SettingsLink {
   readonly label: string;
 }
 
+export const CLIENT_SETTINGS: SettingsLink = {
+  href: "/settings?section=download-clients",
+  label: "Open settings",
+};
+
 /** The settings page that puts a failed retry right, if one does. */
 export function retryFix(
   failures: readonly (RetryFailure | undefined)[],
 ): SettingsLink | undefined {
   if (failures.some((failure) => failure === "noClient" || failure === "unreachable")) {
-    return { href: "/settings?section=download-clients", label: "Open settings" };
+    return CLIENT_SETTINGS;
   }
   return failures.includes("search")
     ? { href: "/settings?section=indexers", label: "Open settings" }
@@ -138,23 +146,23 @@ function counted(count: number): string {
 function retriedMessage(results: readonly RetryResult[], failed: number): string {
   const [first] = results;
   if (failed === 0 && results.every((result) => result.failure === "noClient")) {
-    return `No downloads were retried: ${first?.reason ?? ""}`;
+    return `No other release was searched for: ${first?.reason ?? ""}`;
   }
   const grabbed = results.filter((result) => result.grabbed).length;
   const queued = results.filter((result) => !result.grabbed && result.reason === null).length;
   const total = results.length + failed;
-  const start = `Retried ${counted(total)}: ${String(grabbed)} grabbed a replacement release`;
+  const start = `Looked for another release for ${counted(total)}: ${String(grabbed)} grabbed one`;
   const notes = results.flatMap((result) => (result.note === undefined ? [] : [result.note]));
   if (grabbed === total) {
     return [`${start}.`, ...notes].join(" ");
   }
   const causes = new Set(
     results.flatMap((result) =>
-      result.grabbed || result.reason === null ? [] : [`Not retried: ${result.reason}`],
+      result.grabbed || result.reason === null ? [] : [`Left as it was: ${result.reason}`],
     ),
   );
   return [
-    `${start}, ${String(queued)} queued for another attempt, ${String(total - grabbed - queued)} not retried.`,
+    `${start}, ${String(queued)} being watched again, ${String(total - grabbed - queued)} left as they were.`,
     ...[...causes].slice(0, CAUSE_LIMIT),
     ...notes,
   ].join(" ");
@@ -193,7 +201,9 @@ export async function applyToAll(
   }
 
   const unreachable = applied.filter((entry) => entry.client === "unreachable").length;
-  const changed = action === "remove" ? applied.length : applied.length - unreachable;
+  const disabled = applied.filter((entry) => entry.client === "disabled").length;
+  const refused = unreachable + disabled;
+  const changed = action === "remove" ? applied.length : applied.length - refused;
   const verb = DONE[action];
   const parts: string[] = [];
   const results = applied.flatMap((entry) => (entry.retry === null ? [] : [entry.retry]));
@@ -211,13 +221,20 @@ export async function applyToAll(
         : `${counted(unreachable)} did not change, because the download client could not be reached.`,
     );
   }
+  if (disabled > 0) {
+    parts.push(
+      action === "remove"
+        ? `${counted(disabled)} kept the torrent in the client, because the client is disabled. Remove it there.`
+        : `${counted(disabled)} did not change, because the download client is disabled.`,
+    );
+  }
   if (skipped > 0) {
-    parts.push(`${String(skipped)} skipped (not eligible for ${action}).`);
+    const eligibility = action === "retry" ? "to find another release" : `for ${action}`;
+    parts.push(`${String(skipped)} skipped (not eligible ${eligibility}).`);
   }
   return {
     message: parts.join(" "),
-    incomplete:
-      unreachable > 0 || failed > 0 || results.some((result) => result.failure !== undefined),
-    action: retryFix(results.map((result) => result.failure)),
+    incomplete: refused > 0 || failed > 0 || results.some((result) => result.failure !== undefined),
+    action: disabled > 0 ? CLIENT_SETTINGS : retryFix(results.map((result) => result.failure)),
   };
 }

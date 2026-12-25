@@ -330,7 +330,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
       const limited = loginRateLimiter.isLimited(clientAddress(server, request));
       return authPage({
         title: "Log in",
-        kicker: "Return to the darkroom",
+        kicker: "",
         appName: deps.appName,
         status: limited ? 429 : 200,
         body: credentialsForm({
@@ -349,7 +349,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
       if (loginRateLimiter.isLimited(ip)) {
         return authPage({
           title: "Log in",
-          kicker: "Return to the darkroom",
+          kicker: "",
           appName: deps.appName,
           status: 429,
           body: credentialsForm({
@@ -368,7 +368,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
         loginRateLimiter.recordFailure(ip);
         return authPage({
           title: "Log in",
-          kicker: "Return to the darkroom",
+          kicker: "",
           appName: deps.appName,
           status: 401,
           body: credentialsForm({

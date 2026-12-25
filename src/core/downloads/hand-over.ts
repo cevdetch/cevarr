@@ -41,6 +41,6 @@ export function handOverProblem(error: unknown, title: string): HandOverProblem 
 }
 
 /** What to do before another attempt when the client may have the torrent. */
-export function checkQueueFirst(attempt: "retrying" | "trying again"): string {
-  return `Check the client's queue before ${attempt}, so nothing is downloaded twice.`;
+export function checkQueueFirst(): string {
+  return `Check the client's queue before trying again, so nothing is downloaded twice.`;
 }

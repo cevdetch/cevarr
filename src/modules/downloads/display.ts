@@ -111,9 +111,14 @@ export function queueErrorCategory(error: string | null): string {
     return stalledText(Number(stalled.groups?.["minutes"]));
   }
   if (error === RETRY_REFUSED_REASON) {
-    return "Not retried; another download for it is in progress";
+    return "Left as it is; another download for it is in progress";
   }
   return connectionText(error) ?? readableError(error);
+}
+
+/** Why a download failed, in words. */
+export function failureWords(error: string | null): string {
+  return error === null || error === "" ? "No reason recorded" : queueErrorCategory(error);
 }
 
 /** How long ago a moment was, in the largest whole unit. */

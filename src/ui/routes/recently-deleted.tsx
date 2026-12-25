@@ -8,7 +8,13 @@ import { isOvertaken } from "./undo-overtaken";
 const KIND_LABELS: Readonly<Record<string, string>> = {
   blocklist: "unblocked release",
   fileLink: "file link",
+  enabled: "enabled or disabled",
 };
+
+/** A download's stored action as the words to show. */
+export function downloadActionWords(action: string): string {
+  return action === "retried" ? "searched for another release" : action;
+}
 
 export interface RecentlyDeletedOptions {
   readonly db: Database;
@@ -34,7 +40,7 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
         <tr>
           <td class="table__mono">
             {entry.kind === "download" && entry.action !== undefined
-              ? `download · ${escapeHtml(entry.action)}`
+              ? `download · ${escapeHtml(downloadActionWords(entry.action))}`
               : escapeHtml(KIND_LABELS[entry.kind] ?? entry.kind)}
           </td>
           <td>

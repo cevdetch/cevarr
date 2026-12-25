@@ -5,6 +5,7 @@ import { AlreadyGrabbedError } from "./downloads/already-grabbed-error";
 import { checkQueueFirst, handOverProblem } from "./downloads/hand-over";
 import { grabIfStillWanted } from "./downloads/automatic-grab";
 import { TorrentRejectedError } from "./downloads/qbittorrent";
+import { noClientReason } from "./downloads/types";
 import { readFileLanguages } from "./import/file-languages";
 import type { Release } from "./indexers/types";
 import { isLibraryModule, libraryFor, type LibraryModule } from "./libraries";
@@ -127,7 +128,7 @@ export function handOverFailure(title: string, error: unknown): string {
   const next =
     kind === "noLink"
       ? "Choose another release with Manual search on the item page."
-      : checkQueueFirst("trying again");
+      : checkQueueFirst();
   return `${happened.charAt(0).toUpperCase()}${happened.slice(1)}. ${next}`;
 }
 
@@ -163,7 +164,10 @@ export interface PressResult {
 }
 
 const INDEXER_SETTINGS = { href: "/settings?section=indexers", label: "Open settings" };
-const CLIENT_SETTINGS = { href: "/settings?section=download-clients", label: "Open settings" };
+export const CLIENT_SETTINGS = {
+  href: "/settings?section=download-clients",
+  label: "Open settings",
+};
 
 function counted(count: number, noun: string): string {
   return `${String(count)} ${noun}${count === 1 ? "" : "s"}`;
@@ -359,15 +363,14 @@ interface Grabs {
   readonly problem: Problem | null;
   /** The rest would fail the same way. */
   readonly stopped: boolean;
+  /** Releases the download client did not take. */
+  readonly notTaken: readonly { readonly episodeId: number | null }[];
 }
 
 function grabProblem(context: SearchAndGrabDeps, error: unknown, title: string): Problem {
-  if (!context.downloads.listDownloadClients().some((client) => client.enabled)) {
-    return {
-      message:
-        "Nothing was grabbed: no download client is enabled. Add one in Settings → Download clients.",
-      action: CLIENT_SETTINGS,
-    };
+  const unable = noClientReason(context.downloads.listDownloadClients());
+  if (unable !== null) {
+    return { message: unable, action: CLIENT_SETTINGS };
   }
   if (error instanceof AlreadyGrabbedError) {
     return { message: `"${title}" is already in the queue.` };
@@ -391,6 +394,7 @@ async function grabAll(
   const grabbed: { episodeId: number | null; title: string }[] = [];
   let problem: Grabs["problem"] = null;
   let stopped = false;
+  const notTaken: { episodeId: number | null }[] = [];
   for (const next of planned.slice(0, budget.grabs)) {
     budget.grabs -= 1;
     let failure: unknown = null;
@@ -405,6 +409,9 @@ async function grabAll(
       grabbed.push({ episodeId: next.target.episodeId, title: release.title });
     } else if (failure !== null) {
       problem = grabProblem(context, failure, next.release.title);
+      if (!(failure instanceof AlreadyGrabbedError)) {
+        notTaken.push({ episodeId: next.target.episodeId });
+      }
       // A client that does not answer would fail the rest the same way.
       if (!(failure instanceof AlreadyGrabbedError || failure instanceof TorrentRejectedError)) {
         stopped = true;
@@ -412,7 +419,7 @@ async function grabAll(
       }
     }
   }
-  return { grabbed, problem, stopped };
+  return { grabbed, problem, stopped, notTaken };
 }
 
 /**
@@ -472,6 +479,20 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
     };
   }
 
+  // Refused before the indexers are asked for anything.
+  const unable = noClientReason(context.downloads.listDownloadClients());
+  if (unable !== null) {
+    return {
+      result: { ...nothing("error", unable), action: CLIENT_SETTINGS },
+      searched: null,
+      grabs: [],
+      held: [],
+      problem: { message: unable, action: CLIENT_SETTINGS },
+      stopped: true,
+      cut: false,
+    };
+  }
+
   const queries = [
     ...seasonQueries(context, item, targets),
     ...wantedQueries(context, item, targets),
@@ -481,7 +502,11 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
   const short = asked.length < Math.min(queries.length, PRESS_QUERY_LIMIT);
   const searched = await search(context, press, asked);
   /** Kept after the grabs, so that it never delays or stops one. */
-  const record = (grabbed: Grabs["grabbed"], held: GrabPlan["held"]): void => {
+  const record = (
+    grabbed: Grabs["grabbed"],
+    held: GrabPlan["held"],
+    notTaken: Grabs["notTaken"] = [],
+  ): void => {
     recordSearch(context, {
       itemId: item.id,
       module,
@@ -490,6 +515,7 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
       found: searched.found,
       grabbed,
       held,
+      notTaken,
       failed: searched.threw,
       failedIndexers: searched.failedIndexers,
       truncated: searchedByTitle(targets) || queries.length > asked.length,
@@ -512,11 +538,11 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
   markSeen(context, searched.found);
   const plan = grabDecision.plan(module, searched.found, { itemId: item.id, episodeIds });
   const allowed = budget.grabs;
-  const { grabbed, problem, stopped } = await grabAll(context, module, {
+  const { grabbed, problem, stopped, notTaken } = await grabAll(context, module, {
     planned: plan.grabs,
     budget,
   });
-  record(grabbed, plan.held);
+  record(grabbed, plan.held, notTaken);
   const titles = grabbed.map((entry) => entry.title);
 
   const waiting = plan.grabs.length - PRESS_GRAB_LIMIT;
@@ -654,6 +680,25 @@ async function pressAll(context: SearchAndGrabDeps, presses: readonly Press[]): 
   return tally;
 }
 
+/** Why the wanted rule named nothing for a selected item. */
+function unwantedReason({ press, run }: Tally["runs"][number]): string {
+  if (!press.item.monitor) {
+    return "not monitored";
+  }
+  return run.result.message === because("already on disk").message
+    ? "already on disk"
+    : "nothing wanted now";
+}
+
+/** What was selected but has nothing to search for, counted by reason. */
+function unwantedSentences(runs: Tally["runs"]): readonly string[] {
+  const unwanted = runs.filter(({ run }) => run.searched === null && run.problem === null);
+  return [...Map.groupBy(unwanted, unwantedReason)].map(
+    ([reason, group]) =>
+      `${String(selectedCount(group.map(({ press }) => press)))} not searched: ${reason}.`,
+  );
+}
+
 function selectionResult(presses: readonly Press[], tally: Tally): SelectionResult {
   const { runs, skipped, unindexed, limited, abandoned } = tally;
   const titles = runs.flatMap(({ run }) => run.grabs.map(({ title }) => title));
@@ -678,6 +723,7 @@ function selectionResult(presses: readonly Press[], tally: Tally): SelectionResu
     grabbed ?? (searches.length > 0 && problem === null ? "Nothing was grabbed." : null),
     heldSentence(runs.flatMap(({ run }) => run.held)),
     problem?.message ?? null,
+    ...unwantedSentences(runs),
     skipped.length > 0
       ? `${String(selectedCount(skipped))} skipped: already being searched.`
       : null,
@@ -727,13 +773,9 @@ export async function searchSelected(
   if (selecting.has(context.db)) {
     return refused("A search of selected items is already running. Wait for it to finish.");
   }
-  if (!context.downloads.listDownloadClients().some((client) => client.enabled)) {
-    return {
-      ...refused(
-        "Nothing was searched: no download client is enabled. Add one in Settings → Download clients.",
-      ),
-      action: CLIENT_SETTINGS,
-    };
+  const unable = noClientReason(context.downloads.listDownloadClients());
+  if (unable !== null) {
+    return { ...refused(unable), action: CLIENT_SETTINGS };
   }
   selecting.add(context.db);
   try {

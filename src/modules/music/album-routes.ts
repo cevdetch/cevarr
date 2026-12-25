@@ -8,11 +8,13 @@ import type { ItemRow } from "../../core/library/repository";
 import type { MusicDeps } from "../../core/modules";
 import type { AlbumRow } from "../../core/music/repository";
 import { createWanted } from "../../core/releases/wanted";
+import { noClientReason } from "../../core/downloads/types";
+import { CLIENT_SETTINGS } from "../../core/search-and-grab";
 import { blockedImports } from "../../core/downloads/blocked-import";
 import { lastSearches } from "../../core/search-outcomes";
 import { redirectWithFlash } from "../../ui/flash";
+import { itemCrumb, downloadClientNames, itemNotFound, itemPages } from "../../ui/item-pages";
 import { htmlPage, timezoneOf, type ShellOptions } from "../../ui/layout";
-import { downloadClientNames, itemNotFound, itemPages } from "../../ui/item-pages";
 import { libraryListPage } from "../../ui/library-views";
 import { errorPage, formValue } from "../../ui/routes/responses";
 import { wantedReturn } from "../../ui/wanted-return";
@@ -92,6 +94,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
           by: music.findAlbum(item.id)?.artistCredit ?? "Unknown artist",
           year: item.year,
           status: item.status,
+          failed: item.failed,
           monitor: item.monitor,
           quality: item.quality,
           mediaFileId: item.mediaFileId,
@@ -100,6 +103,8 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         limit: PAGE_SIZE,
         offset,
         error: null,
+        clients: downloads.listDownloadClients(),
+        selected: searchParams.getAll("selected"),
       });
       return show(body, "Music");
     })
@@ -130,6 +135,11 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         timezone: timezoneOf(settings),
         lastSearch: lastSearches(context.db, item.id).item,
         blocked: blockedImports(downloads, item.id),
+        downloads:
+          createWanted({ db: context.db, settings: context.settings })
+            .downloads([item.id])
+            .get(item.id) ?? [],
+        clients: downloads.listDownloadClients(),
       });
       return show(body, item.year === null ? item.title : `${item.title} (${String(item.year)})`, {
         href: libraryFor("music").basePath,
@@ -183,7 +193,10 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
       }
       try {
         const editions = await service.listEditions(found.item.id);
-        return show(editionsPage({ ...found, editions }), "Editions");
+        return show(editionsPage({ ...found, editions }), "Editions", [
+          { href: libraryFor("music").basePath, label: libraryFor("music").longLabel },
+          itemCrumb("music", found.item),
+        ]);
       } catch (error) {
         return lookupFailed(error, found.item.id);
       }
@@ -219,11 +232,19 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
       if (found === null) {
         return notFound();
       }
+      const target = wantedReturn(formValue(form, "return")) ?? `/music/${String(found.item.id)}`;
+      const unable = noClientReason(downloads.listDownloadClients());
+      if (unable !== null) {
+        return redirectWithFlash(target, {
+          type: "error",
+          message: unable,
+          action: CLIENT_SETTINGS,
+        });
+      }
       const { grabbed, reason } = await service.searchAlbum(found.item.id, {
         record: true,
       });
-      const back = wantedReturn(formValue(form, "return"));
-      return redirectWithFlash(back ?? `/music/${String(found.item.id)}`, {
+      return redirectWithFlash(target, {
         type: grabbed === null ? "info" : "success",
         message: grabbed === null ? reason : `Grabbed ${grabbed}.`,
       });

@@ -39,7 +39,7 @@ describe("eventLabel", () => {
     ["grab", "Grabbed"],
     ["import", "Imported"],
     ["upgrade", "Upgraded"],
-    ["retry", "Retried"],
+    ["retry", "Found another release"],
     ["failure", "Failed"],
     ["renamed", "Renamed"],
   ])("names %s", (eventType, label) => {

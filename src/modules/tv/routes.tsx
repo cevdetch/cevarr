@@ -31,6 +31,9 @@ import {
   seriesDetailPage,
 } from "./views";
 
+const ADD_TRAIL = [{ href: libraryFor("tv").basePath, label: libraryFor("tv").longLabel }];
+const CONFIGURE_TRAIL = [...ADD_TRAIL, { href: "/tv/add", label: "Add series" }];
+
 const PAGE_SIZE = 25;
 
 /** Back to the series with the season open, at the row that changed. */
@@ -114,6 +117,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
             title: item.title,
             year: item.year,
             status: item.status,
+            failed: item.failed,
             monitor: item.monitor,
             quality: item.quality,
             mediaFileId: item.mediaFileId,
@@ -122,6 +126,8 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           limit: PAGE_SIZE,
           offset,
           error: null,
+          clients: context.downloads.listDownloadClients(),
+          selected: url.searchParams.getAll("selected"),
         });
         return htmlPage(body, {
           title: "TV",
@@ -156,6 +162,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         return htmlPage(seriesAddPage(context.settings.mask("metadata.tmdbApiKey") ?? "", query), {
           title: "Add series",
           active: "/tv/add",
+          crumb: ADD_TRAIL,
           settings: context.settings,
         });
       }
@@ -169,6 +176,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         return htmlPage(addErrorPage(tmdbSearchFailure(error), query.trim()), {
           title: "Add series",
           active: "/tv/add",
+          crumb: ADD_TRAIL,
           settings: context.settings,
         });
       }
@@ -232,6 +240,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       return htmlPage(body, {
         title: "Add series",
         active: "/tv/add",
+        crumb: ADD_TRAIL,
         settings: context.settings,
       });
     })
@@ -259,6 +268,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         return htmlPage(addErrorPage("TMDB lookup failed."), {
           title: "Configure series",
           active: "/tv/add",
+          crumb: CONFIGURE_TRAIL,
           settings: context.settings,
         });
       }
@@ -291,6 +301,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       return htmlPage(body, {
         title: "Configure series",
         active: "/tv/add",
+        crumb: CONFIGURE_TRAIL,
         settings: context.settings,
       });
     })
@@ -319,6 +330,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           return htmlPage(addErrorPage("TMDB lookup failed."), {
             title: "Configure series",
             active: "/tv/add",
+            crumb: CONFIGURE_TRAIL,
             settings: context.settings,
           });
         }
@@ -351,6 +363,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         return htmlPage(body, {
           title: "Configure series",
           active: "/tv/add",
+          crumb: CONFIGURE_TRAIL,
           settings: context.settings,
         });
       }
@@ -366,6 +379,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         return htmlPage(addErrorPage("TMDB lookup failed."), {
           title: "Configure series",
           active: "/tv/add",
+          crumb: CONFIGURE_TRAIL,
           settings: context.settings,
         });
       }
@@ -392,6 +406,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         return htmlPage(addErrorPage("TMDB lookup failed."), {
           title: "Configure series",
           active: "/tv/add",
+          crumb: CONFIGURE_TRAIL,
           settings: context.settings,
         });
       }
@@ -432,8 +447,9 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         return itemNotFound(context, "tv");
       }
       const searches = lastSearches(context.db, itemId);
+      const releases = createWanted({ db: context.db, settings: context.settings });
       const wanted = new Set(
-        createWanted({ db: context.db, settings: context.settings })
+        releases
           .targets(itemId)
           .filter((target) => target.upgradeFrom === null)
           .map((target) => target.episodeId),
@@ -444,6 +460,8 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           [...searches.episodes].filter(([episodeId]) => wanted.has(episodeId)),
         ),
         blocked: blockedImports(context.downloads, itemId),
+        downloads: releases.downloads([itemId]).get(itemId) ?? [],
+        clients: context.downloads.listDownloadClients(),
         episodes: context.library.findEpisodesBySeries(itemId),
         detail,
         error: null,

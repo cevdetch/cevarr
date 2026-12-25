@@ -23,9 +23,12 @@ import {
 import { recordBlockEvent } from "../../core/releases/block-events";
 import { blockedReleasesPath } from "./blocked-releases";
 import { asString } from "../html";
+import type { Crumb } from "../layout";
 import { redirectWithFlash, undoAction } from "../flash";
 import { registerSnapshot } from "../../core/undo";
+import { findSwitch, SWITCH_TARGETS, type SwitchTarget } from "./enabled-switch";
 import {
+  type SectionId,
   aboutSettings,
   customFormatFormFields,
   downloadClientEditPage,
@@ -47,6 +50,19 @@ import {
   LIBRARY_MODULES,
   NAV_ORDER_MODULES,
 } from "../../core/libraries";
+
+/** The trail above a page below one settings section. */
+function settingsTrail(section: string, label: string): readonly Crumb[] {
+  return [
+    { href: "/settings", label: "Settings" },
+    { href: `/settings?section=${section}`, label },
+  ];
+}
+
+const INDEXER_TRAIL = settingsTrail("indexers", "Indexers");
+const CLIENT_TRAIL = settingsTrail("download-clients", "Download clients");
+const PROFILE_TRAIL = settingsTrail("quality-profiles", "Quality profiles");
+const FORMAT_TRAIL = settingsTrail("custom-formats", "Custom formats");
 
 export interface SettingsRoutesDeps {
   readonly db: Database;
@@ -100,6 +116,79 @@ function conditionsFromForm(form: {
   return conditions;
 }
 
+/** The section again with the add form open, holding what was typed apart from secrets. */
+// eslint-disable-next-line eslint/max-params -- the route's dependencies, section, form and error
+function rejectedAdd(
+  deps: SettingsRoutesDeps,
+  section: SectionId,
+  form: { readonly entries: () => Iterable<[string, unknown]> },
+  error: string,
+): Response {
+  const values = Object.fromEntries(
+    [...form.entries()].flatMap(([name, value]) =>
+      typeof value === "string" && name !== "apiKey" && name !== "password" ? [[name, value]] : [],
+    ),
+  );
+  const body = settingsPage({
+    section,
+    settings: deps.settings,
+    modules: deps.modules ?? [],
+    db: deps.db,
+    jobs: deps.jobs,
+    logger: deps.logger,
+    attempt: { error, values },
+  });
+  return page(deps, body, "Settings", "/settings", 400, "Wiring, sources and standards");
+}
+
+/** Enables or disables from the list, with undo when something changed. */
+async function switchEnabled(
+  deps: SettingsRoutesDeps,
+  target: SwitchTarget,
+  input: { readonly id: number; readonly request: Request },
+): Promise<Response> {
+  const { id, request } = input;
+  const { noun, section } = SWITCH_TARGETS[target];
+  const enabled = formValue(await request.formData(), "enabled") === "true";
+  const row = findSwitch(deps.db, target, id);
+  if (row === null) {
+    return errorPage(
+      deps,
+      `${noun} not found`,
+      `That ${noun.toLowerCase()} has already been removed.`,
+      404,
+      undefined,
+      "/settings",
+    );
+  }
+  const state = enabled ? "enabled" : "disabled";
+  if (row.enabled === enabled) {
+    return redirectWithFlash(section, {
+      type: "info",
+      message: `${noun} "${row.name}" is already ${state}.`,
+    });
+  }
+  if (target === "indexer") {
+    createIndexerRegistry(deps.db, deps.logger, deps.settings).update(id, { enabled });
+  } else {
+    createDownloadRepository(deps.db).updateDownloadClient(id, { enabled });
+  }
+  const token = registerSnapshot({
+    kind: "enabled",
+    target,
+    id,
+    name: row.name,
+    url: row.url,
+    before: row.enabled,
+  });
+  deps.logger.info(`${noun.toLowerCase()} ${state}`, { id });
+  return redirectWithFlash(section, {
+    type: "success",
+    message: `${noun} "${row.name}" ${state}.`,
+    action: { href: `/undo/${token}`, label: "Undo", method: "post" },
+  });
+}
+
 function profileNotFound(deps: SettingsRoutesDeps): Response {
   return errorPage(
     deps,
@@ -148,6 +237,9 @@ function submitProfile(
       "Edit quality profile",
       "/settings",
       status,
+      undefined,
+      PROFILE_TRAIL,
+      "decides",
     );
   const cutoffGone = read.ladder.rungs.length === 0 ? undefined : "Choose where to stop upgrading.";
 
@@ -311,21 +403,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const mediaScopeRaw = formValue(form, "mediaScope") ?? "both";
       const priority = Number(formValue(form, "priority") ?? "0");
       if (name === "" || url === "") {
-        return page(
-          deps,
-          asString(
-            <div class="card">
-              <h2 class="card__title">Indexer not added</h2>
-              <p class="form__error">Name and URL are required.</p>
-              <a class="button" href="/settings?section=indexers">
-                Back
-              </a>
-            </div>,
-          ),
-          "Indexers",
-          "/settings",
-          400,
-        );
+        return rejectedAdd(deps, "indexers", form, "Name and URL are required.");
       }
       const mediaScope = isLibraryModule(mediaScopeRaw) ? mediaScopeRaw : "both";
       try {
@@ -340,21 +418,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         });
       } catch (error) {
         deps.logger.error("indexer add failed", { name, url, error });
-        return page(
-          deps,
-          asString(
-            <div class="card">
-              <h2 class="card__title">Indexer not added</h2>
-              <p class="form__error">Could not add that indexer.</p>
-              <a class="button" href="/settings?section=indexers">
-                Back
-              </a>
-            </div>,
-          ),
-          "Indexers",
-          "/settings",
-          400,
-        );
+        return rejectedAdd(deps, "indexers", form, "Could not add that indexer.");
       }
       deps.logger.info("indexer added", { name, mediaScope });
       return redirectWithFlash("/settings?section=indexers", {
@@ -382,7 +446,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         "Edit indexer",
         "/settings",
         200,
-        "Indexers",
+        undefined,
+        INDEXER_TRAIL,
       );
     })
     .post("/settings/indexers/:id/edit", async ({ request, params }): Promise<Response> => {
@@ -416,7 +481,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           "Edit indexer",
           "/settings",
           400,
-          "Indexers",
+          undefined,
+          INDEXER_TRAIL,
         );
       }
       const mediaScope = isLibraryModule(mediaScopeRaw) ? mediaScopeRaw : "both";
@@ -433,6 +499,10 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         type: "success",
         message: `Indexer "${name}" updated.`,
       });
+    })
+    .post("/settings/indexers/:id/enabled", async ({ params, request }): Promise<Response> => {
+      const response = await switchEnabled(deps, "indexer", { id: Number(params.id), request });
+      return response;
     })
     .post("/settings/indexers/:id/delete", ({ params }): Response => {
       const id = Number(params.id);
@@ -492,21 +562,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const username = formValue(form, "username") ?? "";
       const password = formValue(form, "password") ?? "";
       if (name === "" || baseUrl === "") {
-        return page(
-          deps,
-          asString(
-            <div class="card">
-              <h2 class="card__title">Client not added</h2>
-              <p class="form__error">Name and base URL are required.</p>
-              <a class="button" href="/settings?section=download-clients">
-                Back
-              </a>
-            </div>,
-          ),
-          "Download clients",
-          "/settings",
-          400,
-        );
+        return rejectedAdd(deps, "download-clients", form, "Name and base URL are required.");
       }
       try {
         const repository = createDownloadRepository(deps.db);
@@ -525,21 +581,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         }
       } catch (error) {
         deps.logger.error("download client add failed", { name, error });
-        return page(
-          deps,
-          asString(
-            <div class="card">
-              <h2 class="card__title">Client not added</h2>
-              <p class="form__error">Could not add that download client.</p>
-              <a class="button" href="/settings?section=download-clients">
-                Back
-              </a>
-            </div>,
-          ),
-          "Download clients",
-          "/settings",
-          400,
-        );
+        return rejectedAdd(deps, "download-clients", form, "Could not add that download client.");
       }
       deps.logger.info("download client created", { name });
       return redirectWithFlash("/settings?section=download-clients", {
@@ -566,7 +608,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         "Edit download client",
         "/settings",
         200,
-        "Download clients",
+        undefined,
+        CLIENT_TRAIL,
       );
     })
     .post("/settings/download-clients/:id/edit", async ({ request, params }): Promise<Response> => {
@@ -597,7 +640,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           "Edit download client",
           "/settings",
           400,
-          "Download clients",
+          undefined,
+          CLIENT_TRAIL,
         );
       }
       const password = formValue(form, "password") ?? "";
@@ -687,6 +731,16 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         });
       }
     })
+    .post(
+      "/settings/download-clients/:id/enabled",
+      async ({ params, request }): Promise<Response> => {
+        const response = await switchEnabled(deps, "downloadClient", {
+          id: Number(params.id),
+          request,
+        });
+        return response;
+      },
+    )
     .post("/settings/download-clients/:id/delete", ({ params }): Response => {
       const id = Number(params.id);
       const repository = createDownloadRepository(deps.db);
@@ -718,41 +772,18 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const module = formValue(form, "module");
       const path = formValue(form, "path")?.trim() ?? "";
       if (!isLibraryModule(module) || path === "") {
-        return page(
+        return rejectedAdd(
           deps,
-          asString(
-            <div class="card">
-              <h2 class="card__title">Folder not added</h2>
-              <p class="form__error">Choose a module and enter an absolute path.</p>
-              <a class="button" href="/settings?section=root-folders">
-                Back
-              </a>
-            </div>,
-          ),
-          "Root folders",
-          "/settings",
-          400,
+          "root-folders",
+          form,
+          "Choose a module and enter an absolute path.",
         );
       }
       try {
         createLibraryRepository(deps.db).addRootFolder(module, path);
       } catch (error) {
         deps.logger.error("root folder add failed", { module, path, error });
-        return page(
-          deps,
-          asString(
-            <div class="card">
-              <h2 class="card__title">Folder not added</h2>
-              <p class="form__error">Could not add that root folder.</p>
-              <a class="button" href="/settings?section=root-folders">
-                Back
-              </a>
-            </div>,
-          ),
-          "Root folders",
-          "/settings",
-          400,
-        );
+        return rejectedAdd(deps, "root-folders", form, "Could not add that root folder.");
       }
       deps.logger.info("root folder added", { module, path });
       return redirectWithFlash("/settings?section=root-folders", {
@@ -789,21 +820,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const name = formValue(form, "name")?.trim() ?? "";
       const mediaType = formValue(form, "mediaType");
       if (name === "" || !isLibraryModule(mediaType)) {
-        return page(
-          deps,
-          asString(
-            <div class="card">
-              <h2 class="card__title">Profile not created</h2>
-              <p class="form__error">Enter a name and choose a media type.</p>
-              <a class="button" href="/settings?section=quality-profiles">
-                Back
-              </a>
-            </div>,
-          ),
-          "Quality profiles",
-          "/settings",
-          400,
-        );
+        return rejectedAdd(deps, "quality-profiles", form, "Enter a name and choose a media type.");
       }
       const template = defaultProfileFor(mediaType);
       const created = createReleasesRepository(deps.db).createQualityProfile({
@@ -841,7 +858,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           ),
         },
       });
-      return page(deps, body, "Edit quality profile", "/settings");
+      const title = "Edit quality profile";
+      return page(deps, body, title, "/settings", 200, undefined, PROFILE_TRAIL, "decides");
     })
     .post("/settings/quality-profiles/:id", async ({ params, request }): Promise<Response> => {
       const id = Number(params.id);
@@ -880,21 +898,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const form = await request.formData();
       const name = formValue(form, "name")?.trim() ?? "";
       if (name === "") {
-        return page(
-          deps,
-          asString(
-            <div class="card">
-              <h2 class="card__title">Format not created</h2>
-              <p class="form__error">Enter a name for the format.</p>
-              <a class="button" href="/settings?section=custom-formats">
-                Back
-              </a>
-            </div>,
-          ),
-          "Custom formats",
-          "/settings",
-          400,
-        );
+        return rejectedAdd(deps, "custom-formats", form, "Enter a name for the format.");
       }
       createReleasesRepository(deps.db).createCustomFormat({
         name,
@@ -938,7 +942,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
                     Save format
                   </button>
                   <a href="/settings?section=custom-formats" class="button button--ghost">
-                    Back to formats
+                    Cancel
                   </a>
                 </div>
               </form>
@@ -946,7 +950,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           </div>
         </div>,
       );
-      return page(deps, body, "Edit custom format", "/settings");
+      return page(deps, body, "Edit custom format", "/settings", 200, undefined, FORMAT_TRAIL);
     })
     .post("/settings/custom-formats/:id/edit", async ({ params, request }): Promise<Response> => {
       const id = Number(params.id);
@@ -978,6 +982,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           "Custom format",
           "/settings",
           400,
+          undefined,
+          FORMAT_TRAIL,
         );
       }
       createReleasesRepository(deps.db).updateCustomFormat(id, {

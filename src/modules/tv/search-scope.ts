@@ -1,6 +1,7 @@
 import type { LibraryRepository } from "../../core/library/repository";
 import { episodeWords, seasonWords } from "../../core/releases/episode-words";
 import { episodeHref, formatBytes } from "../../ui/html";
+import type { Crumb } from "../../ui/layout";
 import type { SearchScopeResolver } from "../../ui/item-pages";
 import type { SearchScope } from "../../ui/library-views";
 import type { EpisodeDetail, SeasonDetail, SeriesDetail } from "./service";
@@ -9,7 +10,7 @@ import { seasonCounts } from "./views";
 function episodeOnDisk({ files, state }: EpisodeDetail): string {
   if (files.length > 0) {
     const described = files.map(
-      (held) => `${held.quality ?? "unknown quality"}, ${formatBytes(held.size)}`,
+      (held) => `${held.quality ?? "Quality unknown"}, ${formatBytes(held.size)}`,
     );
     return `On disk: ${described.join("; ")}.`;
   }
@@ -28,17 +29,26 @@ interface SeriesScope {
   readonly season: SeasonDetail;
 }
 
+function seasonCrumb(itemId: number, season: SeasonDetail): Crumb {
+  return {
+    href: `/tv/${String(itemId)}?season=${String(season.id)}#season-${String(season.id)}`,
+    label: season.seasonNumber === 0 ? "Specials" : `Season ${String(season.seasonNumber)}`,
+  };
+}
+
 function forSeason({ library, itemId, season }: SeriesScope): SearchScope {
+  const crumb = seasonCrumb(itemId, season);
   const episodes = library
     .findEpisodesBySeries(itemId)
     .filter((episode) => episode.seasonId === season.id);
   return {
     field: "season",
     id: season.id,
-    label: season.seasonNumber === 0 ? "Specials" : `Season ${String(season.seasonNumber)}`,
+    label: crumb.label,
     about: seasonWords(episodes, season.seasonNumber),
     onDisk: `${seasonCounts(season)}.`,
-    backHref: `/tv/${String(itemId)}?season=${String(season.id)}#season-${String(season.id)}`,
+    backHref: crumb.href,
+    season: crumb,
   };
 }
 
@@ -59,6 +69,8 @@ function forEpisode(scope: SeriesScope, episode: EpisodeDetail): SearchScope | n
     about: episodeWords(numbered, season.seasonNumber),
     onDisk: episodeOnDisk(episode),
     backHref: episodeHref(itemId, season.id, episode.id),
+    // Back to the row of this episode, not only to its season.
+    season: { ...seasonCrumb(itemId, season), href: episodeHref(itemId, season.id, episode.id) },
   };
 }
 

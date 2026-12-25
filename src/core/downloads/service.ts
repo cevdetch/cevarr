@@ -68,16 +68,16 @@ function failedRetry(failure: RetryFailure, reason: string): RetryResult {
 }
 
 const RETRY_UNREACHABLE =
-  "the download client could not be reached or refused the login. Check it in Settings → Download clients, then retry.";
+  "the download client could not be reached or refused the login. Check it in Settings → Download clients, then try again.";
 
 const RETRY_GONE: Readonly<Record<RetryMiss, RetryResult>> = {
   none: failedRetry(
     "none",
-    "no replacement release was found, and the torrent is no longer in the download client. Try Manual search on the item page, or retry later.",
+    "no replacement release was found, and the torrent is no longer in the download client. Try Manual search on the item page, or try again later.",
   ),
   search: failedRetry(
     "search",
-    "the search failed, and the torrent is no longer in the download client. Check Settings → Indexers, then retry.",
+    "the search failed, and the torrent is no longer in the download client. Check Settings → Indexers, then try again.",
   ),
   unsearched: failedRetry(
     "none",
@@ -116,8 +116,11 @@ export class GrabReservedError extends Error {
   }
 }
 
-/** Whether the download client took a change. Unreachable: nothing was changed. */
-export type ClientOutcome = "done" | "unreachable";
+/**
+ * Whether the download client took a change. Unreachable: nothing was changed in
+ * it. Disabled: it was not asked.
+ */
+export type ClientOutcome = "done" | "unreachable" | "disabled";
 
 /** A finished download waits for its import, and one that left the queue is not in it. */
 export function canBeRemoved(status: string): boolean {
@@ -129,6 +132,8 @@ export interface RemovedDownload {
   readonly torrent: RemovedTorrent | null;
   /** The client could not be asked, so it still has the torrent. */
   readonly stillInClient: boolean;
+  /** It was not asked because it is disabled. */
+  readonly disabled?: boolean;
 }
 
 /** A change the admin made to a download, with what it takes to undo it. */
@@ -146,12 +151,20 @@ export interface DownloadChange {
 }
 
 /**
+ * "disabled": the download client is disabled, so nothing was undone.
  * "taken": the release was grabbed again meanwhile. "missing": there is
  * nothing to add the torrent from. "failed": the client did not take the
  * change, so nothing was undone. "changed": the download was imported or
  * removed meanwhile. "gone": Cevarr no longer has the download.
  */
-export type RestoreResult = "restored" | "taken" | "missing" | "failed" | "changed" | "gone";
+export type RestoreResult =
+  | "restored"
+  | "taken"
+  | "missing"
+  | "failed"
+  | "changed"
+  | "disabled"
+  | "gone";
 
 export interface TorrentPeers {
   readonly numSeeders: number;
@@ -459,7 +472,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     /** A refusal when the row has changed or the target is being downloaded elsewhere, else null. */
     const refusal = (): RetryResult | null => {
       if (downloads.findDownload(downloadId)?.status !== download.status) {
-        return failedRetry("changed", "it was changed while the retry was running.");
+        return failedRetry("changed", "it was changed while the search was running.");
       }
       return (download.itemId !== null &&
         isReserved(download.itemId, download.episodeId ?? null)) ||
@@ -589,7 +602,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
             "rejected",
             `${happened}. Choose another release with Manual search on the item page.`,
           )
-        : failedRetry("unconfirmed", `${happened}. ${checkQueueFirst("retrying")}`);
+        : failedRetry("unconfirmed", `${happened}. ${checkQueueFirst()}`);
     }
 
     downloads.createHistory({
@@ -657,6 +670,10 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     return download;
   }
 
+  function clientDisabled({ downloadClientId }: DownloadRow): boolean {
+    return downloads.findDownloadClient(downloadClientId)?.enabled === false;
+  }
+
   /** Runs one command on the client of a download. */
   async function command(
     download: DownloadRow,
@@ -679,6 +696,9 @@ export function createDownloadService(options: DownloadServiceOptions): Download
 
   async function pause(downloadId: number): Promise<ClientOutcome> {
     const download = requireDownload(downloadId);
+    if (clientDisabled(download)) {
+      return "disabled";
+    }
     const outcome = await command(download, "pause", async (adapter) => {
       await adapter.pauseTorrent(download.clientId);
     });
@@ -690,6 +710,9 @@ export function createDownloadService(options: DownloadServiceOptions): Download
 
   async function resume(downloadId: number): Promise<ClientOutcome> {
     const download = requireDownload(downloadId);
+    if (clientDisabled(download)) {
+      return "disabled";
+    }
     const outcome = await command(download, "resume", async (adapter) => {
       await adapter.resumeTorrent(download.clientId);
     });
@@ -709,27 +732,35 @@ export function createDownloadService(options: DownloadServiceOptions): Download
 
   async function removeOnce(downloadId: number): Promise<RemovedDownload | null> {
     const download = requireDownload(downloadId);
+    const disabled = clientDisabled(download);
     let torrent: RemovedTorrent | null = null;
-    try {
-      torrent = await clientAdapter(download.downloadClientId).captureTorrent(download.clientId);
-    } catch (error) {
-      logger.warn("removed torrent could not be kept for undo", {
-        downloadId,
-        error: error instanceof Error ? error.message : String(error),
-      });
+    if (!disabled) {
+      try {
+        torrent = await clientAdapter(download.downloadClientId).captureTorrent(download.clientId);
+      } catch (error) {
+        logger.warn("removed torrent could not be kept for undo", {
+          downloadId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
     // It may have finished while the client was asked.
     if (!canBeRemoved(requireDownload(downloadId).status)) {
       return null;
     }
-    const outcome = await del(download, false);
+    let stillInClient = disabled;
+    if (disabled) {
+      downloads.updateDownload(downloadId, { status: "deleted" });
+    } else {
+      stillInClient = (await del(download, false)) === "unreachable";
+    }
     downloads.createHistory({
       itemId: download.itemId,
       episodeId: download.episodeId,
       eventType: "removed",
       data: { releaseTitle: download.releaseTitle },
     });
-    return { torrent, stillInClient: outcome === "unreachable" };
+    return { torrent, stillInClient, ...(disabled ? { disabled } : {}) };
   }
 
   /** Downloads whose removal is under way. */
@@ -751,8 +782,13 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     download: DownloadRow,
     { previousStatus, torrent = null }: DownloadChange,
   ): Promise<RestoreResult> {
+    const disabled = clientDisabled(download);
+    // A torrent that was taken out can only be added again by an enabled client.
+    if (disabled && torrent !== null) {
+      return "disabled";
+    }
     // The poller fails a running download whose torrent the client does not list.
-    if (torrent !== null || NEEDS_TORRENT.has(previousStatus)) {
+    if (!disabled && (torrent !== null || NEEDS_TORRENT.has(previousStatus))) {
       try {
         const adapter = clientAdapter(download.downloadClientId);
         const torrents = await adapter.listTorrents();
@@ -795,6 +831,9 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     }
     const resumes = action === "paused";
     if (resumes || (action === "resumed" && previousStatus === "paused")) {
+      if (clientDisabled(download)) {
+        return "disabled";
+      }
       const outcome = await command(download, resumes ? "resume" : "pause", async (adapter) => {
         await (resumes
           ? adapter.resumeTorrent(download.clientId)

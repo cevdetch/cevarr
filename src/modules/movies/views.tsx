@@ -1,3 +1,4 @@
+/* eslint-disable import/max-dependencies -- the detail page shares blocks with the other libraries */
 import {
   asString,
   badge,
@@ -14,11 +15,16 @@ import {
   libraryAddErrorPage,
   libraryAddPage,
   libraryListPage,
+  type LibraryListPageOptions,
   librarySectionHead,
   subtitlesCell,
 } from "../../ui/library-views";
 import { blockedImportFacts, lastSearchFact } from "../../ui/search-outcome";
 import type { BlockedImport } from "../../core/downloads/blocked-import";
+import type { ItemDownload } from "../../core/releases/wanted";
+import { type DownloadClientRow, noClientReason } from "../../core/downloads/types";
+import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "../../ui/client-notice";
+import { downloadsBlock } from "../../ui/downloads-block";
 import type { LastSearch } from "../../core/search-outcomes";
 import { videoQuery } from "../../core/releases/matching";
 
@@ -178,6 +184,8 @@ export interface MovieListPageItem {
   readonly monitor: boolean;
   readonly quality: string | null;
   readonly mediaFileId: number | null;
+  /** A failed download is still the latest word on it. */
+  readonly failed?: boolean;
 }
 
 export function movieListPage(options: {
@@ -189,6 +197,8 @@ export function movieListPage(options: {
   readonly limit: number;
   readonly offset: number;
   readonly error: string | null;
+  readonly clients?: LibraryListPageOptions["clients"];
+  readonly selected?: LibraryListPageOptions["selected"];
 }): string {
   return libraryListPage({
     title: options.title,
@@ -202,6 +212,8 @@ export function movieListPage(options: {
     limit: options.limit,
     offset: options.offset,
     error: options.error,
+    clients: options.clients,
+    selected: options.selected,
   });
 }
 
@@ -257,8 +269,11 @@ export function movieDetailPage(options: {
   readonly timezone: string;
   readonly lastSearch: LastSearch | null;
   readonly blocked: readonly BlockedImport[];
+  readonly downloads: readonly ItemDownload[];
+  readonly clients: readonly Pick<DownloadClientRow, "enabled">[];
 }): string {
-  const { detail, error, subtitles = false, timezone } = options;
+  const { detail, error, subtitles = false, timezone, downloads, clients } = options;
+  const noClient = noClientReason(clients) !== null;
   const { item, movie, qualityProfile, mediaFiles, history } = detail;
 
   const fileRows = mediaFiles
@@ -268,7 +283,7 @@ export function movieDetailPage(options: {
           <td class="table__mono">
             <div class="table__long">{escapeHtml(file.relativePath)}</div>
           </td>
-          <td>{escapeHtml(file.quality ?? "unknown")}</td>
+          <td>{escapeHtml(file.quality ?? "Quality unknown")}</td>
           <td class="table__num table__mono">{formatBytes(file.size)}</td>
           <td>{escapeHtml(formatDateTime(file.importedAt, timezone))}</td>
           {subtitles ? subtitlesCell(file) : undefined}
@@ -287,7 +302,7 @@ export function movieDetailPage(options: {
             <div class="table__long">
               {escapeHtml(historyDetails(event, item.title, options.clientNames))}
               <details>
-                <summary>Raw data</summary>
+                <summary>Technical details</summary>
                 {escapeHtml(rawEventData(event.data))}
               </details>
             </div>
@@ -299,6 +314,7 @@ export function movieDetailPage(options: {
 
   return asString(
     <>
+      {noDownloadClientNotice(clients, NO_CLIENT_ID)}
       <article class="detail">
         <div class="detail__body">
           {error === null ? undefined : (
@@ -311,7 +327,7 @@ export function movieDetailPage(options: {
           </p>
           <div class="detail__actions">
             <form method="post" action={`/movies/${String(item.id)}/auto-search`}>
-              <button type="submit" class="button button--primary">
+              <button type="submit" class="button button--primary" {...withoutClient(noClient)}>
                 Search and grab
               </button>
             </form>
@@ -337,12 +353,15 @@ export function movieDetailPage(options: {
               Delete
             </a>
           </div>
+          {downloadsBlock(downloads)}
         </div>
         <div class="card card--quiet">
           <div class="facts">
             <span class="facts__label">Status</span>
             <span class="facts__value">{badge(item.status)}</span>
-            {item.status === "wanted" ? lastSearchFact(options.lastSearch, timezone) : undefined}
+            {item.status === "wanted"
+              ? lastSearchFact(options.lastSearch, timezone, downloads.length > 0)
+              : undefined}
             {blockedImportFacts(options.blocked, `/movies/${String(item.id)}/import`)}
             <span class="facts__label">Monitoring</span>
             <span class="facts__value">{item.monitor ? "Monitored" : "Unmonitored"}</span>
@@ -364,7 +383,7 @@ export function movieDetailPage(options: {
             </span>
             <span class="facts__label">Provider</span>
             <span class="facts__value mono">
-              {escapeHtml(item.provider)} / {escapeHtml(item.providerId)}
+              {escapeHtml(item.provider.toUpperCase())} {escapeHtml(item.providerId)}
             </span>
           </div>
         </div>

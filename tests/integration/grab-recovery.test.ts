@@ -604,7 +604,7 @@ describe("a retry that cannot go ahead", () => {
     const flash = await postQueue(harness, `/queue/${String(id)}/retry`);
 
     expect(flash).toContain('"type":"error"');
-    expect(flash).toContain(`${ORIGINAL} was not retried: no download client is enabled.`);
+    expect(flash).toContain(`${ORIGINAL} was left as it was: no download client is enabled.`);
     expect(flash).toContain("/settings?section=download-clients");
     expect(harness.downloads.findDownload(id)).toMatchObject(unchanged);
     expect(harness.client.added).toHaveLength(1);
@@ -720,7 +720,7 @@ describe("a retry that cannot go ahead", () => {
     ]);
 
     expect(flash).toContain('"type":"error"');
-    expect(flash).toContain("No downloads were retried: no download client is enabled.");
+    expect(flash).toContain("No other release was searched for: no download client is enabled.");
     expect(flash).toContain("/settings?section=download-clients");
     expect(harness.downloads.findDownload(id)).toMatchObject(unchanged);
   });
@@ -768,7 +768,7 @@ const NOTHING_TO_GRAB = [
     hash: hashOf("a"),
     watched: "No better release was found, so the same torrent is being watched again.",
     failure: "none",
-    gone: "no replacement release was found, and the torrent is no longer in the download client. Try Manual search on the item page, or retry later.",
+    gone: "no replacement release was found, and the torrent is no longer in the download client. Try Manual search on the item page, or try again later.",
   },
   {
     name: "the search fails",
@@ -780,7 +780,7 @@ const NOTHING_TO_GRAB = [
     hash: hashOf("a"),
     watched: "The search failed, so the same torrent is being watched again.",
     failure: "search",
-    gone: "the search failed, and the torrent is no longer in the download client. Check Settings → Indexers, then retry.",
+    gone: "the search failed, and the torrent is no longer in the download client. Check Settings → Indexers, then try again.",
   },
   {
     name: "there is no item to search for",
@@ -1029,7 +1029,7 @@ describe("a download changed while its replacement is grabbed", () => {
       ["ids", String(id)],
     ]);
 
-    expect(flash).toContain("1 grabbed a replacement release.");
+    expect(flash).toContain("1 grabbed one.");
     expect(flash).toContain(`${ORIGINAL} was changed meanwhile and was left as it is.`);
     expect(harness.downloads.findDownload(id)).toMatchObject({
       status: "deleted",
@@ -1229,7 +1229,7 @@ describe("a queue button from a page that is out of date", () => {
         ["ids", String(second)],
       ]);
 
-      expect(flash).toContain("1 skipped (not eligible for retry).");
+      expect(flash).toContain("1 skipped (not eligible to find another release).");
       expect(harness.downloads.findDownload(second)).toMatchObject({
         status,
         error: "qBittorrent state: error",
@@ -1255,8 +1255,9 @@ describe("a queue button from a page that is out of date", () => {
 
     const flash = await postQueue(harness, `/queue/${String(id)}/${action}`);
 
-    const done = { retry: "retried", pause: "paused", resume: "resumed" }[action] ?? "";
-    expect(flash).toContain(`${ORIGINAL} was not ${done}: ${cause}.`);
+    const outcome =
+      { retry: "left as it was", pause: "not paused", resume: "not resumed" }[action] ?? "";
+    expect(flash).toContain(`${ORIGINAL} was ${outcome}: ${cause}.`);
     expect(harness.downloads.findDownload(id)?.status).toBe(status);
     expect(commands).toEqual([]);
     expect(harness.client.added).toHaveLength(1);
@@ -1283,7 +1284,7 @@ describe("what a failed hand-over says", () => {
     const flash = await postQueue(harness, `/queue/${String(id)}/retry`);
 
     expect(flash).toContain(
-      "Check the client's queue before retrying, so nothing is downloaded twice.",
+      "Check the client's queue before trying again, so nothing is downloaded twice.",
     );
     expect(flash).not.toContain("could not be reached");
     expect(flash).not.toContain("/settings?section=download-clients");

@@ -11,19 +11,12 @@ import { createWanted } from "../../core/releases/wanted";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import type { IndexerRow } from "../../core/indexers/types";
-import {
-  asString,
-  badge,
-  escapeHtml,
-  moduleHref,
-  statusTone,
-  statusWords,
-  episodeHref,
-  episodeCode,
-} from "../html";
-import { eventLabel, eventRelease } from "../history-details";
+import { asString, badge, escapeHtml, moduleHref, statusTone, statusWords } from "../html";
+import { downloadSubjects } from "../download-subject";
+import { RELEASE_KINDS, releasesBetween } from "./calendar";
+import { eventLabel, eventRelease, historyDetails } from "../history-details";
 import { historySubject } from "../history-subject";
-import { noClientEnabled, queueErrorCategory } from "../../modules/downloads/display";
+import { failureWords, noClientEnabled } from "../../modules/downloads/display";
 import {
   isLibraryModule,
   LIBRARY_MODULES,
@@ -58,6 +51,23 @@ function indexerMessage(indexer: IndexerRow): string {
   return indexer.consecutiveFailures > 1
     ? `Indexer ${indexer.name} has failed ${String(indexer.consecutiveFailures)} times in a row.`
     : `Indexer ${indexer.name} failed its last test.`;
+}
+
+/** What the last checks of the enabled indexers came to; unknown until one has run. */
+function indexerCheck(
+  indexers: readonly IndexerRow[],
+  failing: number,
+): { readonly dot: "ok" | "warn" | "unknown"; readonly words: string } {
+  const count = String(indexers.length);
+  if (indexers.length === 0) {
+    return { dot: "warn", words: count };
+  }
+  if (failing > 0) {
+    return { dot: "warn", words: `${count}, last check failed` };
+  }
+  return indexers.every((indexer) => indexer.lastTestOk === true)
+    ? { dot: "ok", words: `${count}, last check worked` }
+    : { dot: "unknown", words: `${count}, not checked yet` };
 }
 
 function attentionBand(problems: readonly Problem[]): string {
@@ -102,7 +112,9 @@ export function dashboardPage(options: DashboardPageOptions): string {
   const libraryTotal = libraries.reduce((sum, entry) => sum + entry.total, 0);
 
   const downloads = downloadRepository.listDownloads();
-  const queue = downloads.filter((row) => ACTIVE_QUEUE_STATUSES.has(row.status));
+  const queue = downloadRepository.withRecordedReasons(
+    downloads.filter((row) => ACTIVE_QUEUE_STATUSES.has(row.status)),
+  );
   const downloading = queue.filter(
     (row) => row.status === "grabbed" || row.status === "downloading",
   ).length;
@@ -118,9 +130,10 @@ export function dashboardPage(options: DashboardPageOptions): string {
   const today = todayIn(timezone);
   const nextWeek = new Date(today);
   nextWeek.setUTCDate(nextWeek.getUTCDate() + 7);
-  const upcoming = library.findUpcomingEpisodes({
+  const upcoming = releasesBetween(deps.db, {
     from: today,
     to: nextWeek.toISOString().slice(0, 10),
+    monitored: false,
   });
   const history = downloadRepository.listHistory({ limit: 6 });
 
@@ -142,9 +155,6 @@ export function dashboardPage(options: DashboardPageOptions): string {
               <h2 class="card__title" id="contact-roll-title">
                 Recently updated
               </h2>
-              <span class="section-head__meta">
-                {String(recentItems.length)} of {String(libraryTotal)}
-              </span>
             </div>
             <div class="roll__strip">
               {recentItems.map((item) => {
@@ -188,6 +198,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
     (indexer) => indexer.lastTestOk === false || indexer.consecutiveFailures > 0,
   );
   const tmdbConfigured = (deps.settings.getSecret("metadata.tmdbApiKey") ?? "") !== "";
+  const indexerHealth = indexerCheck(indexers, failingIndexers.length);
 
   const needsRootFolder = rootFolderCount === 0;
   const needsIndexer = indexerCount === 0;
@@ -246,35 +257,24 @@ export function dashboardPage(options: DashboardPageOptions): string {
     <div class="stat-grid">
       {libraries.map((entry) =>
         asString(
-          <div class="stat">
-            <span class="stat__label">{entry.countLabel}</span>
-            <span class="stat__value">{String(entry.total)}</span>
-            <a class="stat__link" href={entry.basePath}>
-              Open library
+          <div class="stat-group">
+            <a class="stat" href={entry.basePath}>
+              <span class="stat__label">{entry.countLabel}</span>
+              <span class="stat__value">{String(entry.total)}</span>
+            </a>
+            <a class="stat" href={`/wanted?kind=${entry.module}`}>
+              <span class="stat__label">Wanted {entry.wantedNoun}</span>
+              <span class="stat__value">{String(entry.wanted)}</span>
             </a>
           </div>,
         ),
       )}
-      {libraries.map((entry) =>
-        asString(
-          <div class="stat">
-            <span class="stat__label">Wanted {entry.wantedNoun}</span>
-            <span class="stat__value">{String(entry.wanted)}</span>
-            <a class="stat__link" href={`/wanted?kind=${entry.module}`}>
-              View wanted {entry.pluralNoun}
-            </a>
-          </div>,
-        ),
-      )}
-      <div class="stat">
+      <a class="stat" href="/queue">
         <span class="stat__label">Downloading</span>
         <span class="stat__value" data-queue-count="downloading">
           {String(queueCounts.downloading)}
         </span>
-        <a class="stat__link" href="/queue">
-          Open queue
-        </a>
-      </div>
+      </a>
     </div>,
   );
 
@@ -311,17 +311,30 @@ export function dashboardPage(options: DashboardPageOptions): string {
     });
   }
 
+  const shownQueue = failedFirst.slice(0, 5);
+  const subjects = downloadSubjects(library, shownQueue);
   const queueItems =
     queue.length === 0
       ? asString(<p class="text-muted">Nothing is in the queue.</p>)
       : asString(
           <ul class="list">
-            {failedFirst.slice(0, 5).map((row) => {
+            {shownQueue.map((row) => {
+              const subject = subjects.get(row.id);
               const percent = Math.max(0, Math.min(100, Math.round(row.progress)));
               return asString(
                 <li class="list__item">
                   <div style="min-width:0;flex:1 1 220px">
-                    <p class="list__title list__title--release">{escapeHtml(row.releaseTitle)}</p>
+                    {subject === undefined ? undefined : (
+                      <p class="list__title">
+                        <a href={subject.href}>{escapeHtml(subject.name)}</a>
+                      </p>
+                    )}
+                    <p class="release-name release-name--line" title={escapeHtml(row.releaseTitle)}>
+                      {escapeHtml(row.releaseTitle)}
+                    </p>
+                    {subject === undefined ? (
+                      <p class="list__sub">Not linked to a library item</p>
+                    ) : undefined}
                     <div
                       class="progress mt-2"
                       role="progressbar"
@@ -334,11 +347,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
                     </div>
                     {row.status === "failed" ? (
                       <p class="list__reason">
-                        {escapeHtml(
-                          row.error === null || row.error === ""
-                            ? "No reason recorded"
-                            : queueErrorCategory(row.error),
-                        )}{" "}
+                        {escapeHtml(failureWords(row.error))}{" "}
                         <a href={`/queue?status=failed#download-${String(row.id)}`}>
                           Show in queue
                         </a>
@@ -354,25 +363,25 @@ export function dashboardPage(options: DashboardPageOptions): string {
 
   const upcomingItems =
     upcoming.length === 0
-      ? asString(<p class="text-muted">No episodes air in the next week.</p>)
+      ? asString(<p class="text-muted">No movies, episodes or albums are due in the next week.</p>)
       : asString(
           <ul class="list">
-            {upcoming.slice(0, 5).map((episode) =>
+            {upcoming.slice(0, 5).map((release) =>
               asString(
                 <li class="list__item">
                   <div>
-                    <a
-                      class="list__title"
-                      href={episodeHref(episode.itemId, episode.seasonId, episode.id)}
-                    >
-                      {escapeHtml(episode.seriesTitle)}
+                    <a class="list__title" href={release.href}>
+                      {escapeHtml(release.title)}
                     </a>
                     <span class="table__sub">
-                      {episodeCode(episode.seasonNumber, episode.episodeNumber)} ·{" "}
-                      {escapeHtml(episode.title)}
+                      {escapeHtml(
+                        [RELEASE_KINDS[release.kind], release.detail, release.name]
+                          .filter((part) => part !== "")
+                          .join(" · "),
+                      )}
                     </span>
                   </div>
-                  <span class="list__meta">{escapeHtml(formatDay(episode.airDate))}</span>
+                  <span class="list__meta">{escapeHtml(formatDay(release.day))}</span>
                 </li>,
               ),
             )}
@@ -390,12 +399,11 @@ export function dashboardPage(options: DashboardPageOptions): string {
             {history.map((event) => {
               const item = event.itemId === null ? null : library.findItemById(event.itemId);
               const { href, name } = historySubject(item, event.episodeId, places);
-              const label = name ?? eventLabel(event.eventType);
+              // Without an item the entry is a sentence, as on the History page.
+              const label = name ?? historyDetails(event, "");
               const release = eventRelease(event);
-              const sub =
-                release === undefined
-                  ? eventLabel(event.eventType)
-                  : `${eventLabel(event.eventType)} · ${release}`;
+              const kind = eventLabel(event.eventType);
+              const sub = release === undefined ? kind : `${kind} · ${release}`;
               return asString(
                 <li class="list__item">
                   <div>
@@ -406,7 +414,16 @@ export function dashboardPage(options: DashboardPageOptions): string {
                         {escapeHtml(label)}
                       </a>
                     )}
-                    <span class="table__sub">{escapeHtml(sub)}</span>
+                    {name === null ? undefined : (
+                      <span
+                        class={
+                          release === undefined ? "table__sub" : "table__sub release-name--line"
+                        }
+                        title={release === undefined ? undefined : escapeHtml(release)}
+                      >
+                        {escapeHtml(sub)}
+                      </span>
+                    )}
                   </div>
                   <span class="list__meta">
                     {escapeHtml(formatDateTime(event.createdAt, timezone))}
@@ -421,7 +438,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
     <div class="health">
       <div class="health__item">
         <span
-          class={`health__dot health__dot--${tmdbConfigured ? "ok" : "warn"}`}
+          class={`health__dot health__dot--${tmdbConfigured ? "unknown" : "warn"}`}
           aria-hidden="true"
         ></span>
         <span class="health__label">TMDB metadata</span>
@@ -445,7 +462,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
       </div>
       <div class="health__item">
         <span
-          class={`health__dot health__dot--${enabledClientCount > 0 ? "ok" : "warn"}`}
+          class={`health__dot health__dot--${enabledClientCount > 0 ? "unknown" : "warn"}`}
           aria-hidden="true"
         ></span>
         <span class="health__label">Download clients</span>
@@ -456,14 +473,11 @@ export function dashboardPage(options: DashboardPageOptions): string {
         </span>
       </div>
       <div class="health__item">
-        <span
-          class={`health__dot health__dot--${indexerCount > 0 && failingIndexers.length === 0 ? "ok" : "warn"}`}
-          aria-hidden="true"
-        ></span>
+        <span class={`health__dot health__dot--${indexerHealth.dot}`} aria-hidden="true"></span>
         <span class="health__label">Indexers</span>
         <span class="health__value">
           <a class="health__value--link" href="/settings?section=indexers">
-            {String(indexerCount)}
+            {indexerHealth.words}
           </a>
         </span>
       </div>
@@ -474,8 +488,6 @@ export function dashboardPage(options: DashboardPageOptions): string {
     <>
       {attentionBand(problems)}
       {onboarding}
-      {stats}
-      {frames}
       <div class="ops-grid ops-grid--four">
         <section class="card" aria-labelledby="queue-title">
           <div class="section-head">
@@ -488,17 +500,6 @@ export function dashboardPage(options: DashboardPageOptions): string {
           </div>
           {queueItems}
         </section>
-        <section class="card" aria-labelledby="upcoming-title">
-          <div class="section-head">
-            <h2 class="card__title" id="upcoming-title">
-              Next seven days
-            </h2>
-            <a class="section-head__meta" href="/calendar">
-              Calendar
-            </a>
-          </div>
-          {upcomingItems}
-        </section>
         <section class="card" aria-labelledby="history-title">
           <div class="section-head">
             <h2 class="card__title" id="history-title">
@@ -509,6 +510,17 @@ export function dashboardPage(options: DashboardPageOptions): string {
             </a>
           </div>
           {historyItems}
+        </section>
+        <section class="card" aria-labelledby="upcoming-title">
+          <div class="section-head">
+            <h2 class="card__title" id="upcoming-title">
+              Next seven days
+            </h2>
+            <a class="section-head__meta" href="/calendar">
+              Calendar
+            </a>
+          </div>
+          {upcomingItems}
         </section>
         <section class="card" aria-labelledby="health-title">
           <div class="section-head">
@@ -522,6 +534,8 @@ export function dashboardPage(options: DashboardPageOptions): string {
           {health}
         </section>
       </div>
+      {stats}
+      {frames}
     </>,
   );
 }

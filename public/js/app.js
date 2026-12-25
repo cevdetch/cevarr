@@ -159,6 +159,11 @@ const restoreConfirmForm = (armed) => {
   for (const box of armed.form.querySelectorAll(".confirm-option input")) {
     box.checked = false;
   }
+  const renamed = armed.form.querySelector("[data-rest-label]");
+  if (renamed) {
+    renamed.textContent = renamed.dataset.restLabel;
+    delete renamed.dataset.restLabel;
+  }
   if (armed.placeholder?.isConnected) {
     armed.placeholder.replaceWith(armed.form);
   }
@@ -216,6 +221,19 @@ for (const form of document.querySelectorAll('form[action$="/monitor"], form[dat
   for (const box of checkboxes) {
     box.addEventListener("change", refresh);
   }
+  // A group heading selects its own rows; the button does nothing without this.
+  for (const button of document.querySelectorAll("[data-select-group]")) {
+    const { selectGroup } = button.dataset;
+    const group = checkboxes.filter((box) => box.dataset.group === selectGroup);
+    if (group.length === 0) continue;
+    button.hidden = false;
+    button.addEventListener("click", () => {
+      for (const box of group) {
+        box.checked = true;
+      }
+      refresh();
+    });
+  }
   selectAll?.addEventListener("click", () => {
     for (const box of checkboxes) {
       box.checked = true;
@@ -228,6 +246,20 @@ for (const form of document.querySelectorAll('form[action$="/monitor"], form[dat
     }
     refresh();
   });
+  refresh();
+}
+
+/* A file holds no episode only while none is ticked ----------------------- */
+
+for (const button of document.querySelectorAll("[data-link-none]")) {
+  const { form } = button;
+  const hint = form.querySelector("#link-none-hint");
+  const refresh = () => {
+    button.disabled = form.querySelector('input[name="episode"]:checked') !== null;
+    if (hint) hint.hidden = !button.disabled;
+  };
+  form.addEventListener("change", refresh);
+  globalThis.addEventListener("pageshow", refresh);
   refresh();
 }
 
@@ -276,6 +308,28 @@ for (const form of document.querySelectorAll('form[action$="/monitor"], form[dat
       window.scrollTo(scroll.x, scroll.y);
     }
   }
+}
+
+/* Help filter ----------------------------------------------------------- */
+
+for (const field of document.querySelectorAll("[data-help-filter]")) {
+  const input = field.querySelector("input");
+  const sections = [...document.querySelectorAll(".help__section")];
+  const none = document.querySelector("[data-help-none]");
+  field.hidden = false;
+  const narrow = () => {
+    const wanted = input.value.trim().toLowerCase();
+    for (const section of sections) {
+      section.hidden = !section.textContent.toLowerCase().includes(wanted);
+      // A link to a hidden section would lead nowhere.
+      const entry = document.querySelector(`[data-help-entry="${section.id}"]`);
+      entry.hidden = section.hidden;
+    }
+    none.hidden = !sections.every((section) => section.hidden);
+  };
+  input.addEventListener("input", narrow);
+  // The browser may bring the field back filled in.
+  narrow();
 }
 
 /* Queue bulk select-all + Apply guard ---------------------------------- */
@@ -337,10 +391,22 @@ const revealTarget = () => {
 globalThis.addEventListener("hashchange", revealTarget);
 revealTarget();
 
+/* Queue filters in one scrolling row ------------------------------------ */
+
+const currentFilter = document.querySelector(
+  'nav[aria-label="Queue status filters"] .chip--current',
+);
+if (currentFilter) {
+  const row = currentFilter.parentElement;
+  row.scrollLeft = currentFilter.offsetLeft + currentFilter.offsetWidth - row.clientWidth;
+}
+
 /* Table details disclosure --------------------------------------------- */
 
 for (const toggle of document.querySelectorAll("[data-details-toggle]")) {
-  const table = toggle.closest(".table-wrap")?.querySelector("table.table");
+  const table =
+    toggle.closest(".table-wrap")?.querySelector("table.table") ??
+    document.querySelector(`#${toggle.getAttribute("aria-controls")}`);
   if (!table) {
     continue;
   }
@@ -454,6 +520,11 @@ document.addEventListener("submit", (event) => {
       if (!response.ok || !list) {
         throw new Error("The list did not come back");
       }
+      // Adding several qualities in a row keeps their part open.
+      const more = list.querySelector(".order__more");
+      if (more && form.querySelector("[data-order] .order__more")?.open) {
+        more.open = true;
+      }
       form.querySelector("[data-order]").replaceWith(list);
       list.querySelector("[autofocus]")?.focus();
       form.querySelector("[data-order-status]").textContent =
@@ -470,7 +541,7 @@ document.addEventListener("submit", (event) => {
   const showCutoff = () => {
     const list = form.querySelector("[data-order]");
     const rows = [...list.querySelectorAll(".order__row")];
-    const chosen = form.elements.cutoff.value;
+    const chosen = form.querySelector("[name=cutoff]:checked")?.value;
     const at = rows.findIndex((row) => row.querySelector("[name=quality]").value === chosen);
     for (const [index, row] of rows.entries()) {
       const own = Math.trunc(Number(row.querySelector("[name=qualityDelay]").value));
@@ -1184,6 +1255,7 @@ globalThis.addEventListener("pageshow", () => {
       const error = row.querySelector('[data-field="error"]');
       if (error) {
         error.textContent = download.error || "—";
+        error.toggleAttribute("data-empty", error.textContent === "—");
       }
       const attempts = row.querySelector('[data-field="attempts"]');
       if (attempts) {
@@ -1199,6 +1271,7 @@ globalThis.addEventListener("pageshow", () => {
       }
       const seeders = row.querySelector('[data-field="numSeeders"]');
       if (seeders) {
+        seeders.dataset.sortValue = download.numSeeders ?? "";
         seeders.textContent =
           download.numSeeders === null || download.numSeeders === undefined
             ? "—"
@@ -1430,6 +1503,7 @@ globalThis.addEventListener("pageshow", () => {
   const confirmDialog = document.querySelector("[data-confirm-dialog]");
   const confirmText = confirmDialog?.querySelector("#confirm-text");
   const confirmSlot = confirmDialog?.querySelector("[data-confirm-slot]");
+  const confirmBody = confirmDialog?.querySelector("[data-confirm-body]");
   const confirmCancel =
     confirmDialog instanceof HTMLDialogElement
       ? confirmDialog.querySelector("[data-confirm-cancel]")
@@ -1510,6 +1584,35 @@ globalThis.addEventListener("pageshow", () => {
       }
     });
 
+    // The release in question and what happens to it, each on its own line.
+    const showConfirmDetail = (form) => {
+      const release = form.dataset.confirmRelease;
+      const lines = form.dataset.confirmDetail?.split("\n") ?? [];
+      if (confirmBody) {
+        // A bulk action names what the checked rows are for.
+        const chosen = [
+          ...document.querySelectorAll(`input[form="${form.id}"][data-subject]:checked`),
+        ].map((box) => box.dataset.subject);
+        const rest = chosen.length - 5;
+        const parts = [
+          ...(form.dataset.confirmSubject
+            ? [[form.dataset.confirmSubject, "confirm__subject"]]
+            : []),
+          ...(form.id ? chosen.slice(0, 5).map((name) => [name, "confirm__subject"]) : []),
+          ...(form.id && rest > 0 ? [[`and ${String(rest)} more`, "confirm__line"]] : []),
+          ...(release ? [[release, "release-name"]] : []),
+          ...lines.map((line) => [line, "confirm__line"]),
+        ];
+        confirmBody.replaceChildren(
+          ...parts.map(([textContent, className]) =>
+            Object.assign(document.createElement("p"), { className, textContent }),
+          ),
+        );
+        confirmBody.hidden = confirmBody.childElementCount === 0;
+        confirmText.classList.toggle("confirm__text--heading", !confirmBody.hidden);
+      }
+    };
+
     const armForm = (form, message, event) => {
       if (Object.hasOwn(form.dataset, "confirmed")) {
         return;
@@ -1530,9 +1633,16 @@ globalThis.addEventListener("pageshow", () => {
       if (!(submitter instanceof HTMLElement)) {
         return;
       }
+      // Where the action is chosen in a list, the confirming button names it.
+      const choice = form.querySelector('select[name="action"]');
+      if (choice?.value) {
+        submitter.dataset.restLabel = submitter.textContent;
+        submitter.textContent = choice.selectedOptions[0].textContent.trim();
+      }
       const placeholder = document.createComment("confirm-dialog-slot");
       form.before(placeholder);
       confirmText.textContent = message;
+      showConfirmDetail(form);
       confirmSlot.replaceChildren(form);
       armedForm = form;
       armedSubmitter = submitter;

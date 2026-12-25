@@ -14,6 +14,27 @@ export interface HistoryPageOptions {
   readonly searchParams: URLSearchParams;
 }
 
+/** About what one line holds on a phone. */
+const DETAIL_LINE = 36;
+
+/** The detail of an event; on a phone a long one is a single line that opens. */
+function detailCell(details: string): string {
+  const text = escapeHtml(details === "" ? "—" : details);
+  if (details.length <= DETAIL_LINE) {
+    return asString(<div class="table__long">{text}</div>);
+  }
+  return asString(
+    <>
+      <div class="table__long history__full">{text}</div>
+      <details class="history__fold">
+        <summary>
+          <span class="history__line">{text}</span>
+        </summary>
+      </details>
+    </>,
+  );
+}
+
 export function historyPage(options: HistoryPageOptions): {
   readonly body: string;
   readonly title: string;
@@ -66,14 +87,14 @@ export function historyPage(options: HistoryPageOptions): {
       const shown = name ?? title;
       return asString(
         <tr>
-          <td class="nowrap">{escapeHtml(formatDateTime(event.createdAt, timezone()))}</td>
-          <td>{badge(event.eventType, eventLabel(event.eventType))}</td>
+          <td class="nowrap history__when">
+            {escapeHtml(formatDateTime(event.createdAt, timezone()))}
+          </td>
+          <td class="history__event">{badge(event.eventType, eventLabel(event.eventType))}</td>
           <td class="table__item">
             {href === null ? escapeHtml(shown) : <a href={href}>{escapeHtml(shown)}</a>}
           </td>
-          <td class="table__mono">
-            <div class="table__long">{escapeHtml(details === "" ? "—" : details)}</div>
-          </td>
+          <td class="table__mono history__detail">{detailCell(details)}</td>
         </tr>,
       );
     })
@@ -161,7 +182,7 @@ export function historyPage(options: HistoryPageOptions): {
         <p class="form__hint">Showing events for one item only. Reset shows all items.</p>
       )}
       <div class="table-wrap">
-        <table class="table mt-4">
+        <table class="table history-table mt-4">
           <thead>
             <tr>
               <th>When</th>

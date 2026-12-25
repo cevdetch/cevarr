@@ -75,8 +75,8 @@ async function queriesFor(app: LibraryApp): Promise<number> {
 
 /** The titles of the rows, in order. */
 function titles(html: string): string[] {
-  return [...html.matchAll(/<tr id="wanted-\d[^>]*>.*?<a[^>]*>(?<title>[^<]*)<\/a>/gsu)].map(
-    (match) => match.groups?.["title"] ?? "",
+  return [...html.matchAll(/<tr id="wanted-\d[^>]*>.*?<a[^>]*>(?<title>.*?)<\/a>/gsu)].map(
+    (match) => (match.groups?.["title"] ?? "").replaceAll(/<[^>]*>/gu, ""),
   );
 }
 
@@ -303,11 +303,13 @@ describe("the wanted page", () => {
     const { html } = await app.get("/wanted");
 
     expect(html).toContain(`action="/movies/${String(film)}/auto-search"`);
-    expect(html).toContain(`href="/movies/${String(film)}/search?query=Arrival+2020"`);
+    expect(html).toContain(`href="/movies/${String(film)}/search?query=Arrival+2020&return=`);
+    // Each row is searched for by hand with the way back to its place in the list.
+    expect(html).toMatch(/query=Arrival\+2020&return=%2Fwanted%23[\w\-]+"/v);
     expect(html).toContain(`action="/tv/${String(show)}/auto-search"`);
     expect(html).toContain(`name="episode" value="${String(pilot)}"`);
     expect(html).toContain(
-      `href="/tv/${String(show)}/search?episode=${String(pilot)}&query=Severance+S01E04"`,
+      `href="/tv/${String(show)}/search?episode=${String(pilot)}&query=Severance+S01E04&return=`,
     );
     expect(html).toContain('name="return" value="/wanted#wanted-list"');
   });
@@ -324,12 +326,12 @@ describe("the wanted page", () => {
 
     const { html } = await app.get("/wanted");
 
-    expect(html).toContain(`href="/music/${String(album)}/search?query=Artist+Kid+A"`);
+    expect(html).toContain(`href="/music/${String(album)}/search?query=Artist+Kid+A&return=`);
     expect(html).toContain(
-      `href="/movies/${String(odd)}/search?query=%22Odd%22+%26+%3CSons%3E+2020"`,
+      `href="/movies/${String(odd)}/search?query=%22Odd%22+%26+%3CSons%3E+2020&return=`,
     );
     expect(html).toContain(
-      `href="/tv/${String(show)}/search?episode=${String(episode)}&query=Mapped+S03E07"`,
+      `href="/tv/${String(show)}/search?episode=${String(episode)}&query=Mapped+S03E07&return=`,
     );
   });
 
@@ -360,6 +362,61 @@ describe("the wanted page", () => {
 });
 
 // The phone cards change how rows and cells are displayed, which can drop the roles they imply.
+describe("episodes of one series", () => {
+  test("stand under the series name, with a count and a way to select them", async () => {
+    const app = await boot();
+    const { show, pilot } = fill(app);
+
+    const { html } = await app.get("/wanted");
+
+    const heading = new RegExp(
+      `<tr[^>]*class="table__group"[^>]*>.*?<a href="/tv/${String(show)}">Severance</a>.*?</tr>`,
+      "su",
+    ).exec(html)?.[0];
+    expect(heading).toContain("2 episodes");
+    expect(heading).toContain(`data-select-group="${String(show)}"`);
+    expect(heading).toContain("Select shown");
+    expect(html).toContain('<span class="visually-hidden">Severance </span>S01E04');
+    expect(html).toContain(`value="episode:${String(pilot)}"`);
+    expect(html.split(`data-group="${String(show)}"`)).toHaveLength(3);
+    expect(html.match(/<table/gu)).toHaveLength(1);
+    expect(html.match(/class="table__group"/gu)).toHaveLength(1);
+  });
+
+  test("are brought together on the page, and the count says when some are elsewhere", async () => {
+    const app = await boot();
+    const show = app.addSeries('Severance <"2022">');
+    const season = app.addSeason(show, 1);
+    const place = { seriesId: show, seasonId: season };
+    app.addEpisode({ ...place, number: 1 }, { airDate: "2022-03-01" });
+    app.addMovie("Arrival", "2022-02-01");
+    app.addEpisode({ ...place, number: 2 }, { airDate: "2022-01-01" });
+    for (let number = 3; number <= 30; number += 1) {
+      app.addEpisode({ ...place, number }, { airDate: "2000-01-01" });
+    }
+
+    const { html } = await app.get("/wanted");
+
+    const names = titles(html);
+    expect(names).toHaveLength(25);
+    expect(names.at(-1)).toContain("Arrival");
+    expect(html).toContain("24 of 30 episodes on this page");
+    expect(html).not.toContain('Severance <"2022">');
+  });
+
+  test("need no heading when one is listed", async () => {
+    const app = await boot();
+    const show = app.addSeries("Severance");
+    const season = app.addSeason(show, 1);
+    app.addEpisode({ seriesId: show, seasonId: season, number: 1 }, { airDate: "2022-03-01" });
+
+    const { html } = await app.get("/wanted");
+
+    expect(html).not.toContain("table__group");
+    expect(titles(html)).toEqual(["Severance S01E01"]);
+  });
+});
+
 test("keeps the table roles stated, for the card layout on phones", async () => {
   const app = await boot();
   fill(app);

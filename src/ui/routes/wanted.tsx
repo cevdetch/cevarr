@@ -2,12 +2,13 @@
 import type { AnyElysia } from "elysia";
 import { readCoreSettings } from "../../core/core-settings";
 import { createDownloadRepository } from "../../core/downloads/repository";
+import { noClientReason } from "../../core/downloads/types";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { libraryFor, type LibraryModule } from "../../core/libraries";
 import { type Press, type SearchAndGrabDeps, searchSelected } from "../../core/search-and-grab";
 import { lastSearchesFor } from "../../core/search-outcomes";
 import { hasItems, wantedEntries, type WantedEntry } from "../../core/wanted-list";
-import { noDownloadClientNotice, noIndexerNotice } from "../client-notice";
+import { NO_CLIENT_ID, noDownloadClientNotice, noIndexerNotice } from "../client-notice";
 import { redirectWithFlash, undoAction } from "../flash";
 import { asString, emptyState, escapeHtml, formatDateTime } from "../html";
 import type { ShellRoutesDeps } from "../routes";
@@ -90,7 +91,7 @@ function notices(deps: ShellRoutesDeps): string {
   const clients = createDownloadRepository(db).listDownloadClients();
   const indexers = createIndexerRegistry(db, logger, settings).enabled();
   return [
-    clients.some((client) => client.enabled) ? "" : noDownloadClientNotice(),
+    noDownloadClientNotice(clients, NO_CLIENT_ID),
     indexers.length > 0 ? "" : noIndexerNotice(),
   ].join("");
 }
@@ -111,6 +112,13 @@ function nothing(deps: ShellRoutesDeps, modules: readonly LibraryModule[]): stri
   });
 }
 
+/** How many of these episodes each series has. */
+function episodeTotals(entries: readonly WantedEntry[]): ReadonlyMap<number, number> {
+  const episodes = entries.filter((entry) => entry.episode !== null);
+  const series = [...Map.groupBy(episodes, (entry) => entry.itemId)];
+  return new Map(series.map(([itemId, group]) => [itemId, group.length]));
+}
+
 function wantedBody(deps: ShellRoutesDeps, params: URLSearchParams): string {
   const modules = enabledModules(deps);
   const entries = wantedEntries(deps, modules);
@@ -123,6 +131,7 @@ function wantedBody(deps: ShellRoutesDeps, params: URLSearchParams): string {
   const lastPage = Math.max(0, Math.ceil(found.length / WANTED_PAGE_SIZE) - 1);
   const offset = Math.min(view.offset, lastPage * WANTED_PAGE_SIZE);
   const rows = found.slice(offset, offset + WANTED_PAGE_SIZE);
+  const clients = createDownloadRepository(deps.db).listDownloadClients();
   const list = wantedList({
     view: { ...view, offset },
     counts: new Map(
@@ -130,6 +139,7 @@ function wantedBody(deps: ShellRoutesDeps, params: URLSearchParams): string {
     ),
     entries: rows,
     total: found.length,
+    episodeTotals: episodeTotals(found),
     searches: lastSearchesFor(
       deps.db,
       rows.map((entry) => entry.itemId),
@@ -137,6 +147,7 @@ function wantedBody(deps: ShellRoutesDeps, params: URLSearchParams): string {
     timeZone: readCoreSettings(deps.settings).timezone,
     selected: new Set(params.getAll("selected")),
     searchable: deps.search !== undefined,
+    noClient: noClientReason(clients) !== null,
   });
   return `${head}${list}`;
 }
@@ -238,7 +249,8 @@ export function withWantedRoutes(app: AnyElysia, deps: ShellRoutesDeps): AnyElys
   return app
     .get("/wanted", ({ request }: { readonly request: Request }): Response => {
       const body = wantedBody(deps, new URL(request.url).searchParams);
-      return page(deps, body, "Wanted", "/wanted", 200, "Released, monitored and not on disk");
+      const subtitle = "Released, monitored and not on disk";
+      return page(deps, body, "Wanted", "/wanted", 200, subtitle, undefined, "decides");
     })
     .post(
       "/wanted/unmonitor",

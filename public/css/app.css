@@ -9,6 +9,11 @@
     box-sizing: border-box;
   }
 
+  /* A hidden control stays hidden whatever display its component sets. */
+  [hidden] {
+    display: none !important;
+  }
+
   html {
     line-height: 1.5;
     -webkit-text-size-adjust: 100%;
@@ -306,7 +311,8 @@
   samp,
   .mono {
     font-family: var(--font-mono);
-    font-size: 0.92em;
+    /* Never under 12px, so that a path stays readable. */
+    font-size: max(0.92em, var(--text-xs));
     font-variant-numeric: tabular-nums;
   }
 
@@ -579,8 +585,14 @@
     background: var(--color-raised);
   }
 
-  html:not(.js) .sidebar__hint {
+  /* The list of shortcuts opens by script; Help is a link and always works. */
+  html:not(.js) button.sidebar__hint {
     display: none;
+  }
+
+  a.sidebar__hint[aria-current="page"] {
+    color: var(--color-text);
+    background: var(--color-raised);
   }
 
   .shell__backdrop {
@@ -609,7 +621,12 @@
   }
 
   .page-head__crumb {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
     margin-bottom: var(--space-2);
+    overflow-wrap: anywhere;
     font-family: var(--font-mono);
     font-size: var(--text-2xs);
     letter-spacing: 0.16em;
@@ -619,6 +636,13 @@
   .page-head__crumb a {
     color: var(--color-accent-text);
     text-decoration: underline;
+  }
+
+  /* Titles after the section are read, so they keep their own case. */
+  .page-head__crumb a:not(:first-child) {
+    font-size: var(--text-xs);
+    letter-spacing: 0;
+    text-transform: none;
   }
 
   .page-head__title {
@@ -742,8 +766,8 @@
   .auth__footer {
     text-align: center;
     font-family: var(--font-mono);
-    font-size: var(--text-2xs);
-    letter-spacing: 0.08em;
+    font-size: var(--text-xs);
+    letter-spacing: normal;
     color: var(--color-text-subtle);
   }
 
@@ -1069,13 +1093,11 @@
     background: var(--color-overlay);
   }
 
+  /* One look for every kind of button that cannot be pressed. */
   .button:disabled {
     color: var(--color-text-subtle);
-  }
-
-  .button--primary:disabled {
-    background: var(--color-raised);
-    border-color: var(--color-border-strong);
+    background: transparent;
+    border: 1px dashed var(--color-border-strong);
   }
 
   .is-busy {
@@ -1217,6 +1239,78 @@
     min-height: 44px;
     font-size: var(--text-sm);
     cursor: pointer;
+  }
+
+  .shortcuts__help {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .help__contents ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .help__contents a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .help__section {
+    max-width: 75ch;
+    scroll-margin-top: calc(var(--topbar-height) + var(--space-3));
+  }
+
+  .help__section p {
+    text-wrap: pretty;
+  }
+
+  .help__section p + p,
+  .help__terms + p {
+    margin-top: var(--space-3);
+  }
+
+  .help__terms {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin: 0;
+  }
+
+  .help__terms dt {
+    font-weight: 640;
+  }
+
+  .help__terms dd {
+    margin: 0;
+    color: var(--color-text-muted);
+  }
+
+  .page-head__help {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    margin-left: var(--space-2);
+  }
+
+  /* With no subtitle the link lines up with the title. */
+  .page-head__subtitle--bare .page-head__help {
+    margin-left: 0;
+  }
+
+  /* A 44px target that leaves the line its height. */
+  @media (max-width: 760px) {
+    .page-head__help {
+      min-width: 44px;
+      min-height: 44px;
+      margin-block: -12px;
+    }
   }
 
   .shortcuts__close {
@@ -1516,9 +1610,10 @@
   }
 
   .form__hint {
-    max-width: 62ch;
+    max-width: 52ch;
     font-size: var(--text-xs);
     color: var(--color-text-muted);
+    text-wrap: pretty;
   }
 
   .form__error {
@@ -1540,6 +1635,22 @@
     gap: var(--space-2);
   }
 
+  /* Stays at the bottom of the screen while the form is longer than it. */
+  .form__actions--sticky {
+    position: sticky;
+    bottom: 0;
+    z-index: calc(var(--z-sticky) - 1);
+    padding: var(--space-3) 0 max(var(--space-3), env(safe-area-inset-bottom));
+    background: var(--color-surface);
+    border-top: 1px solid var(--color-border);
+  }
+
+  /* A field that takes focus is scrolled clear of both bars. */
+  html:has(.form__actions--sticky) {
+    scroll-padding-top: calc(var(--topbar-height) + var(--space-4));
+    scroll-padding-bottom: 6rem;
+  }
+
   .order {
     container-type: inline-size;
     display: flex;
@@ -1555,8 +1666,8 @@
 
   .order__row {
     display: grid;
-    grid-template-columns: 2ch minmax(0, 1fr) auto auto;
-    grid-template-areas: "number name delay buttons";
+    grid-template-columns: 2ch minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "number name cutoff delay buttons";
     align-items: center;
     gap: var(--space-2) var(--space-3);
     padding: var(--space-2) 0;
@@ -1573,6 +1684,32 @@
   .order__name {
     grid-area: name;
     overflow-wrap: anywhere;
+  }
+
+  .order__cutoff {
+    grid-area: cutoff;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+    cursor: pointer;
+  }
+
+  .order__cutoff:has(:checked) {
+    font-weight: 640;
+    color: var(--color-text);
+  }
+
+  .order__more summary {
+    cursor: pointer;
+  }
+
+  .order__group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
   }
 
   .order__delay {
@@ -1602,8 +1739,8 @@
   .order .button[aria-disabled="true"] {
     color: var(--color-text-subtle);
     background: transparent;
-    border-color: var(--color-border);
-    cursor: default;
+    border: 1px dashed var(--color-border-strong);
+    cursor: not-allowed;
   }
 
   .order__note {
@@ -1649,13 +1786,25 @@
     overflow-wrap: anywhere;
   }
 
-  @container (max-width: 560px) {
+  @container (max-width: 720px) {
     .order__row {
       grid-template-columns: 2ch minmax(0, 1fr);
       grid-template-areas:
         "number name"
+        ". cutoff"
         ". delay"
         ". buttons";
+    }
+  }
+
+  @media (max-width: 760px) {
+    .order__cutoff,
+    .order__more summary {
+      min-height: 44px;
+    }
+
+    .order__more summary {
+      line-height: 44px;
     }
   }
 
@@ -1693,36 +1842,99 @@
     gap: var(--space-2);
   }
 
-  .queue__help {
-    display: none;
-  }
-
   .queue__help summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
     cursor: pointer;
   }
 
+  .queue__help summary::before {
+    content: "▸";
+  }
+
+  .queue__help[open] summary::before {
+    content: "▾";
+  }
+
+  .queue__help ul {
+    padding-left: var(--space-5);
+    list-style: disc;
+  }
+
+  .queue__tools {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
+  }
+
+  .queue__tools > [data-details-toggle] {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  @media (min-width: 761px) {
+    .queue__tools > [data-details-toggle] {
+      min-height: 2.5rem;
+    }
+  }
+
+  .queue__tools .queue-bulk__controls {
+    margin-bottom: 0;
+  }
+
+  .queue__bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-3);
+  }
+
+  .queue__bar .queue__help[open] {
+    flex-basis: 100%;
+  }
+
   @media (max-width: 760px) {
-    .queue__help {
-      display: block;
+    .queue__tools > form {
+      flex: 1;
+      min-width: 0;
     }
 
-    .queue__help summary {
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-      min-height: 44px;
+    /* Room for the whole "Choose action" label on the narrowest phones. */
+    .queue__tools,
+    .queue__tools .queue-bulk__controls {
+      gap: var(--space-1);
     }
 
-    .queue__help summary::before {
-      content: "▸";
+    .queue__tools select {
+      padding-inline: var(--space-1);
     }
 
-    .queue__help[open] summary::before {
-      content: "▾";
+    .queue__tools .button {
+      padding-inline: var(--space-2);
     }
 
-    .queue__help-wide {
-      display: none;
+    /* The link ends the count's line, and the help takes the next one. */
+    .queue__bar .queue__blocked {
+      margin-left: auto;
+    }
+
+    .queue__bar .queue__help {
+      flex-basis: 100%;
+    }
+
+    .page > nav[aria-label="Queue status filters"] {
+      position: relative;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding: var(--space-1);
+      margin-inline: calc(-1 * var(--space-1));
+    }
+
+    .page > nav[aria-label="Queue status filters"] > .chip {
+      flex: none;
     }
 
     .queue-bulk__controls {
@@ -1754,6 +1966,36 @@
     font-size: var(--text-sm);
     color: var(--color-text);
     overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+
+  .confirm__text--heading {
+    font-size: var(--text-base);
+    font-weight: 640;
+  }
+
+  .confirm__detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    margin-top: var(--space-4);
+    font-size: var(--text-sm);
+    color: var(--color-text-muted);
+  }
+
+  .confirm__detail[hidden] {
+    display: none;
+  }
+
+  .confirm__subject {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+    color: var(--color-text);
+  }
+
+  .confirm__detail .release-name {
+    color: var(--color-text);
   }
 
   .confirm .button {
@@ -1863,6 +2105,46 @@
     color: var(--color-text);
   }
 
+  .table tr.table__group > td {
+    background: var(--color-canvas);
+    border-bottom-color: var(--color-border-strong);
+  }
+
+  .table__group-title {
+    font-size: var(--text-sm);
+    font-weight: 560;
+  }
+
+  .table__group-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .table__group-head a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+  }
+
+  .table__group-count {
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+  }
+
+  @media (min-width: 761px) {
+    .table tr.table__grouped > td:first-child {
+      padding-inline-start: var(--space-6);
+    }
+  }
+
+  @media (max-width: 760px) {
+    .table__group-head a {
+      min-height: 44px;
+    }
+  }
+
   .table tbody tr:hover {
     background: var(--color-raised);
   }
@@ -1877,6 +2159,73 @@
 
   .table__actions {
     white-space: nowrap;
+  }
+
+  .table__actions .queue__reason {
+    max-width: 16rem;
+    margin-top: var(--space-1);
+    white-space: normal;
+  }
+
+  /* The dialog asks and confirms; the action was chosen on the page. */
+  .confirm-dialog [data-confirm-slot]:has(.queue-bulk__controls),
+  .confirm-dialog form:has(> .queue-bulk__controls),
+  .confirm-dialog .queue-bulk__controls {
+    display: contents;
+  }
+
+  .confirm-dialog .queue-bulk__controls .form__field {
+    display: none;
+  }
+
+  .queue__more summary,
+  #queue-details .queue__more summary {
+    white-space: nowrap;
+  }
+
+  .queue__more {
+    display: inline-block;
+    vertical-align: middle;
+  }
+
+  .queue__more summary,
+  .settings-add__toggle {
+    cursor: pointer;
+  }
+
+  .queue__more summary::before,
+  .settings-add__toggle::before {
+    content: "▸";
+  }
+
+  .queue__more[open] summary::before,
+  .settings-add[open] .settings-add__toggle::before {
+    content: "▾";
+  }
+
+  .queue__more-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    margin-top: var(--space-1);
+  }
+
+  .table tbody td a.table__failed {
+    display: flex;
+    align-items: center;
+    width: fit-content;
+    margin-top: var(--space-1);
+  }
+
+  @media (max-width: 760px) {
+    .table tbody td a.table__failed {
+      min-height: 44px;
+    }
+
+    .js .table-wrap--library td:has(> .table__failed) {
+      flex-wrap: wrap;
+    }
   }
 
   .table--plain th {
@@ -2147,6 +2496,140 @@
     }
   }
 
+  .history__fold {
+    display: none;
+  }
+
+  /* One compact entry per event: what and when, the title, a line of detail. */
+  @media (max-width: 640px) {
+    .table.history-table,
+    .table.history-table :is(tbody, tr, td) {
+      display: block;
+    }
+
+    .history-table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .table.history-table tr {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-areas:
+        "event when"
+        "item item"
+        "detail detail";
+      align-items: center;
+      column-gap: var(--space-2);
+      margin: 0;
+      padding: var(--space-2) 0;
+      background: none;
+      border: 0;
+      border-bottom: 1px solid var(--color-border);
+      border-radius: 0;
+    }
+
+    .table.history-table td {
+      min-width: 0;
+      padding: 0;
+      border: 0;
+    }
+
+    /* Without the column names that stacked tables show. */
+    .table.history-table td::before {
+      content: none;
+    }
+
+    .table.history-table td[colspan] {
+      grid-column: 1 / -1;
+    }
+
+    .history__event {
+      grid-area: event;
+    }
+
+    .history__when {
+      grid-area: when;
+      justify-self: end;
+      font-size: var(--text-xs);
+      color: var(--color-text-muted);
+    }
+
+    /* The link also covers the line above it, which gives it a full touch target. */
+    .table.history-table td.table__item {
+      grid-area: item;
+      position: relative;
+      line-height: 24px;
+      white-space: nowrap;
+    }
+
+    .table.history-table .table__item a {
+      display: block;
+      min-height: 24px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .table.history-table .table__item a::after {
+      content: "";
+      position: absolute;
+      inset: -22px 0 0;
+    }
+
+    .history__detail {
+      grid-area: detail;
+    }
+
+    .history__full {
+      display: none;
+    }
+
+    .history__fold {
+      display: block;
+    }
+
+    .history__fold summary {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      cursor: pointer;
+    }
+
+    .history__fold summary::before {
+      content: "▸";
+    }
+
+    .history__fold[open] summary::before {
+      content: "▾";
+    }
+
+    .history__line {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .history__fold[open] .history__line {
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+
+    .history__detail .table__long {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .history__detail .history__full {
+      display: none;
+    }
+  }
+
   /* A library card holds the checkbox and title on one line and the rest under
      it. The title link opens the item, so the separate button is left out. */
   @media (max-width: 760px) {
@@ -2297,6 +2780,32 @@
       align-items: center;
     }
 
+    .js .table-wrap--wanted .table tbody tr.table__group {
+      display: block;
+      padding: 0;
+      margin-bottom: var(--space-2);
+      background: none;
+      border: 0;
+    }
+
+    .js .table-wrap--wanted .table tr.table__group > td {
+      display: block;
+      width: 100%;
+      padding: var(--space-2) 0;
+      background: none;
+      border-bottom: 1px solid var(--color-border-strong);
+    }
+
+    /* Cards of one series are set in from their heading. */
+    .js .table-wrap--wanted .table tbody tr.table__grouped {
+      width: auto;
+      margin-left: var(--space-3);
+    }
+
+    .js .table-wrap--wanted .table tr.table__grouped > td:first-child {
+      box-shadow: none;
+    }
+
     .js .table-wrap--wanted .table td {
       display: flex;
       align-items: baseline;
@@ -2391,8 +2900,101 @@
       display: none;
     }
 
-    .js .table-wrap--cards #queue-details thead .queue__select::after {
+    .js #queue-details thead {
+      position: static;
+      display: block;
+      width: auto;
+      height: auto;
+      margin: 0 0 var(--space-2);
+      overflow: visible;
+      clip: auto;
+    }
+
+    .js #queue-details thead tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-3);
+      margin: 0;
+      padding: 0 var(--space-3);
+      background: transparent;
+      border: 0;
+    }
+
+    .js #queue-details thead th {
+      display: block;
+      width: auto;
+      padding: 0;
+      background: transparent;
+      border: 0;
+    }
+
+    .js #queue-details thead th:not(:first-child, [aria-sort]) {
+      display: none;
+    }
+
+    .js #queue-details thead .queue__select::after {
       content: "Select all";
+    }
+
+    /* The sort headers on one line, and each checkbox beside its release name, so
+       the first download starts high on the screen. */
+    .js #queue-details thead tr {
+      gap: 0 var(--space-3);
+      padding: 0;
+    }
+
+    .js #queue-details thead .sort-button {
+      letter-spacing: 0;
+    }
+
+    .js #queue-details tbody tr {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr);
+      column-gap: var(--space-2);
+    }
+
+    .js #queue-details tbody td {
+      grid-column: 1 / -1;
+    }
+
+    .js #queue-details tbody td:nth-child(1) {
+      grid-column: 1;
+      align-content: center;
+    }
+
+    .js #queue-details tbody td:nth-child(2) {
+      display: block;
+      grid-column: 2;
+      align-content: center;
+    }
+
+    .js #queue-details tbody td:nth-child(-n + 2)::before {
+      content: none;
+    }
+
+    /* A compact card holds what a download is for, its state, progress and actions;
+       the rest waits for the details, and empty values are left out. */
+    .js #queue-details:not(.table--details) .queue__extra {
+      display: none;
+    }
+
+    .js #queue-details td[data-field="numPeers"][data-sort-value=""],
+    .js #queue-details td[data-field="numSeeders"][data-sort-value=""],
+    .js #queue-details td[data-field="error"][data-empty] {
+      display: none;
+    }
+
+    .js #queue-details tbody td:is([data-label="Status"], [data-label="Progress"]) {
+      display: block;
+    }
+
+    .js #queue-details tbody td[data-label="Status"] > .table__sub {
+      margin-top: var(--space-1);
+    }
+
+    .js #queue-details tbody td:is([data-label="Status"], [data-label="Progress"])::before {
+      content: none;
     }
 
     /* The "Sort by" select replaces the headers of the release table, so no
@@ -2444,6 +3046,30 @@
     margin-bottom: var(--space-4);
     padding-inline: var(--space-4);
     color: var(--color-text-muted);
+  }
+
+  .series-missing a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    color: var(--color-warning);
+    font-weight: 600;
+    text-decoration: underline;
+    overflow-wrap: anywhere;
+  }
+
+  .season-jumps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+  }
+
+  @media (max-width: 760px) {
+    .season-jumps .button {
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+    }
   }
 
   .link-choices {
@@ -2763,6 +3389,10 @@
     color: var(--color-text-muted);
   }
 
+  p.text-muted {
+    max-width: 52ch;
+  }
+
   .flash {
     display: flex;
     align-items: flex-start;
@@ -3040,9 +3670,11 @@
       min-height: 44px;
     }
 
+    /* The link stands on a line of its own, after the whole reason. */
     .list__reason a {
-      display: inline-flex;
+      display: flex;
       align-items: center;
+      width: fit-content;
     }
   }
 
@@ -3137,16 +3769,34 @@
     box-shadow: var(--shadow-sm);
   }
 
-  /* Two, four or eight across, so that eight frames fill whole rows. */
+  /* One row: as many frames as fit, the rest are left out. */
   .roll__strip {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-3);
   }
 
+  .roll__frame:nth-child(n + 3) {
+    display: none;
+  }
+
   @media (min-width: 600px) {
     .roll__strip {
       grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .roll__frame:nth-child(-n + 4) {
+      display: flex;
+    }
+  }
+
+  @media (min-width: 1280px) {
+    .roll__strip {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    .roll__frame:nth-child(-n + 6) {
+      display: flex;
     }
   }
 
@@ -3154,13 +3804,16 @@
     .roll__strip {
       grid-template-columns: repeat(8, minmax(0, 1fr));
     }
+
+    .roll__frame:nth-child(-n + 8) {
+      display: flex;
+    }
   }
 
   .roll__frame {
     position: relative;
     display: flex;
     flex-direction: column;
-    min-height: 172px;
     padding: var(--space-3);
     color: var(--color-text);
     text-decoration: none;
@@ -3239,14 +3892,15 @@
 
   .roll__title {
     display: -webkit-box;
-    margin: var(--space-4) 0 var(--space-2);
+    margin: var(--space-2) 0;
     overflow: hidden;
+    overflow-wrap: anywhere;
     font-size: var(--text-base);
     font-weight: 620;
     line-height: 1.35;
     letter-spacing: -0.01em;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 4;
+    -webkit-line-clamp: 2;
   }
 
   .roll__meta {
@@ -3260,33 +3914,47 @@
 
   /* dashboard: stats and health */
 
-  /* Tiles share each row, so the last row is filled as well. */
+  /* One row of counts; a library and what it wants stay together. */
   .stat-grid {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-3);
-  }
-
-  .stat-grid > * {
-    flex: 1 1 150px;
-  }
-
-  .stat {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    padding: var(--space-4);
+    gap: var(--space-2) var(--space-6);
+    padding: var(--space-3) var(--space-4);
     background: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
   }
 
+  .stat-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+  }
+
+  .stat {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 24px;
+    color: var(--color-text);
+    text-decoration: none;
+  }
+
+  .stat:hover .stat__label {
+    color: var(--color-text);
+    text-decoration: underline;
+  }
+
+  @media (max-width: 760px) {
+    .stat {
+      min-height: 44px;
+    }
+  }
+
   .stat__value {
     font-family: var(--font-mono);
-    font-size: var(--text-2xl);
-    font-weight: 500;
-    line-height: 1;
-    letter-spacing: -0.04em;
+    font-size: var(--text-base);
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
 
@@ -3296,11 +3964,6 @@
     letter-spacing: 0.1em;
     text-transform: uppercase;
     color: var(--color-text-subtle);
-  }
-
-  .stat__link {
-    font-size: var(--text-xs);
-    margin-top: var(--space-2);
   }
 
   .ops-grid {
@@ -3354,6 +4017,22 @@
     flex: 1 1 14rem;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  /* On phones a one-line notice reads as a sentence with its link after it.
+     The negative margin keeps the link's target out of the line height. */
+  @media (max-width: 760px) {
+    .attention--notice .attention__item {
+      display: block;
+    }
+
+    .attention--notice .attention__item > * {
+      margin-right: var(--space-2);
+    }
+
+    .attention--notice .attention__item a {
+      margin-block: -11px;
+    }
   }
 
   .health {
@@ -3432,13 +4111,15 @@
     border-bottom: 0;
   }
 
+  /* A long name wraps inside its card instead of widening the row. */
+  .list__item > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
   .list__title {
     overflow-wrap: break-word;
     font-weight: 560;
-  }
-
-  .list__title--release {
-    overflow-wrap: anywhere;
   }
 
   .list__meta {
@@ -3719,6 +4400,23 @@
     color: var(--color-text-subtle);
   }
 
+  .calendar__kind {
+    margin-right: var(--space-1);
+    font-family: var(--font-mono);
+    font-size: var(--text-2xs);
+    color: var(--color-text-muted);
+  }
+
+  .calendar__month-list .calendar__kind {
+    display: inline-block;
+    margin: 0 0 0 var(--space-1);
+  }
+
+  .calendar__more {
+    margin-top: var(--space-1);
+    font-size: var(--text-2xs);
+  }
+
   .calendar__empty {
     font-size: var(--text-xs);
     color: var(--color-text-subtle);
@@ -3823,7 +4521,6 @@
   /* The state mark, title and episode code wrap as one line of text. */
   .calendar__month-list li > a {
     display: block;
-    align-content: center;
     overflow-wrap: break-word;
   }
 
@@ -3838,9 +4535,18 @@
     color: var(--color-text-muted);
   }
 
+  .calendar__earlier {
+    display: none;
+  }
+
   @media (max-width: 760px) {
     .calendar__month {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    .calendar__earlier {
+      display: block;
+      margin-bottom: var(--space-3);
     }
 
     .calendar__month-head,
@@ -3873,6 +4579,29 @@
       margin-top: var(--space-1);
       font-size: var(--text-xs);
     }
+
+    .calendar__month-day--earlier {
+      display: none;
+    }
+  }
+
+  .calendar__earlier summary {
+    cursor: pointer;
+  }
+
+  .calendar__earlier ul {
+    list-style: none;
+  }
+
+  .calendar__earlier-day {
+    padding: var(--space-2) var(--space-3);
+    border-top: 1px solid var(--color-border);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+  }
+
+  .calendar__earlier-day .calendar__month-list {
+    font-family: var(--font-sans);
   }
 
   /* queue */
@@ -3910,6 +4639,88 @@
     color: var(--color-text-subtle);
   }
 
+  .downloads {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .downloads__item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-3) 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .downloads__item:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .downloads__item:last-child {
+    padding-bottom: 0;
+  }
+
+  /* One line in a list, the whole name in its title attribute. A table does
+     this only where it is wide, and not with its details shown. */
+  .list .release-name--line {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .list__item > div:has(> .release-name--line) {
+    flex: 1 1 220px;
+  }
+
+  @container cards (min-width: 850px) {
+    #queue-details:not(.table--details) .release-name--line {
+      display: block;
+      width: 0;
+      min-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      line-height: 24px;
+    }
+  }
+
+  /* A release title, set as the file name it is. */
+  .release-name {
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+    max-width: 100%;
+  }
+
+  .downloads__state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .downloads__progress {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    max-width: 32rem;
+  }
+
+  .downloads__reason {
+    font-size: var(--text-sm);
+    color: var(--color-danger);
+    overflow-wrap: anywhere;
+    max-width: 68ch;
+  }
+
+  .downloads__all {
+    margin-top: var(--space-3);
+  }
+
   /* detail page */
 
   .detail {
@@ -3926,6 +4737,12 @@
 
   .detail__body {
     min-width: 0;
+  }
+
+  /* What a title is downloading stands beside its facts, on the first screen. */
+  .detail__body > .card {
+    clear: both;
+    margin-top: var(--space-4);
   }
 
   .cover {
@@ -4007,6 +4824,17 @@
     white-space: normal;
   }
 
+  /* On a phone a long list starts under its name and wraps evenly. */
+  @media (max-width: 640px) {
+    .facts__lead {
+      display: block;
+    }
+
+    .facts__colon {
+      display: none;
+    }
+  }
+
   @media (max-width: 899px) {
     .detail {
       grid-template-columns: minmax(0, 1fr);
@@ -4028,9 +4856,14 @@
     color: var(--color-text-muted);
   }
 
+  .error-code {
+    margin-top: var(--space-4);
+    font-size: var(--text-xs);
+    color: var(--color-text-subtle);
+  }
+
   /* target sizes */
 
-  .stat__link,
   a.section-head__meta,
   .list__title a,
   a.list__title,
@@ -4039,6 +4872,7 @@
   .facts__value a,
   .table td a:not(.button, .chip, .icon-button),
   .calendar__month-list a,
+  .calendar__more a,
   .release-tools__reason a {
     display: inline-flex;
     align-items: center;
@@ -4129,7 +4963,6 @@
       min-width: 44px;
     }
 
-    .stat__link,
     .back-link,
     a.section-head__meta,
     .list__title a,
@@ -4139,6 +4972,7 @@
     .facts__value a,
     .table td a:not(.button, .chip, .icon-button),
     .calendar__month-list a,
+    .calendar__more a,
     .release-tools__reason a,
     .settings__link,
     .search__option,
@@ -4147,17 +4981,25 @@
       min-height: 44px;
     }
 
-    .stat__link,
     a.list__title,
     .attention__item a,
     .health__value--link {
       min-width: 44px;
     }
 
+    /* Fixed padding, not centring, so entries stay evenly spaced when a title
+       wraps. It sits above a week title, which keeps the details under it. */
+    .calendar__episodes {
+      gap: 0;
+    }
+
     .calendar__episode a {
-      display: grid;
-      align-content: center;
+      padding-block: calc(44px - 1.4em - var(--space-1)) var(--space-1);
       min-height: 44px;
+    }
+
+    .calendar__month-list li > a {
+      padding-block: calc((44px - 1.35em) / 2);
     }
 
     .settings__link {
@@ -4186,79 +5028,6 @@
 
     .js .table td > .badge {
       justify-self: start;
-    }
-
-    .js #queue-details thead {
-      position: static;
-      display: block;
-      width: auto;
-      height: auto;
-      margin: 0 0 var(--space-2);
-      overflow: visible;
-      clip: auto;
-    }
-
-    .js #queue-details thead tr {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: var(--space-3);
-      margin: 0;
-      padding: 0 var(--space-3);
-      background: transparent;
-      border: 0;
-    }
-
-    .js #queue-details thead th {
-      display: block;
-      width: auto;
-      padding: 0;
-      background: transparent;
-      border: 0;
-    }
-
-    .js #queue-details thead th:not(:first-child, [aria-sort]) {
-      display: none;
-    }
-
-    .js #queue-details thead .queue__select::after {
-      content: "Select all";
-    }
-
-    /* The sort headers on one line, and each checkbox beside its release name, so
-       the first download starts high on the screen. */
-    .js #queue-details thead tr {
-      gap: 0 var(--space-3);
-      padding: 0;
-    }
-
-    .js #queue-details thead .sort-button {
-      letter-spacing: 0;
-    }
-
-    .js #queue-details tbody tr {
-      display: grid;
-      grid-template-columns: 44px minmax(0, 1fr);
-      column-gap: var(--space-2);
-    }
-
-    .js #queue-details tbody td {
-      grid-column: 1 / -1;
-    }
-
-    .js #queue-details tbody td:nth-child(1) {
-      grid-column: 1;
-      align-content: center;
-    }
-
-    .js #queue-details tbody td:nth-child(2) {
-      display: block;
-      grid-column: 2;
-      align-content: center;
-    }
-
-    .js #queue-details tbody td:nth-child(-n + 2)::before {
-      content: none;
     }
   }
 

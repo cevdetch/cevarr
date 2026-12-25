@@ -1,3 +1,4 @@
+import { AlreadyGrabbedError } from "./downloads/already-grabbed-error";
 import { readFileLanguages } from "./import/file-languages";
 import { libraryFor, type LibraryModule } from "./libraries";
 import type { JobHandlerDeps } from "./modules";
@@ -154,11 +155,19 @@ async function backlogSearch(
     const plan = grabDecision.plan(module, found, { itemId: item.id });
     delayed += plan.held.length;
     const taken: { episodeId: number | null; title: string }[] = [];
+    const notTaken: { episodeId: number | null }[] = [];
     for (const planned of plan.grabs) {
       if (grabbed >= BACKLOG_GRAB_LIMIT) {
         break;
       }
-      const release = await grabPlanned(context, module, planned);
+      const release = await grabPlanned(context, module, {
+        ...planned,
+        onError: (error) => {
+          if (!(error instanceof AlreadyGrabbedError)) {
+            notTaken.push({ episodeId: planned.target.episodeId });
+          }
+        },
+      });
       if (release !== null) {
         grabbed += 1;
         taken.push({ episodeId: planned.target.episodeId, title: release.title });
@@ -172,6 +181,7 @@ async function backlogSearch(
       found,
       grabbed: taken,
       held: plan.held,
+      notTaken,
       failed,
       failedIndexers,
       truncated: searchedByTitle(targets),

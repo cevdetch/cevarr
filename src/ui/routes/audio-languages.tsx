@@ -44,7 +44,7 @@ export function audioLanguageFields({ mediaType, languages }: QualityProfile): s
   });
   return asString(
     <>
-      <h3 class="card__title">Audio languages</h3>
+      <h2 class="card__title">Audio languages</h2>
       <p class="form__hint">
         For dubbed movies and series, choose the dub first and Original language second: the
         original is taken when there is no dub yet, and replaced once one appears. A language that

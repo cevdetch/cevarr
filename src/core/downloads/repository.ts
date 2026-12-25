@@ -5,6 +5,7 @@ import type {
   CreateHistoryInput,
   DownloadClientRow,
   DownloadRepository,
+  ReasonRow,
   DownloadRow,
   HistoryRow,
   UpdateDownloadClientInput,
@@ -190,8 +191,43 @@ function historyFilter(options?: {
   return { from, conditions, values };
 }
 
+function withError<Row extends ReasonRow>(row: Row, error: string): Row {
+  return { ...row, error };
+}
+
 export function createDownloadRepository(db: Database): DownloadRepository {
   return {
+    withRecordedReasons<Row extends ReasonRow>(rows: readonly Row[]): readonly Row[] {
+      const needs = (row: Row): boolean =>
+        row.status === "failed" && row.itemId !== null && (row.error ?? "") === "";
+      const itemIds = rows.filter((row) => needs(row)).map((row) => row.itemId);
+      if (itemIds.length === 0) {
+        return rows;
+      }
+      const events = db
+        .query<{ itemId: number; title: unknown; reason: unknown }, [string]>(
+          `SELECT item_id AS itemId, json_extract(data, '$.releaseTitle') AS title,
+                  json_extract(data, '$.reason') AS reason
+           FROM history
+           WHERE event_type = 'failure' AND item_id IN (SELECT value FROM json_each(?))
+           ORDER BY created_at, id`,
+        )
+        .all(JSON.stringify(itemIds));
+      const reasons = new Map(
+        events.flatMap(({ itemId, title, reason }) =>
+          typeof title === "string" && typeof reason === "string"
+            ? [[`${String(itemId)} ${title}`, reason] as const]
+            : [],
+        ),
+      );
+      return rows.map((row) => {
+        const reason = needs(row)
+          ? reasons.get(`${String(row.itemId)} ${row.releaseTitle}`)
+          : undefined;
+        return reason === undefined ? row : withError(row, reason);
+      });
+    },
+
     listDownloadClients(): readonly DownloadClientRow[] {
       const rows: DownloadClientDbRow[] = db
         .prepare("SELECT * FROM download_clients ORDER BY name")

@@ -1,5 +1,5 @@
 /* eslint-disable import/max-dependencies -- integration test composes a full app */
-import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test, setSystemTime } from "bun:test";
 import { formatDateTime } from "../../src/ui/html";
 import { todayIn } from "../../src/core/day";
 import {
@@ -32,6 +32,7 @@ import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { addSeries } from "../fixtures/series";
+import { seedAlbum } from "../fixtures/music";
 import { discardLogLine } from "../fixtures/logs";
 
 const databases: TestDatabase[] = [];
@@ -785,12 +786,12 @@ describe("calendar, history, and queue retry", () => {
     expect(response.status).toBe(502);
     const body = await response.text();
     expect(body).not.toContain("injected exception sentinel alpha-9");
-    expect(body).toContain("Retry failed");
+    expect(body).toContain("Could not find another release");
     expect(body).toContain("Check that your download client is reachable");
   });
 
   test("POST /queue/:id/retry flash names a failure, its next step and where to take it", async () => {
-    const reason = "the search failed. Check Settings → Indexers, then retry.";
+    const reason = "the search failed. Check Settings → Indexers, then try again.";
     const { app, db } = bootAll({ downloadsService: makeRetryService(reason) });
     const id = seedFailedDownload(createDownloadRepository(db));
 
@@ -800,7 +801,7 @@ describe("calendar, history, and queue retry", () => {
 
     const flash = flashFromCookie(response);
     expect(flash).toContain('"type":"error"');
-    expect(flash).toContain(`Failed Release was not retried: ${reason}`);
+    expect(flash).toContain(`Failed Release was left as it was: ${reason}`);
     expect(flash).toContain("/settings?section=indexers");
     expect(flash).not.toContain("/undo/");
   });
@@ -949,6 +950,7 @@ describe("calendar, history, and queue retry", () => {
     expect(html).not.toContain("data-sort-direction");
     expect(/<button[^>]*data-sort-key[^>]*aria-sort/u.test(html)).toBe(false);
     expect(html.match(/>↕<\/span>/gu)?.length ?? 0).toBe(3);
+    expect(html).toContain('<a class="page-head__help" href="/help#queue">');
   });
 
   test("GET /queue with an empty queue renders the announcer so a read-once departure lands", async () => {
@@ -1924,7 +1926,7 @@ describe("calendar, history, and queue retry", () => {
     expect(html).toContain(
       '<th class="table__num table__detail" title="Number of grab attempts for this release">Tries</th>',
     );
-    expect(html).toContain('<td class="table__mono table__detail" data-field="error">');
+    expect(html).toContain('<td class="table__mono table__detail" data-field="error"');
     expect(html).toContain('<td class="table__num table__detail" data-field="attempts">');
   });
 
@@ -2514,7 +2516,9 @@ describe("queue status at a glance", () => {
 
     const html = await queueHtml(app);
 
-    expect(html).toMatch(/<a href="\/queue" data-field="title">\s*failed Release/u);
+    expect(html).toMatch(
+      /<a href="\/queue" data-field="title" class="release-name release-name--line" title="failed Release">\s*failed Release/u,
+    );
     const source = await Bun.file("public/js/app.js").text();
     expect(source).toContain("row.querySelector('[data-field=\"title\"]')");
   });
@@ -2524,6 +2528,157 @@ async function htmlOf(app: ReturnType<typeof createApp>, address: string): Promi
   const response = await app.handle(new Request(`http://localhost${address}`));
   return response.text();
 }
+
+function seedSubjects(): { app: ReturnType<typeof createApp>; db: TestDatabase["db"] } {
+  const { app, db } = bootAll();
+  const downloads = createDownloadRepository(db);
+  const [client] = seedQueueClients(downloads);
+  const library = createLibraryRepository(db);
+  const show = addSeries(library, "Severance <b>", ["2020-01-01", "2020-01-08"]);
+  const rows = [
+    { itemId: seedHistoryItem(db, "Heat", "heat", "movies"), releaseTitle: "Heat.1995.1080p" },
+    { itemId: show.id, episodeId: show.episodeIds[1] ?? null, releaseTitle: "Severance.S01E02" },
+    { itemId: show.id, releaseTitle: "Severance.S01.1080p" },
+    { itemId: seedAlbum(db, "Violator"), releaseTitle: "DM-Violator-FLAC" },
+    { itemId: null, releaseTitle: "Loose.Release" },
+  ];
+  for (const [index, row] of rows.entries()) {
+    downloads.createDownload({
+      episodeId: null,
+      ...row,
+      indexerId: null,
+      downloadClientId: client,
+      clientId: `hash-subject-${String(index)}`,
+      category: "tv",
+      status: "downloading",
+      size: 0,
+    });
+  }
+  return { app, db };
+}
+
+async function subjectQueue(): Promise<string> {
+  const { app } = seedSubjects();
+  return htmlOf(app, "/queue");
+}
+
+describe("the queue on a narrow screen", () => {
+  test("keeps the release, grabbed, client, peers and seeders for the details", async () => {
+    const html = await subjectQueue();
+    const row = /<tr id="download-1"[\s\S]*?<\/tr>/u.exec(html)?.[0] ?? "";
+
+    expect(row).toMatch(
+      /class="table__sub release-name release-name--line queue__extra" title="Heat\.1995\.1080p">\s*Heat\.1995\.1080p/u,
+    );
+    expect(row.match(/<td[^>]*queue__extra/gu)).toHaveLength(4);
+    expect(row).toMatch(/data-field="numPeers"\s+data-sort-value=""/u);
+    expect(row).toMatch(/data-field="numSeeders"\s+data-sort-value=""/u);
+    expect(row).toMatch(/data-field="error"\s+data-empty="true"/u);
+  });
+
+  test("has one toolbar line for the count and the help", async () => {
+    const html = await subjectQueue();
+    const bar = /<div class="queue__bar">[\s\S]*?<\/details>/u.exec(html)?.[0] ?? "";
+
+    expect(bar).toContain("data-queue-total");
+    expect(bar).toContain('<details class="queue__help">');
+  });
+
+  test("puts Blocked releases on the line of the count", async () => {
+    const html = await subjectQueue();
+    const bar = /<div class="queue__bar">[\s\S]*?<\/details>/u.exec(html)?.[0] ?? "";
+
+    expect(bar.indexOf("/settings?section=blocklist")).toBeGreaterThan(-1);
+    expect(bar.indexOf("/settings?section=blocklist")).toBeLessThan(
+      bar.indexOf('class="queue__help"'),
+    );
+  });
+
+  test("uses the compact card wherever the table turns into cards", async () => {
+    const styles = await Bun.file("public/css/app.css").text();
+    const cards =
+      /@container cards \(max-width: 849px\) \{[\s\S]*?\n {2}\}\n/u.exec(styles)?.[0] ?? "";
+
+    expect(cards).toContain(".js #queue-details tbody tr {");
+    expect(cards).toContain(".js #queue-details:not(.table--details) .queue__extra");
+    expect(cards).toContain('.js #queue-details td[data-field="error"][data-empty]');
+  });
+
+  test("the bulk confirmation shows the question and its buttons only", async () => {
+    const styles = await Bun.file("public/css/app.css").text();
+    const script = await Bun.file("public/js/app.js").text();
+
+    expect(styles).toContain(".confirm-dialog .queue-bulk__controls .form__field {");
+    // The confirming button is named for the chosen action, and renamed back.
+    expect(script).toContain("choice.selectedOptions[0]");
+    expect(script).toContain("dataset.restLabel");
+  });
+
+  test("shows Show details beside the bulk action, outside its form", async () => {
+    const html = await subjectQueue();
+
+    expect(html).toMatch(/<\/form>\s*<button[^>]*data-details-toggle[^>]*>\s*Show details/u);
+    const script = await Bun.file("public/js/app.js").text();
+    expect(script).toContain('toggle.getAttribute("aria-controls")');
+  });
+
+  test("hides the extras and empty values only in cards with details closed", async () => {
+    const styles = await Bun.file("public/css/app.css").text();
+
+    expect(styles).toContain(".js #queue-details:not(.table--details) .queue__extra");
+    expect(styles).toContain('.js #queue-details td[data-field="numPeers"][data-sort-value=""]');
+  });
+});
+
+describe("what a download is for", () => {
+  const NAMES = [
+    "Heat (2020)",
+    "Severance &lt;b&gt; S01E02",
+    "Severance &lt;b&gt; season 1",
+    "Depeche Mode – Violator",
+  ];
+
+  test.each(["/queue", "/"])("%s leads with the item and keeps the release below", async (page) => {
+    const { app } = seedSubjects();
+
+    const html = await htmlOf(app, page);
+
+    for (const name of NAMES) {
+      expect(html).toMatch(
+        new RegExp(
+          `<a [^>]*href="/[a-z]+/\\d+[^"]*"[^>]*>\\s*${name.replaceAll(/[()]/gu, "\\$&")}\\s*</a>`,
+          "u",
+        ),
+      );
+    }
+    expect(html).toMatch(/class="[^"]*release-name[^"]*"[^>]*>\s*Heat\.1995\.1080p/u);
+    expect(html).toContain("Not linked to a library item");
+    expect(html).not.toContain("Severance <b>");
+  });
+
+  test.each(["/queue", "/"])("%s keeps a quoted release name inside its title", async (page) => {
+    const { app, db } = seedSubjects();
+    db.query("UPDATE downloads SET release_title = ? WHERE id = 1").run('Heat "x" <i>');
+
+    const html = await htmlOf(app, page);
+
+    expect(html).toContain('title="Heat &quot;x&quot; &lt;i&gt;"');
+  });
+
+  test("the queue's dialogs and choices name the item", async () => {
+    const { app } = seedSubjects();
+
+    const html = await htmlOf(app, "/queue");
+
+    expect(html).toContain('data-confirm-subject="Severance &lt;b&gt; S01E02"');
+    expect(html).toContain('data-subject="Severance &lt;b&gt; season 1"');
+    expect(html).toContain('data-subject="Loose.Release"');
+    expect(html).toContain('data-confirm-detail="Not linked to a library item.');
+    const source = await Bun.file("public/js/app.js").text();
+    expect(source).toContain("dataset.confirmSubject");
+    expect(source).toContain("[data-subject]:checked");
+  });
+});
 
 function seedTitle(
   db: TestDatabase["db"],
@@ -2650,6 +2805,88 @@ describe("calendar entry state", () => {
   });
 });
 
+function seedMovie(db: TestDatabase["db"], title: string, releaseDate: string): number {
+  const itemId = seedTitle(db, "movies", title);
+  db.query(
+    "INSERT INTO movies (item_id, runtime, release_date, studio, certification) VALUES (?, 0, ?, '', '')",
+  ).run(itemId, releaseDate);
+  return itemId;
+}
+
+function linkMovie(db: TestDatabase["db"], itemId: number): void {
+  db.query(
+    "INSERT INTO media_files (item_id, path, relative_path, quality, imported_at) VALUES (?, '/data/film.mkv', 'film.mkv', 'WEBDL-1080p', '2026-03-01T11:00:00.000Z')",
+  ).run(itemId);
+}
+
+describe("calendar movies", () => {
+  test.each(["week", "month"])("the %s view shows a movie on its release day", async (view) => {
+    const { app, db } = bootAll();
+    const itemId = seedMovie(db, "<b>Film</b>", "2020-03-02");
+    seedMovie(db, "Year Only", "2020");
+    seedEpisodes(db, seedTitle(db, "tv", "Show"), ["2020-03-02"]);
+
+    const html = await htmlOf(app, `/calendar?view=${view}&date=2020-03-02`);
+
+    expect(html).toContain(`href="/movies/${String(itemId)}"`);
+    expect(html).not.toContain("<b>Film</b>");
+    expect(html).not.toContain("Year Only");
+    expect(statesOf(html)).toEqual(["Missing", "Missing"]);
+    // The episode code already says it is a series.
+    expect(html).not.toMatch(/class="calendar__kind">\s*Series\s*</u);
+    expect(html).toMatch(/class="calendar__kind">\s*Movie\s*</u);
+  });
+
+  test("the subtitle names movies and the state reads as in the legend", async () => {
+    const { app, db } = bootAll();
+    const itemId = seedMovie(db, "Film", "2020-03-02");
+    linkMovie(db, itemId);
+
+    const html = await htmlOf(app, "/calendar?date=2020-03-02");
+
+    expect(html).toContain("Movies, episodes and albums by week");
+    expect(statesOf(html)).toEqual(["On disk"]);
+    expect(html).not.toMatch(/>\s*Have\s*</u);
+  });
+
+  test("monitored only leaves out an unmonitored movie", async () => {
+    const { app, db } = bootAll();
+    const itemId = seedMovie(db, "Ignored", "2020-03-02");
+    db.query("UPDATE items SET monitor = 0 WHERE id = ?").run(itemId);
+
+    const all = await htmlOf(app, "/calendar?date=2020-03-02");
+    const monitored = await htmlOf(app, "/calendar?date=2020-03-02&monitored=true");
+
+    expect(all).toContain("Ignored");
+    expect(monitored).not.toContain("Ignored");
+  });
+
+  test("a full month day says how many more there are and leads to them", async () => {
+    const { app, db } = bootAll();
+    for (const title of ["One", "Two", "Three", "Four", "Five"]) {
+      seedMovie(db, title, "2020-03-02");
+    }
+
+    const html = await htmlOf(app, "/calendar?view=month&date=2020-03-15&monitored=true");
+
+    expect(html).toContain(
+      '<a href="/calendar?view=week&date=2020-03-02&monitored=true">+2 more</a>',
+    );
+  });
+
+  test("the dashboard lists movies that are due", async () => {
+    const { app, db } = bootAll();
+    const none = await htmlOf(app, "/");
+    const itemId = seedMovie(db, "Due Film", todayIn("UTC"));
+
+    const html = await htmlOf(app, "/");
+
+    expect(none).toContain("No movies, episodes or albums are due in the next week.");
+    expect(html).toContain(`href="/movies/${String(itemId)}">Due Film</a>`);
+    expect(html).toContain('<span class="table__sub">Movie</span>');
+  });
+});
+
 describe("calendar today", () => {
   test("is the day in the given time zone", () => {
     const now = new Date("2026-03-01T23:30:00.000Z");
@@ -2693,6 +2930,87 @@ describe("calendar week label", () => {
     expect(html).toContain(`<span class="section-head__meta">${first} – ${last}</span>`);
     const columns = [...html.matchAll(/aria-label="\w{3} (?<day>\d+ \w+)"/gu)];
     expect([columns[0]?.groups?.day, columns.at(-1)?.groups?.day]).toEqual([first, last]);
+  });
+});
+
+function hiddenOnPhones(html: string): string[] {
+  const cells = html.matchAll(
+    /<div class="calendar__month-day[^"]* calendar__month-day--earlier[^"]*">[\s\S]*?class="calendar__month-date">(?<date>[^<]+)</gu,
+  );
+  return [...cells].map((cell) => cell.groups?.["date"] ?? "");
+}
+
+describe("the month list on a phone", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  test("starts at today, with the days before it folded above", async () => {
+    setSystemTime(new Date("2026-03-15T12:00:00Z"));
+    const { app, db } = bootAll();
+    seedMovie(db, "<b>Past</b>", "2026-03-02");
+    seedMovie(db, "Ahead", "2026-03-20");
+
+    const html = await htmlOf(app, "/calendar?view=month");
+
+    const fold =
+      /<details class="calendar__earlier">\s*<summary>\s*Earlier this month\s*<\/summary>(?<inside>[\s\S]*?)<\/details>/u.exec(
+        html,
+      )?.groups?.["inside"] ?? "";
+    expect(fold).toContain("Mon 2 Mar");
+    expect(fold).toContain("&lt;b&gt;Past");
+    expect(fold).not.toContain("<b>Past");
+    expect(fold).not.toContain("Ahead");
+    expect(html.indexOf("calendar__earlier")).toBeLessThan(html.indexOf("calendar__month-head"));
+    const hidden = hiddenOnPhones(html);
+    expect(hidden).toContain("Mon 2 Mar");
+    expect(hidden.at(-1)).toBe("Sat 14 Mar");
+  });
+
+  test("starts another month at its first day, with nothing folded", async () => {
+    setSystemTime(new Date("2026-03-15T12:00:00Z"));
+    const { app, db } = bootAll();
+    seedMovie(db, "Ahead", "2026-04-02");
+
+    const html = await htmlOf(app, "/calendar?view=month&date=2026-04-10");
+
+    expect(html).not.toContain("calendar__earlier");
+    expect(hiddenOnPhones(html)).toEqual(["Mon 30 Mar", "Tue 31 Mar"]);
+  });
+
+  test("offers nothing earlier when there was nothing", async () => {
+    setSystemTime(new Date("2026-03-15T12:00:00Z"));
+    const { app } = bootAll();
+
+    const html = await htmlOf(app, "/calendar?view=month");
+
+    expect(html).not.toContain("Earlier this month");
+  });
+});
+
+describe("history entries on a phone", () => {
+  test("fold a long line of detail and leave a short one as it is", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const release = "<i>Release</i>.With.A.Name.Long.Enough.To.Be.Cut.1080p.WEB-DL";
+    downloads.createHistory({
+      itemId: null,
+      episodeId: null,
+      eventType: "import",
+      data: { releaseTitle: release },
+    });
+    downloads.createHistory({ itemId: null, episodeId: null, eventType: "retry", data: {} });
+
+    const html = await htmlOf(app, "/history");
+
+    expect(html).not.toContain("<i>Release");
+    const folds = [...html.matchAll(/<details class="history__fold">[\s\S]*?<\/details>/gu)];
+    expect(folds).toHaveLength(1);
+    expect(folds[0]?.[0]).toMatch(
+      /<summary>\s*<span class="history__line">\s*Imported “&lt;i&gt;Release/u,
+    );
+    expect(html).toMatch(/<div class="table__long">\s*Found another release\s*<\/div>/u);
+    expect(html).toContain('<table class="table history-table mt-4">');
   });
 });
 
@@ -2920,18 +3238,31 @@ describe("queue rows", () => {
     expect(html).toContain("just now</time>");
   });
 
-  test("a failed row offers Retry first, and Remove says what happens", async () => {
+  test("a failed row offers another release and Remove, with the rest under More", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
     seedRunningAndFailed(downloads);
 
     const html = await pageText(app, "http://localhost/queue?status=failed");
 
-    expect(html).toContain('button--primary queue__action">Retry</button>');
-    expect(html.indexOf("/queue/2/retry")).toBeLessThan(html.indexOf("/queue/2/resume"));
+    expect(html).toContain('button--primary queue__action">Find another release</button>');
     expect(html).toContain('button--danger-ghost queue__action">Remove</button>');
-    expect(html).toContain("downloaded files are kept");
-    expect(html).toContain("Undo is available for up to 15 minutes, until restart.");
+    const [shown = "", more = ""] = html.split('<details class="queue__more">');
+    expect(more).toContain('<summary class="button button--small button--ghost queue__action">');
+    expect(more).toContain('action="/queue/2/resume"');
+    expect(more).toContain(">Resume in the client</button>");
+    expect(shown).not.toContain('action="/queue/2/resume"');
+    expect(html.indexOf("/queue/2/retry")).toBeLessThan(html.indexOf('class="queue__more"'));
+    expect(html).toContain("Find another release: ");
+    expect(html).toContain("keeps the same torrent if there is none");
+    expect(html).toContain("Resume in the client: ");
+    expect(html).toContain('<option value="retry">Find another release</option>');
+    // The question, the release and what happens, each on its own.
+    expect(html).toContain('data-confirm="Remove from queue?"');
+    expect(html).toContain('data-confirm-release="Broken.Release"');
+    expect(html).toContain(
+      'data-confirm-detail="Not linked to a library item.\nThe torrent is removed from your download client. Downloaded files are kept.\nYou can undo this for up to 15 minutes, until Cevarr restarts."',
+    );
   });
 
   test("GET /queue says when no download client is enabled", async () => {
@@ -2947,6 +3278,22 @@ describe("queue rows", () => {
     expect(before).not.toContain(notice);
     expect(after).toContain(notice);
     expect(after).toContain('href="/settings?section=download-clients"');
+  });
+
+  test("GET /queue without an enabled client says why once, and the search button points to it", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedRunningAndFailed(downloads);
+    db.run("UPDATE download_clients SET enabled = 0");
+
+    const html = await pageText(app, "http://localhost/queue");
+
+    expect(html.match(/id="no-client-reason"/gu)).toHaveLength(1);
+    expect(html).toMatch(
+      /<button[^>]*disabled[^>]*aria-describedby="no-client-reason"[^>]*>Find another release/u,
+    );
+    expect(html).not.toContain("Cannot search:");
+    expect(html).not.toContain("one in Settings");
   });
 
   test("the dashboard gives a failed download's reason and links to it", async () => {
@@ -3012,5 +3359,49 @@ describe("links to an episode", () => {
         expect([path, html.includes(link)]).toEqual([path, true]);
       }),
     );
+  });
+});
+
+describe("queue failure reasons", () => {
+  test("a failed row without a stored error gives the last reason from history", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedQueueClients(downloads);
+    const itemId = seedTitle(db, "movies", "Reasoned");
+    const rows = ["Reasoned.2020.1080p", "Silent.2020.1080p"].map(
+      (releaseTitle) =>
+        downloads.createDownload({
+          itemId,
+          episodeId: null,
+          indexerId: null,
+          downloadClientId: 1,
+          releaseTitle,
+          clientId: `hash-${releaseTitle}`,
+          category: "movies",
+          status: "failed",
+          size: 0,
+        }).id,
+    );
+    for (const reason of ["qBittorrent state: stalled", "connect ECONNREFUSED"]) {
+      downloads.createHistory({
+        itemId,
+        episodeId: null,
+        eventType: "failure",
+        data: { releaseTitle: "Reasoned.2020.1080p", reason },
+      });
+    }
+
+    const html = await queueHtml(app);
+    const response = await app.handle(new Request("http://localhost/api/queue"));
+    const payload = (await response.json()) as {
+      downloads: readonly { id: number; error: string }[];
+    };
+    const errorOf = (id: number | undefined): string | undefined =>
+      payload.downloads.find((row) => row.id === id)?.error;
+
+    expect(html).toContain('data-field="reason">Connection refused. Check that the service');
+    expect(html).toContain('data-field="reason">No reason recorded</span>');
+    expect(errorOf(rows[0])).toStartWith("Connection refused");
+    expect(errorOf(rows[1])).toBe("No reason recorded");
   });
 });

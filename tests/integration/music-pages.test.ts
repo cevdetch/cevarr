@@ -25,6 +25,7 @@ import { musicRoutes } from "../../src/modules/music/routes";
 import { createMusicService, type MusicService } from "../../src/modules/music/service";
 import { formatDateTime } from "../../src/ui/html";
 import { withShellRoutes } from "../../src/ui/routes";
+import { breadcrumbs } from "../fixtures/breadcrumbs";
 import { flac, mp3 } from "../fixtures/audio";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
@@ -346,6 +347,42 @@ describe("music pages", () => {
     expect(search.headers.get("location")).toBe(base);
   });
 
+  test("an album shows its download and the list can search it", async () => {
+    const app = boot();
+    await addWith(app, "latest");
+    await app.service.settled();
+    const itemId = app.service.music.listAlbums()[0]?.itemId ?? 0;
+    const client = app.deps.downloads.createDownloadClient({
+      name: "client",
+      baseUrl: "http://127.0.0.1:1",
+      username: "u",
+      password: "p",
+      type: "qbittorrent",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: false,
+    });
+    app.deps.downloads.createDownload({
+      itemId,
+      downloadClientId: client.id,
+      releaseTitle: "Album <i>",
+      clientId: "a",
+      category: "",
+      episodeId: null,
+      indexerId: null,
+      status: "downloading",
+      size: 1,
+    });
+
+    const albumAddress = `/music/${String(itemId)}`;
+    const albumHtml = await text(app.get(albumAddress));
+    expect(albumHtml).toContain("Album &lt;i&gt;");
+    const listHtml = await text(app.get("/music"));
+    expect(listHtml).toContain('formaction="/music/search-selected"');
+    const search = await app.post("/music/search-selected", [["ids", String(itemId)]]);
+    expect(search.headers.get("location")).toBe(`/music?selected=${String(itemId)}`);
+  });
+
   test("the album page keeps what Search and grab came to", async () => {
     const app = boot();
     app.deps.db
@@ -353,6 +390,16 @@ describe("music pages", () => {
         "INSERT INTO indexers (name, url, priority, media_scope, enabled, rate_limit_ms, created_at, updated_at) VALUES ('Fake', 'http://127.0.0.1:1', 0, 'both', 1, 0, '2020-01-05', '2020-01-05')",
       )
       .run();
+    app.deps.downloads.createDownloadClient({
+      name: "client",
+      baseUrl: "http://127.0.0.1:1",
+      username: "u",
+      password: "p",
+      type: "qbittorrent",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
     await addWith(app, "latest");
     await app.service.settled();
     const base = `/music/${String(app.service.music.listAlbums()[0]?.itemId ?? 0)}`;
@@ -490,5 +537,30 @@ describe("music pages", () => {
       ),
     );
     expect(answers.map((answer) => answer.status)).toEqual([404, 404, 404, 404]);
+  });
+});
+
+describe("the trail above the pages below an album", () => {
+  test("leads from music to the album on editions and import", async () => {
+    const app = boot();
+    await addWith(app, "latest");
+    const base = `/music/${String(app.service.music.listAlbums()[0]?.itemId ?? 0)}`;
+
+    const editions = await text(app.get(`${base}/editions`));
+    const importing = await text(app.get(`${base}/import`));
+
+    for (const html of [editions, importing]) {
+      expect(breadcrumbs(html).map(([href]) => href)).toEqual(["/music", base]);
+      expect(breadcrumbs(html)[0]?.[1]).toBe("Music");
+    }
+    expect(editions).not.toContain("Back to album");
+  });
+
+  test("leads back to music while an artist is added", async () => {
+    const app = boot();
+
+    const results = await text(app.get("/music/add?query=depeche"));
+
+    expect(breadcrumbs(results)).toEqual([["/music", "Music"]]);
   });
 });

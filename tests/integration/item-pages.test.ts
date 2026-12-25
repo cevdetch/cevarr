@@ -16,6 +16,7 @@ import {
   type LibraryRepository,
   runMigrations,
 } from "../../src/core";
+import { breadcrumbs } from "../fixtures/breadcrumbs";
 import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { AlreadyGrabbedError } from "../../src/core/downloads/already-grabbed-error";
 import { importPages, itemPages } from "../../src/ui/item-pages";
@@ -121,6 +122,13 @@ const ACCEPTED_TITLES: Readonly<Record<LibraryModule, string>> = {
   music: "Depeche Mode - Violator (1990) [FLAC]",
 };
 
+/** What the page says is lost, per library. */
+const REMOVES: Readonly<Record<LibraryModule, string>> = {
+  movies: "Removes this movie from Cevarr.",
+  tv: "Removes this series from Cevarr, with its seasons and episodes.",
+  music: "The album leaves the library and stays in the catalogue of its artist.",
+};
+
 describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) => {
   const { basePath, noun } = libraryFor(module);
 
@@ -183,6 +191,9 @@ describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) =
     ]);
 
     expect(answers.map((answer) => answer.status)).toEqual([404, 404, 404, 404, 404, 404, 404]);
+    const missing = await get(`${basePath}/${id}/edit`);
+    const page = await missing.text();
+    expect(page.indexOf("is not in the library")).toBeLessThan(page.indexOf("Error 404"));
   });
 
   test("delete asks first and then removes the item", async () => {
@@ -191,7 +202,14 @@ describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) =
     const address = `${basePath}/${String(id)}/delete`;
 
     const question = await get(address);
-    expect(await question.text()).toMatch(/<h2 class="card__title">\s*One\s*<\/h2>/u);
+    const asked = await question.text();
+    expect(asked).toMatch(/<h2 class="card__title visually-hidden">\s*One\s*<\/h2>/u);
+    expect(breadcrumbs(asked).map(([href]) => href)).toEqual([
+      basePath,
+      `${basePath}/${String(id)}`,
+    ]);
+    expect(asked).toContain(REMOVES[module]);
+    expect(asked).not.toContain("database");
     expect(context.library.findItemById(id)).not.toBeNull();
 
     const deleted = await post(address);
@@ -241,7 +259,15 @@ describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) =
     failure = new AlreadyGrabbedError();
     const twice = await post(`${basePath}/grab`, fields);
 
-    expect([withoutClient.status, unreachable.status, twice.status]).toEqual([400, 502, 409]);
+    const told = [withoutClient, unreachable, twice];
+    expect(told.map(({ status }) => status)).toEqual([303, 303, 303]);
+    const flashes = told.map((response) =>
+      decodeURIComponent(response.headers.get("set-cookie") ?? ""),
+    );
+    expect(flashes[0]).toContain('"label":"Open download clients"');
+    expect(flashes[1]).toContain('"label":"Open download clients"');
+    expect(flashes[2]).toContain("is already in the queue. Nothing was sent twice.");
+    expect(flashes[2]).toContain('"label":"Open queue"');
   });
 });
 
@@ -284,7 +310,12 @@ describe("importing a finished download by hand", () => {
     const id = add("movies", "Film");
     const address = `/movies/${String(id)}/import`;
     const empty = await get(address);
-    expect(await empty.text()).toContain("Nothing to import");
+    const shown = await empty.text();
+    expect(shown).toContain("Nothing to import");
+    expect(breadcrumbs(shown)).toEqual([
+      ["/movies", "Movies"],
+      [`/movies/${String(id)}`, "Film (2020)"],
+    ]);
 
     const root = path.join(directory, "library");
     library.updateItemRootFolder(id, library.addRootFolder("movies", root).id);

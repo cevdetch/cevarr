@@ -326,3 +326,136 @@ test("one library's missing leaves the others out", () => {
     { itemId: id, episodeId: episodeIds[0] ?? 0 },
   ]);
 });
+
+function newDownload(
+  { db }: Library,
+  { itemId, status }: { readonly itemId: number; readonly status: string },
+  { title = "Some.Release", episodeId = null }: { title?: string; episodeId?: number | null } = {},
+): number {
+  const downloads = createDownloadRepository(db);
+  const [client] = downloads.listDownloadClients();
+  return downloads.createDownload({
+    itemId,
+    episodeId,
+    indexerId: null,
+    downloadClientId: client?.id ?? 0,
+    releaseTitle: title,
+    clientId: crypto.randomUUID(),
+    category: "",
+    status,
+    size: 0,
+  }).id;
+}
+
+function shown({ db }: Library, itemId: number): readonly number[] {
+  return (wantedFor(db).downloads([itemId]).get(itemId) ?? []).map((row) => row.id);
+}
+
+describe("the downloads that matter", () => {
+  test("are those in flight and the failures, failures first", () => {
+    const harness = boot();
+    const id = harness.addMovie("Film");
+    const failed = newDownload(harness, { itemId: id, status: "failed" });
+    const rest = ["grabbed", "downloading", "paused", "completed"].map((status) => {
+      const other = harness.addMovie(status);
+      return { other, download: newDownload(harness, { itemId: other, status }) };
+    });
+    newDownload(harness, { itemId: harness.addMovie("Done"), status: "imported" });
+
+    expect(shown(harness, id)).toEqual([failed]);
+    for (const { other, download } of rest) {
+      expect(shown(harness, other)).toEqual([download]);
+    }
+    expect(wantedFor(harness.db).downloads(rest.map(({ other }) => other)).size).toBe(4);
+  });
+
+  test("leave out a failure that a newer download or a file answers", () => {
+    const harness = boot();
+    const retried = harness.addMovie("Retried");
+    newDownload(harness, { itemId: retried, status: "failed" });
+    const newer = newDownload(harness, { itemId: retried, status: "downloading" });
+    const held = harness.addMovie("Held");
+    newDownload(harness, { itemId: held, status: "failed" });
+    harness.addFile(held, "Held.2020.1080p.WEB-DL.mkv");
+
+    expect(shown(harness, retried)).toEqual([newer]);
+    expect(shown(harness, held)).toEqual([]);
+  });
+
+  test("judge a failed episode by that episode alone", () => {
+    const harness = boot();
+    const { id, episodeIds } = addSeries(harness.library, "Show", [AIRED, AIRED, AIRED]);
+    const [first = 0, second = 0, third = 0] = episodeIds;
+    const stands = newDownload(harness, { itemId: id, status: "failed" }, { episodeId: first });
+    newDownload(harness, { itemId: id, status: "failed" }, { episodeId: second });
+    const busy = newDownload(harness, { itemId: id, status: "downloading" }, { episodeId: second });
+    newDownload(harness, { itemId: id, status: "failed" }, { episodeId: third });
+    harness.addFile(id, "Show.S01E03.mkv", third);
+
+    expect(shown(harness, id)).toEqual([stands, busy]);
+  });
+
+  test("count only what had aired when a season pack failed", () => {
+    const harness = boot();
+    const { id, episodeIds } = addSeries(harness.library, "Show", [AIRED, FUTURE]);
+    const [first = 0] = episodeIds;
+    const failed = newDownload(
+      harness,
+      { itemId: id, status: "failed" },
+      { title: "Show.S01.1080p.WEB-DL" },
+    );
+
+    expect(shown(harness, id)).toEqual([failed]);
+    harness.addFile(id, "Show.S01E01.mkv", first);
+    expect(shown(harness, id)).toEqual([]);
+  });
+
+  test("leave out a failure that an older row in flight answers", () => {
+    const harness = boot();
+    const movie = harness.addMovie("Film");
+    const retried = newDownload(harness, { itemId: movie, status: "downloading" });
+    newDownload(harness, { itemId: movie, status: "failed" });
+    const { id, episodeIds } = addSeries(harness.library, "Show", [AIRED, AIRED]);
+    const [first = 0, second = 0] = episodeIds;
+    const busy = newDownload(harness, { itemId: id, status: "paused" }, { episodeId: first });
+    newDownload(harness, { itemId: id, status: "failed" }, { episodeId: first });
+    const stands = newDownload(harness, { itemId: id, status: "failed" }, { episodeId: second });
+
+    expect(shown(harness, movie)).toEqual([retried]);
+    expect(shown(harness, id)).toEqual([stands, busy]);
+  });
+
+  test("say what each was for", () => {
+    const harness = boot();
+    const { id, episodeIds } = addSeries(harness.library, "Show", [AIRED, AIRED]);
+    newDownload(harness, { itemId: id, status: "downloading" }, { title: "Show.S01.1080p.WEB-DL" });
+    newDownload(harness, { itemId: id, status: "paused" }, { episodeId: episodeIds[1] ?? 0 });
+
+    expect(
+      wantedFor(harness.db)
+        .downloads([id])
+        .get(id)
+        ?.map((row) => row.scope),
+    ).toEqual([
+      { kind: "episodes", episodes: [{ season: 1, episode: 2 }] },
+      { kind: "season", season: 1 },
+    ]);
+  });
+
+  test("take a missing reason from the last failure in history", () => {
+    const harness = boot();
+    const id = harness.addMovie("Film");
+    const downloads = createDownloadRepository(harness.db);
+    newDownload(harness, { itemId: id, status: "failed" }, { title: "Film.1080p" });
+    for (const reason of ["First reason", "Last reason"]) {
+      downloads.createHistory({
+        itemId: id,
+        episodeId: null,
+        eventType: "failure",
+        data: { releaseTitle: "Film.1080p", reason },
+      });
+    }
+
+    expect(wantedFor(harness.db).downloads([id]).get(id)?.[0]?.error).toBe("Last reason");
+  });
+});

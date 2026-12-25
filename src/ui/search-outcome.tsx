@@ -10,6 +10,10 @@ function failure({ failed, failedIndexers }: LastSearch): string {
   return failed ? " The search failed." : "";
 }
 
+function notTakenText({ found, rejected }: LastSearch): string {
+  return `${String(found - rejected)} accepted, but the grab failed`;
+}
+
 function outcome(search: LastSearch): string {
   const { found, rejected, grabbedTitle, delayMinutes } = search;
   if (found === 0) {
@@ -18,6 +22,9 @@ function outcome(search: LastSearch): string {
   const counted = `${countOf(found, "release")} found`;
   if (grabbedTitle !== null) {
     return `${counted}. Grabbed ${grabbedTitle}.`;
+  }
+  if (search.notTaken) {
+    return `${counted}, ${notTakenText(search)}.`;
   }
   if (delayMinutes !== null) {
     return `${counted}. A release below the cutoff is taken after ${String(delayMinutes)} min without a better one.`;
@@ -42,7 +49,15 @@ export function lastSearchText(search: LastSearch | null, timeZone: string): str
 }
 
 /** The last search of an item, as rows of its facts. */
-export function lastSearchFact(search: LastSearch | null, timeZone: string): string {
+export function lastSearchFact(
+  search: LastSearch | null,
+  timeZone: string,
+  /** Downloads are shown, so a release was grabbed even when no search is recorded. */
+  grabShown = false,
+): string {
+  if (search === null && grabShown) {
+    return "";
+  }
   return asString(
     <>
       <span class="facts__label">Search</span>
@@ -58,6 +73,9 @@ function shortOutcome(search: LastSearch): string {
   }
   if (search.grabbedTitle !== null) {
     return "release grabbed";
+  }
+  if (search.notTaken) {
+    return `${String(found)} found, ${notTakenText(search)}`;
   }
   if (search.delayMinutes !== null) {
     return `${String(found)} found, waiting for a better one`;

@@ -181,6 +181,14 @@ describe("session handling", () => {
     expect(cookies).toContain("cevarr_csrf=;");
   });
 
+  test("the login page has nothing above its heading but the name", async () => {
+    const { app } = await bootApp();
+    const response = await app.handle(new Request("http://localhost/login"));
+    const html = await response.text();
+    expect(html).toContain("Log in");
+    expect(html).not.toContain("auth__kicker");
+  });
+
   test("a valid session reaches the shell and injects CSRF fields", async () => {
     const { app } = await bootApp();
     const cookies = await login(app);

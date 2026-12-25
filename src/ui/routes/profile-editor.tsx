@@ -67,9 +67,6 @@ export function profileEditor(options: {
       {sectionNav("quality-profiles")}
       <div class="settings__panel">
         <article class="card">
-          <div class="section-head">
-            <h2 class="card__title">Edit quality profile</h2>
-          </div>
           <form
             method="post"
             action={action}
@@ -111,7 +108,7 @@ export function profileEditor(options: {
               {escapeHtml(moved?.message ?? "")}
             </p>
             {audioLanguageFields({ ...profile, languages: draft.languages })}
-            <h3 class="card__title">Custom format scores</h3>
+            <h2 class="card__title">Custom format scores</h2>
             <div class="table-wrap">
               <table class="table">
                 <thead>
@@ -138,12 +135,12 @@ export function profileEditor(options: {
               qualities. 0 leaves the format unattached. Codec and HDR preferences are kept from the
               media-type template.
             </p>
-            <div class="form__actions">
+            <div class="form__actions form__actions--sticky">
               <button type="submit" class="button button--primary">
                 Save profile
               </button>
               <a href="/settings?section=quality-profiles" class="button button--ghost">
-                Back to profiles
+                Cancel
               </a>
             </div>
           </form>

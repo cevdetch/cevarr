@@ -33,7 +33,7 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = {
   grab: "Grabbed",
   import: "Imported",
   upgrade: "Upgraded",
-  retry: "Retried",
+  retry: "Found another release",
   failure: "Failed",
   blocked: "Import blocked",
   release_blocked: "Release blocked",
@@ -145,7 +145,7 @@ export function historyDetails(
       break;
     }
     case "retry": {
-      summary.push("Retried");
+      summary.push("Found another release");
       const previous = dataString(data, "previous");
       if (previous !== undefined) {
         summary.push(`replaced “${previous}”`);

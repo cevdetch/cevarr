@@ -68,16 +68,24 @@ function group(options: {
       );
 }
 
+/** Lets a long path wrap after its separators. */
+function breakable(path: string): string {
+  return path
+    .split(/(?<=[/._-])/u)
+    .map((part) => escapeHtml(part))
+    .join("<wbr>");
+}
+
 export function linkEpisodesPage(page: LinkPage): string {
   const { itemId, file, suggested, seasons, error } = page;
   const back = `/tv/${String(itemId)}`;
   const total = suggested.length + seasons.reduce((sum, season) => sum + season.episodes.length, 0);
   return asString(
-    <article class="stack">
+    <article class="card stack">
       <p>
-        <span class="series-notice__file">{escapeHtml(file.relativePath)}</span>
+        <span class="series-notice__file">{breakable(file.relativePath)}</span>
         <br />
-        {formatBytes(file.size)} · {escapeHtml(file.quality ?? "Unknown quality")}
+        {formatBytes(file.size)} · {escapeHtml(file.quality ?? "Quality unknown")}
       </p>
       {total === 0 ? (
         <p>This series has no episodes yet. Refresh the series, then link the file.</p>
@@ -116,13 +124,23 @@ export function linkEpisodesPage(page: LinkPage): string {
             <button type="submit" class="button button--primary">
               {page.linked ? "Save" : "Link file"}
             </button>
-            <button type="submit" name="none" value="1" class="button">
+            <button
+              type="submit"
+              name="none"
+              value="1"
+              class="button"
+              data-link-none
+              aria-describedby="link-none-hint"
+            >
               This file holds no episode
             </button>
             <a href={back} class="button button--ghost">
               Cancel
             </a>
           </div>
+          <p class="form__hint" id="link-none-hint" hidden>
+            Untick every episode to say this file holds none.
+          </p>
         </form>
       )}
     </article>,
