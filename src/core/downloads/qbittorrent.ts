@@ -1,4 +1,5 @@
 import { ClientConnectionError } from "./client-connection-error";
+import { ClientUnreachableError } from "./client-unreachable-error";
 import { TorrentUnmatchedError } from "./torrent-unmatched-error";
 
 export interface TorrentInfo {
@@ -56,15 +57,41 @@ export interface QbittorrentAdapterOptions {
   readonly username: string;
   readonly password: string;
   readonly fetch?: typeof fetch;
+  /** How long one request may take. */
+  readonly timeoutMs?: number;
+  /** The same for adding a torrent, which the client may answer late. */
+  readonly addTimeoutMs?: number;
+  /** How long an added torrent is looked for in all. */
+  readonly lookupMs?: number;
+  /** Ends every request of this adapter at once. */
+  readonly signal?: AbortSignal;
 }
 
 const TRAILING_SLASH = /\/$/u;
 
+const REQUEST_TIMEOUT_MS = 10_000;
+const ADD_TIMEOUT_MS = 60_000;
+
 const LOOKUP_ATTEMPTS = 140;
+/** Ends the lookup when the client stops answering, which makes each attempt slow. */
+const LOOKUP_MS = 90_000;
 const LOOKUP_INTERVAL_MS = 500;
 
 function joinUrl(base: string, path: string): string {
   return `${base.replace(TRAILING_SLASH, "")}${path}`;
+}
+
+/** Marks a request that got no answer; an answer that is not JSON is a different fault. */
+async function answered<Value>(asked: Promise<Value>): Promise<Value> {
+  try {
+    return await asked;
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw error;
+    }
+    const message = error instanceof Error ? error.message : "qBittorrent did not answer";
+    throw new ClientUnreachableError(message, { cause: error });
+  }
 }
 
 function completedOnFromRaw(value: unknown): string | null {
@@ -165,7 +192,19 @@ export function createQbittorrentAdapter(
   adapterOptions: QbittorrentAdapterOptions,
 ): QbittorrentClient {
   const { baseUrl, username, password, fetch: fetchFn = globalThis.fetch } = adapterOptions;
+  const { timeoutMs = REQUEST_TIMEOUT_MS, addTimeoutMs = ADD_TIMEOUT_MS, signal } = adapterOptions;
+  const { lookupMs = LOOKUP_MS } = adapterOptions;
   let sessionCookie: SessionCookie | null = null;
+
+  /** A host that accepts a connection and never replies would otherwise hold it for minutes. */
+  async function request(path: string, init: RequestInit, limit = timeoutMs): Promise<Response> {
+    const deadline = AbortSignal.timeout(limit);
+    const response = await fetchFn(joinUrl(baseUrl, path), {
+      ...init,
+      signal: signal === undefined ? deadline : AbortSignal.any([deadline, signal]),
+    });
+    return response;
+  }
 
   async function ensureLoggedIn(): Promise<void> {
     if (sessionCookie !== null) {
@@ -173,7 +212,7 @@ export function createQbittorrentAdapter(
     }
     let response: Response;
     try {
-      response = await fetchFn(joinUrl(baseUrl, "/api/v2/auth/login"), {
+      response = await request("/api/v2/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: loginBody(username, password),
@@ -183,13 +222,17 @@ export function createQbittorrentAdapter(
       throw new ClientConnectionError(message, { cause: error });
     }
     if (!response.ok) {
-      throw new ClientConnectionError(`qBittorrent login failed: HTTP ${response.status}`);
+      throw new ClientConnectionError(`qBittorrent login failed: HTTP ${response.status}`, {
+        refused: response.status === 401 || response.status === 403,
+      });
     }
     // qBittorrent 4.x sets SID, 5.x sets QBT_SID_<port>. Keep the exact name
     // because the API validates the cookie name as well as the value.
     const cookie = sessionCookieFromResponse(response);
     if (cookie === null) {
-      throw new ClientConnectionError("qBittorrent login failed: no session cookie");
+      throw new ClientConnectionError("qBittorrent login failed: no session cookie", {
+        refused: true,
+      });
     }
     sessionCookie = cookie;
   }
@@ -200,24 +243,28 @@ export function createQbittorrentAdapter(
     if (sessionCookie !== null) {
       headers.Cookie = `${sessionCookie.name}=${sessionCookie.value}`;
     }
-    const response = await fetchFn(joinUrl(baseUrl, path), { ...init, headers });
+    const response = await answered(request(path, { ...init, headers }));
     if (!response.ok) {
       throw new Error(`qBittorrent request failed: ${path} HTTP ${response.status}`);
     }
     const contentType = response.headers.get("content-type") ?? "";
     if (contentType.includes("application/json")) {
-      return response.json();
+      return answered<unknown>(response.json());
     }
-    return response.text();
+    return answered(response.text());
   }
 
   function cookieHeader(): Record<string, string> {
     return sessionCookie === null ? {} : { Cookie: `${sessionCookie.name}=${sessionCookie.value}` };
   }
 
-  async function post(path: string, body: FormData | URLSearchParams): Promise<Response> {
+  async function post(
+    path: string,
+    body: FormData | URLSearchParams,
+    limit?: number,
+  ): Promise<Response> {
     await ensureLoggedIn();
-    return fetchFn(joinUrl(baseUrl, path), { method: "POST", headers: cookieHeader(), body });
+    return request(path, { method: "POST", headers: cookieHeader(), body }, limit);
   }
 
   async function command(path: string, body: FormData | URLSearchParams): Promise<void> {
@@ -279,7 +326,7 @@ export function createQbittorrentAdapter(
       return null;
     }
     // Unknown before qBittorrent 4.5, and refused while a magnet has no metadata yet.
-    const exported = await fetchFn(joinUrl(baseUrl, `/api/v2/torrents/export?hash=${query}`), {
+    const exported = await request(`/api/v2/torrents/export?hash=${query}`, {
       headers: cookieHeader(),
     });
     const magnet = typeof record.magnet_uri === "string" ? record.magnet_uri : "";
@@ -308,7 +355,7 @@ export function createQbittorrentAdapter(
     // qBittorrent 5 reads "stopped", 4.x "paused".
     form.append("stopped", String(stopped));
     form.append("paused", String(stopped));
-    const response = await post("/api/v2/torrents/add", form);
+    const response = await post("/api/v2/torrents/add", form, addTimeoutMs);
     const answer = await response.text();
     if (!response.ok || /^\s*fails\.?\s*$/iu.test(answer)) {
       throw new TorrentRejectedError(
@@ -339,7 +386,8 @@ export function createQbittorrentAdapter(
     // qBittorrent registers the torrent asynchronously after the add call. For a
     // .torrent URL it must fetch and parse the file first. An indexer that solves a
     // challenge for it takes up to a minute; giving up earlier loses the download.
-    for (let attempt = 0; attempt < LOOKUP_ATTEMPTS; attempt += 1) {
+    const end = performance.now() + lookupMs;
+    for (let attempt = 0; attempt < LOOKUP_ATTEMPTS && performance.now() < end; attempt += 1) {
       if (attempt > 0) {
         // eslint-disable-next-line eslint/no-await-in-loop -- retries are intentionally serial
         await Bun.sleep(LOOKUP_INTERVAL_MS);
@@ -382,11 +430,7 @@ export function createQbittorrentAdapter(
       if (options.savePath !== null && options.savePath !== "") {
         form.append("savepath", options.savePath);
       }
-      const response = await fetchFn(joinUrl(baseUrl, "/api/v2/torrents/add"), {
-        method: "POST",
-        headers: cookieHeader(),
-        body: form,
-      });
+      const response = await post("/api/v2/torrents/add", form, addTimeoutMs);
       const text = await response.text();
       const trimmed = text.trim();
       // "Fails." and 415 (not a torrent file) say the torrent was not added; any
@@ -429,7 +473,7 @@ export function createQbittorrentAdapter(
       await ensureLoggedIn();
       // qBittorrent silently ignores unknown categories on add, so make sure
       // the category (and its save path) exists before grabbing.
-      const list = await fetchFn(joinUrl(baseUrl, "/api/v2/torrents/categories"), {
+      const list = await request("/api/v2/torrents/categories", {
         headers: cookieHeader(),
       });
       if (list.ok) {

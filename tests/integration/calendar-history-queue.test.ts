@@ -2608,10 +2608,10 @@ describe("the queue on a narrow screen", () => {
     const styles = await Bun.file("public/css/app.css").text();
     const script = await Bun.file("public/js/app.js").text();
 
-    expect(styles).toContain(".confirm-dialog .queue-bulk__controls .form__field {");
-    // The confirming button is named for the chosen action, and renamed back.
+    // The form keeps its visible choice, so the dialog holds a button of its own.
+    expect(styles).not.toContain(".confirm-dialog .queue-bulk__controls");
+    // That button is named for the chosen action.
     expect(script).toContain("choice.selectedOptions[0]");
-    expect(script).toContain("dataset.restLabel");
   });
 
   test("shows Show details beside the bulk action, outside its form", async () => {

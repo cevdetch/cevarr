@@ -1,4 +1,6 @@
 /* eslint-disable import/max-dependencies -- the settings page shows every core area */
+import type { SilentClient } from "../../core/downloads/client-health";
+import { silentClientWords } from "../client-notice";
 import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
@@ -609,9 +611,11 @@ export function indexersSettings(options: {
 export function downloadClientsSettings(
   db: Database,
   settings: SettingsService,
-  attempt?: AddAttempt,
+  shown: { readonly silent: readonly SilentClient[]; readonly attempt?: AddAttempt },
 ): string {
+  const { silent, attempt } = shown;
   const repository = createDownloadRepository(db);
+  const { timezone } = readCoreSettings(settings);
   const clients = repository.listDownloadClients();
   const { autoImport, defaultClientId, delayMinutes, removeTorrentAfterImport } =
     readCoreSettings(settings);
@@ -625,6 +629,7 @@ export function downloadClientsSettings(
           .join(", ") || "module name";
       const mapping =
         client.pathMapping.map((entry) => `${entry.remote} → ${entry.local}`).join(", ") || "none";
+      const trouble = silent.find((entry) => entry.id === client.id);
       return asString(
         <tr>
           <td>
@@ -641,6 +646,9 @@ export function downloadClientsSettings(
             {badge(
               client.enabled ? "available" : "skipped",
               client.enabled ? "enabled" : "disabled",
+            )}
+            {trouble === undefined ? undefined : (
+              <span class="table__sub">{escapeHtml(silentClientWords(trouble, timezone))}</span>
             )}
           </td>
           <td class="table__actions">
@@ -1731,11 +1739,12 @@ export function blocklistSettings(db: Database, timezone: string, page = 1): str
           method="post"
           action="/settings/blocklist/prune"
           class="form mt-4"
-          data-confirm="Prune releases blocked before the number of days entered? They are unblocked, and this cannot be undone."
+          data-confirm="Unblock releases blocked more than {days} ago?"
+          data-confirm-detail="They can be grabbed again. This cannot be undone."
         >
           <div class="form__field">
             <label class="form__label" for="blocklist-prune-days">
-              Prune releases blocked more than (days) ago
+              Unblock releases blocked more than (days) ago
             </label>
             <input
               id="blocklist-prune-days"
@@ -1746,13 +1755,14 @@ export function blocklistSettings(db: Database, timezone: string, page = 1): str
               step="1"
               value="90"
               required
+              data-confirm-unit="day"
             />
             <p class="form__hint">
               Unblocks releases blocked more than this many days ago, so they can be tried again.
             </p>
           </div>
           <button type="submit" class="button">
-            Prune older blocked releases
+            Unblock old releases
           </button>
         </form>
         {blockedReleasesTable(db, timezone, page)}
@@ -1851,6 +1861,7 @@ export function settingsSection(options: {
   readonly db: Database;
   readonly jobs?: JobsBridge;
   readonly logger: Logger;
+  readonly silent: readonly SilentClient[];
   /** The page of a section that has a long list. */
   readonly page?: number;
   readonly attempt?: AddAttempt;
@@ -1866,7 +1877,7 @@ export function settingsSection(options: {
       return indexersSettings(options);
     }
     case "download-clients": {
-      return downloadClientsSettings(options.db, options.settings, options.attempt);
+      return downloadClientsSettings(options.db, options.settings, options);
     }
     case "quality-profiles": {
       return qualityProfilesSettings(options.db, options.attempt);
@@ -1906,15 +1917,16 @@ export function settingsPage(options: {
   readonly db: Database;
   readonly jobs?: JobsBridge;
   readonly logger: Logger;
+  readonly silent: readonly SilentClient[];
   readonly page?: number;
   readonly attempt?: AddAttempt;
 }): string {
-  const { section, settings, modules, db, jobs, logger, page, attempt } = options;
+  const { section, settings, modules, db, jobs, logger, silent, page, attempt } = options;
   return asString(
     <div class="settings">
       {sectionNav(section)}
       <div class="settings__panel">
-        {settingsSection({ section, settings, modules, db, jobs, logger, page, attempt })}
+        {settingsSection({ section, settings, modules, db, jobs, logger, silent, page, attempt })}
       </div>
     </div>,
   );

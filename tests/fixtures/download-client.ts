@@ -13,6 +13,12 @@ export interface FakeClient {
   /** Whether it can hand out .torrent files. */
   exports: boolean;
   reachable: boolean;
+  /** Turns every login away. */
+  refusing: boolean;
+  /** Accepts these commands and never replies; "" for every command, null for none. */
+  hanging: string | null;
+  /** The commands asked for, in order. */
+  readonly asked: string[];
   readonly reset: () => void;
   readonly stop: () => Promise<void>;
 }
@@ -37,13 +43,24 @@ export function startFakeClient(): FakeClient {
     deleted: [] as string[],
     exports: true,
     reachable: true,
+    refusing: false,
+    hanging: null as string | null,
+    asked: [] as string[],
     reset(): void {
       client.torrents.clear();
-      for (const list of [client.added, client.paused, client.resumed, client.deleted]) {
+      for (const list of [
+        client.added,
+        client.paused,
+        client.resumed,
+        client.deleted,
+        client.asked,
+      ]) {
         list.length = 0;
       }
       client.exports = true;
       client.reachable = true;
+      client.refusing = false;
+      client.hanging = null;
     },
   };
   const server = Bun.serve({
@@ -53,8 +70,16 @@ export function startFakeClient(): FakeClient {
         return new Response("", { status: HTTP_UNAVAILABLE });
       }
       const command = new URL(request.url).pathname.replace("/api/v2/", "");
+      client.asked.push(command);
+      if (client.hanging !== null && command.startsWith(client.hanging)) {
+        // Never settles.
+        return Promise.withResolvers<Response>().promise;
+      }
       switch (command) {
         case "auth/login": {
+          if (client.refusing) {
+            return new Response("", { status: 403 });
+          }
           return new Response("Ok.", { headers: { "set-cookie": "SID=session; Path=/" } });
         }
         case "torrents/info": {

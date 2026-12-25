@@ -1,5 +1,6 @@
 /* eslint-disable import/max-dependencies -- settings routes compose the core services */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
+import type { DownloadService } from "../../core/downloads/service";
 import type { Elysia, AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../../core/core-settings";
@@ -70,6 +71,7 @@ export interface SettingsRoutesDeps {
   readonly settings: SettingsService;
   readonly modules?: readonly ModuleManifest[];
   readonly jobs?: JobsBridge;
+  readonly downloadsService: Pick<DownloadService, "silentClients">;
 }
 
 function isSecret(key: string): boolean {
@@ -136,6 +138,7 @@ function rejectedAdd(
     db: deps.db,
     jobs: deps.jobs,
     logger: deps.logger,
+    silent: deps.downloadsService.silentClients(),
     attempt: { error, values },
   });
   return page(deps, body, "Settings", "/settings", 400, "Wiring, sources and standards");
@@ -316,6 +319,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         db: deps.db,
         jobs: deps.jobs,
         logger: deps.logger,
+        silent: deps.downloadsService.silentClients(),
         page: Number(url.searchParams.get("page") ?? "1"),
       });
       return page(deps, body, "Settings", "/settings", 200, "Wiring, sources and standards");
@@ -1106,7 +1110,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       if (!Number.isInteger(days) || days < 0) {
         return redirectWithFlash("/settings?section=blocklist", {
           type: "error",
-          message: "Enter a whole number of days (0 or more) to prune by.",
+          message: "Enter a whole number of days (0 or more).",
         });
       }
       const removed = createReleasesRepository(deps.db).pruneBlocklistOlderThan(days);

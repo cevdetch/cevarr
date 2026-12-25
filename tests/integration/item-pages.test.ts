@@ -292,6 +292,7 @@ describe("library list", () => {
         },
       ],
       total: 1,
+      librarySize: 1,
       limit: 50,
       offset: 0,
       error: null,

@@ -1,5 +1,7 @@
+import type { SilentClient, SilentReason } from "../core/downloads/client-health";
 import { type DownloadClientRow, NO_CLIENT } from "../core/downloads/types";
-import { asString, badge } from "./html";
+import { todayIn } from "../core/day";
+import { asString, badge, escapeHtml, formatDateTime } from "./html";
 
 /** Says that nothing can be searched, with the way to the indexers. */
 export function noIndexerNotice(): string {
@@ -53,5 +55,80 @@ export function noDownloadClientNotice(
         </li>
       </ul>
     </section>,
+  );
+}
+
+const SILENT: Readonly<Record<SilentReason, { readonly label: string; readonly did: string }>> = {
+  unreachable: { label: "Not answering", did: "has not answered" },
+  "login refused": { label: "Login refused", did: "has refused the login" },
+  other: { label: "Failing", did: "has returned errors" },
+};
+
+/** The time alone for today, else with its date. */
+function sinceWords(value: string, timezone: string): string {
+  const full = formatDateTime(value, timezone);
+  return todayIn(timezone, new Date(value)) === todayIn(timezone) ? full.slice(-5) : full;
+}
+
+/** The badge words for a client that does not answer. */
+export function silentClientLabel(client: SilentClient): string {
+  return SILENT[client.reason].label;
+}
+
+/** What a client that does not answer is said to be doing; plain text. */
+export function silentClientWords(client: SilentClient, timezone: string): string {
+  const since = sinceWords(client.lastAnswer ?? client.firstFailure, timezone);
+  const from = client.lastAnswer === null ? "from before then" : "from then";
+  return `${client.name} ${SILENT[client.reason].did} since ${since}. Progress shown is ${from}.`;
+}
+
+/** Names the clients that do not answer, with the way to them; empty while all do. */
+export function silentClientNotice(clients: readonly SilentClient[], timezone: string): string {
+  if (clients.length === 0) {
+    return "";
+  }
+  return asString(
+    <section class="card attention attention--notice" aria-label="Download client">
+      <ul class="attention__list">
+        {clients.map((client) =>
+          asString(
+            <li class="attention__item">
+              <span>{badge("paused", silentClientLabel(client))}</span>
+              <span class="attention__message">
+                {escapeHtml(silentClientWords(client, timezone))}
+              </span>
+              <a href="/settings?section=download-clients">Open download clients</a>
+            </li>,
+          ),
+        )}
+      </ul>
+    </section>,
+  );
+}
+
+/** Said of a running download whose client does not answer. */
+/** The enabled count, and what is wrong with any of them. */
+export function clientCountWords(enabled: number, silent: readonly SilentClient[]): string {
+  const [first, second] = silent;
+  if (first === undefined) {
+    return String(enabled);
+  }
+  const trouble =
+    second === undefined
+      ? silentClientLabel(first).toLowerCase()
+      : `${String(silent.length)} failing`;
+  return `${String(enabled)}, ${trouble}`;
+}
+
+export const LAST_KNOWN = "Last known progress";
+
+/** Finished and failed downloads stay as they are; running ones are only as last seen. */
+export function isLastKnown(
+  download: { readonly status: string; readonly downloadClientId: number | null },
+  silent: readonly SilentClient[],
+): boolean {
+  return (
+    (download.status === "downloading" || download.status === "paused") &&
+    silent.some((client) => client.id === download.downloadClientId)
   );
 }

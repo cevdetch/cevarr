@@ -118,6 +118,7 @@ function boot(): App {
     db,
     logger: createLogger({ level: "error", sink: discardLogLine }),
     settings,
+    downloadsService: { silentClients: () => [] },
   });
   const repository = createReleasesRepository(db);
   const send = async (url: string, fields: Fields): Promise<Response> => {

@@ -72,7 +72,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
       const query = searchParams.get("query");
       const start = Math.trunc(Number(searchParams.get("offset") ?? "0"));
       const offset = Math.max(0, start || 0);
-      const { items, total } = listLibrary(context.db, context.settings, {
+      const { items, total, size } = listLibrary(context.db, context.settings, {
         module: "music",
         filter,
         limit: PAGE_SIZE,
@@ -100,6 +100,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
           mediaFileId: item.mediaFileId,
         })),
         total,
+        librarySize: size,
         limit: PAGE_SIZE,
         offset,
         error: null,
@@ -140,6 +141,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
             .downloads([item.id])
             .get(item.id) ?? [],
         clients: downloads.listDownloadClients(),
+        silent: context.downloadsService.silentClients(),
       });
       return show(body, item.year === null ? item.title : `${item.title} (${String(item.year)})`, {
         href: libraryFor("music").basePath,

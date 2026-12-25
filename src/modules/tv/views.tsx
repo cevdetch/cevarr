@@ -1,4 +1,5 @@
 /* eslint-disable import/max-dependencies -- the series page draws on the shared page parts */
+import type { SilentClient } from "../../core/downloads/client-health";
 import {
   asString,
   badge,
@@ -243,6 +244,7 @@ export function seriesListPage(options: {
   readonly query: string | null;
   readonly items: readonly SeriesListPageItem[];
   readonly total: number;
+  readonly librarySize: number;
   readonly limit: number;
   readonly offset: number;
   readonly error: string | null;
@@ -258,6 +260,7 @@ export function seriesListPage(options: {
     query: options.query,
     items: options.items,
     total: options.total,
+    librarySize: options.librarySize,
     limit: options.limit,
     offset: options.offset,
     error: options.error,
@@ -320,7 +323,7 @@ const STATE_TONES: Readonly<Record<EpisodeState, string>> = {
   notMonitored: "skipped",
   noAirDate: "skipped",
   notYetAired: "skipped",
-  missing: "missing",
+  missing: "wanted",
   unknown: "skipped",
 };
 
@@ -705,7 +708,7 @@ function seasonBlock(series: ListedSeries, season: SeasonDetail, open: boolean):
   );
 }
 
-/** How many episodes are missing, linking to the first of them in broadcast order. */
+/** How many episodes are wanted, linking to the first of them in broadcast order. */
 function missingLine(seasons: readonly SeasonDetail[]): string | undefined {
   const missing = seasons.flatMap((season) =>
     season.episodes
@@ -723,7 +726,7 @@ function missingLine(seasons: readonly SeasonDetail[]): string | undefined {
     <p class="series-missing">
       <a href={`#episode-${String(first.id)}`}>
         {String(missing.length)}
-        {missing.length > 1 ? " missing, first " : " missing: "}
+        {missing.length > 1 ? " wanted, first " : " wanted: "}
         {first.code}
       </a>
     </p>,
@@ -767,8 +770,9 @@ export function seriesDetailPage(options: {
   readonly blocked: readonly BlockedImport[];
   readonly downloads: readonly ItemDownload[];
   readonly clients: readonly Pick<DownloadClientRow, "enabled">[];
+  readonly silent: readonly SilentClient[];
 }): string {
-  const { detail, error, subtitles = false, timezone, downloads, clients } = options;
+  const { detail, error, subtitles = false, timezone, downloads, clients, silent } = options;
   const noClient = noClientReason(clients) !== null;
   const { item, series, seasons, qualityProfile, mediaFiles, history } = detail;
 
@@ -865,7 +869,7 @@ export function seriesDetailPage(options: {
               Delete
             </a>
           </div>
-          {downloadsBlock(downloads, SERIES_DOWNLOAD_LIMIT)}
+          {downloadsBlock(downloads, { silent, timezone, limit: SERIES_DOWNLOAD_LIMIT })}
         </div>
         <div class="card card--quiet">
           <div class="facts">

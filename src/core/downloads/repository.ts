@@ -195,6 +195,19 @@ function withError<Row extends ReasonRow>(row: Row, error: string): Row {
   return { ...row, error };
 }
 
+const clientRevisions = new WeakMap<Database, Map<number, number>>();
+
+/** Changes whenever the client is edited, switched or deleted, through any repository. */
+export function clientRevision(db: Database, id: number): number {
+  return clientRevisions.get(db)?.get(id) ?? 0;
+}
+
+function reviseClient(db: Database, id: number): void {
+  const revisions = clientRevisions.get(db) ?? new Map<number, number>();
+  revisions.set(id, clientRevision(db, id) + 1);
+  clientRevisions.set(db, revisions);
+}
+
 export function createDownloadRepository(db: Database): DownloadRepository {
   return {
     withRecordedReasons<Row extends ReasonRow>(rows: readonly Row[]): readonly Row[] {
@@ -294,10 +307,12 @@ export function createDownloadRepository(db: Database): DownloadRepository {
         now,
         id,
       );
+      reviseClient(db, id);
       return this.findDownloadClient(id);
     },
 
     deleteDownloadClient(id: number): boolean {
+      reviseClient(db, id);
       const result = db.prepare("DELETE FROM download_clients WHERE id = ?").run(id);
       return (result.changes ?? 0) > 0;
     },

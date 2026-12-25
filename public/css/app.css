@@ -1530,6 +1530,16 @@
     gap: var(--space-2);
   }
 
+  /* A long button label takes its own line rather than leaving the card. */
+  .form--wrap {
+    flex-wrap: wrap;
+  }
+
+  .form--wrap .form__control {
+    flex: 1 1 10rem;
+    width: auto;
+  }
+
   .form__field {
     display: flex;
     flex-direction: column;
@@ -2029,6 +2039,18 @@
     display: none;
   }
 
+  /* A button that is quiet on its page is a plain button as the confirmation. */
+  .confirm-dialog [data-confirm-slot] .button--ghost {
+    color: var(--color-text);
+    background: var(--color-surface);
+    border-color: var(--color-border-strong);
+  }
+
+  .confirm-dialog [data-confirm-slot] .button--ghost:hover:not(:disabled) {
+    background: var(--color-raised);
+    border-color: var(--color-text-subtle);
+  }
+
   /* An extra choice on a removal. With scripts it is asked in the confirmation,
      on its own line above the buttons; without them it sits in the row. */
   .confirm-option {
@@ -2165,17 +2187,6 @@
     max-width: 16rem;
     margin-top: var(--space-1);
     white-space: normal;
-  }
-
-  /* The dialog asks and confirms; the action was chosen on the page. */
-  .confirm-dialog [data-confirm-slot]:has(.queue-bulk__controls),
-  .confirm-dialog form:has(> .queue-bulk__controls),
-  .confirm-dialog .queue-bulk__controls {
-    display: contents;
-  }
-
-  .confirm-dialog .queue-bulk__controls .form__field {
-    display: none;
   }
 
   .queue__more summary,
@@ -4631,6 +4642,12 @@
     background: var(--color-danger);
   }
 
+  /* Only as last seen: flat and still, so it does not read as moving. */
+  .progress--stale .progress__bar {
+    background: var(--color-text-subtle);
+    transition: none;
+  }
+
   .queue__updated {
     font-family: var(--font-mono);
     font-size: var(--text-2xs);
@@ -4684,6 +4701,31 @@
       text-overflow: ellipsis;
       white-space: nowrap;
       line-height: 24px;
+    }
+
+    /* The row actions stay at the right edge while the table scrolls sideways.
+       The offset covers the padding of the scroll box. */
+    :is(#release-details, #queue-details) :is(th, td):last-child {
+      position: sticky;
+      right: -4px;
+      z-index: 1;
+    }
+
+    /* The edge is drawn only while something scrolls under it. */
+    .table-wrap[role="region"] :is(#release-details, #queue-details) :is(th, td):last-child {
+      box-shadow: inset 1px 0 0 var(--color-border-strong);
+    }
+
+    .table-wrap[role="region"] #queue-details :is(th, td):last-child {
+      padding-inline-start: var(--space-2);
+    }
+
+    :is(#release-details, #queue-details) td:last-child {
+      background: var(--color-surface);
+    }
+
+    :is(#release-details, #queue-details) tbody tr:hover td:last-child {
+      background: var(--color-raised);
     }
   }
 

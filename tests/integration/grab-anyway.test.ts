@@ -1021,6 +1021,42 @@ describe("grabbing a release that is worse than the file on disk", () => {
     expect(chosen(harness)).toEqual([1]);
   });
 
+  test("asks first for an episode as well", async () => {
+    const episodeTitle = "Show.S01E01.1080p.WEB-DL";
+    const harness = boot("tv", [release(episodeTitle)]);
+    const { itemId, episode } = addSeries(harness);
+    const folder = mkdtempSync(path.join(tmpdir(), "cevarr-on-disk-"));
+    folders.push(folder);
+    const filePath = path.join(folder, "pilot.mkv");
+    writeFileSync(filePath, "episode");
+    addEpisodeFile(harness, itemId, episode);
+    harness.db
+      .query("UPDATE media_files SET path = ?, relative_path = ?, quality = '1080p BluRay'")
+      .run(filePath, "Show S01E01.mkv");
+    const fields = {
+      itemId: String(itemId),
+      episode: String(episode),
+      title: episodeTitle,
+      link: LINK,
+    };
+
+    const search = await harness.get(
+      `/tv/${String(itemId)}/search?episode=${String(episode)}&query=show`,
+    );
+    const asked = await harness.post("/tv/grab", fields);
+
+    const row = rowOf(search, episodeTitle);
+    expect(row).toContain('action="/tv/grab/anyway"');
+    expect(row).toContain("Worse than the file on disk: Show S01E01.mkv");
+    expect(row).not.toContain('action="/tv/grab"');
+    expect(await asked.text()).toContain("Worse than the file on disk");
+    expect(harness.grabbed()).toEqual([]);
+
+    await harness.post("/tv/grab", { ...fields, override: "1" });
+
+    expect(chosen(harness)).toEqual([1]);
+  });
+
   test("says nothing about the file of another item", async () => {
     const { harness } = filmOnDisk();
     const other = harness.add("Two");

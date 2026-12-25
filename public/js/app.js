@@ -12,7 +12,7 @@ const queueStatusTone = (status) => {
     grabbed: "info",
     running: "info",
     wanted: "warning",
-    missing: "warning",
+    missing: "neutral",
     pending: "warning",
     paused: "warning",
     skipped: "neutral",
@@ -152,17 +152,37 @@ const isTypingTarget = (target) => {
   return target.matches("input, textarea, select") || target.isContentEditable;
 };
 
+// A form with fields to read stays on the page; what a row offers as an extra choice does not count.
+const hasVisibleFields = (form) =>
+  [...form.elements].some(
+    (field) =>
+      field.matches("input:not([type=hidden]), select, textarea") &&
+      !field.closest(".confirm-option"),
+  );
+
+// `{name}` in a question is what the field of that name holds.
+const confirmQuestion = (form, template) =>
+  template.replaceAll(/\{(?<name>\w+)\}/gu, (placeholder, name) => {
+    const field = form.elements.namedItem(name);
+    if (!field) {
+      return placeholder;
+    }
+    const option = field.selectedOptions?.[0];
+    if (option) {
+      return option.dataset.confirmName ?? option.textContent.trim();
+    }
+    const value = field.value.trim();
+    const unit = field.dataset.confirmUnit;
+    return unit ? `${value} ${unit}${value === "1" ? "" : "s"}` : value;
+  });
+
 const restoreConfirmForm = (armed) => {
+  armed.proxy?.remove();
   delete armed.form.dataset.confirmed;
   delete armed.form.dataset.confirmArmed;
   // A cancelled removal does not keep its extra choice.
   for (const box of armed.form.querySelectorAll(".confirm-option input")) {
     box.checked = false;
-  }
-  const renamed = armed.form.querySelector("[data-rest-label]");
-  if (renamed) {
-    renamed.textContent = renamed.dataset.restLabel;
-    delete renamed.dataset.restLabel;
   }
   if (armed.placeholder?.isConnected) {
     armed.placeholder.replaceWith(armed.form);
@@ -433,6 +453,10 @@ const scrollObserver = new ResizeObserver((entries) => {
       wrap.removeAttribute("role");
       wrap.removeAttribute("aria-label");
     }
+    // What takes focus scrolls clear of a column pinned to the right edge.
+    const last = wrap.querySelector("table th:last-child");
+    wrap.style.scrollPaddingInlineEnd =
+      last && getComputedStyle(last).position === "sticky" ? `${last.offsetWidth}px` : "";
   }
 });
 
@@ -1242,6 +1266,11 @@ globalThis.addEventListener("pageshow", () => {
         if (bar) {
           bar.style.width = `${String(value)}%`;
         }
+        progress.classList.toggle("progress--stale", download.lastKnown === true);
+        const lastKnown = row.querySelector('[data-field="last-known"]');
+        if (lastKnown) {
+          lastKnown.hidden = download.lastKnown !== true;
+        }
         const label = row.querySelector('[data-field="progress-label"]');
         if (label) {
           label.textContent = `${String(value)}%`;
@@ -1409,6 +1438,11 @@ globalThis.addEventListener("pageshow", () => {
           }
           updateRow(download);
         }
+        const notice = document.querySelector("[data-client-notice]");
+        if (notice && notice.dataset.shown !== payload.clientNotice) {
+          notice.dataset.shown = payload.clientNotice;
+          notice.innerHTML = payload.clientNotice;
+        }
         liftFailed();
         refreshAges();
         const counts = payload.counts || {};
@@ -1514,6 +1548,7 @@ globalThis.addEventListener("pageshow", () => {
     let armedSubmitter = null;
     let armedPlaceholder = null;
     let armedReturnValue = null;
+    let armedProxy = null;
 
     const takeArmed = () => {
       const armed = {
@@ -1521,11 +1556,13 @@ globalThis.addEventListener("pageshow", () => {
         placeholder: armedPlaceholder,
         submitter: armedSubmitter,
         returnFocus: armedReturnValue,
+        proxy: armedProxy,
       };
       armedForm = null;
       armedSubmitter = null;
       armedPlaceholder = null;
       armedReturnValue = null;
+      armedProxy = null;
       return armed;
     };
     const closeDialogIfOpen = () => {
@@ -1543,9 +1580,12 @@ globalThis.addEventListener("pageshow", () => {
         armed.form.dataset.confirmed = "";
         delete armed.form.dataset.confirmArmed;
         closeDialogIfOpen();
+        armed.proxy?.remove();
         armed.form.requestSubmit(
           armed.submitter instanceof HTMLElement ? armed.submitter : undefined,
         );
+        // A page brought back by the Back button asks again.
+        delete armed.form.dataset.confirmed;
         return;
       }
       restoreConfirmForm(armed);
@@ -1613,6 +1653,28 @@ globalThis.addEventListener("pageshow", () => {
       }
     };
 
+    const moveIntoDialog = (form) => {
+      const placeholder = document.createComment("confirm-dialog-slot");
+      form.before(placeholder);
+      confirmSlot.replaceChildren(form);
+      armedPlaceholder = placeholder;
+    };
+
+    // Where the action is chosen in a list, the confirming button names it.
+    const offerSubmit = (form, submitter) => {
+      const choice = form.querySelector('select[name="action"]');
+      const proxy = Object.assign(document.createElement("button"), {
+        type: "button",
+        className: submitter.className,
+        textContent: (choice?.value ? choice.selectedOptions[0] : submitter).textContent.trim(),
+      });
+      proxy.addEventListener("click", () => {
+        closeConfirm(true);
+      });
+      confirmSlot.replaceChildren(proxy);
+      armedProxy = proxy;
+    };
+
     const armForm = (form, message, event) => {
       if (Object.hasOwn(form.dataset, "confirmed")) {
         return;
@@ -1633,20 +1695,15 @@ globalThis.addEventListener("pageshow", () => {
       if (!(submitter instanceof HTMLElement)) {
         return;
       }
-      // Where the action is chosen in a list, the confirming button names it.
-      const choice = form.querySelector('select[name="action"]');
-      if (choice?.value) {
-        submitter.dataset.restLabel = submitter.textContent;
-        submitter.textContent = choice.selectedOptions[0].textContent.trim();
-      }
-      const placeholder = document.createComment("confirm-dialog-slot");
-      form.before(placeholder);
-      confirmText.textContent = message;
+      confirmText.textContent = confirmQuestion(form, message);
       showConfirmDetail(form);
-      confirmSlot.replaceChildren(form);
+      if (hasVisibleFields(form)) {
+        offerSubmit(form, submitter);
+      } else {
+        moveIntoDialog(form);
+      }
       armedForm = form;
       armedSubmitter = submitter;
-      armedPlaceholder = placeholder;
       armedReturnValue = submitter;
       form.dataset.confirmArmed = "";
       openConfirmDialog(confirmDialog);

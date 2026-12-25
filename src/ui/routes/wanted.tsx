@@ -1,4 +1,6 @@
 /* eslint-disable import/max-dependencies -- the page draws on jobs, indexers, clients and the library */
+import { createWanted, type StoppedSeries } from "../../core/releases/wanted";
+import { stoppedNotice } from "../stopped-series";
 import type { AnyElysia } from "elysia";
 import { readCoreSettings } from "../../core/core-settings";
 import { createDownloadRepository } from "../../core/downloads/repository";
@@ -86,17 +88,22 @@ function scheduleLine(deps: ShellRoutesDeps, modules: readonly LibraryModule[]):
   );
 }
 
-function notices(deps: ShellRoutesDeps): string {
+function notices(deps: ShellRoutesDeps, stopped: readonly StoppedSeries[]): string {
   const { db, logger, settings } = deps;
   const clients = createDownloadRepository(db).listDownloadClients();
   const indexers = createIndexerRegistry(db, logger, settings).enabled();
   return [
     noDownloadClientNotice(clients, NO_CLIENT_ID),
     indexers.length > 0 ? "" : noIndexerNotice(),
+    stoppedNotice(stopped),
   ].join("");
 }
 
-function nothing(deps: ShellRoutesDeps, modules: readonly LibraryModule[]): string {
+function nothing(
+  deps: ShellRoutesDeps,
+  modules: readonly LibraryModule[],
+  stopped: readonly StoppedSeries[],
+): string {
   const [first] = modules;
   if (first !== undefined && !hasItems(deps.db, modules)) {
     const { basePath, addLabel } = libraryFor(first);
@@ -108,7 +115,10 @@ function nothing(deps: ShellRoutesDeps, modules: readonly LibraryModule[]): stri
   }
   return emptyState({
     title: "Nothing is wanted",
-    description: "Everything monitored and released is on disk or on its way.",
+    description:
+      stopped.length === 0
+        ? "Everything monitored and released is on disk or on its way."
+        : "Series with a file that is not linked are not counted until it is.",
   });
 }
 
@@ -122,9 +132,10 @@ function episodeTotals(entries: readonly WantedEntry[]): ReadonlyMap<number, num
 function wantedBody(deps: ShellRoutesDeps, params: URLSearchParams): string {
   const modules = enabledModules(deps);
   const entries = wantedEntries(deps, modules);
-  const head = `${notices(deps)}${scheduleLine(deps, modules)}`;
+  const stopped = createWanted({ db: deps.db, settings: deps.settings }).stoppedSeries(modules);
+  const head = `${notices(deps, stopped)}${scheduleLine(deps, modules)}`;
   if (entries.length === 0) {
-    return `${head}<article class="card">${nothing(deps, modules)}</article>`;
+    return `${head}<article class="card">${nothing(deps, modules, stopped)}</article>`;
   }
   const view = readView(params, modules);
   const found = matching(entries, view);

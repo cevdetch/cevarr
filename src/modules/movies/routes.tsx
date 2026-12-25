@@ -68,6 +68,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
             mediaFileId: item.mediaFileId,
           })),
           total: result.total,
+          librarySize: result.size,
           limit: PAGE_SIZE,
           offset,
           error: null,
@@ -89,6 +90,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           query,
           items: [],
           total: 0,
+          librarySize: 0,
           limit: PAGE_SIZE,
           offset,
           error: "Failed to load library.",
@@ -424,6 +426,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
             .downloads([itemId])
             .get(itemId) ?? [],
         clients: context.downloads.listDownloadClients(),
+        silent: context.downloadsService.silentClients(),
       });
       return htmlPage(body, {
         title:

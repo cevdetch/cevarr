@@ -19,6 +19,8 @@ import type { LibraryRepository } from "../library/repository";
 import type { ReleasesRepository } from "../releases/repository";
 import type { GrabDecision } from "../releases/grab-decision";
 import { hasOtherDownloadInFlight } from "../releases/wanted";
+import { createClientHealth, type SilentClient } from "./client-health";
+import { clientRevision } from "./repository";
 import {
   createQbittorrentAdapter,
   infoHashFromLink,
@@ -208,6 +210,8 @@ export interface DownloadService {
   readonly poll: () => Promise<void>;
   /** Seeds and peers by lowercase torrent hash, from the clients that answer. */
   readonly peers: () => Promise<ReadonlyMap<string, TorrentPeers>>;
+  /** Enabled clients whose last polls failed. */
+  readonly silentClients: () => readonly SilentClient[];
 }
 
 interface DownloadServiceOptions {
@@ -220,7 +224,17 @@ interface DownloadServiceOptions {
   readonly settings: SettingsService;
   readonly logger: Logger;
   readonly importPipeline?: ImportPipeline;
+  /** How long a client is waited for, in milliseconds; the defaults suit a real one. */
+  readonly timeouts?: {
+    readonly request?: number;
+    readonly add?: number;
+    /** All clients together, when a page asks for seeds and peers. */
+    readonly peers?: number;
+  };
 }
+
+/** A page does not wait longer than this for seeds and peers. */
+const PEERS_TIMEOUT_MS = 3000;
 
 const FAILED_TORRENT_STATES = new Set(["error", "missingFiles"]);
 const COMPLETE_TORRENT_STATES = new Set([
@@ -322,19 +336,27 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   const { downloads, library, releases, indexers, grabDecision, settings, logger, importPipeline } =
     options;
   const importFailures = new Map<number, string>();
+  const health = createClientHealth((id) => clientRevision(options.db, id));
   /** Last observed progress of each running download, and when it last moved. */
   const lastProgress = new Map<number, { readonly progress: number; readonly at: number }>();
 
-  function clientAdapter(downloadClientId: number): ReturnType<typeof createQbittorrentAdapter> {
+  function adapterFor(client: DownloadClientRow, signal?: AbortSignal): QbittorrentClient {
+    return createQbittorrentAdapter({
+      baseUrl: client.baseUrl,
+      username: client.username,
+      password: client.password,
+      timeoutMs: options.timeouts?.request,
+      addTimeoutMs: options.timeouts?.add,
+      signal,
+    });
+  }
+
+  function clientAdapter(downloadClientId: number, signal?: AbortSignal): QbittorrentClient {
     const clientRow = downloads.findDownloadClient(downloadClientId);
     if (clientRow === null) {
       throw new Error(`Download client "${downloadClientId}" not found.`);
     }
-    return createQbittorrentAdapter({
-      baseUrl: clientRow.baseUrl,
-      username: clientRow.username,
-      password: clientRow.password,
-    });
+    return adapterFor(clientRow, signal);
   }
 
   function resolveClient(): DownloadClientRow {
@@ -364,11 +386,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     }
 
     const clientRow = resolveClient();
-    const adapter = createQbittorrentAdapter({
-      baseUrl: clientRow.baseUrl,
-      username: clientRow.username,
-      password: clientRow.password,
-    });
+    const adapter = adapterFor(clientRow);
     const category = categoryFor(clientRow, item.module);
     // Ensure the qBittorrent category exists with its own save folder
     // (<remoteRoot>/<category>) so downloads land per-module. The remote
@@ -858,13 +876,16 @@ export function createDownloadService(options: DownloadServiceOptions): Download
 
   async function peers(): Promise<ReadonlyMap<string, TorrentPeers>> {
     const found = new Map<string, TorrentPeers>();
+    const clients = downloads.listDownloadClients();
+    // A client known to be silent is not asked again here; the poll notices its return.
+    const silent = new Set(health.silent(clients).map((client) => client.id));
+    const deadline = AbortSignal.timeout(options.timeouts?.peers ?? PEERS_TIMEOUT_MS);
     await Promise.all(
-      downloads
-        .listDownloadClients()
-        .filter((client) => client.enabled)
+      clients
+        .filter((client) => client.enabled && !silent.has(client.id))
         .map(async (client) => {
           try {
-            const adapter = clientAdapter(client.id);
+            const adapter = clientAdapter(client.id, deadline);
             await adapter.login();
             for (const { hash, numSeeders, numPeers } of await adapter.listTorrents()) {
               found.set(hash.toLowerCase(), { numSeeders, numPeers });
@@ -1041,13 +1062,11 @@ export function createDownloadService(options: DownloadServiceOptions): Download
 
   async function pollClient(client: DownloadClientRow): Promise<void> {
     try {
-      const adapter = createQbittorrentAdapter({
-        baseUrl: client.baseUrl,
-        username: client.username,
-        password: client.password,
+      const adapter = adapterFor(client);
+      const torrents = await health.watch(client.id, async () => {
+        await adapter.login();
+        return adapter.listTorrents();
       });
-      await adapter.login();
-      const torrents = await adapter.listTorrents();
       const seenHashes = new Set(torrents.map((torrent) => torrent.hash.toLowerCase()));
       const completed: { readonly downloadId: number; readonly torrent: TorrentInfo }[] = [];
       for (const torrent of torrents) {
@@ -1167,5 +1186,6 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     importDownload,
     peers,
     poll,
+    silentClients: () => health.silent(downloads.listDownloadClients()),
   };
 }

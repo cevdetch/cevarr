@@ -1,4 +1,5 @@
 /* eslint-disable import/max-dependencies -- the music pages share the detail page helpers */
+import type { SilentClient } from "../../core/downloads/client-health";
 import {
   type DownloadClientRow,
   type HistoryRow,
@@ -558,6 +559,7 @@ export interface AlbumPageOptions {
   readonly blocked: readonly BlockedImport[];
   readonly downloads: readonly ItemDownload[];
   readonly clients: readonly Pick<DownloadClientRow, "enabled">[];
+  readonly silent: readonly SilentClient[];
 }
 
 /** What a finished download waits for. */
@@ -574,7 +576,7 @@ function waitingNote(
 
 export function albumPage(options: AlbumPageOptions): string {
   const { item, status, album, artist, tracks, files, history, clientNames } = options;
-  const { downloads, clients } = options;
+  const { downloads, clients, silent, timezone } = options;
   const noClient = noClientReason(clients) !== null;
   const base = `/music/${String(item.id)}`;
   const kind = [album.primaryType ?? "Album", ...album.secondaryTypes].join(", ");
@@ -622,7 +624,7 @@ export function albumPage(options: AlbumPageOptions): string {
               Delete
             </a>
           </div>
-          {downloadsBlock(downloads)}
+          {downloadsBlock(downloads, { silent, timezone })}
         </div>
         <div class="card card--quiet">
           <div class="facts">
