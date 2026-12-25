@@ -1,12 +1,13 @@
-import type { Elysia, AnyElysia } from "elysia";
+import type { AnyElysia, Elysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { SettingsService } from "../../core/settings";
-import { type ListedItem, withStatus } from "../../core/library/listing";
+import { withStatus } from "../../core/library/listing";
+import type { ListedItem } from "../../core/library/listing";
 import { createLibraryRepository } from "../../core/library/repository";
 import { moduleHref } from "../html";
 import { page } from "./responses";
 import { searchPage } from "./search";
-import { isLibraryModule, libraryFor, LIBRARY_MODULES } from "../../core/libraries";
+import { isLibraryModule, LIBRARY_MODULES, libraryFor } from "../../core/libraries";
 
 export interface SearchRoutesDeps {
   readonly db: Database;

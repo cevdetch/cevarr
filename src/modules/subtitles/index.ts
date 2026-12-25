@@ -7,7 +7,8 @@ import { createOpenSubtitlesClient } from "./opensubtitles";
 import type { OpenSubtitlesClient } from "./opensubtitles-types";
 import type { SubtitleProvider } from "./provider";
 import { subtitlesRoutes } from "./routes";
-import { createSubtitleService, type RunStats, type SubtitleService } from "./service";
+import { createSubtitleService } from "./service";
+import type { RunStats, SubtitleService } from "./service";
 import { isGestdownEnabled, isSubf2mEnabled, readCredentials, SUBTITLE_SETTINGS } from "./settings";
 import { createSubf2mClient } from "./subf2m";
 

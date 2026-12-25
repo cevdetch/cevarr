@@ -5,30 +5,29 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import {
   createApp,
+  createDownloadRepository,
+  createDownloadService,
+  createImportPipeline,
   createIndexerRegistry,
   createLibraryRepository,
   createLogger,
   createModuleRegistry,
   createReleasesRepository,
-  createDownloadRepository,
-  createDownloadService,
-  createImportPipeline,
-  createSettingsService,
-  createSeenReleases,
   createScheduler,
+  createSeenReleases,
+  createSettingsService,
   createTmdbClient,
   loadConfig,
-  type AppConfig,
-  type Logger,
-  type ModuleContext,
 } from "../../src/core";
+import type { AppConfig, Logger, ModuleContext } from "../../src/core";
 import { ALL_MODULES } from "../../src/modules";
 import { tvModule } from "../../src/modules/tv/manifest";
 import { createJobHandlers } from "../../src/core/job-handlers";
 import { jobsSettings } from "../../src/ui/routes/settings";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { runMigrations } from "../../src/core/migrations";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { withShellRoutes } from "../../src/ui/routes";
 
@@ -522,7 +521,7 @@ describe("manual run messages", () => {
     const response = await postForm(app, "/settings/jobs/tv.backlog-search/run");
 
     expect(decodeURIComponent(response.headers.get("set-cookie") ?? "")).toContain(
-      '\\"TV: search for wanted items\\" started.',
+      String.raw`\"TV: search for wanted items\" started.`,
     );
   });
 });

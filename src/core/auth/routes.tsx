@@ -1,5 +1,5 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
-import type { Elysia, AnyElysia } from "elysia";
+import type { AnyElysia, Elysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../logging";
 import { redirectTo } from "../errors";

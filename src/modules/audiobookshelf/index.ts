@@ -3,7 +3,8 @@ import { LIBRARY_MODULES } from "../../core/libraries";
 import { createLibraryRepository } from "../../core/library/repository";
 import type { ModuleContext, ModuleManifest } from "../../core/modules";
 import { audiobookshelfRoutes } from "./routes";
-import { type AudiobookshelfService, createAudiobookshelfService } from "./service";
+import { createAudiobookshelfService } from "./service";
+import type { AudiobookshelfService } from "./service";
 import { AUDIOBOOKSHELF_SETTINGS } from "./settings";
 
 /** One service per database, so the page and the events share what is waiting. */

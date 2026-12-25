@@ -1,4 +1,5 @@
-import { Elysia, type AnyElysia } from "elysia";
+import { Elysia } from "elysia";
+import type { AnyElysia } from "elysia";
 import type { MusicDeps } from "../../core/modules";
 import { albumRoutes } from "./album-routes";
 import { artistRoutes } from "./artist-routes";

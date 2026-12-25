@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-  createRequestQueue,
-  type RequestQueueOptions,
-} from "../../src/core/metadata/request-queue";
+import { createRequestQueue } from "../../src/core/metadata/request-queue";
+import type { RequestQueueOptions } from "../../src/core/metadata/request-queue";
 
 function fakeClock(): Pick<RequestQueueOptions, "now" | "sleep"> {
   let time = 0;

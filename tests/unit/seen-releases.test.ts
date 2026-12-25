@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { runMigrations } from "../../src/core/migrations";
 import { loadCoreMigrations } from "../fixtures/migrations";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { createSeenReleases } from "../../src/core/seen-releases";
 
 const databases: TestDatabase[] = [];

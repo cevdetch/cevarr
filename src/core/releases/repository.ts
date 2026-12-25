@@ -1,4 +1,5 @@
-import { removeRows, type RemovedRows } from "../removed-rows";
+import { removeRows } from "../removed-rows";
+import type { RemovedRows } from "../removed-rows";
 import type { Database } from "bun:sqlite";
 import { parseCustomFormatConditions } from "./formats";
 import type {
@@ -11,7 +12,8 @@ import type {
   QualityProfileFormatScore,
   UpdateQualityProfileInput,
 } from "./types";
-import { isLibraryModule, type LibraryModule } from "../libraries";
+import { isLibraryModule } from "../libraries";
+import type { LibraryModule } from "../libraries";
 
 interface QualityProfileDbRow {
   readonly id: number;

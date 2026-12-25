@@ -14,14 +14,14 @@ import {
   createSettingsService,
   loadConfig,
   runMigrations,
-  type Logger,
-  type Release,
 } from "../../src/core";
+import type { Logger, Release } from "../../src/core";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { ALL_MODULES } from "../../src/modules";
 import { withShellRoutes } from "../../src/ui/routes";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";

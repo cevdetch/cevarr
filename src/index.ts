@@ -3,16 +3,15 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import pkg from "../package.json";
 import {
+  createLogger,
   ensureDataDir,
   loadConfig,
-  openDatabase,
-  createLogger,
   loadMigrations,
   migrationKey,
+  openDatabase,
   runMigrations,
-  type Logger,
-  type LogFields,
 } from "./core";
+import type { LogFields, Logger } from "./core";
 import { createCevarrApp } from "./create-app";
 import { stopAudiobookshelf } from "./modules/audiobookshelf";
 import { stopJellyfin } from "./modules/jellyfin";

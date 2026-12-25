@@ -1,23 +1,22 @@
 /* eslint-disable import/max-dependencies -- integration test composes a full app */
-import { afterAll, afterEach, beforeEach, describe, expect, test, setSystemTime } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { formatDateTime } from "../../src/ui/html";
 import { todayIn } from "../../src/core/day";
 import {
   APP_SETTINGS,
   createApp,
-  createLogger,
-  createModuleRegistry,
-  createReleasesRepository,
-  createSettingsService,
   createDownloadRepository,
   createDownloadService,
   createImportPipeline,
+  createLogger,
+  createModuleRegistry,
+  createReleasesRepository,
   createSeenReleases,
+  createSettingsService,
   loadConfig,
   runMigrations,
-  type AppConfig,
-  type Logger,
 } from "../../src/core";
+import type { AppConfig, Logger } from "../../src/core";
 import type { DownloadRepository } from "../../src/core/downloads/types";
 import type { DownloadService } from "../../src/core/downloads/service";
 import { listSnapshots } from "../../src/core/undo";
@@ -28,7 +27,8 @@ import { ALL_MODULES } from "../../src/modules";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
 import { withShellRoutes } from "../../src/ui/routes";
 import { startFakeClient } from "../fixtures/download-client";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { addSeries } from "../fixtures/series";
@@ -2646,7 +2646,7 @@ describe("what a download is for", () => {
     for (const name of NAMES) {
       expect(html).toMatch(
         new RegExp(
-          `<a [^>]*href="/[a-z]+/\\d+[^"]*"[^>]*>\\s*${name.replaceAll(/[()]/gu, "\\$&")}\\s*</a>`,
+          `<a [^>]*href="/[a-z]+/\\d+[^"]*"[^>]*>\\s*${name.replaceAll(/[()]/gu, String.raw`\$&`)}\\s*</a>`,
           "u",
         ),
       );
@@ -2937,7 +2937,7 @@ function hiddenOnPhones(html: string): string[] {
   const cells = html.matchAll(
     /<div class="calendar__month-day[^"]* calendar__month-day--earlier[^"]*">[\s\S]*?class="calendar__month-date">(?<date>[^<]+)</gu,
   );
-  return [...cells].map((cell) => cell.groups?.["date"] ?? "");
+  return [...cells].map((cell) => cell.groups?.date ?? "");
 }
 
 describe("the month list on a phone", () => {
@@ -2956,7 +2956,7 @@ describe("the month list on a phone", () => {
     const fold =
       /<details class="calendar__earlier">\s*<summary>\s*Earlier this month\s*<\/summary>(?<inside>[\s\S]*?)<\/details>/u.exec(
         html,
-      )?.groups?.["inside"] ?? "";
+      )?.groups?.inside ?? "";
     expect(fold).toContain("Mon 2 Mar");
     expect(fold).toContain("&lt;b&gt;Past");
     expect(fold).not.toContain("<b>Past");
@@ -3184,7 +3184,7 @@ describe("dates, events and titles as they are read", () => {
     const html = await htmlOf(app, "/search?q=Ordered");
     const found = [...html.matchAll(/id="search-(?<module>movies|tv|music)"/gu)];
 
-    expect(found.map((match) => match.groups?.["module"])).toEqual(["movies", "tv", "music"]);
+    expect(found.map((match) => match.groups?.module)).toEqual(["movies", "tv", "music"]);
   });
 
   test("delete buttons in the profile list are quiet and carry no number", async () => {

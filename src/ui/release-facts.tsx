@@ -1,4 +1,4 @@
-import type { RankedRelease, QualityProfile } from "../core/releases/types";
+import type { QualityProfile, RankedRelease } from "../core/releases/types";
 import { ORIGINAL_LANGUAGE } from "../core/releases/audio-standing";
 import { releaseAudioLabel } from "../core/releases/release-audio";
 import { languageName } from "../core/languages";

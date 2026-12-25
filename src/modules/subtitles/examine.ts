@@ -1,5 +1,6 @@
 import path from "node:path";
-import { fileStamp, listFolder, type FileStamp } from "./files";
+import { fileStamp, listFolder } from "./files";
+import type { FileStamp } from "./files";
 import { readSubtitleTracksFromFile } from "../../core/matroska";
 import { movieHashOfFile } from "./moviehash";
 import type { Probe, SubtitleRepository, VideoFile } from "./repository";

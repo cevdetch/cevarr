@@ -4,7 +4,8 @@ import type { MetadataProvider } from "../metadata/types";
 import type { LibraryRepository } from "./repository";
 import { parseRelease } from "../releases/parser";
 import { readdirSync, statSync } from "node:fs";
-import { isLibraryModule, moduleForItemType, type LibraryModule } from "../libraries";
+import { isLibraryModule, moduleForItemType } from "../libraries";
+import type { LibraryModule } from "../libraries";
 
 const VIDEO_EXTENSIONS = [".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts", ".mpg", ".mpeg"];
 
@@ -66,7 +67,7 @@ function isVideoFile(name: string): boolean {
 
 function readDirectoryRecursively(directory: string): string[] {
   const entries: string[] = [];
-  let items: string[] = [];
+  let items: string[];
   try {
     items = readdirSync(directory, { withFileTypes: true }).map((entry) => entry.name);
   } catch {
@@ -592,7 +593,7 @@ export function createScanService(options: {
         confidence,
         now,
       );
-    if (resultRow !== null && resultRow !== undefined && resultRow.id !== undefined) {
+    if (resultRow?.id !== undefined) {
       db.prepare(
         `INSERT INTO scan_result_files (result_id, file_path, relative_path, size, season_number,
                   episode_number, parsed_title)

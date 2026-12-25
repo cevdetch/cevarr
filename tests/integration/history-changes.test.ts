@@ -3,18 +3,17 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { Elysia } from "elysia";
 import { createDownloadRepository } from "../../src/core/downloads/repository";
 import type { DownloadRepository } from "../../src/core/downloads/types";
-import { createReleasesRepository, type ReleasesRepository } from "../../src/core/releases";
+import { createReleasesRepository } from "../../src/core/releases";
+import type { ReleasesRepository } from "../../src/core/releases";
 import { recentlyDeletedPage } from "../../src/ui/routes/recently-deleted";
-import {
-  createLibraryRepository,
-  type ItemRow,
-  type LibraryRepository,
-} from "../../src/core/library/repository";
+import { createLibraryRepository } from "../../src/core/library/repository";
+import type { ItemRow, LibraryRepository } from "../../src/core/library/repository";
 import { createLogger } from "../../src/core/logging";
 import { runMigrations } from "../../src/core/migrations";
 import { createSettingsService } from "../../src/core/settings";
 import { APP_SETTINGS } from "../../src/core";
-import { registerSnapshot, type UndoSnapshot } from "../../src/core/undo";
+import { registerSnapshot } from "../../src/core/undo";
+import type { UndoSnapshot } from "../../src/core/undo";
 import { historyDetails } from "../../src/ui/history-details";
 import { historyPage } from "../../src/ui/routes/history";
 import { withUndoRoutes } from "../../src/ui/routes/undo-routes";

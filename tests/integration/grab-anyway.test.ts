@@ -12,18 +12,18 @@ import {
   createLogger,
   createReleasesRepository,
   createSettingsService,
-  type LibraryModule,
   libraryFor,
-  type Release,
   runMigrations,
 } from "../../src/core";
+import type { LibraryModule, Release } from "../../src/core";
 import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { createTvService } from "../../src/modules/tv/service";
 import { historyDetails } from "../../src/ui/history-details";
 import { itemPages } from "../../src/ui/item-pages";
 import { seriesSearchScope } from "../../src/modules/tv/search-scope";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { breadcrumbs } from "../fixtures/breadcrumbs";
 import { startFakeClient } from "../fixtures/download-client";
 import { testGrabDecision } from "../fixtures/grab-decision";
@@ -205,7 +205,7 @@ function factsOf(html: string): Record<string, string> {
       ...html.matchAll(
         /class="facts__label">(?<label>[^<]+)<\/span><span class="facts__value">(?<value>.*?)<\/span>(?=<span class="facts__label"|<\/div>)/gsu,
       ),
-    ].map((match) => [match.groups?.["label"] ?? "", match.groups?.["value"] ?? ""]),
+    ].map((match) => [match.groups?.label ?? "", match.groups?.value ?? ""]),
   );
 }
 
@@ -604,7 +604,7 @@ function fieldsOf(html: string, action: string): Record<string, string> {
   return Object.fromEntries(
     [...form.matchAll(/<input[^>]*>/gu)].map(([input]) => {
       const read = (name: string): string =>
-        (new RegExp(`${name}="(?<value>[^"]*)"`, "u").exec(input)?.groups?.["value"] ?? "")
+        (new RegExp(`${name}="(?<value>[^"]*)"`, "u").exec(input)?.groups?.value ?? "")
           .replaceAll("&quot;", '"')
           .replaceAll("&#39;", "'")
           .replaceAll("&lt;", "<")
@@ -928,12 +928,12 @@ describe("confirming a grab against the profile", () => {
     const facts = factsOf(await response.text());
 
     expect(response.status).toBe(200);
-    expect(facts["Quality"]).toBe("480p · WEB-DL · H.264");
-    expect(facts["Size"]).toBe("2.0 GB");
-    expect(facts["Seeders"]).toBe("0");
-    expect(facts["Language"]).toBe("French");
-    expect(facts["Indexer"]).toBe("&quot;&lt;b&gt;Only&lt;/b&gt;&quot;");
-    expect(facts["Published"]).toContain('<time datetime="2026-01-02T03:04:05.000Z"');
+    expect(facts.Quality).toBe("480p · WEB-DL · H.264");
+    expect(facts.Size).toBe("2.0 GB");
+    expect(facts.Seeders).toBe("0");
+    expect(facts.Language).toBe("French");
+    expect(facts.Indexer).toBe("&quot;&lt;b&gt;Only&lt;/b&gt;&quot;");
+    expect(facts.Published).toContain('<time datetime="2026-01-02T03:04:05.000Z"');
     expect(facts["Quality profile"]).toContain(
       `<a href="/settings/quality-profiles/${String(profile.id)}">Any &lt;b&gt;</a>`,
     );
@@ -966,7 +966,7 @@ describe("confirming a grab against the profile", () => {
     expect(Object.keys(bareFacts)).toEqual(["On disk", "Quality profile"]);
     expect(Object.keys(forgedFacts)).toEqual(["Indexer", "On disk", "Quality profile"]);
     expect(bareFacts["On disk"]).toBe("Nothing on disk yet.");
-    expect(forgedFacts["Indexer"]).toBe("x".repeat(100));
+    expect(forgedFacts.Indexer).toBe("x".repeat(100));
   });
 
   test("carries what the results show to the question", async () => {
@@ -1038,7 +1038,7 @@ describe("confirming a grab against the profile", () => {
       `/tv/${String(itemId)}/search?season=${String(season)}&words=show+s01`,
     );
     const [data = {}] = harness.grabbed();
-    expect(data["against"]).toBe("No recognizable quality");
+    expect(data.against).toBe("No recognizable quality");
     expect(historyDetails({ eventType: "grab", data }, "Show")).toBe(
       "Grabbed by download client “Show.S01” against the profile: No recognizable quality",
     );

@@ -1,4 +1,5 @@
-import { libraryFor, type LibraryModule } from "../core/libraries";
+import { libraryFor } from "../core/libraries";
+import type { LibraryModule } from "../core/libraries";
 import type { ModuleContext } from "../core/modules";
 
 export interface Choice {

@@ -1,7 +1,8 @@
 import type { CustomFormat, QualityProfile } from "../../core/releases/types";
 import { asString, escapeHtml } from "../html";
 import { audioLanguageFields } from "./audio-languages";
-import { ladderFields, type Ladder, type LadderErrors, type Moved } from "./quality-ladder";
+import { ladderFields } from "./quality-ladder";
+import type { Ladder, LadderErrors, Moved } from "./quality-ladder";
 import { sectionNav } from "./settings";
 
 /** What the editor shows: the stored profile, or what was typed and not yet saved. */

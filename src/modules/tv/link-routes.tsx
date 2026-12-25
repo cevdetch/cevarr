@@ -1,5 +1,6 @@
 /* eslint-disable import/max-dependencies -- the route composes the core services */
-import { Elysia, type AnyElysia } from "elysia";
+import { Elysia } from "elysia";
+import type { AnyElysia } from "elysia";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import type { TvDeps } from "../../core/modules";
 import type { MediaFileRow } from "../../core/import/types";
@@ -12,7 +13,8 @@ import { episodeCode, episodeHref } from "../../ui/html";
 import { itemCrumb, itemNotFound } from "../../ui/item-pages";
 import { shellPage, timezoneOf } from "../../ui/layout";
 import { suggestedEpisodes } from "./link-suggestion";
-import { linkEpisodesPage, type LinkChoice } from "./link-views";
+import { linkEpisodesPage } from "./link-views";
+import type { LinkChoice } from "./link-views";
 
 interface Params {
   readonly id: string;
@@ -61,7 +63,7 @@ export function linkRoutes(context: TvDeps): AnyElysia {
   /** The file of the series, or the answer to give instead. */
   function find(params: Params): Found | Response {
     const item = library.findItemById(Number(params.id));
-    if (item === null || item.module !== "tv" || item.type !== "series") {
+    if (item?.module !== "tv" || item.type !== "series") {
       return itemNotFound(context, "tv");
     }
     const files = mediaFiles.findMediaFilesByItem(item.id);

@@ -13,15 +13,17 @@ import {
   createSeenReleases,
   createSettingsService,
   runMigrations,
-  type DownloadRepository,
-  type GrabDecision,
-  type GrabPlan,
-  type LibraryRepository,
-  type MediaFilesRepository,
-  type Release,
-  type ReleasesRepository,
-  type SeenReleases,
-  type SettingsService,
+} from "../../src/core";
+import type {
+  DownloadRepository,
+  GrabDecision,
+  GrabPlan,
+  LibraryRepository,
+  MediaFilesRepository,
+  Release,
+  ReleasesRepository,
+  SeenReleases,
+  SettingsService,
 } from "../../src/core";
 import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";

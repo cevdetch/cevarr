@@ -1,6 +1,7 @@
 import { AlreadyGrabbedError } from "./downloads/already-grabbed-error";
 import { readFileLanguages } from "./import/file-languages";
-import { libraryFor, type LibraryModule } from "./libraries";
+import { libraryFor } from "./libraries";
+import type { LibraryModule } from "./libraries";
 import type { JobHandlerDeps } from "./modules";
 import type { Release } from "./indexers/types";
 import { findMonitoredItems } from "./library/repository";
@@ -53,10 +54,10 @@ async function rssSync(
 
   for (const indexer of enabledIndexers) {
     const adapter = indexers.adapterFor(indexer.id);
-    if (adapter === undefined || !adapter.supports(module)) {
+    if (adapter?.supports(module) !== true) {
       continue;
     }
-    let feed: Release[] = [];
+    let feed: Release[];
     try {
       feed = await adapter.rssFeed({ mediaType: module });
     } catch (error) {

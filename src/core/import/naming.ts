@@ -1,4 +1,5 @@
-import { libraryFor, type LibraryModule } from "../libraries";
+import { libraryFor } from "../libraries";
+import type { LibraryModule } from "../libraries";
 import type { ItemRow } from "../library/repository";
 
 const ILLEGAL_WINDOWS_CHARS = /[<>:"|?*]/gu;

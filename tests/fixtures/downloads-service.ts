@@ -4,10 +4,8 @@ import {
   createDownloadService,
   createLibraryRepository,
   createReleasesRepository,
-  type DownloadService,
-  type Logger,
-  type SettingsService,
 } from "../../src/core";
+import type { DownloadService, Logger, SettingsService } from "../../src/core";
 
 /** The real download service over a test database, for pages that only need one present. */
 export function testDownloadsService(

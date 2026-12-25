@@ -92,7 +92,7 @@ export function createCoverArt(options: CoverArtOptions): CoverArt {
   async function download(kind: Kind, id: string): Promise<string | null> {
     const name = `${kind}-${id}`;
     let extension: string | undefined;
-    let image: Blob | null = null;
+    let image: Blob | null;
     try {
       const response = await fetch(`${BASE_URL}/${kind}/${id}/front-500`, {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

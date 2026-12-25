@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createLogger } from "../../../src/core/logging";
-import { type ImportedVideo, readReleaseFiles } from "../../../src/modules/subtitles/release-files";
+import { readReleaseFiles } from "../../../src/modules/subtitles/release-files";
+import type { ImportedVideo } from "../../../src/modules/subtitles/release-files";
 import { discardLogLine } from "../../fixtures/logs";
 
 const directories: string[] = [];

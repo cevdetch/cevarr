@@ -1,10 +1,12 @@
 import type { Database } from "bun:sqlite";
-import { isLibraryModule, type LibraryModule } from "./libraries";
+import { isLibraryModule } from "./libraries";
+import type { LibraryModule } from "./libraries";
 import { VARIOUS_ARTISTS_ID, yearOf } from "./music/repository";
 import { episodeWords } from "./releases/episode-words";
 import { videoQuery } from "./releases/matching";
 import { musicSearchQueries } from "./releases/music";
-import { createWanted, type MissingTarget } from "./releases/wanted";
+import { createWanted } from "./releases/wanted";
+import type { MissingTarget } from "./releases/wanted";
 import type { SettingsService } from "./settings";
 
 interface EpisodePlace {

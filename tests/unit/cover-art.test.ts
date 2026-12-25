@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type CoverArt, createCoverArt } from "../../src/core/metadata/cover-art";
+import { createCoverArt } from "../../src/core/metadata/cover-art";
+import type { CoverArt } from "../../src/core/metadata/cover-art";
 
 const editionId = "11111111-1111-1111-1111-111111111111";
 const releaseGroupId = "22222222-2222-2222-2222-222222222222";

@@ -1,5 +1,6 @@
 import { UNMARKED } from "./release-audio";
-import { decodeEntities, isYear, tokenize, type Token } from "./music-tokens";
+import { decodeEntities, isYear, tokenize } from "./music-tokens";
+import type { Token } from "./music-tokens";
 import type { ParsedRelease } from "./types";
 
 // A block that is only a year names the release. Failing that the earliest

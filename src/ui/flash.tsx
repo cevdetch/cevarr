@@ -74,17 +74,17 @@ export function readFlash(cookieHeader: string | null): Flash | undefined {
     ) {
       const a = action as Record<string, unknown>;
       if (
-        typeof a["href"] === "string" &&
-        typeof a["label"] === "string" &&
-        (a["method"] === "post" ? isPostAction(a["href"]) : isSafeActionHref(a["href"]))
+        typeof a.href === "string" &&
+        typeof a.label === "string" &&
+        (a.method === "post" ? isPostAction(a.href) : isSafeActionHref(a.href))
       ) {
         return {
           type,
           message,
           action: {
-            href: a["href"],
-            label: a["label"],
-            method: a["method"] === "post" ? "post" : undefined,
+            href: a.href,
+            label: a.label,
+            method: a.method === "post" ? "post" : undefined,
           },
         };
       }

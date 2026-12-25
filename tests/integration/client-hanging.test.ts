@@ -3,13 +3,13 @@ import { createLogger } from "../../src/core";
 import { ClientConnectionError } from "../../src/core/downloads/client-connection-error";
 import { ClientUnreachableError } from "../../src/core/downloads/client-unreachable-error";
 import { handOverProblem } from "../../src/core/downloads/hand-over";
-import {
-  createQbittorrentAdapter,
-  type QbittorrentClient,
-} from "../../src/core/downloads/qbittorrent";
+import { createQbittorrentAdapter } from "../../src/core/downloads/qbittorrent";
+import type { QbittorrentClient } from "../../src/core/downloads/qbittorrent";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
-import { startFakeClient, type FakeClient } from "../fixtures/download-client";
-import { bootLibraryApp, type LibraryApp } from "../fixtures/library-app";
+import { startFakeClient } from "../fixtures/download-client";
+import type { FakeClient } from "../fixtures/download-client";
+import { bootLibraryApp } from "../fixtures/library-app";
+import type { LibraryApp } from "../fixtures/library-app";
 import { discardLogLine } from "../fixtures/logs";
 
 const apps: LibraryApp[] = [];

@@ -3,18 +3,18 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import path from "node:path";
 import type { ModuleContext } from "../../src/core/modules";
 import { subtitlesRoutes } from "../../src/modules/subtitles/routes";
-import { createSubtitleService, type SubtitleService } from "../../src/modules/subtitles/service";
+import { createSubtitleService } from "../../src/modules/subtitles/service";
+import type { SubtitleService } from "../../src/modules/subtitles/service";
 import { SETTING_KEYS } from "../../src/modules/subtitles/settings";
 import {
   createFakeProvider,
   createSubtitleLibrary,
-  type FakeProvider,
   RELEASE,
   sidecar,
   subtitleBody,
-  type SubtitleLibrary,
   videoOf,
 } from "../fixtures/subtitles";
+import type { FakeProvider, SubtitleLibrary } from "../fixtures/subtitles";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 

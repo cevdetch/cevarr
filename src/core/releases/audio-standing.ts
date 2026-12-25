@@ -1,4 +1,5 @@
-import { type ReleaseAudio, readReleaseAudio } from "./release-audio";
+import { readReleaseAudio } from "./release-audio";
+import type { ReleaseAudio } from "./release-audio";
 
 /** The entry of a profile that stands for the language an item was made in. */
 export const ORIGINAL_LANGUAGE = "original";

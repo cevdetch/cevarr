@@ -11,12 +11,14 @@ import {
 } from "../../ui/html";
 import { languageName } from "../../core/languages";
 import { SUBTITLE_LANGUAGES } from "./languages";
-import { candidateKey, type ChoiceReason, variantOf } from "./release-match";
+import { candidateKey, variantOf } from "./release-match";
+import type { ChoiceReason } from "./release-match";
 import type { HistoryRow, MissingRow, Page, PageRequest } from "./repository";
 import type { SearchResult, VideoView } from "./service";
 import { RELEASE_SOURCE_ID } from "./release-files";
 import type { SourceStatus } from "./sources";
-import { MATCH_LEVELS, VARIANTS, type SubtitleSettings } from "./settings";
+import { MATCH_LEVELS, VARIANTS } from "./settings";
+import type { SubtitleSettings } from "./settings";
 import type { SubtitleMatchLevel, SubtitleVariant, SubtitleWish } from "./types";
 
 const VARIANT_LABELS: Record<SubtitleVariant, string> = {

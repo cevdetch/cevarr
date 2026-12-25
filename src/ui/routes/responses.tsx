@@ -1,6 +1,7 @@
 import type { SettingsService } from "../../core/settings";
 import { asString, escapeHtml } from "../html";
-import { shellPage, type ShellOptions } from "../layout";
+import { shellPage } from "../layout";
+import type { ShellOptions } from "../layout";
 import { LIBRARY_MODULES, libraryFor } from "../../core/libraries";
 
 export interface ShellResponseDeps {

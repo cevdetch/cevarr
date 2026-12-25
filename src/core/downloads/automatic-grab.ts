@@ -2,7 +2,8 @@ import type { Release } from "../indexers/types";
 import type { GrabDecision, PlannedGrab } from "../releases/grab-decision";
 import { AlreadyGrabbedError } from "./already-grabbed-error";
 import { TorrentRejectedError } from "./qbittorrent";
-import { type DownloadService, GrabReservedError } from "./service";
+import { GrabReservedError } from "./service";
+import type { DownloadService } from "./service";
 
 interface GrabContext {
   readonly grabDecision: GrabDecision;

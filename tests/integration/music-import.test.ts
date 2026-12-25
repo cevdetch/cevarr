@@ -9,24 +9,20 @@ import {
   createMediaFilesRepository,
   createSettingsService,
   runMigrations,
-  type ImportPipeline,
 } from "../../src/core";
+import type { ImportPipeline } from "../../src/core";
 import { createAlbumImporter, ImportWaitsError } from "../../src/core/import/audio/album";
 import { readAudio } from "../../src/core/import/audio/read";
 import { loadAlbum } from "../../src/core/music/editions";
-import { createMusicRepository, type MusicRepository } from "../../src/core/music/repository";
+import { createMusicRepository } from "../../src/core/music/repository";
+import type { MusicRepository } from "../../src/core/music/repository";
 import type { EditionDetails, Track } from "../../src/core/metadata/musicbrainz";
 import { flac, mp3 } from "../fixtures/audio";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
-import {
-  edition,
-  fakeMusicBrainz,
-  releaseGroup,
-  seedAlbum,
-  track,
-  type FakeMusicBrainz,
-} from "../fixtures/music";
+import { edition, fakeMusicBrainz, releaseGroup, seedAlbum, track } from "../fixtures/music";
+import type { FakeMusicBrainz } from "../fixtures/music";
 
 const databases: TestDatabase[] = [];
 
@@ -203,7 +199,7 @@ describe("importing an album", () => {
       trackTotal: 2,
       releaseId: "standard",
     });
-    expect(app.history().map((data) => data["correctedCount"])).toEqual([2]);
+    expect(app.history().map((data) => data.correctedCount)).toEqual([2]);
   });
 
   test("files that fit another edition move the album to it, and a refresh keeps it", async () => {

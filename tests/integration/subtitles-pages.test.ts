@@ -6,7 +6,8 @@ import { createAuthService } from "../../src/core/auth/auth";
 import type { ModuleContext } from "../../src/core/modules";
 import { createCevarrApp } from "../../src/create-app";
 import { subtitlesRoutes } from "../../src/modules/subtitles/routes";
-import { createSubtitleService, type SubtitleService } from "../../src/modules/subtitles/service";
+import { createSubtitleService } from "../../src/modules/subtitles/service";
+import type { SubtitleService } from "../../src/modules/subtitles/service";
 import { breadcrumbs } from "../fixtures/breadcrumbs";
 import {
   candidate,
@@ -16,9 +17,8 @@ import {
   sidecar,
   subtitleBody,
   videoOf,
-  type FakeProvider,
-  type SubtitleLibrary,
 } from "../fixtures/subtitles";
+import type { FakeProvider, SubtitleLibrary } from "../fixtures/subtitles";
 
 const publicDir = path.join(import.meta.dir, "../../public");
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -375,7 +375,7 @@ async function bootApp(modules = ["tv", "movies", "subtitles"]): Promise<Admin> 
     .join("; ");
   const send: Send = async (url, form) => app.app.handle(request(url, form, cookie));
   const settingsPage = await text(send("/settings"));
-  const token = /name="csrf_token" value="(?<token>[^"]+)"/u.exec(settingsPage)?.groups?.["token"];
+  const token = /name="csrf_token" value="(?<token>[^"]+)"/u.exec(settingsPage)?.groups?.token;
   if (token === undefined) {
     throw new Error("expected a form token");
   }
@@ -493,7 +493,7 @@ describe("subtitle pages in the application", () => {
     expect(deleted.status).toBe(303);
     const flash = deleted.headers.getSetCookie().join(";");
     const undo = /%2Fundo%2F(?<id>[\w-]+)|\/undo\/(?<plain>[\w-]+)/u.exec(flash)?.groups;
-    const undone = await send(`/undo/${undo?.["id"] ?? undo?.["plain"] ?? ""}`, {
+    const undone = await send(`/undo/${undo?.id ?? undo?.plain ?? ""}`, {
       csrf_token: token,
     });
 

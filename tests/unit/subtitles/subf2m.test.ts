@@ -8,7 +8,8 @@ import type {
 } from "../../../src/modules/subtitles/provider";
 import { createSubf2mClient } from "../../../src/modules/subtitles/subf2m";
 import { discardLogLine } from "../../fixtures/logs";
-import { type PageItem, subtitlePage } from "../../fixtures/subf2m";
+import { subtitlePage } from "../../fixtures/subf2m";
+import type { PageItem } from "../../fixtures/subf2m";
 import { zipOf } from "../../fixtures/zip";
 
 const IMDB = "tt1160419";

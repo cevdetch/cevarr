@@ -1,6 +1,7 @@
 /* eslint-disable import/max-dependencies -- album routes compose the module and the shared pages */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
-import { Elysia, type AnyElysia } from "elysia";
+import { Elysia } from "elysia";
+import type { AnyElysia } from "elysia";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
 import { libraryFor } from "../../core/libraries";
@@ -13,8 +14,9 @@ import { CLIENT_SETTINGS } from "../../core/search-and-grab";
 import { blockedImports } from "../../core/downloads/blocked-import";
 import { lastSearches } from "../../core/search-outcomes";
 import { redirectWithFlash } from "../../ui/flash";
-import { itemCrumb, downloadClientNames, itemNotFound, itemPages } from "../../ui/item-pages";
-import { htmlPage, timezoneOf, type ShellOptions } from "../../ui/layout";
+import { downloadClientNames, itemCrumb, itemNotFound, itemPages } from "../../ui/item-pages";
+import { htmlPage, timezoneOf } from "../../ui/layout";
+import type { ShellOptions } from "../../ui/layout";
 import { libraryListPage } from "../../ui/library-views";
 import { errorPage, formValue } from "../../ui/routes/responses";
 import { wantedReturn } from "../../ui/wanted-return";

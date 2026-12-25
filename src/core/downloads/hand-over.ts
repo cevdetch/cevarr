@@ -30,7 +30,7 @@ export function handOverProblem(error: unknown, title: string): HandOverProblem 
       happened: `the download client accepted "${title}", but Cevarr could not match it to a torrent`,
     };
   }
-  const status = cause instanceof Error ? ADD_STATUS.exec(cause.message)?.groups?.["status"] : null;
+  const status = cause instanceof Error ? ADD_STATUS.exec(cause.message)?.groups?.status : null;
   return {
     kind: "unconfirmed",
     happened:

@@ -1,6 +1,7 @@
 import type { Quality, QualityProfile } from "./types";
 import { qualityKey } from "./parser";
-import { LIBRARIES, type LibraryModule } from "../libraries";
+import { LIBRARIES } from "../libraries";
+import type { LibraryModule } from "../libraries";
 
 const RESOLUTION_ORDER: readonly string[] = ["2160p", "1080p", "1080i", "720p", "576p", "480p"];
 

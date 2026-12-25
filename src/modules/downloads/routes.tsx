@@ -1,12 +1,10 @@
 /* eslint-disable import/max-dependencies -- the queue page draws on actions, undo and display text */
-import { activeLibraries, type LibraryModule } from "../../core/libraries";
-import { libraryFor, NAV_ORDER_MODULES, type DownloadsDeps } from "../../core/modules";
-import {
-  type DownloadClientRow,
-  type DownloadRow,
-  missingClientReason,
-  noClientReason,
-} from "../../core/downloads/types";
+import { activeLibraries } from "../../core/libraries";
+import type { LibraryModule } from "../../core/libraries";
+import { libraryFor, NAV_ORDER_MODULES } from "../../core/modules";
+import type { DownloadsDeps } from "../../core/modules";
+import { missingClientReason, noClientReason } from "../../core/downloads/types";
+import type { DownloadClientRow, DownloadRow } from "../../core/downloads/types";
 import {
   errorDetail,
   failureWords,
@@ -18,7 +16,8 @@ import type { RetryMiss, RetryResult } from "../../core/downloads/service";
 import { listSnapshots } from "../../core/undo";
 import { downloadActionWords } from "../../ui/routes/recently-deleted";
 import { downloadOvertaken } from "../../ui/routes/undo-overtaken";
-import { Elysia, type AnyElysia } from "elysia";
+import { Elysia } from "elysia";
+import type { AnyElysia } from "elysia";
 import {
   asString,
   badge,
@@ -28,7 +27,8 @@ import {
   formatDateTime,
   UNDO_NOTE,
 } from "../../ui/html";
-import { downloadSubjects, type DownloadSubject } from "../../ui/download-subject";
+import { downloadSubjects } from "../../ui/download-subject";
+import type { DownloadSubject } from "../../ui/download-subject";
 import { shellPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
 import {
@@ -44,13 +44,14 @@ import { icon } from "../../ui/icons";
 import {
   applyAction,
   applyToAll,
+  CLIENT_SETTINGS,
   ineligibleReason,
   isQueueAction,
   retryFix,
-  CLIENT_SETTINGS,
-  type AfterRemoval,
 } from "./actions";
-import { blockAndSearch, type BlockOutcome } from "./block-and-search";
+import type { AfterRemoval } from "./actions";
+import { blockAndSearch } from "./block-and-search";
+import type { BlockOutcome } from "./block-and-search";
 
 interface QueueRow {
   readonly id: number;

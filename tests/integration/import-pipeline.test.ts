@@ -1,15 +1,15 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
   mkdtempSync,
+  renameSync,
   rmSync,
   statSync,
-  writeFileSync,
-  copyFileSync,
-  mkdirSync,
-  existsSync,
-  renameSync,
   unlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -17,17 +17,17 @@ import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { runMigrations } from "../../src/core/migrations";
 import {
-  createImportPipeline,
+  APP_SETTINGS,
   createDownloadRepository,
   createDownloadService,
-  createWanted,
+  createImportPipeline,
   createLibraryRepository,
   createLogger,
   createReleasesRepository,
   createSettingsService,
-  APP_SETTINGS,
-  type ImportFs,
+  createWanted,
 } from "../../src/core";
+import type { ImportFs } from "../../src/core";
 import { discardLogLine } from "../fixtures/logs";
 
 const databases: Database[] = [];

@@ -9,9 +9,8 @@ import {
   createReleasesRepository,
   createSeenReleases,
   createSettingsService,
-  type GrabDecision,
-  type IndexerRegistry,
 } from "../../src/core";
+import type { GrabDecision, IndexerRegistry } from "../../src/core";
 import { discardLogLine } from "./logs";
 
 /** A grab decision over the repositories of a test database. */

@@ -1,8 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { createSettingsService, runMigrations } from "../../src/core";
 import { createLibraryRepository } from "../../src/core/library/repository";
-import { monthView, weekView, type CalendarContext } from "../../src/ui/routes/calendar";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { monthView, weekView } from "../../src/ui/routes/calendar";
+import type { CalendarContext } from "../../src/ui/routes/calendar";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { seedAlbum } from "../fixtures/music";
 

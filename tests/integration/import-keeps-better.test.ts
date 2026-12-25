@@ -18,7 +18,8 @@ import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { defaultProfileFor } from "../../src/core/releases/quality";
 import { historyDetails } from "../../src/ui/history-details";
 import { importPages } from "../../src/ui/item-pages";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { discardLogLine } from "../fixtures/logs";
 import { loadCoreMigrations } from "../fixtures/migrations";
@@ -282,8 +283,8 @@ describe("an import does not replace a better file with a worse one", () => {
     expect(result.leftOut).toBe(1);
     expect(app.onDisk()).toEqual(["The.Show.S01E01.1080p.BluRay.x264-GRP.mkv", files[1] ?? ""]);
     expect(existsSync(path.join(pack.folder, files[0] ?? ""))).toBe(true);
-    const imported = app.history("import").find((data) => data["leftOutCount"] !== undefined);
-    expect(imported?.["leftOutCount"]).toBe(1);
+    const imported = app.history("import").find((data) => data.leftOutCount !== undefined);
+    expect(imported?.leftOutCount).toBe(1);
     expect(historyDetails({ eventType: "import", data: imported ?? {} }, "The Show")).toContain(
       `left out as worse than on disk: 1, still in ${pack.folder}`,
     );

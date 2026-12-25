@@ -1,6 +1,7 @@
 import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
-import { createJellyfinClient, JellyfinError, type JellyfinLibrary } from "./client";
+import { createJellyfinClient, JellyfinError } from "./client";
+import type { JellyfinLibrary } from "./client";
 import { readConnection } from "./settings";
 
 /** Changes that arrive this close together share one refresh. */

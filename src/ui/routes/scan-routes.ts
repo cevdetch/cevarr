@@ -1,6 +1,6 @@
 /* eslint-disable import/max-dependencies -- scan routes compose the shared pages */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
-import type { Elysia, AnyElysia } from "elysia";
+import type { AnyElysia, Elysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../../core/logging";
 import type { MetadataProvider } from "../../core/metadata/types";

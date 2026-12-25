@@ -1,6 +1,7 @@
 /* eslint-disable import/max-dependencies -- the pages join the module's views and services */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
-import { Elysia, type AnyElysia } from "elysia";
+import { Elysia } from "elysia";
+import type { AnyElysia } from "elysia";
 import { readCoreSettings } from "../../core/core-settings";
 import type { ModuleContext } from "../../core/modules";
 import type { SettingsService } from "../../core/settings";

@@ -1,4 +1,4 @@
-import type { ItemRow, EpisodeRow } from "../library/repository";
+import type { EpisodeRow, ItemRow } from "../library/repository";
 import type { ParsedRelease } from "../releases/types";
 import { translateEpisode } from "../metadata/mapping";
 import { namedEpisodes } from "../releases/parser";

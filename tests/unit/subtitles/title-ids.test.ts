@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { MetadataProvider } from "../../../src/core/metadata/types";
-import {
-  createSubtitleRepository,
-  type VideoFile,
-} from "../../../src/modules/subtitles/repository";
-import { createTitleIds, type TitleIdLookup } from "../../../src/modules/subtitles/title-ids";
+import { createSubtitleRepository } from "../../../src/modules/subtitles/repository";
+import type { VideoFile } from "../../../src/modules/subtitles/repository";
+import { createTitleIds } from "../../../src/modules/subtitles/title-ids";
+import type { TitleIdLookup } from "../../../src/modules/subtitles/title-ids";
 import { createSubtitleLibrary, videoOf } from "../../fixtures/subtitles";
 
 const DAY_MS = 24 * 60 * 60 * 1000;

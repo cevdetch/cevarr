@@ -1,8 +1,11 @@
 import type { Database } from "bun:sqlite";
-import { libraryFor, type LibraryModule } from "../libraries";
-import { createWanted, type ItemStanding, type ItemStatus, type Wanted } from "../releases/wanted";
+import { libraryFor } from "../libraries";
+import type { LibraryModule } from "../libraries";
+import { createWanted } from "../releases/wanted";
+import type { ItemStanding, ItemStatus, Wanted } from "../releases/wanted";
 import type { SettingsService } from "../settings";
-import { createLibraryRepository, type ItemSummary } from "./repository";
+import { createLibraryRepository } from "./repository";
+import type { ItemSummary } from "./repository";
 
 /** The views of a library: everything, what is monitored, or one status. */
 export type LibraryFilter = "all" | "monitored" | ItemStatus;

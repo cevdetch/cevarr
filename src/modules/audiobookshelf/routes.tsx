@@ -1,5 +1,6 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
-import { Elysia, type AnyElysia } from "elysia";
+import { Elysia } from "elysia";
+import type { AnyElysia } from "elysia";
 import { parseBaseUrl } from "../../core/base-url";
 import { readCoreSettings } from "../../core/core-settings";
 import type { ModuleContext } from "../../core/modules";

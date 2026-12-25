@@ -1,14 +1,7 @@
 import { titleKey } from "../books/merge";
 import { toLanguageCode } from "../languages";
-import {
-  createJsonSource,
-  isObject,
-  optionalList,
-  strings,
-  text,
-  type JsonSourceOptions,
-  type Payload,
-} from "./json-source";
+import { createJsonSource, isObject, optionalList, strings, text } from "./json-source";
+import type { JsonSourceOptions, Payload } from "./json-source";
 import type { RunOptions } from "./request-queue";
 
 const BASE_URL = "https://inventaire.io";

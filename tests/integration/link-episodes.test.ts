@@ -9,13 +9,8 @@ import type { MetadataProvider } from "../../src/core/metadata/types";
 import { createWanted } from "../../src/core/releases/wanted";
 import { createTvService } from "../../src/modules/tv/service";
 import { breadcrumbs } from "../fixtures/breadcrumbs";
-import {
-  bootLibraryApp,
-  flashOf,
-  undoPath,
-  type AppOptions,
-  type LibraryApp,
-} from "../fixtures/library-app";
+import { bootLibraryApp, flashOf, undoPath } from "../fixtures/library-app";
+import type { AppOptions, LibraryApp } from "../fixtures/library-app";
 import { discardLogLine } from "../fixtures/logs";
 
 const apps: LibraryApp[] = [];
@@ -109,7 +104,7 @@ async function boot(options: AppOptions = {}): Promise<Booted> {
 
 function suggested(html: string): number[] {
   const group = /<fieldset[^>]*data-suggested[^>]*>(?<body>[\s\S]*?)<\/fieldset>/u.exec(html);
-  return [...(group?.groups?.["body"] ?? "").matchAll(/value="(?<id>\d+)"/gu)].map((found) =>
+  return [...(group?.groups?.body ?? "").matchAll(/value="(?<id>\d+)"/gu)].map((found) =>
     Number(found[1]),
   );
 }
@@ -556,8 +551,7 @@ describe("saving the link", () => {
     expect(app.linked()).toEqual([]);
 
     const page = await app.get(app.link, { cookie });
-    const token =
-      /name="csrf_token" value="(?<token>[^"]+)"/u.exec(page.html)?.groups?.["token"] ?? "";
+    const token = /name="csrf_token" value="(?<token>[^"]+)"/u.exec(page.html)?.groups?.token ?? "";
     const accepted = await app.post(app.link, [...form, ["csrf_token", token]], { cookie });
     expect(accepted.status).toBe(303);
     expect(app.linked()).toEqual([app.pilot]);

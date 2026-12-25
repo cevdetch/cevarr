@@ -1,7 +1,9 @@
 import { isYear } from "../music-tokens";
 import { readAuthor } from "./authors";
-import { codeTags, namingHints, readLanguages, type Languages } from "./languages";
-import { readBookRelease, type BookReading } from "./parse";
+import { codeTags, namingHints, readLanguages } from "./languages";
+import type { Languages } from "./languages";
+import { readBookRelease } from "./parse";
+import type { BookReading } from "./parse";
 import {
   ADAPTATION_WORDS,
   AUDIO_WORDS,
@@ -16,7 +18,8 @@ import {
   volumeNumber,
 } from "./signs";
 import type { BookFacts, BookMatch, BookReleaseInput } from "./types";
-import { runsOf, span, titleWords, type Word } from "./words";
+import { runsOf, span, titleWords } from "./words";
+import type { Word } from "./words";
 
 const SEVERAL = "Several books in one";
 const ANOTHER_BOOK = "Another book by this author";

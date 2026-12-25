@@ -20,11 +20,11 @@ function dataString(data: Record<string, unknown>, key: string): string | undefi
 
 /** Why files were copied; nothing for a copy that was chosen in the settings. */
 function copyNote(data: Record<string, unknown>): string[] {
-  const corrected = Number(data["correctedCount"] ?? 0);
+  const corrected = Number(data.correctedCount ?? 0);
   if (corrected > 0) {
     return [`(tags corrected in ${String(corrected)} ${corrected === 1 ? "copy" : "copies"})`];
   }
-  return data["requestedMode"] === "hardlink" && data["mode"] === "copy"
+  return data.requestedMode === "hardlink" && data.mode === "copy"
     ? ["(copied, a hardlink was not possible)"]
     : [];
 }
@@ -128,7 +128,7 @@ export function historyDetails(
         summary.push(`“${release}”`);
       }
       summary.push(...copyNote(data));
-      const leftOut = Number(data["leftOutCount"] ?? 0);
+      const leftOut = Number(data.leftOutCount ?? 0);
       if (leftOut > 0) {
         const from = dataString(data, "leftOutPath");
         const where = from === undefined ? "" : `, still in ${from}`;

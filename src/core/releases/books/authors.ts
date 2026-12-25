@@ -1,5 +1,6 @@
 import type { BookAuthor } from "./types";
-import { runsOf, span, wordsOf, type Word } from "./words";
+import { runsOf, span, wordsOf } from "./words";
+import type { Word } from "./words";
 
 // The given names or their initials standing on one side of the surname, or
 // none when they do not begin with the first one.

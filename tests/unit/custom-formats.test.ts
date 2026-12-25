@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  conditionMatches,
+  formatMatches,
   parseRelease,
   scoreCustomFormats,
-  formatMatches,
-  conditionMatches,
-  type CustomFormatCondition,
-  type QualityProfileFormatScore,
 } from "../../src/core/releases";
+import type { CustomFormatCondition, QualityProfileFormatScore } from "../../src/core/releases";
 
 const parsed = parseRelease("The.Matrix.1999.2160p.BluRay.REMUX.HEVC.HDR10+.TrueHD-GROUP");
 

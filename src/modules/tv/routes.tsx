@@ -19,16 +19,17 @@ import {
 import { asString, countOf, escapeHtml, formatDate } from "../../ui/html";
 import { todayFor } from "../../core/day";
 import { redirectWithFlash } from "../../ui/flash";
-import { Elysia, type AnyElysia } from "elysia";
+import { Elysia } from "elysia";
+import type { AnyElysia } from "elysia";
 import { seriesSearchScope } from "./search-scope";
 import { createTvService } from "./service";
 import { linkRoutes } from "./link-routes";
 import {
-  seriesAddPage,
   addErrorPage,
+  seriesAddPage,
   seriesConfigurePage,
-  seriesListPage,
   seriesDetailPage,
+  seriesListPage,
 } from "./views";
 
 const ADD_TRAIL = [{ href: libraryFor("tv").basePath, label: libraryFor("tv").longLabel }];

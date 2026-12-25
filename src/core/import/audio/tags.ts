@@ -1,6 +1,7 @@
 import { lstat } from "node:fs/promises";
 import nodePath from "node:path";
-import { parseFile, updateFile, MediaFile, type IAudioMetadata } from "music-metadata/node";
+import { MediaFile, parseFile, updateFile } from "music-metadata/node";
+import type { IAudioMetadata } from "music-metadata/node";
 import { normalizeTitle } from "../../releases/matcher";
 import type { AudioFile } from "./read";
 

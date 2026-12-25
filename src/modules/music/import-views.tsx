@@ -1,4 +1,5 @@
-import { trackKey, type AlbumInspection } from "../../core/import/audio/album";
+import { trackKey } from "../../core/import/audio/album";
+import type { AlbumInspection } from "../../core/import/audio/album";
 import type { ItemRow } from "../../core/library/repository";
 import type { Edition } from "../../core/metadata/musicbrainz";
 import { editionLabel } from "../../core/music/editions";

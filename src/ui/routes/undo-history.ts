@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { createDownloadRepository } from "../../core/downloads/repository";
-import { createLibraryRepository, type LibraryRepository } from "../../core/library/repository";
+import { createLibraryRepository } from "../../core/library/repository";
+import type { LibraryRepository } from "../../core/library/repository";
 import type { UndoMonitorPayload } from "../../core/undo";
 
 export interface Undone {

@@ -7,16 +7,16 @@ import {
   createDownloadService,
   createImportPipeline,
   createIndexerRegistry,
-  createMediaFilesRepository,
   createLogger,
+  createMediaFilesRepository,
   createModuleRegistry,
   createReleasesRepository,
-  createSettingsService,
   createSeenReleases,
+  createSettingsService,
   loadConfig,
   runMigrations,
-  type Logger,
 } from "../../src/core";
+import type { Logger } from "../../src/core";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { registerSnapshot, setSnapshotCreatedAtForTests, takeSnapshot } from "../../src/core/undo";
@@ -176,7 +176,7 @@ function undoTokenFromCookie(setCookie: string): string {
   const cookiePart = setCookie.split(";")[0] ?? "";
   const decoded = decodeURIComponent(cookiePart);
   const match = /undo\/(?<token>[^";\s]+)/u.exec(decoded);
-  if (match === null || match.groups === undefined || match.groups.token === undefined) {
+  if (match?.groups?.token === undefined) {
     throw new Error("expected undo token in flash cookie");
   }
   return match.groups.token;

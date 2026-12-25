@@ -1,10 +1,7 @@
 /* eslint-disable import/max-dependencies -- the music pages share the detail page helpers */
 import type { SilentClient } from "../../core/downloads/client-health";
-import {
-  type DownloadClientRow,
-  type HistoryRow,
-  noClientReason,
-} from "../../core/downloads/types";
+import { noClientReason } from "../../core/downloads/types";
+import type { DownloadClientRow, HistoryRow } from "../../core/downloads/types";
 import type { ArtistHit, Edition } from "../../core/metadata/musicbrainz";
 import { editionLabel } from "../../core/music/editions";
 import type {

@@ -1,4 +1,5 @@
-import { parseRelease, type ParsedRelease } from "../../core";
+import { parseRelease } from "../../core";
+import type { ParsedRelease } from "../../core";
 import { languageMeets, toLanguageCode } from "../../core/languages";
 import type { SubtitleVariant } from "../../core/matroska";
 import type { SubtitleCandidate, SubtitleMatchLevel, SubtitleWish } from "./types";

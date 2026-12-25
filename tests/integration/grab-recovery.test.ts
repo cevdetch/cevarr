@@ -18,12 +18,14 @@ import {
   createSeenReleases,
   createSettingsService,
   runMigrations,
-  type DownloadRepository,
-  type DownloadService,
-  type IndexerRegistry,
-  type LibraryRepository,
-  type MetadataProvider,
-  type Release,
+} from "../../src/core";
+import type {
+  DownloadRepository,
+  DownloadService,
+  IndexerRegistry,
+  LibraryRepository,
+  MetadataProvider,
+  Release,
 } from "../../src/core";
 import { createMediaFilesRepository } from "../../src/core/import/repository";
 import { createJobHandlers } from "../../src/core/job-handlers";

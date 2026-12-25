@@ -61,7 +61,7 @@ describe("redactSecrets", () => {
     expect(redactSecrets(text)).toBe(text);
   });
 
-  test.each(["a", "a:", "a@", "-", "password", '\\"', "cookie", "token=", "x."])(
+  test.each(["a", "a:", "a@", "-", "password", String.raw`\"`, "cookie", "token=", "x."])(
     "stays fast on long input made of %s",
     (piece) => {
       const text = piece.repeat(200_000 / piece.length);

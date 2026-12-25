@@ -14,8 +14,8 @@ import {
   createSettingsService,
   loadConfig,
   runMigrations,
-  type Logger,
 } from "../../src/core";
+import type { Logger } from "../../src/core";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { ALL_MODULES } from "../../src/modules";

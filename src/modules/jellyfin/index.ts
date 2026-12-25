@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
 import type { ModuleContext, ModuleManifest } from "../../core/modules";
 import { jellyfinRoutes } from "./routes";
-import { createJellyfinService, type JellyfinService } from "./service";
+import { createJellyfinService } from "./service";
+import type { JellyfinService } from "./service";
 import { JELLYFIN_SETTINGS } from "./settings";
 
 /** One service per database, so the page and the events share what is waiting. */

@@ -3,7 +3,8 @@ import type { Database } from "bun:sqlite";
 import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { runMigrations } from "../../src/core/migrations";
-import { createSettingsService, type SettingDefinition } from "../../src/core/settings";
+import { createSettingsService } from "../../src/core/settings";
+import type { SettingDefinition } from "../../src/core/settings";
 
 const databases: Database[] = [];
 

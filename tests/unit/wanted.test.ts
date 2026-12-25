@@ -1,17 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import {
-  createDownloadRepository,
   APP_SETTINGS,
+  createDownloadRepository,
   createLibraryRepository,
   createReleasesRepository,
   createSettingsService,
   createWanted,
-  type ItemStatus,
   runMigrations,
 } from "../../src/core";
+import type { ItemStatus } from "../../src/core";
 import { defaultProfileFor } from "../../src/core/releases/quality";
-import { type ComparedFile, isWorse } from "../../src/core/releases/wanted";
+import { isWorse } from "../../src/core/releases/wanted";
+import type { ComparedFile } from "../../src/core/releases/wanted";
 import { createMediaFilesRepository } from "../../src/core/import/repository";
 import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";

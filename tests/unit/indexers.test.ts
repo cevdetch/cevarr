@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-  parseXml,
-  findChildren,
-  findChild,
-  childText,
-  type XmlNode,
-} from "../../src/core/indexers/xml";
+import { childText, findChild, findChildren, parseXml } from "../../src/core/indexers/xml";
+import type { XmlNode } from "../../src/core/indexers/xml";
 import { createTorznabAdapter } from "../../src/core/indexers/torznab";
 
 function requireNode(node: XmlNode | null | undefined): XmlNode {

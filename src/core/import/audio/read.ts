@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import nodePath from "node:path";
-import { parseFile, type IAudioMetadata } from "music-metadata/node";
+import { parseFile } from "music-metadata/node";
+import type { IAudioMetadata } from "music-metadata/node";
 
 export interface AudioFormat {
   readonly codec: string | null;
@@ -95,18 +96,18 @@ function text(value: string | undefined): string | null {
 function numbersInName(name: string, known: Numbers): Numbers {
   const both = DISC_AND_TRACK.exec(name)?.groups;
   if (both !== undefined) {
-    return { disc: positive(both["disc"]), track: positive(both["track"]) };
+    return { disc: positive(both.disc), track: positive(both.track) };
   }
   // "103 Title" fits only when it contradicts neither the disc nor the track.
   const run = THREE_DIGITS.exec(name)?.groups;
   if (run !== undefined) {
-    const disc = positive(run["disc"]);
-    const track = positive(run["track"]);
+    const disc = positive(run.disc);
+    const track = positive(run.track);
     const fits =
       track !== null && (known.disc ?? disc) === disc && (known.track ?? track) === track;
     return fits ? { disc, track } : { disc: null, track: null };
   }
-  return { disc: null, track: positive(TRACK_ONLY.exec(name)?.groups?.["track"]) };
+  return { disc: null, track: positive(TRACK_ONLY.exec(name)?.groups?.track) };
 }
 
 function tagsOf(metadata: IAudioMetadata): AudioTags {
@@ -172,7 +173,7 @@ export async function readAudio(path: string): Promise<AudioFile> {
   } catch (error_) {
     error = error_ instanceof Error ? error_.message : String(error_);
   }
-  const folderDisc = positive(DISC_FOLDER.exec(folder)?.groups?.["disc"]);
+  const folderDisc = positive(DISC_FOLDER.exec(folder)?.groups?.disc);
   const named = numbersInName(name, { disc: tags.disc ?? folderDisc, track: tags.track });
   const disc = tags.disc ?? folderDisc ?? named.disc;
   const track = tags.track ?? named.track;

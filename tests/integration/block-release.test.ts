@@ -3,7 +3,8 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { createDownloadRepository } from "../../src/core/downloads/repository";
 import { createDownloadService } from "../../src/core/downloads/service";
 import { createImportPipeline } from "../../src/core/import/service";
-import { createIndexerRegistry, type IndexerRegistry } from "../../src/core/indexers/registry";
+import { createIndexerRegistry } from "../../src/core/indexers/registry";
+import type { IndexerRegistry } from "../../src/core/indexers/registry";
 import type { Release } from "../../src/core/indexers/types";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import { createLogger } from "../../src/core/logging";
@@ -14,7 +15,8 @@ import { createSettingsService } from "../../src/core/settings";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
 import { createApp, createSeenReleases } from "../../src/core";
 import { withShellRoutes } from "../../src/ui/routes";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { startFakeClient } from "../fixtures/download-client";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { discardLogLine } from "../fixtures/logs";
@@ -228,7 +230,7 @@ function build(options: Options) {
       }),
     );
     const cookie = response.headers.get("set-cookie") ?? "";
-    const raw = /cevarr_flash=(?<value>[^;]*)/u.exec(cookie)?.groups?.["value"];
+    const raw = /cevarr_flash=(?<value>[^;]*)/u.exec(cookie)?.groups?.value;
     const flash =
       raw === undefined
         ? { type: "", message: "", action: undefined }

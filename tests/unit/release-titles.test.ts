@@ -2,12 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { Release } from "../../src/core/indexers/types";
 import type { ItemRow } from "../../src/core/library/repository";
 import type { LibraryModule } from "../../src/core/libraries";
-import {
-  judgeTitle,
-  matchMovie,
-  normalizeTitle,
-  type TitleMatch,
-} from "../../src/core/releases/matcher";
+import { judgeTitle, matchMovie, normalizeTitle } from "../../src/core/releases/matcher";
+import type { TitleMatch } from "../../src/core/releases/matcher";
 
 function item(title: string, year: number, module: LibraryModule): ItemRow {
   return {

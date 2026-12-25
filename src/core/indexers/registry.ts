@@ -4,15 +4,16 @@ import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import { createTorznabAdapter } from "./torznab";
 import type {
+  CreateIndexerInput,
+  IndexerAdapter,
   IndexerCategory,
   IndexerRow,
-  CreateIndexerInput,
-  UpdateIndexerInput,
   Release,
   SearchOptions,
-  IndexerAdapter,
+  UpdateIndexerInput,
 } from "./types";
-import { isLibraryModule, type LibraryModule } from "../libraries";
+import { isLibraryModule } from "../libraries";
+import type { LibraryModule } from "../libraries";
 
 export interface IndexerRegistry {
   readonly add: (input: CreateIndexerInput) => IndexerRow;
@@ -299,7 +300,7 @@ export function createIndexerRegistry(
         index += 1;
 
         const adapter = this.adapterFor(row.id);
-        if (adapter === undefined || !adapter.supports(options.mediaType)) {
+        if (adapter?.supports(options.mediaType) !== true) {
           await runWorker();
           return;
         }

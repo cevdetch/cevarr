@@ -1,8 +1,5 @@
-import {
-  type DownloadClientRow,
-  IMPORT_WAITS,
-  RETRY_REFUSED_REASON,
-} from "../../core/downloads/types";
+import { IMPORT_WAITS, RETRY_REFUSED_REASON } from "../../core/downloads/types";
+import type { DownloadClientRow } from "../../core/downloads/types";
 
 const GENERIC_ERROR = "Download error. Check the torrent in your download client.";
 
@@ -108,7 +105,7 @@ export function queueErrorCategory(error: string | null): string {
   }
   const stalled = /^Stalled download timeout \((?<minutes>\d+)min\)/u.exec(error);
   if (stalled !== null) {
-    return stalledText(Number(stalled.groups?.["minutes"]));
+    return stalledText(Number(stalled.groups?.minutes));
   }
   if (error === RETRY_REFUSED_REASON) {
     return "Left as it is; another download for it is in progress";

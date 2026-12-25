@@ -1,4 +1,5 @@
-import { moduleForItemType, type LibraryModule } from "./libraries";
+import { moduleForItemType } from "./libraries";
+import type { LibraryModule } from "./libraries";
 import type { EventSubscription, JobDefinition, ModuleManifest, NavEntry } from "./modules";
 import type { SettingDefinition } from "./settings";
 

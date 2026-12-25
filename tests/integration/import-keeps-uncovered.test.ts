@@ -16,8 +16,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createImportPipeline, namedEpisodes, type ImportFs } from "../../src/core";
-import { bootLibraryApp, type LibraryApp } from "../fixtures/library-app";
+import { createImportPipeline, namedEpisodes } from "../../src/core";
+import type { ImportFs } from "../../src/core";
+import { bootLibraryApp } from "../fixtures/library-app";
+import type { LibraryApp } from "../fixtures/library-app";
 
 type ImportResult = Awaited<ReturnType<ReturnType<typeof createImportPipeline>["importDownload"]>>;
 

@@ -1,6 +1,6 @@
 /* eslint-disable import/max-dependencies -- shell routes compose the core services */
 import type { DownloadService } from "../core/downloads/service";
-import type { Elysia, AnyElysia } from "elysia";
+import type { AnyElysia, Elysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../core/core-settings";
 import type { Logger } from "../core/logging";
@@ -11,13 +11,8 @@ import type { createScanService } from "../core/library/scan";
 import { todayIn } from "../core/day";
 import { registerModuleNavigation } from "./layout";
 import { errorPage, page } from "./routes/responses";
-import {
-  calendarControls,
-  weekRange,
-  weekView,
-  monthView,
-  type CalendarContext,
-} from "./routes/calendar";
+import { calendarControls, monthView, weekRange, weekView } from "./routes/calendar";
+import type { CalendarContext } from "./routes/calendar";
 import { dashboardPage } from "./routes/dashboard";
 import type { JobsBridge } from "./routes/settings";
 import { withSettingsRoutes } from "./routes/settings-routes";

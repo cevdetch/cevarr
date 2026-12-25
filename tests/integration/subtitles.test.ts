@@ -16,18 +16,18 @@ import type { ModuleContext, PublishEvent } from "../../src/core/modules";
 import { removeRows } from "../../src/core/removed-rows";
 import { createSubtitlesModule, stopSubtitles } from "../../src/modules/subtitles";
 import { SubtitleProviderError } from "../../src/modules/subtitles/opensubtitles-types";
-import { createSubtitleService, type SubtitleService } from "../../src/modules/subtitles/service";
+import { createSubtitleService } from "../../src/modules/subtitles/service";
+import type { SubtitleService } from "../../src/modules/subtitles/service";
 import {
   candidate,
   createFakeProvider,
   createSubtitleLibrary,
   providerIdFor,
-  type FakeProvider,
-  type SubtitleLibrary,
   sidecar,
   subtitleBody,
   videoOf,
 } from "../fixtures/subtitles";
+import type { FakeProvider, SubtitleLibrary } from "../fixtures/subtitles";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const cleanups: (() => Promise<void> | void)[] = [];

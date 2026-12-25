@@ -43,7 +43,7 @@ export function suggestedEpisodes(input: SuggestionInput): readonly number[] {
 
   const date = AIR_DATE.exec(stem)?.groups;
   if (date !== undefined) {
-    const aired = `${date["year"] ?? ""}-${date["month"] ?? ""}-${date["day"] ?? ""}`;
+    const aired = `${date.year ?? ""}-${date.month ?? ""}-${date.day ?? ""}`;
     const byDate = ids((episode) => episode.airDate === aired);
     if (byDate.length > 0) {
       return byDate;
@@ -64,7 +64,7 @@ export function suggestedEpisodes(input: SuggestionInput): readonly number[] {
     return titled.filter(({ title }) => title.length === longest).map(({ id }) => id);
   }
 
-  const dashed = ABSOLUTE_NUMBER.exec(stem)?.groups?.["number"];
+  const dashed = ABSOLUTE_NUMBER.exec(stem)?.groups?.number;
   const absolute = dashed === undefined ? (named?.episodes ?? []) : [Number(dashed)];
   return ids(
     (episode) => episode.absoluteNumber !== null && absolute.includes(episode.absoluteNumber),

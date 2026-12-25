@@ -1,14 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
-  MUSIC_QUALITIES,
   matchMusicRelease,
+  MUSIC_QUALITIES,
   musicQualityOf,
   musicSearchQueries,
   parseMusicQuality,
   parseMusicRelease,
-  type AlbumFacts,
-  type MeasuredAudio,
 } from "../../src/core/releases/music";
+import type { AlbumFacts, MeasuredAudio } from "../../src/core/releases/music";
 
 function facts(artist: string, title: string, extra: Partial<AlbumFacts> = {}): AlbumFacts {
   return {

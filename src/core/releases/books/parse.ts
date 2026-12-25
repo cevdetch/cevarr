@@ -12,7 +12,8 @@ import {
   readVolumes,
 } from "./signs";
 import type { BookKind, ParsedBookRelease } from "./types";
-import { readTitle, span, type Reading } from "./words";
+import { readTitle, span } from "./words";
+import type { Reading } from "./words";
 
 const MB = 1024 * 1024;
 

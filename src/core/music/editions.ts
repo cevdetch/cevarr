@@ -1,9 +1,5 @@
-import {
-  chooseEdition,
-  type Edition,
-  type EditionDetails,
-  type MusicBrainzClient,
-} from "../metadata/musicbrainz";
+import { chooseEdition } from "../metadata/musicbrainz";
+import type { Edition, EditionDetails, MusicBrainzClient } from "../metadata/musicbrainz";
 import type { RunOptions } from "../metadata/request-queue";
 import type { LibraryRepository } from "../library/repository";
 import type { MusicRepository } from "./repository";

@@ -2,8 +2,10 @@ import type { TvDeps } from "../../core/modules";
 import { matchTvdbEpisodes, translateEpisode } from "../../core/metadata/mapping";
 import { parseRelease } from "../../core/releases/parser";
 import type { EpisodeDetails, ItemTitle } from "../../core/metadata/types";
-import { episodeState, type EpisodeState } from "../../core/releases/episode-state";
-import { createWanted, type Wanted } from "../../core/releases/wanted";
+import { episodeState } from "../../core/releases/episode-state";
+import type { EpisodeState } from "../../core/releases/episode-state";
+import { createWanted } from "../../core/releases/wanted";
+import type { Wanted } from "../../core/releases/wanted";
 import type { ItemRow } from "../../core/library/repository";
 import type { MediaFileRow } from "../../core/import/types";
 import { createMediaFilesRepository } from "../../core/import/repository";
@@ -379,7 +381,7 @@ export function createTvService(context: TvDeps): TvService {
 
   function findSeries(itemId: number): ItemRow | null {
     const item = library.findItemById(itemId);
-    return item === null || item.module !== "tv" || item.type !== "series" ? null : item;
+    return item?.module !== "tv" || item.type !== "series" ? null : item;
   }
 
   function getSeriesDetail(itemId: number, today: string): SeriesDetail | null {
@@ -573,7 +575,7 @@ export function createTvService(context: TvDeps): TvService {
   }): void {
     const { itemId } = options;
     const item = library.findItemById(itemId);
-    if (item === null || item.module !== "tv" || item.type !== "series") {
+    if (item?.module !== "tv" || item.type !== "series") {
       return;
     }
 
@@ -621,7 +623,7 @@ export function createTvService(context: TvDeps): TvService {
 
   async function refreshSeriesMetadata(itemId: number): Promise<void> {
     const item = library.findItemById(itemId);
-    if (item === null || item.module !== "tv" || item.type !== "series") {
+    if (item?.module !== "tv" || item.type !== "series") {
       return;
     }
 

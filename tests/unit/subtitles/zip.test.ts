@@ -1,7 +1,9 @@
 /* eslint-disable unicorn/number-literal-case -- the formatter writes hex digits in lower case */
 import { describe, expect, test } from "bun:test";
-import { subtitleFromZip, type WantedEpisode } from "../../../src/modules/subtitles/zip";
-import { type ZipEntry, zipOf } from "../../fixtures/zip";
+import { subtitleFromZip } from "../../../src/modules/subtitles/zip";
+import type { WantedEpisode } from "../../../src/modules/subtitles/zip";
+import { zipOf } from "../../fixtures/zip";
+import type { ZipEntry } from "../../fixtures/zip";
 
 const EPISODE: WantedEpisode = { season: 1, episode: 2 };
 

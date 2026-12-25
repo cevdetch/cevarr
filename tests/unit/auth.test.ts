@@ -3,9 +3,10 @@ import type { Database } from "bun:sqlite";
 import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { runMigrations } from "../../src/core/migrations";
-import { createAuthService, type AuthService } from "../../src/core/auth/auth";
-import { hashPassword, verifyPassword, isHashCurrent } from "../../src/core/auth/passwords";
-import { validateCsrfToken, newCsrfToken } from "../../src/core/auth/csrf";
+import { createAuthService } from "../../src/core/auth/auth";
+import type { AuthService } from "../../src/core/auth/auth";
+import { hashPassword, isHashCurrent, verifyPassword } from "../../src/core/auth/passwords";
+import { newCsrfToken, validateCsrfToken } from "../../src/core/auth/csrf";
 import { LoginRateLimiter } from "../../src/core/auth/rate-limiter";
 
 const databases: { db: Database; close: () => void }[] = [];

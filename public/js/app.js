@@ -334,7 +334,7 @@ for (const button of document.querySelectorAll("[data-link-none]")) {
   const rawSelection = sessionStorage.getItem("cevarr:queue:selection");
   if (rawSelection) {
     sessionStorage.removeItem("cevarr:queue:selection");
-    let savedIds = null;
+    let savedIds;
     try {
       savedIds = JSON.parse(rawSelection);
     } catch {
@@ -359,7 +359,7 @@ for (const button of document.querySelectorAll("[data-link-none]")) {
   const rawScroll = sessionStorage.getItem("cevarr:queue:scroll");
   if (rawScroll) {
     sessionStorage.removeItem("cevarr:queue:scroll");
-    let scroll = null;
+    let scroll;
     try {
       scroll = JSON.parse(rawScroll);
     } catch {
@@ -1002,7 +1002,7 @@ globalThis.addEventListener("pageshow", () => {
     }
     let sortStatus = null;
     const getSortStatus = () => {
-      if (sortStatus && sortStatus.isConnected) {
+      if (sortStatus?.isConnected) {
         return { el: sortStatus, isNew: false };
       }
       const existing = table.parentElement?.querySelector("[data-sort-status]");

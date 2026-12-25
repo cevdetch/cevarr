@@ -1,4 +1,4 @@
-import type { ItemRow, EpisodeRow } from "../library/repository";
+import type { EpisodeRow, ItemRow } from "../library/repository";
 import type { Release } from "../indexers/types";
 import { parseRelease } from "./parser";
 import { isLanguageWord, isShortLanguageForm } from "./release-audio";

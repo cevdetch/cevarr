@@ -148,13 +148,13 @@ export function createAudiobookshelfClient(
 
     async mayScan(): Promise<boolean> {
       const response = await send("POST", "/api/authorize");
-      const { type } = fields(fields(await json(response))["user"]);
+      const { type } = fields(fields(await json(response)).user);
       return type === "root" || type === "admin";
     },
 
     async libraries(): Promise<readonly AudiobookshelfLibrary[]> {
       const response = await send("GET", "/api/libraries");
-      return list(fields(await json(response))["libraries"]).flatMap((entry) => toLibrary(entry));
+      return list(fields(await json(response)).libraries).flatMap((entry) => toLibrary(entry));
     },
 
     async scan(libraryId): Promise<boolean> {
@@ -178,7 +178,7 @@ export function createAudiobookshelfClient(
         "GET",
         `/api/libraries/${encodeURIComponent(libraryId)}/items?${query}`,
       );
-      return list(fields(await json(response))["results"]).flatMap((entry) => toItem(entry));
+      return list(fields(await json(response)).results).flatMap((entry) => toItem(entry));
     },
   };
 }

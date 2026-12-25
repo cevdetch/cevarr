@@ -2,11 +2,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createMediaFilesRepository } from "../../src/core/import/repository";
-import { createLibraryRepository, type LibraryRepository } from "../../src/core/library/repository";
+import { createLibraryRepository } from "../../src/core/library/repository";
+import type { LibraryRepository } from "../../src/core/library/repository";
 import { runMigrations } from "../../src/core/migrations";
 import { musicBrainzUserAgent } from "../../src/core/music/client";
 import { editionLabel, loadAlbum, pinEdition } from "../../src/core/music/editions";
-import { createMusicRepository, type MusicRepository } from "../../src/core/music/repository";
+import { createMusicRepository } from "../../src/core/music/repository";
+import type { MusicRepository } from "../../src/core/music/repository";
 import { removeRows } from "../../src/core/removed-rows";
 import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";

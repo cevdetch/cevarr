@@ -32,7 +32,7 @@ export function recordBlockedImport(
     }
     const recorded = downloads
       .listHistory({ itemId: download.itemId ?? undefined, eventType: BLOCKED })
-      .some(({ data }) => data["downloadId"] === download.id && data["reason"] === reason);
+      .some(({ data }) => data.downloadId === download.id && data.reason === reason);
     if (!recorded) {
       downloads.createHistory({
         itemId: download.itemId,
@@ -61,7 +61,7 @@ export function blockedImports(
   // Newest first.
   const events = downloads.listHistory({ itemId, eventType: BLOCKED });
   return waiting.flatMap((download) => {
-    const reason = events.find(({ data }) => data["downloadId"] === download.id)?.data["reason"];
+    const reason = events.find(({ data }) => data.downloadId === download.id)?.data.reason;
     return typeof reason === "string"
       ? [{ downloadId: download.id, releaseTitle: download.releaseTitle, reason }]
       : [];

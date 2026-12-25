@@ -6,13 +6,8 @@ import { IMPORT_WAITS } from "../../downloads/types";
 import type { ItemRow, LibraryRepository } from "../../library/repository";
 import type { Logger } from "../../logging";
 import type { CoverArt } from "../../metadata/cover-art";
-import {
-  audioTrackCount,
-  isCensored,
-  type Edition,
-  type EditionDetails,
-  type MusicBrainzClient,
-} from "../../metadata/musicbrainz";
+import { audioTrackCount, isCensored } from "../../metadata/musicbrainz";
+import type { Edition, EditionDetails, MusicBrainzClient } from "../../metadata/musicbrainz";
 import { editionLabel, loadAlbum } from "../../music/editions";
 import type { AlbumRow, MusicRepository } from "../../music/repository";
 import { musicQualityOf } from "../../releases/music-quality";
@@ -20,9 +15,12 @@ import { buildDestinationPath, renderName } from "../naming";
 import type { Placement, PlacementPlan } from "../planner";
 import type { ImportMode } from "../types";
 import { collectAudio } from "./collect";
-import { bestEdition, matchTracks, type EditionTrack, type MatchResult } from "./match";
-import { readAudio, type AudioFile } from "./read";
-import { canWriteTags, tagsNeedCorrection, writeTags, type WantedTags } from "./tags";
+import { bestEdition, matchTracks } from "./match";
+import type { EditionTrack, MatchResult } from "./match";
+import { readAudio } from "./read";
+import type { AudioFile } from "./read";
+import { canWriteTags, tagsNeedCorrection, writeTags } from "./tags";
+import type { WantedTags } from "./tags";
 
 /** Every try costs a second at MusicBrainz, and most pressings share their tracks. */
 const MOST_EDITIONS = 8;

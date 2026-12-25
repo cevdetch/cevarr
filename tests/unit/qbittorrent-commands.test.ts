@@ -10,9 +10,8 @@ import {
   createReleasesRepository,
   createSettingsService,
   runMigrations,
-  type DownloadRepository,
-  type DownloadService,
 } from "../../src/core";
+import type { DownloadRepository, DownloadService } from "../../src/core";
 import { createTestDatabase } from "../fixtures/database";
 import { discardLogLine } from "../fixtures/logs";
 import { loadCoreMigrations } from "../fixtures/migrations";

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { bestEdition, matchTracks, type EditionTrack } from "../../src/core/import/audio/match";
+import { bestEdition, matchTracks } from "../../src/core/import/audio/match";
+import type { EditionTrack } from "../../src/core/import/audio/match";
 import type { AudioFile, AudioTags } from "../../src/core/import/audio/read";
 
 const TITLES = ["World in My Eyes", "Sweetest Perfection", "Personal Jesus", "Halo"];

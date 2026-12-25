@@ -1,11 +1,14 @@
-import { libraryFor, type LibraryModule } from "../libraries";
+import { libraryFor } from "../libraries";
+import type { LibraryModule } from "../libraries";
 import type { Database } from "bun:sqlite";
-import type { LibraryRepository, ItemRow } from "../library/repository";
+import type { ItemRow, LibraryRepository } from "../library/repository";
 import type { DownloadRepository } from "../downloads/types";
 import type { ImportedFile, ImportMode, MediaFileRow } from "./types";
 import type { Placement, PlacementPlan } from "./planner";
-import { createMediaFilesRepository, type MediaFilesRepository } from "./repository";
-import { isPresent, replaceRule, type ReplaceRule } from "./replaceable";
+import { createMediaFilesRepository } from "./repository";
+import type { MediaFilesRepository } from "./repository";
+import { isPresent, replaceRule } from "./replaceable";
+import type { ReplaceRule } from "./replaceable";
 
 /**
  * Minimal filesystem interface used by the import executor. In production it

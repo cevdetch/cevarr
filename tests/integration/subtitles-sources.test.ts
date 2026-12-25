@@ -1,27 +1,28 @@
 /* eslint-disable import/max-dependencies -- integration test drives the service and its pages */
 import { afterEach, describe, expect, test } from "bun:test";
 import type { MetadataProvider } from "../../src/core/metadata/types";
-import { createLogger, type Logger } from "../../src/core/logging";
+import { createLogger } from "../../src/core/logging";
+import type { Logger } from "../../src/core/logging";
 import type { ModuleContext } from "../../src/core/modules";
-import {
-  type ProviderState,
-  type SubtitleProvider,
-  SubtitleProviderError,
-  type SubtitleSearchRequest,
+import { SubtitleProviderError } from "../../src/modules/subtitles/provider";
+import type {
+  ProviderState,
+  SubtitleProvider,
+  SubtitleSearchRequest,
 } from "../../src/modules/subtitles/provider";
 import { subtitlesRoutes } from "../../src/modules/subtitles/routes";
-import { createSubtitleService, type SubtitleService } from "../../src/modules/subtitles/service";
+import { createSubtitleService } from "../../src/modules/subtitles/service";
+import type { SubtitleService } from "../../src/modules/subtitles/service";
 import { SETTING_KEYS } from "../../src/modules/subtitles/settings";
 import type { SubtitleCandidate } from "../../src/modules/subtitles/types";
 import {
   candidate,
   createFakeProvider,
   createSubtitleLibrary,
-  type FakeProvider,
   subtitleBody,
-  type SubtitleLibrary,
   videoOf,
 } from "../fixtures/subtitles";
+import type { FakeProvider, SubtitleLibrary } from "../fixtures/subtitles";
 import { collectingSink, parseLogLine } from "../fixtures/logs";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -311,7 +312,7 @@ describe("several sources", () => {
     expect(stats.searched).toBe(2);
     expect(asked).toBe(1);
     expect(
-      lines.filter((line) => parseLogLine(line)["msg"] === "title ids could not be looked up"),
+      lines.filter((line) => parseLogLine(line).msg === "title ids could not be looked up"),
     ).toHaveLength(1);
 
     await app.service.manualSearch(app.videoId);

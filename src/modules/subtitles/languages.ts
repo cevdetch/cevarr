@@ -1,4 +1,5 @@
-import { type Language, languageMeets, LANGUAGES } from "../../core/languages";
+import { languageMeets, LANGUAGES } from "../../core/languages";
+import type { Language } from "../../core/languages";
 import type { ExistingSubtitle, SubtitleWish } from "./types";
 
 /** The provider takes these only with a region; untagged files still use them. */

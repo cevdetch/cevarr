@@ -4,10 +4,8 @@ import { connectModuleEvents, createEventBus } from "../../src/core/events";
 import type { ModuleContext } from "../../src/core/modules";
 import { audiobookshelfModule, stopAudiobookshelf } from "../../src/modules/audiobookshelf";
 import { audiobookshelfRoutes } from "../../src/modules/audiobookshelf/routes";
-import {
-  type AudiobookshelfService,
-  createAudiobookshelfService,
-} from "../../src/modules/audiobookshelf/service";
+import { createAudiobookshelfService } from "../../src/modules/audiobookshelf/service";
+import type { AudiobookshelfService } from "../../src/modules/audiobookshelf/service";
 import { AUDIOBOOKSHELF_SETTINGS, SETTING_KEYS } from "../../src/modules/audiobookshelf/settings";
 import { createSubtitleLibrary } from "../fixtures/subtitles";
 

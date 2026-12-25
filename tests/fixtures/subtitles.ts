@@ -10,11 +10,13 @@ import {
   createLogger,
   createSettingsService,
   runMigrations,
-  type DownloadRepository,
-  type ImportPipeline,
-  type LibraryRepository,
-  type Logger,
-  type SettingsService,
+} from "../../src/core";
+import type {
+  DownloadRepository,
+  ImportPipeline,
+  LibraryRepository,
+  Logger,
+  SettingsService,
 } from "../../src/core";
 import type { PublishEvent } from "../../src/core/modules";
 import type {
@@ -24,7 +26,8 @@ import type {
 } from "../../src/modules/subtitles/opensubtitles-types";
 import { SETTING_KEYS, SUBTITLE_SETTINGS } from "../../src/modules/subtitles/settings";
 import type { SubtitleCandidate } from "../../src/modules/subtitles/types";
-import { createTestDatabase, type TestDatabase } from "./database";
+import { createTestDatabase } from "./database";
+import type { TestDatabase } from "./database";
 import { discardLogLine } from "./logs";
 import { loadCoreMigrations } from "./migrations";
 

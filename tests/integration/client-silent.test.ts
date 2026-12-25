@@ -2,9 +2,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createLogger } from "../../src/core";
 import type { DownloadClientRow } from "../../src/core/downloads/types";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
-import { startFakeClient, type FakeClient } from "../fixtures/download-client";
+import { startFakeClient } from "../fixtures/download-client";
+import type { FakeClient } from "../fixtures/download-client";
 import { discardLogLine } from "../fixtures/logs";
-import { bootLibraryApp, type LibraryApp } from "../fixtures/library-app";
+import { bootLibraryApp } from "../fixtures/library-app";
+import type { LibraryApp } from "../fixtures/library-app";
 
 const apps: LibraryApp[] = [];
 const clients: FakeClient[] = [];

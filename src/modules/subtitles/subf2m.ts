@@ -3,12 +3,8 @@ import { namedEpisodes } from "../../core";
 import type { Logger } from "../../core/logging";
 import { createSourceHttp, readLimited } from "./http";
 import { languageMeets } from "../../core/languages";
-import {
-  type SubtitleDownload,
-  type SubtitleProvider,
-  SubtitleProviderError,
-  type SubtitleSearchRequest,
-} from "./provider";
+import { SubtitleProviderError } from "./provider";
+import type { SubtitleDownload, SubtitleProvider, SubtitleSearchRequest } from "./provider";
 import type { SubtitleCandidate } from "./types";
 import { subtitleFromZip } from "./zip";
 

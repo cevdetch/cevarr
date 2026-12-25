@@ -13,10 +13,8 @@ import {
   createReleasesRepository,
   createSettingsService,
   runMigrations,
-  type DownloadRepository,
-  type ImportPipeline,
-  type LibraryRepository,
 } from "../../src/core";
+import type { DownloadRepository, ImportPipeline, LibraryRepository } from "../../src/core";
 import type { SeriesEpisodeInput } from "../../src/core/library/repository";
 import { createTestDatabase } from "../fixtures/database";
 import { discardLogLine } from "../fixtures/logs";

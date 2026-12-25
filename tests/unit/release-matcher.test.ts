@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { ItemRow, EpisodeRow } from "../../src/core/library/repository";
+import type { EpisodeRow, ItemRow } from "../../src/core/library/repository";
 import type { Release } from "../../src/core/indexers/types";
 import {
-  normalizeTitle,
   matchMovie,
-  matchTvRelease,
   matchRelease,
   matchReplacement,
+  matchTvRelease,
+  normalizeTitle,
   sameEpisode,
   translateEpisode,
 } from "../../src/core/releases/matcher";

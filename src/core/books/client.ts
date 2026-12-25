@@ -1,7 +1,10 @@
 import { readCoreSettings } from "../core-settings";
-import { createInventaireClient, type InventaireClient } from "../metadata/inventaire";
-import { createOpenLibraryClient, type OpenLibraryClient } from "../metadata/open-library";
-import { createRequestQueue, type RequestQueue } from "../metadata/request-queue";
+import { createInventaireClient } from "../metadata/inventaire";
+import type { InventaireClient } from "../metadata/inventaire";
+import { createOpenLibraryClient } from "../metadata/open-library";
+import type { OpenLibraryClient } from "../metadata/open-library";
+import { createRequestQueue } from "../metadata/request-queue";
+import type { RequestQueue } from "../metadata/request-queue";
 import type { SettingsService } from "../settings";
 
 /** Open Library asks for no more than one request a second. */

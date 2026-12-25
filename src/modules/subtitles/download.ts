@@ -1,7 +1,8 @@
 /* eslint-disable import/max-dependencies -- a download joins the checks, the provider and the write */
 import path from "node:path";
 import type { Logger } from "../../core/logging";
-import { existingSubtitles, type ExaminedVideo } from "./examine";
+import { existingSubtitles } from "./examine";
+import type { ExaminedVideo } from "./examine";
 import {
   errorCode,
   fileHash,
@@ -14,8 +15,10 @@ import {
   writeNewFile,
 } from "./files";
 import { missingLanguages } from "./missing";
-import { SubtitleProviderError, type SubtitleProvider } from "./provider";
-import { type Choice, variantOf } from "./release-match";
+import { SubtitleProviderError } from "./provider";
+import type { SubtitleProvider } from "./provider";
+import { variantOf } from "./release-match";
+import type { Choice } from "./release-match";
 import type { SubtitleFileRow, SubtitleRepository, VideoFile } from "./repository";
 import { sidecarName } from "./sidecars";
 import type { SubtitleSettings } from "./settings";

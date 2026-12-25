@@ -1,5 +1,6 @@
 import { languageName } from "../languages";
-import { readReleaseAudio, type ReleaseAudio } from "./release-audio";
+import { readReleaseAudio } from "./release-audio";
+import type { ReleaseAudio } from "./release-audio";
 import type { ParsedRelease, Quality } from "./types";
 
 const RESOLUTION_PATTERN =
@@ -139,10 +140,7 @@ export function parseRelease(title: string): ParsedRelease {
   }
 
   const yearMatch = YEAR_PATTERN.exec(title);
-  const year =
-    yearMatch !== null && yearMatch.groups?.year !== undefined
-      ? Number(yearMatch.groups.year)
-      : null;
+  const year = yearMatch?.groups?.year === undefined ? null : Number(yearMatch.groups.year);
 
   const proper = /\bproper\b/iu.test(title);
   const repack = /\brepack\b/iu.test(title);
@@ -241,7 +239,7 @@ export function qualityKey(quality: {
 
 export function parseQuality(input: string): Quality | null {
   const match = /^(?<resolution>\d{3,4}p)\s+(?<source>.+)$/u.exec(input);
-  if (match === null || match.groups === undefined) {
+  if (match?.groups === undefined) {
     return null;
   }
   return {

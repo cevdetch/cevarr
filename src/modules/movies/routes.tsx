@@ -19,14 +19,15 @@ import {
 } from "../../ui/item-pages";
 import { asString, countOf, escapeHtml } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
-import { Elysia, type AnyElysia } from "elysia";
+import { Elysia } from "elysia";
+import type { AnyElysia } from "elysia";
 import { createMovieService } from "./service";
 import {
-  movieAddPage,
   addErrorPage,
+  movieAddPage,
   movieConfigurePage,
-  movieListPage,
   movieDetailPage,
+  movieListPage,
 } from "./views";
 
 const ADD_TRAIL = [{ href: libraryFor("movies").basePath, label: libraryFor("movies").longLabel }];

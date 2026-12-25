@@ -5,14 +5,14 @@ import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
 
-const zone = process.env["TZ"];
+const zone = process.env.TZ;
 
 beforeEach(() => {
-  process.env["TZ"] = "America/New_York";
+  process.env.TZ = "America/New_York";
 });
 
 afterEach(() => {
-  process.env["TZ"] = zone ?? "UTC";
+  process.env.TZ = zone ?? "UTC";
 });
 
 describe("the year of a calendar date", () => {

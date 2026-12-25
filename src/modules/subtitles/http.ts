@@ -1,6 +1,7 @@
 import { BlockList, isIP } from "node:net";
 import type { Logger } from "../../core/logging";
-import { type Park, type ProviderState, SubtitleProviderError } from "./provider";
+import { SubtitleProviderError } from "./provider";
+import type { Park, ProviderState } from "./provider";
 
 /** What the clients of the subtitle sources share. */
 
