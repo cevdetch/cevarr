@@ -9,7 +9,7 @@ const jobHandlers = createJobHandlers("tv");
 export const tvModule: ModuleManifest = {
   id: "tv",
   name: "TV",
-  library: LIBRARIES.tv,
+  libraries: [LIBRARIES.tv],
   routes: tvRoutes,
   nav: [{ href: "/tv", label: "TV" }],
   jobs: [

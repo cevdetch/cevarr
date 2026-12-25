@@ -170,10 +170,10 @@ export interface DownloadsDeps {
   readonly downloads: DownloadRepository;
   readonly downloadsService: DownloadService;
   /**
-   * Enabled module manifests (or ids) so the queue empty state can offer the
-   * right library. Optional for test fakes; omitted means both libraries.
+   * Enabled module manifests so the queue empty state can offer the right
+   * library. Optional for test fakes; omitted means every library.
    */
-  readonly modules?: readonly (ModuleManifest | string)[];
+  readonly modules?: readonly ModuleManifest[];
   /**
    * What searching again after a removal needs. Optional for test fakes; without
    * it the queue does not offer to block a release.
@@ -201,8 +201,8 @@ export interface ModuleManifest {
   readonly id: string;
   readonly name: string;
   readonly requires?: readonly string[];
-  /** Absent for modules without library items. */
-  readonly library?: LibraryDefinition;
+  /** Absent for modules without library items. A library has one owner. */
+  readonly libraries?: readonly LibraryDefinition[];
   readonly routes: (context: ModuleContext) => AnyElysia;
   readonly nav: readonly NavEntry[];
   readonly jobs: readonly JobDefinition[];

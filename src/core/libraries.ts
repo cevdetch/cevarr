@@ -187,3 +187,15 @@ export function moduleForItemType(itemType: LibraryItemType): LibraryModule {
   }
   return module;
 }
+
+/** The libraries these modules own, in navigation order. */
+export function activeLibraries(
+  manifests: readonly { readonly libraries?: readonly LibraryDefinition[] }[],
+): readonly LibraryModule[] {
+  const owned = new Set(
+    manifests.flatMap(({ libraries }) =>
+      (libraries ?? []).map((library) => moduleForItemType(library.itemType)),
+    ),
+  );
+  return NAV_ORDER_MODULES.filter((module) => owned.has(module));
+}

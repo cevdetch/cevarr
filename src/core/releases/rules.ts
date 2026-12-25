@@ -1,15 +1,53 @@
-import { libraryFor, type LibraryModule } from "../libraries";
-import { parseMusicQuality } from "./music-quality";
+import { libraryFor, type LibraryDefinition, type LibraryModule } from "../libraries";
+import { MUSIC_QUALITIES, parseMusicQuality } from "./music-quality";
 import { parseMusicRelease } from "./music-title";
 import { parseQuality, parseRelease } from "./parser";
 import type { ParsedRelease, Quality } from "./types";
 
+const HIGH = ["REMUX", "BluRay", "WEB-DL", "WEB", "WEB-Rip", "HDTV"];
+const LOW = ["BluRay", "WEB-DL", "WEB", "WEB-Rip", "HDTV", "DVD", "DVDRip"];
+
+function pair(resolution: string, sources: readonly string[]): Quality[] {
+  return sources.map((source) => ({ resolution, source }));
+}
+
+/** Best first; what a release title of a video can say. */
+const VIDEO_QUALITIES: readonly Quality[] = [
+  ...pair("2160p", HIGH),
+  ...pair("1080p", HIGH),
+  ...pair("720p", HIGH.slice(1)),
+  ...pair("576p", LOW),
+  ...pair("480p", LOW),
+];
+
+export interface MediaRules {
+  /** Reads a release title. */
+  readonly parseRelease: (title: string) => ParsedRelease;
+  /** Reads a stored quality of a file in the library. */
+  readonly parseQuality: (quality: string) => Quality | null;
+  /** Every quality of this media, best first. */
+  readonly qualities: readonly Quality[];
+}
+
+const MEDIA_RULES: Readonly<Record<LibraryDefinition["media"], MediaRules>> = {
+  video: { parseRelease, parseQuality, qualities: VIDEO_QUALITIES },
+  audio: {
+    parseRelease: parseMusicRelease,
+    parseQuality: parseMusicQuality,
+    qualities: MUSIC_QUALITIES,
+  },
+};
+
+export function rulesFor(module: LibraryModule): MediaRules {
+  return MEDIA_RULES[libraryFor(module).media];
+}
+
 /** Reads a release title the way the library's media is named. */
 export function parseReleaseFor(module: LibraryModule, title: string): ParsedRelease {
-  return libraryFor(module).media === "audio" ? parseMusicRelease(title) : parseRelease(title);
+  return rulesFor(module).parseRelease(title);
 }
 
 /** Reads a stored quality of a file in the library. */
 export function parseQualityFor(module: LibraryModule, quality: string): Quality | null {
-  return libraryFor(module).media === "audio" ? parseMusicQuality(quality) : parseQuality(quality);
+  return rulesFor(module).parseQuality(quality);
 }

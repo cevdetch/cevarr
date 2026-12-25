@@ -28,6 +28,14 @@ function readAttr(node: XmlNode, name: string): string {
   return node.attributes.get(name) ?? "";
 }
 
+/** Numbers from 100000 are an indexer's own, not standard categories. */
+function addStandardCategory(categories: Set<number>, value: string): void {
+  const id = Number(value);
+  if (Number.isInteger(id) && id > 0 && id < 100_000) {
+    categories.add(id);
+  }
+}
+
 function mapRelease(item: XmlNode, label: string): Release | null {
   const title = childText(item, "title");
   if (title === "") {
@@ -39,6 +47,7 @@ function mapRelease(item: XmlNode, label: string): Release | null {
   let guid: string | null = null;
   let link: string | null = null;
   let category: { readonly id: string | null; readonly name: string } | null = null;
+  const categories = new Set<number>();
   let seeders = 0;
   let leechers = 0;
   let publishDate: string | null = null;
@@ -75,6 +84,7 @@ function mapRelease(item: XmlNode, label: string): Release | null {
           id: readAttr(child, "name") || null,
           name: child.text || readAttr(child, "name") || "",
         };
+        addStandardCategory(categories, child.text || readAttr(child, "name"));
         break;
       }
       case "pubDate": {
@@ -93,6 +103,9 @@ function mapRelease(item: XmlNode, label: string): Release | null {
           }
           if (attrName === "magneturl" && attrValue !== "") {
             link = attrValue;
+          }
+          if (attrName === "category") {
+            addStandardCategory(categories, attrValue);
           }
           if (attrName === "seeders") {
             seeders = parseInt(attrValue);
@@ -119,6 +132,7 @@ function mapRelease(item: XmlNode, label: string): Release | null {
     guid,
     indexer: label,
     category,
+    ...(categories.size === 0 ? {} : { categories: [...categories] }),
     publishDate,
     link,
   };
