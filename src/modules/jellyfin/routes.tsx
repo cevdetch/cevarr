@@ -1,11 +1,12 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import { Elysia, type AnyElysia } from "elysia";
+import { parseBaseUrl } from "../../core/base-url";
 import { readCoreSettings } from "../../core/core-settings";
 import type { ModuleContext } from "../../core/modules";
 import { redirectWithFlash } from "../../ui/flash";
 import { formValue, page } from "../../ui/routes/responses";
 import type { ActionResult, JellyfinService } from "./service";
-import { isApiKey, parseBaseUrl, SETTING_KEYS } from "./settings";
+import { isApiKey, SETTING_KEYS } from "./settings";
 import { jellyfinPage } from "./views";
 
 function report({ ok, message }: ActionResult): Response {

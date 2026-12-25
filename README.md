@@ -2,7 +2,7 @@
 
 Self-hosted media automation that replaces the arr stack (Sonarr/Radarr/Lidarr) for a single admin.
 
-One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series, movies and music albums, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. Optional modules download subtitles and keep Jellyfin up to date.
+One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series, movies and music albums, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. Optional modules download subtitles and keep Jellyfin and Audiobookshelf up to date.
 
 ## Stack
 
@@ -275,10 +275,10 @@ A search sends the title, the year, the season of an episode, and the wanted lan
 `$CEVARR_DATA_DIR/cevarr.config.json`:
 
 ```json
-{ "modules": ["tv", "movies", "music", "subtitles", "jellyfin"] }
+{ "modules": ["tv", "movies", "music", "subtitles", "jellyfin", "audiobookshelf"] }
 ```
 
-- `modules` lists the activated module ids (`tv`, `movies`, `music`, `subtitles`, `jellyfin`).
+- `modules` lists the activated module ids (`tv`, `movies`, `music`, `subtitles`, `jellyfin`, `audiobookshelf`).
 - First boot with no admin serves `/setup`; setup creates the admin and writes this file.
 - Changing modules means editing this file and restarting. Settings shows activation and the restart requirement.
 
@@ -291,6 +291,24 @@ The Jellyfin module has Jellyfin look at a library again as soon as Cevarr adds,
 3. In Cevarr, open Jellyfin, enter the address (`http://jellyfin:8096` with `compose.yaml`) and the key, and save.
 
 Changes within five seconds share one refresh. When Jellyfin does not answer, Cevarr tries again after a minute, then less often, up to once an hour; what is waiting is lost when Cevarr restarts. A file under a path that no Jellyfin library has refreshes all libraries. A video that is already playing lists a new subtitle once it is started again.
+
+## Audiobookshelf
+
+The Audiobookshelf module has [Audiobookshelf](https://www.audiobookshelf.org) scan a book library again as soon as Cevarr adds, replaces or removes a file in it.
+
+`compose.yaml` has an Audiobookshelf service that starts only with its profile.
+
+1. Create the folders before the first start. Docker creates a missing one as root, and then it cannot be written to: `mkdir -p ~/cevarr/downloads/{ebooks,audiobooks} ~/cevarr/audiobookshelf/{config,metadata}`.
+2. Start it with `docker compose --profile audiobookshelf up -d`.
+3. Open http://localhost:13378 and create the root user, which is the first login.
+4. Add two libraries of type Books, one for `/media/ebooks` and one for `/media/audiobooks`. Turn on "Audiobooks only" for the audio one.
+5. Under Settings → API Keys, create a key for an active user. With an admin's key Cevarr can ask for a scan. Another user's key can do less, and Audiobookshelf then finds new files by itself.
+6. Add `"audiobookshelf"` to `modules` in `$CEVARR_DATA_DIR/cevarr.config.json` and restart.
+7. In Cevarr, open Audiobookshelf, enter the address (`http://audiobookshelf` with `compose.yaml`) and the key, and save. The page names the book libraries it found and warns about a folder that is not a root folder in Cevarr.
+
+The two library folders are mounted read-only, so uploading and deleting files in Audiobookshelf does not work there. Think twice before removing `:ro`: as its code reads, "merge to m4b" and "embed metadata" rewrite the file in place, which would damage a torrent that still seeds it through a hardlink.
+
+Changes within five seconds share one scan. When Audiobookshelf does not answer, Cevarr tries again after a minute, then less often, up to once an hour; what is waiting is lost when Cevarr restarts.
 
 ## First-run flow
 
@@ -339,7 +357,7 @@ bun run verify     # test + typecheck + lint + format check (the gate)
 ## Architecture summary
 
 - **Core**: shared services — auth, settings, scheduling, indexers, download clients, queue, history, calendar.
-- **Modules**: install-time optional feature areas. TV, movies, music, subtitles and Jellyfin; each declares routes, nav, jobs, events, and settings through a typed manifest.
+- **Modules**: install-time optional feature areas. TV, movies, music, subtitles, Jellyfin and Audiobookshelf; each declares routes, nav, jobs, events, and settings through a typed manifest.
 - **Automation loop**: add item → search → grab → download → import → upgrade.
 - **Data**: single SQLite file; migrations are raw SQL, applied per `(scope, version)`, idempotent and additive.
 
