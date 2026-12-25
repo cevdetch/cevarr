@@ -34,7 +34,7 @@ const SECTIONS: readonly Section[] = [
       "Under Settings, add a root folder for each library, an indexer and a download client.",
       "Movies and TV need a TMDB API key, under Settings, Metadata.",
       "Choose which qualities to take under Settings, Quality profiles.",
-      "Then add a movie, series or artist. For movie and TV files you already have, use Scan. You review each match before it is added, and the files keep their names.",
+      "Then add a movie, series, artist or book. For movie and TV files you already have, use Scan. You review each match before it is added, and the files keep their names.",
     ),
   },
   {
@@ -70,6 +70,13 @@ const SECTIONS: readonly Section[] = [
       "An import does not replace a file with a worse one, unless you confirmed the release with Grab anyway or, importing by hand, tick Replace the better file. The better files are then deleted.",
       "A refused import is recorded in History with the reason.",
       "On a series page, Link to episodes assigns a file that Cevarr could not place, and Change edits a link. This only records which episodes the file holds. The file on disk is not changed.",
+    ),
+  },
+  {
+    id: "books",
+    title: "Books",
+    body: paragraphs(
+      "A book is one entry with an ebook, an audiobook or both. Each format has its own files, quality profile, root folder and monitoring. The book language decides which title is searched for. Following an author adds the books that appear afterwards. These pages are there while the Books module is enabled.",
     ),
   },
   {

@@ -11,7 +11,7 @@ import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
 import { withShellRoutes } from "../../src/ui/routes";
 
-const SECTIONS = ["setup", "decides", "queue", "importing", "undo", "words", "keyboard"];
+const SECTIONS = ["setup", "decides", "queue", "importing", "books", "undo", "words", "keyboard"];
 
 const databases: Database[] = [];
 

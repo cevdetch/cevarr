@@ -185,7 +185,8 @@ describe("books repository", () => {
 
     books.setLanguage(bookId, "de");
 
-    expect(books.findBook(bookId)?.title).toBe("Madonna in a Fur Coat");
+    // No German edition is known, so the title of the work.
+    expect(books.findBook(bookId)?.title).toBe("Kürk Mantolu Madonna");
     expect(books.findBook(bookId)?.language).toBe("de");
   });
 

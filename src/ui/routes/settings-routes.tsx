@@ -7,6 +7,8 @@ import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
 import { isMetadataLanguage } from "../../core/metadata/languages";
 import type { ModuleManifest } from "../../core/modules";
+import { SETTING_KEYS } from "../../modules/books/settings";
+import { isBookLanguage } from "./book-settings";
 import { APP_SETTINGS } from "../../core/settings";
 import type { SettingsService } from "../../core/settings";
 import { createDownloadRepository } from "../../core/downloads/repository";
@@ -371,6 +373,9 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           if (pairKey === "metadata.language" && !isMetadataLanguage(pairValue)) {
             throw new Error(`Unknown metadata language "${pairValue}"`);
           }
+          if (pairKey === SETTING_KEYS.defaultLanguage && !isBookLanguage(pairValue)) {
+            throw new Error(`Unknown book language "${pairValue}"`);
+          }
           deps.settings.set(pairKey, pairValue);
         }
       } catch (error) {
@@ -395,7 +400,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
 
       deps.logger.info("settings saved", { keys: pairs.map(([pairKey]) => pairKey) });
       let section = "/settings?section=general";
-      if (key?.startsWith("metadata.") === true) {
+      if (key?.startsWith("metadata.") === true || key?.startsWith("books.") === true) {
         section = "/settings?section=metadata";
       } else if (key !== null && (key.startsWith("downloads.") || key.startsWith("imports."))) {
         section = "/settings?section=download-clients";

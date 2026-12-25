@@ -1553,6 +1553,29 @@
     gap: var(--space-4);
   }
 
+  /* A group of choices reads as one field, without the browser's frame. */
+  .form__group {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .form__group > legend {
+    margin-bottom: var(--space-1);
+    padding: 0;
+  }
+
+  /* A typed language is asked for only while "Another language" is chosen. */
+  .language-other {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  form:not(:has(input[name="language"][value="other"]:checked)) .language-other {
+    display: none;
+  }
+
   .form__label {
     font-size: var(--text-xs);
     font-weight: 620;
@@ -4945,6 +4968,52 @@
     border: 1px solid var(--color-border);
   }
 
+  .cover--book {
+    aspect-ratio: 2 / 3;
+  }
+
+  /* A list row's cover stands before the title. */
+  .book-title {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .book-thumb {
+    flex: 0 0 auto;
+    width: 40px;
+    height: 60px;
+    object-fit: cover;
+    border: 1px solid var(--color-border);
+  }
+
+  /* The one button of a row stands at its end, however short the titles are. */
+  .table--picks td.table__actions {
+    width: 1%;
+  }
+
+  .table--picks td.table__title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 760px) {
+    /* Beside the cover the fields would be cut short. */
+    .cover--book ~ .form {
+      clear: both;
+    }
+  }
+
+  .book-files li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-3);
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--color-border);
+    overflow-wrap: anywhere;
+  }
+
   .detail__overview {
     max-width: 68ch;
     margin-top: var(--space-3);
@@ -5082,7 +5151,7 @@
     min-height: 24px;
   }
 
-  label:has(> input[type="checkbox"]) {
+  label:has(> input[type="checkbox"], > input[type="radio"]) {
     min-height: 24px;
   }
 
@@ -5167,8 +5236,13 @@
     .settings__link,
     .search__option,
     summary,
-    label:has(> input[type="checkbox"]) {
+    label:has(> input[type="checkbox"], > input[type="radio"]) {
       min-height: 44px;
+    }
+
+    /* Rows of 44px need no space between them. */
+    .form__group {
+      gap: 0;
     }
 
     a.list__title,

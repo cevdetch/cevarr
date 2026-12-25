@@ -168,7 +168,17 @@ table("Project Hail Mary", facts("Andy Weir", ["Project Hail Mary"]), [
   ["Project Hail Mary - Andy Weir", 924.7, [7000], "unsure", "unsure"],
   ["Project Hail Mary - Andy Weir exe", 43.3, [8000], "no", "no"],
   ["Project Hail Mary (2021) - Andy Weir [MP3-128kbps] (EN)", 893.4, [7000], "no", "match"],
-  ["Andy Weir - Project Hail Mary - Audiobook - M4B - MrJones", 924.6, [7000], "no", "unsure"],
+  ["Andy Weir - Project Hail Mary - Audiobook - M4B - MrJones", 924.6, [7000], "no", "match"],
+  ["Andy Weir Project Hail Mary Audiobook M4B MrJones", 924.6, [8000], "no", "match"],
+  ["Andy Weir - Project Hail Mary MP3 128 MrJones", 924.6, [3030], "no", "match"],
+  ["Project Hail Mary by Andy Weir EPUB MrJones", 9.8, [7020], "match", "no"],
+  // Only one last word behind the format can be the uploader.
+  ["Andy Weir - Project Hail Mary - M4B - Some Other", 924.6, [7000], "no", "unsure"],
+  ["Andy Weir - Project Hail Mary Reborn M4B", 924.6, [7000], "no", "unsure"],
+  ["Andy Weir - Project Hail Mary Audiobook Reborn", 924.6, [3030], "no", "unsure"],
+  ["Andy Weir - Project Hail Mary M4B Sequel", 924.6, [7000], "no", "unsure"],
+  ["Andy Weir - Project Hail Mary EPUB Excerpt", 1, [7020], "unsure", "no"],
+  ["Andy Weir - Project Hail Mary EPUB Guide", 1, [7020], "unsure", "no"],
   [
     "Andy Weir - Project Hail Mary 2024 Narrato da William Angiuli",
     977.6,

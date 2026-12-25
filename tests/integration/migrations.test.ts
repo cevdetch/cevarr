@@ -85,14 +85,15 @@ describe("runMigrations", () => {
       "core:22:episodes_by_hand",
       "core:23:books",
       "core:24:book_quality_profiles",
+      "core:25:book_work_titles",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(24);
+    expect(firstRun).toHaveLength(25);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(24);
+    expect(migrationCount(db)).toBe(25);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);

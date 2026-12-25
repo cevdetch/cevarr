@@ -56,6 +56,8 @@ export interface BookRow {
   readonly providerId: string;
   readonly otherIds: readonly string[];
   readonly title: string;
+  /** The title of the work, in no particular language. */
+  readonly workTitle: string;
   readonly subtitle: string;
   readonly titles: readonly BookTitle[];
   readonly authorCredit: string;
@@ -70,7 +72,10 @@ export interface BookRow {
   readonly refreshedAt: string | null;
 }
 
-export type BookInput = Omit<BookRow, "id" | "refreshedAt">;
+export type BookInput = Omit<BookRow, "id" | "refreshedAt" | "workTitle"> & {
+  /** The title, when left out. */
+  readonly workTitle?: string;
+};
 
 export interface FormatRow {
   readonly itemId: number;
@@ -154,6 +159,7 @@ interface BookDbRow {
   readonly series_position: string | null;
   readonly overview: string;
   readonly cover_id: number | null;
+  readonly work_title: string;
   readonly refreshed_at: string | null;
 }
 
@@ -219,6 +225,7 @@ function toBook(row: BookDbRow): BookRow {
     providerId: row.provider_id,
     otherIds: strings(row.other_ids),
     title: row.title,
+    workTitle: row.work_title,
     subtitle: row.subtitle,
     titles: entries(row.titles).filter((entry) => isTitle(entry)),
     authorCredit: row.author_credit,
@@ -272,12 +279,13 @@ function values(book: BookInput): (string | number | null)[] {
     book.seriesPosition,
     book.overview,
     book.coverId,
+    book.workTitle ?? book.title,
   ];
 }
 
 const COLUMNS = `author_id, provider, provider_id, other_ids, title, subtitle, titles,
   author_credit, authors, language, original_language, first_published, series_name,
-  series_position, overview, cover_id`;
+  series_position, overview, cover_id, work_title`;
 
 /** The credit, with the other spellings known of the followed author. */
 function withAliases(credit: BookAuthor, author: AuthorRow): BookAuthor {
@@ -477,7 +485,7 @@ export function createBooksRepository(db: Database): BooksRepository {
       return;
     }
     const title =
-      book.titles.find((entry) => languageMeets(entry.language, language))?.title ?? book.title;
+      book.titles.find((entry) => languageMeets(entry.language, language))?.title ?? book.workTitle;
     db.transaction((): void => {
       db.query("UPDATE books SET language = ?, title = ? WHERE id = ?").run(
         language,

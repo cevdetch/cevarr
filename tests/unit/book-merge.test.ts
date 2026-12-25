@@ -190,4 +190,18 @@ describe("editionTitles", () => {
       { title: "Madonna in a Fur Coat", language: "en" },
     ]);
   });
+
+  test("names a title as most editions write it", () => {
+    expect(
+      editionTitles(
+        ["Martian", "The Martian :", "The Martian", "Der Marsianer"].map((title) => ({
+          title,
+          languages: [title.startsWith("Der") ? "de" : "en"],
+        })),
+      ),
+    ).toEqual([
+      { title: "The Martian", language: "en" },
+      { title: "Der Marsianer", language: "de" },
+    ]);
+  });
 });

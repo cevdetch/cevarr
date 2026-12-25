@@ -34,6 +34,7 @@ export type HelpSection =
   | "decides"
   | "queue"
   | "importing"
+  | "books"
   | "undo"
   | "words"
   | "keyboard";
@@ -113,9 +114,7 @@ function moduleIcon(entry: NavEntry): string {
 // The add form of the first enabled library, movies first, so the `a` shortcut opens
 // "Add a title" rather than a list. The dashboard when no library is enabled.
 function addTargetHref(navigation: readonly NavEntry[]): string {
-  const href = LIBRARY_MODULES.map((module) => libraryFor(module).basePath).find((path) =>
-    navigation.some((entry) => entry.href === path),
-  );
+  const href = LIBRARY_PATHS.find((path) => navigation.some((entry) => entry.href === path));
   return href === undefined ? "/" : `${href}/add`;
 }
 
@@ -123,7 +122,11 @@ function isActive(active: string, href: string): boolean {
   if (href === "/") {
     return active === "/";
   }
-  return active === href || active.startsWith(`${href}/`) || active.startsWith(`${href}?`);
+  // The two book libraries share one entry.
+  const paths = href === "/books" ? [href, "/ebooks", "/audiobooks"] : [href];
+  return paths.some(
+    (path) => active === path || active.startsWith(`${path}/`) || active.startsWith(`${path}?`),
+  );
 }
 
 function renderLink(entry: NavEntry & { readonly icon: string }, active: string): string {

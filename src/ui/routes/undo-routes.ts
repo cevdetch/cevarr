@@ -18,6 +18,8 @@ import { redirectWithFlash } from "../flash";
 import type { Flash } from "../flash";
 import { errorPage } from "./responses";
 import { libraryFor } from "../../core/libraries";
+// eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
+import type { LibraryModule } from "../../core/libraries";
 import { BLOCKED_ON_REMOVAL, recordBlockEvent } from "../../core/releases/block-events";
 import { monitorUndone, recordUndone } from "./undo-history";
 import { enabledRefusal, fileLinkRefusal } from "./undo-overtaken";
@@ -137,6 +139,23 @@ function undoRefusedFlash(
   };
 }
 
+/** What an item belonged to was removed too, so it has nothing to come back to. */
+function parentGone(module: LibraryModule): {
+  readonly message: string;
+  readonly link: { readonly href: string; readonly label: string };
+} {
+  return module === "music"
+    ? {
+        message:
+          "The artist of this album was removed as well. Add the artist again, then the album.",
+        link: { href: "/music/add", label: "Add an artist" },
+      }
+    : {
+        message: "The author of this book was removed as well. Add the book again.",
+        link: { href: "/books/add", label: "Add a book" },
+      };
+}
+
 export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
   return app.post("/undo/:token", async ({ params }): Promise<Response> => {
     const snapshot = takeSnapshot(params.token);
@@ -157,6 +176,7 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         const result = restoreRows(deps.db, snapshot.removed);
         const { basePath, noun } = libraryFor(snapshot.module);
         if ("refused" in result) {
+          const gone = parentGone(snapshot.module);
           return result.refused === "taken"
             ? errorPage(
                 deps,
@@ -165,13 +185,7 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
                 409,
                 { href: basePath, label: "Open the library" },
               )
-            : errorPage(
-                deps,
-                "Undo unavailable",
-                "The artist of this album was removed as well. Add the artist again, then the album.",
-                410,
-                { href: "/music/add", label: "Add an artist" },
-              );
+            : errorPage(deps, "Undo unavailable", gone.message, 410, gone.link);
         }
         recordUndone(deps.db, {
           what: "the deletion of",

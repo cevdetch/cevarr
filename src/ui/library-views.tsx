@@ -54,7 +54,7 @@ const WORDS: Record<
   },
 };
 
-const FILTER_LABELS: Record<string, string> = {
+export const FILTER_LABELS: Record<string, string> = {
   all: "All",
   monitored: "Monitored",
   wanted: "Wanted",
