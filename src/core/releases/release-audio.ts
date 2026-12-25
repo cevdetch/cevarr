@@ -109,7 +109,8 @@ function withoutAccents(text: string): string {
     .replaceAll("ı", "i");
 }
 
-function languageOf(word: string | undefined): string | null {
+/** The code of the language a word names; short codes count only as written in capitals. */
+export function languageOf(word: string | undefined): string | null {
   return word === undefined
     ? null
     : (LANGUAGE_OF.get(word.toLowerCase()) ?? SHORT_FORMS[word] ?? null);
