@@ -1,4 +1,5 @@
 import type { ModuleManifest } from "../core/modules";
+import { audiobookshelfModule } from "./audiobookshelf";
 import { jellyfinModule } from "./jellyfin";
 import { moviesModule } from "./movies/manifest";
 import { musicModule } from "./music/manifest";
@@ -11,4 +12,5 @@ export const ALL_MODULES: readonly ModuleManifest[] = [
   musicModule,
   subtitlesModule,
   jellyfinModule,
+  audiobookshelfModule,
 ];

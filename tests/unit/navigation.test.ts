@@ -38,7 +38,7 @@ describe("navigation groups", () => {
     expect(Object.entries(groups(html))).toEqual([
       ["Library", ["Dashboard", "Movies", "TV", "Music", "Wanted", "Calendar", "Subtitles"]],
       ["Activity", ["Queue", "History"]],
-      ["System", ["Scan", "Settings", "Jellyfin"]],
+      ["System", ["Scan", "Settings", "Jellyfin", "Audiobookshelf"]],
     ]);
     expect(navHtml(html)).not.toContain("/recently-deleted");
   });
@@ -87,6 +87,7 @@ describe("navigation groups", () => {
     ["/settings", "/settings"],
     ["/subtitles", "/subtitles"],
     ["/jellyfin", "/jellyfin"],
+    ["/audiobookshelf", "/audiobookshelf"],
   ])("a page under %s marks one entry", (active, href) => {
     const html = shellPage("", { title: "Page", active, nav: allNav });
 

@@ -121,3 +121,24 @@ services:
       - ${CEVARR_ROOT:-~/cevarr}/downloads/movies:/media/movies:ro
       - ${CEVARR_ROOT:-~/cevarr}/downloads/tv:/media/tv:ro
       - ${CEVARR_ROOT:-~/cevarr}/downloads/albums:/media/albums:ro
+
+  # Optional: Audiobookshelf for ebooks and audiobooks. Add two libraries of type
+  # Books at http://localhost:13378, for /media/ebooks and /media/audiobooks.
+  # Create the folders first, see the README. Both are read-only, so that
+  # nothing rewrites a file that a torrent still seeds through a hardlink.
+  audiobookshelf:
+    image: ghcr.io/advplyr/audiobookshelf:latest
+    container_name: audiobookshelf
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    profiles:
+      - audiobookshelf
+    ports:
+      - "13378:80"
+    environment:
+      TZ: ${TZ:-Europe/Zurich}
+    volumes:
+      - ${CEVARR_ROOT:-~/cevarr}/audiobookshelf/config:/config
+      - ${CEVARR_ROOT:-~/cevarr}/audiobookshelf/metadata:/metadata
+      - ${CEVARR_ROOT:-~/cevarr}/downloads/ebooks:/media/ebooks:ro
+      - ${CEVARR_ROOT:-~/cevarr}/downloads/audiobooks:/media/audiobooks:ro

@@ -99,7 +99,7 @@ function moduleIcon(entry: NavEntry): string {
   if (value.includes("subtitle")) {
     return "subtitles";
   }
-  if (value.includes("jellyfin")) {
+  if (value.includes("jellyfin") || value.includes("audiobookshelf")) {
     return "server";
   }
   return "movies";

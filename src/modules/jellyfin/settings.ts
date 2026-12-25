@@ -20,22 +20,6 @@ export function readConnection(settings: SettingsService): JellyfinConnection | 
   return baseUrl === "" || apiKey === "" ? null : { baseUrl, apiKey };
 }
 
-/** The address as it is stored; null when it is not a usable one. */
-export function parseBaseUrl(value: string): string | null {
-  const url = URL.parse(value.trim());
-  if (
-    url === null ||
-    (url.protocol !== "http:" && url.protocol !== "https:") ||
-    url.username !== "" ||
-    url.password !== "" ||
-    url.search !== "" ||
-    url.hash !== ""
-  ) {
-    return null;
-  }
-  return url.href.replace(/\/+$/u, "");
-}
-
 /** Jellyfin's keys are letters and digits; anything else could break out of the header. */
 export function isApiKey(value: string): boolean {
   return /^[\w-]+$/u.test(value);
