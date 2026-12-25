@@ -6,7 +6,7 @@ const REQUEST_TIMEOUT_MS = 20_000;
 const MAX_BYTES = 5 * 1024 * 1024;
 const MISSING_TTL_MS = 24 * 60 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-const EXTENSIONS = new Map([
+export const COVER_EXTENSIONS = new Map([
   ["image/jpeg", "jpg"],
   ["image/png", "png"],
   ["image/gif", "gif"],
@@ -30,7 +30,8 @@ export interface CoverArtOptions {
 
 type Kind = "release" | "release-group";
 
-async function discard(response: Response): Promise<void> {
+// eslint-disable-next-line typescript/prefer-readonly-parameter-types -- a body is read once
+export async function discard(response: Response): Promise<void> {
   try {
     await response.body?.cancel();
   } catch {
@@ -39,7 +40,8 @@ async function discard(response: Response): Promise<void> {
 }
 
 /** The body, or null when it is larger than a cover may be. */
-async function readLimited(response: Response): Promise<Blob | null> {
+// eslint-disable-next-line typescript/prefer-readonly-parameter-types -- a body is read once
+export async function readLimited(response: Response): Promise<Blob | null> {
   if (Number(response.headers.get("content-length") ?? "0") > MAX_BYTES) {
     await discard(response);
     return null;
@@ -58,7 +60,7 @@ async function readLimited(response: Response): Promise<Blob | null> {
   return size === 0 ? null : new Blob(chunks);
 }
 
-async function store(file: string, image: Blob): Promise<void> {
+export async function store(file: string, image: Blob): Promise<void> {
   const temporary = `${file}.${crypto.randomUUID()}.tmp`;
   try {
     await Bun.write(temporary, image);
@@ -76,7 +78,7 @@ export function createCoverArt(options: CoverArtOptions): CoverArt {
   const running = new Map<string, Promise<string | null>>();
 
   async function stored(name: string): Promise<string | null> {
-    const files = [...EXTENSIONS.values()].map((extension) =>
+    const files = [...COVER_EXTENSIONS.values()].map((extension) =>
       path.join(directory, `${name}.${extension}`),
     );
     const found = await Promise.all(
@@ -101,7 +103,7 @@ export function createCoverArt(options: CoverArtOptions): CoverArt {
         missingUntil.set(name, now() + MISSING_TTL_MS);
       }
       const [type = ""] = (response.headers.get("content-type") ?? "").split(";");
-      extension = EXTENSIONS.get(type.trim().toLowerCase());
+      extension = COVER_EXTENSIONS.get(type.trim().toLowerCase());
       if (!response.ok || extension === undefined) {
         await discard(response);
         return null;

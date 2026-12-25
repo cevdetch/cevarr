@@ -20,6 +20,8 @@ import { withAuthRoutes } from "../../src/core/auth/routes";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import type { LibraryRepository } from "../../src/core/library/repository";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
+import type { BookSources } from "../../src/core/books/client";
+import type { BookCovers } from "../../src/core/books/covers";
 import { APP_SETTINGS } from "../../src/core/settings";
 import { ALL_MODULES } from "../../src/modules";
 import { withShellRoutes } from "../../src/ui/routes";
@@ -38,6 +40,8 @@ export interface AppOptions {
   /** With sign-in and the CSRF check in front of every page. */
   readonly auth?: boolean;
   readonly jobs?: JobsBridge;
+  readonly bookSources?: BookSources;
+  readonly bookCovers?: BookCovers;
   /** Shorter waits for download clients. */
   readonly timeouts?: Parameters<typeof createDownloadService>[0]["timeouts"];
 }
@@ -156,11 +160,11 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
   const { db, databasePath, directory } = database;
   runMigrations(db, loadCoreMigrations());
   const logger = createLogger({ level: "error", sink: discardLogLine });
-  const settings = createSettingsService(db, APP_SETTINGS);
   const registry = createModuleRegistry({
     manifests: ALL_MODULES,
     activeIds: options.modules ?? ["tv", "movies", "music"],
   });
+  const settings = createSettingsService(db, [...APP_SETTINGS, ...registry.settings]);
   const library = createLibraryRepository(db);
   const releases = createReleasesRepository(db);
   const downloads = createDownloadRepository(db);
@@ -187,6 +191,8 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
     indexers: createIndexerRegistry(db, logger, settings),
     importPipeline: createImportPipeline({ db, downloads, library, settings }),
     seenReleases: createSeenReleases(db),
+    bookSources: options.bookSources,
+    bookCovers: options.bookCovers,
   };
 
   const app = createApp({ db, logger, version: "0.1.0" });

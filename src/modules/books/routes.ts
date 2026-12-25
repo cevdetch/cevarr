@@ -1,88 +1,198 @@
 /* eslint-disable typescript/prefer-readonly-parameter-types -- the module context holds the SQLite handle */
+/* eslint-disable import/max-dependencies -- the module's routes are put together here */
 import { Elysia } from "elysia";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { AnyElysia } from "elysia";
-import { createBooksRepository } from "../../core/books/repository";
+import type { BookFormat, BookRow, BooksRepository } from "../../core/books/repository";
+import { titleKey } from "../../core/books/merge";
 import { libraryFor } from "../../core/libraries";
-// eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
-import type { LibraryModule } from "../../core/libraries";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
+// eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
+import type { LibraryFilter } from "../../core/library/listing";
 import type { BooksDeps } from "../../core/modules";
-import { itemPages, searchAndGrabPages } from "../../ui/item-pages";
-import { htmlPage } from "../../ui/layout";
-import { libraryListPage } from "../../ui/library-views";
+import { itemCrumb, itemNotFound, itemPages, searchAndGrabPages } from "../../ui/item-pages";
+import { addRoutes } from "./add-routes";
+import { authorRoutes } from "./author-routes";
+import { bookRoutes } from "./book-routes";
+import { MODULE_OF } from "./library";
+import { booksListPage } from "./list-views";
+// eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
+import type { FormatState, ListedBook } from "./list-views";
+import { createBooksService } from "./service";
+import { BOOKS_CRUMB, show } from "./shared";
+// eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
+import type { BookRoutesDeps } from "./shared";
+import { FORMATS } from "./views";
 
 const PAGE_SIZE = 25;
-const FORMAT_LIBRARIES: readonly LibraryModule[] = ["ebooks", "audiobooks"];
+const COVER_AGE_SECONDS = 24 * 60 * 60;
+const NO_COVER =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 36" fill="none" stroke="#888" stroke-width="0.8"><path d="M7 11h10v14H7zM9.500 11v14"/></svg>';
 
-function tabs(current: LibraryModule): string {
-  const links = FORMAT_LIBRARIES.map((module) => {
-    const { longLabel, basePath } = libraryFor(module);
-    const selected = module === current;
-    return `<a class="chip${selected ? " chip--current" : ""}" href="${basePath}"${selected ? ' aria-current="page"' : ""}>${longLabel}</a>`;
-  });
-  return `<nav class="chips mb-4" aria-label="Books">${links.join("")}</nav>`;
+/** The formats of each book that has one, with how each stands. */
+type States = ReadonlyMap<number, ReadonlyMap<BookFormat, FormatState & { itemId: number }>>;
+
+function itemsOf(
+  context: BooksDeps,
+  format: BookFormat,
+  filter: LibraryFilter,
+): ReturnType<typeof listLibrary>["items"] {
+  return listLibrary(context.db, context.settings, {
+    module: MODULE_OF[format],
+    filter,
+    limit: Number.MAX_SAFE_INTEGER,
+    offset: 0,
+    query: null,
+  }).items;
 }
 
-function listPage(context: BooksDeps, module: LibraryModule, url: URL): Response {
-  const books = createBooksRepository(context.db);
-  const { noun, pluralNoun, addLabel } = libraryFor(module);
-  const filter = libraryFilter(url.searchParams.get("filter"));
-  const query = url.searchParams.get("query");
-  const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0) || 0);
-  const { items, total, size } = listLibrary(context.db, context.settings, {
-    module,
-    filter,
-    limit: PAGE_SIZE,
-    offset,
-    query,
-  });
-  const authorOf = (itemId: number): string => {
-    const format = books.findFormat(itemId);
-    return format === null ? "" : (books.findBook(format.bookId)?.authorCredit ?? "");
-  };
-  const body = libraryListPage({
-    module,
-    title: "Books",
-    itemLabel: noun,
-    itemLabelPlural: pluralNoun,
-    addLabel,
-    addable: false,
-    tabs: tabs(module),
-    filter,
-    query,
-    items: items.map((item) =>
-      Object.assign(item, { by: authorOf(item.id), quality: null, mediaFileId: null }),
-    ),
-    total,
-    librarySize: size,
-    limit: PAGE_SIZE,
-    offset,
-    error: null,
-    clients: context.downloads.listDownloadClients(),
-    selected: url.searchParams.getAll("selected"),
-  });
-  return htmlPage(body, { title: "Books", active: "/books", settings: context.settings });
+function idsOf(context: BooksDeps, format: BookFormat, filter: LibraryFilter): readonly number[] {
+  return itemsOf(context, format, filter).map(({ id }) => id);
 }
 
-/** The list of one format, and what the shared pages give its items. */
-function formatRoutes(context: BooksDeps, module: LibraryModule): AnyElysia {
-  const { basePath } = libraryFor(module);
-  return (
-    new Elysia()
-      .get(basePath, ({ request }) => listPage(context, module, new URL(request.url)))
-      // There is no page of its own for an item yet.
-      .get(`${basePath}/:id`, ({ params, redirect }) =>
-        redirect(`${basePath}/${encodeURIComponent(params.id)}/edit`),
-      )
-      .use(searchAndGrabPages(context, module))
-      .use(itemPages(context, module))
+function bookStates(context: BooksDeps, books: BooksRepository): States {
+  const states = new Map<number, Map<BookFormat, FormatState & { itemId: number }>>();
+  for (const format of FORMATS) {
+    for (const { id, status, failed } of itemsOf(context, format, "all")) {
+      const found = books.findFormat(id);
+      if (found !== null) {
+        const own =
+          states.get(found.bookId) ?? new Map<BookFormat, FormatState & { itemId: number }>();
+        own.set(format, { itemId: id, status, failed });
+        states.set(found.bookId, own);
+      }
+    }
+  }
+  return states;
+}
+
+function matches(book: BookRow, words: string): boolean {
+  return [book.title, book.authorCredit, book.seriesName ?? ""].some((text) =>
+    titleKey(text).includes(words),
   );
 }
 
-export function booksRoutes(context: BooksDeps): AnyElysia {
+function listedBook(book: BookRow, states: States): ListedBook {
+  const own = states.get(book.id);
+  return {
+    id: book.id,
+    title: book.title,
+    author: book.authorCredit,
+    authorId: book.authorId,
+    series:
+      book.seriesName === null
+        ? ""
+        : [book.seriesName, book.seriesPosition ?? ""].filter((part) => part !== "").join(" #"),
+    language: book.language,
+    coverId: book.coverId,
+    formats: {
+      ebook: own?.get("ebook") ?? null,
+      audiobook: own?.get("audiobook") ?? null,
+    },
+  };
+}
+
+function listResponse({ context, service }: BookRoutesDeps, url: URL): Response {
+  const { searchParams } = url;
+  const format = FORMATS.find((entry) => entry === searchParams.get("format")) ?? null;
+  const filter = libraryFilter(searchParams.get("filter"));
+  const query = searchParams.get("query")?.trim() ?? "";
+  const wanted = Number(searchParams.get("offset") ?? "0");
+  const start = Math.max(0, Math.trunc(wanted) || 0);
+  const asked = format === null ? FORMATS : [format];
+  // A book matches when one of the asked formats does.
+  const passing = new Set(asked.flatMap((entry) => idsOf(context, entry, filter)));
+  const states = bookStates(context, service.books);
+  const words = titleKey(query);
+  const passes = ({ id }: BookRow): boolean => {
+    const own = states.get(id);
+    const ids = asked.map((entry) => own?.get(entry)?.itemId ?? 0);
+    return ids.some((itemId) => passing.has(itemId));
+  };
+  const found = service.books
+    .listBooks()
+    .filter((book) => passes(book))
+    .filter((book) => query === "" || matches(book, words));
+  const offset = start < found.length ? start : 0;
+  const body = booksListPage({
+    books: found.slice(offset, offset + PAGE_SIZE).map((book) => listedBook(book, states)),
+    total: found.length,
+    librarySize: states.size,
+    offset,
+    limit: PAGE_SIZE,
+    format,
+    filter,
+    query,
+  });
+  return show(context, body, { title: "Books" });
+}
+
+/** The book of an item of either library. */
+function bookHref({ service }: BookRoutesDeps, itemId: number): string | null {
+  const found = service.books.findFormat(itemId);
+  return found === null ? null : `/books/${String(found.bookId)}`;
+}
+
+/** The addresses of one format's library, which lead to the pages of the books. */
+function formatRoutes(deps: BookRoutesDeps, format: BookFormat): AnyElysia {
+  const { context } = deps;
+  const module = MODULE_OF[format];
+  const { basePath } = libraryFor(module);
   return new Elysia()
-    .get("/books", ({ request }) => listPage(context, "ebooks", new URL(request.url)))
-    .use(formatRoutes(context, "ebooks"))
-    .use(formatRoutes(context, "audiobooks"));
+    .get(basePath, ({ request, redirect }) => {
+      const params = new URL(request.url).searchParams;
+      params.set("format", format);
+      return redirect(`/books?${params.toString()}`);
+    })
+    .get(`${basePath}/add`, ({ redirect }) => redirect("/books/add"))
+    .get(`${basePath}/:id`, ({ params, redirect }) => {
+      const href = bookHref(deps, Number(params.id));
+      return href === null ? itemNotFound(context, module) : redirect(href);
+    })
+    .use(searchAndGrabPages(context, module))
+    .use(
+      itemPages(context, module, {
+        deletedHref: (itemId) => bookHref(deps, itemId) ?? "/books",
+        trail: (item) => {
+          const href = bookHref(deps, item.id);
+          return href === null
+            ? null
+            : [BOOKS_CRUMB, { href, label: itemCrumb(module, item).label }];
+        },
+      }),
+    );
+}
+
+async function coverResponse({ bookCovers, logger }: BooksDeps, id: number): Promise<Response> {
+  let file: string | null = null;
+  try {
+    file = (await bookCovers?.coverFor(id)) ?? null;
+  } catch (error) {
+    logger.error("cover not read", {
+      coverId: id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return file === null
+    ? new Response(NO_COVER, {
+        headers: { "content-type": "image/svg+xml", "cache-control": "no-store" },
+      })
+    : new Response(Bun.file(file), {
+        headers: { "cache-control": `private, max-age=${String(COVER_AGE_SECONDS)}` },
+      });
+}
+
+export function booksRoutes(context: BooksDeps): AnyElysia {
+  const deps: BookRoutesDeps = { context, service: createBooksService(context) };
+  return new Elysia()
+    .get("/books", ({ request }) => listResponse(deps, new URL(request.url)))
+    .get("/books/covers/:coverId", async ({ params }): Promise<Response> => {
+      const response = await coverResponse(context, Number(params.coverId));
+      return response;
+    })
+    .use(addRoutes(deps))
+    .use(authorRoutes(deps))
+    .use(bookRoutes(deps))
+    .use(formatRoutes(deps, "ebook"))
+    .use(formatRoutes(deps, "audiobook"));
 }

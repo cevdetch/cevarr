@@ -284,21 +284,30 @@ export function mergeAuthors(records: readonly AuthorRecord[]): readonly MergedA
 export function editionTitles(
   editions: readonly { readonly title: string; readonly languages: readonly string[] }[],
 ): readonly BookTitle[] {
-  const counts = new Map<string, BookTitle & { count: number }>();
-  for (const { title, languages } of editions) {
+  const counts = new Map<
+    string,
+    { readonly language: string; count: number; readonly spellings: Map<string, number> }
+  >();
+  for (const { title: written, languages } of editions) {
     const [language, second] = languages;
+    const title = written.replace(/[\s:;/]+$/u, "");
     if (language === undefined || second !== undefined || titleKey(title) === "") {
       continue;
     }
     const key = `${language}\n${titleKey(title)}`;
     const known = counts.get(key);
     if (known === undefined) {
-      counts.set(key, { title, language, count: 1 });
+      counts.set(key, { language, count: 1, spellings: new Map([[title, 1]]) });
     } else {
       known.count += 1;
+      known.spellings.set(title, (known.spellings.get(title) ?? 0) + 1);
     }
   }
   return [...counts.values()]
     .toSorted((a, b) => b.count - a.count)
-    .map(({ title, language }) => ({ title, language }));
+    .map(({ spellings, language }) => {
+      // Spellings that differ in "The" or in case count as one title, named as most write it.
+      const [title = ""] = [...spellings].toSorted((a, b) => b[1] - a[1])[0] ?? [];
+      return { title, language };
+    });
 }

@@ -31,6 +31,7 @@ export function saveDetails(
   const coverId = found.coverId ?? book.coverId;
   const year = found.year ?? book.firstPublished;
   books.updateBook(book.id, {
+    workTitle: found.title || book.workTitle,
     subtitle: found.subtitle || book.subtitle,
     titles: keptTitles(found.titles, book.titles),
     originalLanguage: found.originalLanguage ?? book.originalLanguage,

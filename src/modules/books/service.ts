@@ -100,33 +100,75 @@ async function searchItem(
   };
 }
 
-/** Searches for new items one after the other, behind whatever asked for them. */
-function createSearchQueue(
-  context: BooksDeps,
-  books: BooksRepository,
-): { readonly add: ServiceDeps["searchLater"]; readonly settled: () => Promise<void> } {
+interface Queue {
+  readonly add: (task: () => Promise<void>) => void;
+  readonly settled: () => Promise<void>;
+}
+
+/** Runs tasks one after the other, behind whatever asked for them. */
+function createQueue(): Queue {
   let background: Promise<void> = Promise.resolve();
   return {
-    add: (itemIds) => {
+    add: (task) => {
       const before = background;
       background = (async (): Promise<void> => {
         await before;
-        for (const itemId of itemIds) {
-          try {
-            // eslint-disable-next-line no-await-in-loop -- indexers are asked for one book at a time
-            await searchItem({ context, books }, itemId);
-          } catch (error) {
-            context.logger.error("book search failed", {
-              itemId,
-              error: error instanceof Error ? error.message : String(error),
-            });
-          }
-        }
+        await task();
       })();
     },
     settled: async () => {
       await background;
     },
+  };
+}
+
+async function searchInTurn(
+  context: BooksDeps,
+  books: BooksRepository,
+  itemIds: readonly number[],
+): Promise<void> {
+  for (const itemId of itemIds) {
+    try {
+      // eslint-disable-next-line no-await-in-loop -- indexers are asked for one book at a time
+      await searchItem({ context, books }, itemId);
+    } catch (error) {
+      context.logger.error("book search failed", {
+        itemId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+}
+
+/** Reads the list of an added book's author, when it was never read. */
+function createAuthorReader(
+  context: BooksDeps,
+  books: BooksRepository,
+  authors: Authors,
+): (result: AddResult) => void {
+  const queue = createQueue();
+  const unread = (authorId: number): boolean => {
+    const author = books.findAuthor(authorId);
+    return author?.provider === BOOK_SOURCE && author.refreshedAt === null;
+  };
+  return (result) => {
+    const authorId = result.ok ? books.findBook(result.bookId)?.authorId : undefined;
+    if (authorId === undefined || !unread(authorId)) {
+      return;
+    }
+    queue.add(async () => {
+      try {
+        // An earlier turn may have read it.
+        if (unread(authorId)) {
+          await authors.refreshAuthor(authorId, false);
+        }
+      } catch (error) {
+        context.logger.error("author catalogue not read", {
+          authorId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
   };
 }
 
@@ -158,7 +200,7 @@ function setLanguage(
   if (!resolved.ok) {
     return resolved;
   }
-  const { titles } = titleIn(book.titles, resolved.language, { typed, fallback: book.title });
+  const { titles } = titleIn(book.titles, resolved.language, { typed, fallback: book.workTitle });
   context.db.transaction((): void => {
     books.updateBook(bookId, { titles });
     books.setLanguage(bookId, resolved.language);
@@ -196,11 +238,14 @@ function saveBook(
     authorId: author.id,
     provider: BOOK_SOURCE,
     providerId: found.providerId,
-    otherIds:
-      listed === undefined
-        ? []
-        : [listed.providerId, ...listed.otherIds].filter((id) => id !== found.providerId),
+    otherIds: [
+      ...new Set([
+        ...found.otherIds,
+        ...(listed === undefined ? [] : [listed.providerId, ...listed.otherIds]),
+      ]),
+    ].filter((id) => id !== found.providerId),
     ...titleIn(found.titles, language, { typed, fallback: found.title }),
+    workTitle: found.title,
     subtitle: found.subtitle,
     authorCredit: found.authors.map(({ name }) => name).join(", "),
     authors: found.authors.map(({ name }) => ({ name, aliases })),
@@ -268,10 +313,19 @@ function addManualBook(deps: ServiceDeps, input: ManualBookInput): AddResult {
       otherIds: [],
       follow: "none",
     });
+  const existing = books
+    .listBooks()
+    .find((row) => row.authorId === author.id && titleKey(row.title) === titleKey(title));
+  // A removed book typed in again takes what is typed now.
+  if (existing !== undefined && books.listFormats(existing.id).length === 0) {
+    setLanguage(deps, existing.id, { language, typed: title });
+    if (input.series) {
+      const { name: seriesName, position: seriesPosition } = input.series;
+      books.updateBook(existing.id, { seriesName, seriesPosition });
+    }
+  }
   const book =
-    books
-      .listBooks()
-      .find((row) => row.authorId === author.id && titleKey(row.title) === titleKey(title)) ??
+    (existing === undefined ? null : books.findBook(existing.id)) ??
     books.addBook({
       authorId: author.id,
       provider: MANUAL_SOURCE,
@@ -293,31 +347,57 @@ function addManualBook(deps: ServiceDeps, input: ManualBookInput): AddResult {
   return addFormats(deps, book, input);
 }
 
+function sourcesOf({ bookSources }: BooksDeps): BookSources {
+  if (bookSources === undefined) {
+    throw new Error("The book sources are not available");
+  }
+  return bookSources;
+}
+
 export function createBooksService(context: BooksDeps): BooksService {
   const books = createBooksRepository(context.db);
 
-  function sources(): BookSources {
-    if (context.bookSources === undefined) {
-      throw new Error("The book sources are not available");
-    }
-    return context.bookSources;
-  }
-
+  const sources = (): BookSources => sourcesOf(context);
   const lookup = createLookup(sources, books);
-  const queue = createSearchQueue(context, books);
-  const deps: ServiceDeps = { context, books, lookup, searchLater: queue.add };
+  const searches = createQueue();
+  const deps: ServiceDeps = {
+    context,
+    books,
+    lookup,
+    searchLater: (itemIds) => {
+      searches.add(async () => {
+        await searchInTurn(context, books, itemIds);
+      });
+    },
+  };
+
+  const authors = createAuthors({
+    context,
+    books,
+    sources,
+    addBook: async (input) => {
+      const result = await addBook(deps, input);
+      return result;
+    },
+  });
+  const readAuthor = createAuthorReader(context, books, authors);
 
   async function add(input: AddBookInput): Promise<AddResult> {
     const result = await addBook(deps, input);
+    readAuthor(result);
     return result;
   }
 
   return {
     books,
     ...lookup,
-    ...createAuthors({ context, books, sources, addBook: add }),
+    ...authors,
     addBook: add,
-    addManualBook: (input) => addManualBook(deps, input),
+    addManualBook: (input) => {
+      const result = addManualBook(deps, input);
+      readAuthor(result);
+      return result;
+    },
     addFormat: (bookId, choice, { search }) => {
       const book = books.findBook(bookId);
       return book === null
@@ -354,6 +434,6 @@ export function createBooksService(context: BooksDeps): BooksService {
         saveDetails(context, books, { book: current, found });
       }
     },
-    settled: queue.settled,
+    settled: searches.settled,
   };
 }

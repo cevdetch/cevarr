@@ -262,8 +262,8 @@ describe("adding a book", () => {
     expect(list.html).toContain(TITLE);
     expect(list.html).toContain("Sabahattin Ali");
     expect(list.html).not.toContain("/ebooks/add");
-    expect(other.status).toBe(200);
-    expect(item.status).toBe(302);
+    expect(other.response.headers.get("location")).toBe("/books?format=audiobook");
+    expect(item.response.headers.get("location")).toMatch(/^\/books\/\d+$/u);
     expect(edit.status).toBe(200);
   });
 });
@@ -295,6 +295,15 @@ describe("releases of a wanted book", () => {
       refusal: "unsureTitle",
     });
     expect(decision.rank(ebook, [unsure])[0]?.reason).not.toBe("");
+  });
+
+  test("say once that no format is stated", async () => {
+    const { service, decision } = await boot();
+    const [ebook] = await added(service);
+
+    const [ranked] = decision.rank(ebook, [release(`${AUTHOR.name} - ${TITLE}`, 7020)]);
+
+    expect(ranked?.reason).toBe("The format is not stated");
   });
 
   test("wait a day for a PDF, which an EPUB then replaces", async () => {

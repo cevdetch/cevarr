@@ -2,7 +2,7 @@
 
 Self-hosted media automation that replaces the arr stack (Sonarr/Radarr/Lidarr) for a single admin.
 
-One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series, movies and music albums, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. Optional modules download subtitles and keep Jellyfin and Audiobookshelf up to date.
+One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series, movies, music albums and books, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. Optional modules download subtitles and keep Jellyfin and Audiobookshelf up to date.
 
 ## Stack
 
@@ -151,8 +151,10 @@ have none of them:
 | Movies  | 2000 Movies, 5070 Anime, 8000 Other |
 | TV      | 5000 TV, 8000 Other                 |
 | Music   | 3000 Audio, 8000 Other              |
+| Books   | 3030, 7000, 7020 and 8000 Other     |
 
-Other is asked for everywhere because many sites file ordinary films, episodes, and albums
+Books ask for 3030 Audiobook, 7000 Books and 7020 EBook, for ebooks and audiobooks alike.
+Other is asked for everywhere because many sites file ordinary films, episodes, albums and books
 there. The title of a release decides whether it fits, not its category.
 
 #### Sites behind Cloudflare
@@ -212,6 +214,25 @@ One file for a whole album with a CUE sheet is not split, and discographies are 
 ### What is sent to MusicBrainz
 
 Searches send the artist name you type; lookups send MusicBrainz ids. Requests carry Cevarr's name and version, and a contact only if you enter one in Settings → Metadata. Cevarr asks at most once a second, so a large catalogue takes a moment.
+
+## Books
+
+The books module manages ebooks and audiobooks. Books and authors come from [Open Library](https://openlibrary.org), with the original language and the series from [Inventaire](https://inventaire.io); neither needs an account.
+
+A new installation offers it in setup. An existing one:
+
+1. Create the folders: `mkdir -p ~/cevarr/downloads/{ebooks,audiobooks}`.
+2. Add `"books"` to `modules` in `$CEVARR_DATA_DIR/cevarr.config.json` and restart.
+3. In Settings → Root folders, add `/media/ebooks` for Ebooks and `/media/audiobooks` for Audiobooks.
+4. Open Books → Add book, search by title or author, choose the language and the formats. A book Open Library lacks can be added by hand.
+
+A book is one entry, and each of its two formats has its own quality profile, root folder and files. The book language decides which title is searched for. Its default, the original language or a fixed one, is under Settings → Metadata. Following an author adds the books that appear afterwards.
+
+To read and listen, see [Audiobookshelf](#audiobookshelf).
+
+### What is sent to Open Library and Inventaire
+
+Open Library receives the titles and author names you type, the ids of the books and authors looked up, and requests for their covers. Inventaire receives Open Library ids and, when those are unknown to it, a book's title. Requests carry Cevarr's name and version, and a contact only if you enter one in Settings → Metadata; it goes to both. Cevarr asks each at most once a second.
 
 ## Subtitles
 
@@ -275,10 +296,10 @@ A search sends the title, the year, the season of an episode, and the wanted lan
 `$CEVARR_DATA_DIR/cevarr.config.json`:
 
 ```json
-{ "modules": ["tv", "movies", "music", "subtitles", "jellyfin", "audiobookshelf"] }
+{ "modules": ["tv", "movies", "music", "books", "subtitles", "jellyfin", "audiobookshelf"] }
 ```
 
-- `modules` lists the activated module ids (`tv`, `movies`, `music`, `subtitles`, `jellyfin`, `audiobookshelf`).
+- `modules` lists the activated module ids (`tv`, `movies`, `music`, `books`, `subtitles`, `jellyfin`, `audiobookshelf`).
 - First boot with no admin serves `/setup`; setup creates the admin and writes this file.
 - Changing modules means editing this file and restarting. Settings shows activation and the restart requirement.
 
@@ -357,7 +378,7 @@ bun run verify     # test + typecheck + lint + format check (the gate)
 ## Architecture summary
 
 - **Core**: shared services — auth, settings, scheduling, indexers, download clients, queue, history, calendar.
-- **Modules**: install-time optional feature areas. TV, movies, music, subtitles, Jellyfin and Audiobookshelf; each declares routes, nav, jobs, events, and settings through a typed manifest.
+- **Modules**: install-time optional feature areas. TV, movies, music, books, subtitles, Jellyfin and Audiobookshelf; each declares routes, nav, jobs, events, and settings through a typed manifest.
 - **Automation loop**: add item → search → grab → download → import → upgrade.
 - **Data**: single SQLite file; migrations are raw SQL, applied per `(scope, version)`, idempotent and additive.
 

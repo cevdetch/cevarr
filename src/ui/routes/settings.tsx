@@ -23,6 +23,7 @@ import {
   NAV_ORDER_MODULES,
 } from "../../core/libraries";
 import { metadataLanguageForm } from "./metadata-language";
+import { bookSettings } from "./book-settings";
 
 /** One field per library for the category its downloads get. */
 function categoryFields(
@@ -188,7 +189,10 @@ export function generalSettings(settings: SettingsService): string {
   );
 }
 
-export function metadataSettings(settings: SettingsService): string {
+export function metadataSettings(
+  settings: SettingsService,
+  modules: readonly ModuleManifest[] = [],
+): string {
   const masked = settings.mask("metadata.tmdbApiKey");
   return asString(
     <article class="card">
@@ -349,6 +353,7 @@ export function metadataSettings(settings: SettingsService): string {
           </button>
         </div>
       </form>
+      {modules.some(({ id }) => id === "books") ? bookSettings(settings) : undefined}
       <p class="form__hint mt-4">
         Metadata is provided by TMDB. This product uses the TMDB API but is not endorsed or
         certified by TMDB.
@@ -1906,7 +1911,7 @@ export function settingsSection(options: {
       return generalSettings(options.settings);
     }
     case "metadata": {
-      return metadataSettings(options.settings);
+      return metadataSettings(options.settings, options.modules);
     }
     case "indexers": {
       return indexersSettings(options);

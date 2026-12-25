@@ -1,12 +1,14 @@
 /* eslint-disable import/max-dependencies -- the item pages compose the core services and the shared views */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
-import { Elysia, type AnyElysia } from "elysia";
+import { Elysia } from "elysia";
+import type { AnyElysia } from "elysia";
 import { AlreadyGrabbedError } from "../core/downloads/already-grabbed-error";
 import { isAlreadyGrabbed } from "../core/downloads/service";
 import { createMediaFilesRepository } from "../core/import/repository";
-import { BetterFilesError, betterFileOnDisk, leftOutSentence } from "../core/import/worse-files";
+import { betterFileOnDisk, BetterFilesError, leftOutSentence } from "../core/import/worse-files";
 import type { Release } from "../core/indexers/types";
-import { libraryFor, type LibraryModule } from "../core/libraries";
+import { libraryFor } from "../core/libraries";
+import type { LibraryModule } from "../core/libraries";
 import { libraryFilter, listLibrary } from "../core/library/listing";
 import { removeItem } from "../core/library/removal";
 import type { ItemRow } from "../core/library/repository";
@@ -20,27 +22,31 @@ import {
   handOverFailure,
   searchAndGrab,
   searchSelected,
-  type SearchAndGrabDeps,
 } from "../core/search-and-grab";
+import type { SearchAndGrabDeps } from "../core/search-and-grab";
 import { noClientReason } from "../core/downloads/types";
 import { registerSnapshot } from "../core/undo";
 import { redirectWithFlash, undoAction } from "./flash";
 import { asString, escapeHtml, formatBytes, STALE_SELECTION } from "./html";
-import { chosenId, libraryChoices, type Choice, type Choices } from "./library-choices";
+import { chosenId, libraryChoices } from "./library-choices";
+import type { Choice, Choices } from "./library-choices";
 import {
   libraryImportFormPage,
   libraryManualSearchPage,
   librarySectionHead,
   releaseFields,
   returnField,
-  type LibraryManualSearchPageOptions,
-  type SearchScope,
 } from "./library-views";
-import { readReleaseFacts, type ReleaseFacts, releaseFactList } from "./release-facts";
+import type { LibraryManualSearchPageOptions, SearchScope } from "./library-views";
+import { readReleaseFacts, releaseFactList } from "./release-facts";
+import type { ReleaseFacts } from "./release-facts";
 import { replaceBetterPage } from "./replace-better";
-import { createSearchMemory, type SearchMemory } from "./search-memory";
+import { createSearchMemory } from "./search-memory";
+// eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
+import type { RememberedSearch, SearchMemory } from "./search-memory";
 import { errorPage, formValue, page } from "./routes/responses";
-import { type Crumb, timezoneOf } from "./layout";
+import { timezoneOf } from "./layout";
+import type { Crumb } from "./layout";
 import { wantedReturn } from "./wanted-return";
 
 type ItemPagesDeps = Pick<
@@ -66,6 +72,34 @@ interface ChosenRelease {
   readonly against?: string;
   /** Confirmed although a file on disk may be better. */
   readonly replaceBetter?: boolean;
+}
+
+/** What only the search itself says about a release; a grab form is not believed on it. */
+type ReleaseSize = Pick<Release, "size" | "category" | "categories">;
+
+/**
+ * The size and categories of the release the form names, from the remembered
+ * search: the same words, title, link and indexer. Null when it is not there.
+ */
+function rememberedSize(
+  // eslint-disable-next-line typescript/prefer-readonly-parameter-types -- the releases as indexers give them
+  search: RememberedSearch | null,
+  { releaseTitle, link, indexerId }: ChosenRelease,
+  // eslint-disable-next-line typescript/prefer-readonly-parameter-types -- the module context's store
+  indexers: ItemPagesDeps["indexers"],
+): ReleaseSize | null {
+  const ids = new Map(indexers.enabled().map((row) => [row.name, row.id]));
+  const known = search?.found.find(
+    (release) =>
+      release.title === releaseTitle &&
+      release.link === link &&
+      (ids.get(release.indexer) ?? null) === indexerId,
+  );
+  if (known === undefined) {
+    return null;
+  }
+  const { size, category, categories } = known;
+  return { size, category, ...(categories === undefined ? {} : { categories }) };
 }
 
 /**
@@ -100,6 +134,10 @@ export type SearchScopeResolver = (
 interface ItemPageOptions {
   readonly grab?: (release: ChosenRelease) => Promise<void>;
   readonly scope?: SearchScopeResolver;
+  /** Where a deletion leads, asked while the item is there; the library by default. */
+  readonly deletedHref?: (itemId: number) => string;
+  /** The pages above a page of an item, for an item that has a page elsewhere. */
+  readonly trail?: (item: ItemRow) => Crumb[] | null;
 }
 
 /** What is lost besides the item itself, on the page that asks before deleting. */
@@ -378,13 +416,13 @@ function rankedResults(
 }
 
 /**
- * The verdict on a posted release. It follows from the title, so it is worked out
- * again here and nothing the form says about it is used.
+ * The verdict on a posted release. It is worked out again here and nothing the
+ * form says about it is used: it follows from the title and, where one is
+ * remembered, the size and categories the indexer gave.
  */
 function verdictOn(
   { grabDecision }: Pick<ItemPagesDeps, "grabDecision">,
-  { itemId, releaseTitle, link }: ChosenRelease,
-  scope: SearchScope | undefined,
+  { release: { itemId, releaseTitle, link }, scope, known }: GrabForm,
 ): RankedRelease | undefined {
   const posted: Release = {
     title: releaseTitle,
@@ -398,6 +436,7 @@ function verdictOn(
     indexer: "",
     category: null,
     publishDate: null,
+    ...known,
   };
   return grabDecision.rank(itemId, [posted], scope)[0];
 }
@@ -524,6 +563,8 @@ interface GrabForm {
   readonly query: string;
   readonly override: boolean;
   readonly facts: ReleaseFacts;
+  /** Size and categories of the release, when its search is still remembered. */
+  readonly known: ReleaseSize | null;
   /** The wanted list the search was opened from. */
   readonly wantedBack: string | null;
   /** The search page of the item or its part, without and with the words searched for. */
@@ -554,6 +595,27 @@ function suggestedQuery(
   const { wantedAs } = libraryFor(module);
   const about = scope?.about ?? (wantedAs === "item" ? undefined : "");
   return grabDecision.queries(item, about)[0] ?? item.title;
+}
+
+/** Leads back to the remembered results of a search, noting how the grab of one release went. */
+function rememberedResults(
+  findSearch: () => ReturnType<SearchMemory["get"]>,
+  { title, link }: { readonly title: string; readonly link: string },
+  resultsHref: string,
+): GrabForm["remembered"] {
+  return (outcome) => {
+    const search = findSearch();
+    if (search === null) {
+      return null;
+    }
+    const failed = search.failed?.title === title && search.failed.link === link;
+    if (outcome === "failed") {
+      search.failed = { title, link };
+    } else if (outcome === "grabbed" && failed) {
+      search.failed = null;
+    }
+    return outcome === "failed" ? `${resultsHref}#failed-release` : resultsHref;
+  };
 }
 
 /** Reads a grab form; a response when it names no release of an item of this library. */
@@ -593,20 +655,11 @@ async function readGrabForm(
   const searchHref = hrefWith(part);
   const releaseTitle = formValue(form, "title") ?? "";
   const link = formValue(form, "link") ?? "";
-  const remembered: GrabForm["remembered"] = (outcome) => {
-    const search = memory.get(memoryKey(item.id, scope, query));
-    if (search === null) {
-      return null;
-    }
-    const failed = search.failed?.title === releaseTitle && search.failed.link === link;
-    if (outcome === "failed") {
-      search.failed = { title: releaseTitle, link };
-    } else if (outcome === "grabbed" && failed) {
-      search.failed = null;
-    }
-    const href = hrefWith([...part, ["results", query]]);
-    return outcome === "failed" ? `${href}#failed-release` : href;
-  };
+  const remembered = rememberedResults(
+    () => memory.get(memoryKey(item.id, scope, query)),
+    { title: releaseTitle, link },
+    hrefWith([...part, ["results", query]]),
+  );
   if (releaseTitle === "" || link === "") {
     return redirectWithFlash(remembered("failed") ?? searchHref, {
       type: "error",
@@ -614,15 +667,17 @@ async function readGrabForm(
     });
   }
   const indexerId = Number(formValue(form, "indexerId") ?? "");
+  const release: ChosenRelease = {
+    itemId: item.id,
+    releaseTitle,
+    link,
+    indexerId: indexerId > 0 ? indexerId : null,
+  };
   return {
     item,
     scope,
-    release: {
-      itemId: item.id,
-      releaseTitle,
-      link,
-      indexerId: indexerId > 0 ? indexerId : null,
-    },
+    release,
+    known: rememberedSize(memory.get(memoryKey(item.id, scope, query)), release, deps.indexers),
     query,
     override: formValue(form, "override") === "1",
     facts: readReleaseFacts(form),
@@ -697,7 +752,12 @@ function grabFailed(
 export function itemPages(
   context: ItemPagesDeps,
   module: LibraryModule,
-  { grab = context.downloadsService.grab, scope: scopeOf }: ItemPageOptions = {},
+  {
+    grab = context.downloadsService.grab,
+    scope: scopeOf,
+    deletedHref,
+    trail,
+  }: ItemPageOptions = {},
 ): AnyElysia {
   const { settings, logger, library, releases } = context;
   const { basePath, noun, pluralNoun } = libraryFor(module);
@@ -706,6 +766,8 @@ export function itemPages(
   const show = (body: string, title: string, crumb: Crumb[]): Response =>
     page({ settings }, body, title, basePath, 200, undefined, crumb);
   const notFound = (): Response => itemNotFound(context, module);
+  const trailOf = (item: ItemRow, scope?: SearchScope): Crumb[] =>
+    trail?.(item) ?? itemTrail(module, item, scope);
   const askBeforeGrab = (
     form: GrabForm,
     { reason, rejected }: Pick<Confirmation, "reason" | "rejected">,
@@ -725,7 +787,7 @@ export function itemPages(
       replaces: hasFile(context, item.id, scope),
       facts: releaseFactList({
         facts,
-        parsed: verdictOn(context, release, scope)?.parsed,
+        parsed: verdictOn(context, form)?.parsed,
         profile: releases.findItemQualityProfile(item.id),
         timezone: timezoneOf(settings),
         module,
@@ -733,7 +795,7 @@ export function itemPages(
       }),
     });
     return show(body, "Grab anyway", [
-      ...itemTrail(module, item, scope),
+      ...trailOf(item, scope),
       { href: backHref, label: "Manual search" },
     ]);
   };
@@ -816,7 +878,7 @@ export function itemPages(
         choices: libraryChoices(context, module),
         profileId: releases.findItemQualityProfile(item.id)?.id ?? null,
       });
-      return show(body, `Edit ${noun}`, itemTrail(module, item));
+      return show(body, `Edit ${noun}`, trailOf(item));
     })
     .post(`${basePath}/:id/edit`, async ({ request, params }): Promise<Response> => {
       const form = await request.formData();
@@ -839,10 +901,12 @@ export function itemPages(
       const item = find(params.id);
       return item === null
         ? notFound()
-        : show(deletePage(module, item), `Delete ${noun}`, itemTrail(module, item));
+        : show(deletePage(module, item), `Delete ${noun}`, trailOf(item));
     })
     .post(`${basePath}/:id/delete`, async ({ request, params }): Promise<Response> => {
       const form = await request.formData();
+      // Asked before the item is gone.
+      const after = deletedHref?.(Number(params.id)) ?? basePath;
       const removed = await removeItem(context, {
         module,
         itemId: Number(params.id),
@@ -850,7 +914,7 @@ export function itemPages(
       });
       return removed === null
         ? notFound()
-        : redirectWithFlash(basePath, {
+        : redirectWithFlash(after, {
             type: "success",
             message: `Deleted "${removed.title}".`,
             ...undoAction(removed.undoToken),
@@ -923,16 +987,16 @@ export function itemPages(
         timezone: timezoneOf(context.settings),
         wantedBack: wantedReturn(searchParams.get("return")),
       });
-      return show(body, "Manual search", itemTrail(module, item, scope));
+      return show(body, "Manual search", trailOf(item, scope));
     })
     .post(`${basePath}/grab/anyway`, async ({ request }): Promise<Response> => {
       const form = await readGrabForm(request, { deps: context, module, scopeOf, memory });
       if (form instanceof Response) {
         return form;
       }
-      const { item, scope, release, resultsHref, wordsHref } = form;
+      const { item, release, resultsHref, wordsHref } = form;
       const { releaseTitle: title } = release;
-      const verdict = verdictOn(context, release, scope);
+      const verdict = verdictOn(context, form);
       const accepted = verdict?.accepted === true;
       const worse = accepted ? worseThanOnDisk(context, item, title) : null;
       if (accepted && worse === null) {
@@ -967,7 +1031,7 @@ export function itemPages(
       const { item, scope, release, override, backHref, ...hrefs } = form;
       const { searchHref, wordsHref } = hrefs;
       const { releaseTitle: title } = release;
-      const verdict = verdictOn(context, release, scope);
+      const verdict = verdictOn(context, form);
       const rejected = verdict?.accepted !== true;
       if (rejected && !(override && canOverride(verdict?.refusal))) {
         return notGrabbed(context, {

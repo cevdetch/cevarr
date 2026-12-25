@@ -21,6 +21,8 @@ import type { BookFacts, BookMatch, BookReleaseInput } from "./types";
 import { runsOf, span, titleWords } from "./words";
 import type { Word } from "./words";
 
+export const REASON_NO_FORMAT = "The format is not stated";
+
 const SEVERAL = "Several books in one";
 const ANOTHER_BOOK = "Another book by this author";
 const ARTICLE = /^(?:the|a|an)$/u;
@@ -234,6 +236,27 @@ function leftOver(words: readonly Word[], wanted: readonly Run[], book: Ledger):
   });
 }
 
+const FILE_FORMAT = /^(?:epub|mobi|azw3?|pdf|m4b|m4a|mp3|aac|flac|opus|ogg)$/u;
+const OTHER_WORK =
+  /^(?:book|part|volume|sequel|prequel|series|saga|cycle|stories|story|novella|guide|manual|review|excerpt|extract|preview|sampler|teaser|extras?|bonus|appendix|bundle|pack|set|duology|quartet|comic|graphic|abridged|lecture|interview|podcast|music)$/u;
+
+/** Whether the one word left over is the uploader's name: the last word, right behind the format. */
+function isUploader(words: readonly Word[], left: readonly number[]): boolean {
+  const [at] = left;
+  if (at === undefined || left.length > 1 || at !== words.length - 1) {
+    return false;
+  }
+  const word = words[at]?.text ?? "";
+  const before = words[at - 1]?.text ?? "";
+  const format = /^\d{2,3}(?:k|kbps)?$/u.test(before) ? (words[at - 2]?.text ?? "") : before;
+  return (
+    FILE_FORMAT.test(format) &&
+    /^\p{L}[\p{L}\p{N}]{2,}$/u.test(word) &&
+    volumeNumber(word) === null &&
+    !OTHER_WORK.test(word)
+  );
+}
+
 function isTag(word: Word | undefined): boolean {
   return word !== undefined && (EBOOK_WORDS.has(word.text) || AUDIO_WORDS.has(word.text));
 }
@@ -385,12 +408,13 @@ function judge(
     return unsure("Names both an ebook and an audiobook");
   }
   if (kind.kind === "unknown" || (facts.format === "ebook" && !kind.stated)) {
-    return unsure("The format is not stated");
+    return unsure(REASON_NO_FORMAT);
   }
   if (parsed.quality === null) {
     return unsure("A format that is not taken");
   }
-  if (leftOver(words, titles.wanted, book).length > 0) {
+  const left = leftOver(words, titles.wanted, book);
+  if (left.length > 0 && !isUploader(words, left)) {
     return unsure("The name has words that are not this book's");
   }
   return language === null ? { verdict: "match", reason: null } : unsure(language.reason);

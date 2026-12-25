@@ -156,6 +156,12 @@ export function registerSnapshot(snapshot: UndoSnapshot): string {
   return token;
 }
 
+/** What can still be undone. */
+export function pendingSnapshots(): readonly UndoSnapshot[] {
+  purgeExpired();
+  return [...store.values()].map(({ snapshot }) => snapshot);
+}
+
 export function takeSnapshot(token: string): UndoSnapshot | undefined {
   purgeExpired();
   const stored = store.get(token);

@@ -6,28 +6,26 @@ import { infoHashFromLink, normalizeInfoHash } from "../downloads/qbittorrent";
 import type { DownloadRepository } from "../downloads/types";
 import type { IndexerRegistry } from "../indexers/registry";
 import type { IndexerRow, Release } from "../indexers/types";
-import { findMonitoredItems, type ItemRow, type LibraryRepository } from "../library/repository";
+import { findMonitoredItems } from "../library/repository";
+import type { ItemRow, LibraryRepository } from "../library/repository";
 import type { Logger } from "../logging";
 import type { SeenReleases } from "../seen-releases";
 import type { SettingsService } from "../settings";
 import { createMusicRepository } from "../music/repository";
 import { translateEpisode } from "./matcher";
-import { createReleaseMatcher, type ReleaseMatcher } from "./matching";
+import { createReleaseMatcher } from "./matching";
+import type { ReleaseMatcher } from "./matching";
 import { createBooksRepository } from "../books/repository";
-import { namedEpisodes, seasonSpan, parseRelease } from "./parser";
+import { namedEpisodes, parseRelease, seasonSpan } from "./parser";
 import { defaultProfileFor, effectiveDelayMinutes } from "./quality";
-import { REASON_BELOW_CUTOFF, rankReleases } from "./ranking";
+import { rankReleases, REASON_BELOW_CUTOFF, REASON_NO_QUALITY } from "./ranking";
+import { REASON_NO_FORMAT } from "./books/match";
 import type { ReleasesRepository } from "./repository";
 import type { QualityProfile, RankedRelease } from "./types";
-import {
-  createWanted,
-  type GrabTarget,
-  improves,
-  isByEpisode,
-  loadSeries,
-  type Series,
-} from "./wanted";
-import { isLibraryModule, libraryFor, type LibraryModule } from "../libraries";
+import { createWanted, improves, isByEpisode, loadSeries } from "./wanted";
+import type { GrabTarget, Series } from "./wanted";
+import { isLibraryModule, libraryFor } from "../libraries";
+import type { LibraryModule } from "../libraries";
 
 export interface GrabCandidate {
   readonly release: Release;
@@ -524,16 +522,19 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
           series === null || part === undefined
             ? allowed(entry)
             : forPart(series, entry, { part, allowed });
-        return refusal === null || judged.refusal === "otherItem"
-          ? judged
-          : turnedDown(
-              judged,
-              // The profile's own reason counts as well, as both can be overridden.
-              [refusal.reason, judged.refusal === "profile" ? judged.reason : null]
-                .filter((reason) => reason !== null)
-                .join("; "),
-              "unsureTitle",
-            );
+        if (refusal === null || judged.refusal === "otherItem") {
+          return judged;
+        }
+        // The profile's own reason counts as well, as both can be overridden, unless it says
+        // the same again.
+        const repeated = refusal.reason === REASON_NO_FORMAT && judged.reason === REASON_NO_QUALITY;
+        return turnedDown(
+          judged,
+          [refusal.reason, judged.refusal === "profile" && !repeated ? judged.reason : null]
+            .filter((reason) => reason !== null)
+            .join("; "),
+          "unsureTitle",
+        );
       })
       .toSorted(
         (left, right) =>
@@ -604,7 +605,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     if (best !== undefined) {
       return best.release;
     }
-    if (target === undefined || target.upgradeFrom !== null) {
+    if (target?.upgradeFrom !== null) {
       return null;
     }
     const { delayMinutes: globalDelay } = readCoreSettings(settings);
