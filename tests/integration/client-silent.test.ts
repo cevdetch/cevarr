@@ -34,7 +34,7 @@ async function setup(status = "downloading"): Promise<Setup> {
     type: "qbittorrent",
     baseUrl: fake.url,
     username: "admin",
-    password: "hunter2-secret",
+    password: "hunter2",
     categoryMap: [],
     pathMapping: [],
     enabled: true,
