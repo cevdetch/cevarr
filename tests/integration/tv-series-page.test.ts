@@ -545,7 +545,7 @@ describe("finding your way in a long series", () => {
     expect(seasonOrder(html)).toEqual([seasons[2], seasons[1], seasons[0]].map(Number));
   });
 
-  test("says what is missing at the top and links to the first missing episode", async () => {
+  test("says what is wanted at the top and links to the first wanted episode", async () => {
     const tv = boot();
     const show = tv.addSeries();
     const specials = tv.addSeason(show, 0);
@@ -558,20 +558,20 @@ describe("finding your way in a long series", () => {
     tv.addEpisode({ seriesId: show, seasonId: tv.addSeason(show, 2), number: 1 });
 
     const { html } = await tv.page(`/tv/${String(show)}`);
-    const line = `<a href="#episode-${String(gap)}">3 missing, first S01E02</a>`;
+    const line = `<a href="#episode-${String(gap)}">3 wanted, first S01E02</a>`;
 
     expect(html).toContain(line);
     expect(html.indexOf(line)).toBeLessThan(html.indexOf("detail__actions"));
   });
 
-  test("names a single missing episode without more to follow, and no line with none", async () => {
+  test("names a single wanted episode without more to follow, and no line with none", async () => {
     const tv = boot();
     const show = tv.addSeries();
     const season = tv.addSeason(show, 1);
     const gap = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 });
 
     const one = await tv.page(`/tv/${String(show)}`);
-    expect(one.html).toContain(`<a href="#episode-${String(gap)}">1 missing: S01E01</a>`);
+    expect(one.html).toContain(`<a href="#episode-${String(gap)}">1 wanted: S01E01</a>`);
 
     tv.addFile(show, "Show.S01E01.mkv", [gap]);
     const none = await tv.page(`/tv/${String(show)}`);
@@ -942,7 +942,7 @@ describe("search from an episode or a season", () => {
     expect(html).toContain('aria-label="Manual search specials"');
   });
 
-  test("the library says how many episodes each series is missing, on every view", async () => {
+  test("the library says how many episodes each series has wanted, on every view", async () => {
     const tv = boot();
     const show = tv.addSeries();
     const season = tv.addSeason(show, 1);
@@ -958,9 +958,9 @@ describe("search from an episode or a season", () => {
     const views = ["/tv", "/tv?filter=wanted", "/tv?filter=monitored"];
     const pages = await Promise.all(views.map(async (view) => tv.page(view)));
     for (const { html } of pages) {
-      expect(html).toContain('<span class="table__count">· 2 missing</span>');
-      expect(html).toContain('<span class="table__count">· 1 missing</span>');
-      expect(html).not.toContain("· 0 missing");
+      expect(html).toContain('<span class="table__count">· 2 episodes</span>');
+      expect(html).toContain('<span class="table__count">· 1 episode</span>');
+      expect(html).not.toContain("· 0 episode");
     }
   });
 });

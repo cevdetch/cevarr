@@ -1,5 +1,7 @@
 import type { ItemDownload } from "../core/releases/wanted";
 import { failureWords } from "../modules/downloads/display";
+import type { SilentClient } from "../core/downloads/client-health";
+import { isLastKnown, LAST_KNOWN, silentClientNotice } from "./client-notice";
 import { scopeWords } from "./download-subject";
 import { asString, badge, countOf, escapeHtml } from "./html";
 import { librarySectionHead } from "./library-views";
@@ -7,7 +9,7 @@ import { librarySectionHead } from "./library-views";
 /** How many downloads a series page lists before it leaves the rest to the queue. */
 export const SERIES_DOWNLOAD_LIMIT = 5;
 
-function progressBar({ status, progress, releaseTitle }: ItemDownload): string {
+function progressBar({ status, progress, releaseTitle }: ItemDownload, lastKnown: boolean): string {
   if (progress <= 0 || status === "failed" || status === "completed") {
     return "";
   }
@@ -15,7 +17,7 @@ function progressBar({ status, progress, releaseTitle }: ItemDownload): string {
   return asString(
     <div class="downloads__progress">
       <div
-        class="progress"
+        class={lastKnown ? "progress progress--stale" : "progress"}
         role="progressbar"
         aria-valuemin="0"
         aria-valuemax="100"
@@ -29,7 +31,8 @@ function progressBar({ status, progress, releaseTitle }: ItemDownload): string {
   );
 }
 
-function entry(download: ItemDownload): string {
+function entry(download: ItemDownload, silent: readonly SilentClient[]): string {
+  const lastKnown = isLastKnown(download, silent);
   const { id, status, releaseTitle, error } = download;
   const scope = scopeWords(download.scope);
   return asString(
@@ -46,7 +49,8 @@ function entry(download: ItemDownload): string {
           Show in queue
         </a>
       </p>
-      {progressBar(download)}
+      {progressBar(download, lastKnown)}
+      {lastKnown ? <p class="downloads__reason">{LAST_KNOWN}</p> : undefined}
       {status === "failed" ? (
         <p class="downloads__reason">{escapeHtml(failureWords(error))}</p>
       ) : undefined}
@@ -54,23 +58,37 @@ function entry(download: ItemDownload): string {
   );
 }
 
+export interface DownloadsBlockOptions {
+  readonly silent: readonly SilentClient[];
+  readonly timezone: string;
+  readonly limit?: number;
+}
+
 /** What an item's downloads are doing; nothing when there is nothing to say. */
 export function downloadsBlock(
   downloads: readonly ItemDownload[],
-  limit: number = Number.POSITIVE_INFINITY,
+  { silent, timezone, limit = Number.POSITIVE_INFINITY }: DownloadsBlockOptions,
 ): string {
   if (downloads.length === 0) {
     return "";
   }
+  const holding = silent.filter((client) =>
+    downloads.some((download) => download.downloadClientId === client.id),
+  );
   return asString(
-    <article class="card">
-      {librarySectionHead("Downloads", countOf(downloads.length, "download"))}
-      <ul class="downloads">{downloads.slice(0, limit).map((download) => entry(download))}</ul>
-      {downloads.length > limit ? (
-        <a class="button button--small downloads__all" href="/queue">
-          Show all in queue
-        </a>
-      ) : undefined}
-    </article>,
+    <>
+      {silentClientNotice(holding, timezone)}
+      <article class="card">
+        {librarySectionHead("Downloads", countOf(downloads.length, "download"))}
+        <ul class="downloads">
+          {downloads.slice(0, limit).map((download) => entry(download, silent))}
+        </ul>
+        {downloads.length > limit ? (
+          <a class="button button--small downloads__all" href="/queue">
+            Show all in queue
+          </a>
+        ) : undefined}
+      </article>
+    </>,
   );
 }

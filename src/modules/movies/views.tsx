@@ -1,4 +1,5 @@
 /* eslint-disable import/max-dependencies -- the detail page shares blocks with the other libraries */
+import type { SilentClient } from "../../core/downloads/client-health";
 import {
   asString,
   badge,
@@ -194,6 +195,7 @@ export function movieListPage(options: {
   readonly query: string | null;
   readonly items: readonly MovieListPageItem[];
   readonly total: number;
+  readonly librarySize: number;
   readonly limit: number;
   readonly offset: number;
   readonly error: string | null;
@@ -209,6 +211,7 @@ export function movieListPage(options: {
     query: options.query,
     items: options.items,
     total: options.total,
+    librarySize: options.librarySize,
     limit: options.limit,
     offset: options.offset,
     error: options.error,
@@ -271,8 +274,9 @@ export function movieDetailPage(options: {
   readonly blocked: readonly BlockedImport[];
   readonly downloads: readonly ItemDownload[];
   readonly clients: readonly Pick<DownloadClientRow, "enabled">[];
+  readonly silent: readonly SilentClient[];
 }): string {
-  const { detail, error, subtitles = false, timezone, downloads, clients } = options;
+  const { detail, error, subtitles = false, timezone, downloads, clients, silent } = options;
   const noClient = noClientReason(clients) !== null;
   const { item, movie, qualityProfile, mediaFiles, history } = detail;
 
@@ -353,7 +357,7 @@ export function movieDetailPage(options: {
               Delete
             </a>
           </div>
-          {downloadsBlock(downloads)}
+          {downloadsBlock(downloads, { silent, timezone })}
         </div>
         <div class="card card--quiet">
           <div class="facts">

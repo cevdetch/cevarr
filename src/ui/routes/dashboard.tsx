@@ -1,4 +1,13 @@
 /* eslint-disable import/max-dependencies -- the dashboard draws on every core repository */
+import { stoppedProblem } from "../stopped-series";
+import type { DownloadService } from "../../core/downloads/service";
+import {
+  clientCountWords,
+  isLastKnown,
+  LAST_KNOWN,
+  silentClientLabel,
+  silentClientWords,
+} from "../client-notice";
 import { todayIn } from "../../core/day";
 import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../../core/core-settings";
@@ -25,6 +34,7 @@ import {
 } from "../../core/libraries";
 
 export interface DashboardDeps {
+  readonly downloadsService: Pick<DownloadService, "silentClients">;
   readonly db: Database;
   readonly logger: Logger;
   readonly settings: SettingsService;
@@ -278,6 +288,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
     </div>,
   );
 
+  const silent = deps.downloadsService.silentClients();
   const failedFirst = queue.toSorted(
     (a, b) => Number(b.status === "failed") - Number(a.status === "failed"),
   );
@@ -292,11 +303,24 @@ export function dashboardPage(options: DashboardPageOptions): string {
       action: "Show failed downloads",
     });
   }
+  const stopped = stoppedProblem(wanted.stoppedSeries(activeModules));
+  if (stopped !== null) {
+    problems.push(stopped);
+  }
   if (noClientEnabled(clients)) {
     problems.push({
       status: "paused",
       label: "Disabled",
       message: "No download client is enabled, so nothing new can be downloaded.",
+      href: "/settings?section=download-clients",
+      action: "Open download clients",
+    });
+  }
+  for (const client of silent) {
+    problems.push({
+      status: "paused",
+      label: silentClientLabel(client),
+      message: silentClientWords(client, timezone),
       href: "/settings?section=download-clients",
       action: "Open download clients",
     });
@@ -320,6 +344,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
           <ul class="list">
             {shownQueue.map((row) => {
               const subject = subjects.get(row.id);
+              const lastKnown = isLastKnown(row, silent);
               const percent = Math.max(0, Math.min(100, Math.round(row.progress)));
               return asString(
                 <li class="list__item">
@@ -333,10 +358,10 @@ export function dashboardPage(options: DashboardPageOptions): string {
                       {escapeHtml(row.releaseTitle)}
                     </p>
                     {subject === undefined ? (
-                      <p class="list__sub">Not linked to a library item</p>
+                      <p class="list__reason">Not linked to a library item</p>
                     ) : undefined}
                     <div
-                      class="progress mt-2"
+                      class={lastKnown ? "progress progress--stale mt-2" : "progress mt-2"}
                       role="progressbar"
                       aria-valuemin="0"
                       aria-valuemax="100"
@@ -345,6 +370,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
                     >
                       <span class="progress__bar" style={`width:${String(percent)}%`}></span>
                     </div>
+                    {lastKnown ? <p class="table__sub">{LAST_KNOWN}</p> : undefined}
                     {row.status === "failed" ? (
                       <p class="list__reason">
                         {escapeHtml(failureWords(row.error))}{" "}
@@ -462,13 +488,13 @@ export function dashboardPage(options: DashboardPageOptions): string {
       </div>
       <div class="health__item">
         <span
-          class={`health__dot health__dot--${enabledClientCount > 0 ? "unknown" : "warn"}`}
+          class={`health__dot health__dot--${enabledClientCount > 0 && silent.length === 0 ? "unknown" : "warn"}`}
           aria-hidden="true"
         ></span>
         <span class="health__label">Download clients</span>
         <span class="health__value">
           <a class="health__value--link" href="/settings?section=download-clients">
-            {String(enabledClientCount)}
+            {escapeHtml(clientCountWords(enabledClientCount, silent))}
           </a>
         </span>
       </div>

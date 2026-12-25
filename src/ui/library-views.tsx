@@ -5,8 +5,11 @@ import {
   cx,
   emptyState,
   escapeHtml,
+  FILE_NOT_LINKED,
   formatBytes,
+  stoppedBadge,
   timeElement,
+  UNDO_NOTE,
 } from "./html";
 import type { Crumb } from "./layout";
 import { releaseFactFields } from "./release-facts";
@@ -44,7 +47,7 @@ const FILTER_LABELS: Record<string, string> = {
   all: "All",
   monitored: "Monitored",
   wanted: "Wanted",
-  missing: "Missing",
+  missing: "No file, not wanted",
   downloading: "Downloading",
 };
 
@@ -181,6 +184,8 @@ export interface LibraryListPageItem {
   readonly missing?: number;
   /** A failed download is still the latest word on it. */
   readonly failed?: boolean;
+  /** A series that is not searched until a file of it is linked. */
+  readonly stopped?: boolean;
 }
 
 export interface LibraryListPageOptions {
@@ -196,6 +201,8 @@ export interface LibraryListPageOptions {
   readonly query: string | null;
   readonly items: readonly LibraryListPageItem[];
   readonly total: number;
+  /** How many items the library holds, whatever the view. */
+  readonly librarySize: number;
   readonly limit: number;
   readonly offset: number;
   readonly error: string | null;
@@ -211,18 +218,25 @@ function unmonitorWanted(current: LibraryModule): string {
     <form
       method="post"
       action="/settings/library/unmonitor-wanted"
-      class="form form--inline mt-4"
-      data-confirm="Unmonitor all wanted items in the selected scope? They will no longer be searched for or grabbed until re-monitored."
+      class="form form--inline form--wrap mt-4"
+      data-confirm="Stop monitoring everything wanted in {module}?"
+      data-confirm-detail={`They are no longer searched for or grabbed automatically.\n${UNDO_NOTE}`}
     >
       <input name="from" value={current} type="hidden" />
       <label class="visually-hidden" for="unmonitor-scope">
         Scope
       </label>
       <select id="unmonitor-scope" name="module" class="form__control">
-        <option value="both">All libraries</option>
+        <option value="both" data-confirm-name="all libraries">
+          All libraries
+        </option>
         {LIBRARY_MODULES.map((module) =>
           asString(
-            <option value={module} selected={module === current ? true : undefined}>
+            <option
+              value={module}
+              selected={module === current ? true : undefined}
+              data-confirm-name={libraryFor(module).longLabel}
+            >
               {`${libraryFor(module).longLabel} only`}
             </option>,
           ),
@@ -233,6 +247,47 @@ function unmonitorWanted(current: LibraryModule): string {
       </button>
     </form>,
   );
+}
+
+/** What a view holds, for saying that it holds nothing. */
+const FILTERED: Readonly<Record<string, (plural: string) => string>> = {
+  monitored: (plural) => `monitored ${plural}`,
+  wanted: (plural) => `wanted ${plural}`,
+  missing: (plural) => `${plural} without a file and not wanted`,
+  downloading: (plural) => `downloading ${plural}`,
+  available: (plural) => `available ${plural}`,
+};
+
+/** Says why a list has no rows, and where the rows are. */
+function libraryEmptyState(options: LibraryListPageOptions, addLabel: string): string {
+  const { module, itemLabel, itemLabelPlural: plural, filter, offset, total } = options;
+  const query = options.query?.trim() ?? "";
+  if (options.librarySize === 0) {
+    return emptyState({
+      title: `No ${plural} yet`,
+      description: `${addLabel} and Cevarr will track ${plural} against your indexers.`,
+      action: {
+        href: `/${module}/add?query=${encodeURIComponent(query)}&filter=${encodeURIComponent(filter)}`,
+        label: addLabel,
+      },
+    });
+  }
+  if (offset > 0 && total > 0) {
+    return emptyState({
+      title: `No ${plural} on this page`,
+      description: "The list ends before it.",
+      action: {
+        href: libraryFilterUrl({ module, filter, query: options.query, offset: 0 }),
+        label: "Show the first page",
+      },
+    });
+  }
+  const what = FILTERED[filter]?.(plural) ?? plural;
+  return emptyState({
+    title: query === "" ? `No ${what}` : `No ${what} match "${query}"`,
+    description: `The library has ${countOf(options.librarySize, itemLabel, plural)}.`,
+    action: { href: `/${module}`, label: `Show all ${plural}` },
+  });
 }
 
 export function libraryListPage(options: LibraryListPageOptions): string {
@@ -282,8 +337,17 @@ export function libraryListPage(options: LibraryListPageOptions): string {
           <td>
             {badge(item.status)}
             {item.missing === undefined || item.missing === 0 ? undefined : (
-              <span class="table__count">· {String(item.missing)} missing</span>
+              <span class="table__count">· {countOf(item.missing, "episode")}</span>
             )}
+            {item.stopped === true ? (
+              <a
+                class="table__failed"
+                href={`/${module}/${String(item.id)}`}
+                aria-label={`${FILE_NOT_LINKED}: ${escapeHtml(item.title)}`}
+              >
+                {stoppedBadge()}
+              </a>
+            ) : undefined}
             {item.failed === true ? (
               <a
                 class="table__failed"
@@ -356,21 +420,10 @@ export function libraryListPage(options: LibraryListPageOptions): string {
       {rows === "" || clients === undefined || noClientReason(clients) === null ? undefined : (
         <div class="mt-4">{noDownloadClientNotice(clients, NO_CLIENT_ID)}</div>
       )}
+      {/* A list that failed to load is not known to be empty. */}
+      {rows === "" && error === null ? libraryEmptyState(options, addLabel) : undefined}
       {rows === ""
-        ? emptyState({
-            title:
-              query !== null && query.trim() !== ""
-                ? `No ${itemLabelPlural} match`
-                : `No ${itemLabelPlural} yet`,
-            description:
-              query !== null && query.trim() !== ""
-                ? `Nothing in ${itemLabelPlural} matches "${query.trim()}".`
-                : `${addLabel} and Cevarr will track ${itemLabelPlural} against your indexers.`,
-            action: {
-              href: `/${module}/add?query=${encodeURIComponent(query ?? "")}&filter=${encodeURIComponent(filter)}`,
-              label: addLabel,
-            },
-          })
+        ? undefined
         : asString(
             <form
               method="post"
@@ -434,7 +487,9 @@ export function libraryListPage(options: LibraryListPageOptions): string {
               </div>
             </form>,
           )}
-      {libraryPagination({ module, filter, query, offset, limit, total })}
+      {rows === "" && offset > 0
+        ? undefined
+        : libraryPagination({ module, filter, query, offset, limit, total })}
     </article>,
   );
 }

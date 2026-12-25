@@ -36,6 +36,8 @@ export interface AppOptions {
   /** With sign-in and the CSRF check in front of every page. */
   readonly auth?: boolean;
   readonly jobs?: JobsBridge;
+  /** Shorter waits for download clients. */
+  readonly timeouts?: Parameters<typeof createDownloadService>[0]["timeouts"];
 }
 
 export interface Page {
@@ -66,6 +68,7 @@ export interface LibraryApp {
   readonly library: LibraryRepository;
   readonly downloads: ReturnType<typeof createDownloadRepository>;
   readonly indexers: ReturnType<typeof createIndexerRegistry>;
+  readonly downloadsService: ReturnType<typeof createDownloadService>;
   readonly insert: (table: string, row: Record<string, string | number | null>) => number;
   readonly addSeries: (title?: string, monitor?: boolean) => number;
   readonly addSeason: (seriesId: number, number: number) => number;
@@ -166,6 +169,7 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
     releases,
     settings,
     logger,
+    timeouts: options.timeouts,
   });
   const context = {
     db,

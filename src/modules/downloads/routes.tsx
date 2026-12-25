@@ -19,15 +19,30 @@ import {
   sinceLabel,
 } from "./display";
 import type { RetryMiss, RetryResult } from "../../core/downloads/service";
-import { listSnapshots, UNDO_TTL_MINUTES } from "../../core/undo";
+import { listSnapshots } from "../../core/undo";
 import { downloadActionWords } from "../../ui/routes/recently-deleted";
 import { downloadOvertaken } from "../../ui/routes/undo-overtaken";
 import { Elysia, type AnyElysia } from "elysia";
-import { asString, badge, cx, emptyState, escapeHtml, formatDateTime } from "../../ui/html";
+import {
+  asString,
+  badge,
+  cx,
+  emptyState,
+  escapeHtml,
+  formatDateTime,
+  UNDO_NOTE,
+} from "../../ui/html";
 import { downloadSubjects, type DownloadSubject } from "../../ui/download-subject";
 import { shellPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
-import { NO_CLIENT_ID, noDownloadClientNotice } from "../../ui/client-notice";
+import {
+  isLastKnown,
+  LAST_KNOWN,
+  NO_CLIENT_ID,
+  noDownloadClientNotice,
+  silentClientNotice,
+} from "../../ui/client-notice";
+import type { SilentClient } from "../../core/downloads/client-health";
 import { readFlash, redirectWithFlash, undoAction } from "../../ui/flash";
 import { icon } from "../../ui/icons";
 import {
@@ -61,6 +76,8 @@ interface QueueRow {
   readonly numPeers: number | null;
   /** Why the row's own client stops a retry or a block; null when it does not. */
   readonly clientMissing: string | null;
+  /** Its client does not answer, so the progress is only as last seen. */
+  readonly lastKnown: boolean;
 }
 
 const QUEUE_STATUSES = new Set(["grabbed", "downloading", "paused", "failed", "completed"]);
@@ -124,6 +141,7 @@ function toQueueRow(
     readonly findItemModule: (itemId: number) => string | null;
     readonly subject: DownloadSubject | undefined;
     readonly clients: readonly DownloadClientRow[];
+    readonly silent: readonly SilentClient[];
     readonly torrentPeers?: { readonly numSeeders: number; readonly numPeers: number };
   },
 ): QueueRow {
@@ -149,6 +167,7 @@ function toQueueRow(
     clientMissing: options.clients.some((client) => client.enabled)
       ? missingClientReason(options.clients, download.downloadClientId)
       : null,
+    lastKnown: isLastKnown(download, options.silent),
   };
 }
 
@@ -207,9 +226,6 @@ function blockOption(download: QueueRow, noClient: boolean): string {
     </div>,
   );
 }
-
-/** The end of a removal: how long it can be taken back. */
-const UNDO_NOTE = `You can undo this for up to ${String(UNDO_TTL_MINUTES)} minutes, until Cevarr restarts.`;
 
 /** What a removal does, said in both confirmations; one paragraph to a line. */
 function removalNote(clientOff: boolean): string {
@@ -407,9 +423,11 @@ function progressCell(download: QueueRow): string {
     tone = " progress--danger";
   } else if (download.status === "completed") {
     tone = " progress--success";
+  } else if (download.lastKnown) {
+    tone = " progress--stale";
   }
   return asString(
-    <div class="flex items-center gap-3">
+    <div class="flex items-center gap-3 flex-wrap">
       <div
         class={`progress${tone}`}
         role="progressbar"
@@ -423,6 +441,13 @@ function progressCell(download: QueueRow): string {
       </div>
       <span class="table__mono" data-field="progress-label">
         {String(percent)}%
+      </span>
+      <span
+        class="table__sub"
+        data-field="last-known"
+        hidden={download.lastKnown ? undefined : true}
+      >
+        {LAST_KNOWN}
       </span>
     </div>,
   );
@@ -819,6 +844,10 @@ function queueHelp(canBlock: boolean): string {
   );
 }
 
+function silentNotice(context: DownloadsDeps): string {
+  return silentClientNotice(context.downloadsService.silentClients(), timezoneOf(context.settings));
+}
+
 function queuePage(options: {
   readonly context: DownloadsDeps;
   readonly downloads: readonly QueueRow[];
@@ -838,6 +867,7 @@ function queuePage(options: {
     <>
       {queueFilterChips({ downloads: options.downloads, filter })}
       {noDownloadClientNotice(options.context.downloads.listDownloadClients(), NO_CLIENT_ID)}
+      <div data-client-notice>{silentNotice(options.context)}</div>
       {queueUndoBand(options.context.downloads, options.offeredUndo)}
       <div class="queue__bar">
         {icon("queue")}
@@ -885,7 +915,7 @@ function queuePage(options: {
   );
 }
 
-function apiPayload(downloads: readonly QueueRow[]): string {
+function apiPayload(downloads: readonly QueueRow[], notice: string): string {
   const summary = counts(downloads);
   return JSON.stringify({
     downloads: downloads.map((download) => ({
@@ -900,7 +930,9 @@ function apiPayload(downloads: readonly QueueRow[]): string {
       attempts: download.attempts,
       numPeers: download.numPeers,
       numSeeders: download.numSeeders,
+      lastKnown: download.lastKnown,
     })),
+    clientNotice: notice,
     counts: summary,
     total: downloads.length,
   });
@@ -934,11 +966,13 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
     const clients = context.downloads.listDownloadClients();
     const peerByHash = await context.downloadsService.peers();
     const subjects = downloadSubjects(context.library, rows);
+    const silent = context.downloadsService.silentClients();
     return rows.map((row) =>
       toQueueRow(row, {
         findItemModule,
         subject: subjects.get(row.id),
         clients,
+        silent,
         torrentPeers: peerByHash.get(row.clientId.toLowerCase()),
       }),
     );
@@ -988,7 +1022,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       return queuePage({ context, downloads: await loadQueue(), filter, offeredUndo });
     })
     .get("/api/queue", async (): Promise<Response> => {
-      const response = new Response(apiPayload(await loadQueue()), {
+      const response = new Response(apiPayload(await loadQueue(), silentNotice(context)), {
         status: 200,
         headers: {
           "content-type": "application/json; charset=utf-8",

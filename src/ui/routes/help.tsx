@@ -87,7 +87,7 @@ const SECTIONS: readonly Section[] = [
     title: "What the words mean",
     body: terms([
       ["Wanted", "Monitored, out, without a file and with nothing on the way."],
-      ["Missing", "Without a file."],
+      ["Missing", "Out, and without a file."],
       ["Not yet released, not yet aired", "Not out yet, so not searched for automatically."],
       ["No air date", "The episode has no known air date."],
       ["Monitored, unmonitored", "Whether Cevarr searches for it."],

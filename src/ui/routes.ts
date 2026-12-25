@@ -1,4 +1,5 @@
 /* eslint-disable import/max-dependencies -- shell routes compose the core services */
+import type { DownloadService } from "../core/downloads/service";
 import type { Elysia, AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../core/core-settings";
@@ -32,7 +33,8 @@ export interface ShellRoutesDeps {
   readonly db: Database;
   readonly logger: Logger;
   readonly settings: SettingsService;
-  readonly downloadsService: Parameters<typeof withUndoRoutes>[1]["downloadsService"];
+  readonly downloadsService: Parameters<typeof withUndoRoutes>[1]["downloadsService"] &
+    Pick<DownloadService, "silentClients">;
   readonly metadata: Parameters<typeof createScanService>[0]["metadata"];
   readonly nav?: readonly NavEntry[];
   readonly modules?: readonly ModuleManifest[];

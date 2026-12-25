@@ -330,10 +330,12 @@ describe("unmonitoring what is wanted", () => {
       expect(await page(path)).not.toContain("unmonitor-wanted");
       expect(wanted).toContain('action="/settings/library/unmonitor-wanted"');
       expect(wanted).toContain(`name="from" value="${module}" type="hidden"`);
-      expect(wanted).toContain(`<option value="${module}" selected>`);
+      expect(wanted).toContain(`<option value="${module}" selected data-confirm-name=`);
+      expect(wanted).toContain('data-confirm="Stop monitoring everything wanted in {module}?"');
       expect(wanted).toContain(
-        'data-confirm="Unmonitor all wanted items in the selected scope? They will no longer be searched for or grabbed until re-monitored."',
+        'data-confirm-detail="They are no longer searched for or grabbed automatically.\nYou can undo this for up to 15 minutes, until Cevarr restarts."',
       );
+      expect(wanted).toContain('data-confirm-name="all libraries"');
     },
   );
 });

@@ -1,5 +1,6 @@
 import type { LibraryRepository } from "../core/library/repository";
 import { isLibraryModule, libraryFor } from "../core/libraries";
+import { UNDO_TTL_MINUTES } from "../core/undo";
 
 export function escapeHtml(value: unknown): string {
   if (value === null || value === undefined) {
@@ -49,7 +50,7 @@ const STATUS_TONES: Record<string, BadgeTone> = {
   grabbed: "info",
   running: "info",
   wanted: "warning",
-  missing: "warning",
+  missing: "neutral",
   pending: "warning",
   paused: "warning",
   skipped: "neutral",
@@ -61,7 +62,10 @@ const STATUS_TONES: Record<string, BadgeTone> = {
 };
 
 /** Statuses a badge or a row words differently from their name. */
-const STATUS_WORDS: Record<string, string> = { upcoming: "not yet released" };
+const STATUS_WORDS: Record<string, string> = {
+  upcoming: "not yet released",
+  missing: "No file",
+};
 
 export function statusWords(status: string): string {
   return STATUS_WORDS[status] ?? status;
@@ -77,6 +81,16 @@ export function badge(status: string, label?: string): string {
       {escapeHtml(label ?? statusWords(status))}
     </span>,
   );
+}
+
+/** How long a change can be taken back. */
+export const UNDO_NOTE = `You can undo this for up to ${String(UNDO_TTL_MINUTES)} minutes, until Cevarr restarts.`;
+
+export const FILE_NOT_LINKED = "File not linked";
+
+/** The mark on a series that is not searched until a file is linked. */
+export function stoppedBadge(): string {
+  return badge("paused", FILE_NOT_LINKED);
 }
 
 export function moduleLabel(module: string | null): string {

@@ -106,9 +106,13 @@ describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
     const response = await getHtml(app, "/settings?section=blocklist");
     expect(response.status).toBe(200);
     const html = await response.text();
+    expect(html).toContain('data-confirm="Unblock releases blocked more than {days} ago?"');
     expect(html).toContain(
-      'data-confirm="Prune releases blocked before the number of days entered? They are unblocked, and this cannot be undone."',
+      'data-confirm-detail="They can be grabbed again. This cannot be undone."',
     );
+    expect(html).toContain('data-confirm-unit="day"');
+    expect(html).toContain("Unblock old releases");
+    expect(html).not.toContain("Prune");
   });
 
   test("unmonitoring returns to the wanted list it was pressed on", async () => {

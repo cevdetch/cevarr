@@ -29,6 +29,15 @@ export type ItemStatus = "available" | "downloading" | "wanted" | "missing" | "u
 export interface ItemStanding {
   readonly status: ItemStatus;
   readonly missing: number;
+  /** A monitored series that a file which cannot be placed keeps from being searched. */
+  readonly stopped: boolean;
+}
+
+export interface StoppedSeries {
+  readonly itemId: number;
+  readonly title: string;
+  /** The files that cannot be placed. */
+  readonly files: readonly number[];
 }
 
 /** A movie or album (episodeId null), or an episode. */
@@ -300,6 +309,7 @@ export type DownloadScope =
 /** A download an item page has something to say about. */
 export interface ItemDownload {
   readonly id: number;
+  readonly downloadClientId: number | null;
   readonly status: string;
   readonly releaseTitle: string;
   readonly progress: number;
@@ -319,6 +329,8 @@ export interface Wanted {
   readonly statuses: (itemIds: readonly number[]) => ReadonlyMap<number, ItemStatus>;
   /** The status of each item with the number of episodes, or whole items, it is missing. */
   readonly standings: (itemIds: readonly number[]) => ReadonlyMap<number, ItemStanding>;
+  /** The monitored series of these libraries that have a file which cannot be placed, by title. */
+  readonly stoppedSeries: (modules: readonly LibraryModule[]) => readonly StoppedSeries[];
   /** State of every episode and whole item, monitored or not, as of the given day. */
   readonly releaseStates: (itemIds: readonly number[], today: string) => ReleaseStates;
   /** Which files each episode of a series has. */
@@ -659,6 +671,10 @@ function standingOfSeries(item: LoadedItem, series: Series, today: string): Stan
   return { missing, arriving, replaceable, unplaced: null };
 }
 
+function isStopped(item: LoadedItem, { unplaced }: Standing): boolean {
+  return item.monitor && unplaced !== null;
+}
+
 function wholeState(item: LoadedItem, today: string): ReleaseState {
   const { files, inFlight } = item;
   if (files.length > 0) {
@@ -857,6 +873,7 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
 
 interface DownloadStanding extends InFlight {
   readonly id: number;
+  readonly downloadClientId: number | null;
   readonly itemId: number;
   readonly status: string;
   readonly progress: number;
@@ -944,7 +961,8 @@ function itemDownloads(
     db
       .query<DownloadStanding, [string]>(
         `SELECT id, item_id AS itemId, episode_id AS episodeId, release_title AS releaseTitle,
-                status, progress, COALESCE(error, '') AS error
+                status, progress, COALESCE(error, '') AS error,
+                download_client_id AS downloadClientId
          FROM downloads WHERE item_id IN ${LISTED} ORDER BY id DESC`,
       )
       .all(JSON.stringify(itemIds)),
@@ -991,6 +1009,7 @@ function itemDownloads(
               ofItem.map((row): ItemDownload => ({
                 id: row.id,
                 status: row.status,
+                downloadClientId: row.downloadClientId,
                 releaseTitle: row.releaseTitle,
                 progress: row.progress,
                 error: explained.get(row.id) ?? row.error,
@@ -1041,7 +1060,11 @@ export function createWanted(options: {
         const current = standing(item, today);
         return [
           item.id,
-          { status: statusOf(item, current, today), missing: current.missing.length },
+          {
+            status: statusOf(item, current, today),
+            missing: current.missing.length,
+            stopped: isStopped(item, current),
+          },
         ];
       }),
     );
@@ -1086,6 +1109,33 @@ export function createWanted(options: {
   }
 
   return {
+    stoppedSeries(modules): readonly StoppedSeries[] {
+      const rows = db
+        .query<{ id: number; title: string }, [string]>(
+          `SELECT id, title FROM items WHERE monitor = 1 AND module IN ${LISTED}
+           ORDER BY sort_title, id`,
+        )
+        .all(
+          JSON.stringify(modules.filter((module) => libraryFor(module).wantedAs === "episodes")),
+        );
+      const loaded = new Map(
+        loadItems(
+          db,
+          rows.map((row) => row.id),
+        ).map((item) => [item.id, item]),
+      );
+      return rows.flatMap(({ id, title }) => {
+        const item = loaded.get(id);
+        if (item === undefined || item.series === null) {
+          return [];
+        }
+        const { unplaced } = heldFiles(item.files, item.series);
+        return unplaced.length === 0
+          ? []
+          : [{ itemId: id, title, files: unplaced.map((file) => file.id) }];
+      });
+    },
+
     downloads: (itemIds) => itemDownloads({ db, downloads }, itemIds, todayFor(settings, now())),
     seriesFiles(itemId): SeriesFiles {
       const [item] = loadItems(db, [itemId]);
