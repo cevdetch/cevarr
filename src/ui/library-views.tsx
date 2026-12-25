@@ -14,9 +14,11 @@ import {
 } from "./html";
 import type { Crumb } from "./layout";
 import { releaseFactFields } from "./release-facts";
-import { LIBRARY_MODULES, libraryFor, type LibraryModule } from "../core/libraries";
+import { LIBRARY_MODULES, libraryFor } from "../core/libraries";
+import type { LibraryModule } from "../core/libraries";
 import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "./client-notice";
-import { type DownloadClientRow, NO_CLIENT, noClientReason } from "../core/downloads/types";
+import { NO_CLIENT, noClientReason } from "../core/downloads/types";
+import type { DownloadClientRow } from "../core/downloads/types";
 import { sinceLabel } from "../modules/downloads/display";
 import { REASON_BLOCKLISTED } from "../core/releases";
 import { indexerFailureSentence, PRESS_QUERY_LIMIT } from "../core/search-and-grab";

@@ -1,4 +1,5 @@
-import { libraryFor, type LibraryModule } from "../../core/libraries";
+import { libraryFor } from "../../core/libraries";
+import type { LibraryModule } from "../../core/libraries";
 import type { LastSearches } from "../../core/search-outcomes";
 import type { WantedEntry } from "../../core/wanted-list";
 import {
@@ -16,9 +17,9 @@ import {
   emptyState,
   episodeCode,
   episodeHref,
-  manualSearchHref,
   escapeHtml,
   formatDate,
+  manualSearchHref,
   UNDO_NOTE,
 } from "../html";
 import { episodeSearchText, lastSearchText } from "../search-outcome";

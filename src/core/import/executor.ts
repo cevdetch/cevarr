@@ -4,7 +4,9 @@ import type { Database } from "bun:sqlite";
 import type { ItemRow, LibraryRepository } from "../library/repository";
 import type { DownloadRepository } from "../downloads/types";
 import type { ImportedFile, ImportMode, MediaFileRow } from "./types";
-import type { Placement, PlacementPlan } from "./planner";
+import type { Placement, PlacementPlan, Sidecar } from "./planner";
+import { clearJournal, noteStaged, pruneJournal } from "./journal";
+import type { Owner } from "./journal";
 import { createMediaFilesRepository } from "./repository";
 import type { MediaFilesRepository } from "./repository";
 import { isPresent, replaceRule } from "./replaceable";
@@ -129,6 +131,47 @@ async function stageFile(
   };
 }
 
+/** Write a sidecar beside its destination under a temporary name. */
+async function stageSidecar(
+  fs: ImportFs,
+  { destinationPath, write }: Sidecar,
+): Promise<StagedFile> {
+  ensureDirectory(fs, destinationPath.slice(0, destinationPath.lastIndexOf("/")));
+  const tempPath = `${destinationPath}.cevarr-tmp-${crypto.randomUUID()}`;
+  try {
+    await write(tempPath);
+  } catch (error) {
+    discardFile(fs, tempPath);
+    throw new Error(`Failed to write ${destinationPath}`, { cause: error });
+  }
+  return {
+    sourcePath: destinationPath,
+    destinationPath,
+    tempPath,
+    mode: "copy",
+    copyReason: null,
+  };
+}
+
+/** Hands over every file as soon as it is staged, so that those before an error are known. */
+async function stagePlan(
+  fs: ImportFs,
+  plan: PlacementPlan,
+  keep: {
+    readonly sidecar: (file: StagedFile) => void;
+    readonly file: (file: StagedFile) => void;
+  },
+): Promise<void> {
+  for (const sidecar of plan.sidecars ?? []) {
+    // eslint-disable-next-line eslint/no-await-in-loop -- small files, one after the other
+    keep.sidecar(await stageSidecar(fs, sidecar));
+  }
+  for (const placement of plan.placements) {
+    // eslint-disable-next-line eslint/no-await-in-loop -- one copy at a time is easier on the disk
+    keep.file(await stageFile(fs, placement));
+  }
+}
+
 function discardStaged(fs: ImportFs, files: readonly StagedFile[]): void {
   for (const { tempPath } of files) {
     if (tempPath !== null) {
@@ -168,6 +211,46 @@ function placeAll(fs: ImportFs, files: readonly StagedFile[]): void {
         fs.rename(destinationPath, sourcePath);
       }
     }
+    throw error;
+  }
+}
+
+/** Nothing is awaited from the plan's last look to the placed files. */
+function placePlan(
+  fs: ImportFs,
+  plan: PlacementPlan,
+  {
+    sidecars,
+    staged,
+    owner,
+  }: {
+    readonly sidecars: readonly StagedFile[];
+    readonly staged: readonly StagedFile[];
+    readonly owner: Owner;
+  },
+): void {
+  const kept = plan.recheck?.() ?? new Set<string>();
+  discardStaged(
+    fs,
+    sidecars.filter((file) => kept.has(file.destinationPath)),
+  );
+  const placing = [...sidecars.filter((file) => !kept.has(file.destinationPath)), ...staged];
+  const { journal } = plan;
+  if (journal === undefined) {
+    placeAll(fs, placing);
+    return;
+  }
+  noteStaged(
+    journal,
+    owner,
+    placing.flatMap(({ tempPath, destinationPath }) =>
+      tempPath === null ? [] : [{ tempPath, destinationPath }],
+    ),
+  );
+  try {
+    placeAll(fs, placing);
+  } catch (error) {
+    pruneJournal(journal);
     throw error;
   }
 }
@@ -230,6 +313,10 @@ function assertDestinationsFree(
   }
 }
 
+function ownerOf(downloads: DownloadRepository, item: number, download: number): Owner {
+  return { item, download, grabbed: downloads.findDownload(download)?.grabbedAt ?? "" };
+}
+
 /** Copying takes time, in which the download or its item can be removed. */
 function assertStillWanted(options: ExecutePlanOptions): void {
   const { downloads, library, item, downloadId } = options;
@@ -260,17 +347,24 @@ export async function executePlan(
   });
   assertDestinationsFree(plan, item.id, { mediaFiles, rule });
 
+  const owner = ownerOf(downloads, item.id, downloadId);
+  const sidecars: StagedFile[] = [];
   const staged: StagedFile[] = [];
   try {
-    for (const placement of plan.placements) {
-      // eslint-disable-next-line eslint/no-await-in-loop -- one copy at a time is easier on the disk
-      staged.push(await stageFile(fs, placement));
-    }
+    await stagePlan(fs, plan, {
+      sidecar: (file) => {
+        sidecars.push(file);
+      },
+      file: (file) => {
+        staged.push(file);
+      },
+    });
     assertStillWanted(options);
     assertDestinationsFree(plan, item.id, { mediaFiles, rule });
-    placeAll(fs, staged);
+    placePlan(fs, plan, { sidecars, staged, owner });
   } catch (error) {
-    discardStaged(fs, staged);
+    discardStaged(fs, [...sidecars, ...staged]);
+    plan.discard?.();
     throw error;
   }
   const usedMode = staged.find((file) => file.mode !== mode)?.mode ?? mode;
@@ -346,6 +440,11 @@ export async function executePlan(
     }
     return { createdMediaFiles: created, superseded: replaced };
   })();
+
+  // The rows say now whose the files are.
+  if (plan.journal !== undefined) {
+    clearJournal(plan.journal, owner);
+  }
 
   // A moved file that was copied keeps its source until the rows are committed.
   for (const { sourcePath, destinationPath, tempPath, mode: stagedAs } of staged) {

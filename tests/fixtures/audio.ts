@@ -130,14 +130,17 @@ function atom(name: string, ...parts: (Uint8Array | readonly number[])[]): Uint8
   return join(uint(body.length + 8, 4), id, body);
 }
 
-/** An M4A file with one AAC track of one empty sample and no tags. */
-export function m4a(seconds = 1): Uint8Array {
+/**
+ * An M4A file with one AAC track of one empty sample and no tags. Protected
+ * files name their sample entry differently.
+ */
+export function m4a(seconds = 1, codec = "mp4a"): Uint8Array {
   const rate = 44_100;
   const length = uint(Math.round(seconds * rate), 4);
   const times = join(uint(0, 12), uint(rate, 4), length);
   const brand = atom("ftyp", ascii("M4A "), uint(0, 4), ascii("M4A isom"));
   const entry = atom(
-    "mp4a",
+    codec,
     uint(0, 6),
     uint(1, 2),
     uint(0, 8),

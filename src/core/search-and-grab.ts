@@ -8,12 +8,15 @@ import { TorrentRejectedError } from "./downloads/qbittorrent";
 import { noClientReason } from "./downloads/types";
 import { readFileLanguages } from "./import/file-languages";
 import type { Release } from "./indexers/types";
-import { isLibraryModule, libraryFor, type LibraryModule } from "./libraries";
+import { isLibraryModule, libraryFor } from "./libraries";
+import type { LibraryModule } from "./libraries";
 import type { ItemRow } from "./library/repository";
 import type { ModuleContext } from "./modules";
 import { episodeWords, seasonWords } from "./releases/episode-words";
-import { type GrabPlan, type PlannedGrab, releaseGuid } from "./releases/grab-decision";
-import { createWanted, type GrabTarget, type ReleaseState } from "./releases/wanted";
+import { releaseGuid } from "./releases/grab-decision";
+import type { GrabPlan, PlannedGrab } from "./releases/grab-decision";
+import { createWanted } from "./releases/wanted";
+import type { GrabTarget, ReleaseState } from "./releases/wanted";
 import { recordSearch } from "./search-outcomes";
 
 /** Series with more wanted episodes are searched once by title. */

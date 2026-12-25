@@ -11,18 +11,18 @@ import {
   createLogger,
   createReleasesRepository,
   createSettingsService,
-  type LibraryModule,
   libraryFor,
-  type LibraryRepository,
   runMigrations,
 } from "../../src/core";
+import type { LibraryModule, LibraryRepository } from "../../src/core";
 import { breadcrumbs } from "../fixtures/breadcrumbs";
 import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { AlreadyGrabbedError } from "../../src/core/downloads/already-grabbed-error";
 import { importPages, itemPages } from "../../src/ui/item-pages";
 import { readFlash } from "../../src/ui/flash";
 import { libraryListPage } from "../../src/ui/library-views";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { seedAlbum } from "../fixtures/music";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { discardLogLine } from "../fixtures/logs";

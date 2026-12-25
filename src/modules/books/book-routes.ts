@@ -7,6 +7,7 @@ import type { AnyElysia } from "elysia";
 import { BOOK_SOURCE } from "../../core/books/repository";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { BookRow } from "../../core/books/repository";
+import { blockedImports } from "../../core/downloads/blocked-import";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { createWanted } from "../../core/releases/wanted";
 import { redirectWithFlash } from "../../ui/flash";
@@ -58,6 +59,8 @@ function addedFormats({ context, service }: BookRoutesDeps, book: BookRow): read
         folder: folder?.path ?? null,
         query: grabDecision.queries(item, "")[0] ?? item.title,
         downloads: downloads.get(itemId) ?? [],
+        waiting: context.downloads.listDownloads({ itemId, status: "completed" }),
+        blocked: blockedImports(context.downloads, itemId),
       },
     ];
   });

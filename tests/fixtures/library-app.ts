@@ -22,6 +22,8 @@ import type { LibraryRepository } from "../../src/core/library/repository";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import type { BookSources } from "../../src/core/books/client";
 import type { BookCovers } from "../../src/core/books/covers";
+import { createBooksRepository } from "../../src/core/books/repository";
+import { createBookImporter } from "../../src/core/import/books/importer";
 import { APP_SETTINGS } from "../../src/core/settings";
 import { ALL_MODULES } from "../../src/modules";
 import { withShellRoutes } from "../../src/ui/routes";
@@ -168,8 +170,16 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
   const library = createLibraryRepository(db);
   const releases = createReleasesRepository(db);
   const downloads = createDownloadRepository(db);
+  const importPipeline = createImportPipeline({
+    db,
+    downloads,
+    library,
+    settings,
+    books: createBookImporter({ db, books: createBooksRepository(db), covers: options.bookCovers }),
+  });
   const downloadsService = createDownloadService({
     db,
+    importPipeline,
     downloads,
     library,
     releases,
@@ -189,7 +199,7 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
     config: loadConfig({ cwd: directory, env: { CEVARR_DATA_DIR: "." } }),
     metadata: createTmdbClient({ db, settings, logger }),
     indexers: createIndexerRegistry(db, logger, settings),
-    importPipeline: createImportPipeline({ db, downloads, library, settings }),
+    importPipeline,
     seenReleases: createSeenReleases(db),
     bookSources: options.bookSources,
     bookCovers: options.bookCovers,

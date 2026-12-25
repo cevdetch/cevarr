@@ -7,7 +7,7 @@ import { errorPage } from "../../src/ui/routes/responses";
 const allNav = ALL_MODULES.flatMap((module) => module.nav);
 
 function navHtml(html: string): string {
-  return /<nav class="nav"[^>]*>(?<nav>[\s\S]*?)<\/nav>/u.exec(html)?.groups?.["nav"] ?? "";
+  return /<nav class="nav"[^>]*>(?<nav>[\s\S]*?)<\/nav>/u.exec(html)?.groups?.nav ?? "";
 }
 
 /** Each group's heading and the labels of the list it names. */
@@ -17,9 +17,9 @@ function groups(html: string): Record<string, string[]> {
   );
   return Object.fromEntries(
     [...found].map((match) => [
-      match.groups?.["heading"] ?? "",
-      [...(match.groups?.["list"] ?? "").matchAll(/class="nav__text">(?<text>[^<]*)</gu)].map(
-        (text) => text.groups?.["text"] ?? "",
+      match.groups?.heading ?? "",
+      [...(match.groups?.list ?? "").matchAll(/class="nav__text">(?<text>[^<]*)</gu)].map(
+        (text) => text.groups?.text ?? "",
       ),
     ]),
   );
@@ -27,7 +27,7 @@ function groups(html: string): Record<string, string[]> {
 
 function current(html: string): string[] {
   return [...navHtml(html).matchAll(/href="(?<href>[^"]*)"\s+aria-current="page"/gu)].map(
-    (match) => match.groups?.["href"] ?? "",
+    (match) => match.groups?.href ?? "",
   );
 }
 

@@ -4,6 +4,7 @@ import { Elysia } from "elysia";
 import type { AnyElysia } from "elysia";
 import { AlreadyGrabbedError } from "../core/downloads/already-grabbed-error";
 import { isAlreadyGrabbed } from "../core/downloads/service";
+import { ConfirmableImportError } from "../core/import/audio/confirmable-import-error";
 import { createMediaFilesRepository } from "../core/import/repository";
 import { betterFileOnDisk, BetterFilesError, leftOutSentence } from "../core/import/worse-files";
 import type { Release } from "../core/indexers/types";
@@ -26,6 +27,7 @@ import {
 import type { SearchAndGrabDeps } from "../core/search-and-grab";
 import { noClientReason } from "../core/downloads/types";
 import { registerSnapshot } from "../core/undo";
+import { confirmImportPage } from "./confirm-import";
 import { redirectWithFlash, undoAction } from "./flash";
 import { asString, escapeHtml, formatBytes, STALE_SELECTION } from "./html";
 import { chosenId, libraryChoices } from "./library-choices";
@@ -1108,11 +1110,50 @@ export function searchAndGrabPages(
   );
 }
 
-/** Imports a finished download by hand, for libraries whose files are videos. */
-export function importPages(context: ItemPagesDeps, module: LibraryModule): AnyElysia {
+interface ImportAnswers {
+  readonly replaceBetter: boolean;
+  /** The question about better files was answered. */
+  readonly asked: boolean;
+  readonly confirmed: boolean;
+}
+
+/** The page that asks about a refused import; null when no answer could change it. */
+function importQuestion(
+  error: unknown,
+  { replaceBetter, asked, confirmed }: ImportAnswers,
+  question: Omit<Parameters<typeof confirmImportPage>[0], "reason">,
+): string | null {
+  const { fields } = question;
+  if (error instanceof ConfirmableImportError && !confirmed) {
+    const kept: typeof fields = replaceBetter ? [["replaceBetter", "on"]] : [];
+    return confirmImportPage({
+      ...question,
+      reason: error.message,
+      fields: [...fields, ...kept],
+    });
+  }
+  if (error instanceof BetterFilesError && !asked) {
+    const kept: typeof fields = confirmed ? [["confirmed", "on"]] : [];
+    return replaceBetterPage({
+      ...question,
+      reason: error.message,
+      fields: [...fields, ...kept],
+      required: error.leftOut === error.total,
+    });
+  }
+  return null;
+}
+
+/** Imports a finished download by hand. */
+export function importPages(
+  context: ItemPagesDeps,
+  module: LibraryModule,
+  { trail }: Pick<ItemPageOptions, "trail"> = {},
+): AnyElysia {
   const { settings, logger, downloads } = context;
   const { basePath } = libraryFor(module);
   const find = finder(context, module);
+  const trailOf = (item: ItemRow): Crumb[] => trail?.(item) ?? itemTrail(module, item);
 
   function show(item: ItemRow, error: string | null, status = 200): Response {
     const body = libraryImportFormPage({
@@ -1122,7 +1163,7 @@ export function importPages(context: ItemPagesDeps, module: LibraryModule): AnyE
       downloads: downloads.listDownloads({ itemId: item.id, status: "completed" }),
       error,
     });
-    return page({ settings }, body, "Import", basePath, status, undefined, itemTrail(module, item));
+    return page({ settings }, body, "Import", basePath, status, undefined, trailOf(item));
   }
 
   return new Elysia()
@@ -1145,40 +1186,37 @@ export function importPages(context: ItemPagesDeps, module: LibraryModule): AnyE
         return show(item, "Enter the path of the downloaded files.", 400);
       }
       const asked = formValue(form, "asked") === "1";
+      const replaceBetter = formValue(form, "replaceBetter") === "on";
+      const confirmed = formValue(form, "confirmed") === "on";
       let leftOut = 0;
       try {
         // A copy can take longer than the server keeps a silent request open.
         server?.timeout(request, 0);
         ({ leftOut } = await context.downloadsService.importDownload(download.id, {
           sourcePath,
-          replaceBetter: formValue(form, "replaceBetter") === "on",
+          replaceBetter,
           askFirst: !asked,
+          confirmed,
         }));
       } catch (error) {
-        if (error instanceof BetterFilesError && !asked) {
-          const base = itemPath(module, item.id);
-          const body = replaceBetterPage({
+        const base = itemPath(module, item.id);
+        const question = importQuestion(
+          error,
+          { replaceBetter, asked, confirmed },
+          {
             heading: `Manual import — ${item.title}`,
             releaseTitle: download.releaseTitle,
-            reason: error.message,
             action: `${base}/import`,
             fields: [
               ["downloadId", String(download.id)],
               ["sourcePath", sourcePath],
             ],
-            required: error.leftOut === error.total,
             backHref: base,
             backLabel: `Back to ${libraryFor(module).noun}`,
-          });
-          return page(
-            { settings },
-            body,
-            "Import",
-            basePath,
-            200,
-            undefined,
-            itemTrail(module, item),
-          );
+          },
+        );
+        if (question !== null) {
+          return page({ settings }, question, "Import", basePath, 200, undefined, trailOf(item));
         }
         logger.error("import failed", { module, itemId: item.id, error: messageOf(error) });
         return show(item, `Import failed: ${messageOf(error)}`);

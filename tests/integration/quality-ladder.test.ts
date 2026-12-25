@@ -6,11 +6,12 @@ import {
   createReleasesRepository,
   createSettingsService,
   runMigrations,
-  type QualityProfile,
 } from "../../src/core";
+import type { QualityProfile } from "../../src/core";
 import { qualityName } from "../../src/core/releases/known-qualities";
 import { withSettingsRoutes } from "../../src/ui/routes/settings-routes";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { discardLogLine } from "../fixtures/logs";
 import { loadCoreMigrations } from "../fixtures/migrations";
 
@@ -376,8 +377,8 @@ describe("saving an edited quality profile", () => {
 function rows(html: string): { readonly note: string; readonly line: boolean }[] {
   return (html.match(/<li class="order__row">[\s\S]*?<\/li>/gu) ?? []).map((row) => ({
     note:
-      /<span class="order__note" data-below(?![^>]* hidden)[^>]*>(?<text>[^<]*)</u.exec(row)
-        ?.groups?.["text"] ?? "",
+      /<span class="order__note" data-below(?![^>]* hidden)[^>]*>(?<text>[^<]*)</u.exec(row)?.groups
+        ?.text ?? "",
     line: /<span class="order__line" data-line(?![^>]* hidden)[^>]*>\s*Quality cutoff/u.test(row),
   }));
 }
@@ -491,10 +492,8 @@ describe("choosing the cutoff on the list", () => {
 function leftOut(html: string): [string, string[]][] {
   const groups = html.match(/<div class="order__group">[\s\S]*?<\/div>/gu) ?? [];
   return groups.map((group) => [
-    /<h4[^>]*>\s*(?<title>[^<]*?)\s*<\/h4>/u.exec(group)?.groups?.["title"] ?? "",
-    [...group.matchAll(/value="add:(?<name>[^"]*)"/gu)].map(
-      (match) => match.groups?.["name"] ?? "",
-    ),
+    /<h4[^>]*>\s*(?<title>[^<]*?)\s*<\/h4>/u.exec(group)?.groups?.title ?? "",
+    [...group.matchAll(/value="add:(?<name>[^"]*)"/gu)].map((match) => match.groups?.name ?? ""),
   ]);
 }
 
@@ -612,6 +611,6 @@ describe("the quality profile editor page", () => {
     expect(html).toContain('<a class="page-head__help" href="/help#decides">');
     const styles = await Bun.file("public/css/app.css").text();
     const rule = /html:has\(\.form__actions--sticky\) \{(?<body>[^}]*)\}/u.exec(styles);
-    expect(rule?.groups?.["body"]).toContain("scroll-padding-top: calc(var(--topbar-height)");
+    expect(rule?.groups?.body).toContain("scroll-padding-top: calc(var(--topbar-height)");
   });
 });

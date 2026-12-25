@@ -18,19 +18,23 @@ const SAMPLE_RATE = /(?<![\d.])\d{1,3}(?:\.\d+)? ?khz/giu;
 
 function tidy(title: string): string {
   // Some indexers escape twice, and some drop the "&#" of an escaped apostrophe.
-  return decodeEntities(decodeEntities(title))
-    .replaceAll("_", " ")
-    .replaceAll(/ +039 +s\b/gu, "s")
-    .replaceAll(/\b039\b/gu, " ")
-    .replaceAll(/(?<=\p{L})['’‘ʼ`´](?=\p{L})/gu, "")
-    .replaceAll(/(?<=\p{L}{2}) s(?![\p{L}\p{N}])/gu, "s")
-    .replaceAll("ı", "i");
+  return (
+    decodeEntities(decodeEntities(title))
+      .replaceAll("_", " ")
+      // Only from the first space of a run, or a long run is read over and over.
+      .replaceAll(/(?<! ) +039 +s\b/gu, "s")
+      .replaceAll(/\b039\b/gu, " ")
+      .replaceAll(/(?<=\p{L})['’‘ʼ`´](?=\p{L})/gu, "")
+      .replaceAll(/(?<=\p{L}{2}) s(?![\p{L}\p{N}])/gu, "s")
+      .replaceAll("ı", "i")
+  );
 }
 
 function isCutOff(text: string): boolean {
   const opened = text.match(/[([{]/gu)?.length ?? 0;
   const closed = text.match(/[)\]}]/gu)?.length ?? 0;
-  return /(?:\.{2,}|…)\s*$/u.test(text) || opened > closed;
+  const end = text.trimEnd();
+  return end.endsWith("..") || end.endsWith("…") || opened > closed;
 }
 
 export function readTitle(title: string): Reading {

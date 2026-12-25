@@ -5,7 +5,8 @@ import { todayFor } from "../day";
 import { createDownloadRepository } from "../downloads/repository";
 import type { DownloadRepository, DownloadRow } from "../downloads/types";
 import type { MediaFileRow } from "../import/types";
-import { isLibraryModule, LIBRARY_MODULES, libraryFor, type LibraryModule } from "../libraries";
+import { isLibraryModule, LIBRARY_MODULES, libraryFor } from "../libraries";
+import type { LibraryModule } from "../libraries";
 import type { EpisodeRow, ItemRow, LibraryRepository } from "../library/repository";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
@@ -889,7 +890,7 @@ function scopeOf(row: InFlight, series: Series | null): DownloadScope {
     return { kind: "item" };
   }
   const named = row.episodeId === null ? namedEpisodes(row.releaseTitle) : null;
-  if (named !== null && named.episodes.length === 0) {
+  if (named?.episodes.length === 0) {
     return { kind: "season", season: named.season };
   }
   const covered = coveredEpisodes([row], series);
@@ -940,7 +941,7 @@ function stillFailed(
     return files.length === 0 && answers.length === 0;
   }
   const covered = coveredEpisodes([failed], series);
-  if (covered !== null && covered.size === 0) {
+  if (covered?.size === 0) {
     return answers.every((row) => row.releaseTitle !== failed.releaseTitle);
   }
   // A release of a season or of the whole series holds only what had aired.

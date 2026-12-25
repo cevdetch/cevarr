@@ -18,3 +18,5 @@ extend-ignore-re = ["\\\\p\\{[A-Za-z_=]+\\}"]
 brazillian = "brazillian"
 # The ending of the file that holds the metadata of a book.
 opf = "opf"
+# German for "author", in the names of parts of an audiobook.
+autor = "autor"

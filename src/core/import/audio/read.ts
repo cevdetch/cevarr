@@ -18,6 +18,7 @@ export interface AudioTags {
   readonly artist: string | null;
   readonly album: string | null;
   readonly albumArtist: string | null;
+  readonly composer?: string | null;
   readonly track: number | null;
   readonly trackTotal: number | null;
   readonly disc: number | null;
@@ -40,6 +41,8 @@ export interface AudioFile {
   readonly tags: AudioTags;
   /** Numbers in `tags` that come from the folder or file name, not from a tag. */
   readonly fromName: { readonly track: boolean; readonly disc: boolean };
+  /** The audio is encrypted and only plays with a key. */
+  readonly locked?: boolean;
   /** Why the file could not be decoded; format and tags are then empty. */
   readonly error: string | null;
 }
@@ -117,6 +120,7 @@ function tagsOf(metadata: IAudioMetadata): AudioTags {
     artist: text(common.artist),
     album: text(common.album),
     albumArtist: text(common.albumArtist),
+    composer: text(common.composers?.join(", ")),
     track: positive(common.trackNumber),
     trackTotal: positive(common.trackTotal),
     disc: positive(common.discNumber),
@@ -143,6 +147,9 @@ function formatOf(metadata: IAudioMetadata): AudioFormat {
   };
 }
 
+/** MP4 sample entries of protected audio, whatever the file is called. */
+const LOCKED_CODECS: ReadonlySet<string> = new Set(["drms", "aavd", "aavx"]);
+
 /** Parses without holding the audio or the pictures in memory. */
 async function parse(path: string): Promise<IAudioMetadata> {
   const metadata = await parseFile(path, { skipCovers: true });
@@ -165,11 +172,13 @@ export async function readAudio(path: string): Promise<AudioFile> {
   let format = NO_FORMAT;
   let tags = NO_TAGS;
   let error: string | null = null;
+  let locked = false;
   try {
     ({ size } = await stat(path));
     const metadata = await parse(path);
     format = formatOf(metadata);
     tags = tagsOf(metadata);
+    locked = metadata.format.trackInfo.some((track) => LOCKED_CODECS.has(track.codecId ?? ""));
   } catch (error_) {
     error = error_ instanceof Error ? error_.message : String(error_);
   }
@@ -188,6 +197,7 @@ export async function readAudio(path: string): Promise<AudioFile> {
       track: tags.track === null && track !== null,
       disc: tags.disc === null && disc !== null,
     },
+    locked,
     error,
   };
 }

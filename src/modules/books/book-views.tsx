@@ -1,4 +1,5 @@
 import type { BookFormat, BookRow } from "../../core/books/repository";
+import type { BlockedImport } from "../../core/downloads/blocked-import";
 import type { DownloadClientRow } from "../../core/downloads/types";
 import type { ItemRow } from "../../core/library/repository";
 import type { ItemStatus } from "../../core/releases/wanted";
@@ -8,6 +9,9 @@ import { downloadsBlock } from "../../ui/downloads-block";
 import type { DownloadsBlockOptions } from "../../ui/downloads-block";
 import { asString, badge, escapeHtml, formatBytes, manualSearchHref } from "../../ui/html";
 import { librarySectionHead } from "../../ui/library-views";
+import { waitingImports } from "../../ui/search-outcome";
+// eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
+import type { WaitingImport } from "../../ui/search-outcome";
 import {
   checkbox,
   cover,
@@ -40,6 +44,9 @@ export interface AddedFormat {
   /** The words a manual search starts with. */
   readonly query: string;
   readonly downloads: Parameters<typeof downloadsBlock>[0];
+  readonly waiting: readonly WaitingImport[];
+  /** Why the import of a finished download was refused. */
+  readonly blocked: readonly BlockedImport[];
 }
 
 export interface BookPageOptions {
@@ -161,6 +168,7 @@ function actions(book: BookRow, entry: AddedFormat): string {
 
 function addedSection(options: BookPageOptions, entry: AddedFormat): string {
   const { book, clients, silent, timezone } = options;
+  const { item, waiting, blocked } = entry;
   const failed = entry.downloads.some(({ status }) => status === "failed");
   return [
     asString(
@@ -183,6 +191,7 @@ function addedSection(options: BookPageOptions, entry: AddedFormat): string {
         {actions(book, entry)}
       </article>,
     ),
+    waitingImports(waiting, blocked, `/${item.module}/${String(item.id)}/import`),
     downloadsBlock(entry.downloads, { clients, silent, timezone }),
   ].join("");
 }

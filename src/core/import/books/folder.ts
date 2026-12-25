@@ -1,0 +1,128 @@
+import type { Database } from "bun:sqlite";
+import { lstatSync } from "node:fs";
+import path from "node:path";
+import { ImportWaitsError } from "../audio/album";
+import { isJournaled } from "../journal";
+import { apartPaths } from "./layout";
+import { namesIn } from "./sidecars";
+
+/** Where a book goes, so that it shares its folder with no other book and no file of the user's. */
+
+/** The item and the other format of its book, which may share the folder. */
+function itemsOfBook(db: Readonly<Database>, itemId: number): ReadonlySet<number> {
+  const rows = db
+    .query<{ id: number }, [number]>(
+      `SELECT item_id AS id FROM book_items
+       WHERE book_id = (SELECT book_id FROM book_items WHERE item_id = ?)`,
+    )
+    .all(itemId);
+  return new Set([itemId, ...rows.map((row) => row.id)]);
+}
+
+interface Others {
+  /** Another book has files right in the folder. */
+  readonly here: boolean;
+  /** One of the two folders would be inside the other. */
+  readonly nested: boolean;
+}
+
+function othersAround(
+  db: Readonly<Database>,
+  itemId: number,
+  { folder, root }: { readonly folder: string; readonly root: string },
+): Others {
+  // Everything under the author's folder; "0" is the character after "/".
+  const top = path.join(root, path.relative(root, folder).split(path.sep)[0] ?? "");
+  const own = itemsOfBook(db, itemId);
+  const folders = db
+    .query<{ id: number; path: string }, [string, string]>(
+      "SELECT item_id AS id, path FROM media_files WHERE path >= ? AND path < ?",
+    )
+    .all(`${top}/`, `${top}0`)
+    .filter((row) => !own.has(row.id))
+    .map((row) => path.dirname(row.path));
+  return {
+    here: folders.includes(folder),
+    nested: folders.some(
+      (other) => other.startsWith(`${folder}/`) || folder.startsWith(`${other}/`),
+    ),
+  };
+}
+
+export interface FolderWanted {
+  readonly itemId: number;
+  readonly root: string;
+  readonly title: string;
+  readonly year: number | null;
+}
+
+/** The paths from the root for the book's files: the usual ones, or in a folder apart. */
+export function placedApart(
+  db: Readonly<Database>,
+  paths: readonly string[],
+  { itemId, root, title, year }: FolderWanted,
+): readonly string[] {
+  const folderOf = (names: readonly string[]): string =>
+    path.dirname(path.join(path.resolve(root), names[0] ?? ""));
+  const around = (names: readonly string[]): Others =>
+    othersAround(db, itemId, { folder: folderOf(names), root: path.resolve(root) });
+  const usual = around(paths);
+  if (!usual.here && !usual.nested) {
+    return paths;
+  }
+  const taken = new ImportWaitsError([`Another book is already in "${folderOf(paths)}".`]);
+  if (usual.here) {
+    throw taken;
+  }
+  if (year === null) {
+    throw new ImportWaitsError([
+      `"${folderOf(paths)}" is shared with another book, and without a year of first publication this one gets no folder of its own.`,
+    ]);
+  }
+  const apart = apartPaths(paths, { title, year });
+  const other = around(apart);
+  if (other.here || other.nested) {
+    throw taken;
+  }
+  return apart;
+}
+
+function isSameFile(file: string, sources: readonly string[]): boolean {
+  const found = lstatSync(file);
+  return sources.some((source) => {
+    const from = lstatSync(source);
+    return from.ino === found.ino && from.dev === found.dev;
+  });
+}
+
+/** A book file Cevarr did not put there stays as it is, so nothing is added beside it. */
+export function assertNoForeignBook(
+  db: Readonly<Database>,
+  { itemId, folder }: { readonly itemId: number; readonly folder: string },
+  {
+    extensions,
+    sources,
+  }: { readonly extensions: ReadonlySet<string>; readonly sources: readonly string[] },
+): void {
+  const own = itemsOfBook(db, itemId);
+  const rowOf = db.query<{ id: number }, [string]>(
+    "SELECT item_id AS id FROM media_files WHERE path = ?",
+  );
+  const foreign = namesIn(folder).find((name) => {
+    const file = path.join(folder, name);
+    const row = rowOf.get(file);
+    return (
+      extensions.has(path.extname(name).slice(1).toLowerCase()) &&
+      !lstatSync(file).isDirectory() &&
+      (row === null || !own.has(row.id)) &&
+      // Left by an import that was cut off before it was recorded.
+      !isSameFile(file, sources) &&
+      !isJournaled(db, file, itemId)
+    );
+  });
+  if (foreign !== undefined) {
+    throw new ImportWaitsError([
+      `"${path.join(folder, foreign)}" is already there and was not imported by Cevarr.`,
+    ]);
+  }
+}
