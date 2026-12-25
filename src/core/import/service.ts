@@ -22,6 +22,8 @@ import {
 } from "node:fs";
 import { copyFile, readdir } from "node:fs/promises";
 import type { AlbumChoice, AlbumImporter } from "./audio/album";
+import { planWithBooks } from "./books/importer";
+import type { BookImporter } from "./books/importer";
 import { planPlacements } from "./planner";
 import type { PlacementPlan } from "./planner";
 import { readFileLanguages } from "./file-languages";
@@ -80,6 +82,8 @@ export interface ImportPipeline {
       readonly replaceBetter?: boolean;
       /** Refuse rather than leave worse files out, so that the admin can be asked. */
       readonly askFirst?: boolean;
+      /** Books only: import although the files may not be this book. */
+      readonly confirmed?: boolean;
     },
   ) => Promise<ImportResult>;
   /**
@@ -244,6 +248,8 @@ interface ImportPipelineOptions {
   readonly publish?: PublishEvent;
   readonly logger?: Logger;
   readonly albums?: AlbumImporter;
+  /** Plans the imports of ebooks and audiobooks. */
+  readonly books?: BookImporter;
 }
 
 const nodeFs: ImportFs = {
@@ -279,7 +285,17 @@ async function findTemporaryFiles(directory: string): Promise<string[]> {
 }
 
 export function createImportPipeline(options: ImportPipelineOptions): ImportPipeline {
-  const { db, downloads, library, settings, fs: providedFs, publish, logger, albums } = options;
+  const {
+    db,
+    downloads,
+    library,
+    settings,
+    fs: providedFs,
+    publish,
+    logger,
+    albums,
+    books,
+  } = options;
   const fs = providedFs ?? nodeFs;
 
   const importing = new Set<number>();
@@ -414,18 +430,31 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
     const rootFolder = rootFolderRow.path;
 
     const template = input.template ?? importSettings.template ?? null;
-    const planned =
-      libraryFor(module).media === "audio"
-        ? await planAlbum(item, { ...input, rootFolder, mode: importSettings.mode })
-        : planVideos({
-            item,
-            module,
-            download,
-            sourcePath: input.sourcePath,
-            rootFolder,
-            template,
-            mode: importSettings.mode,
-          });
+    const { media } = libraryFor(module);
+    let planned: PlacementPlan;
+    if (media === "audio") {
+      planned = await planAlbum(item, { ...input, rootFolder, mode: importSettings.mode });
+    } else if (media === "text" || media === "speech") {
+      planned = await planWithBooks(books, {
+        item,
+        module,
+        sourcePath: input.sourcePath,
+        rootFolder,
+        mode: importSettings.mode,
+        releaseTitle: download.releaseTitle,
+        confirmed: input.confirmed === true,
+      });
+    } else {
+      planned = planVideos({
+        item,
+        module,
+        download,
+        sourcePath: input.sourcePath,
+        rootFolder,
+        template,
+        mode: importSettings.mode,
+      });
+    }
     const { plan: taken, leftOut } =
       input.replaceBetter === true || download.replaceBetter
         ? { plan: planned, leftOut: 0 }

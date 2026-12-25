@@ -26,7 +26,24 @@ export interface Placement {
   readonly correct?: (copyPath: string) => Promise<void>;
 }
 
+/** A file written beside the placed ones, which the library does not list. */
+export interface Sidecar {
+  readonly destinationPath: string;
+  readonly write: (tempPath: string) => Promise<void>;
+}
+
 export interface PlacementPlan {
+  /** In place before the files are; an earlier one at the destination is replaced. */
+  readonly sidecars?: readonly Sidecar[];
+  /**
+   * The last look before placing, with nothing awaited between. Throws when a file
+   * must not be overwritten; returns the sidecar destinations to leave as they are.
+   */
+  readonly recheck?: () => ReadonlySet<string>;
+  /** The folder that notes what is placed, so that a cut off import can be finished. */
+  readonly journal?: string;
+  /** Called after a failed import has removed its files. */
+  readonly discard?: () => void;
   readonly placements: readonly Placement[];
   /** Stores what belongs to the new files, together with their rows. */
   readonly record?: (fileIds: ReadonlyMap<Placement, number>) => void;

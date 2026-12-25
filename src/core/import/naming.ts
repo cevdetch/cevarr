@@ -122,3 +122,18 @@ export function buildDestinationPath(rootFolder: string, relativeName: string): 
 }
 
 export { sanitizeComponent };
+
+/** File systems allow 255 bytes for a name; a temporary name adds about 50. */
+const LONGEST_NAME = 160;
+
+/** A name cut to what still fits once an extension and a temporary suffix are added. */
+export function clipName(name: string): string {
+  let clipped = "";
+  for (const letter of name) {
+    if (Buffer.byteLength(clipped + letter) > LONGEST_NAME) {
+      return clipped.trimEnd();
+    }
+    clipped += letter;
+  }
+  return clipped;
+}

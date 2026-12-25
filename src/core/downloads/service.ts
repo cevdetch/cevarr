@@ -18,6 +18,7 @@ import type { SilentClient } from "./client-health";
 import { clientRevision } from "./repository";
 import { createQbittorrentAdapter, infoHashFromLink, TorrentRejectedError } from "./qbittorrent";
 import type { QbittorrentClient, RemovedTorrent, TorrentInfo } from "./qbittorrent";
+import { ConfirmableImportError } from "../import/audio/confirmable-import-error";
 import { BetterFilesError, keptFilesOnDisk } from "../import/worse-files";
 import { AlreadyGrabbedError } from "./already-grabbed-error";
 import { checkQueueFirst, handOverProblem } from "./hand-over";
@@ -980,9 +981,12 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     try {
       result = await importPipeline.importDownload(downloadId, input);
     } catch (error) {
-      // A pack that is only partly worse is first put to the admin, so nothing is blocked yet.
+      // A pack that is only partly worse, and files that may not be the book, are first put to
+      // the admin, so nothing is blocked yet.
       const asks =
-        input.askFirst === true && error instanceof BetterFilesError && error.leftOut < error.total;
+        input.askFirst === true &&
+        (error instanceof ConfirmableImportError ||
+          (error instanceof BetterFilesError && error.leftOut < error.total));
       if (!asks) {
         recordBlockedImport(
           { downloads, logger },

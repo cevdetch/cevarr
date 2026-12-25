@@ -2,6 +2,7 @@ import type { BlockedImport } from "../core/downloads/blocked-import";
 import type { LastSearch } from "../core/search-outcomes";
 import { queueErrorCategory } from "../modules/downloads/display";
 import { asString, countOf, escapeHtml, formatDate, formatDateTime } from "./html";
+import { librarySectionHead } from "./library-views";
 
 function failure({ failed, failedIndexers }: LastSearch): string {
   if (failedIndexers.length > 0) {
@@ -119,4 +120,46 @@ export function blockedImportFacts(
       ),
     )
     .join("");
+}
+
+/** A finished download that is not imported, with the reason when one is known. */
+export interface WaitingImport {
+  readonly id: number;
+  readonly error: string;
+}
+
+/** What a finished download waits for. */
+function waitingNote(download: WaitingImport, blocked: readonly BlockedImport[]): string {
+  if (download.error !== "") {
+    return download.error;
+  }
+  const refused = blocked.find((entry) => entry.downloadId === download.id);
+  return refused === undefined ? "Cevarr imports it in a moment." : blockedReason(refused.reason);
+}
+
+/** The finished downloads of an item that are not imported; nothing when there are none. */
+export function waitingImports(
+  waiting: readonly WaitingImport[],
+  blocked: readonly BlockedImport[],
+  /** Where to import by hand, without the download. */
+  importPath: string,
+): string {
+  if (waiting.length === 0) {
+    return "";
+  }
+  return asString(
+    <article class="card">
+      {librarySectionHead("Finished download", "Not imported yet")}
+      {waiting.map((download) =>
+        asString(
+          <p class="toolbar">
+            <span>{escapeHtml(waitingNote(download, blocked))}</span>
+            <a class="button" href={`${importPath}?download=${String(download.id)}`}>
+              Import by hand
+            </a>
+          </p>,
+        ),
+      )}
+    </article>,
+  );
 }

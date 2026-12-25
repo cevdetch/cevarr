@@ -11,7 +11,7 @@ import type { Edition, EditionDetails, MusicBrainzClient } from "../../metadata/
 import { editionLabel, loadAlbum } from "../../music/editions";
 import type { AlbumRow, MusicRepository } from "../../music/repository";
 import { musicQualityOf } from "../../releases/music-quality";
-import { buildDestinationPath, renderName } from "../naming";
+import { buildDestinationPath, clipName, renderName } from "../naming";
 import type { Placement, PlacementPlan } from "../planner";
 import type { ImportMode } from "../types";
 import { collectAudio } from "./collect";
@@ -24,12 +24,10 @@ import type { WantedTags } from "./tags";
 
 /** Every try costs a second at MusicBrainz, and most pressings share their tracks. */
 const MOST_EDITIONS = 8;
-/** File systems allow 255 bytes for a name; a temporary name adds about 50. */
-const LONGEST_NAME = 160;
 
 /** The import needs a decision by the admin. Trying it again changes nothing. */
 export class ImportWaitsError extends Error {
-  public override readonly name = "ImportWaitsError";
+  public override readonly name: string = "ImportWaitsError";
   public readonly reasons: readonly string[];
 
   public constructor(reasons: readonly string[]) {
@@ -89,17 +87,6 @@ export interface AlbumImporterDeps {
 /** Names a track within an edition, in forms and in choices. */
 export function trackKey(track: Pick<EditionTrack, "disc" | "position">): string {
   return `${String(track.disc)}-${String(track.position)}`;
-}
-
-function clip(name: string): string {
-  let clipped = "";
-  for (const letter of name) {
-    if (Buffer.byteLength(clipped + letter) > LONGEST_NAME) {
-      return clipped.trimEnd();
-    }
-    clipped += letter;
-  }
-  return clipped;
 }
 
 function compared(details: EditionDetails): ComparedEdition {
@@ -283,9 +270,9 @@ export function createAlbumImporter(deps: AlbumImporterDeps): AlbumImporter {
       quality,
       extension: path.extname(file.name).slice(1).toLowerCase(),
       extra: {
-        artist: clip(artist),
-        album: clip(item.title),
-        title: clip(wanted.title),
+        artist: clipName(artist),
+        album: clipName(item.title),
+        title: clipName(wanted.title),
         disc: wanted.discTotal > 1 ? `${String(wanted.disc)}-` : null,
         track: wanted.track,
       },

@@ -1,17 +1,19 @@
 /* eslint-disable import/max-dependencies -- every library's matching meets here */
 import type { BooksRepository, StoredBookFacts } from "../books/repository";
 import type { Release } from "../indexers/types";
-import { isLibraryModule, libraryFor, type LibraryModule } from "../libraries";
+import { isLibraryModule, libraryFor } from "../libraries";
+import type { LibraryModule } from "../libraries";
 import type { ItemRow, LibraryRepository } from "../library/repository";
 import type { MusicRepository } from "../music/repository";
 import { bookSearchQueries, matchBookRelease } from "./books";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { BookFacts } from "./books";
-import { matchRelease, matchReplacement, matchSeasonPack, judgeTitle } from "./matcher";
+import { judgeTitle, matchRelease, matchReplacement, matchSeasonPack } from "./matcher";
 import { otherTitles } from "./other-titles";
 import { parseRelease } from "./parser";
 import type { ReleasesRepository } from "./repository";
-import { matchMusicRelease, musicSearchQueries, type AlbumFacts, type MusicMatch } from "./music";
+import { matchMusicRelease, musicSearchQueries } from "./music";
+import type { AlbumFacts, MusicMatch } from "./music";
 
 export interface Refusal {
   readonly reason: string;
@@ -68,7 +70,7 @@ export function videoQuery(title: string, suffix: string): string {
   return `${title} ${suffix}`.trimEnd();
 }
 
-function toBookFacts(stored: StoredBookFacts): BookFacts {
+export function toBookFacts(stored: StoredBookFacts): BookFacts {
   const { otherTitles: translations, otherWorks, series, ...rest } = stored;
   const position = Number(series?.position ?? Number.NaN);
   return {

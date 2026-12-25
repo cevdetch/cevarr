@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createBookCovers } from "../../src/core/books/covers";
 import { createCoverArt } from "../../src/core/metadata/cover-art";
 import type { CoverArt } from "../../src/core/metadata/cover-art";
 
@@ -77,5 +78,27 @@ describe("cover art", () => {
     const { covers, urls } = setup(() => image());
     expect(await covers.coverFor({ editionId: "../x", releaseGroupId: "y" })).toBeNull();
     expect(urls).toEqual([]);
+  });
+});
+
+describe("book covers", () => {
+  test("asks Open Library for no blank picture and stores the cover once", async () => {
+    const urls: string[] = [];
+    const covers = createBookCovers({
+      directory,
+      userAgent: () => "test",
+      fetch: Object.assign(
+        // eslint-disable-next-line typescript/prefer-readonly-parameter-types, typescript/require-await -- the fetch signature
+        async (input: Parameters<typeof globalThis.fetch>[0]) => {
+          urls.push(input instanceof Request ? input.url : String(input));
+          return image();
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    });
+
+    expect(await covers.coverFor(7)).toBe(path.join(directory, "7.jpg"));
+    await covers.coverFor(7);
+    expect(urls).toEqual(["https://covers.openlibrary.org/b/id/7-L.jpg?default=false"]);
   });
 });

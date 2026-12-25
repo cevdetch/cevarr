@@ -93,6 +93,8 @@ export const DERIVATIVE_WORDS = set(
   "coloring",
   "colouring",
   "boxed",
+  "ozet",
+  "zusammenfassung",
 );
 
 export const ADAPTATION_WORDS = set(
@@ -111,6 +113,16 @@ export const ADAPTATION_WORDS = set(
   "horspiel",
   "graphic audio",
   "graphicaudio",
+  "uyarlama",
+);
+
+export const ABRIDGED_WORDS = set(
+  "abridged",
+  "kisaltilmis",
+  "gekurzt",
+  "gekuerzt",
+  "gekurzte",
+  "gekuerzte",
 );
 
 const COMIC_WORDS = set(
@@ -185,7 +197,6 @@ export function refusal(
 ): string | null {
   const has = (listed: ReadonlySet<string>): boolean =>
     positionsOf(words, positions, listed).length > 0;
-  const open = new Set(positions.map((position) => textAt(words, position)));
   if (has(set("exe", "lnk", "scr"))) {
     return "Holds a program";
   }
@@ -219,7 +230,7 @@ export function refusal(
   if (has(set("sample"))) {
     return "Only a sample";
   }
-  if (open.has("abridged") || open.has("kisaltilmis")) {
+  if (has(ABRIDGED_WORDS)) {
     return "Abridged";
   }
   return isPart(words, positions) ? "Only one part of the book" : null;
@@ -278,6 +289,24 @@ export function readVolumes(words: readonly Word[], positions: readonly number[]
       ? [{ positions: [position, position + 1], number: Number(word) }]
       : [];
   });
+}
+
+const EDITION = /^(?:edition|ausgabe|sonderausgabe|baski|basim)$/u;
+const EDITION_KIND =
+  /^(?:\d{1,3}[a-z]{2}|anniversary|special|new|revised|updated|expanded|deluxe|illustrated|collectors|classic)$/u;
+
+/** "40th Anniversary Edition": the word for an edition and the words that say which. */
+export function readEdition(words: readonly Word[]): Found {
+  const positions: number[] = [];
+  for (const [at, word] of words.entries()) {
+    if (EDITION.test(word.text)) {
+      positions.push(at);
+      for (let before = at - 1; EDITION_KIND.test(textAt(words, before)); before -= 1) {
+        positions.push(before);
+      }
+    }
+  }
+  return { positions };
 }
 
 /** The narrator named after "read by" or "narrated by". */

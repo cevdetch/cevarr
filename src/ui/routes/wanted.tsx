@@ -1,15 +1,19 @@
 /* eslint-disable import/max-dependencies -- the page draws on jobs, indexers, clients and the library */
-import { createWanted, type StoppedSeries } from "../../core/releases/wanted";
+import { createWanted } from "../../core/releases/wanted";
+import type { StoppedSeries } from "../../core/releases/wanted";
 import { stoppedNotice } from "../stopped-series";
 import type { AnyElysia } from "elysia";
 import { readCoreSettings } from "../../core/core-settings";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { noClientReason } from "../../core/downloads/types";
 import { createIndexerRegistry } from "../../core/indexers/registry";
-import { activeLibraries, libraryFor, type LibraryModule } from "../../core/libraries";
-import { type Press, type SearchAndGrabDeps, searchSelected } from "../../core/search-and-grab";
+import { activeLibraries, libraryFor } from "../../core/libraries";
+import type { LibraryModule } from "../../core/libraries";
+import { searchSelected } from "../../core/search-and-grab";
+import type { Press, SearchAndGrabDeps } from "../../core/search-and-grab";
 import { lastSearchesFor } from "../../core/search-outcomes";
-import { hasItems, wantedEntries, type WantedEntry } from "../../core/wanted-list";
+import { hasItems, wantedEntries } from "../../core/wanted-list";
+import type { WantedEntry } from "../../core/wanted-list";
 import { NO_CLIENT_ID, noDownloadClientNotice, noIndexerNotice } from "../client-notice";
 import { redirectWithFlash, undoAction } from "../flash";
 import { asString, emptyState, escapeHtml, formatDateTime, STALE_SELECTION } from "../html";
@@ -17,7 +21,8 @@ import type { ShellRoutesDeps } from "../routes";
 import { unmonitorTargets } from "../unmonitor-wanted";
 import { wantedReturn } from "../wanted-return";
 import { formValue, page } from "./responses";
-import { entryKey, entryName, wantedList, WANTED_PAGE_SIZE, type WantedView } from "./wanted-views";
+import { entryKey, entryName, wantedList, WANTED_PAGE_SIZE } from "./wanted-views";
+import type { WantedView } from "./wanted-views";
 
 const PAGE_ORDER: readonly LibraryModule[] = ["movies", "tv", "music", "ebooks", "audiobooks"];
 

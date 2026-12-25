@@ -9,8 +9,16 @@ import { libraryFor } from "../../core/libraries";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { LibraryFilter } from "../../core/library/listing";
+import type { ItemRow } from "../../core/library/repository";
 import type { BooksDeps } from "../../core/modules";
-import { itemCrumb, itemNotFound, itemPages, searchAndGrabPages } from "../../ui/item-pages";
+import {
+  importPages,
+  itemCrumb,
+  itemNotFound,
+  itemPages,
+  searchAndGrabPages,
+} from "../../ui/item-pages";
+import type { Crumb } from "../../ui/layout";
 import { addRoutes } from "./add-routes";
 import { authorRoutes } from "./author-routes";
 import { bookRoutes } from "./book-routes";
@@ -138,6 +146,10 @@ function formatRoutes(deps: BookRoutesDeps, format: BookFormat): AnyElysia {
   const { context } = deps;
   const module = MODULE_OF[format];
   const { basePath } = libraryFor(module);
+  const trail = (item: ItemRow): Crumb[] | null => {
+    const href = bookHref(deps, item.id);
+    return href === null ? null : [BOOKS_CRUMB, { href, label: itemCrumb(module, item).label }];
+  };
   return new Elysia()
     .get(basePath, ({ request, redirect }) => {
       const params = new URL(request.url).searchParams;
@@ -153,14 +165,10 @@ function formatRoutes(deps: BookRoutesDeps, format: BookFormat): AnyElysia {
     .use(
       itemPages(context, module, {
         deletedHref: (itemId) => bookHref(deps, itemId) ?? "/books",
-        trail: (item) => {
-          const href = bookHref(deps, item.id);
-          return href === null
-            ? null
-            : [BOOKS_CRUMB, { href, label: itemCrumb(module, item).label }];
-        },
+        trail,
       }),
-    );
+    )
+    .use(importPages(context, module, { trail }));
 }
 
 async function coverResponse({ bookCovers, logger }: BooksDeps, id: number): Promise<Response> {

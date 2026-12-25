@@ -2,7 +2,7 @@ import { readCoreSettings } from "../core/core-settings";
 import type { NavEntry, NavGroup } from "../core/modules";
 import type { SettingsService } from "../core/settings";
 import { flashBanner } from "./flash";
-import { asString, escapeHtml, cx } from "./html";
+import { asString, cx, escapeHtml } from "./html";
 import { icon, iconSprite } from "./icons";
 import { LIBRARY_MODULES, libraryFor } from "../core/libraries";
 

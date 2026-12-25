@@ -84,6 +84,16 @@ const INVENTED: [string, BookFormat, BookMatch["verdict"]][] = [
   ["Mara Ellison - The Long Harbor EPUB.exe", "ebook", "no"],
   ["Mara Ellison - The Long Harbor", "ebook", "unsure"],
   ["The Long Harbor by Mara Ellison [ENG / M4B]", "audiobook", "match"],
+  ["Mara Ellison - The Long Harbor (Abridged) M4B", "audiobook", "no"],
+  ["Mara Ellison - The Long Harbor (Summary) EPUB", "ebook", "no"],
+  ["Mara Ellison - The Long Harbor (Dramatized Adaptation) M4B", "audiobook", "unsure"],
+  ["Mara Ellison - The Long Harbor - Özet EPUB", "ebook", "no"],
+  ["Mara Ellison - The Long Harbor (Özet) EPUB", "ebook", "no"],
+  ["Mara Ellison - The Long Harbor (Zusammenfassung) EPUB", "ebook", "no"],
+  ["Mara Ellison - The Long Harbor (Uyarlama) M4B", "audiobook", "unsure"],
+  ["Mara Ellison - The Long Harbor (Kısaltılmış) M4B", "audiobook", "no"],
+  ["Mara Ellison - The Long Harbor (Gekürzt) M4B", "audiobook", "no"],
+  ["Mara Ellison - The Long Harbor (Ungekürzt) M4B", "audiobook", "match"],
 ];
 
 describe("invented release names", () => {

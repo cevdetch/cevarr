@@ -6,27 +6,26 @@ import path from "node:path";
 import { readCoreSettings } from "./core/core-settings";
 import {
   createApp,
-  withAuth,
-  createModuleRegistry,
   createDownloadRepository,
   createDownloadService,
   createGrabDecision,
   createImportPipeline,
   createIndexerRegistry,
   createLibraryRepository,
-  createTvdbClient,
+  createModuleRegistry,
   createReleasesRepository,
   createSeenReleases,
   createTmdbClient,
+  createTvdbClient,
+  withAuth,
   writeModules,
-  type AppConfig,
-  type ImportPipeline,
-  type Logger,
 } from "./core";
+import type { AppConfig, ImportPipeline, Logger } from "./core";
 import { createAuthService } from "./core/auth/auth";
 import { withAuthRoutes } from "./core/auth/routes";
 import { APP_SETTINGS, createSettingsService } from "./core/settings";
-import { createScheduler, type JobRegistry } from "./core/scheduler";
+import { createScheduler } from "./core/scheduler";
+import type { JobRegistry } from "./core/scheduler";
 import { indexersHealth, jobsCleanup, sessionsCleanup } from "./core/job-handlers";
 import { LIBRARY_MODULES, libraryFor } from "./core/libraries";
 import { createCoverArt } from "./core/metadata/cover-art";
@@ -34,6 +33,8 @@ import { createMusicBrainz } from "./core/music/client";
 import { bookSourceUserAgent, createBookSources } from "./core/books/client";
 import { createBookCovers } from "./core/books/covers";
 import { createAlbumImporter } from "./core/import/audio/album";
+import { createBookImporter } from "./core/import/books/importer";
+import { createBooksRepository } from "./core/books/repository";
 import { createMusicRepository } from "./core/music/repository";
 import { ALL_MODULES } from "./modules";
 import { downloadsRoutes } from "./modules/downloads/routes";
@@ -155,6 +156,12 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       music: createMusicRepository(db),
       musicbrainz,
       coverArt,
+      logger,
+    }),
+    books: createBookImporter({
+      db,
+      books: createBooksRepository(db),
+      covers: bookCovers,
       logger,
     }),
   });

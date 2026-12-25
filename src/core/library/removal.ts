@@ -1,5 +1,4 @@
 import type { Database } from "bun:sqlite";
-import { readdirSync, rmdirSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import type { DownloadService } from "../downloads/service";
 import { createMediaFilesRepository } from "../import/repository";
@@ -8,6 +7,7 @@ import type { LibraryDefinition, LibraryModule } from "../libraries";
 import type { PublishEvent } from "../modules";
 import { registerSnapshot } from "../undo";
 import { removeRows } from "../removed-rows";
+import { removeAlbumFolder, removeBookFolder, unlinkIfThere } from "./folders";
 import type { LibraryRepository } from "./repository";
 
 export interface RemoveItemDeps {
@@ -28,61 +28,6 @@ export interface RemovedItem {
   readonly title: string;
   /** Null when files were deleted. */
   readonly undoToken: string | null;
-}
-
-function unlinkIfThere(file: string): void {
-  try {
-    unlinkSync(file);
-  } catch {
-    // The file is already gone.
-  }
-}
-
-/** Removes a folder with nothing but the cover left, and the artist folder once it is empty. */
-function removeAlbumFolder(folder: string): void {
-  try {
-    const names = readdirSync(folder);
-    if (names.every((name) => /^cover\.\w+$/u.test(name))) {
-      for (const name of names) {
-        unlinkSync(path.join(folder, name));
-      }
-      rmdirSync(folder);
-      rmdirSync(path.dirname(folder));
-    }
-  } catch {
-    // The folder is gone or still in use.
-  }
-}
-
-/** What the import writes beside the files of a book. */
-const BOOK_SIDECAR = /^(?:cover\.\w+|metadata\.opf)$/u;
-
-/**
- * Removes a book folder with nothing but its sidecars left, after any disc
- * folders in it, and then the series and author folders that are empty.
- */
-function removeBookFolder(folder: string, root: string): void {
-  let current = folder;
-  let sidecarsTaken = false;
-  try {
-    while (path.relative(root, current) !== "" && !path.relative(root, current).startsWith("..")) {
-      const names = readdirSync(current);
-      if (names.length > 0) {
-        // Only the book's own folder has them to take.
-        if (sidecarsTaken || !names.every((name) => BOOK_SIDECAR.test(name))) {
-          return;
-        }
-        for (const name of names) {
-          unlinkSync(path.join(current, name));
-        }
-        sidecarsTaken = true;
-      }
-      rmdirSync(current);
-      current = path.dirname(current);
-    }
-  } catch {
-    // The folder is gone or still in use.
-  }
 }
 
 /** Removes the folders that only held these files of an album or a book. */
