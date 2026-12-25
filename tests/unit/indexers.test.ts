@@ -227,6 +227,33 @@ describe("createTorznabAdapter", () => {
     expect(first.link).toBe("magnet:?xt=urn:btih:abc123&dn=Oppenheimer");
   });
 
+  test("search keeps every standard category an item names", async () => {
+    const body =
+      '<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>' +
+      "<item><title>Several</title><category>3000</category><category>100012</category>" +
+      "<category>7020</category>" +
+      '<torznab:attr name="category" value="8000"/>' +
+      '<torznab:attr name="category" value="7020"/></item>' +
+      "<item><title>None</title></item></channel></rss>";
+    const adapter = createTorznabAdapter({
+      id: "1",
+      adapterName: "Torlock",
+      url: "https://idx.test/torznab",
+      apiKey: null,
+      mediaScope: "both",
+      logger: testLogger(),
+      settings: testSettings(),
+      fetch: (async (): Promise<Response> =>
+        new Response(body, { status: 200 })) as unknown as typeof globalThis.fetch,
+    });
+
+    const [several, none] = await adapter.search({ query: "x", mediaType: "music" });
+
+    expect(several?.categories).toEqual([3000, 7020, 8000]);
+    expect(several?.category?.name).toBe("7020");
+    expect(none?.categories).toBeUndefined();
+  });
+
   test("fetchCaps reads searching and categories containers", async () => {
     const body =
       '<?xml version="1.0" encoding="UTF-8"?>' +

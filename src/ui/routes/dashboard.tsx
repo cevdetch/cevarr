@@ -27,10 +27,10 @@ import { eventLabel, eventRelease, historyDetails } from "../history-details";
 import { historySubject } from "../history-subject";
 import { failureWords, noClientEnabled } from "../../modules/downloads/display";
 import {
+  activeLibraries,
   isLibraryModule,
   LIBRARY_MODULES,
   libraryFor,
-  NAV_ORDER_MODULES,
 } from "../../core/libraries";
 
 export interface DashboardDeps {
@@ -109,8 +109,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
   const library = createLibraryRepository(deps.db);
   const downloadRepository = createDownloadRepository(deps.db);
   const { timezone } = readCoreSettings(deps.settings);
-  const enabledModules = new Set((deps.modules ?? []).map((manifest) => manifest.id));
-  const activeModules = NAV_ORDER_MODULES.filter((module) => enabledModules.has(module));
+  const activeModules = activeLibraries(deps.modules ?? []);
 
   const wanted = createWanted({ db: deps.db, settings: deps.settings });
   const libraries = activeModules.map((module) => ({

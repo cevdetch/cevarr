@@ -59,6 +59,8 @@ export interface Release {
   readonly guid: string | null;
   readonly indexer: string;
   readonly category: IndexerCategory | null;
+  /** Every standard category the item names. */
+  readonly categories?: readonly number[];
   readonly publishDate: string | null;
   readonly link: string | null;
 }

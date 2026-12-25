@@ -1,10 +1,6 @@
 /* eslint-disable import/max-dependencies -- the queue page draws on actions, undo and display text */
-import {
-  LIBRARY_MODULES,
-  libraryFor,
-  NAV_ORDER_MODULES,
-  type DownloadsDeps,
-} from "../../core/modules";
+import { activeLibraries, type LibraryModule } from "../../core/libraries";
+import { libraryFor, NAV_ORDER_MODULES, type DownloadsDeps } from "../../core/modules";
 import {
   type DownloadClientRow,
   type DownloadRow,
@@ -453,11 +449,11 @@ function progressCell(download: QueueRow): string {
   );
 }
 
-function queueEmptyAction(enabledModules: ReadonlySet<string>): {
+function queueEmptyAction(libraries: readonly LibraryModule[]): {
   readonly href: string;
   readonly label: string;
 } {
-  const module = NAV_ORDER_MODULES.find((key) => enabledModules.has(key));
+  const [module] = libraries;
   if (module === undefined) {
     return { href: "/settings", label: "Open Settings" };
   }
@@ -505,7 +501,8 @@ function queueTable(options: {
   readonly downloads: readonly QueueRow[];
   readonly total: number;
   readonly filter: string;
-  readonly enabledModules: ReadonlySet<string>;
+  /** The active libraries, in navigation order. */
+  readonly libraries: readonly LibraryModule[];
   readonly timezone: string;
   readonly canBlock: boolean;
   /** No download client is enabled. */
@@ -532,7 +529,7 @@ function queueTable(options: {
         {emptyState({
           title: "Queue is clear",
           description: "Nothing is waiting on a download client. Accepted releases show up here.",
-          action: queueEmptyAction(options.enabledModules),
+          action: queueEmptyAction(options.libraries),
         })}
       </div>,
     );
@@ -819,11 +816,8 @@ function queueUndoBand(downloads: DownloadsDeps["downloads"], offered?: string):
   );
 }
 
-function enabledModuleIds(context: DownloadsDeps): ReadonlySet<string> {
-  if (context.modules === undefined) {
-    return new Set(LIBRARY_MODULES);
-  }
-  return new Set(context.modules.map((entry) => (typeof entry === "string" ? entry : entry.id)));
+function enabledLibraries(context: DownloadsDeps): readonly LibraryModule[] {
+  return context.modules === undefined ? NAV_ORDER_MODULES : activeLibraries(context.modules);
 }
 
 /** What the actions do, folded away until asked for. */
@@ -867,7 +861,7 @@ function queuePage(options: {
 }): Response {
   const filter = normalizeStatusFilter(options.filter);
   const visible = filterDownloads(options.downloads, filter);
-  const enabledModules = enabledModuleIds(options.context);
+  const libraries = enabledLibraries(options.context);
   const body = asString(
     <>
       {queueFilterChips({ downloads: options.downloads, filter })}
@@ -893,7 +887,7 @@ function queuePage(options: {
         downloads: visible,
         total: options.downloads.length,
         filter,
-        enabledModules,
+        libraries,
         timezone: timezoneOf(options.context.settings),
         canBlock: options.context.search !== undefined,
         noClient: noClientReason(options.context.downloads.listDownloadClients()) !== null,

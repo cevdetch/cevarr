@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Elysia } from "elysia";
+import { activeLibraries, LIBRARIES } from "../../src/core/libraries";
 import { createModuleRegistry, ModuleRegistryError } from "../../src/core/module-registry";
 import type { ModuleManifest } from "../../src/core/modules";
 
@@ -107,7 +108,7 @@ describe("createModuleRegistry", () => {
     });
 
     expect(registry.modules.map((module) => module.id)).toEqual(["subtitles"]);
-    expect(registry.modules[0]?.library).toBeUndefined();
+    expect(registry.modules[0]?.libraries).toBeUndefined();
   });
 
   test("rejects a duplicate module id", () => {
@@ -187,5 +188,29 @@ describe("createModuleRegistry", () => {
     expect(() =>
       createModuleRegistry({ manifests: [manifest("tv"), manifest("tv")], activeIds: [] }),
     ).toThrow(ModuleRegistryError);
+  });
+});
+
+describe("libraries of modules", () => {
+  test("rejects two modules that own one library", () => {
+    const manifests = [
+      manifest("tv", { libraries: [LIBRARIES.tv] }),
+      manifest("pair", { libraries: [LIBRARIES.music, LIBRARIES.tv] }),
+    ];
+
+    expect(() => createModuleRegistry({ manifests, activeIds: [] })).toThrow(
+      'Library "tv" is owned by modules "tv" and "pair"',
+    );
+  });
+
+  test("lists the libraries of the active modules in navigation order", () => {
+    const manifests = [
+      manifest("pair", { libraries: [LIBRARIES.music, LIBRARIES.tv] }),
+      manifest("movies", { libraries: [LIBRARIES.movies] }),
+      manifest("subtitles"),
+    ];
+
+    expect(activeLibraries(manifests)).toEqual(["tv", "movies", "music"]);
+    expect(activeLibraries(manifests.slice(0, 1))).toEqual(["tv", "music"]);
   });
 });

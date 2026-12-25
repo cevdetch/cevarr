@@ -1,3 +1,4 @@
+import { moduleForItemType, type LibraryModule } from "./libraries";
 import type { EventSubscription, JobDefinition, ModuleManifest, NavEntry } from "./modules";
 import type { SettingDefinition } from "./settings";
 
@@ -101,6 +102,23 @@ function validateNavigation(byId: ReadonlyMap<string, ModuleManifest>): void {
   }
 }
 
+function validateLibraries(byId: ReadonlyMap<string, ModuleManifest>): void {
+  const owners = new Map<LibraryModule, string>();
+
+  for (const manifest of byId.values()) {
+    for (const { itemType } of manifest.libraries ?? []) {
+      const library = moduleForItemType(itemType);
+      const owner = owners.get(library);
+      if (owner !== undefined) {
+        throw new ModuleRegistryError(
+          `Library "${library}" is owned by modules "${owner}" and "${manifest.id}"`,
+        );
+      }
+      owners.set(library, manifest.id);
+    }
+  }
+}
+
 function mergeSettings(
   manifests: readonly ModuleManifest[],
   appSettings: readonly SettingDefinition[],
@@ -161,6 +179,7 @@ export function createModuleRegistry(options: ModuleRegistryOptions): ModuleRegi
   validateDependencies(byId);
   validateNoCycles(byId);
   validateNavigation(byId);
+  validateLibraries(byId);
 
   const settings = mergeSettings(options.manifests, options.appSettings ?? []);
 

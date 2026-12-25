@@ -15,7 +15,7 @@ const ALBUMS_PER_RUN = 20;
 export const musicModule: ModuleManifest = {
   id: "music",
   name: "Music",
-  library: LIBRARIES.music,
+  libraries: [LIBRARIES.music],
   routes: musicRoutes,
   nav: [{ href: "/music", label: "Music" }],
   jobs: [

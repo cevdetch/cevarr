@@ -6,7 +6,7 @@ import { readCoreSettings } from "../../core/core-settings";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { noClientReason } from "../../core/downloads/types";
 import { createIndexerRegistry } from "../../core/indexers/registry";
-import { libraryFor, type LibraryModule } from "../../core/libraries";
+import { activeLibraries, libraryFor, type LibraryModule } from "../../core/libraries";
 import { type Press, type SearchAndGrabDeps, searchSelected } from "../../core/search-and-grab";
 import { lastSearchesFor } from "../../core/search-outcomes";
 import { hasItems, wantedEntries, type WantedEntry } from "../../core/wanted-list";
@@ -22,7 +22,7 @@ import { entryKey, entryName, wantedList, WANTED_PAGE_SIZE, type WantedView } fr
 const PAGE_ORDER: readonly LibraryModule[] = ["movies", "tv", "music"];
 
 function enabledModules({ modules }: ShellRoutesDeps): readonly LibraryModule[] {
-  const active = new Set((modules ?? []).map((manifest) => manifest.id));
+  const active = new Set(activeLibraries(modules ?? []));
   return PAGE_ORDER.filter((module) => active.has(module));
 }
 
@@ -68,7 +68,11 @@ function scheduleLine(deps: ShellRoutesDeps, modules: readonly LibraryModule[]):
   if (jobs === undefined) {
     return "";
   }
-  const names = new Set(modules.map((module) => `${module}.backlog-search`));
+  // A job is named after its module, which may own several libraries.
+  const owners = (deps.modules ?? []).filter((manifest) =>
+    activeLibraries([manifest]).some((library) => modules.includes(library)),
+  );
+  const names = new Set(owners.map(({ id }) => `${id}.backlog-search`));
   const searches = jobs.list().filter((job) => names.has(job.name));
   const [next] = searches.flatMap((job) => job.nextRunAt ?? []).toSorted();
   let text = "Scheduled search is off.";
