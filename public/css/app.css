@@ -1935,18 +1935,6 @@
       flex-basis: 100%;
     }
 
-    .page > nav[aria-label="Queue status filters"] {
-      position: relative;
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      padding: var(--space-1);
-      margin-inline: calc(-1 * var(--space-1));
-    }
-
-    .page > nav[aria-label="Queue status filters"] > .chip {
-      flex: none;
-    }
-
     .queue-bulk__controls {
       flex-wrap: nowrap;
     }
@@ -3725,6 +3713,166 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+  }
+
+  /* list tools: the fields and selection tools of a list */
+
+  .list-tools__summary {
+    cursor: pointer;
+  }
+
+  @media (min-width: 761px) {
+    .list-tools {
+      flex: 1 1 260px;
+    }
+
+    /* Wide screens show the content as it is, open or not. */
+    @supports selector(::details-content) {
+      .list-tools__summary,
+      .list-tools__select {
+        display: none;
+      }
+
+      .list-tools::details-content {
+        content-visibility: visible;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2);
+      }
+    }
+
+    .list-tools .form[data-confirm] {
+      flex-basis: 100%;
+      max-width: none;
+      margin-top: 0;
+    }
+  }
+
+  /* bulk bar: the count and actions for selected rows stay in reach */
+
+  .bulk-bar__matching:not([hidden]) {
+    display: flex;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .bulk-bar__matching [aria-pressed="true"] {
+    color: var(--color-accent-ink);
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+  }
+
+  .bulk-bar {
+    padding-block: var(--space-2);
+    background: var(--color-surface);
+  }
+
+  .bulk-list:has(input[name="ids"]:checked) .bulk-bar {
+    position: sticky;
+    top: var(--topbar-height);
+    z-index: calc(var(--z-sticky) - 1);
+  }
+
+  /* A row that takes focus is scrolled clear of the bar. */
+  html:has(.bulk-list input[name="ids"]:checked) {
+    scroll-padding-top: calc(var(--topbar-height) + 5rem);
+  }
+
+  @media (max-width: 760px) {
+    .list-tools {
+      flex: 1 1 10rem;
+    }
+
+    .list-tools[open] {
+      flex-basis: 100%;
+    }
+
+    .list-tools[open] > :not(summary) {
+      margin-top: var(--space-2);
+    }
+
+    .list-tools .button {
+      margin-right: var(--space-2);
+    }
+
+    /* At the bottom, after the rows, so that it never covers the last one. */
+    .bulk-list {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .bulk-bar__select {
+      display: none;
+    }
+
+    .bulk-bar [data-search-limit] {
+      flex-basis: 100%;
+      order: 1;
+    }
+
+    .bulk-list .bulk-bar {
+      order: 1;
+    }
+
+    /* Fade only: sliding the card in would carry the pinned bar below the screen. */
+    .page > .bulk-list {
+      animation-name: appear;
+    }
+
+    @keyframes appear {
+      from {
+        opacity: 0;
+      }
+    }
+
+    .bulk-list .bulk-bar ~ .pagination {
+      order: 2;
+    }
+
+    .bulk-list .queue__tools {
+      display: contents;
+    }
+
+    .bulk-list .queue__tools > [data-details-toggle] {
+      align-self: flex-end;
+    }
+
+    .bulk-list .queue__tools > form {
+      order: 1;
+      padding-block: var(--space-2);
+      background: var(--color-surface);
+    }
+
+    .bulk-list:has(input[name="ids"]:checked) .queue__tools > form {
+      position: sticky;
+      bottom: 0;
+      z-index: calc(var(--z-sticky) - 1);
+    }
+
+    .bulk-list:has(input[name="ids"]:checked) .bulk-bar {
+      top: auto;
+      bottom: 0;
+      padding-bottom: max(var(--space-2), env(safe-area-inset-bottom));
+      border-top: 1px solid var(--color-border);
+    }
+
+    .bulk-list:not(:has(input[name="ids"]:checked))
+      :is(.bulk-bar:not(.queue__tools), .queue__tools > form) {
+      display: none;
+    }
+
+    html:has(.bulk-list input[name="ids"]:checked) {
+      scroll-padding-top: calc(var(--topbar-height) + var(--space-4));
+      scroll-padding-bottom: 10rem;
+    }
+
+    .attention--notice {
+      padding: var(--space-2) var(--space-3);
+      font-size: var(--text-sm);
+    }
   }
 
   /* pagination */

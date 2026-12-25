@@ -73,6 +73,7 @@ export function createSubtitlesModule(
     jobs: [
       {
         name: "subtitles.search",
+        label: "Subtitles: search for missing ones",
         intervalMs: SEARCH_INTERVAL_MS,
         // eslint-disable-next-line typescript/promise-function-async -- returns a promise; the scheduler awaits it
         handler: (context): Promise<RunStats> => serviceFor(context).runSearch(),

@@ -167,7 +167,7 @@ function toQueueRow(
     clientMissing: options.clients.some((client) => client.enabled)
       ? missingClientReason(options.clients, download.downloadClientId)
       : null,
-    lastKnown: isLastKnown(download, options.silent),
+    lastKnown: isLastKnown(download, options),
   };
 }
 
@@ -539,7 +539,12 @@ function queueTable(options: {
   }
 
   return asString(
-    <div class="card" data-queue-live data-queue-url="/api/queue" data-queue-filter={filter}>
+    <div
+      class="card bulk-list"
+      data-queue-live
+      data-queue-url="/api/queue"
+      data-queue-filter={filter}
+    >
       <div class="section-head">
         <h2 class="card__title">{queueHeading(filter)}</h2>
         <p class="queue__updated" data-queue-updated data-timezone={escapeHtml(timezone)}>
@@ -548,7 +553,7 @@ function queueTable(options: {
         </p>
       </div>
       <p class="visually-hidden" role="status" aria-live="polite" data-queue-announcer></p>
-      <div class="queue__tools">
+      <div class="queue__tools bulk-bar">
         <form
           id="queue-bulk"
           method="post"

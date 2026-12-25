@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { injectFlash, readFlash } from "../../src/ui/flash";
+import { flashBanner, injectFlash, readFlash } from "../../src/ui/flash";
 
 const action = (href: string, method?: "post"): string | undefined =>
   readFlash(
@@ -24,6 +24,15 @@ describe("flash", () => {
     expect(action("/settings/users/1/delete", "post")).toBeUndefined();
     expect(action("/undo/../settings", "post")).toBeUndefined();
     expect(action("/settings?section=indexers")).toBe("/settings?section=indexers");
+  });
+
+  test("takes the focus and is named by its text", () => {
+    const banner = flashBanner({ type: "error", message: "Grab failed." });
+
+    expect(banner).toMatch(/<div[^>]*tabindex="-1"[^>]*autofocus[^>]*data-flash/u);
+    expect(banner).toMatch(/role="group"\s+aria-labelledby="flash-text"/u);
+    expect(banner).toContain('<p class="flash__text" id="flash-text">Grab failed.</p>');
+    expect(banner).not.toMatch(/role="(?:alert|status)"/u);
   });
 
   test("ignores a malformed cookie", () => {

@@ -12,7 +12,7 @@ import { lastSearchesFor } from "../../core/search-outcomes";
 import { hasItems, wantedEntries, type WantedEntry } from "../../core/wanted-list";
 import { NO_CLIENT_ID, noDownloadClientNotice, noIndexerNotice } from "../client-notice";
 import { redirectWithFlash, undoAction } from "../flash";
-import { asString, emptyState, escapeHtml, formatDateTime } from "../html";
+import { asString, emptyState, escapeHtml, formatDateTime, STALE_SELECTION } from "../html";
 import type { ShellRoutesDeps } from "../routes";
 import { unmonitorTargets } from "../unmonitor-wanted";
 import { wantedReturn } from "../wanted-return";
@@ -169,8 +169,32 @@ interface ServerTimeouts {
 
 type PostedForm = Awaited<ReturnType<Request["formData"]>>;
 
-/** The posted rows that are wanted, in the order they were listed. */
-function selectedEntries(deps: ShellRoutesDeps, form: PostedForm): readonly WantedEntry[] {
+/**
+ * Every row the list's address matches now. Null when the address or its library
+ * cannot be read, which must not widen to everything.
+ */
+function matchedEntries(deps: ShellRoutesDeps, form: PostedForm): readonly WantedEntry[] | null {
+  const address = wantedReturn(formValue(form, "return"));
+  if (address === null) {
+    return null;
+  }
+  const { searchParams } = new URL(address, "http://localhost");
+  const modules = enabledModules(deps);
+  const view = readView(searchParams, modules);
+  if (searchParams.has("kind") && view.kind === null) {
+    return null;
+  }
+  return matching(wantedEntries(deps, modules), view);
+}
+
+/**
+ * The wanted rows the form stands for, in the order they were listed: the posted
+ * ones, or all that match, when the posted ids are not read.
+ */
+function selectedEntries(deps: ShellRoutesDeps, form: PostedForm): readonly WantedEntry[] | null {
+  if (form.get("match") === "all") {
+    return matchedEntries(deps, form);
+  }
   const wanted = new Map(
     wantedEntries(deps, enabledModules(deps)).map((entry) => [entryKey(entry), entry]),
   );
@@ -214,15 +238,21 @@ async function searchSelectedRows(
 ): Promise<Response> {
   const back = wantedReturn(formValue(form, "return")) ?? "/wanted";
   const entries = selectedEntries(deps, form);
+  if (entries === null) {
+    return redirectWithFlash(back, { type: "error", message: STALE_SELECTION });
+  }
+  const all = form.get("match") === "all";
   if (entries.length === 0) {
     return redirectWithFlash(back, { type: "info", message: "Nothing was selected." });
   }
   const { type, message, action, unreached } = await searchSelected(
     search,
     pressesOf(search, entries),
+    { keptSelected: !all },
   );
   deps.logger.info("wanted items searched", { selected: entries.length, message });
-  const again = entries.filter(({ itemId, episode }) =>
+  // Rows nobody ticked are not handed back ticked.
+  const again = (all ? [] : entries).filter(({ itemId, episode }) =>
     unreached.some(
       ({ item, episodeIds }) =>
         item.id === itemId && (episode === null || episodeIds?.has(episode.id) === true),
@@ -238,11 +268,15 @@ async function searchSelectedRows(
 }
 
 function unmonitorSelected(deps: ShellRoutesDeps, form: PostedForm): Response {
-  const targets = selectedEntries(deps, form).map(({ itemId, episode }) => ({
+  const back = wantedReturn(formValue(form, "return")) ?? "/wanted";
+  const entries = selectedEntries(deps, form);
+  if (entries === null) {
+    return redirectWithFlash(back, { type: "error", message: STALE_SELECTION });
+  }
+  const targets = entries.map(({ itemId, episode }) => ({
     itemId,
     episodeId: episode?.id ?? null,
   }));
-  const back = wantedReturn(formValue(form, "return")) ?? "/wanted";
   const { items, episodes, token, counted } = unmonitorTargets(deps.db, targets, {
     module: "both",
     backHref: back,

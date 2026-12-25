@@ -558,7 +558,7 @@ export interface AlbumPageOptions {
   /** Why the import of a finished download was refused. */
   readonly blocked: readonly BlockedImport[];
   readonly downloads: readonly ItemDownload[];
-  readonly clients: readonly Pick<DownloadClientRow, "enabled">[];
+  readonly clients: readonly Pick<DownloadClientRow, "id" | "enabled">[];
   readonly silent: readonly SilentClient[];
 }
 
@@ -624,7 +624,7 @@ export function albumPage(options: AlbumPageOptions): string {
               Delete
             </a>
           </div>
-          {downloadsBlock(downloads, { silent, timezone })}
+          {downloadsBlock(downloads, { clients, silent, timezone })}
         </div>
         <div class="card card--quiet">
           <div class="facts">

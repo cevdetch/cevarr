@@ -122,13 +122,24 @@ export function clientCountWords(enabled: number, silent: readonly SilentClient[
 
 export const LAST_KNOWN = "Last known progress";
 
-/** Finished and failed downloads stay as they are; running ones are only as last seen. */
+/** The download clients, and those of them that do not answer. */
+export interface ClientStates {
+  readonly clients: readonly Pick<DownloadClientRow, "id" | "enabled">[];
+  readonly silent: readonly SilentClient[];
+}
+
+/**
+ * Finished and failed downloads stay as they are. Running ones are only as last
+ * seen while their client is disabled, so not asked, or does not answer.
+ */
 export function isLastKnown(
   download: { readonly status: string; readonly downloadClientId: number | null },
-  silent: readonly SilentClient[],
+  { clients, silent }: ClientStates,
 ): boolean {
+  const id = download.downloadClientId;
   return (
     (download.status === "downloading" || download.status === "paused") &&
-    silent.some((client) => client.id === download.downloadClientId)
+    (clients.some((client) => client.id === id && !client.enabled) ||
+      silent.some((client) => client.id === id))
   );
 }

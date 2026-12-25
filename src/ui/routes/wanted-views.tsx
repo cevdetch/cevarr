@@ -1,7 +1,13 @@
 import { libraryFor, type LibraryModule } from "../../core/libraries";
 import type { LastSearches } from "../../core/search-outcomes";
 import type { WantedEntry } from "../../core/wanted-list";
-import { librarySectionHead } from "../library-views";
+import {
+  librarySectionHead,
+  listTools,
+  searchLimitNote,
+  selectionButtons,
+  selectMatching,
+} from "../library-views";
 import { withoutClient } from "../client-notice";
 import {
   asString,
@@ -13,6 +19,7 @@ import {
   manualSearchHref,
   escapeHtml,
   formatDate,
+  UNDO_NOTE,
 } from "../html";
 import { episodeSearchText, lastSearchText } from "../search-outcome";
 
@@ -274,19 +281,21 @@ function filterForm({ kind, query, sort }: WantedView): string {
 
 function bulkForm(
   here: string,
-  { searchable, noClient }: Pick<WantedListOptions, "searchable" | "noClient">,
+  { total, searchable, noClient }: Pick<WantedListOptions, "total" | "searchable" | "noClient">,
 ): string {
   return asString(
-    <form id="wanted-bulk" method="post" action="/wanted/unmonitor" data-bulk class="mt-4">
+    <form
+      id="wanted-bulk"
+      method="post"
+      action="/wanted/unmonitor"
+      data-bulk
+      data-confirm-detail={UNDO_NOTE}
+      class="bulk-bar mt-4"
+    >
       <input type="hidden" name="return" value={escapeHtml(here)} />
       <div class="toolbar__actions">
         <span class="selection-count">0 selected</span>
-        <button type="button" class="button button--ghost button--small" data-select-all>
-          Select all
-        </button>
-        <button type="button" class="button button--ghost button--small" data-select-none>
-          Select none
-        </button>
+        {selectionButtons("bulk-bar__select")}
         {searchable ? (
           <button
             type="submit"
@@ -298,9 +307,17 @@ function bulkForm(
             Search selected
           </button>
         ) : undefined}
-        <button type="submit" class="button button--small button--ghost" data-bulk-action>
+        {searchable && !noClient ? searchLimitNote() : undefined}
+        <button
+          type="submit"
+          class="button button--small button--ghost"
+          data-bulk-action
+          data-confirm-matching={`Unmonitor all ${String(total)} wanted items that match?`}
+          data-confirm-label={`Unmonitor ${String(total)} items`}
+        >
           Unmonitor selected
         </button>
+        {selectMatching({ total, pageSize: WANTED_PAGE_SIZE })}
       </div>
     </form>,
   );
@@ -408,14 +425,22 @@ function table(options: WantedListOptions): string {
 /** The chips, the filter and the rows, when anything at all is wanted. */
 export function wantedList(options: WantedListOptions): string {
   const { view, counts, total } = options;
+  const active = [
+    ...(view.query === "" ? [] : [`"${view.query}"`]),
+    ...(view.sort === "title" ? ["by title"] : []),
+  ];
   return asString(
-    <article class="card" id="wanted-list">
+    <article class="card bulk-list" id="wanted-list">
       {librarySectionHead("Wanted items", countOf(total, "item", "items"), {
         repeatsPageTitle: true,
       })}
       <div class="toolbar toolbar--centered">
         {chips(view, counts)}
-        {filterForm(view)}
+        {listTools({
+          label: total === 0 ? "Filter" : "Filter and select",
+          active,
+          content: `${filterForm(view)}${total === 0 ? "" : selectionButtons("list-tools__select")}`,
+        })}
       </div>
       {total === 0
         ? emptyState({

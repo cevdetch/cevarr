@@ -84,6 +84,9 @@ export function badge(status: string, label?: string): string {
 }
 
 /** How long a change can be taken back. */
+export const STALE_SELECTION =
+  "This list cannot be read back, so nothing was changed. Reload it and select again.";
+
 export const UNDO_NOTE = `You can undo this for up to ${String(UNDO_TTL_MINUTES)} minutes, until Cevarr restarts.`;
 
 export const FILE_NOT_LINKED = "File not linked";
@@ -184,6 +187,16 @@ export function formatDateTime(value: string | null | undefined, timeZone = "UTC
     return value;
   }
   return dateFormatter(timeZone).format(date);
+}
+
+/** The time of day alone, as in "11:26". */
+export function formatTime(value: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone,
+  }).format(value);
 }
 
 export function formatDay(value: string | null | undefined, timeZone = "UTC"): string {

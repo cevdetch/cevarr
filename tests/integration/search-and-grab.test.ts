@@ -99,7 +99,11 @@ interface Harness {
     view?: Readonly<Record<string, string>>,
   ) => Promise<Pressed>;
   /** Presses "Search selected" on the wanted page. */
-  readonly searchSelected: (ids: readonly string[], back?: string) => Promise<Pressed>;
+  readonly searchSelected: (
+    ids: readonly string[],
+    back?: string,
+    view?: Readonly<Record<string, string>>,
+  ) => Promise<Pressed>;
   readonly wantedPage: (path: string) => Promise<string>;
 }
 
@@ -303,9 +307,14 @@ function boot(options: Options = {}): Harness {
     return pressed(response);
   }
 
-  async function searchSelected(ids: readonly string[], back = "/wanted"): Promise<Pressed> {
+  async function searchSelected(
+    ids: readonly string[],
+    back = "/wanted",
+    view: Readonly<Record<string, string>> = {},
+  ): Promise<Pressed> {
     const body = new URLSearchParams([
       ["return", back] as [string, string],
+      ...Object.entries(view),
       ...ids.map((id): [string, string] => ["ids", id]),
     ]);
     const response = await shell.handle(
@@ -636,6 +645,30 @@ const episodesOf = (ids: readonly number[]): string[] => ids.map((id) => `episod
 const searchRows = (h: Harness, id: number): number =>
   h.db.query("SELECT 1 FROM search_outcomes WHERE item_id = ?").all(id).length;
 
+/** A series searched under three names, so each episode takes three searches. */
+function threeNames(h: Harness): { id: number; episodes: number[] } {
+  const show = h.addShow([[PAST, PAST, PAST, PAST]]);
+  for (const [language, title] of [
+    ["tr", "Dizi"],
+    ["de", "Reihe"],
+  ] as const) {
+    h.db
+      .query("INSERT INTO item_titles (item_id, language, title) VALUES (?, ?, ?)")
+      .run(show.id, language, title);
+  }
+  const { id } = h.releases.createQualityProfile({
+    name: "Three names",
+    mediaType: "tv",
+    qualities: [{ resolution: "1080p", source: "WEB-DL" }],
+    codecPreference: [],
+    hdrPreference: [],
+    languages: ["tr", "de"],
+    cutoff: 0,
+  });
+  h.releases.setItemQualityProfile(show.id, id);
+  return { id: show.id, episodes: show.seasons[0]?.episodes ?? [] };
+}
+
 describe("searching the selected wanted rows", () => {
   const FILMS = Array.from({ length: 12 }, (_, index) => `Film ${String(index + 1)}`);
   test("searches the episodes of one series as one press, and nothing else", async () => {
@@ -694,6 +727,28 @@ describe("searching the selected wanted rows", () => {
     );
   });
 
+  test("hands nothing back as selected when all that match were searched for", async () => {
+    const h = boot({ releases: [] });
+    for (const title of FILMS) h.addMovie(title);
+
+    const listed = await h.searchList("/movies/search-selected", [], {
+      match: "all",
+      filter: "all",
+    });
+
+    expect(h.words).toHaveLength(10);
+    expect(listed.message).toBe(
+      "Searched 10 of 12 selected. Nothing was grabbed. 2 not reached because of the limit of 10 searches and 10 grabs for one press. Searching all that match again starts from the top of the list.",
+    );
+    expect(listed.location).toBe("/movies?filter=all");
+
+    const wanted = await h.searchSelected([], "/wanted", { match: "all" });
+
+    expect(wanted.message).toStartWith("Searched 10 of 12 selected. ");
+    expect(wanted.message).not.toContain("still selected");
+    expect(wanted.location).toBe("/wanted");
+  });
+
   test("records nothing as not found for what the limit cut short", async () => {
     const h = boot({ releases: [] });
     const films = FILMS.slice(0, 8).map((title) => h.addMovie(title));
@@ -707,8 +762,37 @@ describe("searching the selected wanted rows", () => {
 
     expect(h.words).toHaveLength(10);
     expect(searchRows(h, show.id)).toBe(0);
-    expect(result.message).toStartWith("Searched 8 of 12 selected. ");
-    expect(result.message).toContain("4 not reached because of the limit");
+    expect(result.message).toStartWith("Searched 10 of 12 selected. ");
+    expect(result.message).toContain("2 not reached because of the limit");
+    expect(
+      new URL(result.location ?? "", "http://localhost").searchParams.getAll("selected"),
+    ).toEqual(episodesOf(episodes.slice(2)));
+  });
+
+  test("counts the episodes left when one series takes more searches than a press makes", async () => {
+    const h = boot({ releases: [] });
+    const { episodes } = threeNames(h);
+
+    const result = await h.searchSelected(episodesOf(episodes));
+
+    expect(h.words).toHaveLength(10);
+    expect(result.message).toBe(
+      "Searched 3 of 4 selected. Nothing was grabbed. 1 not reached because of the limit of 10 searches and 10 grabs for one press. It is still selected.",
+    );
+    expect(
+      new URL(result.location ?? "", "http://localhost").searchParams.getAll("selected"),
+    ).toEqual(episodesOf(episodes.slice(3)));
+  });
+
+  test("says that a selected series was not searched under every name", async () => {
+    const h = boot({ releases: [] });
+    const { id } = threeNames(h);
+
+    const result = await h.searchList("/tv/search-selected", [id]);
+
+    expect(result.message).toBe(
+      "Searched 1 of 1 selected. Nothing was grabbed. Not every title was searched; Manual search can look further.",
+    );
   });
 
   test("takes at most ten releases in all", async () => {

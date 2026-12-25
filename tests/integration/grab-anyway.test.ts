@@ -629,8 +629,122 @@ describe("the Grab form of a result", () => {
 
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe(
-      `/movies/${String(itemId)}/search?${new URLSearchParams({ words }).toString()}`,
+      `/movies/${String(itemId)}/search?${new URLSearchParams({ results: words }).toString()}#failed-release`,
     );
+  });
+});
+
+describe("the results after a grab that did not happen", () => {
+  const TITLE = "One.2020.1080p.WEB-DL";
+  const WORDS = "one";
+
+  async function searched(): Promise<{
+    harness: Harness;
+    base: string;
+    fields: Record<string, string>;
+  }> {
+    const harness = boot("movies", [release(TITLE), release("One.2020.720p.WEB-DL", "magnet:?b")]);
+    const base = `/movies/${String(harness.add("One"))}`;
+    const page = await harness.get(`${base}/search?query=${WORDS}`);
+    return { harness, base, fields: fieldsOf(page, "/movies/grab") };
+  }
+
+  test("are shown again without asking the indexers, with the release marked", async () => {
+    const { harness, base, fields } = await searched();
+    harness.db.run("UPDATE download_clients SET enabled = 0");
+
+    const response = await harness.post("/movies/grab", { ...fields, title: TITLE, link: LINK });
+    const location = response.headers.get("location") ?? "";
+    const cookie = decodeURIComponent(response.headers.get("set-cookie") ?? "");
+    const html = await harness.get(location.split("#")[0] ?? "");
+
+    expect(location).toBe(`${base}/search?results=${WORDS}#failed-release`);
+    expect(cookie).not.toContain("Press Search indexers");
+    expect(harness.asked).toEqual([WORDS]);
+    expect(rowOf(html, TITLE)).toContain("Grab failed");
+    expect(rowOf(html, "One.2020.720p.WEB-DL")).not.toContain("Grab failed");
+    expect(html.match(/id="failed-release"/gu)).toHaveLength(1);
+    expect(html).toMatch(/Results from \d{2}:\d{2}/u);
+    expect(html).toContain(`value="${WORDS}"`);
+  });
+
+  test("a search the user starts asks the indexers again", async () => {
+    const { harness, base } = await searched();
+
+    const html = await harness.get(`${base}/search?query=${WORDS}`);
+
+    expect(harness.asked).toEqual([WORDS, WORDS]);
+    expect(html).not.toContain("Results from");
+    expect(html).not.toContain("Grab failed");
+  });
+
+  test("are shown again after Grab anyway, without asking the indexers", async () => {
+    const { harness, base, fields } = await searched();
+
+    const response = await harness.post("/movies/grab", {
+      ...fields,
+      title: "One.2020",
+      link: LINK,
+      override: "1",
+    });
+    const location = response.headers.get("location") ?? "";
+    await harness.get(location);
+
+    expect(harness.grabbed()).toHaveLength(1);
+    expect(location).toBe(`${base}/search?results=${WORDS}`);
+    expect(harness.asked).toEqual([WORDS]);
+  });
+
+  test.each([
+    ["Grab anyway", "/movies/grab", "One.2020"],
+    ["a release accepted by now", "/movies/grab/anyway", TITLE],
+  ])("that are gone leave the words after %s, unsearched", async (_, address, title) => {
+    const harness = boot("movies", [release(TITLE)]);
+    const itemId = harness.add("One");
+
+    const response = await harness.post(address, {
+      itemId: String(itemId),
+      query: WORDS,
+      title,
+      link: LINK,
+      override: "1",
+    });
+    const location = response.headers.get("location") ?? "";
+    await harness.get(location);
+
+    expect(location).toBe(`/movies/${String(itemId)}/search?words=${WORDS}`);
+    expect(harness.asked).toEqual([]);
+  });
+
+  test("are where the question and a release accepted by now lead back to", async () => {
+    const { harness, base, fields } = await searched();
+    const back = `${base}/search?results=${WORDS}`;
+
+    const question = await harness.post("/movies/grab/anyway", {
+      ...fields,
+      title: "One.2020",
+      link: LINK,
+    });
+    const accepted = await harness.post("/movies/grab/anyway", {
+      ...fields,
+      title: TITLE,
+      link: LINK,
+    });
+
+    expect(await question.text()).toContain(`href="${back}" class="button button--ghost"`);
+    expect(accepted.headers.get("location")).toBe(back);
+    expect(harness.asked).toEqual([WORDS]);
+  });
+
+  test("an address for results no longer kept searches nothing", async () => {
+    const harness = boot("movies", [release(TITLE)]);
+    const itemId = harness.add("One");
+
+    const html = await harness.get(`/movies/${String(itemId)}/search?results=own+words`);
+
+    expect(harness.asked).toEqual([]);
+    expect(html).toContain("No search yet");
+    expect(html).toContain('value="own words"');
   });
 });
 
@@ -679,7 +793,7 @@ describe("a search opened from Wanted", () => {
     expect(html).toContain('name="return"');
     expect(html).toContain(`search?${ENCODED}&amp;query=one"`);
     expect(grabbed.headers.get("location")).toBe(
-      `/movies/${String(itemId)}/search?${ENCODED}&query=one`,
+      `/movies/${String(itemId)}/search?${ENCODED}&words=one`,
     );
   });
 
@@ -921,7 +1035,7 @@ describe("confirming a grab against the profile", () => {
     });
 
     expect(response.headers.get("location")).toBe(
-      `/tv/${String(itemId)}/search?season=${String(season)}&query=show+s01`,
+      `/tv/${String(itemId)}/search?season=${String(season)}&words=show+s01`,
     );
     const [data = {}] = harness.grabbed();
     expect(data["against"]).toBe("No recognizable quality");
