@@ -87,6 +87,18 @@ export interface UndoDownloadPayload extends DownloadChange {
   readonly blocked?: { readonly id: number; readonly createdAt: string };
 }
 
+/** An indexer or download client switched on or off. */
+export interface UndoEnabledPayload {
+  readonly kind: "enabled";
+  readonly target: "indexer" | "downloadClient";
+  readonly id: number;
+  /** Name and address tell the row apart, since a row id can be used again. */
+  readonly name: string;
+  readonly url: string;
+  /** Whether it was enabled before the change. */
+  readonly before: boolean;
+}
+
 /** The episodes of a file as set by hand. */
 export interface UndoFileLinkPayload {
   readonly kind: "fileLink";
@@ -114,7 +126,8 @@ export type UndoSnapshot =
   | UndoMonitorPayload
   | UndoBlocklistPayload
   | UndoDownloadPayload
-  | UndoFileLinkPayload;
+  | UndoFileLinkPayload
+  | UndoEnabledPayload;
 
 interface StoredSnapshot {
   readonly snapshot: UndoSnapshot;
@@ -217,6 +230,9 @@ function snapshotTitle(snapshot: UndoSnapshot): string {
     }
     case "fileLink": {
       return snapshot.title;
+    }
+    case "enabled": {
+      return snapshot.name;
     }
     default: {
       return "Unknown";

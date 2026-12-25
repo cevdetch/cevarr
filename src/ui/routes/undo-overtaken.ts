@@ -7,10 +7,12 @@ import { createLibraryRepository } from "../../core/library/repository";
 import { createReleasesRepository } from "../../core/releases";
 import type {
   UndoDownloadPayload,
+  UndoEnabledPayload,
   UndoFileLinkPayload,
   UndoMonitorPayload,
   UndoSnapshot,
 } from "../../core/undo";
+import { findSwitch } from "./enabled-switch";
 
 /** Why a saved file link can no longer be undone, or null while it can. */
 export function fileLinkRefusal(db: Database, snapshot: UndoFileLinkPayload): string | null {
@@ -41,6 +43,17 @@ export function fileLinkRefusal(db: Database, snapshot: UndoFileLinkPayload): st
     return "The episodes of this file were changed after that save. Nothing was changed.";
   }
   return null;
+}
+
+/** Why an enable or disable can no longer be undone, or null while it can. */
+export function enabledRefusal(db: Database, snapshot: UndoEnabledPayload): string | null {
+  const row = findSwitch(db, snapshot.target, snapshot.id);
+  if (row === null || row.name !== snapshot.name || row.url !== snapshot.url) {
+    return `${snapshot.name} was removed or changed after that. Nothing was changed.`;
+  }
+  return row.enabled === snapshot.before
+    ? `${snapshot.name} is already as it was. Nothing was changed.`
+    : null;
 }
 
 export function downloadOvertaken(
@@ -78,6 +91,9 @@ export function isOvertaken(db: Database): (snapshot: UndoSnapshot) => boolean {
     }
     if (snapshot.kind === "fileLink") {
       return fileLinkRefusal(db, snapshot) !== null;
+    }
+    if (snapshot.kind === "enabled") {
+      return enabledRefusal(db, snapshot) !== null;
     }
     return snapshot.kind === "monitor" && monitorRestored(db, snapshot);
   };

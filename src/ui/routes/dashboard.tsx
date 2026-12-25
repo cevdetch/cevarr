@@ -53,6 +53,23 @@ function indexerMessage(indexer: IndexerRow): string {
     : `Indexer ${indexer.name} failed its last test.`;
 }
 
+/** What the last checks of the enabled indexers came to; unknown until one has run. */
+function indexerCheck(
+  indexers: readonly IndexerRow[],
+  failing: number,
+): { readonly dot: "ok" | "warn" | "unknown"; readonly words: string } {
+  const count = String(indexers.length);
+  if (indexers.length === 0) {
+    return { dot: "warn", words: count };
+  }
+  if (failing > 0) {
+    return { dot: "warn", words: `${count}, last check failed` };
+  }
+  return indexers.every((indexer) => indexer.lastTestOk === true)
+    ? { dot: "ok", words: `${count}, last check worked` }
+    : { dot: "unknown", words: `${count}, not checked yet` };
+}
+
 function attentionBand(problems: readonly Problem[]): string {
   if (problems.length === 0) {
     return "";
@@ -181,6 +198,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
     (indexer) => indexer.lastTestOk === false || indexer.consecutiveFailures > 0,
   );
   const tmdbConfigured = (deps.settings.getSecret("metadata.tmdbApiKey") ?? "") !== "";
+  const indexerHealth = indexerCheck(indexers, failingIndexers.length);
 
   const needsRootFolder = rootFolderCount === 0;
   const needsIndexer = indexerCount === 0;
@@ -311,7 +329,9 @@ export function dashboardPage(options: DashboardPageOptions): string {
                         <a href={subject.href}>{escapeHtml(subject.name)}</a>
                       </p>
                     )}
-                    <p class="release-name">{escapeHtml(row.releaseTitle)}</p>
+                    <p class="release-name release-name--line" title={escapeHtml(row.releaseTitle)}>
+                      {escapeHtml(row.releaseTitle)}
+                    </p>
                     {subject === undefined ? (
                       <p class="list__sub">Not linked to a library item</p>
                     ) : undefined}
@@ -394,7 +414,16 @@ export function dashboardPage(options: DashboardPageOptions): string {
                         {escapeHtml(label)}
                       </a>
                     )}
-                    {name === null ? undefined : <span class="table__sub">{escapeHtml(sub)}</span>}
+                    {name === null ? undefined : (
+                      <span
+                        class={
+                          release === undefined ? "table__sub" : "table__sub release-name--line"
+                        }
+                        title={release === undefined ? undefined : escapeHtml(release)}
+                      >
+                        {escapeHtml(sub)}
+                      </span>
+                    )}
                   </div>
                   <span class="list__meta">
                     {escapeHtml(formatDateTime(event.createdAt, timezone))}
@@ -409,7 +438,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
     <div class="health">
       <div class="health__item">
         <span
-          class={`health__dot health__dot--${tmdbConfigured ? "ok" : "warn"}`}
+          class={`health__dot health__dot--${tmdbConfigured ? "unknown" : "warn"}`}
           aria-hidden="true"
         ></span>
         <span class="health__label">TMDB metadata</span>
@@ -433,7 +462,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
       </div>
       <div class="health__item">
         <span
-          class={`health__dot health__dot--${enabledClientCount > 0 ? "ok" : "warn"}`}
+          class={`health__dot health__dot--${enabledClientCount > 0 ? "unknown" : "warn"}`}
           aria-hidden="true"
         ></span>
         <span class="health__label">Download clients</span>
@@ -444,14 +473,11 @@ export function dashboardPage(options: DashboardPageOptions): string {
         </span>
       </div>
       <div class="health__item">
-        <span
-          class={`health__dot health__dot--${indexerCount > 0 && failingIndexers.length === 0 ? "ok" : "warn"}`}
-          aria-hidden="true"
-        ></span>
+        <span class={`health__dot health__dot--${indexerHealth.dot}`} aria-hidden="true"></span>
         <span class="health__label">Indexers</span>
         <span class="health__value">
           <a class="health__value--link" href="/settings?section=indexers">
-            {String(indexerCount)}
+            {indexerHealth.words}
           </a>
         </span>
       </div>

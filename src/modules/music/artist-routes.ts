@@ -21,8 +21,14 @@ export function artistRoutes(context: MusicDeps, service: MusicService): AnyElys
   const { settings, logger } = context;
   const { music } = service;
 
-  function show(body: string, title: string, active = "/music"): Response {
-    return htmlPage(body, { title, active, settings });
+  function show(body: string, title: string): Response {
+    return htmlPage(body, { title, active: LIST, settings });
+  }
+
+  function showAdd(body: string): Response {
+    const { basePath, longLabel } = libraryFor("music");
+    const crumb = { href: basePath, label: longLabel };
+    return htmlPage(body, { title: "Add an artist", active: "/music/add", settings, crumb });
   }
 
   /** The artist page is one level below the library. */
@@ -86,7 +92,7 @@ export function artistRoutes(context: MusicDeps, service: MusicService): AnyElys
         }
       }
       const known = new Map(music.listArtists().map((artist) => [artist.providerId, artist.id]));
-      return show(searchPage({ query, hits, known, error }), "Add an artist", "/music/add");
+      return showAdd(searchPage({ query, hits, known, error }));
     })
     .get("/music/add/:providerId", async ({ params, request, server }): Promise<Response> => {
       waitFor(server, request);
@@ -109,7 +115,7 @@ export function artistRoutes(context: MusicDeps, service: MusicService): AnyElys
             rootFolderId: choices.folders[0]?.id ?? null,
           },
         });
-        return show(body, "Add an artist", "/music/add");
+        return showAdd(body);
       } catch (error) {
         return lookupFailed(error, { href: "/music/add", label: "Back to search" });
       }

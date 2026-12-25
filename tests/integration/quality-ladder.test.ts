@@ -608,6 +608,7 @@ describe("the quality profile editor page", () => {
     expect(html).not.toMatch(/<h2[^>]*>\s*Edit quality profile\s*</u);
     expect(html).toMatch(/<h2 class="card__title"[^>]*>\s*Custom format scores\s*</u);
     expect(html).not.toContain("<h3");
+    expect(html).toContain('<a class="page-head__help" href="/help#decides">');
     const styles = await Bun.file("public/css/app.css").text();
     const rule = /html:has\(\.form__actions--sticky\) \{(?<body>[^}]*)\}/u.exec(styles);
     expect(rule?.groups?.["body"]).toContain("scroll-padding-top: calc(var(--topbar-height)");

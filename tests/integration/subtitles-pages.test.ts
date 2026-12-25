@@ -7,6 +7,7 @@ import type { ModuleContext } from "../../src/core/modules";
 import { createCevarrApp } from "../../src/create-app";
 import { subtitlesRoutes } from "../../src/modules/subtitles/routes";
 import { createSubtitleService, type SubtitleService } from "../../src/modules/subtitles/service";
+import { breadcrumbs } from "../fixtures/breadcrumbs";
 import {
   candidate,
   createFakeProvider,
@@ -504,5 +505,27 @@ describe("subtitle pages in the application", () => {
       const response = await send(url);
       expect(response.status).toBe(200);
     }
+  });
+});
+
+describe("the trail above the pages below subtitles", () => {
+  test("stands on history, settings and a file, and not on the overview", async () => {
+    const pages = bootPages();
+    const itemId = pages.addMovie("Arrival");
+    await pages.importVideo(itemId);
+    const { id } = videoOf(pages.db, itemId);
+
+    const below = await Promise.all(
+      ["/subtitles/history", "/subtitles/settings", `/subtitles/files/${String(id)}`].map(
+        async (address) => text(pages.send(address)),
+      ),
+    );
+    const overview = await text(pages.send("/subtitles"));
+
+    for (const html of below) {
+      expect(breadcrumbs(html)).toEqual([["/subtitles", "Subtitles"]]);
+      expect(html).not.toContain("Back to subtitles");
+    }
+    expect(breadcrumbs(overview)).toEqual([]);
   });
 });

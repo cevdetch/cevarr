@@ -8,6 +8,7 @@ import { createLogger } from "../../src/core/logging";
 import type { MetadataProvider } from "../../src/core/metadata/types";
 import { createWanted } from "../../src/core/releases/wanted";
 import { createTvService } from "../../src/modules/tv/service";
+import { breadcrumbs } from "../fixtures/breadcrumbs";
 import {
   bootLibraryApp,
   flashOf,
@@ -112,6 +113,18 @@ function suggested(html: string): number[] {
     Number(found[1]),
   );
 }
+
+describe("the trail above the link page", () => {
+  test("leads from TV to the series", async () => {
+    const app = await boot();
+
+    const { html } = await app.get(app.link);
+
+    expect(breadcrumbs(html).map(([href]) => href)).toEqual(["/tv", `/tv/${String(app.show)}`]);
+    expect(breadcrumbs(html)[0]?.[1]).toBe("TV");
+    expect(breadcrumbs(html)[1]?.[1]).toStartWith("Harbour");
+  });
+});
 
 describe("files that name no episode on the series page", () => {
   test("lists each with path, size, quality and a way to link it", async () => {
@@ -614,16 +627,31 @@ describe("episodes set by hand", () => {
     expect(missing(app)).toEqual([]);
   });
 
-  test("the button for none wins over ticks", async () => {
+  test("the button for none is refused while an episode is ticked, and keeps the ticks", async () => {
     const app = await boot();
 
-    await app.post(app.link, [
+    const response = await app.post(app.link, [
       ["episode", String(app.pilot)],
+      ["episode", String(app.second)],
       ["none", "1"],
     ]);
 
+    expect(response.status).toBe(400);
+    const html = await response.text();
+    expect(html).toContain('<p class="form__error" role="alert">');
+    expect(html).toContain("Untick every episode first");
+    expect(ticked(html)).toEqual([app.pilot, app.second]);
     expect(app.linked()).toEqual([]);
-    expect(app.byHand()).toBe(true);
+    expect(app.byHand()).toBe(false);
+  });
+
+  test("the reason the button for none is off is on the page, for the script to show", async () => {
+    const app = await boot();
+
+    const { html } = await app.get(app.link);
+
+    expect(html).toContain("data-link-none");
+    expect(html).toMatch(/id="link-none-hint"[^>]*hidden/u);
   });
 
   test("a series with only such a file has nothing on disk", async () => {

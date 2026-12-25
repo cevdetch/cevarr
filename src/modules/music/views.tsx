@@ -513,7 +513,7 @@ function trackTable(
             ? badge("missing", "No file")
             : asString(
                 <span title={file.relativePath}>
-                  {escapeHtml(file.quality ?? "Unknown quality")}
+                  {escapeHtml(file.quality ?? "Quality unknown")}
                   <span class="table__sub">{formatBytes(file.size)}</span>
                 </span>,
               )}
@@ -771,11 +771,6 @@ export function editionsPage(options: {
           <tbody>{rows}</tbody>
         </table>
       </div>
-      <p class="form__hint mt-4">
-        <a class="back-link" href={base}>
-          Back to album
-        </a>
-      </p>
     </article>,
   );
 }

@@ -383,14 +383,17 @@ function titleCell(download: QueueRow): string {
       <a
         href={download.href}
         data-field="title"
-        class={download.subject === null ? "release-name" : undefined}
+        class={download.subject === null ? "release-name release-name--line" : undefined}
+        title={download.subject === null ? release : undefined}
       >
         {download.subject === null ? release : escapeHtml(download.subject)}
       </a>
       {download.subject === null ? (
         <span class="table__sub">Not linked to a library item</span>
       ) : (
-        <span class="table__sub release-name queue__extra">{release}</span>
+        <span class="table__sub release-name release-name--line queue__extra" title={release}>
+          {release}
+        </span>
       )}
     </div>,
   );
@@ -843,13 +846,13 @@ function queuePage(options: {
             ? `${String(options.downloads.length)} in the queue`
             : `${String(visible.length)} shown · ${String(options.downloads.length)} in the queue`}
         </span>
-        {queueHelp(options.context.search !== undefined)}
         <a
-          class="button button--small button--ghost queue__action"
+          class="button button--small button--ghost queue__action queue__blocked"
           href="/settings?section=blocklist"
         >
           Blocked releases
         </a>
+        {queueHelp(options.context.search !== undefined)}
       </div>
       {queueTable({
         downloads: visible,
@@ -867,6 +870,7 @@ function queuePage(options: {
       title: "Queue",
       active: "/queue",
       subtitle: "Current downloads",
+      help: "queue",
       settings: options.context.settings,
       flash: options.flash,
     }),

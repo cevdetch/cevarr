@@ -367,7 +367,7 @@ function unplacedNotice(itemId: number, files: readonly UnplacedFile[]): string 
               <li>
                 <span class="series-notice__file">{escapeHtml(file.relativePath)}</span>
                 <span>
-                  {formatBytes(file.size)} · {escapeHtml(file.quality ?? "Unknown quality")}
+                  {formatBytes(file.size)} · {escapeHtml(file.quality ?? "Quality unknown")}
                 </span>
                 <a
                   class="button button--small"
@@ -466,7 +466,7 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
     .map((held) =>
       asString(
         <span class="episodes__file">
-          {escapeHtml(held.quality ?? "unknown")}, {formatBytes(held.size)}
+          {escapeHtml(held.quality ?? "Quality unknown")}, {formatBytes(held.size)}
           <a
             class="episodes__change"
             href={`/tv/${String(item.id)}/files/${String(held.id)}/episodes`}
@@ -578,7 +578,7 @@ function fileTable(
           <td class="table__mono">
             <div class="table__long">{escapeHtml(file.relativePath)}</div>
           </td>
-          <td>{escapeHtml(file.quality ?? "unknown")}</td>
+          <td>{escapeHtml(file.quality ?? "Quality unknown")}</td>
           <td class="table__num table__mono">{formatBytes(file.size)}</td>
           <td>{escapeHtml(formatDateTime(file.importedAt, timezone))}</td>
           {subtitles ? subtitlesCell(file) : undefined}

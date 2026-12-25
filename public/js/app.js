@@ -159,6 +159,11 @@ const restoreConfirmForm = (armed) => {
   for (const box of armed.form.querySelectorAll(".confirm-option input")) {
     box.checked = false;
   }
+  const renamed = armed.form.querySelector("[data-rest-label]");
+  if (renamed) {
+    renamed.textContent = renamed.dataset.restLabel;
+    delete renamed.dataset.restLabel;
+  }
   if (armed.placeholder?.isConnected) {
     armed.placeholder.replaceWith(armed.form);
   }
@@ -216,6 +221,19 @@ for (const form of document.querySelectorAll('form[action$="/monitor"], form[dat
   for (const box of checkboxes) {
     box.addEventListener("change", refresh);
   }
+  // A group heading selects its own rows; the button does nothing without this.
+  for (const button of document.querySelectorAll("[data-select-group]")) {
+    const { selectGroup } = button.dataset;
+    const group = checkboxes.filter((box) => box.dataset.group === selectGroup);
+    if (group.length === 0) continue;
+    button.hidden = false;
+    button.addEventListener("click", () => {
+      for (const box of group) {
+        box.checked = true;
+      }
+      refresh();
+    });
+  }
   selectAll?.addEventListener("click", () => {
     for (const box of checkboxes) {
       box.checked = true;
@@ -228,6 +246,20 @@ for (const form of document.querySelectorAll('form[action$="/monitor"], form[dat
     }
     refresh();
   });
+  refresh();
+}
+
+/* A file holds no episode only while none is ticked ----------------------- */
+
+for (const button of document.querySelectorAll("[data-link-none]")) {
+  const { form } = button;
+  const hint = form.querySelector("#link-none-hint");
+  const refresh = () => {
+    button.disabled = form.querySelector('input[name="episode"]:checked') !== null;
+    if (hint) hint.hidden = !button.disabled;
+  };
+  form.addEventListener("change", refresh);
+  globalThis.addEventListener("pageshow", refresh);
   refresh();
 }
 
@@ -276,6 +308,28 @@ for (const form of document.querySelectorAll('form[action$="/monitor"], form[dat
       window.scrollTo(scroll.x, scroll.y);
     }
   }
+}
+
+/* Help filter ----------------------------------------------------------- */
+
+for (const field of document.querySelectorAll("[data-help-filter]")) {
+  const input = field.querySelector("input");
+  const sections = [...document.querySelectorAll(".help__section")];
+  const none = document.querySelector("[data-help-none]");
+  field.hidden = false;
+  const narrow = () => {
+    const wanted = input.value.trim().toLowerCase();
+    for (const section of sections) {
+      section.hidden = !section.textContent.toLowerCase().includes(wanted);
+      // A link to a hidden section would lead nowhere.
+      const entry = document.querySelector(`[data-help-entry="${section.id}"]`);
+      entry.hidden = section.hidden;
+    }
+    none.hidden = !sections.every((section) => section.hidden);
+  };
+  input.addEventListener("input", narrow);
+  // The browser may bring the field back filled in.
+  narrow();
 }
 
 /* Queue bulk select-all + Apply guard ---------------------------------- */
@@ -1578,6 +1632,12 @@ globalThis.addEventListener("pageshow", () => {
           : form.querySelector('[type="submit"]');
       if (!(submitter instanceof HTMLElement)) {
         return;
+      }
+      // Where the action is chosen in a list, the confirming button names it.
+      const choice = form.querySelector('select[name="action"]');
+      if (choice?.value) {
+        submitter.dataset.restLabel = submitter.textContent;
+        submitter.textContent = choice.selectedOptions[0].textContent.trim();
       }
       const placeholder = document.createComment("confirm-dialog-slot");
       form.before(placeholder);

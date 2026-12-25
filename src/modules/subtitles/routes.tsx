@@ -5,6 +5,7 @@ import { readCoreSettings } from "../../core/core-settings";
 import type { ModuleContext } from "../../core/modules";
 import type { SettingsService } from "../../core/settings";
 import { redirectWithFlash } from "../../ui/flash";
+import type { Crumb } from "../../ui/layout";
 import { errorPage, formValue, page } from "../../ui/routes/responses";
 import { isSubtitleLanguage } from "./languages";
 import type { PageRequest } from "./repository";
@@ -104,8 +105,9 @@ export function subtitlesRoutes(context: ModuleContext, service: SubtitleService
   const { settings } = context;
   const deps = { settings };
   const timezone = (): string => readCoreSettings(settings).timezone;
-  const render = (body: string, title: string): Response =>
-    page(deps, body, title, "/subtitles", 200, "Subtitles beside your videos");
+  const render = (body: string, title: string, crumb?: Crumb): Response =>
+    page(deps, body, title, "/subtitles", 200, "Subtitles beside your videos", crumb);
+  const above: Crumb = { href: "/subtitles", label: "Subtitles" };
   const notFound = (): Response =>
     errorPage(
       deps,
@@ -155,6 +157,7 @@ export function subtitlesRoutes(context: ModuleContext, service: SubtitleService
             timezone: timezone(),
           }),
           "Subtitle history",
+          above,
         );
       })
       .get("/subtitles/settings", (): Response =>
@@ -169,6 +172,7 @@ export function subtitlesRoutes(context: ModuleContext, service: SubtitleService
             release: isReleaseEnabled(settings),
           }),
           "Subtitle settings",
+          above,
         ),
       )
       .post("/subtitles/settings", async ({ request }): Promise<Response> => {
@@ -209,6 +213,7 @@ export function subtitlesRoutes(context: ModuleContext, service: SubtitleService
                 requested,
               }),
               view.video.title,
+              above,
             );
       })
       // eslint-disable-next-line eslint/require-await -- returns onFile's promise, which Elysia awaits

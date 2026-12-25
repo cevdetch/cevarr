@@ -6,12 +6,18 @@ import { asString, escapeHtml, cx } from "./html";
 import { icon, iconSprite } from "./icons";
 import { LIBRARY_MODULES, libraryFor } from "../core/libraries";
 
+export interface Crumb {
+  readonly href: string;
+  readonly label: string;
+}
+
 export interface ShellOptions {
   readonly title: string;
   readonly active: string;
   readonly subtitle?: string;
   /** The page one level up, shown above the title. */
-  readonly crumb?: { readonly href: string; readonly label: string };
+  /** The pages above this one, outermost first. */
+  readonly crumb?: Crumb | readonly Crumb[];
   readonly flash?: {
     readonly type: "success" | "error" | "info";
     readonly message: string;
@@ -19,7 +25,18 @@ export interface ShellOptions {
   };
   readonly settings?: SettingsService;
   readonly nav?: readonly NavEntry[];
+  /** The part of the help page that explains this page. */
+  readonly help?: HelpSection;
 }
+
+export type HelpSection =
+  | "setup"
+  | "decides"
+  | "queue"
+  | "importing"
+  | "undo"
+  | "words"
+  | "keyboard";
 
 type IconEntry = NavEntry & { readonly icon: string };
 
@@ -194,8 +211,33 @@ export function timezoneOf(settings: SettingsService): string {
   return readCoreSettings(settings).timezone;
 }
 
+function breadcrumb(crumb: ShellOptions["crumb"]): string | undefined {
+  if (crumb === undefined) {
+    return undefined;
+  }
+  const links = [crumb].flat();
+  return asString(
+    <nav class="page-head__crumb" aria-label="Breadcrumb">
+      {links.map((link, index) =>
+        asString(
+          <>
+            {index === 0 ? undefined : (
+              <span class="page-head__sep" aria-hidden="true">
+                /
+              </span>
+            )}
+            <a class="back-link" href={escapeHtml(link.href)}>
+              {escapeHtml(link.label)}
+            </a>
+          </>,
+        ),
+      )}
+    </nav>,
+  );
+}
+
 export function shellPage(body: string, options: ShellOptions): string {
-  const { title, active, subtitle, crumb, flash, settings } = options;
+  const { title, active, subtitle, crumb, flash, settings, help } = options;
   const appName = settings === undefined ? "Cevarr" : readCoreSettings(settings).appName;
   const navigation = navigationFor(options);
   const addHref = addTargetHref(navigation);
@@ -293,22 +335,36 @@ export function shellPage(body: string, options: ShellOptions): string {
             <kbd class="kbd">?</kbd>
             <span>Keyboard shortcuts</span>
           </button>
+          <a
+            class="sidebar__hint"
+            href="/help"
+            aria-current={active === "/help" ? "page" : undefined}
+          >
+            Help
+          </a>
         </div>
       </aside>
       <div class="shell__backdrop" data-nav-backdrop aria-hidden="true"></div>
 
       <main class="content" id="content" tabindex={-1}>
         <header class="page-head">
-          {crumb === undefined ? undefined : (
-            <nav class="page-head__crumb" aria-label="Breadcrumb">
-              <a class="back-link" href={escapeHtml(crumb.href)}>
-                {escapeHtml(crumb.label)}
-              </a>
-            </nav>
-          )}
+          {breadcrumb(crumb)}
           <h1 class="page-head__title">{escapeHtml(title)}</h1>
-          {subtitle === undefined ? undefined : (
-            <p class="page-head__subtitle">{escapeHtml(subtitle)}</p>
+          {subtitle === undefined && help === undefined ? undefined : (
+            <p
+              class={
+                subtitle === undefined
+                  ? "page-head__subtitle page-head__subtitle--bare"
+                  : "page-head__subtitle"
+              }
+            >
+              {subtitle === undefined ? undefined : escapeHtml(subtitle)}{" "}
+              {help === undefined ? undefined : (
+                <a class="page-head__help" href={`/help#${help}`}>
+                  Help
+                </a>
+              )}
+            </p>
           )}
         </header>
         {flashHtml}
@@ -379,6 +435,9 @@ export function shellPage(body: string, options: ShellOptions): string {
             Kept in this browser. When off, only Esc still works.
           </p>
         </div>
+        <a class="shortcuts__help" href="/help#keyboard">
+          Help
+        </a>
         <form method="dialog" class="shortcuts__close">
           <button class="button">Close</button>
         </form>
@@ -423,6 +482,7 @@ export function authPage(options: {
   readonly title: string;
   readonly body: string;
   readonly appName?: string;
+  /** The line above the heading; an empty one leaves it out. */
   readonly kicker?: string;
   readonly status?: number;
 }): Response {
@@ -435,7 +495,7 @@ export function authPage(options: {
           <span class="brand__mark" aria-hidden="true"></span>
           <span>{escapeHtml(appName)}</span>
         </div>
-        <p class="auth__kicker">{escapeHtml(kicker)}</p>
+        {kicker === "" ? undefined : <p class="auth__kicker">{escapeHtml(kicker)}</p>}
         <h1 class="auth__title">{escapeHtml(options.title)}</h1>
         {options.body}
       </main>

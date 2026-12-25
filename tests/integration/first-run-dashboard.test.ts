@@ -183,6 +183,12 @@ function expectOrder(html: string, labels: readonly string[]): void {
   }
 }
 
+/** The kind of dot beside a line of the health band. */
+function dot(html: string, label: string): string | undefined {
+  const pattern = `health__dot--(?<kind>\\w+)"[^>]*></span>\\s*<span class="health__label">${label}<`;
+  return new RegExp(pattern, "u").exec(html)?.groups?.["kind"];
+}
+
 describe("first-run dashboard", () => {
   test("health band links every item to its settings section when unconfigured", async () => {
     const harness = bootDashboard();
@@ -236,8 +242,35 @@ describe("first-run dashboard", () => {
       '<a class="health__value--link" href="/settings?section=download-clients">1</a>',
     );
     expect(html).toContain(
-      '<a class="health__value--link" href="/settings?section=indexers">1</a>',
+      '<a class="health__value--link" href="/settings?section=indexers">1, not checked yet</a>',
     );
+  });
+
+  test("health band is neutral until a check has worked", async () => {
+    const harness = bootDashboard();
+    harness.settings.set("metadata.tmdbApiKey", "fake-key");
+    const { id } = harness.indexers.add({
+      name: "Fake Indexer",
+      url: "http://fake",
+      apiKey: null,
+      enabled: true,
+      priority: 1,
+      mediaScope: "movies",
+      rateLimitMs: 0,
+    });
+    let html = await getDashboard(harness.app);
+    expect(dot(html, "TMDB metadata")).toBe("unknown");
+    expect(dot(html, "Indexers")).toBe("unknown");
+
+    harness.indexers.setHealth(id, 0, true);
+    html = await getDashboard(harness.app);
+    expect(dot(html, "Indexers")).toBe("ok");
+    expect(html).toContain("1, last check worked");
+
+    harness.indexers.setHealth(id, 1, false);
+    html = await getDashboard(harness.app);
+    expect(dot(html, "Indexers")).toBe("warn");
+    expect(html).toContain("1, last check failed");
   });
 
   test("onboarding sequences root folder, indexer, download client, then add buttons", async () => {
@@ -566,7 +599,9 @@ describe("dashboard words", () => {
 
     expect(html).toContain("Connection refused. Check that the service is running");
     expect(html).toContain("No reason recorded");
-    expect(html).toContain('<p class="release-name">Film.2020.1080p</p>');
+    expect(html).toContain(
+      '<p class="release-name release-name--line" title="Film.2020.1080p">Film.2020.1080p</p>',
+    );
   });
 
   test("an entry without an item reads as on the History page", async () => {

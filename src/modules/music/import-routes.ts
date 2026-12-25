@@ -2,10 +2,12 @@
 /* eslint-disable import/max-dependencies -- the import routes compose the import service and the shared views */
 import { Elysia, type AnyElysia } from "elysia";
 import type { DownloadRow } from "../../core/downloads/types";
+import { libraryFor } from "../../core/libraries";
 import { BetterFilesError } from "../../core/import/worse-files";
 import type { MusicDeps } from "../../core/modules";
 import { redirectWithFlash } from "../../ui/flash";
-import { htmlPage } from "../../ui/layout";
+import { itemCrumb } from "../../ui/item-pages";
+import { htmlPage, type Crumb } from "../../ui/layout";
 import { replaceBetterPage } from "../../ui/replace-better";
 import { errorPage, formValue } from "../../ui/routes/responses";
 import { albumImportPage, nothingToImportPage } from "./import-views";
@@ -22,6 +24,16 @@ export function importRoutes(context: MusicDeps, service: MusicService): AnyElys
 
   function finished(itemId: number): readonly DownloadRow[] {
     return downloads.listDownloads({ itemId, status: "completed" });
+  }
+
+  /** The library, then the album the import is for. */
+  function trail(itemId: number): readonly Crumb[] {
+    const { basePath, longLabel } = libraryFor("music");
+    const item = library.findItemById(itemId);
+    return [
+      { href: basePath, label: longLabel },
+      ...(item === null ? [] : [itemCrumb("music", item)]),
+    ];
   }
 
   function failed(error: unknown, itemId: number): Response {
@@ -55,7 +67,8 @@ export function importRoutes(context: MusicDeps, service: MusicService): AnyElys
       backHref: base,
       backLabel: "Back to album",
     });
-    return htmlPage(body, { title: "Import album", active: "/music", settings });
+    const crumb = trail(itemId);
+    return htmlPage(body, { title: "Import album", active: "/music", settings, crumb });
   }
 
   function notFound(): Response {
@@ -81,7 +94,7 @@ export function importRoutes(context: MusicDeps, service: MusicService): AnyElys
       const waiting = finished(itemId);
       const asked = Number(searchParams.get("download") ?? "");
       const download = waiting.find((row) => row.id === asked) ?? waiting[0];
-      const page = { title: "Import album", active: "/music", settings };
+      const page = { title: "Import album", active: "/music", settings, crumb: trail(itemId) };
       if (download === undefined || importPipeline.albums === undefined) {
         return htmlPage(nothingToImportPage(item), page);
       }

@@ -13,8 +13,8 @@ import { CLIENT_SETTINGS } from "../../core/search-and-grab";
 import { blockedImports } from "../../core/downloads/blocked-import";
 import { lastSearches } from "../../core/search-outcomes";
 import { redirectWithFlash } from "../../ui/flash";
+import { itemCrumb, downloadClientNames, itemNotFound, itemPages } from "../../ui/item-pages";
 import { htmlPage, timezoneOf, type ShellOptions } from "../../ui/layout";
-import { downloadClientNames, itemNotFound, itemPages } from "../../ui/item-pages";
 import { libraryListPage } from "../../ui/library-views";
 import { errorPage, formValue } from "../../ui/routes/responses";
 import { wantedReturn } from "../../ui/wanted-return";
@@ -193,7 +193,10 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
       }
       try {
         const editions = await service.listEditions(found.item.id);
-        return show(editionsPage({ ...found, editions }), "Editions");
+        return show(editionsPage({ ...found, editions }), "Editions", [
+          { href: libraryFor("music").basePath, label: libraryFor("music").longLabel },
+          itemCrumb("music", found.item),
+        ]);
       } catch (error) {
         return lookupFailed(error, found.item.id);
       }

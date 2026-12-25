@@ -134,7 +134,7 @@ export function albumImportPage(options: {
             Import
           </button>
           <a href={base} class="button button--ghost">
-            Back to album
+            Cancel
           </a>
         </div>
       </form>

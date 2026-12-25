@@ -18,7 +18,8 @@ import { errorPage } from "./responses";
 import { libraryFor } from "../../core/libraries";
 import { BLOCKED_ON_REMOVAL, recordBlockEvent } from "../../core/releases/block-events";
 import { monitorUndone, recordUndone } from "./undo-history";
-import { fileLinkRefusal } from "./undo-overtaken";
+import { enabledRefusal, fileLinkRefusal } from "./undo-overtaken";
+import { SWITCH_TARGETS } from "./enabled-switch";
 
 export interface UndoRoutesDeps {
   readonly db: Database;
@@ -364,6 +365,32 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         return redirectWithFlash(`/tv/${String(itemId)}`, {
           type: "success",
           message: before.length === 0 && after.length > 0 ? "Link removed." : "Episodes restored.",
+        });
+      }
+      case "enabled": {
+        const { target, id, name, before } = snapshot;
+        const { noun, section } = SWITCH_TARGETS[target];
+        const refusal = enabledRefusal(deps.db, snapshot);
+        if (refusal !== null) {
+          return errorPage(deps, "Undo unavailable", refusal, 410, {
+            href: section,
+            label: "Back to the list",
+          });
+        }
+        if (target === "indexer") {
+          createIndexerRegistry(deps.db, deps.logger, deps.settings).update(id, {
+            enabled: before,
+          });
+        } else {
+          createDownloadRepository(deps.db).updateDownloadClient(id, { enabled: before });
+        }
+        recordUndone(deps.db, {
+          what: `the ${before ? "disabling" : "enabling"} of the ${noun.toLowerCase()}`,
+          title: name,
+        });
+        return redirectWithFlash(section, {
+          type: "success",
+          message: `${noun} "${name}" ${before ? "enabled" : "disabled"} again.`,
         });
       }
       default: {

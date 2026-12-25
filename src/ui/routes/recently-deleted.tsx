@@ -8,6 +8,7 @@ import { isOvertaken } from "./undo-overtaken";
 const KIND_LABELS: Readonly<Record<string, string>> = {
   blocklist: "unblocked release",
   fileLink: "file link",
+  enabled: "enabled or disabled",
 };
 
 /** A download's stored action as the words to show. */

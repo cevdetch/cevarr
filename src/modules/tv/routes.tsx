@@ -31,6 +31,9 @@ import {
   seriesDetailPage,
 } from "./views";
 
+const ADD_TRAIL = [{ href: libraryFor("tv").basePath, label: libraryFor("tv").longLabel }];
+const CONFIGURE_TRAIL = [...ADD_TRAIL, { href: "/tv/add", label: "Add series" }];
+
 const PAGE_SIZE = 25;
 
 /** Back to the series with the season open, at the row that changed. */
@@ -159,6 +162,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         return htmlPage(seriesAddPage(context.settings.mask("metadata.tmdbApiKey") ?? "", query), {
           title: "Add series",
           active: "/tv/add",
+          crumb: ADD_TRAIL,
           settings: context.settings,
         });
       }
@@ -172,6 +176,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         return htmlPage(addErrorPage(tmdbSearchFailure(error), query.trim()), {
           title: "Add series",
           active: "/tv/add",
+          crumb: ADD_TRAIL,
           settings: context.settings,
         });
       }
@@ -235,6 +240,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       return htmlPage(body, {
         title: "Add series",
         active: "/tv/add",
+        crumb: ADD_TRAIL,
         settings: context.settings,
       });
     })
@@ -262,6 +268,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         return htmlPage(addErrorPage("TMDB lookup failed."), {
           title: "Configure series",
           active: "/tv/add",
+          crumb: CONFIGURE_TRAIL,
           settings: context.settings,
         });
       }
@@ -294,6 +301,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       return htmlPage(body, {
         title: "Configure series",
         active: "/tv/add",
+        crumb: CONFIGURE_TRAIL,
         settings: context.settings,
       });
     })
@@ -322,6 +330,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           return htmlPage(addErrorPage("TMDB lookup failed."), {
             title: "Configure series",
             active: "/tv/add",
+            crumb: CONFIGURE_TRAIL,
             settings: context.settings,
           });
         }
@@ -354,6 +363,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         return htmlPage(body, {
           title: "Configure series",
           active: "/tv/add",
+          crumb: CONFIGURE_TRAIL,
           settings: context.settings,
         });
       }
@@ -369,6 +379,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         return htmlPage(addErrorPage("TMDB lookup failed."), {
           title: "Configure series",
           active: "/tv/add",
+          crumb: CONFIGURE_TRAIL,
           settings: context.settings,
         });
       }
@@ -395,6 +406,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         return htmlPage(addErrorPage("TMDB lookup failed."), {
           title: "Configure series",
           active: "/tv/add",
+          crumb: CONFIGURE_TRAIL,
           settings: context.settings,
         });
       }

@@ -38,7 +38,7 @@ import {
 import { readReleaseFacts, type ReleaseFacts, releaseFactList } from "./release-facts";
 import { replaceBetterPage } from "./replace-better";
 import { errorPage, formValue, page } from "./routes/responses";
-import { timezoneOf } from "./layout";
+import { type Crumb, timezoneOf } from "./layout";
 import { wantedReturn } from "./wanted-return";
 
 type ItemPagesDeps = Pick<
@@ -82,8 +82,8 @@ interface ItemPageOptions {
 
 /** What is lost besides the item itself, on the page that asks before deleting. */
 const DELETE_NOTES: Readonly<Record<LibraryModule, string>> = {
-  movies: "Deleting removes the database rows for this movie.",
-  tv: "Deleting removes the database rows for this series, its seasons, and its episodes.",
+  movies: "Removes this movie from Cevarr.",
+  tv: "Removes this series from Cevarr, with its seasons and episodes.",
   music: "The album leaves the library and stays in the catalogue of its artist.",
 };
 
@@ -97,6 +97,25 @@ function capitalized(word: string): string {
 
 function itemPath(module: LibraryModule, itemId: number): string {
   return `${libraryFor(module).basePath}/${String(itemId)}`;
+}
+
+/** An item as a breadcrumb names it: title and year. */
+export function itemCrumb(
+  module: LibraryModule,
+  item: Pick<ItemRow, "id" | "title" | "year">,
+): Crumb {
+  const { id, title, year } = item;
+  return {
+    href: itemPath(module, id),
+    label: year === null ? title : `${title} (${String(year)})`,
+  };
+}
+
+/** The pages above a page of one item: the library, the item and, if asked for, its season. */
+function itemTrail(module: LibraryModule, item: ItemRow, scope?: SearchScope): Crumb[] {
+  const { basePath, longLabel } = libraryFor(module);
+  const above = [{ href: basePath, label: longLabel }, itemCrumb(module, item)];
+  return scope?.season === undefined ? above : [...above, scope.season];
 }
 
 export function itemNotFound(
@@ -164,7 +183,7 @@ function editPage(
   const back = itemPath(module, item.id);
   return asString(
     <article class="card">
-      {librarySectionHead(item.title)}
+      {librarySectionHead(item.title, undefined, { repeatsPageTitle: true })}
       <form method="post" action={`${back}/edit`} class="form form--wide mt-4">
         <div class="form__field">
           <label class="form__label" for="monitor">
@@ -209,7 +228,7 @@ function deletePage(module: LibraryModule, item: ItemRow): string {
   const back = itemPath(module, item.id);
   return asString(
     <article class="card">
-      {librarySectionHead(item.title)}
+      {librarySectionHead(item.title, undefined, { repeatsPageTitle: true })}
       <p class="text-muted">
         {DELETE_NOTES[module]} Files on disk are kept unless you tick the box below. Deleted files
         cannot be restored.
@@ -245,11 +264,11 @@ function onDiskSentence(db: ItemPagesDeps["db"], { id, module }: ItemRow): strin
     for (const { size } of files) {
       total += size;
     }
-    const qualities = [...new Set(files.map((entry) => entry.quality ?? "unknown quality"))];
+    const qualities = [...new Set(files.map((entry) => entry.quality ?? "quality unknown"))];
     return `On disk: ${String(files.length)} ${files.length === 1 ? "file" : "files"}, ${qualities.join(" and ")}, ${formatBytes(total)}.`;
   }
   const described = files.map(
-    (entry) => `${entry.quality ?? "unknown quality"}, ${formatBytes(entry.size)}`,
+    (entry) => `${entry.quality ?? "Quality unknown"}, ${formatBytes(entry.size)}`,
   );
   return `On disk: ${described.join("; ")}.`;
 }
@@ -419,7 +438,7 @@ function grabAnywayPage(confirmation: Confirmation): string {
   const { module, item, release, scope, reason, backHref, query } = confirmation;
   return asString(
     <article class="card">
-      {librarySectionHead(item.title)}
+      {librarySectionHead(item.title, undefined, { repeatsPageTitle: true })}
       {scope === undefined ? undefined : (
         <p class="mt-4">
           <strong>{escapeHtml(scope.label)}</strong>
@@ -615,7 +634,8 @@ export function itemPages(
   const { settings, logger, library, releases } = context;
   const { basePath, noun, pluralNoun } = libraryFor(module);
   const find = finder(context, module);
-  const show = (body: string, title: string): Response => page({ settings }, body, title, basePath);
+  const show = (body: string, title: string, crumb: Crumb[]): Response =>
+    page({ settings }, body, title, basePath, 200, undefined, crumb);
   const notFound = (): Response => itemNotFound(context, module);
   const askBeforeGrab = (
     form: GrabForm,
@@ -642,7 +662,10 @@ export function itemPages(
         onDisk: scope?.onDisk ?? onDiskSentence(context.db, item),
       }),
     });
-    return show(body, "Grab anyway");
+    return show(body, "Grab anyway", [
+      ...itemTrail(module, item, scope),
+      { href: resultsHref, label: "Manual search" },
+    ]);
   };
 
   return new Elysia()
@@ -703,7 +726,7 @@ export function itemPages(
         choices: libraryChoices(context, module),
         profileId: releases.findItemQualityProfile(item.id)?.id ?? null,
       });
-      return show(body, `Edit ${noun}`);
+      return show(body, `Edit ${noun}`, itemTrail(module, item));
     })
     .post(`${basePath}/:id/edit`, async ({ request, params }): Promise<Response> => {
       const form = await request.formData();
@@ -724,7 +747,9 @@ export function itemPages(
     })
     .get(`${basePath}/:id/delete`, ({ params }): Response => {
       const item = find(params.id);
-      return item === null ? notFound() : show(deletePage(module, item), `Delete ${noun}`);
+      return item === null
+        ? notFound()
+        : show(deletePage(module, item), `Delete ${noun}`, itemTrail(module, item));
     })
     .post(`${basePath}/:id/delete`, async ({ request, params }): Promise<Response> => {
       const form = await request.formData();
@@ -798,7 +823,7 @@ export function itemPages(
         timezone: timezoneOf(context.settings),
         wantedBack: wantedReturn(searchParams.get("return")),
       });
-      return show(body, "Manual search");
+      return show(body, "Manual search", itemTrail(module, item, scope));
     })
     .post(`${basePath}/grab/anyway`, async ({ request }): Promise<Response> => {
       const form = await readGrabForm(request, { deps: context, module, scopeOf });
@@ -923,7 +948,7 @@ export function importPages(context: ItemPagesDeps, module: LibraryModule): AnyE
       downloads: downloads.listDownloads({ itemId: item.id, status: "completed" }),
       error,
     });
-    return page({ settings }, body, "Import", basePath, status);
+    return page({ settings }, body, "Import", basePath, status, undefined, itemTrail(module, item));
   }
 
   return new Elysia()
@@ -971,7 +996,15 @@ export function importPages(context: ItemPagesDeps, module: LibraryModule): AnyE
             backHref: base,
             backLabel: `Back to ${libraryFor(module).noun}`,
           });
-          return page({ settings }, body, "Import", basePath);
+          return page(
+            { settings },
+            body,
+            "Import",
+            basePath,
+            200,
+            undefined,
+            itemTrail(module, item),
+          );
         }
         logger.error("import failed", { module, itemId: item.id, error: messageOf(error) });
         return show(item, `Import failed: ${messageOf(error)}`);

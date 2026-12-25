@@ -712,9 +712,6 @@ export function historyView(options: {
     `${String(history.total)} ${history.total === 1 ? "event" : "events"}`,
     asString(
       <>
-        <p>
-          <a href="/subtitles">Back to subtitles</a>
-        </p>
         {table(
           ["When", "Event", "Item", "Language", "Release", "Source", "Actions"],
           rows,
@@ -936,9 +933,6 @@ export function settingsView(options: {
       <div class="form__actions mt-3">
         {postButton("/subtitles/settings/test", "Test connection")}
       </div>
-      <p>
-        <a href="/subtitles">Back to subtitles</a>
-      </p>
     </>,
   );
   return card("Subtitle settings", null, form) + card("Account check", null, test);

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ALL_MODULES } from "../../src/modules";
+import { breadcrumbs } from "../fixtures/breadcrumbs";
 import { shellPage } from "../../src/ui/layout";
 import { errorPage } from "../../src/ui/routes/responses";
 
@@ -122,6 +123,24 @@ describe("page head", () => {
     expect(html).not.toContain("page-head__code");
     expect(html).not.toContain("CEV / 01");
     expect(html).toContain("Contact desk");
+  });
+
+  test("several breadcrumb links stand in one trail, apart and escaped", () => {
+    const html = shellPage("", {
+      title: "Manual search",
+      active: "/movies",
+      crumb: [
+        { href: "/movies", label: "Movies" },
+        { href: "/movies/1", label: "<Heat> (1995)" },
+      ],
+    });
+
+    expect(html.match(/aria-label="Breadcrumb"/gu)).toHaveLength(1);
+    expect(breadcrumbs(html)).toEqual([
+      ["/movies", "Movies"],
+      ["/movies/1", "&lt;Heat&gt; (1995)"],
+    ]);
+    expect(html.match(/<span class="page-head__sep" aria-hidden="true">/gu)).toHaveLength(1);
   });
 
   test("a breadcrumb is a link above the title", () => {

@@ -283,7 +283,7 @@ export function movieDetailPage(options: {
           <td class="table__mono">
             <div class="table__long">{escapeHtml(file.relativePath)}</div>
           </td>
-          <td>{escapeHtml(file.quality ?? "unknown")}</td>
+          <td>{escapeHtml(file.quality ?? "Quality unknown")}</td>
           <td class="table__num table__mono">{formatBytes(file.size)}</td>
           <td>{escapeHtml(formatDateTime(file.importedAt, timezone))}</td>
           {subtitles ? subtitlesCell(file) : undefined}

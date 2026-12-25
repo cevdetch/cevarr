@@ -4,7 +4,7 @@ import { asString, badge } from "./html";
 /** Says that nothing can be searched, with the way to the indexers. */
 export function noIndexerNotice(): string {
   return asString(
-    <section class="card attention" aria-label="Indexer">
+    <section class="card attention attention--notice" aria-label="Indexer">
       <ul class="attention__list">
         <li class="attention__item">
           <span>{badge("paused", "Disabled")}</span>
@@ -42,7 +42,7 @@ export function noDownloadClientNotice(
     return "";
   }
   return asString(
-    <section class="card attention" aria-label="Download client">
+    <section class="card attention attention--notice" aria-label="Download client">
       <ul class="attention__list">
         <li class="attention__item">
           <span>{badge("paused", clients.length === 0 ? "Not set up" : "Disabled")}</span>

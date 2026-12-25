@@ -9,6 +9,11 @@
     box-sizing: border-box;
   }
 
+  /* A hidden control stays hidden whatever display its component sets. */
+  [hidden] {
+    display: none !important;
+  }
+
   html {
     line-height: 1.5;
     -webkit-text-size-adjust: 100%;
@@ -306,7 +311,8 @@
   samp,
   .mono {
     font-family: var(--font-mono);
-    font-size: 0.92em;
+    /* Never under 12px, so that a path stays readable. */
+    font-size: max(0.92em, var(--text-xs));
     font-variant-numeric: tabular-nums;
   }
 
@@ -579,8 +585,14 @@
     background: var(--color-raised);
   }
 
-  html:not(.js) .sidebar__hint {
+  /* The list of shortcuts opens by script; Help is a link and always works. */
+  html:not(.js) button.sidebar__hint {
     display: none;
+  }
+
+  a.sidebar__hint[aria-current="page"] {
+    color: var(--color-text);
+    background: var(--color-raised);
   }
 
   .shell__backdrop {
@@ -609,7 +621,12 @@
   }
 
   .page-head__crumb {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
     margin-bottom: var(--space-2);
+    overflow-wrap: anywhere;
     font-family: var(--font-mono);
     font-size: var(--text-2xs);
     letter-spacing: 0.16em;
@@ -619,6 +636,13 @@
   .page-head__crumb a {
     color: var(--color-accent-text);
     text-decoration: underline;
+  }
+
+  /* Titles after the section are read, so they keep their own case. */
+  .page-head__crumb a:not(:first-child) {
+    font-size: var(--text-xs);
+    letter-spacing: 0;
+    text-transform: none;
   }
 
   .page-head__title {
@@ -1069,13 +1093,11 @@
     background: var(--color-overlay);
   }
 
+  /* One look for every kind of button that cannot be pressed. */
   .button:disabled {
     color: var(--color-text-subtle);
-  }
-
-  .button--primary:disabled {
-    background: var(--color-raised);
-    border-color: var(--color-border-strong);
+    background: transparent;
+    border: 1px dashed var(--color-border-strong);
   }
 
   .is-busy {
@@ -1217,6 +1239,78 @@
     min-height: 44px;
     font-size: var(--text-sm);
     cursor: pointer;
+  }
+
+  .shortcuts__help {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .help__contents ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .help__contents a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .help__section {
+    max-width: 75ch;
+    scroll-margin-top: calc(var(--topbar-height) + var(--space-3));
+  }
+
+  .help__section p {
+    text-wrap: pretty;
+  }
+
+  .help__section p + p,
+  .help__terms + p {
+    margin-top: var(--space-3);
+  }
+
+  .help__terms {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin: 0;
+  }
+
+  .help__terms dt {
+    font-weight: 640;
+  }
+
+  .help__terms dd {
+    margin: 0;
+    color: var(--color-text-muted);
+  }
+
+  .page-head__help {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    margin-left: var(--space-2);
+  }
+
+  /* With no subtitle the link lines up with the title. */
+  .page-head__subtitle--bare .page-head__help {
+    margin-left: 0;
+  }
+
+  /* A 44px target that leaves the line its height. */
+  @media (max-width: 760px) {
+    .page-head__help {
+      min-width: 44px;
+      min-height: 44px;
+      margin-block: -12px;
+    }
   }
 
   .shortcuts__close {
@@ -1519,6 +1613,7 @@
     max-width: 52ch;
     font-size: var(--text-xs);
     color: var(--color-text-muted);
+    text-wrap: pretty;
   }
 
   .form__error {
@@ -1644,8 +1739,8 @@
   .order .button[aria-disabled="true"] {
     color: var(--color-text-subtle);
     background: transparent;
-    border-color: var(--color-border);
-    cursor: default;
+    border: 1px dashed var(--color-border-strong);
+    cursor: not-allowed;
   }
 
   .order__note {
@@ -1821,9 +1916,13 @@
       padding-inline: var(--space-2);
     }
 
-    /* The help shares the count's line. */
+    /* The link ends the count's line, and the help takes the next one. */
+    .queue__bar .queue__blocked {
+      margin-left: auto;
+    }
+
     .queue__bar .queue__help {
-      flex: 1 1 8rem;
+      flex-basis: 100%;
     }
 
     .page > nav[aria-label="Queue status filters"] {
@@ -2006,6 +2105,46 @@
     color: var(--color-text);
   }
 
+  .table tr.table__group > td {
+    background: var(--color-canvas);
+    border-bottom-color: var(--color-border-strong);
+  }
+
+  .table__group-title {
+    font-size: var(--text-sm);
+    font-weight: 560;
+  }
+
+  .table__group-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .table__group-head a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+  }
+
+  .table__group-count {
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+  }
+
+  @media (min-width: 761px) {
+    .table tr.table__grouped > td:first-child {
+      padding-inline-start: var(--space-6);
+    }
+  }
+
+  @media (max-width: 760px) {
+    .table__group-head a {
+      min-height: 44px;
+    }
+  }
+
   .table tbody tr:hover {
     background: var(--color-raised);
   }
@@ -2028,20 +2167,39 @@
     white-space: normal;
   }
 
+  /* The dialog asks and confirms; the action was chosen on the page. */
+  .confirm-dialog [data-confirm-slot]:has(.queue-bulk__controls),
+  .confirm-dialog form:has(> .queue-bulk__controls),
+  .confirm-dialog .queue-bulk__controls {
+    display: contents;
+  }
+
+  .confirm-dialog .queue-bulk__controls .form__field {
+    display: none;
+  }
+
+  .queue__more summary,
+  #queue-details .queue__more summary {
+    white-space: nowrap;
+  }
+
   .queue__more {
     display: inline-block;
     vertical-align: middle;
   }
 
-  .queue__more summary {
+  .queue__more summary,
+  .settings-add__toggle {
     cursor: pointer;
   }
 
-  .queue__more summary::before {
+  .queue__more summary::before,
+  .settings-add__toggle::before {
     content: "▸";
   }
 
-  .queue__more[open] summary::before {
+  .queue__more[open] summary::before,
+  .settings-add[open] .settings-add__toggle::before {
     content: "▾";
   }
 
@@ -2622,6 +2780,32 @@
       align-items: center;
     }
 
+    .js .table-wrap--wanted .table tbody tr.table__group {
+      display: block;
+      padding: 0;
+      margin-bottom: var(--space-2);
+      background: none;
+      border: 0;
+    }
+
+    .js .table-wrap--wanted .table tr.table__group > td {
+      display: block;
+      width: 100%;
+      padding: var(--space-2) 0;
+      background: none;
+      border-bottom: 1px solid var(--color-border-strong);
+    }
+
+    /* Cards of one series are set in from their heading. */
+    .js .table-wrap--wanted .table tbody tr.table__grouped {
+      width: auto;
+      margin-left: var(--space-3);
+    }
+
+    .js .table-wrap--wanted .table tr.table__grouped > td:first-child {
+      box-shadow: none;
+    }
+
     .js .table-wrap--wanted .table td {
       display: flex;
       align-items: baseline;
@@ -2716,8 +2900,101 @@
       display: none;
     }
 
-    .js .table-wrap--cards #queue-details thead .queue__select::after {
+    .js #queue-details thead {
+      position: static;
+      display: block;
+      width: auto;
+      height: auto;
+      margin: 0 0 var(--space-2);
+      overflow: visible;
+      clip: auto;
+    }
+
+    .js #queue-details thead tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-3);
+      margin: 0;
+      padding: 0 var(--space-3);
+      background: transparent;
+      border: 0;
+    }
+
+    .js #queue-details thead th {
+      display: block;
+      width: auto;
+      padding: 0;
+      background: transparent;
+      border: 0;
+    }
+
+    .js #queue-details thead th:not(:first-child, [aria-sort]) {
+      display: none;
+    }
+
+    .js #queue-details thead .queue__select::after {
       content: "Select all";
+    }
+
+    /* The sort headers on one line, and each checkbox beside its release name, so
+       the first download starts high on the screen. */
+    .js #queue-details thead tr {
+      gap: 0 var(--space-3);
+      padding: 0;
+    }
+
+    .js #queue-details thead .sort-button {
+      letter-spacing: 0;
+    }
+
+    .js #queue-details tbody tr {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr);
+      column-gap: var(--space-2);
+    }
+
+    .js #queue-details tbody td {
+      grid-column: 1 / -1;
+    }
+
+    .js #queue-details tbody td:nth-child(1) {
+      grid-column: 1;
+      align-content: center;
+    }
+
+    .js #queue-details tbody td:nth-child(2) {
+      display: block;
+      grid-column: 2;
+      align-content: center;
+    }
+
+    .js #queue-details tbody td:nth-child(-n + 2)::before {
+      content: none;
+    }
+
+    /* A compact card holds what a download is for, its state, progress and actions;
+       the rest waits for the details, and empty values are left out. */
+    .js #queue-details:not(.table--details) .queue__extra {
+      display: none;
+    }
+
+    .js #queue-details td[data-field="numPeers"][data-sort-value=""],
+    .js #queue-details td[data-field="numSeeders"][data-sort-value=""],
+    .js #queue-details td[data-field="error"][data-empty] {
+      display: none;
+    }
+
+    .js #queue-details tbody td:is([data-label="Status"], [data-label="Progress"]) {
+      display: block;
+    }
+
+    .js #queue-details tbody td[data-label="Status"] > .table__sub {
+      margin-top: var(--space-1);
+    }
+
+    .js #queue-details tbody td:is([data-label="Status"], [data-label="Progress"])::before {
+      content: none;
     }
 
     /* The "Sort by" select replaces the headers of the release table, so no
@@ -3393,9 +3670,11 @@
       min-height: 44px;
     }
 
+    /* The link stands on a line of its own, after the whole reason. */
     .list__reason a {
-      display: inline-flex;
+      display: flex;
       align-items: center;
+      width: fit-content;
     }
   }
 
@@ -3738,6 +4017,22 @@
     flex: 1 1 14rem;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  /* On phones a one-line notice reads as a sentence with its link after it.
+     The negative margin keeps the link's target out of the line height. */
+  @media (max-width: 760px) {
+    .attention--notice .attention__item {
+      display: block;
+    }
+
+    .attention--notice .attention__item > * {
+      margin-right: var(--space-2);
+    }
+
+    .attention--notice .attention__item a {
+      margin-block: -11px;
+    }
   }
 
   .health {
@@ -4367,6 +4662,31 @@
     padding-bottom: 0;
   }
 
+  /* One line in a list, the whole name in its title attribute. A table does
+     this only where it is wide, and not with its details shown. */
+  .list .release-name--line {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .list__item > div:has(> .release-name--line) {
+    flex: 1 1 220px;
+  }
+
+  @container cards (min-width: 850px) {
+    #queue-details:not(.table--details) .release-name--line {
+      display: block;
+      width: 0;
+      min-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      line-height: 24px;
+    }
+  }
+
   /* A release title, set as the file name it is. */
   .release-name {
     font-family: var(--font-mono);
@@ -4708,105 +5028,6 @@
 
     .js .table td > .badge {
       justify-self: start;
-    }
-
-    .js #queue-details thead {
-      position: static;
-      display: block;
-      width: auto;
-      height: auto;
-      margin: 0 0 var(--space-2);
-      overflow: visible;
-      clip: auto;
-    }
-
-    .js #queue-details thead tr {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: var(--space-3);
-      margin: 0;
-      padding: 0 var(--space-3);
-      background: transparent;
-      border: 0;
-    }
-
-    .js #queue-details thead th {
-      display: block;
-      width: auto;
-      padding: 0;
-      background: transparent;
-      border: 0;
-    }
-
-    .js #queue-details thead th:not(:first-child, [aria-sort]) {
-      display: none;
-    }
-
-    .js #queue-details thead .queue__select::after {
-      content: "Select all";
-    }
-
-    /* The sort headers on one line, and each checkbox beside its release name, so
-       the first download starts high on the screen. */
-    .js #queue-details thead tr {
-      gap: 0 var(--space-3);
-      padding: 0;
-    }
-
-    .js #queue-details thead .sort-button {
-      letter-spacing: 0;
-    }
-
-    .js #queue-details tbody tr {
-      display: grid;
-      grid-template-columns: 44px minmax(0, 1fr);
-      column-gap: var(--space-2);
-    }
-
-    .js #queue-details tbody td {
-      grid-column: 1 / -1;
-    }
-
-    .js #queue-details tbody td:nth-child(1) {
-      grid-column: 1;
-      align-content: center;
-    }
-
-    .js #queue-details tbody td:nth-child(2) {
-      display: block;
-      grid-column: 2;
-      align-content: center;
-    }
-
-    .js #queue-details tbody td:nth-child(-n + 2)::before {
-      content: none;
-    }
-  }
-
-  /* A phone card holds what a download is for, its state, progress and actions;
-     the rest waits for the details, and empty values are left out. */
-  @media (max-width: 760px) {
-    .js #queue-details:not(.table--details) .queue__extra {
-      display: none;
-    }
-
-    .js #queue-details td[data-field="numPeers"][data-sort-value=""],
-    .js #queue-details td[data-field="numSeeders"][data-sort-value=""],
-    .js #queue-details td[data-field="error"][data-empty] {
-      display: none;
-    }
-
-    .js #queue-details tbody td:is([data-label="Status"], [data-label="Progress"]) {
-      display: block;
-    }
-
-    .js #queue-details tbody td[data-label="Status"] > .table__sub {
-      margin-top: var(--space-1);
-    }
-
-    .js #queue-details tbody td:is([data-label="Status"], [data-label="Progress"])::before {
-      content: none;
     }
   }
 

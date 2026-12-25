@@ -23,7 +23,16 @@ export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia 
   const routes = app as Elysia;
   return routes
     .get("/scan", (): Response =>
-      page(deps, scanPage(deps), "Library scan", "/scan", 200, "Match files against TMDB"),
+      page(
+        deps,
+        scanPage(deps),
+        "Library scan",
+        "/scan",
+        200,
+        "Match files against TMDB",
+        undefined,
+        "importing",
+      ),
     )
     .post("/scan/start", async ({ request }): Promise<Response> => {
       const form = await request.formData();
@@ -91,7 +100,8 @@ export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia 
       }
       const results = service.listResults(sessionId);
       const body = scanSessionPage(session, results, timezoneOf(deps.settings));
-      return page(deps, body, "Scan session", "/scan");
+      const crumb = { href: "/scan", label: "Library scan" };
+      return page(deps, body, "Scan session", "/scan", 200, undefined, crumb, "importing");
     })
     .post("/scan/:sessionId/execute", async ({ params }): Promise<Response> => {
       const sessionId = Number(params.sessionId);

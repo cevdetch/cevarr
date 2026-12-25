@@ -65,6 +65,18 @@ export function entryName({ title, episode }: WantedEntry): string {
     : `${title} ${episodeCode(episode.seasonNumber, episode.episodeNumber)}`;
 }
 
+/** The episode under the name of its series, which screen readers still hear. */
+function shortName({ title, episode }: WantedEntry): string {
+  return episode === null
+    ? escapeHtml(title)
+    : asString(
+        <>
+          <span class="visually-hidden">{escapeHtml(title)} </span>
+          {episodeCode(episode.seasonNumber, episode.episodeNumber)}
+        </>,
+      );
+}
+
 function rowId({ itemId, episode }: WantedEntry): string {
   return episode === null
     ? `wanted-${String(itemId)}`
@@ -91,19 +103,20 @@ function searchCell(
 }
 
 interface RowOptions {
+  /** Whether the row stands under the name of its series. */
+  readonly grouped: boolean;
   readonly searches: ReadonlyMap<number, LastSearches>;
   readonly timeZone: string;
   /** The address of the list, without an anchor. */
   readonly here: string;
-  /** The row to come back to: a row that is searched for may leave the list. */
-  readonly anchor: string;
   readonly selected: ReadonlySet<string>;
   /** No download client is enabled, so nothing can be searched and grabbed. */
   readonly noClient: boolean;
 }
 
-function row(entry: WantedEntry, options: RowOptions): string {
-  const { searches, timeZone, here, anchor, selected, noClient } = options;
+/** The anchor is the row to come back to: one that is searched for may leave the list. */
+function row(entry: WantedEntry, anchor: string, options: RowOptions): string {
+  const { grouped, searches, timeZone, here, selected, noClient } = options;
   const { itemId, module, episode } = entry;
   const itemPath = `${libraryFor(module).basePath}/${String(itemId)}`;
   const href = episode === null ? itemPath : episodeHref(itemId, episode.seasonId, episode.id);
@@ -115,7 +128,7 @@ function row(entry: WantedEntry, options: RowOptions): string {
   const manual = `${search}&${new URLSearchParams({ return: `${here}#${anchor}` }).toString()}`;
   const name = entryName(entry);
   return asString(
-    <tr id={rowId(entry)} role="row">
+    <tr id={rowId(entry)} class={grouped ? "table__grouped" : undefined} role="row">
       <td class="table__num" role="cell">
         <label class="table__check">
           <input
@@ -123,13 +136,14 @@ function row(entry: WantedEntry, options: RowOptions): string {
             name="ids"
             value={entryKey(entry)}
             form="wanted-bulk"
+            data-group={grouped ? String(itemId) : undefined}
             checked={selected.has(entryKey(entry))}
             aria-label={`Select ${escapeHtml(name)}`}
           />
         </label>
       </td>
       <td class="table__title" role="cell">
-        <a href={href}>{escapeHtml(name)}</a>
+        <a href={href}>{grouped ? shortName(entry) : escapeHtml(name)}</a>
         {episode === null || episode.title === "" ? undefined : (
           <span class="table__sub">{escapeHtml(episode.title)}</span>
         )}
@@ -163,6 +177,35 @@ function row(entry: WantedEntry, options: RowOptions): string {
         >
           Manual search
         </a>
+      </td>
+    </tr>,
+  );
+}
+
+/** The heading over the episodes of one series that are on this page. */
+function seriesHeading(entry: WantedEntry, shown: number, wanted: number): string {
+  const { itemId, module, title } = entry;
+  const episodes = countOf(wanted, "episode", "episodes");
+  return asString(
+    <tr class="table__group" role="row">
+      <td colspan="6" role="cell">
+        <div class="table__group-head">
+          <h3 class="table__group-title">
+            <a href={`${libraryFor(module).basePath}/${String(itemId)}`}>{escapeHtml(title)}</a>
+          </h3>
+          <span class="table__group-count">
+            {shown < wanted ? `${String(shown)} of ${episodes} on this page` : episodes}
+          </span>
+          <button
+            type="button"
+            class="button button--small button--ghost"
+            data-select-group={String(itemId)}
+            aria-label={`Select the episodes shown: ${escapeHtml(title)}`}
+            hidden
+          >
+            Select shown
+          </button>
+        </div>
       </td>
     </tr>,
   );
@@ -296,6 +339,8 @@ export interface WantedListOptions {
   readonly entries: readonly WantedEntry[];
   /** How many match the filter. */
   readonly total: number;
+  /** Matching episodes of each series, on every page. */
+  readonly episodeTotals: ReadonlyMap<number, number>;
   readonly searches: ReadonlyMap<number, LastSearches>;
   readonly timeZone: string;
   /** Rows to show as selected. */
@@ -307,13 +352,30 @@ export interface WantedListOptions {
 }
 
 function table(options: WantedListOptions): string {
-  const { view, entries, total, searches, timeZone, selected, noClient } = options;
+  const { view, entries, total, episodeTotals, searches, timeZone, selected, noClient } = options;
   const here = wantedHref(view);
-  const rows = entries
-    .map((entry, index) => {
-      const previous = entries[index - 1];
-      const anchor = previous === undefined ? "wanted-list" : rowId(previous);
-      return row(entry, { searches, timeZone, here, anchor, selected, noClient });
+  // Episodes of one series stand together, where the first of them was listed.
+  const groups = [
+    ...Map.groupBy(entries, (entry) =>
+      entry.episode === null ? entryKey(entry) : `series:${String(entry.itemId)}`,
+    ).values(),
+  ];
+  const listed = groups.flat();
+  const rows = groups
+    .flatMap((group) => {
+      const grouped = group.length > 1;
+      const shared = { grouped, searches, timeZone, here, selected, noClient };
+      const lines = group.map((entry) => {
+        const previous = listed[listed.indexOf(entry) - 1];
+        const anchor = previous === undefined ? "wanted-list" : rowId(previous);
+        return row(entry, anchor, shared);
+      });
+      const [first] = group;
+      if (grouped && first !== undefined) {
+        const wanted = episodeTotals.get(first.itemId) ?? group.length;
+        lines.unshift(seriesHeading(first, group.length, wanted));
+      }
+      return lines;
     })
     .join("");
   return asString(

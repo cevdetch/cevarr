@@ -27,6 +27,7 @@ export function page(
   status = 200,
   subtitle?: string,
   crumb?: ShellOptions["crumb"],
+  help?: ShellOptions["help"],
 ): Response {
   return htmlResponse(
     shellPage(body, {
@@ -34,6 +35,7 @@ export function page(
       active,
       subtitle,
       crumb,
+      help,
       settings: deps.settings,
     }),
     status,

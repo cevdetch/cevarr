@@ -950,6 +950,7 @@ describe("calendar, history, and queue retry", () => {
     expect(html).not.toContain("data-sort-direction");
     expect(/<button[^>]*data-sort-key[^>]*aria-sort/u.test(html)).toBe(false);
     expect(html.match(/>↕<\/span>/gu)?.length ?? 0).toBe(3);
+    expect(html).toContain('<a class="page-head__help" href="/help#queue">');
   });
 
   test("GET /queue with an empty queue renders the announcer so a read-once departure lands", async () => {
@@ -2516,7 +2517,7 @@ describe("queue status at a glance", () => {
     const html = await queueHtml(app);
 
     expect(html).toMatch(
-      /<a href="\/queue" data-field="title" class="release-name">\s*failed Release/u,
+      /<a href="\/queue" data-field="title" class="release-name release-name--line" title="failed Release">\s*failed Release/u,
     );
     const source = await Bun.file("public/js/app.js").text();
     expect(source).toContain("row.querySelector('[data-field=\"title\"]')");
@@ -2566,7 +2567,9 @@ describe("the queue on a narrow screen", () => {
     const html = await subjectQueue();
     const row = /<tr id="download-1"[\s\S]*?<\/tr>/u.exec(html)?.[0] ?? "";
 
-    expect(row).toContain('class="table__sub release-name queue__extra">Heat.1995.1080p');
+    expect(row).toMatch(
+      /class="table__sub release-name release-name--line queue__extra" title="Heat\.1995\.1080p">\s*Heat\.1995\.1080p/u,
+    );
     expect(row.match(/<td[^>]*queue__extra/gu)).toHaveLength(4);
     expect(row).toMatch(/data-field="numPeers"\s+data-sort-value=""/u);
     expect(row).toMatch(/data-field="numSeeders"\s+data-sort-value=""/u);
@@ -2579,6 +2582,36 @@ describe("the queue on a narrow screen", () => {
 
     expect(bar).toContain("data-queue-total");
     expect(bar).toContain('<details class="queue__help">');
+  });
+
+  test("puts Blocked releases on the line of the count", async () => {
+    const html = await subjectQueue();
+    const bar = /<div class="queue__bar">[\s\S]*?<\/details>/u.exec(html)?.[0] ?? "";
+
+    expect(bar.indexOf("/settings?section=blocklist")).toBeGreaterThan(-1);
+    expect(bar.indexOf("/settings?section=blocklist")).toBeLessThan(
+      bar.indexOf('class="queue__help"'),
+    );
+  });
+
+  test("uses the compact card wherever the table turns into cards", async () => {
+    const styles = await Bun.file("public/css/app.css").text();
+    const cards =
+      /@container cards \(max-width: 849px\) \{[\s\S]*?\n {2}\}\n/u.exec(styles)?.[0] ?? "";
+
+    expect(cards).toContain(".js #queue-details tbody tr {");
+    expect(cards).toContain(".js #queue-details:not(.table--details) .queue__extra");
+    expect(cards).toContain('.js #queue-details td[data-field="error"][data-empty]');
+  });
+
+  test("the bulk confirmation shows the question and its buttons only", async () => {
+    const styles = await Bun.file("public/css/app.css").text();
+    const script = await Bun.file("public/js/app.js").text();
+
+    expect(styles).toContain(".confirm-dialog .queue-bulk__controls .form__field {");
+    // The confirming button is named for the chosen action, and renamed back.
+    expect(script).toContain("choice.selectedOptions[0]");
+    expect(script).toContain("dataset.restLabel");
   });
 
   test("shows Show details beside the bulk action, outside its form", async () => {
@@ -2621,6 +2654,15 @@ describe("what a download is for", () => {
     expect(html).toMatch(/class="[^"]*release-name[^"]*"[^>]*>\s*Heat\.1995\.1080p/u);
     expect(html).toContain("Not linked to a library item");
     expect(html).not.toContain("Severance <b>");
+  });
+
+  test.each(["/queue", "/"])("%s keeps a quoted release name inside its title", async (page) => {
+    const { app, db } = seedSubjects();
+    db.query("UPDATE downloads SET release_title = ? WHERE id = 1").run('Heat "x" <i>');
+
+    const html = await htmlOf(app, page);
+
+    expect(html).toContain('title="Heat &quot;x&quot; &lt;i&gt;"');
   });
 
   test("the queue's dialogs and choices name the item", async () => {

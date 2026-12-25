@@ -11,7 +11,7 @@ function failure({ failed, failedIndexers }: LastSearch): string {
 }
 
 function notTakenText({ found, rejected }: LastSearch): string {
-  return `${String(found - rejected)} accepted, the download client could not take it`;
+  return `${String(found - rejected)} accepted, but the grab failed`;
 }
 
 function outcome(search: LastSearch): string {

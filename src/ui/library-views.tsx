@@ -8,6 +8,7 @@ import {
   formatBytes,
   timeElement,
 } from "./html";
+import type { Crumb } from "./layout";
 import { releaseFactFields } from "./release-facts";
 import { LIBRARY_MODULES, libraryFor, type LibraryModule } from "../core/libraries";
 import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "./client-notice";
@@ -550,9 +551,6 @@ export function libraryAddErrorPage(
             Try another search
           </a>
         ) : undefined}
-        <a href={`/${module}`} class="button button--ghost">
-          Back to {module === "tv" ? "TV" : "movies"}
-        </a>
       </div>
     </article>,
   );
@@ -608,7 +606,7 @@ export function libraryImportFormPage(options: LibraryImportFormPageOptions): st
 
   return asString(
     <article class="card">
-      {librarySectionHead(`Manual import — ${itemTitle}`)}
+      {librarySectionHead(`Manual import — ${itemTitle}`, undefined, { repeatsPageTitle: true })}
       {error === null ? undefined : (
         <p class="form__error" role="alert">
           {escapeHtml(error)}
@@ -626,15 +624,6 @@ export function libraryImportFormPage(options: LibraryImportFormPageOptions): st
             </p>,
           )}
       {forms}
-      <p class="form__hint mt-4">
-        <a class="back-link" href={base}>
-          Back to {noun}
-        </a>{" "}
-        ·{" "}
-        <a class="back-link" href={basePath}>
-          Back to {WORDS[module].back}
-        </a>
-      </p>
     </article>,
   );
 }
@@ -649,6 +638,8 @@ export interface SearchScope {
   readonly about: string;
   readonly onDisk: string;
   readonly backHref: string;
+  /** The season it lies in, as a breadcrumb. */
+  readonly season: Crumb;
 }
 
 export interface LibraryManualSearchPageOptions {
@@ -1111,7 +1102,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
   const notice = results.length === 0 ? noDownloadClientNotice(options.clients) : "";
   const card = asString(
     <article class="card">
-      {librarySectionHead(itemTitle)}
+      {librarySectionHead(itemTitle, undefined, { repeatsPageTitle: true })}
       {error === null ? undefined : (
         <p class="form__error" role="alert" id="search-query-error">
           {escapeHtml(error)}
@@ -1201,24 +1192,13 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
               </table>
             </div>,
           )}
-      <p class="form__hint mt-4">
-        <a class="back-link" href={scope?.backHref ?? `/${module}/${String(itemId)}`}>
-          Back to {libraryFor(module).noun}
-        </a>{" "}
-        ·{" "}
-        <a class="back-link" href={`/${module}`}>
-          Back to {WORDS[module].back}
-        </a>
-        {options.wantedBack === null || options.wantedBack === undefined ? undefined : (
-          <>
-            {" "}
-            ·{" "}
-            <a class="back-link" href={escapeHtml(options.wantedBack)}>
-              Back to Wanted
-            </a>
-          </>
-        )}
-      </p>
+      {options.wantedBack === null || options.wantedBack === undefined ? undefined : (
+        <p class="form__hint mt-4">
+          <a class="back-link" href={escapeHtml(options.wantedBack)}>
+            Back to Wanted
+          </a>
+        </p>
+      )}
     </article>,
   );
   return `${notice}${card}`;

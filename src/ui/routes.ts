@@ -24,6 +24,7 @@ import { withScanRoutes } from "./routes/scan-routes";
 import { withSearchRoutes } from "./routes/search-routes";
 import { withUndoRoutes } from "./routes/undo-routes";
 import { withWantedRoutes } from "./routes/wanted";
+import { helpPage } from "./routes/help";
 import { historyPage } from "./routes/history";
 import { recentlyDeletedPage } from "./routes/recently-deleted";
 
@@ -113,6 +114,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
         view === "week" ? "Movies, episodes and albums by week" : "Month at a glance",
       );
     })
+    .get("/help", (): Response => page(deps, helpPage(), "Help", "/help"))
     .get("/history", ({ request }): Response => {
       const result = historyPage({
         db: deps.db,

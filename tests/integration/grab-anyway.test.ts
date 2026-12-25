@@ -24,6 +24,7 @@ import { historyDetails } from "../../src/ui/history-details";
 import { itemPages } from "../../src/ui/item-pages";
 import { seriesSearchScope } from "../../src/modules/tv/search-scope";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { breadcrumbs } from "../fixtures/breadcrumbs";
 import { startFakeClient } from "../fixtures/download-client";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { discardLogLine } from "../fixtures/logs";
@@ -1041,5 +1042,57 @@ describe("grabbing a release that is worse than the file on disk", () => {
     await harness.post("/movies/grab", { itemId: String(itemId), title, link: LINK });
 
     expect(chosen(harness)).toEqual([0]);
+  });
+});
+
+describe("the trail above a page below a title", () => {
+  test("leads from the library to the title, which the page does not repeat", async () => {
+    const harness = boot("movies", [release("One.2020.1080p.WEB-DL")]);
+    const itemId = harness.add("<Heat>");
+    const base = `/movies/${String(itemId)}`;
+
+    const pages = await Promise.all(
+      ["edit", "delete", "search"].map(async (page) => harness.get(`${base}/${page}`)),
+    );
+    for (const html of pages) {
+      expect(breadcrumbs(html)).toEqual([
+        ["/movies", "Movies"],
+        [base, "&lt;Heat&gt; (2020)"],
+      ]);
+      expect(html).not.toContain("Back to movie");
+      expect(html).toContain('<h2 class="card__title visually-hidden">');
+      expect(html).not.toContain("<Heat>");
+    }
+  });
+
+  test("goes through the season and the search before grab anyway", async () => {
+    const harness = boot("tv", [release("Show.S01.480p")]);
+    const { itemId, season } = addSeries(harness);
+    const base = `/tv/${String(itemId)}`;
+    const seasonLink = [`${base}?season=${String(season)}#season-${String(season)}`, "Season 1"];
+
+    const search = await harness.get(`${base}/search?season=${String(season)}`);
+    const asked = await harness.post("/tv/grab/anyway", {
+      itemId: String(itemId),
+      season: String(season),
+      title: "Show.S01.480p",
+      link: LINK,
+      query: "Show S01",
+    });
+    const question = await asked.text();
+
+    expect(breadcrumbs(search).map(([, label]) => label)).toEqual([
+      "TV",
+      "Show (2020)",
+      "Season 1",
+    ]);
+    expect(breadcrumbs(search)[2]).toEqual(seasonLink as [string, string]);
+    expect(breadcrumbs(question).map(([, label]) => label)).toEqual([
+      "TV",
+      "Show (2020)",
+      "Season 1",
+      "Manual search",
+    ]);
+    expect(breadcrumbs(question)[3]?.[0]).toStartWith(`${base}/search?season=${String(season)}`);
   });
 });

@@ -174,7 +174,7 @@ export function createIndexerRegistry(
       ).run(
         input.name ?? existing.name,
         input.url ?? existing.url,
-        input.apiKey ?? null,
+        input.apiKey === undefined ? existing.api_key : input.apiKey,
         enabled ? 1 : 0,
         input.priority ?? existing.priority,
         input.mediaScope ?? existing.media_scope,

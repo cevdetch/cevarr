@@ -112,6 +112,13 @@ function nothing(deps: ShellRoutesDeps, modules: readonly LibraryModule[]): stri
   });
 }
 
+/** How many of these episodes each series has. */
+function episodeTotals(entries: readonly WantedEntry[]): ReadonlyMap<number, number> {
+  const episodes = entries.filter((entry) => entry.episode !== null);
+  const series = [...Map.groupBy(episodes, (entry) => entry.itemId)];
+  return new Map(series.map(([itemId, group]) => [itemId, group.length]));
+}
+
 function wantedBody(deps: ShellRoutesDeps, params: URLSearchParams): string {
   const modules = enabledModules(deps);
   const entries = wantedEntries(deps, modules);
@@ -132,6 +139,7 @@ function wantedBody(deps: ShellRoutesDeps, params: URLSearchParams): string {
     ),
     entries: rows,
     total: found.length,
+    episodeTotals: episodeTotals(found),
     searches: lastSearchesFor(
       deps.db,
       rows.map((entry) => entry.itemId),
@@ -241,7 +249,8 @@ export function withWantedRoutes(app: AnyElysia, deps: ShellRoutesDeps): AnyElys
   return app
     .get("/wanted", ({ request }: { readonly request: Request }): Response => {
       const body = wantedBody(deps, new URL(request.url).searchParams);
-      return page(deps, body, "Wanted", "/wanted", 200, "Released, monitored and not on disk");
+      const subtitle = "Released, monitored and not on disk";
+      return page(deps, body, "Wanted", "/wanted", 200, subtitle, undefined, "decides");
     })
     .post(
       "/wanted/unmonitor",

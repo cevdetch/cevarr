@@ -46,6 +46,7 @@ interface EpisodePlace {
 
 interface Harness {
   readonly library: LibraryRepository;
+  readonly db: ReturnType<typeof createTestDatabase>["db"];
   readonly addSeries: (options?: { readonly monitor?: boolean; readonly title?: string }) => number;
   /** Releases handed to the download service by a grab from the page. */
   readonly grabbed: string[];
@@ -260,6 +261,7 @@ function boot(): Harness {
     addSeason,
     addEpisode,
     addFile,
+    db,
     addDownload,
     addSearch,
     detail,
@@ -806,6 +808,21 @@ describe("search from an episode or a season", () => {
     expect(first.html).not.toContain("<b>x");
     const second = await tv.page(`/tv/${String(show)}/search?episode=${String(coming)}`);
     expect(second.html).toContain("Downloading, not on disk yet.");
+  });
+
+  test("says that the quality of a file is not known", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const season = tv.addSeason(show, 1);
+    const held = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 });
+    tv.addFile(show, "Show.S01E01.mkv", [held]);
+    tv.db.run("UPDATE media_files SET quality = NULL");
+
+    const search = await tv.page(`/tv/${String(show)}/search?episode=${String(held)}`);
+    const series = await tv.page(`/tv/${String(show)}?season=${String(season)}`);
+
+    expect(search.html).toContain("On disk: Quality unknown, ");
+    expect(series.html).toContain("Quality unknown, ");
   });
 
   test("an episode or season that is not of this series gives the not found page", async () => {

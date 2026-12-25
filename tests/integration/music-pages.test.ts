@@ -25,6 +25,7 @@ import { musicRoutes } from "../../src/modules/music/routes";
 import { createMusicService, type MusicService } from "../../src/modules/music/service";
 import { formatDateTime } from "../../src/ui/html";
 import { withShellRoutes } from "../../src/ui/routes";
+import { breadcrumbs } from "../fixtures/breadcrumbs";
 import { flac, mp3 } from "../fixtures/audio";
 import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
@@ -536,5 +537,30 @@ describe("music pages", () => {
       ),
     );
     expect(answers.map((answer) => answer.status)).toEqual([404, 404, 404, 404]);
+  });
+});
+
+describe("the trail above the pages below an album", () => {
+  test("leads from music to the album on editions and import", async () => {
+    const app = boot();
+    await addWith(app, "latest");
+    const base = `/music/${String(app.service.music.listAlbums()[0]?.itemId ?? 0)}`;
+
+    const editions = await text(app.get(`${base}/editions`));
+    const importing = await text(app.get(`${base}/import`));
+
+    for (const html of [editions, importing]) {
+      expect(breadcrumbs(html).map(([href]) => href)).toEqual(["/music", base]);
+      expect(breadcrumbs(html)[0]?.[1]).toBe("Music");
+    }
+    expect(editions).not.toContain("Back to album");
+  });
+
+  test("leads back to music while an artist is added", async () => {
+    const app = boot();
+
+    const results = await text(app.get("/music/add?query=depeche"));
+
+    expect(breadcrumbs(results)).toEqual([["/music", "Music"]]);
   });
 });

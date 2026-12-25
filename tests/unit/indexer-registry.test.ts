@@ -91,6 +91,23 @@ describe("IndexerRegistry", () => {
     expect(registry.findById(created.id)).toBeNull();
   });
 
+  test("keeps the API key when another field changes, and clears it when asked", () => {
+    const registry = createIndexerRegistry(freshDb(), testLogger(), testSettings());
+    const { id } = registry.add({
+      name: "Private",
+      url: "http://example.com",
+      apiKey: "SECRET",
+      enabled: true,
+      priority: 1,
+      mediaScope: "both",
+      rateLimitMs: 1000,
+    });
+
+    expect(registry.update(id, { enabled: false })?.apiKey).toBe("SECRET");
+    expect(registry.update(id, { enabled: true })?.apiKey).toBe("SECRET");
+    expect(registry.update(id, { apiKey: null })?.apiKey).toBeNull();
+  });
+
   test("enabled only returns enabled indexers", () => {
     const db = freshDb();
     const registry = createIndexerRegistry(db, testLogger(), testSettings());

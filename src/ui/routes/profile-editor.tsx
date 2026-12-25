@@ -140,7 +140,7 @@ export function profileEditor(options: {
                 Save profile
               </button>
               <a href="/settings?section=quality-profiles" class="button button--ghost">
-                Back to profiles
+                Cancel
               </a>
             </div>
           </form>
