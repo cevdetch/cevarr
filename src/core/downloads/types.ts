@@ -26,7 +26,7 @@ export function missingClientReason(
   clients: readonly Pick<DownloadClientRow, "id" | "enabled">[],
   downloadClientId: number,
 ): string | null {
-  const enable = "in Settings → Download clients, then retry.";
+  const enable = "in Settings → Download clients, then try again.";
   if (!clients.some((client) => client.enabled)) {
     return `no download client is enabled. ${enableVerb(clients)} one ${enable}`;
   }

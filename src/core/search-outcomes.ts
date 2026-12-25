@@ -17,6 +17,8 @@ export interface LastSearch {
   readonly rejected: number;
   /** The most common reason a release was rejected for. */
   readonly reason: string | null;
+  /** An accepted release was not handed to the download client. */
+  readonly notTaken: boolean;
   readonly grabbedTitle: string | null;
   /** How long a release below the cutoff is held. */
   readonly delayMinutes: number | null;
@@ -39,6 +41,8 @@ export interface SearchRun {
   readonly found: readonly Release[];
   readonly grabbed: readonly { readonly episodeId: number | null; readonly title: string }[];
   readonly held: GrabPlan["held"];
+  /** Accepted releases that the download client did not take. */
+  readonly notTaken?: readonly { readonly episodeId: number | null }[];
   readonly failed: boolean;
   readonly failedIndexers: Iterable<string>;
   /** Not every episode was asked for, so finding nothing for one says nothing. */
@@ -46,6 +50,9 @@ export interface SearchRun {
   /** Only some episodes were searched for, so the outcome is not the item's. */
   readonly partial?: boolean;
 }
+
+/** Stored as the reason of a search whose accepted release was not handed over. */
+const NOT_TAKEN = "download-client-did-not-take";
 
 type RecordContext = Pick<ModuleContext, "db" | "logger" | "grabDecision" | "indexers">;
 
@@ -125,9 +132,10 @@ function save(context: RecordContext, run: SearchRun): void {
   db.transaction((): void => {
     for (const { episodeId, releases } of rows) {
       const counts = tally(ranked, run.held, releases);
-      const grabbed = run.grabbed.find(
-        (entry) => episodeId === null || entry.episodeId === episodeId,
-      );
+      const own = (entry: { readonly episodeId: number | null }): boolean =>
+        episodeId === null || entry.episodeId === episodeId;
+      const grabbed = run.grabbed.find((entry) => own(entry));
+      const notTaken = grabbed === undefined && (run.notTaken ?? []).some((entry) => own(entry));
       remove.run(run.itemId, episodeId);
       insert.run(
         run.itemId,
@@ -136,7 +144,7 @@ function save(context: RecordContext, run: SearchRun): void {
         run.source,
         counts.found,
         counts.rejected,
-        counts.reason,
+        notTaken ? NOT_TAKEN : counts.reason,
         grabbed?.title ?? null,
         counts.delayMinutes,
         run.failed ? 1 : 0,
@@ -182,7 +190,8 @@ function lastSearch(row: Row): LastSearch {
     source: row.source,
     found: row.found,
     rejected: row.rejected,
-    reason: row.reason,
+    reason: row.reason === NOT_TAKEN ? null : row.reason,
+    notTaken: row.reason === NOT_TAKEN,
     grabbedTitle: row.grabbed_title,
     delayMinutes: row.delay_minutes,
     failed: row.failed === 1,

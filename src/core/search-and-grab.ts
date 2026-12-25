@@ -128,7 +128,7 @@ export function handOverFailure(title: string, error: unknown): string {
   const next =
     kind === "noLink"
       ? "Choose another release with Manual search on the item page."
-      : checkQueueFirst("trying again");
+      : checkQueueFirst();
   return `${happened.charAt(0).toUpperCase()}${happened.slice(1)}. ${next}`;
 }
 
@@ -363,6 +363,8 @@ interface Grabs {
   readonly problem: Problem | null;
   /** The rest would fail the same way. */
   readonly stopped: boolean;
+  /** Releases the download client did not take. */
+  readonly notTaken: readonly { readonly episodeId: number | null }[];
 }
 
 function grabProblem(context: SearchAndGrabDeps, error: unknown, title: string): Problem {
@@ -392,6 +394,7 @@ async function grabAll(
   const grabbed: { episodeId: number | null; title: string }[] = [];
   let problem: Grabs["problem"] = null;
   let stopped = false;
+  const notTaken: { episodeId: number | null }[] = [];
   for (const next of planned.slice(0, budget.grabs)) {
     budget.grabs -= 1;
     let failure: unknown = null;
@@ -406,6 +409,9 @@ async function grabAll(
       grabbed.push({ episodeId: next.target.episodeId, title: release.title });
     } else if (failure !== null) {
       problem = grabProblem(context, failure, next.release.title);
+      if (!(failure instanceof AlreadyGrabbedError)) {
+        notTaken.push({ episodeId: next.target.episodeId });
+      }
       // A client that does not answer would fail the rest the same way.
       if (!(failure instanceof AlreadyGrabbedError || failure instanceof TorrentRejectedError)) {
         stopped = true;
@@ -413,7 +419,7 @@ async function grabAll(
       }
     }
   }
-  return { grabbed, problem, stopped };
+  return { grabbed, problem, stopped, notTaken };
 }
 
 /**
@@ -496,7 +502,11 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
   const short = asked.length < Math.min(queries.length, PRESS_QUERY_LIMIT);
   const searched = await search(context, press, asked);
   /** Kept after the grabs, so that it never delays or stops one. */
-  const record = (grabbed: Grabs["grabbed"], held: GrabPlan["held"]): void => {
+  const record = (
+    grabbed: Grabs["grabbed"],
+    held: GrabPlan["held"],
+    notTaken: Grabs["notTaken"] = [],
+  ): void => {
     recordSearch(context, {
       itemId: item.id,
       module,
@@ -505,6 +515,7 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
       found: searched.found,
       grabbed,
       held,
+      notTaken,
       failed: searched.threw,
       failedIndexers: searched.failedIndexers,
       truncated: searchedByTitle(targets) || queries.length > asked.length,
@@ -527,11 +538,11 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
   markSeen(context, searched.found);
   const plan = grabDecision.plan(module, searched.found, { itemId: item.id, episodeIds });
   const allowed = budget.grabs;
-  const { grabbed, problem, stopped } = await grabAll(context, module, {
+  const { grabbed, problem, stopped, notTaken } = await grabAll(context, module, {
     planned: plan.grabs,
     budget,
   });
-  record(grabbed, plan.held);
+  record(grabbed, plan.held, notTaken);
   const titles = grabbed.map((entry) => entry.title);
 
   const waiting = plan.grabs.length - PRESS_GRAB_LIMIT;

@@ -337,10 +337,22 @@ const revealTarget = () => {
 globalThis.addEventListener("hashchange", revealTarget);
 revealTarget();
 
+/* Queue filters in one scrolling row ------------------------------------ */
+
+const currentFilter = document.querySelector(
+  'nav[aria-label="Queue status filters"] .chip--current',
+);
+if (currentFilter) {
+  const row = currentFilter.parentElement;
+  row.scrollLeft = currentFilter.offsetLeft + currentFilter.offsetWidth - row.clientWidth;
+}
+
 /* Table details disclosure --------------------------------------------- */
 
 for (const toggle of document.querySelectorAll("[data-details-toggle]")) {
-  const table = toggle.closest(".table-wrap")?.querySelector("table.table");
+  const table =
+    toggle.closest(".table-wrap")?.querySelector("table.table") ??
+    document.querySelector(`#${toggle.getAttribute("aria-controls")}`);
   if (!table) {
     continue;
   }
@@ -1189,6 +1201,7 @@ globalThis.addEventListener("pageshow", () => {
       const error = row.querySelector('[data-field="error"]');
       if (error) {
         error.textContent = download.error || "—";
+        error.toggleAttribute("data-empty", error.textContent === "—");
       }
       const attempts = row.querySelector('[data-field="attempts"]');
       if (attempts) {
@@ -1204,6 +1217,7 @@ globalThis.addEventListener("pageshow", () => {
       }
       const seeders = row.querySelector('[data-field="numSeeders"]');
       if (seeders) {
+        seeders.dataset.sortValue = download.numSeeders ?? "";
         seeders.textContent =
           download.numSeeders === null || download.numSeeders === undefined
             ? "—"
@@ -1521,7 +1535,17 @@ globalThis.addEventListener("pageshow", () => {
       const release = form.dataset.confirmRelease;
       const lines = form.dataset.confirmDetail?.split("\n") ?? [];
       if (confirmBody) {
+        // A bulk action names what the checked rows are for.
+        const chosen = [
+          ...document.querySelectorAll(`input[form="${form.id}"][data-subject]:checked`),
+        ].map((box) => box.dataset.subject);
+        const rest = chosen.length - 5;
         const parts = [
+          ...(form.dataset.confirmSubject
+            ? [[form.dataset.confirmSubject, "confirm__subject"]]
+            : []),
+          ...(form.id ? chosen.slice(0, 5).map((name) => [name, "confirm__subject"]) : []),
+          ...(form.id && rest > 0 ? [[`and ${String(rest)} more`, "confirm__line"]] : []),
           ...(release ? [[release, "release-name"]] : []),
           ...lines.map((line) => [line, "confirm__line"]),
         ];

@@ -1768,7 +1768,76 @@
     list-style: disc;
   }
 
+  .queue__tools {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
+  }
+
+  .queue__tools > [data-details-toggle] {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  @media (min-width: 761px) {
+    .queue__tools > [data-details-toggle] {
+      min-height: 2.5rem;
+    }
+  }
+
+  .queue__tools .queue-bulk__controls {
+    margin-bottom: 0;
+  }
+
+  .queue__bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-3);
+  }
+
+  .queue__bar .queue__help[open] {
+    flex-basis: 100%;
+  }
+
   @media (max-width: 760px) {
+    .queue__tools > form {
+      flex: 1;
+      min-width: 0;
+    }
+
+    /* Room for the whole "Choose action" label on the narrowest phones. */
+    .queue__tools,
+    .queue__tools .queue-bulk__controls {
+      gap: var(--space-1);
+    }
+
+    .queue__tools select {
+      padding-inline: var(--space-1);
+    }
+
+    .queue__tools .button {
+      padding-inline: var(--space-2);
+    }
+
+    /* The help shares the count's line. */
+    .queue__bar .queue__help {
+      flex: 1 1 8rem;
+    }
+
+    .page > nav[aria-label="Queue status filters"] {
+      position: relative;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding: var(--space-1);
+      margin-inline: calc(-1 * var(--space-1));
+    }
+
+    .page > nav[aria-label="Queue status filters"] > .chip {
+      flex: none;
+    }
+
     .queue-bulk__controls {
       flex-wrap: nowrap;
     }
@@ -1808,6 +1877,7 @@
 
   .confirm__detail {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
     margin-top: var(--space-4);
     font-size: var(--text-sm);
@@ -1816,6 +1886,13 @@
 
   .confirm__detail[hidden] {
     display: none;
+  }
+
+  .confirm__subject {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+    color: var(--color-text);
   }
 
   .confirm__detail .release-name {
@@ -1949,6 +2026,31 @@
     max-width: 16rem;
     margin-top: var(--space-1);
     white-space: normal;
+  }
+
+  .queue__more {
+    display: inline-block;
+    vertical-align: middle;
+  }
+
+  .queue__more summary {
+    cursor: pointer;
+  }
+
+  .queue__more summary::before {
+    content: "▸";
+  }
+
+  .queue__more[open] summary::before {
+    content: "▾";
+  }
+
+  .queue__more-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    margin-top: var(--space-1);
   }
 
   .table tbody td a.table__failed {
@@ -4678,6 +4780,32 @@
     }
 
     .js #queue-details tbody td:nth-child(-n + 2)::before {
+      content: none;
+    }
+  }
+
+  /* A phone card holds what a download is for, its state, progress and actions;
+     the rest waits for the details, and empty values are left out. */
+  @media (max-width: 760px) {
+    .js #queue-details:not(.table--details) .queue__extra {
+      display: none;
+    }
+
+    .js #queue-details td[data-field="numPeers"][data-sort-value=""],
+    .js #queue-details td[data-field="numSeeders"][data-sort-value=""],
+    .js #queue-details td[data-field="error"][data-empty] {
+      display: none;
+    }
+
+    .js #queue-details tbody td:is([data-label="Status"], [data-label="Progress"]) {
+      display: block;
+    }
+
+    .js #queue-details tbody td[data-label="Status"] > .table__sub {
+      margin-top: var(--space-1);
+    }
+
+    .js #queue-details tbody td:is([data-label="Status"], [data-label="Progress"])::before {
       content: none;
     }
   }

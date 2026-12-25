@@ -332,7 +332,7 @@ describe("blocking when the download client cannot take it", () => {
     const html = await h.page("/queue");
 
     expect(html).toMatch(BLOCK);
-    expect(html).toContain(`aria-describedby="retry-reason-${String(failed)}"`);
+    expect(html).toContain(`aria-describedby="client-reason-${String(failed)}"`);
     expect(html).toMatch(TICK);
     expect(html).toMatch(/Cannot block: its download client is disabled/u);
     expect(html).toContain(`block-${String(running)}-help`);
@@ -379,6 +379,10 @@ describe("removal from the queue", () => {
     expect(forms).toHaveLength(2);
     expect(own).toContain('name="block" value="true" type="hidden"');
     expect(own).toContain('data-confirm="Block and search again?"');
+    expect(own).toContain(
+      'data-confirm-detail="This release will not be grabbed again. Cevarr then searches for another one.\nThe torrent is removed from your download client.',
+    );
+    expect(plain).not.toContain("will not be grabbed again. Cevarr then");
     expect(own).toContain('data-confirm-release="Film.&quot;&lt;b&gt;&quot;.2020"');
     expect(plain).not.toContain('name="block"');
     expect(html).not.toContain("<b>");

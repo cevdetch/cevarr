@@ -461,12 +461,12 @@ describe("undo persistent safety net", () => {
     const bandHtml = await band.text();
     expect(bandHtml).toContain("Recent queue changes");
     expect(bandHtml).not.toContain(`/undo/${pauseToken}`);
-    expect(bandHtml).toContain("retried");
+    expect(bandHtml).toContain("searched for another release");
 
     const listing = await app.handle(new Request("http://localhost/recently-deleted"));
     const listingHtml = await listing.text();
     expect(listingHtml).not.toContain(`/undo/${pauseToken}`);
-    expect(listingHtml).toContain("retried");
+    expect(listingHtml).toContain("download · searched for another release");
   });
 
   test("queue pause undo resumes in the client and says so", async () => {

@@ -1,25 +1,11 @@
-import type { DownloadScope, ItemDownload } from "../core/releases/wanted";
+import type { ItemDownload } from "../core/releases/wanted";
 import { failureWords } from "../modules/downloads/display";
-import { asString, badge, countOf, episodeCode, escapeHtml } from "./html";
+import { scopeWords } from "./download-subject";
+import { asString, badge, countOf, escapeHtml } from "./html";
 import { librarySectionHead } from "./library-views";
 
 /** How many downloads a series page lists before it leaves the rest to the queue. */
 export const SERIES_DOWNLOAD_LIMIT = 5;
-
-/** Which part of a series a download is for. */
-function scopeWords(scope: DownloadScope): string | null {
-  if (scope.kind === "series") {
-    return "Whole series";
-  }
-  if (scope.kind === "season") {
-    return scope.season === 0 ? "Specials" : `Season ${String(scope.season)}`;
-  }
-  if (scope.kind !== "episodes") {
-    return null;
-  }
-  const codes = scope.episodes.map(({ season, episode }) => episodeCode(season, episode));
-  return codes.length > 3 ? `${codes[0] ?? ""} to ${codes.at(-1) ?? ""}` : codes.join(", ");
-}
 
 function progressBar({ status, progress, releaseTitle }: ItemDownload): string {
   if (progress <= 0 || status === "failed" || status === "completed") {

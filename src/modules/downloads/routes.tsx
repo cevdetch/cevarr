@@ -20,17 +20,11 @@ import {
 } from "./display";
 import type { RetryMiss, RetryResult } from "../../core/downloads/service";
 import { listSnapshots, UNDO_TTL_MINUTES } from "../../core/undo";
+import { downloadActionWords } from "../../ui/routes/recently-deleted";
 import { downloadOvertaken } from "../../ui/routes/undo-overtaken";
 import { Elysia, type AnyElysia } from "elysia";
-import {
-  asString,
-  badge,
-  cx,
-  emptyState,
-  escapeHtml,
-  formatDateTime,
-  itemOrEpisodeHref,
-} from "../../ui/html";
+import { asString, badge, cx, emptyState, escapeHtml, formatDateTime } from "../../ui/html";
+import { downloadSubjects, type DownloadSubject } from "../../ui/download-subject";
 import { shellPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
 import { NO_CLIENT_ID, noDownloadClientNotice } from "../../ui/client-notice";
@@ -42,6 +36,7 @@ import {
   ineligibleReason,
   isQueueAction,
   retryFix,
+  CLIENT_SETTINGS,
   type AfterRemoval,
 } from "./actions";
 import { blockAndSearch, type BlockOutcome } from "./block-and-search";
@@ -59,6 +54,8 @@ interface QueueRow {
   readonly itemId: number | null;
   readonly module: string | null;
   readonly href: string;
+  /** What the download is for; null without a library item. */
+  readonly subject: string | null;
   readonly grabbedAt: string;
   readonly numSeeders: number | null;
   readonly numPeers: number | null;
@@ -125,7 +122,7 @@ function toQueueRow(
   download: DownloadRow,
   options: {
     readonly findItemModule: (itemId: number) => string | null;
-    readonly library: DownloadsDeps["library"];
+    readonly subject: DownloadSubject | undefined;
     readonly clients: readonly DownloadClientRow[];
     readonly torrentPeers?: { readonly numSeeders: number; readonly numPeers: number };
   },
@@ -143,14 +140,8 @@ function toQueueRow(
     attempts: download.attempts ?? 0,
     itemId: download.itemId,
     module,
-    href:
-      (download.itemId === null
-        ? null
-        : itemOrEpisodeHref(
-            options.library,
-            { module: module ?? "movies", itemId: download.itemId },
-            download.episodeId,
-          )) ?? "/queue",
+    href: options.subject?.href ?? "/queue",
+    subject: options.subject?.name ?? null,
     grabbedAt: download.grabbedAt,
     numSeeders: options.torrentPeers?.numSeeders ?? null,
     numPeers: options.torrentPeers?.numPeers ?? null,
@@ -217,104 +208,145 @@ function blockOption(download: QueueRow, noClient: boolean): string {
   );
 }
 
+/** The end of a removal: how long it can be taken back. */
+const UNDO_NOTE = `You can undo this for up to ${String(UNDO_TTL_MINUTES)} minutes, until Cevarr restarts.`;
+
 /** What a removal does, said in both confirmations; one paragraph to a line. */
-const REMOVAL_NOTE = [
-  "The torrent is removed from your download client. Downloaded files are kept.",
-  `You can undo this for up to ${String(UNDO_TTL_MINUTES)} minutes, until Cevarr restarts.`,
-].join("\n");
+function removalNote(clientOff: boolean): string {
+  const torrent = clientOff
+    ? "Its download client is disabled, so the torrent stays in the client. Remove it there."
+    : "The torrent is removed from your download client. Downloaded files are kept.";
+  return `${torrent}\n${UNDO_NOTE}`;
+}
+
+const BLOCK_NOTE = "This release will not be grabbed again. Cevarr then searches for another one.";
+
+/** What the confirm dialog says this download is for. */
+function confirmSubject(download: QueueRow, detail: string): Record<string, string> {
+  return download.subject === null
+    ? { "data-confirm-detail": `Not linked to a library item.\n${detail}` }
+    : {
+        "data-confirm-subject": escapeHtml(download.subject),
+        "data-confirm-detail": detail,
+      };
+}
+
+/** A button that changes a download, disabled with the element that says why. */
+function actionForm({
+  action,
+  label,
+  describedBy,
+  primary = false,
+  reason,
+}: {
+  readonly action: string;
+  readonly label: string;
+  readonly describedBy: string | undefined;
+  readonly primary?: boolean;
+  readonly reason?: string;
+}): string {
+  return asString(
+    <form method="post" action={action}>
+      <button
+        type="submit"
+        class={`button button--small${primary ? " button--primary" : ""} queue__action`}
+        disabled={describedBy === undefined ? undefined : true}
+        aria-describedby={describedBy}
+      >
+        {label}
+      </button>
+      {reason}
+    </form>,
+  );
+}
 
 function actionButtons(download: QueueRow, canBlock: boolean, noClient: boolean): string {
   const parts: string[] = [];
   const module = download.module ?? "movies";
-  if (download.status === "grabbed" || download.status === "downloading") {
-    parts.push(
-      asString(
-        <form method="post" action={`/queue/${String(download.id)}/pause`}>
-          <button type="submit" class="button button--small queue__action">
-            Pause
-          </button>
-        </form>,
-      ),
-    );
-  }
-  const missing = download.clientMissing;
-  const reasonId = `retry-reason-${String(download.id)}`;
+  const base = `/queue/${String(download.id)}`;
+  const { status, clientMissing: missing } = download;
+  const failed = status === "failed";
+  const reasonId = `client-reason-${String(download.id)}`;
+  // With no client enabled the notice above the list is the reason.
   const ownReason = missing === null ? undefined : reasonId;
-  // What stops a failed row from being retried or blocked.
   const describedBy = noClient ? NO_CLIENT_ID : ownReason;
-  if (download.status === "failed") {
+  const why = (verb: string): string | undefined =>
+    missing === null
+      ? undefined
+      : asString(
+          <p class="form__hint queue__reason" id={reasonId}>
+            Cannot {verb}: {escapeHtml(missing)}
+          </p>,
+        );
+  if (status === "grabbed" || status === "downloading") {
     parts.push(
-      asString(
-        <form method="post" action={`/queue/${String(download.id)}/retry`}>
-          <button
-            type="submit"
-            class="button button--small button--primary queue__action"
-            disabled={describedBy === undefined ? undefined : true}
-            aria-describedby={describedBy}
-          >
-            Retry
-          </button>
-          {missing === null ? undefined : (
-            <p class="form__hint queue__reason" id={reasonId}>
-              Cannot retry: {escapeHtml(missing)}
-            </p>
-          )}
-        </form>,
-      ),
+      actionForm({ action: `${base}/pause`, label: "Pause", describedBy, reason: why("pause") }),
     );
   }
-  if (download.status === "paused" || download.status === "failed") {
+  if (status === "paused") {
     parts.push(
-      asString(
-        <form method="post" action={`/queue/${String(download.id)}/resume`}>
-          <button type="submit" class="button button--small queue__action">
-            Resume
-          </button>
-        </form>,
-      ),
+      actionForm({ action: `${base}/resume`, label: "Resume", describedBy, reason: why("resume") }),
     );
   }
-  if (download.status === "completed" && download.itemId !== null) {
+  if (failed) {
     parts.push(
-      asString(
-        <a
-          class="button button--small queue__action"
-          href={`/${module}/${String(download.itemId)}/import`}
-        >
-          Import
-        </a>,
-      ),
+      actionForm({
+        action: `${base}/retry`,
+        label: "Find another release",
+        describedBy,
+        primary: true,
+        reason: why("search"),
+      }),
     );
   }
-  if (download.status !== "completed") {
-    const action = `/queue/${String(download.id)}/delete`;
-    const title = escapeHtml(download.releaseTitle);
-    const failed = download.status === "failed";
-    parts.push(
-      asString(
-        <form
-          method="post"
-          action={action}
-          data-confirm="Remove from queue?"
-          data-confirm-release={title}
-          data-confirm-detail={REMOVAL_NOTE}
-        >
-          {canBlock && !failed ? blockOption(download, noClient) : undefined}
-          <button type="submit" class="button button--small button--danger-ghost queue__action">
-            Remove
-          </button>
-        </form>,
-      ),
-    );
-    if (canBlock && failed) {
+  if (status === "completed") {
+    if (download.itemId !== null) {
       parts.push(
         asString(
+          <a
+            class="button button--small queue__action"
+            href={`/${module}/${String(download.itemId)}/import`}
+          >
+            Import
+          </a>,
+        ),
+      );
+    }
+    return parts.join("");
+  }
+  const remove = `${base}/delete`;
+  const title = escapeHtml(download.releaseTitle);
+  const note = removalNote(noClient || missing !== null);
+  parts.push(
+    asString(
+      <form
+        method="post"
+        action={remove}
+        data-confirm="Remove from queue?"
+        data-confirm-release={title}
+        {...confirmSubject(download, note)}
+      >
+        {canBlock && !failed ? blockOption(download, noClient) : undefined}
+        <button type="submit" class="button button--small button--danger-ghost queue__action">
+          Remove
+        </button>
+      </form>,
+    ),
+  );
+  if (failed) {
+    const resume = actionForm({
+      action: `${base}/resume`,
+      label: "Resume in the client",
+      describedBy,
+    });
+    const block = canBlock
+      ? asString(
           <form
             method="post"
-            action={action}
+            action={remove}
             data-confirm="Block and search again?"
             data-confirm-release={title}
-            data-confirm-detail={REMOVAL_NOTE}
+            {...confirmSubject(download, `${BLOCK_NOTE}\n${note}`)}
           >
             <input name="block" value="true" type="hidden" />
             <button
@@ -326,11 +358,42 @@ function actionButtons(download: QueueRow, canBlock: boolean, noClient: boolean)
               Block and search again
             </button>
           </form>,
-        ),
-      );
-    }
+        )
+      : "";
+    parts.push(
+      asString(
+        <details class="queue__more">
+          <summary class="button button--small button--ghost queue__action">More</summary>
+          <div class="queue__more-actions">
+            {resume}
+            {block}
+          </div>
+        </details>,
+      ),
+    );
   }
   return parts.join("");
+}
+
+/** What the download is for, over the release it came from. */
+function titleCell(download: QueueRow): string {
+  const release = escapeHtml(download.releaseTitle);
+  return asString(
+    <div class="table__long">
+      <a
+        href={download.href}
+        data-field="title"
+        class={download.subject === null ? "release-name" : undefined}
+      >
+        {download.subject === null ? release : escapeHtml(download.subject)}
+      </a>
+      {download.subject === null ? (
+        <span class="table__sub">Not linked to a library item</span>
+      ) : (
+        <span class="table__sub release-name queue__extra">{release}</span>
+      )}
+    </div>,
+  );
 }
 
 function progressCell(download: QueueRow): string {
@@ -378,10 +441,14 @@ function grabbedCell(grabbedAt: string, timezone: string): string {
   const time = Date.parse(grabbedAt);
   const exact = escapeHtml(formatDateTime(grabbedAt, timezone));
   if (Number.isNaN(time)) {
-    return asString(<td data-sort-value="">{exact}</td>);
+    return asString(
+      <td class="queue__extra" data-sort-value="">
+        {exact}
+      </td>,
+    );
   }
   return asString(
-    <td data-sort-value={String(time)}>
+    <td class="queue__extra" data-sort-value={String(time)}>
       <time datetime={new Date(time).toISOString()} title={exact} data-since>
         {sinceLabel(grabbedAt)}
       </time>
@@ -453,43 +520,51 @@ function queueTable(options: {
         </p>
       </div>
       <p class="visually-hidden" role="status" aria-live="polite" data-queue-announcer></p>
-      <form
-        id="queue-bulk"
-        method="post"
-        action="/queue/bulk"
-        data-confirm="Apply the selected action to all checked downloads? You can undo each one individually from the queue."
-      >
-        <input type="hidden" name="status" value={escapeHtml(filter)} />
-        <div class="queue-bulk__controls">
-          <div class="form__field">
-            <label class="form__label" for="queue-bulk-action">
-              Apply to selected:
-            </label>
-            <select id="queue-bulk-action" name="action">
-              <option value="" disabled selected>
-                Choose action…
-              </option>
-              <option value="pause">Pause</option>
-              <option value="resume">Resume</option>
-              <option value="remove">Remove</option>
-              <option value="retry">Retry</option>
-            </select>
+      <div class="queue__tools">
+        <form
+          id="queue-bulk"
+          method="post"
+          action="/queue/bulk"
+          data-confirm="Apply the selected action to all checked downloads? You can undo each one individually from the queue."
+        >
+          <input type="hidden" name="status" value={escapeHtml(filter)} />
+          <div class="queue-bulk__controls">
+            <div class="form__field">
+              <label class="form__label" for="queue-bulk-action">
+                Apply to selected:
+              </label>
+              <select id="queue-bulk-action" name="action">
+                <option value="" disabled selected>
+                  Choose action…
+                </option>
+                <option value="pause" disabled={options.noClient ? true : undefined}>
+                  Pause
+                </option>
+                <option value="resume" disabled={options.noClient ? true : undefined}>
+                  Resume
+                </option>
+                <option value="remove">Remove</option>
+                <option value="retry" disabled={options.noClient ? true : undefined}>
+                  Find another release
+                </option>
+              </select>
+            </div>
+            <button type="submit" class="button button--small queue__action">
+              Apply
+            </button>
           </div>
-          <button type="submit" class="button button--small queue__action">
-            Apply
-          </button>
-        </div>
-      </form>
-      <div class="table-wrap table-wrap--cards">
+        </form>
         <button
           type="button"
-          class="button button--ghost button--small mb-2"
+          class="button button--ghost button--small queue__action"
           data-details-toggle
           aria-expanded="false"
           aria-controls="queue-details"
         >
           Show details
         </button>
+      </div>
+      <div class="table-wrap table-wrap--cards">
         <table class="table" id="queue-details">
           <thead>
             <tr>
@@ -503,7 +578,7 @@ function queueTable(options: {
                   />
                 </label>
               </th>
-              <th>Release</th>
+              <th>Download</th>
               <th aria-sort="none">
                 <button type="button" class="sort-button" data-sort-key="grabbed">
                   Grabbed{" "}
@@ -550,18 +625,13 @@ function queueTable(options: {
                         value={String(download.id)}
                         form="queue-bulk"
                         aria-label={`Select ${escapeHtml(download.releaseTitle)}`}
+                        data-subject={escapeHtml(download.subject ?? download.releaseTitle)}
                       />
                     </label>
                   </td>
-                  <td>
-                    <div class="table__long">
-                      <a href={download.href} data-field="title">
-                        {escapeHtml(download.releaseTitle)}
-                      </a>
-                    </div>
-                  </td>
+                  <td>{titleCell(download)}</td>
                   {grabbedCell(download.grabbedAt, timezone)}
-                  <td>
+                  <td class="queue__extra">
                     <span>{escapeHtml(download.clientName ?? "Unknown client")}</span>
                     <span
                       class="table__sub table__mono table__break table__detail"
@@ -583,16 +653,26 @@ function queueTable(options: {
                   </td>
                   <td>{progressCell(download)}</td>
                   <td
-                    class="table__num table__mono"
+                    class="table__num table__mono queue__extra"
                     data-field="numPeers"
                     data-sort-value={download.numPeers === null ? "" : String(download.numPeers)}
                   >
                     {download.numPeers === null ? "—" : String(download.numPeers)}
                   </td>
-                  <td class="table__num table__mono" data-field="numSeeders">
+                  <td
+                    class="table__num table__mono queue__extra"
+                    data-field="numSeeders"
+                    data-sort-value={
+                      download.numSeeders === null ? "" : String(download.numSeeders)
+                    }
+                  >
                     {download.numSeeders === null ? "—" : String(download.numSeeders)}
                   </td>
-                  <td class="table__mono table__detail" data-field="error">
+                  <td
+                    class="table__mono table__detail"
+                    data-field="error"
+                    data-empty={errorWords(download) === "—" ? "true" : undefined}
+                  >
                     {escapeHtml(errorWords(download))}
                   </td>
                   <td class="table__num table__detail" data-field="attempts">
@@ -678,7 +758,9 @@ function queueUndoBand(downloads: DownloadsDeps["downloads"], offered?: string):
       return asString(
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <span class="table__mono table__break">{escapeHtml(entry.title)}</span>
-          <span class="text-muted">{escapeHtml(entry.action ?? "changed")}</span>
+          <span class="text-muted">
+            {escapeHtml(downloadActionWords(entry.action ?? "changed"))}
+          </span>
           <span class="text-muted">
             expires in {String(remainingMinutes)} minute{remainingMinutes === 1 ? "" : "s"}
           </span>
@@ -715,11 +797,14 @@ function enabledModuleIds(context: DownloadsDeps): ReadonlySet<string> {
 function queueHelp(canBlock: boolean): string {
   const lines = [
     "Pause: the download stays in the client.",
-    "Resume: the torrent starts again in the client.",
-    "Retry: looks for another release, and keeps this one if none is found.",
+    "Resume: a paused torrent starts again in the client.",
+    "Find another release: for a failed download. Looks for a different release, and keeps the same torrent if there is none.",
+    "Resume in the client: for a failed download whose cause is fixed. The same torrent starts again.",
     "Remove: takes the download off the queue and keeps downloaded files.",
     ...(canBlock
-      ? ["Block and search again: it is not grabbed again, and a search follows if still wanted."]
+      ? [
+          "Block and search again: for a bad release. It is not grabbed again, and a search follows if still wanted.",
+        ]
       : []),
     "Import: adds a completed download to the library.",
   ];
@@ -750,15 +835,15 @@ function queuePage(options: {
     <>
       {queueFilterChips({ downloads: options.downloads, filter })}
       {noDownloadClientNotice(options.context.downloads.listDownloadClients(), NO_CLIENT_ID)}
-      {queueHelp(options.context.search !== undefined)}
       {queueUndoBand(options.context.downloads, options.offeredUndo)}
-      <div class="flex gap-2 items-center flex-wrap">
+      <div class="queue__bar">
         {icon("queue")}
         <span class="section-head__meta" data-queue-total>
           {filter === "all"
             ? `${String(options.downloads.length)} in the queue`
             : `${String(visible.length)} shown · ${String(options.downloads.length)} in the queue`}
         </span>
+        {queueHelp(options.context.search !== undefined)}
         <a
           class="button button--small button--ghost queue__action"
           href="/settings?section=blocklist"
@@ -844,10 +929,11 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
     );
     const clients = context.downloads.listDownloadClients();
     const peerByHash = await context.downloadsService.peers();
+    const subjects = downloadSubjects(context.library, rows);
     return rows.map((row) =>
       toQueueRow(row, {
         findItemModule,
-        library: context.library,
+        subject: subjects.get(row.id),
         clients,
         torrentPeers: peerByHash.get(row.clientId.toLowerCase()),
       }),
@@ -869,6 +955,13 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       });
     }
     const { client, undoToken } = await applyAction(context.downloadsService, action, { download });
+    if (client === "disabled") {
+      return redirectWithFlash("/queue", {
+        type: "error",
+        message: `${download.releaseTitle} was not ${done}: its download client is disabled. Enable it in Settings → Download clients, then try again.`,
+        action: CLIENT_SETTINGS,
+      });
+    }
     if (client === "unreachable") {
       return redirectWithFlash("/queue", {
         type: "error",
@@ -1002,7 +1095,11 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
         return notRemoved();
       }
       const message = [`${download.releaseTitle} removed from the queue.`];
-      if (client !== "done") {
+      if (client === "disabled") {
+        message.push(
+          "Its download client is disabled, so the torrent stays in the client. Remove it there.",
+        );
+      } else if (client === "unreachable") {
         message.push(
           "The download client could not be reached, so the torrent is still there. Remove it in the client.",
         );
@@ -1034,7 +1131,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       if (stale !== null) {
         return redirectWithFlash("/queue", {
           type: "info",
-          message: `${download.releaseTitle} was not retried: ${stale}.`,
+          message: `${download.releaseTitle} was left as it was: ${stale}.`,
         });
       }
       try {
@@ -1044,7 +1141,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
         if (retry?.failure !== undefined) {
           return redirectWithFlash("/queue", {
             type: "error",
-            message: `${download.releaseTitle} was not retried: ${retry.reason ?? ""}`,
+            message: `${download.releaseTitle} was left as it was: ${retry.reason ?? ""}`,
             action: retryFix([retry.failure]),
           });
         }
@@ -1065,8 +1162,8 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
         });
         return errorPage(
           { settings: context.settings },
-          "Retry failed",
-          `Cevarr could not grab a replacement for "${escapeHtml(download.releaseTitle)}". Check that your download client is reachable in Settings → Download clients, then retry from the queue.`,
+          "Could not find another release",
+          `Cevarr could not grab a replacement for "${escapeHtml(download.releaseTitle)}". Check that your download client is reachable in Settings → Download clients, then try again from the queue.`,
           502,
           { href: "/queue", label: "Back to queue" },
         );

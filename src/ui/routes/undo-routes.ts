@@ -93,7 +93,7 @@ const DOWNLOAD_UNDONE: Readonly<Record<UndoDownloadPayload["action"], string>> =
   removed: "the removal from the queue of",
   paused: "the pause of",
   resumed: "the resume of",
-  retried: "the retry of",
+  retried: "the search for another release for",
 };
 
 /** Why a change to a download was not undone. */
@@ -119,9 +119,13 @@ function undoRefusedFlash(
       message: `${title} stays removed: its torrent is no longer in the download client. Search for the release to download it again.`,
     };
   }
+  const cause =
+    result === "disabled"
+      ? "its download client is disabled. Enable it in Settings → Download clients"
+      : "the download client could not be reached or refused. Check it";
   return {
     type: "error",
-    message: `${title} stays ${action}: the download client could not be reached or refused. Check it, then try again.`,
+    message: `${title} stays ${action}: ${cause}, then try again.`,
     action: {
       href: `/undo/${registerSnapshot(snapshot)}`,
       label: "Try again",

@@ -863,7 +863,7 @@ interface DownloadStanding extends InFlight {
   readonly error: string;
 }
 
-function scopeOf(row: DownloadStanding, series: Series | null): DownloadScope {
+function scopeOf(row: InFlight, series: Series | null): DownloadScope {
   if (series === null) {
     return { kind: "item" };
   }
@@ -884,6 +884,26 @@ function scopeOf(row: DownloadStanding, series: Series | null): DownloadScope {
         episode: episodeNumber,
       })),
   };
+}
+
+/**
+ * What each download of a library item is for, by download id, in a fixed
+ * number of queries. A download without an item has no entry.
+ */
+export function downloadScopes(
+  db: Database,
+  rows: readonly (Omit<InFlight, "itemId"> & {
+    readonly id: number;
+    readonly itemId: number | null;
+  })[],
+): ReadonlyMap<number, DownloadScope> {
+  const itemIds = new Set(rows.flatMap(({ itemId }) => (itemId === null ? [] : [itemId])));
+  const series = new Map(loadItems(db, [...itemIds]).map((item) => [item.id, item.series]));
+  return new Map(
+    rows.flatMap((row) =>
+      row.itemId === null ? [] : [[row.id, scopeOf(row, series.get(row.itemId) ?? null)]],
+    ),
+  );
 }
 
 /** Whether nothing has answered a failure: a newer row, a download in flight or a file. */

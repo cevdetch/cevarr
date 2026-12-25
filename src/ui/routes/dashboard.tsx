@@ -12,6 +12,7 @@ import { createDownloadRepository } from "../../core/downloads/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import type { IndexerRow } from "../../core/indexers/types";
 import { asString, badge, escapeHtml, moduleHref, statusTone, statusWords } from "../html";
+import { downloadSubjects } from "../download-subject";
 import { RELEASE_KINDS, releasesBetween } from "./calendar";
 import { eventLabel, eventRelease, historyDetails } from "../history-details";
 import { historySubject } from "../history-subject";
@@ -292,17 +293,28 @@ export function dashboardPage(options: DashboardPageOptions): string {
     });
   }
 
+  const shownQueue = failedFirst.slice(0, 5);
+  const subjects = downloadSubjects(library, shownQueue);
   const queueItems =
     queue.length === 0
       ? asString(<p class="text-muted">Nothing is in the queue.</p>)
       : asString(
           <ul class="list">
-            {failedFirst.slice(0, 5).map((row) => {
+            {shownQueue.map((row) => {
+              const subject = subjects.get(row.id);
               const percent = Math.max(0, Math.min(100, Math.round(row.progress)));
               return asString(
                 <li class="list__item">
                   <div style="min-width:0;flex:1 1 220px">
+                    {subject === undefined ? undefined : (
+                      <p class="list__title">
+                        <a href={subject.href}>{escapeHtml(subject.name)}</a>
+                      </p>
+                    )}
                     <p class="release-name">{escapeHtml(row.releaseTitle)}</p>
+                    {subject === undefined ? (
+                      <p class="list__sub">Not linked to a library item</p>
+                    ) : undefined}
                     <div
                       class="progress mt-2"
                       role="progressbar"

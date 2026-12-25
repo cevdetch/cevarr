@@ -10,6 +10,11 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   fileLink: "file link",
 };
 
+/** A download's stored action as the words to show. */
+export function downloadActionWords(action: string): string {
+  return action === "retried" ? "searched for another release" : action;
+}
+
 export interface RecentlyDeletedOptions {
   readonly db: Database;
   readonly settings: SettingsService;
@@ -34,7 +39,7 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
         <tr>
           <td class="table__mono">
             {entry.kind === "download" && entry.action !== undefined
-              ? `download · ${escapeHtml(entry.action)}`
+              ? `download · ${escapeHtml(downloadActionWords(entry.action))}`
               : escapeHtml(KIND_LABELS[entry.kind] ?? entry.kind)}
           </td>
           <td>

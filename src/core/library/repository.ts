@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { downloadScopes, type DownloadScope } from "../releases/wanted";
 import { libraryFor, type LibraryModule } from "../libraries";
 import type { ItemTitle } from "../metadata/types";
 
@@ -182,6 +183,17 @@ export interface EpisodePlace {
   readonly episodeNumber: number;
 }
 
+/** What a download of a library item is for. */
+export interface DownloadSubjectItem {
+  readonly itemId: number;
+  readonly module: string;
+  readonly title: string;
+  readonly year: number | null;
+  /** The artist of an album; null for everything else. */
+  readonly artist: string | null;
+  readonly scope: DownloadScope;
+}
+
 export interface LibraryRepository {
   readonly findItemByProvider: (provider: string, providerId: string) => ItemRow | null;
   readonly findItemById: (itemId: number) => ItemRow | null;
@@ -212,6 +224,10 @@ export interface LibraryRepository {
     readonly to: string;
     readonly monitored?: boolean;
   }) => readonly UpcomingEpisode[];
+  /** The item and the part of it each download is for, by download id. */
+  readonly findDownloadSubjects: (
+    rows: Parameters<typeof downloadScopes>[1],
+  ) => ReadonlyMap<number, DownloadSubjectItem>;
   /** Movies whose full release date lies between two days. */
   readonly moviesReleased: (options: {
     readonly from: string;
@@ -599,6 +615,30 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         posterPath: row.posterPath,
         monitored: Number(row.monitored) !== 0,
       }));
+    },
+
+    findDownloadSubjects(
+      rows: Parameters<typeof downloadScopes>[1],
+    ): ReadonlyMap<number, DownloadSubjectItem> {
+      const itemIds = JSON.stringify(rows.map(({ itemId }) => itemId));
+      const found = db
+        .query<Omit<DownloadSubjectItem, "scope">, [string]>(
+          `SELECT i.id AS itemId, i.module, i.title, i.year, a.artist_credit AS artist
+           FROM items i LEFT JOIN albums a ON a.item_id = i.id
+           WHERE i.id IN (SELECT value FROM json_each(?))`,
+        )
+        .all(itemIds);
+      const items = new Map(found.map((item) => [item.itemId, item]));
+      const scopes = downloadScopes(db, rows);
+      const subjects = new Map<number, DownloadSubjectItem>();
+      for (const { id, itemId } of rows) {
+        const item = itemId === null ? undefined : items.get(itemId);
+        const scope = scopes.get(id);
+        if (item !== undefined && scope !== undefined) {
+          subjects.set(id, { ...item, scope });
+        }
+      }
+      return subjects;
     },
 
     findEpisodePlaces(episodeIds: readonly number[]): ReadonlyMap<number, EpisodePlace> {

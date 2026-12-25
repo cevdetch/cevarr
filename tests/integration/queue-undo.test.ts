@@ -42,6 +42,8 @@ interface Queue {
   readonly id: number;
   /** Presses a button of the download and returns the message shown. */
   readonly press: (action: "pause" | "resume" | "retry" | "delete") => Promise<string>;
+  /** Applies a bulk action to the download and returns the message shown. */
+  readonly bulk: (action: "pause" | "remove") => Promise<string>;
   /** Presses the newest undo button and returns the message shown. */
   readonly undo: () => Promise<string>;
   /** The queue page as it follows a press that answered with this cookie. */
@@ -110,6 +112,16 @@ function boot(status = "downloading"): Queue {
     async press(action): Promise<string> {
       const response = await downloadsRoutes(deps).handle(
         new Request(`http://localhost/queue/${String(id)}/${action}`, { method: "POST" }),
+      );
+      return decodeURIComponent(response.headers.get("set-cookie") ?? "");
+    },
+    async bulk(action): Promise<string> {
+      const body = new URLSearchParams({ action, ids: String(id) });
+      const response = await downloadsRoutes(deps).handle(
+        new Request("http://localhost/queue/bulk", {
+          method: "POST",
+          body,
+        }),
       );
       return decodeURIComponent(response.headers.get("set-cookie") ?? "");
     },
@@ -277,18 +289,136 @@ describe("a download client that does not answer", () => {
   });
 });
 
-describe("a download client that is disabled but answers", () => {
+function disable(queue: Queue): void {
+  queue.db.run("UPDATE download_clients SET enabled = 0");
+}
+
+describe("a download client that is disabled", () => {
   test.each([
-    { action: "pause", status: "downloading", after: "paused" },
-    { action: "resume", status: "paused", after: "downloading" },
-  ] as const)("still takes $action, so the button stays", async ({ action, status, after }) => {
+    { action: "pause", status: "downloading", done: "paused" },
+    { action: "resume", status: "paused", done: "resumed" },
+  ] as const)("$action is refused before the client is asked", async ({ action, status, done }) => {
     const queue = boot(status);
-    queue.db.run("UPDATE download_clients SET enabled = 0");
+    disable(queue);
 
-    expect(await queue.page()).toContain(`/queue/${String(queue.id)}/${action}`);
+    const message = await queue.press(action);
+
+    expect(message).toContain(`was not ${done}: its download client is disabled.`);
+    expect(message).toContain("/settings?section=download-clients");
+    expect(queue.client.torrents.get(HASH)?.state).toBe("downloading");
+    expect(queue.client.paused).toEqual([]);
+    expect(queue.client.resumed).toEqual([]);
+    expect(queue.downloads.findDownload(queue.id)?.status).toBe(status);
+    expect(await queue.service[action](queue.id)).toBe("disabled");
+    expect(listSnapshots().some((entry) => message.includes(entry.token))).toBe(false);
+  });
+
+  test.each([
+    { action: "pause", status: "downloading" },
+    { action: "resume", status: "paused" },
+  ] as const)("the $action button is disabled and says why", async ({ action, status }) => {
+    const queue = boot(status);
+    disable(queue);
+
+    queue.downloads.createDownloadClient({
+      name: "Second",
+      type: "qbittorrent",
+      baseUrl: queue.client.url,
+      username: "admin",
+      password: "secret",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+
+    const html = await queue.page();
+    const reason = `client-reason-${String(queue.id)}`;
+
+    expect(html).toContain(`/queue/${String(queue.id)}/${action}`);
+    expect(html).toMatch(
+      new RegExp(`<button(?=[^>]*\\sdisabled)(?=[^>]*aria-describedby="[^"]*${reason})[^>]*>`, "u"),
+    );
+    expect(html).toContain("its download client is disabled.");
+    expect(html).toContain("so the torrent stays in the client");
+    expect(html).not.toContain("The torrent is removed from your download client.");
+  });
+
+  test("with no client enabled, the bulk actions that need one are disabled", async () => {
+    const queue = boot();
+    disable(queue);
+
+    const html = await queue.page();
+
+    for (const value of ["pause", "resume", "retry"]) {
+      expect(html).toMatch(new RegExp(`<option(?=[^>]*value="${value}")(?=[^>]*\\sdisabled)`, "u"));
+    }
+    expect(html).not.toMatch(/<option(?=[^>]*value="remove")(?=[^>]*\sdisabled)/u);
+    expect(html).toMatch(/<button(?=[^>]*\sdisabled)(?=[^>]*no-client-reason)[^>]*>\s*Pause/u);
+  });
+
+  test("a removal leaves the torrent in the client and says so", async () => {
+    const queue = boot();
+    disable(queue);
+
+    const message = await queue.press("delete");
+
+    expect(message).toContain("is disabled, so the torrent stays in the client");
+    expect(message).not.toContain("could not be reached");
+    expect(queue.client.torrents.size).toBe(1);
+    expect(queue.downloads.findDownload(queue.id)?.status).toBe("deleted");
+
+    await queue.undo();
+
+    expect(queue.downloads.findDownload(queue.id)?.status).toBe("downloading");
+    expect(queue.client.added).toEqual([]);
+  });
+
+  test("undo of an earlier removal explains why it cannot add the torrent", async () => {
+    const queue = boot();
+    await queue.press("delete");
+    disable(queue);
+
+    const message = await queue.undo();
+
+    expect(message).toContain("stays removed: its download client is disabled.");
+    expect(message).toContain("Try again");
+    expect(queue.client.added).toEqual([]);
+    expect(queue.downloads.findDownload(queue.id)?.status).toBe("deleted");
+
+    queue.db.run("UPDATE download_clients SET enabled = 1");
+    await queue.undo();
+    expect(queue.downloads.findDownload(queue.id)?.status).toBe("downloading");
+  });
+
+  test.each([
+    { action: "pause", before: "downloading", after: "paused" },
+    { action: "resume", before: "paused", after: "downloading" },
+  ] as const)("undo of an earlier $action explains itself", async ({ action, before, after }) => {
+    const queue = boot(before);
     await queue.press(action);
+    disable(queue);
 
+    const message = await queue.undo();
+
+    expect(message).toContain(
+      `stays ${after === "paused" ? "paused" : "resumed"}: its download client is disabled.`,
+    );
     expect(queue.downloads.findDownload(queue.id)?.status).toBe(after);
+  });
+
+  test.each([
+    { action: "pause", status: "downloading", said: "did not change" },
+    { action: "remove", status: "downloading", said: "kept the torrent in the client" },
+  ] as const)("bulk $action says so", async ({ action, status, said }) => {
+    const queue = boot(status);
+    disable(queue);
+
+    const message = await queue.bulk(action);
+
+    expect(message).toContain(said);
+    expect(message).toContain("disabled");
+    expect(message).not.toContain("could not be reached");
+    expect(queue.client.torrents.size).toBe(1);
   });
 });
 

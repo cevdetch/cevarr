@@ -61,6 +61,7 @@ function release(title: string, hash: number): Release {
 
 const FILM = release("Film.2020.1080p.WEB-DL.x264-GROUP", 1);
 const EPISODE = release("Show.S01E01.1080p.WEB-DL.x264-GROUP", 2);
+const NOT_TAKEN = "1 release found, 1 accepted, the download client could not take it.";
 /** A recording from a cinema screen, which no profile takes. */
 const CAMERA = release("Film.2020.CAM.x264-GROUP", 3);
 
@@ -415,7 +416,31 @@ describe("last search outcome", () => {
     const film = h.addItem("movies", "Film");
     client.reachable = false;
     await h.post(`/movies/${String(film)}/auto-search`);
-    expect(await h.page(`/movies/${String(film)}`)).toContain("1 release found, none grabbed.");
+    expect(await h.page(`/movies/${String(film)}`)).toContain(NOT_TAKEN);
+    expect(await h.page("/wanted")).toContain(NOT_TAKEN);
+  });
+
+  test("shows the same for a scheduled search with the client disabled", async () => {
+    const h = boot([FILM, CAMERA]);
+    const film = h.addItem("movies", "Film");
+    h.db.query("UPDATE download_clients SET enabled = 0").run();
+    expect(await h.backlog("movies")).toMatchObject({ grabbed: 0 });
+    expect(await h.page(`/movies/${String(film)}`)).toContain(
+      "2 releases found, 1 accepted, the download client could not take it.",
+    );
+  });
+
+  test("says on an episode that the client did not take its release", async () => {
+    const h = boot([EPISODE]);
+    const show = h.addShow(2);
+    const [first = 0, second = 0] = show.episodes;
+    client.reachable = false;
+    await h.post(`/tv/${String(show.id)}/auto-search`, { episode: String(first) });
+    const body = await h.page(`/tv/${String(show.id)}`);
+    const row = (id: number): string =>
+      body.slice(body.indexOf(`id="episode-${String(id)}"`)).split("</tr>")[0] ?? "";
+    expect(row(first)).toContain("1 found, 1 accepted, the download client could not take it");
+    expect(row(second)).not.toContain("could not take it");
   });
 
   test("escapes a release title", async () => {

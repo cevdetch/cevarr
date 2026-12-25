@@ -1,5 +1,6 @@
 /* eslint-disable import/max-dependencies -- the service joins the catalogue, the library and grabs */
 import { todayFor } from "../../core/day";
+import { AlreadyGrabbedError } from "../../core/downloads/already-grabbed-error";
 import { grabIfStillWanted } from "../../core/downloads/automatic-grab";
 import type { Release } from "../../core/indexers/types";
 import { libraryFor } from "../../core/libraries";
@@ -114,6 +115,7 @@ export function createMusicService(context: MusicDeps): MusicService {
     let searched: readonly Release[] | undefined;
     let waitingFor: GrabPlan["held"] = [];
     let taken: string | undefined;
+    let notTaken = false;
     try {
       const results = await Promise.all(
         grabDecision.queries(item).map(async (query) => {
@@ -134,7 +136,10 @@ export function createMusicService(context: MusicDeps): MusicService {
       waitingFor = held;
       const [planned] = grabs;
       if (planned !== undefined) {
-        const grabbed = await grabIfStillWanted(context, planned);
+        const grabbed = await grabIfStillWanted(context, planned).catch((error: unknown) => {
+          notTaken = !(error instanceof AlreadyGrabbedError);
+          throw error;
+        });
         taken = grabbed?.title;
         return grabbed === null
           ? { grabbed: null, reason: "Another download for this album is under way." }
@@ -162,6 +167,7 @@ export function createMusicService(context: MusicDeps): MusicService {
           found: searched ?? [],
           grabbed: taken === undefined ? [] : [{ episodeId: null, title: taken }],
           held: waitingFor,
+          notTaken: notTaken ? [{ episodeId: null }] : [],
           failed: searched === undefined,
           failedIndexers,
         });

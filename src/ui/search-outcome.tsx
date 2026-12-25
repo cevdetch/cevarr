@@ -10,6 +10,10 @@ function failure({ failed, failedIndexers }: LastSearch): string {
   return failed ? " The search failed." : "";
 }
 
+function notTakenText({ found, rejected }: LastSearch): string {
+  return `${String(found - rejected)} accepted, the download client could not take it`;
+}
+
 function outcome(search: LastSearch): string {
   const { found, rejected, grabbedTitle, delayMinutes } = search;
   if (found === 0) {
@@ -18,6 +22,9 @@ function outcome(search: LastSearch): string {
   const counted = `${countOf(found, "release")} found`;
   if (grabbedTitle !== null) {
     return `${counted}. Grabbed ${grabbedTitle}.`;
+  }
+  if (search.notTaken) {
+    return `${counted}, ${notTakenText(search)}.`;
   }
   if (delayMinutes !== null) {
     return `${counted}. A release below the cutoff is taken after ${String(delayMinutes)} min without a better one.`;
@@ -66,6 +73,9 @@ function shortOutcome(search: LastSearch): string {
   }
   if (search.grabbedTitle !== null) {
     return "release grabbed";
+  }
+  if (search.notTaken) {
+    return `${String(found)} found, ${notTakenText(search)}`;
   }
   if (search.delayMinutes !== null) {
     return `${String(found)} found, waiting for a better one`;

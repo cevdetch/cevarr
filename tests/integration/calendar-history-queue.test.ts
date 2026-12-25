@@ -32,6 +32,7 @@ import { createTestDatabase, type TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { addSeries } from "../fixtures/series";
+import { seedAlbum } from "../fixtures/music";
 import { discardLogLine } from "../fixtures/logs";
 
 const databases: TestDatabase[] = [];
@@ -785,12 +786,12 @@ describe("calendar, history, and queue retry", () => {
     expect(response.status).toBe(502);
     const body = await response.text();
     expect(body).not.toContain("injected exception sentinel alpha-9");
-    expect(body).toContain("Retry failed");
+    expect(body).toContain("Could not find another release");
     expect(body).toContain("Check that your download client is reachable");
   });
 
   test("POST /queue/:id/retry flash names a failure, its next step and where to take it", async () => {
-    const reason = "the search failed. Check Settings → Indexers, then retry.";
+    const reason = "the search failed. Check Settings → Indexers, then try again.";
     const { app, db } = bootAll({ downloadsService: makeRetryService(reason) });
     const id = seedFailedDownload(createDownloadRepository(db));
 
@@ -800,7 +801,7 @@ describe("calendar, history, and queue retry", () => {
 
     const flash = flashFromCookie(response);
     expect(flash).toContain('"type":"error"');
-    expect(flash).toContain(`Failed Release was not retried: ${reason}`);
+    expect(flash).toContain(`Failed Release was left as it was: ${reason}`);
     expect(flash).toContain("/settings?section=indexers");
     expect(flash).not.toContain("/undo/");
   });
@@ -1924,7 +1925,7 @@ describe("calendar, history, and queue retry", () => {
     expect(html).toContain(
       '<th class="table__num table__detail" title="Number of grab attempts for this release">Tries</th>',
     );
-    expect(html).toContain('<td class="table__mono table__detail" data-field="error">');
+    expect(html).toContain('<td class="table__mono table__detail" data-field="error"');
     expect(html).toContain('<td class="table__num table__detail" data-field="attempts">');
   });
 
@@ -2514,7 +2515,9 @@ describe("queue status at a glance", () => {
 
     const html = await queueHtml(app);
 
-    expect(html).toMatch(/<a href="\/queue" data-field="title">\s*failed Release/u);
+    expect(html).toMatch(
+      /<a href="\/queue" data-field="title" class="release-name">\s*failed Release/u,
+    );
     const source = await Bun.file("public/js/app.js").text();
     expect(source).toContain("row.querySelector('[data-field=\"title\"]')");
   });
@@ -2524,6 +2527,116 @@ async function htmlOf(app: ReturnType<typeof createApp>, address: string): Promi
   const response = await app.handle(new Request(`http://localhost${address}`));
   return response.text();
 }
+
+function seedSubjects(): { app: ReturnType<typeof createApp>; db: TestDatabase["db"] } {
+  const { app, db } = bootAll();
+  const downloads = createDownloadRepository(db);
+  const [client] = seedQueueClients(downloads);
+  const library = createLibraryRepository(db);
+  const show = addSeries(library, "Severance <b>", ["2020-01-01", "2020-01-08"]);
+  const rows = [
+    { itemId: seedHistoryItem(db, "Heat", "heat", "movies"), releaseTitle: "Heat.1995.1080p" },
+    { itemId: show.id, episodeId: show.episodeIds[1] ?? null, releaseTitle: "Severance.S01E02" },
+    { itemId: show.id, releaseTitle: "Severance.S01.1080p" },
+    { itemId: seedAlbum(db, "Violator"), releaseTitle: "DM-Violator-FLAC" },
+    { itemId: null, releaseTitle: "Loose.Release" },
+  ];
+  for (const [index, row] of rows.entries()) {
+    downloads.createDownload({
+      episodeId: null,
+      ...row,
+      indexerId: null,
+      downloadClientId: client,
+      clientId: `hash-subject-${String(index)}`,
+      category: "tv",
+      status: "downloading",
+      size: 0,
+    });
+  }
+  return { app, db };
+}
+
+async function subjectQueue(): Promise<string> {
+  const { app } = seedSubjects();
+  return htmlOf(app, "/queue");
+}
+
+describe("the queue on a narrow screen", () => {
+  test("keeps the release, grabbed, client, peers and seeders for the details", async () => {
+    const html = await subjectQueue();
+    const row = /<tr id="download-1"[\s\S]*?<\/tr>/u.exec(html)?.[0] ?? "";
+
+    expect(row).toContain('class="table__sub release-name queue__extra">Heat.1995.1080p');
+    expect(row.match(/<td[^>]*queue__extra/gu)).toHaveLength(4);
+    expect(row).toMatch(/data-field="numPeers"\s+data-sort-value=""/u);
+    expect(row).toMatch(/data-field="numSeeders"\s+data-sort-value=""/u);
+    expect(row).toMatch(/data-field="error"\s+data-empty="true"/u);
+  });
+
+  test("has one toolbar line for the count and the help", async () => {
+    const html = await subjectQueue();
+    const bar = /<div class="queue__bar">[\s\S]*?<\/details>/u.exec(html)?.[0] ?? "";
+
+    expect(bar).toContain("data-queue-total");
+    expect(bar).toContain('<details class="queue__help">');
+  });
+
+  test("shows Show details beside the bulk action, outside its form", async () => {
+    const html = await subjectQueue();
+
+    expect(html).toMatch(/<\/form>\s*<button[^>]*data-details-toggle[^>]*>\s*Show details/u);
+    const script = await Bun.file("public/js/app.js").text();
+    expect(script).toContain('toggle.getAttribute("aria-controls")');
+  });
+
+  test("hides the extras and empty values only in cards with details closed", async () => {
+    const styles = await Bun.file("public/css/app.css").text();
+
+    expect(styles).toContain(".js #queue-details:not(.table--details) .queue__extra");
+    expect(styles).toContain('.js #queue-details td[data-field="numPeers"][data-sort-value=""]');
+  });
+});
+
+describe("what a download is for", () => {
+  const NAMES = [
+    "Heat (2020)",
+    "Severance &lt;b&gt; S01E02",
+    "Severance &lt;b&gt; season 1",
+    "Depeche Mode – Violator",
+  ];
+
+  test.each(["/queue", "/"])("%s leads with the item and keeps the release below", async (page) => {
+    const { app } = seedSubjects();
+
+    const html = await htmlOf(app, page);
+
+    for (const name of NAMES) {
+      expect(html).toMatch(
+        new RegExp(
+          `<a [^>]*href="/[a-z]+/\\d+[^"]*"[^>]*>\\s*${name.replaceAll(/[()]/gu, "\\$&")}\\s*</a>`,
+          "u",
+        ),
+      );
+    }
+    expect(html).toMatch(/class="[^"]*release-name[^"]*"[^>]*>\s*Heat\.1995\.1080p/u);
+    expect(html).toContain("Not linked to a library item");
+    expect(html).not.toContain("Severance <b>");
+  });
+
+  test("the queue's dialogs and choices name the item", async () => {
+    const { app } = seedSubjects();
+
+    const html = await htmlOf(app, "/queue");
+
+    expect(html).toContain('data-confirm-subject="Severance &lt;b&gt; S01E02"');
+    expect(html).toContain('data-subject="Severance &lt;b&gt; season 1"');
+    expect(html).toContain('data-subject="Loose.Release"');
+    expect(html).toContain('data-confirm-detail="Not linked to a library item.');
+    const source = await Bun.file("public/js/app.js").text();
+    expect(source).toContain("dataset.confirmSubject");
+    expect(source).toContain("[data-subject]:checked");
+  });
+});
 
 function seedTitle(
   db: TestDatabase["db"],
@@ -2854,7 +2967,7 @@ describe("history entries on a phone", () => {
     expect(folds[0]?.[0]).toMatch(
       /<summary>\s*<span class="history__line">\s*Imported “&lt;i&gt;Release/u,
     );
-    expect(html).toMatch(/<div class="table__long">\s*Retried\s*<\/div>/u);
+    expect(html).toMatch(/<div class="table__long">\s*Found another release\s*<\/div>/u);
     expect(html).toContain('<table class="table history-table mt-4">');
   });
 });
@@ -3083,21 +3196,30 @@ describe("queue rows", () => {
     expect(html).toContain("just now</time>");
   });
 
-  test("a failed row offers Retry first, and Remove says what happens", async () => {
+  test("a failed row offers another release and Remove, with the rest under More", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
     seedRunningAndFailed(downloads);
 
     const html = await pageText(app, "http://localhost/queue?status=failed");
 
-    expect(html).toContain('button--primary queue__action">Retry</button>');
-    expect(html.indexOf("/queue/2/retry")).toBeLessThan(html.indexOf("/queue/2/resume"));
+    expect(html).toContain('button--primary queue__action">Find another release</button>');
     expect(html).toContain('button--danger-ghost queue__action">Remove</button>');
+    const [shown = "", more = ""] = html.split('<details class="queue__more">');
+    expect(more).toContain('<summary class="button button--small button--ghost queue__action">');
+    expect(more).toContain('action="/queue/2/resume"');
+    expect(more).toContain(">Resume in the client</button>");
+    expect(shown).not.toContain('action="/queue/2/resume"');
+    expect(html.indexOf("/queue/2/retry")).toBeLessThan(html.indexOf('class="queue__more"'));
+    expect(html).toContain("Find another release: ");
+    expect(html).toContain("keeps the same torrent if there is none");
+    expect(html).toContain("Resume in the client: ");
+    expect(html).toContain('<option value="retry">Find another release</option>');
     // The question, the release and what happens, each on its own.
     expect(html).toContain('data-confirm="Remove from queue?"');
     expect(html).toContain('data-confirm-release="Broken.Release"');
     expect(html).toContain(
-      'data-confirm-detail="The torrent is removed from your download client. Downloaded files are kept.\nYou can undo this for up to 15 minutes, until Cevarr restarts."',
+      'data-confirm-detail="Not linked to a library item.\nThe torrent is removed from your download client. Downloaded files are kept.\nYou can undo this for up to 15 minutes, until Cevarr restarts."',
     );
   });
 
@@ -3116,7 +3238,7 @@ describe("queue rows", () => {
     expect(after).toContain('href="/settings?section=download-clients"');
   });
 
-  test("GET /queue without an enabled client says why once, and Retry points to it", async () => {
+  test("GET /queue without an enabled client says why once, and the search button points to it", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
     seedRunningAndFailed(downloads);
@@ -3126,9 +3248,9 @@ describe("queue rows", () => {
 
     expect(html.match(/id="no-client-reason"/gu)).toHaveLength(1);
     expect(html).toMatch(
-      /<button[^>]*disabled[^>]*aria-describedby="no-client-reason"[^>]*>Retry/u,
+      /<button[^>]*disabled[^>]*aria-describedby="no-client-reason"[^>]*>Find another release/u,
     );
-    expect(html).not.toContain("Cannot retry:");
+    expect(html).not.toContain("Cannot search:");
     expect(html).not.toContain("one in Settings");
   });
 
