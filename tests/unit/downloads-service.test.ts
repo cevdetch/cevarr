@@ -6,14 +6,14 @@ import {
   APP_SETTINGS,
   createDownloadRepository,
   createDownloadService,
-  createLibraryRepository,
   createIndexerRegistry,
+  createLibraryRepository,
   createLogger,
   createReleasesRepository,
   createSettingsService,
   runMigrations,
-  type IndexerRegistry,
 } from "../../src/core";
+import type { IndexerRegistry } from "../../src/core";
 import { createTestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";

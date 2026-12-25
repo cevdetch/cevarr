@@ -1,15 +1,14 @@
 import type { Database } from "bun:sqlite";
-import { createLibraryRepository, type UpcomingEpisode } from "../../core/library/repository";
+import { createLibraryRepository } from "../../core/library/repository";
+import type { UpcomingEpisode } from "../../core/library/repository";
 import { createMusicRepository } from "../../core/music/repository";
-import {
-  episodeState,
-  EPISODE_STATE_WORDS,
-  type EpisodeState,
-} from "../../core/releases/episode-state";
-import { createWanted, type ReleaseState } from "../../core/releases/wanted";
+import { EPISODE_STATE_WORDS, episodeState } from "../../core/releases/episode-state";
+import type { EpisodeState } from "../../core/releases/episode-state";
+import { createWanted } from "../../core/releases/wanted";
+import type { ReleaseState } from "../../core/releases/wanted";
 import { todayIn } from "../../core/day";
 import type { SettingsService } from "../../core/settings";
-import { asString, escapeHtml, cx, episodeCode, episodeHref } from "../html";
+import { asString, cx, episodeCode, episodeHref, escapeHtml } from "../html";
 import { icon } from "../icons";
 
 export interface CalendarDeps {

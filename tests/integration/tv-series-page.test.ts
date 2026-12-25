@@ -3,9 +3,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createDownloadRepository } from "../../src/core/downloads/repository";
 import { createDownloadService } from "../../src/core/downloads/service";
 import { createImportPipeline } from "../../src/core/import/service";
-import { createIndexerRegistry, type IndexerRegistry } from "../../src/core/indexers/registry";
+import { createIndexerRegistry } from "../../src/core/indexers/registry";
+import type { IndexerRegistry } from "../../src/core/indexers/registry";
 import { createJobHandlers } from "../../src/core/job-handlers";
-import { createLibraryRepository, type LibraryRepository } from "../../src/core/library/repository";
+import { createLibraryRepository } from "../../src/core/library/repository";
+import type { LibraryRepository } from "../../src/core/library/repository";
 import { createLogger } from "../../src/core/logging";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { runMigrations } from "../../src/core/migrations";
@@ -13,8 +15,10 @@ import { createReleasesRepository } from "../../src/core/releases/repository";
 import { createSeenReleases, loadConfig } from "../../src/core";
 import { createSettingsService } from "../../src/core/settings";
 import { tvRoutes } from "../../src/modules/tv/routes";
-import { createTvService, type SeriesDetail } from "../../src/modules/tv/service";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTvService } from "../../src/modules/tv/service";
+import type { SeriesDetail } from "../../src/modules/tv/service";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { discardLogLine } from "../fixtures/logs";
 import { loadCoreMigrations } from "../fixtures/migrations";
@@ -520,7 +524,7 @@ describe("seasons", () => {
 /** The season ids in the order the season cards are listed. */
 function seasonOrder(html: string): number[] {
   return [...html.matchAll(/class="season" id="season-(?<id>\d+)"/gu)].map((match) =>
-    Number(match.groups?.["id"]),
+    Number(match.groups?.id),
   );
 }
 
@@ -583,14 +587,12 @@ describe("finding your way in a long series", () => {
     const { show, seasons } = showWithSeasons(tv, 6);
 
     const { html } = await tv.page(`/tv/${String(show)}`);
-    const nav = /<nav class="season-jumps"[^>]*>(?<links>.*?)<\/nav>/su.exec(html)?.groups?.[
-      "links"
-    ];
+    const nav = /<nav class="season-jumps"[^>]*>(?<links>.*?)<\/nav>/su.exec(html)?.groups?.links;
     const links = [
       ...(nav ?? "").matchAll(/href="#season-(?<id>\d+)"[^>]*>\s*(?<name>[^<]*?)\s*</gu),
     ];
 
-    expect(links.map((link) => link.groups?.["name"])).toEqual([
+    expect(links.map((link) => link.groups?.name)).toEqual([
       "S05",
       "S04",
       "S03",
@@ -598,9 +600,7 @@ describe("finding your way in a long series", () => {
       "S01",
       "Specials",
     ]);
-    expect(links.map((link) => Number(link.groups?.["id"]))).toEqual(
-      seasons.toReversed().map(Number),
-    );
+    expect(links.map((link) => Number(link.groups?.id))).toEqual(seasons.toReversed().map(Number));
 
     const other = boot();
     const { show: brief } = showWithSeasons(other, 5);
@@ -703,7 +703,7 @@ describe("monitor routes", () => {
 /** The words the search field of a search page starts with. */
 function searchWords(html: string): string {
   const field = /<input[^>]*id="query"[^>]*>/u.exec(html)?.[0] ?? "";
-  return /value="(?<words>[^"]*)"/u.exec(field)?.groups?.["words"] ?? "";
+  return /value="(?<words>[^"]*)"/u.exec(field)?.groups?.words ?? "";
 }
 
 /** An episode search says the words a backlog run asks for, and asks nothing itself. */
@@ -777,7 +777,7 @@ describe("search from an episode or a season", () => {
 
     const { html } = await tv.page(`/tv/${String(show)}?season=${String(season)}`);
     const links = [...html.matchAll(/href="(?<href>\/tv\/\d+\/search\?[^"]*)"/gu)].map(
-      (match) => match.groups?.["href"] ?? "",
+      (match) => match.groups?.href ?? "",
     );
     const words = links.map((href) => new URL(href, "http://localhost").searchParams.get("query"));
 

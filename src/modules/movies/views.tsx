@@ -7,8 +7,8 @@ import {
   emptyState,
   escapeHtml,
   formatBytes,
-  manualSearchHref,
   formatDateTime,
+  manualSearchHref,
   timeElement,
 } from "../../ui/html";
 import { eventLabel, historyDetails, rawEventData } from "../../ui/history-details";
@@ -16,14 +16,15 @@ import {
   libraryAddErrorPage,
   libraryAddPage,
   libraryListPage,
-  type LibraryListPageOptions,
   librarySectionHead,
   subtitlesCell,
 } from "../../ui/library-views";
+import type { LibraryListPageOptions } from "../../ui/library-views";
 import { blockedImportFacts, lastSearchFact } from "../../ui/search-outcome";
 import type { BlockedImport } from "../../core/downloads/blocked-import";
 import type { ItemDownload } from "../../core/releases/wanted";
-import { type DownloadClientRow, noClientReason } from "../../core/downloads/types";
+import { noClientReason } from "../../core/downloads/types";
+import type { DownloadClientRow } from "../../core/downloads/types";
 import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "../../ui/client-notice";
 import { downloadsBlock } from "../../ui/downloads-block";
 import type { LastSearch } from "../../core/search-outcomes";

@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
-import { Elysia, type AnyElysia, NotFound } from "elysia";
+import { Elysia, NotFound } from "elysia";
+import type { AnyElysia } from "elysia";
 import type { Logger } from "./logging";
 import { errorToStatus, redirectTo } from "./errors";
 import { errorPage } from "../ui/error";

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { createInventaireClient, type WorkQuery } from "../../src/core/metadata/inventaire";
+import { createInventaireClient } from "../../src/core/metadata/inventaire";
+import type { WorkQuery } from "../../src/core/metadata/inventaire";
 
 const AUTHOR = {
   uri: "wd:Q982838",

@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { languageMeets } from "../languages";
-import { titleKey, type BookTitle, type MergedWork, type WorkKind } from "./merge";
+import { titleKey } from "./merge";
+import type { BookTitle, MergedWork, WorkKind } from "./merge";
 
 export const BOOK_SOURCE = "openlibrary";
 /** The provider of a book's items, whose ids are Cevarr's own. */

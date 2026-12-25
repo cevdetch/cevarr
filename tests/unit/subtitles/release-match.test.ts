@@ -4,8 +4,8 @@ import {
   chooseSubtitles,
   matchLevel,
   rejectReason,
-  type ChoiceContext,
 } from "../../../src/modules/subtitles/release-match";
+import type { ChoiceContext } from "../../../src/modules/subtitles/release-match";
 import type { SubtitleCandidate } from "../../../src/modules/subtitles/types";
 
 const VIDEO = "Show.S01E02.1080p.WEB-DL-GRP.mkv";

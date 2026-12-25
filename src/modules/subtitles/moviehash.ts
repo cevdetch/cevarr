@@ -1,4 +1,5 @@
-import { type RandomAccessReader, withFileReader } from "../../core/matroska";
+import { withFileReader } from "../../core/matroska";
+import type { RandomAccessReader } from "../../core/matroska";
 
 const CHUNK = 64 * 1024;
 

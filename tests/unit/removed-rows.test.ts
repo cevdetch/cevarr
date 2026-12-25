@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { runMigrations } from "../../src/core/migrations";
-import { removeRows, restoreRows, type RemovedRows } from "../../src/core/removed-rows";
+import { removeRows, restoreRows } from "../../src/core/removed-rows";
+import type { RemovedRows } from "../../src/core/removed-rows";
 import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
 

@@ -11,10 +11,8 @@ import {
   createSeenReleases,
   createSettingsService,
   runMigrations,
-  type DownloadService,
-  type IndexerRegistry,
-  type MetadataProvider,
 } from "../../src/core";
+import type { DownloadService, IndexerRegistry, MetadataProvider } from "../../src/core";
 import { createJobHandlers } from "../../src/core/job-handlers";
 import type { JobHandlerDeps, ModuleContext } from "../../src/core/modules";
 import { moviesModule } from "../../src/modules/movies/manifest";

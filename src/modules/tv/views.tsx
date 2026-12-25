@@ -5,30 +5,32 @@ import {
   badge,
   countOf,
   emptyState,
+  episodeCode,
   escapeHtml,
   formatBytes,
-  manualSearchHref,
   formatDateTime,
+  manualSearchHref,
   timeElement,
-  episodeCode,
 } from "../../ui/html";
 import { eventLabel, historyDetails, rawEventData } from "../../ui/history-details";
 import {
   libraryAddErrorPage,
   libraryAddPage,
   libraryListPage,
-  type LibraryListPageOptions,
   librarySectionHead,
   subtitlesCell,
 } from "../../ui/library-views";
+import type { LibraryListPageOptions } from "../../ui/library-views";
 import { blockedImportFacts, episodeSearchNote, lastSearchFact } from "../../ui/search-outcome";
 import type { BlockedImport } from "../../core/downloads/blocked-import";
 import type { ItemDownload } from "../../core/releases/wanted";
-import { type DownloadClientRow, noClientReason } from "../../core/downloads/types";
+import { noClientReason } from "../../core/downloads/types";
+import type { DownloadClientRow } from "../../core/downloads/types";
 import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "../../ui/client-notice";
 import { downloadsBlock, SERIES_DOWNLOAD_LIMIT } from "../../ui/downloads-block";
 import type { LastSearch } from "../../core/search-outcomes";
-import { EPISODE_STATE_WORDS, type EpisodeState } from "../../core/releases/episode-state";
+import { EPISODE_STATE_WORDS } from "../../core/releases/episode-state";
+import type { EpisodeState } from "../../core/releases/episode-state";
 import type { EpisodeDetail, SeasonDetail, UnplacedFile } from "./service";
 import type { EpisodeRow } from "../../core/library/repository";
 import { episodeWords, seasonWords } from "../../core/releases/episode-words";

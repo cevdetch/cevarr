@@ -14,9 +14,8 @@ import {
   createReleasesRepository,
   createSettingsService,
   runMigrations,
-  type AppEvents,
-  type PublishEvent,
 } from "../../src/core";
+import type { AppEvents, PublishEvent } from "../../src/core";
 import { connectModuleEvents, createEventBus } from "../../src/core/events";
 import { removeItem } from "../../src/core/library/removal";
 import type {
@@ -25,7 +24,8 @@ import type {
   ModuleManifest,
   TvDeps,
 } from "../../src/core/modules";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { discardLogLine } from "../fixtures/logs";
 import { loadCoreMigrations } from "../fixtures/migrations";

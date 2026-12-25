@@ -8,7 +8,8 @@ import { createAuthService } from "../../src/core/auth/auth";
 import { withAuthRoutes } from "../../src/core/auth/routes";
 import { createDownloadRepository } from "../../src/core/downloads/repository";
 import { createLibraryRepository } from "../../src/core/library/repository";
-import { createLogger, type Logger } from "../../src/core/logging";
+import { createLogger } from "../../src/core/logging";
+import type { Logger } from "../../src/core/logging";
 import { runMigrations } from "../../src/core/migrations";
 import { APP_SETTINGS, createSettingsService } from "../../src/core/settings";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
@@ -149,7 +150,7 @@ async function login(app: ReturnType<typeof createApp>): Promise<string> {
 function csrfFrom(html: string): string {
   const match = /name="csrf_token" value="(?<token>[^"]+)"/u.exec(html);
   expect(match).not.toBeNull();
-  return match?.groups?.["token"] ?? "";
+  return match?.groups?.token ?? "";
 }
 
 describe("session handling", () => {
@@ -625,7 +626,7 @@ describe("flash messages", () => {
     expect(await page("/undo/1")).toMatch(
       /<form method="post" action="\/undo\/1"[^>]*><input type="hidden" name="csrf_token"/u,
     );
-    const elsewhere = ["//example.com", "/\\example.com", "/\t/example.com"];
+    const elsewhere = ["//example.com", String.raw`/\example.com`, "/\t/example.com"];
     for (const html of await Promise.all(elsewhere.map(async (href) => page(href)))) {
       expect(html).toContain("Removed.");
       expect(html).not.toContain("example.com");

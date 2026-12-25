@@ -5,9 +5,9 @@ import type {
   CreateHistoryInput,
   DownloadClientRow,
   DownloadRepository,
-  ReasonRow,
   DownloadRow,
   HistoryRow,
+  ReasonRow,
   UpdateDownloadClientInput,
 } from "./types";
 
@@ -181,7 +181,10 @@ function historyFilter(options?: {
 
   const titleQuery = options?.titleQuery?.trim() ?? "";
   if (titleQuery !== "") {
-    const pattern = `%${titleQuery.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
+    const pattern = `%${titleQuery
+      .replaceAll("\\", String.raw`\\`)
+      .replaceAll("%", String.raw`\%`)
+      .replaceAll("_", String.raw`\_`)}%`;
     conditions.push(
       `(LOWER(i.title) LIKE LOWER(?) ESCAPE '\\' OR LOWER(i.sort_title) LIKE LOWER(?) ESCAPE '\\' OR CAST(json_extract(h.data, '$.title') AS TEXT) LIKE ? ESCAPE '\\' OR CAST(json_extract(h.data, '$.releaseTitle') AS TEXT) LIKE ? ESCAPE '\\' OR CAST(json_extract(h.data, '$.previous') AS TEXT) LIKE ? ESCAPE '\\' OR CAST(json_extract(h.data, '$.next') AS TEXT) LIKE ? ESCAPE '\\')`,
     );

@@ -1,9 +1,11 @@
 import { readCoreSettings } from "../core-settings";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
-import { parseXml, findChildren, findChild, childText, type XmlNode } from "./xml";
+import { childText, findChild, findChildren, parseXml } from "./xml";
+import type { XmlNode } from "./xml";
 import type { IndexerAdapter, IndexerCaps, IndexerCategory, Release, SearchOptions } from "./types";
-import { libraryFor, type LibraryModule } from "../libraries";
+import { libraryFor } from "../libraries";
+import type { LibraryModule } from "../libraries";
 
 function parseInt(value: string, fallback = 0): number {
   const parsed = Number(value);

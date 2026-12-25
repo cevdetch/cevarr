@@ -1,4 +1,5 @@
-import { type Language, LANGUAGES } from "../../core/languages";
+import { LANGUAGES } from "../../core/languages";
+import type { Language } from "../../core/languages";
 import { libraryFor } from "../../core/libraries";
 import { ORIGINAL_LANGUAGE } from "../../core/releases/audio-standing";
 import type { QualityProfile } from "../../core/releases/types";

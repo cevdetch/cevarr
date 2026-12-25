@@ -2,26 +2,26 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   createApp,
-  createLogger,
-  createModuleRegistry,
-  createReleasesRepository,
-  createSettingsService,
   createDownloadRepository,
   createDownloadService,
   createImportPipeline,
+  createLogger,
+  createModuleRegistry,
+  createReleasesRepository,
   createSeenReleases,
+  createSettingsService,
   loadConfig,
   runMigrations,
-  type AppConfig,
-  type Logger,
 } from "../../src/core";
+import type { AppConfig, Logger } from "../../src/core";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { ALL_MODULES } from "../../src/modules";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
 import { withShellRoutes } from "../../src/ui/routes";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";

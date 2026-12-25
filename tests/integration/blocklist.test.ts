@@ -1,17 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import {
+  createDownloadRepository,
+  createDownloadService,
   createLibraryRepository,
   createLogger,
   createReleasesRepository,
-  createDownloadRepository,
-  createDownloadService,
   createSettingsService,
   runMigrations,
-  type Logger,
 } from "../../src/core";
+import type { Logger } from "../../src/core";
 import { loadCoreMigrations } from "../fixtures/migrations";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { discardLogLine } from "../fixtures/logs";
 
 const databases: TestDatabase[] = [];

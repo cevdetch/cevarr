@@ -9,11 +9,8 @@ import {
   createSeenReleases,
   createSettingsService,
   runMigrations,
-  type DownloadService,
-  type IndexerRegistry,
-  type MetadataProvider,
-  type Release,
 } from "../../src/core";
+import type { DownloadService, IndexerRegistry, MetadataProvider, Release } from "../../src/core";
 import { createJobHandlers } from "../../src/core/job-handlers";
 import type { JobHandlerDeps } from "../../src/core/modules";
 import { createTestDatabase } from "../fixtures/database";

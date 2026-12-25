@@ -179,8 +179,8 @@ function sessionCookieFromResponse(response: Response): SessionCookie | null {
       : [response.headers.get("set-cookie") ?? ""];
   for (const raw of rawCookies) {
     const match = SESSION_COOKIE_PATTERN.exec(raw);
-    const name = match?.groups?.["name"];
-    const value = match?.groups?.["value"];
+    const name = match?.groups?.name;
+    const value = match?.groups?.value;
     if (name !== undefined && value !== undefined) {
       return { name, value };
     }
@@ -392,7 +392,7 @@ export function createQbittorrentAdapter(
         // eslint-disable-next-line eslint/no-await-in-loop -- retries are intentionally serial
         await Bun.sleep(LOOKUP_INTERVAL_MS);
       }
-      let torrents: readonly TorrentInfo[] = [];
+      let torrents: readonly TorrentInfo[];
       try {
         // eslint-disable-next-line eslint/no-await-in-loop -- retries are intentionally serial
         torrents = await listTorrents();

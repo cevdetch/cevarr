@@ -1,5 +1,6 @@
 import path from "node:path";
-import { libraryFor, type LibraryModule } from "../libraries";
+import { libraryFor } from "../libraries";
+import type { LibraryModule } from "../libraries";
 import type { LibraryRepository } from "../library/repository";
 import { fileEpisodes, loadSeries } from "../releases/wanted";
 import type { ImportFs } from "./executor";

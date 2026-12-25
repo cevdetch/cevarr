@@ -1,4 +1,5 @@
-import { decodeEntities, fold, isYear, spellOut, tokenize, type Token } from "./music-tokens";
+import { decodeEntities, fold, isYear, spellOut, tokenize } from "./music-tokens";
+import type { Token } from "./music-tokens";
 
 export { MUSIC_QUALITIES, musicQualityOf, parseMusicQuality } from "./music-quality";
 export type { MeasuredAudio } from "./music-quality";

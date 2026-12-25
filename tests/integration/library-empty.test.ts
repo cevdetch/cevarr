@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { libraryListPage } from "../../src/ui/library-views";
-import { bootLibraryApp, type LibraryApp } from "../fixtures/library-app";
+import { bootLibraryApp } from "../fixtures/library-app";
+import type { LibraryApp } from "../fixtures/library-app";
 
 const apps: LibraryApp[] = [];
 

@@ -1,13 +1,16 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
-import { Elysia, type AnyElysia } from "elysia";
+import { Elysia } from "elysia";
+import type { AnyElysia } from "elysia";
 import type { ArtistHit } from "../../core/metadata/musicbrainz";
-import { libraryFor, type MusicDeps } from "../../core/modules";
+import { libraryFor } from "../../core/modules";
+import type { MusicDeps } from "../../core/modules";
 import { redirectWithFlash } from "../../ui/flash";
 import { htmlPage } from "../../ui/layout";
 import { errorPage, formValue } from "../../ui/routes/responses";
 import { chosenId, defaultProfileId, libraryChoices } from "../../ui/library-choices";
 import type { FirstAlbums, MusicService } from "./service";
-import { artistPage, artistsPage, configurePage, searchPage, type ArtistSettings } from "./views";
+import { artistPage, artistsPage, configurePage, searchPage } from "./views";
+import type { ArtistSettings } from "./views";
 import { waitFor } from "./wait";
 
 const LIST = "/music/artists";

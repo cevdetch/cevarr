@@ -3,7 +3,8 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import { createLibraryRepository, createMediaFilesRepository, runMigrations } from "../../src/core";
 import { readFileLanguages } from "../../src/core/import/file-languages";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
 
 const databases: TestDatabase[] = [];

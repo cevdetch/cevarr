@@ -4,20 +4,15 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import type { DownloadRepository, DownloadRow } from "../downloads/types";
 import { todayFor } from "../day";
-import { isLibraryModule, libraryFor, type LibraryModule } from "../libraries";
+import { isLibraryModule, libraryFor } from "../libraries";
+import type { LibraryModule } from "../libraries";
 import type { ItemRow, LibraryRepository } from "../library/repository";
 import { contentsOf } from "../releases/grab-decision";
 import { defaultProfileFor } from "../releases/quality";
 import { createReleasesRepository } from "../releases/repository";
 import type { QualityProfile } from "../releases/types";
-import {
-  type ComparedFile,
-  createWanted,
-  isWorse,
-  loadSeries,
-  type Loss,
-  lossOf,
-} from "../releases/wanted";
+import { createWanted, isWorse, loadSeries, lossOf } from "../releases/wanted";
+import type { ComparedFile, Loss } from "../releases/wanted";
 import type { SettingsService } from "../settings";
 import { languagesOf, readFileLanguages } from "./file-languages";
 import type { Placement, PlacementPlan } from "./planner";

@@ -1,5 +1,6 @@
 import { languageName } from "../languages";
-import { type AudioChoice, audioStanding, ORIGINAL_LANGUAGE } from "./audio-standing";
+import { audioStanding, ORIGINAL_LANGUAGE } from "./audio-standing";
+import type { AudioChoice } from "./audio-standing";
 import type { ReleaseAudio } from "./release-audio";
 
 /** The group of releases with none of the languages asked for. */

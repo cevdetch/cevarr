@@ -1,4 +1,4 @@
-import type { Quality, ParsedRelease } from "../types";
+import type { ParsedRelease, Quality } from "../types";
 
 export type BookFormat = "ebook" | "audiobook";
 

@@ -1,6 +1,8 @@
 import type { Database } from "bun:sqlite";
-import { downloadScopes, type DownloadScope } from "../releases/wanted";
-import { libraryFor, type LibraryModule } from "../libraries";
+import { downloadScopes } from "../releases/wanted";
+import type { DownloadScope } from "../releases/wanted";
+import { libraryFor } from "../libraries";
+import type { LibraryModule } from "../libraries";
 import type { ItemTitle } from "../metadata/types";
 
 export interface ItemRow {

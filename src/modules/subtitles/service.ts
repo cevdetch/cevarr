@@ -5,42 +5,27 @@ import type { Logger } from "../../core/logging";
 import type { MetadataProvider } from "../../core/metadata/types";
 import type { AppEvents, PublishEvent } from "../../core/modules";
 import type { SettingsService } from "../../core/settings";
-import { downloadSubtitle, type DownloadOutcome } from "./download";
-import {
-  createFolderListings,
-  examineVideo,
-  type ExaminedVideo,
-  type FolderListings,
-  type FoundSubtitle,
-} from "./examine";
+import { downloadSubtitle } from "./download";
+import type { DownloadOutcome } from "./download";
+import { createFolderListings, examineVideo } from "./examine";
+import type { ExaminedVideo, FolderListings, FoundSubtitle } from "./examine";
 import { fileHash, isWritable } from "./files";
 import { missingLanguages } from "./missing";
 import type { OpenSubtitlesClient } from "./opensubtitles-types";
 import { removeOwnFile, removeSubtitlesOf } from "./own-files";
-import { type SubtitleProvider, SubtitleProviderError } from "./provider";
+import { SubtitleProviderError } from "./provider";
+import type { SubtitleProvider } from "./provider";
 import { createSerialQueue } from "./queue";
-import {
-  readReleaseFiles,
-  RELEASE_SOURCE_ID,
-  RELEASE_SOURCE_NAME,
-  type ReleaseSubtitles,
-} from "./release-files";
-import { candidateKey, chooseSubtitles, type Choice } from "./release-match";
-import {
-  createSubtitleRepository,
-  type SubtitleFileRow,
-  type SubtitleRepository,
-  type VideoFile,
-} from "./repository";
-import { isReleaseEnabled, readSubtitleSettings, type SubtitleSettings } from "./settings";
-import {
-  askSources,
-  blockedReason,
-  isUsable,
-  type SourceAnswers,
-  type SourceStatus,
-  sourceStatus,
-} from "./sources";
+import { readReleaseFiles, RELEASE_SOURCE_ID, RELEASE_SOURCE_NAME } from "./release-files";
+import type { ReleaseSubtitles } from "./release-files";
+import { candidateKey, chooseSubtitles } from "./release-match";
+import type { Choice } from "./release-match";
+import { createSubtitleRepository } from "./repository";
+import type { SubtitleFileRow, SubtitleRepository, VideoFile } from "./repository";
+import { isReleaseEnabled, readSubtitleSettings } from "./settings";
+import type { SubtitleSettings } from "./settings";
+import { askSources, blockedReason, isUsable, sourceStatus } from "./sources";
+import type { SourceAnswers, SourceStatus } from "./sources";
 import { createTitleIds } from "./title-ids";
 import type { SubtitleCandidate, SubtitleWish } from "./types";
 

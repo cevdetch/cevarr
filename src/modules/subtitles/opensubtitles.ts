@@ -1,12 +1,12 @@
 import { createSourceHttp, MAX_REDIRECTS, readLimited } from "./http";
-import {
-  type OpenSubtitlesClient,
-  type OpenSubtitlesClientOptions,
-  type OpenSubtitlesCredentials,
-  type OpenSubtitlesState,
-  type SubtitleDownload,
-  SubtitleProviderError,
-  type SubtitleSearchRequest,
+import { SubtitleProviderError } from "./opensubtitles-types";
+import type {
+  OpenSubtitlesClient,
+  OpenSubtitlesClientOptions,
+  OpenSubtitlesCredentials,
+  OpenSubtitlesState,
+  SubtitleDownload,
+  SubtitleSearchRequest,
 } from "./opensubtitles-types";
 import type { Park } from "./provider";
 import type { SubtitleCandidate } from "./types";

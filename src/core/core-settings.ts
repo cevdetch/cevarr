@@ -1,6 +1,7 @@
 import type { ImportMode } from "./import/types";
 import { isMetadataLanguage } from "./metadata/languages";
-import { APP_SETTINGS, type SettingsService } from "./settings";
+import { APP_SETTINGS } from "./settings";
+import type { SettingsService } from "./settings";
 
 /** The settings of the application itself, ready to use. Secrets are read with `getSecret`. */
 export interface CoreSettings {

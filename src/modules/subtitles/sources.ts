@@ -1,10 +1,6 @@
 import type { Logger } from "../../core/logging";
-import {
-  type ProviderState,
-  type SubtitleProvider,
-  SubtitleProviderError,
-  type SubtitleSearchRequest,
-} from "./provider";
+import { SubtitleProviderError } from "./provider";
+import type { ProviderState, SubtitleProvider, SubtitleSearchRequest } from "./provider";
 import type { SubtitleCandidate } from "./types";
 
 export interface SourceStatus {

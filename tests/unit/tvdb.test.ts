@@ -5,7 +5,8 @@ import { loadCoreMigrations } from "../fixtures/migrations";
 import { runMigrations } from "../../src/core/migrations";
 import { createSettingsService } from "../../src/core/settings";
 import { createTvdbClient } from "../../src/core/metadata/tvdb";
-import { createLogger, type Logger } from "../../src/core/logging";
+import { createLogger } from "../../src/core/logging";
+import type { Logger } from "../../src/core/logging";
 import { discardLogLine } from "../fixtures/logs";
 
 const databases: Database[] = [];

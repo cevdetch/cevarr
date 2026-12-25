@@ -6,16 +6,12 @@ import type { Release } from "../../core/indexers/types";
 import { libraryFor } from "../../core/libraries";
 import type { ArtistHit, Edition, MusicBrainzClient } from "../../core/metadata/musicbrainz";
 import type { MusicDeps } from "../../core/modules";
-import { loadAlbum, pinEdition, type EditionDeps } from "../../core/music/editions";
-import {
-  createMusicRepository,
-  MUSIC_PROVIDER,
-  type ArtistRow,
-  type CatalogueRow,
-  type Follow,
-  type MusicRepository,
-} from "../../core/music/repository";
-import { type GrabPlan, releaseGuid } from "../../core/releases/grab-decision";
+import { loadAlbum, pinEdition } from "../../core/music/editions";
+import type { EditionDeps } from "../../core/music/editions";
+import { createMusicRepository, MUSIC_PROVIDER } from "../../core/music/repository";
+import type { ArtistRow, CatalogueRow, Follow, MusicRepository } from "../../core/music/repository";
+import { releaseGuid } from "../../core/releases/grab-decision";
+import type { GrabPlan } from "../../core/releases/grab-decision";
 import { recordSearch } from "../../core/search-outcomes";
 
 /** Which albums a new artist starts with. */

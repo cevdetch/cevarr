@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createApp } from "../../src/core/app";
-import { createLogger, type Logger } from "../../src/core/logging";
+import { createLogger } from "../../src/core/logging";
+import type { Logger } from "../../src/core/logging";
 import { createSettingsService } from "../../src/core/settings";
 import { runMigrations } from "../../src/core/migrations";
 import { testDownloadsService } from "../fixtures/downloads-service";

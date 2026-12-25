@@ -5,12 +5,8 @@ import nodePath from "node:path";
 import { parseFile } from "music-metadata/node";
 import { collectAudio } from "../../src/core/import/audio/collect";
 import { readAudio } from "../../src/core/import/audio/read";
-import {
-  canWriteTags,
-  tagsNeedCorrection,
-  writeTags,
-  type WantedTags,
-} from "../../src/core/import/audio/tags";
+import { canWriteTags, tagsNeedCorrection, writeTags } from "../../src/core/import/audio/tags";
+import type { WantedTags } from "../../src/core/import/audio/tags";
 import { flac, m4a, mp3 } from "../fixtures/audio";
 
 let root = "";
@@ -130,7 +126,7 @@ describe("correcting tags", () => {
     expect(tagsNeedCorrection(file, wanted)).toBe(false);
     const { common, native } = await parseFile(path);
     expect(common.genres).toEqual(["Synth-pop"]);
-    expect(native["vorbis"]?.find((tag) => tag.id === "MYFIELD")?.value).toBe("kept");
+    expect(native.vorbis?.find((tag) => tag.id === "MYFIELD")?.value).toBe("kept");
     expect([...(common.picture?.[0]?.data ?? [])]).toEqual([...picture]);
     expect(common.mbAlbumArtistId).toEqual([...wanted.albumArtistIds]);
   });

@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import {
-  bookProviderId,
-  createBooksRepository,
-  type BookFormat,
-  type BookInput,
-  type BooksRepository,
-  type CatalogueWork,
+import { bookProviderId, createBooksRepository } from "../../src/core/books/repository";
+import type {
+  BookFormat,
+  BookInput,
+  BooksRepository,
+  CatalogueWork,
 } from "../../src/core/books/repository";
 import { runMigrations } from "../../src/core/migrations";
-import { removeRows, restoreRows, type RemovedRows } from "../../src/core/removed-rows";
+import { removeRows, restoreRows } from "../../src/core/removed-rows";
+import type { RemovedRows } from "../../src/core/removed-rows";
 import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
 

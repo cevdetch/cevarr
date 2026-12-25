@@ -1,5 +1,6 @@
 import { readCoreSettings } from "../core-settings";
-import { createMusicBrainzClient, type MusicBrainzClient } from "../metadata/musicbrainz";
+import { createMusicBrainzClient } from "../metadata/musicbrainz";
+import type { MusicBrainzClient } from "../metadata/musicbrainz";
 import { createRequestQueue } from "../metadata/request-queue";
 import type { SettingsService } from "../settings";
 

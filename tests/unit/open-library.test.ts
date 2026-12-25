@@ -4,8 +4,8 @@ import {
   coverUrl,
   createOpenLibraryClient,
   OpenLibraryError,
-  type OpenLibraryClient,
 } from "../../src/core/metadata/open-library";
+import type { OpenLibraryClient } from "../../src/core/metadata/open-library";
 import type { RequestQueue } from "../../src/core/metadata/request-queue";
 
 interface Setup {

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { purgeSnapshot } from "../../src/core/undo";
-import { bootLibraryApp, flashOf, type LibraryApp, undoPath } from "../fixtures/library-app";
+import { bootLibraryApp, flashOf, undoPath } from "../fixtures/library-app";
+import type { LibraryApp } from "../fixtures/library-app";
 
 const opened: LibraryApp[] = [];
 

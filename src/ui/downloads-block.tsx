@@ -1,6 +1,7 @@
 import type { ItemDownload } from "../core/releases/wanted";
 import { failureWords } from "../modules/downloads/display";
-import { type ClientStates, isLastKnown, LAST_KNOWN, silentClientNotice } from "./client-notice";
+import { isLastKnown, LAST_KNOWN, silentClientNotice } from "./client-notice";
+import type { ClientStates } from "./client-notice";
 import { scopeWords } from "./download-subject";
 import { asString, badge, countOf, escapeHtml } from "./html";
 import { librarySectionHead } from "./library-views";

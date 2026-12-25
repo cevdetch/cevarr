@@ -5,30 +5,19 @@ import path from "node:path";
 import { readCoreSettings } from "../core-settings";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
-import {
-  type DownloadClientRow,
-  type DownloadRepository,
-  type DownloadRow,
-  IMPORT_WAITS,
-  missingClientReason,
-  RETRY_REFUSED_REASON,
-} from "./types";
+import { IMPORT_WAITS, missingClientReason, RETRY_REFUSED_REASON } from "./types";
+import type { DownloadClientRow, DownloadRepository, DownloadRow } from "./types";
 import type { ImportPipeline, ImportResult } from "../import/service";
 import type { IndexerRegistry } from "../indexers/registry";
 import type { LibraryRepository } from "../library/repository";
 import type { ReleasesRepository } from "../releases/repository";
 import type { GrabDecision } from "../releases/grab-decision";
 import { hasOtherDownloadInFlight } from "../releases/wanted";
-import { createClientHealth, type SilentClient } from "./client-health";
+import { createClientHealth } from "./client-health";
+import type { SilentClient } from "./client-health";
 import { clientRevision } from "./repository";
-import {
-  createQbittorrentAdapter,
-  infoHashFromLink,
-  type QbittorrentClient,
-  type RemovedTorrent,
-  type TorrentInfo,
-  TorrentRejectedError,
-} from "./qbittorrent";
+import { createQbittorrentAdapter, infoHashFromLink, TorrentRejectedError } from "./qbittorrent";
+import type { QbittorrentClient, RemovedTorrent, TorrentInfo } from "./qbittorrent";
 import { BetterFilesError, keptFilesOnDisk } from "../import/worse-files";
 import { AlreadyGrabbedError } from "./already-grabbed-error";
 import { checkQueueFirst, handOverProblem } from "./hand-over";
@@ -362,7 +351,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   function resolveClient(): DownloadClientRow {
     const { defaultClientId } = readCoreSettings(settings);
     const chosen = defaultClientId === null ? null : downloads.findDownloadClient(defaultClientId);
-    if (chosen !== null && chosen.enabled) {
+    if (chosen?.enabled === true) {
       return chosen;
     }
     const first = downloads.listDownloadClients().find((client) => client.enabled);

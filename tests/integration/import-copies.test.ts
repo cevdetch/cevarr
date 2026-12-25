@@ -11,14 +11,17 @@ import {
   createReleasesRepository,
   createSettingsService,
   runMigrations,
-  type DownloadRepository,
-  type ImportPipeline,
-  type LibraryRepository,
-  type SettingsService,
+} from "../../src/core";
+import type {
+  DownloadRepository,
+  ImportPipeline,
+  LibraryRepository,
+  SettingsService,
 } from "../../src/core";
 import type { ImportFs } from "../../src/core/import/executor";
 import { historyDetails } from "../../src/ui/history-details";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
 
 const RELEASE = "Film.2020.1080p.WEB-DL.x264-GRP";
@@ -54,13 +57,13 @@ function separateMounts(copying: () => Promise<void> | void): ImportFs {
       await copying();
       nodeFs.copyFileSync(from, to);
     },
-    link: () => {
+    link: (): never => {
       throw new Error("EXDEV: cross-device link not permitted");
     },
     rename: nodeFs.renameSync,
     unlink: nodeFs.unlinkSync,
     rm: nodeFs.rmSync,
-    mkdir: (directory, options) => {
+    mkdir: (directory, options): void => {
       nodeFs.mkdirSync(directory, options);
     },
   };
@@ -229,7 +232,7 @@ describe("a copy in place of a hardlink", () => {
         mode,
       });
       const [event] = importEvents(harness);
-      expect(event?.data["mode"]).toBe(mode);
+      expect(event?.data.mode).toBe(mode);
       expect(historyDetails(event ?? { eventType: "", data: {} }, "Film")).not.toContain("copied");
       expect(harness.logs).toEqual([]);
     }

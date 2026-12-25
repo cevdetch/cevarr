@@ -1,4 +1,5 @@
-import { decodeEntities, tokenize, type Token } from "../music-tokens";
+import { decodeEntities, tokenize } from "../music-tokens";
+import type { Token } from "../music-tokens";
 
 export type Word = Token;
 

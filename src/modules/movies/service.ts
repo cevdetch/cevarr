@@ -77,7 +77,7 @@ export function createMovieService(context: MoviesDeps): MovieService {
 
   function getMovieDetail(itemId: number): MovieDetail | null {
     const item = library.findItemById(itemId);
-    if (item === null || item.module !== "movies" || item.type !== "movie") {
+    if (item?.module !== "movies" || item.type !== "movie") {
       return null;
     }
 
@@ -158,7 +158,7 @@ export function createMovieService(context: MoviesDeps): MovieService {
   }): void {
     const { itemId } = options;
     const item = library.findItemById(itemId);
-    if (item === null || item.module !== "movies" || item.type !== "movie") {
+    if (item?.module !== "movies" || item.type !== "movie") {
       return;
     }
 
@@ -175,7 +175,7 @@ export function createMovieService(context: MoviesDeps): MovieService {
 
   async function refreshMovieMetadata(itemId: number): Promise<void> {
     const item = library.findItemById(itemId);
-    if (item === null || item.module !== "movies" || item.type !== "movie") {
+    if (item?.module !== "movies" || item.type !== "movie") {
       return;
     }
 
@@ -216,7 +216,7 @@ export function createMovieService(context: MoviesDeps): MovieService {
 
   async function autoSearchMovie(itemId: number): Promise<AutoSearchResult> {
     const item = library.findItemById(itemId);
-    if (item === null || item.module !== "movies" || item.type !== "movie") {
+    if (item?.module !== "movies" || item.type !== "movie") {
       return { grabbed: false, releaseTitle: null, reason: "Movie not found." };
     }
 

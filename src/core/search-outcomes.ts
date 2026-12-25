@@ -2,7 +2,8 @@ import type { Database } from "bun:sqlite";
 import type { Release } from "./indexers/types";
 import type { LibraryModule } from "./libraries";
 import type { ModuleContext } from "./modules";
-import { type GrabPlan, releaseGuid } from "./releases/grab-decision";
+import { releaseGuid } from "./releases/grab-decision";
+import type { GrabPlan } from "./releases/grab-decision";
 import type { RankedRelease } from "./releases/types";
 import type { GrabTarget } from "./releases/wanted";
 

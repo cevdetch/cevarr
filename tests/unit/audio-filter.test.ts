@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { type AudioFilter, audioFilter } from "../../src/core/releases/audio-filter";
+import { audioFilter } from "../../src/core/releases/audio-filter";
+import type { AudioFilter } from "../../src/core/releases/audio-filter";
 import { readReleaseAudio } from "../../src/core/releases/release-audio";
 
 const dubFirst = { languages: ["tr", "original"], original: "en" };

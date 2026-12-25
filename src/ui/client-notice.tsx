@@ -1,5 +1,6 @@
 import type { SilentClient, SilentReason } from "../core/downloads/client-health";
-import { type DownloadClientRow, NO_CLIENT } from "../core/downloads/types";
+import { NO_CLIENT } from "../core/downloads/types";
+import type { DownloadClientRow } from "../core/downloads/types";
 import { todayIn } from "../core/day";
 import { asString, badge, escapeHtml, formatDateTime } from "./html";
 

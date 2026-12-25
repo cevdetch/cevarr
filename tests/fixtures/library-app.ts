@@ -17,13 +17,15 @@ import {
 import type { Database } from "bun:sqlite";
 import { createAuthService } from "../../src/core/auth/auth";
 import { withAuthRoutes } from "../../src/core/auth/routes";
-import { createLibraryRepository, type LibraryRepository } from "../../src/core/library/repository";
+import { createLibraryRepository } from "../../src/core/library/repository";
+import type { LibraryRepository } from "../../src/core/library/repository";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { APP_SETTINGS } from "../../src/core/settings";
 import { ALL_MODULES } from "../../src/modules";
 import { withShellRoutes } from "../../src/ui/routes";
 import type { JobsBridge } from "../../src/ui/routes/settings";
-import { createTestDatabase, type TestDatabase } from "./database";
+import { createTestDatabase } from "./database";
+import type { TestDatabase } from "./database";
 import { testGrabDecision } from "./grab-decision";
 import { discardLogLine } from "./logs";
 import { loadCoreMigrations } from "./migrations";

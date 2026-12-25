@@ -1,5 +1,5 @@
 /* eslint-disable import/max-dependencies -- undo routes compose the core services */
-import type { Elysia, AnyElysia } from "elysia";
+import type { AnyElysia, Elysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
@@ -12,8 +12,10 @@ import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createReleasesRepository } from "../../core/releases";
 import { restoreRows } from "../../core/removed-rows";
-import { registerSnapshot, takeSnapshot, type UndoDownloadPayload } from "../../core/undo";
-import { redirectWithFlash, type Flash } from "../flash";
+import { registerSnapshot, takeSnapshot } from "../../core/undo";
+import type { UndoDownloadPayload } from "../../core/undo";
+import { redirectWithFlash } from "../flash";
+import type { Flash } from "../flash";
 import { errorPage } from "./responses";
 import { libraryFor } from "../../core/libraries";
 import { BLOCKED_ON_REMOVAL, recordBlockEvent } from "../../core/releases/block-events";

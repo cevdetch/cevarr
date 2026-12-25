@@ -4,25 +4,26 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import {
   createApp,
-  createLogger,
-  createModuleRegistry,
-  createReleasesRepository,
-  createSettingsService,
   createDownloadRepository,
   createDownloadService,
   createImportPipeline,
+  createLogger,
+  createModuleRegistry,
+  createReleasesRepository,
   createSeenReleases,
+  createSettingsService,
   createWanted,
   loadConfig,
   runMigrations,
-  type AppConfig,
 } from "../../src/core";
+import type { AppConfig } from "../../src/core";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { ALL_MODULES } from "../../src/modules";
 import { withShellRoutes } from "../../src/ui/routes";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";

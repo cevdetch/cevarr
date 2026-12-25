@@ -1,13 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-  editionTitles,
-  mergeAuthors,
-  mergeWorks,
-  titleKey,
-  type AuthorRecord,
-  type MergedWork,
-  type WorkRecord,
-} from "../../src/core/books/merge";
+import { editionTitles, mergeAuthors, mergeWorks, titleKey } from "../../src/core/books/merge";
+import type { AuthorRecord, MergedWork, WorkRecord } from "../../src/core/books/merge";
 import { ROWLING, SABAHATTIN_ALI } from "../fixtures/books";
 
 const ali = mergeWorks(SABAHATTIN_ALI, {

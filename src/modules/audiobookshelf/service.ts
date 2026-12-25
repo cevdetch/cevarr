@@ -1,12 +1,11 @@
 import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
-import {
-  type AudiobookshelfClient,
-  type AudiobookshelfConnection,
-  AudiobookshelfError,
-  type AudiobookshelfItem,
-  type AudiobookshelfLibrary,
-  createAudiobookshelfClient,
+import { AudiobookshelfError, createAudiobookshelfClient } from "./client";
+import type {
+  AudiobookshelfClient,
+  AudiobookshelfConnection,
+  AudiobookshelfItem,
+  AudiobookshelfLibrary,
 } from "./client";
 import { readConnection } from "./settings";
 
@@ -348,7 +347,7 @@ export function createAudiobookshelfService(
         configured: connection !== null,
         pending: sending || waiting.size > 0,
         watcherOnly: connection !== null && isWatcherOnly(connection),
-        report: tested !== null && tested.id === id ? tested.report : null,
+        report: tested?.id === id ? tested.report : null,
         lastScan,
         error: lastError,
       };

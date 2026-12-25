@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { bootLibraryApp, type LibraryApp } from "../fixtures/library-app";
+import { bootLibraryApp } from "../fixtures/library-app";
+import type { LibraryApp } from "../fixtures/library-app";
 
 const opened: LibraryApp[] = [];
 
@@ -22,9 +23,7 @@ function fold(html: string): string {
 }
 
 function summary(html: string): string {
-  return (
-    /<summary[^>]*>(?<words>.*?)<\/summary>/su.exec(fold(html))?.groups?.["words"]?.trim() ?? ""
-  );
+  return /<summary[^>]*>(?<words>.*?)<\/summary>/su.exec(fold(html))?.groups?.words?.trim() ?? "";
 }
 
 describe.each(["/wanted", "/movies"])("the list at %s", (path) => {

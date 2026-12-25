@@ -2,10 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
   chooseEdition,
   createMusicBrainzClient,
-  type Edition,
-  type MusicBrainzClient,
   MusicBrainzError,
 } from "../../src/core/metadata/musicbrainz";
+import type { Edition, MusicBrainzClient } from "../../src/core/metadata/musicbrainz";
 import type { RequestQueue } from "../../src/core/metadata/request-queue";
 
 interface Setup {

@@ -1,5 +1,5 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
-import { hashPassword, verifyPassword, isHashCurrent } from "./passwords";
+import { hashPassword, isHashCurrent, verifyPassword } from "./passwords";
 import { newCsrfToken } from "./csrf";
 
 export interface AuthService {

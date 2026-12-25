@@ -1,11 +1,7 @@
 import type { Logger } from "../../core/logging";
 import { createSourceHttp, readLimited } from "./http";
-import {
-  type SubtitleDownload,
-  type SubtitleProvider,
-  SubtitleProviderError,
-  type SubtitleSearchRequest,
-} from "./provider";
+import { SubtitleProviderError } from "./provider";
+import type { SubtitleDownload, SubtitleProvider, SubtitleSearchRequest } from "./provider";
 import type { SubtitleCandidate } from "./types";
 
 const PROVIDER = "gestdown";

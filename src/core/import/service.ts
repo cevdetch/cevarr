@@ -8,7 +8,8 @@ import type { DownloadRepository, DownloadRow } from "../downloads/types";
 import type { ImportMode } from "./types";
 import type { SettingsService } from "../settings";
 import type { Logger } from "../logging";
-import { isLibraryModule, LIBRARY_MODULES, libraryFor, type LibraryModule } from "../libraries";
+import { isLibraryModule, LIBRARY_MODULES, libraryFor } from "../libraries";
+import type { LibraryModule } from "../libraries";
 import type { PublishEvent } from "../modules";
 import {
   linkSync,
@@ -21,9 +22,11 @@ import {
 } from "node:fs";
 import { copyFile, readdir } from "node:fs/promises";
 import type { AlbumChoice, AlbumImporter } from "./audio/album";
-import { planPlacements, type PlacementPlan } from "./planner";
+import { planPlacements } from "./planner";
+import type { PlacementPlan } from "./planner";
 import { readFileLanguages } from "./file-languages";
-import { executePlan, isTemporaryFile, type ImportFs } from "./executor";
+import { executePlan, isTemporaryFile } from "./executor";
+import type { ImportFs } from "./executor";
 import { BetterFilesError, worsePlacements } from "./worse-files";
 import { besideKeptFiles, isPresent, replaceRule } from "./replaceable";
 import { createMediaFilesRepository } from "./repository";
@@ -142,7 +145,7 @@ function readDirectoryRecursively(directory: string): string[] {
   }
 
   const entries: string[] = [];
-  let items: string[] = [];
+  let items: string[];
   try {
     items = readdirSync(directory, { withFileTypes: true }).map((entry) => entry.name);
   } catch {

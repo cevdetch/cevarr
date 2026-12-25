@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { parseRelease, qualityOf } from "../../src/core/releases/parser";
 import { defaultProfileFor, findQuality } from "../../src/core/releases/quality";
 import type { QualityProfile } from "../../src/core/releases/types";
-import { type ComparedFile, improves, isWorse, lossOf } from "../../src/core/releases/wanted";
+import { improves, isWorse, lossOf } from "../../src/core/releases/wanted";
+import type { ComparedFile } from "../../src/core/releases/wanted";
 
 function never(): never {
   throw new Error("The name holds no quality");

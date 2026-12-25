@@ -1,12 +1,14 @@
-import {
-  canBeRemoved,
-  type ClientOutcome,
-  type DownloadService,
-  type RetryFailure,
-  type RetryResult,
+import { canBeRemoved } from "../../core/downloads/service";
+import type {
+  ClientOutcome,
+  DownloadService,
+  RetryFailure,
+  RetryResult,
 } from "../../core/downloads/service";
-import { type DownloadRow, RETRY_REFUSED_REASON } from "../../core/downloads/types";
-import { registerSnapshot, type UndoDownloadPayload } from "../../core/undo";
+import { RETRY_REFUSED_REASON } from "../../core/downloads/types";
+import type { DownloadRow } from "../../core/downloads/types";
+import { registerSnapshot } from "../../core/undo";
+import type { UndoDownloadPayload } from "../../core/undo";
 
 export type QueueAction = "pause" | "resume" | "remove" | "retry";
 

@@ -11,13 +11,13 @@ import {
   createReleasesRepository,
   createSettingsService,
   runMigrations,
-  type DownloadRepository,
-  type DownloadService,
 } from "../../src/core";
+import type { DownloadRepository, DownloadService } from "../../src/core";
 import { listSnapshots } from "../../src/core/undo";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
 import { withUndoRoutes } from "../../src/ui/routes/undo-routes";
-import { startFakeClient, type FakeClient } from "../fixtures/download-client";
+import { startFakeClient } from "../fixtures/download-client";
+import type { FakeClient } from "../fixtures/download-client";
 import { createTestDatabase } from "../fixtures/database";
 import { discardLogLine } from "../fixtures/logs";
 import { loadCoreMigrations } from "../fixtures/migrations";
@@ -148,11 +148,11 @@ describe("undo of a queue removal", () => {
 
     await queue.press("delete");
     expect(events()).toEqual(["removed"]);
-    expect(queue.downloads.listHistory()[0]?.data["releaseTitle"]).toStartWith("Film.");
+    expect(queue.downloads.listHistory()[0]?.data.releaseTitle).toStartWith("Film.");
 
     await queue.undo();
     expect(events()).toEqual(["undone", "removed"]);
-    expect(queue.downloads.listHistory()[0]?.data["what"]).toBe("the removal from the queue of");
+    expect(queue.downloads.listHistory()[0]?.data.what).toBe("the removal from the queue of");
   });
 
   test("is not offered below the message that offers it", async () => {

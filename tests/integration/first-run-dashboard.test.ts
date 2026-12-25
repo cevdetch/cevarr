@@ -16,8 +16,8 @@ import {
   createSettingsService,
   loadConfig,
   runMigrations,
-  type AppConfig,
 } from "../../src/core";
+import type { AppConfig } from "../../src/core";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { ALL_MODULES } from "../../src/modules";
 import { withShellRoutes } from "../../src/ui/routes";
@@ -186,7 +186,7 @@ function expectOrder(html: string, labels: readonly string[]): void {
 /** The kind of dot beside a line of the health band. */
 function dot(html: string, label: string): string | undefined {
   const pattern = `health__dot--(?<kind>\\w+)"[^>]*></span>\\s*<span class="health__label">${label}<`;
-  return new RegExp(pattern, "u").exec(html)?.groups?.["kind"];
+  return new RegExp(pattern, "u").exec(html)?.groups?.kind;
 }
 
 describe("first-run dashboard", () => {

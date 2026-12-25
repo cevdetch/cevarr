@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { createLibraryRepository, runMigrations, type Release } from "../../src/core";
+import { createLibraryRepository, runMigrations } from "../../src/core";
+import type { Release } from "../../src/core";
 import { findNextRelease } from "../../src/core/downloads/retry";
 import type { IndexerRegistry } from "../../src/core/indexers/registry";
 import { createMusicRepository } from "../../src/core/music/repository";

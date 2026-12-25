@@ -221,7 +221,7 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
     const rawLastInsertId = runRow.lastInsertRowid;
     const runId = typeof rawLastInsertId === "bigint" ? Number(rawLastInsertId) : rawLastInsertId;
 
-    let finishedAt: string | null = null;
+    let finishedAt: string | null;
     let status = "success";
     let error: string | null = null;
 

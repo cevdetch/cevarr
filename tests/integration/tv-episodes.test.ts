@@ -2,11 +2,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
-import { createLogger, type Logger } from "../../src/core/logging";
+import { createLogger } from "../../src/core/logging";
+import type { Logger } from "../../src/core/logging";
 import { createSettingsService } from "../../src/core/settings";
 import { runMigrations } from "../../src/core/migrations";
 import { createLibraryRepository } from "../../src/core/library/repository";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";

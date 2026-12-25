@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-  audioStanding,
-  type FileAudio,
-  filesStanding,
-} from "../../src/core/releases/audio-standing";
+import { audioStanding, filesStanding } from "../../src/core/releases/audio-standing";
+import type { FileAudio } from "../../src/core/releases/audio-standing";
 import { readReleaseAudio } from "../../src/core/releases/release-audio";
 
 const NEVER = Number.POSITIVE_INFINITY;

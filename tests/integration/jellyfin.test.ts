@@ -4,11 +4,8 @@ import { connectModuleEvents, createEventBus } from "../../src/core/events";
 import type { ModuleContext } from "../../src/core/modules";
 import { jellyfinModule, stopJellyfin } from "../../src/modules/jellyfin";
 import { jellyfinRoutes } from "../../src/modules/jellyfin/routes";
-import {
-  createJellyfinService,
-  type JellyfinService,
-  librariesOf,
-} from "../../src/modules/jellyfin/service";
+import { createJellyfinService, librariesOf } from "../../src/modules/jellyfin/service";
+import type { JellyfinService } from "../../src/modules/jellyfin/service";
 import { JELLYFIN_SETTINGS, SETTING_KEYS } from "../../src/modules/jellyfin/settings";
 import { createSubtitleService } from "../../src/modules/subtitles/service";
 import { createFakeProvider, createSubtitleLibrary, videoOf } from "../fixtures/subtitles";
@@ -49,7 +46,7 @@ function startJellyfin(): FakeJellyfin {
           { Name: "Shows", ItemId: "t1", Locations: ["/media/tv"] },
         ]);
       }
-      const id = /^\/Items\/(?<id>\w+)\/Refresh$/u.exec(pathname)?.groups?.["id"];
+      const id = /^\/Items\/(?<id>\w+)\/Refresh$/u.exec(pathname)?.groups?.id;
       if (id === undefined || request.method !== "POST") {
         return new Response("", { status: 404 });
       }

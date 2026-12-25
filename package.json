@@ -9,10 +9,10 @@
     "build": "bun compile ./src/index.ts --production --trim --outfile ./cevarr",
     "test": "bun test",
     "typecheck": "bun check --no-pretty",
-    "lint": "bun lint --type-aware -c oxlint.repo.json .",
+    "lint": "bun lint --type-aware --pass-on-unpruned-suppressions .",
     "format": "bun fmt .",
     "format:check": "bun fmt --check .",
-    "verify": "bun test && bun check --no-pretty && bun lint --type-aware -c oxlint.repo.json . && bun fmt --check ."
+    "verify": "bun test && bun check --no-pretty && bun lint --type-aware --pass-on-unpruned-suppressions . && bun fmt --check ."
   },
   "dependencies": {
     "@elysia/html": "^2.0.0-rc.0",

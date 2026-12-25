@@ -1,13 +1,14 @@
 /* eslint-disable import/max-dependencies -- settings routes compose the core services */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { DownloadService } from "../../core/downloads/service";
-import type { Elysia, AnyElysia } from "elysia";
+import type { AnyElysia, Elysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
 import { isMetadataLanguage } from "../../core/metadata/languages";
 import type { ModuleManifest } from "../../core/modules";
-import { APP_SETTINGS, type SettingsService } from "../../core/settings";
+import { APP_SETTINGS } from "../../core/settings";
+import type { SettingsService } from "../../core/settings";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createQbittorrentAdapter } from "../../core/downloads/qbittorrent";
 import { createIndexerRegistry } from "../../core/indexers/registry";
@@ -17,9 +18,11 @@ import {
   createReleasesRepository,
   defaultProfileFor,
   isCustomFormatCondition,
-  type CustomFormatCondition,
-  type QualityProfile,
-  type ReleasesRepository,
+} from "../../core/releases";
+import type {
+  CustomFormatCondition,
+  QualityProfile,
+  ReleasesRepository,
 } from "../../core/releases";
 import { recordBlockEvent } from "../../core/releases/block-events";
 import { blockedReleasesPath } from "./blocked-releases";
@@ -27,9 +30,9 @@ import { asString } from "../html";
 import type { Crumb } from "../layout";
 import { redirectWithFlash, undoAction } from "../flash";
 import { registerSnapshot } from "../../core/undo";
-import { findSwitch, SWITCH_TARGETS, type SwitchTarget } from "./enabled-switch";
+import { findSwitch, SWITCH_TARGETS } from "./enabled-switch";
+import type { SwitchTarget } from "./enabled-switch";
 import {
-  type SectionId,
   aboutSettings,
   customFormatFormFields,
   downloadClientEditPage,
@@ -37,18 +40,18 @@ import {
   isSectionId,
   sectionNav,
   settingsPage,
-  type JobsBridge,
 } from "./settings";
+import type { JobsBridge, SectionId } from "./settings";
 import { readAudioLanguages } from "./audio-languages";
 import { profileEditor } from "./profile-editor";
 import { ladderValues, moveQuality, readLadder, storedLadder } from "./quality-ladder";
 import { unmonitorTargets } from "../unmonitor-wanted";
 import { errorPage, formValue, page } from "./responses";
 import {
-  libraryFor,
   categoryField,
   isLibraryModule,
   LIBRARY_MODULES,
+  libraryFor,
   NAV_ORDER_MODULES,
 } from "../../core/libraries";
 
@@ -392,7 +395,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
 
       deps.logger.info("settings saved", { keys: pairs.map(([pairKey]) => pairKey) });
       let section = "/settings?section=general";
-      if (key !== null && key.startsWith("metadata.")) {
+      if (key?.startsWith("metadata.") === true) {
         section = "/settings?section=metadata";
       } else if (key !== null && (key.startsWith("downloads.") || key.startsWith("imports."))) {
         section = "/settings?section=download-clients";

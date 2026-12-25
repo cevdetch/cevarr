@@ -1,11 +1,11 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { createLogger } from "../../../src/core/logging";
 import { createOpenSubtitlesClient } from "../../../src/modules/subtitles/opensubtitles";
-import {
-  type OpenSubtitlesClient,
-  type OpenSubtitlesClientOptions,
-  SubtitleProviderError,
-  type SubtitleSearchRequest,
+import { SubtitleProviderError } from "../../../src/modules/subtitles/opensubtitles-types";
+import type {
+  OpenSubtitlesClient,
+  OpenSubtitlesClientOptions,
+  SubtitleSearchRequest,
 } from "../../../src/modules/subtitles/opensubtitles-types";
 
 interface Call {
