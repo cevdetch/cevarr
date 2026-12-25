@@ -19,7 +19,7 @@ import { recordSearch } from "./search-outcomes";
 /** Series with more wanted episodes are searched once by title. */
 const EPISODE_QUERY_LIMIT = 5;
 /** The most one press asks of the indexers and hands to the download client. */
-const PRESS_QUERY_LIMIT = 10;
+export const PRESS_QUERY_LIMIT = 10;
 const PRESS_GRAB_LIMIT = 10;
 /** Release titles a message names before it only counts them. */
 const NAMED_LIMIT = 3;
@@ -44,6 +44,27 @@ export function searchedByTitle(targets: readonly GrabTarget[]): boolean {
   return targets.length > EPISODE_QUERY_LIMIT;
 }
 
+/** The searches for each wanted episode, in the order they are made. */
+function episodeQueries(
+  { library, grabDecision }: Pick<ModuleContext, "library" | "grabDecision">,
+  item: ItemRow,
+  targets: readonly GrabTarget[],
+): readonly { readonly episodeId: number; readonly queries: readonly string[] }[] {
+  const seasonNumbers = new Map(
+    library.findSeasonsBySeries(item.id).map((row) => [row.id, row.seasonNumber]),
+  );
+  const wanted = new Set(targets.map((target) => target.episodeId));
+  return library
+    .findEpisodesBySeries(item.id)
+    .filter((episode) => wanted.has(episode.id))
+    .map((episode) => ({
+      episodeId: episode.id,
+      queries: grabDecision.queries(
+        item,
+        episodeWords(episode, seasonNumbers.get(episode.seasonId) ?? 0),
+      ),
+    }));
+}
 /** The searches that look for what is wanted of an item. */
 export function wantedQueries(
   context: Pick<ModuleContext, "library" | "grabDecision">,
@@ -56,19 +77,7 @@ export function wantedQueries(
   if (searchedByTitle(targets)) {
     return context.grabDecision.queries(item, "");
   }
-  const seasonNumbers = new Map(
-    context.library.findSeasonsBySeries(item.id).map((row) => [row.id, row.seasonNumber]),
-  );
-  const wanted = new Set(targets.map((target) => target.episodeId));
-  return context.library
-    .findEpisodesBySeries(item.id)
-    .filter((episode) => wanted.has(episode.id))
-    .flatMap((episode) =>
-      context.grabDecision.queries(
-        item,
-        episodeWords(episode, seasonNumbers.get(episode.seasonId) ?? 0),
-      ),
-    );
+  return episodeQueries(context, item, targets).flatMap(({ queries }) => queries);
 }
 
 interface Searches {
@@ -456,8 +465,40 @@ interface Run {
   readonly problem: Problem | null;
   /** The problem would fail every item after this one. */
   readonly stopped: boolean;
-  /** The shared budget ran out before everything was asked for or taken. */
-  readonly cut: boolean;
+  /** What the limits of a press kept from being asked for or taken. */
+  readonly left: Press | null;
+  /** Some titles were not searched, and `left` does not say which. */
+  readonly partly: boolean;
+}
+
+/** What a press cut short has left: all but the episodes it grabbed. */
+function stillWanted(press: Press, grabs: Grabs["grabbed"]): Press {
+  if (press.episodeIds === undefined) {
+    return press;
+  }
+  const taken = new Set(grabs.map(({ episodeId }) => episodeId));
+  return { ...press, episodeIds: new Set([...press.episodeIds].filter((id) => !taken.has(id))) };
+}
+
+/**
+ * The selected episodes whose searches were not all made, where they are searched
+ * one by one; null where that cannot be told apart.
+ */
+function unasked(
+  context: SearchAndGrabDeps,
+  { module, item, episodeIds }: Press,
+  { targets, asked }: { readonly targets: readonly GrabTarget[]; readonly asked: number },
+): ReadonlySet<number> | null {
+  const { wantedAs } = libraryFor(module);
+  if (wantedAs === "item" || episodeIds === undefined || searchedByTitle(targets)) {
+    return null;
+  }
+  let made = 0;
+  const left = episodeQueries(context, item, targets).filter(({ queries }) => {
+    made += queries.length;
+    return made > asked;
+  });
+  return new Set(left.map(({ episodeId }) => episodeId));
 }
 
 async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budget): Promise<Run> {
@@ -475,7 +516,8 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
       held: [],
       problem: null,
       stopped: false,
-      cut: false,
+      left: null,
+      partly: false,
     };
   }
 
@@ -489,7 +531,8 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
       held: [],
       problem: { message: unable, action: CLIENT_SETTINGS },
       stopped: true,
-      cut: false,
+      left: null,
+      partly: false,
     };
   }
 
@@ -501,6 +544,12 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
   budget.queries -= asked.length;
   const short = asked.length < Math.min(queries.length, PRESS_QUERY_LIMIT);
   const searched = await search(context, press, asked);
+  const missed = unasked(context, press, { targets, asked: asked.length });
+  let unsearched: Press | null = short ? press : null;
+  if (missed !== null) {
+    unsearched = missed.size === 0 ? null : { ...press, episodeIds: missed };
+  }
+  const partly = unsearched === null && queries.length > asked.length;
   /** Kept after the grabs, so that it never delays or stops one. */
   const record = (
     grabbed: Grabs["grabbed"],
@@ -532,7 +581,8 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
       held: [],
       problem: null,
       stopped: false,
-      cut: short,
+      left: unsearched,
+      partly,
     };
   }
   markSeen(context, searched.found);
@@ -587,7 +637,8 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
     held: plan.held,
     problem,
     stopped,
-    cut: short || (!stopped && plan.grabs.length > allowed),
+    left: !stopped && plan.grabs.length > allowed ? stillWanted(press, grabbed) : unsearched,
+    partly,
   };
 }
 
@@ -647,15 +698,6 @@ interface Tally {
   readonly abandoned: Press[];
 }
 
-/** What a press cut short has left: all but the episodes it grabbed. */
-function stillWanted(press: Press, { grabs }: Run): Press {
-  if (press.episodeIds === undefined) {
-    return press;
-  }
-  const taken = new Set(grabs.map(({ episodeId }) => episodeId));
-  return { ...press, episodeIds: new Set([...press.episodeIds].filter((id) => !taken.has(id))) };
-}
-
 /** Presses each in turn, all of them out of one budget. */
 async function pressAll(context: SearchAndGrabDeps, presses: readonly Press[]): Promise<Tally> {
   const budget = fullBudget();
@@ -690,6 +732,10 @@ function unwantedReason({ press, run }: Tally["runs"][number]): string {
     : "nothing wanted now";
 }
 
+function stillSelected(kept: boolean, subject: string): string {
+  return kept ? `${subject} still selected.` : "";
+}
+
 /** What was selected but has nothing to search for, counted by reason. */
 function unwantedSentences(runs: Tally["runs"]): readonly string[] {
   const unwanted = runs.filter(({ run }) => run.searched === null && run.problem === null);
@@ -699,7 +745,8 @@ function unwantedSentences(runs: Tally["runs"]): readonly string[] {
   );
 }
 
-function selectionResult(presses: readonly Press[], tally: Tally): SelectionResult {
+/** `kept` says whether what was not reached is shown as still selected. */
+function selectionResult(presses: readonly Press[], tally: Tally, kept: boolean): SelectionResult {
   const { runs, skipped, unindexed, limited, abandoned } = tally;
   const titles = runs.flatMap(({ run }) => run.grabs.map(({ title }) => title));
   const problem = runs.find(({ run }) => run.problem !== null)?.run.problem ?? null;
@@ -709,12 +756,9 @@ function selectionResult(presses: readonly Press[], tally: Tally): SelectionResu
     failedIndexers: new Set(searches.flatMap(({ failedIndexers }) => [...failedIndexers])),
     threw: searches.some(({ threw }) => threw),
   });
-  const unreached = [
-    ...runs.filter(({ run }) => run.cut).map(({ press, run }) => stillWanted(press, run)),
-    ...limited,
-  ];
+  const cutShort = runs.flatMap(({ run }) => run.left ?? []);
+  const unreached = [...cutShort, ...limited];
   const attempted = runs.filter(({ run }) => run.searched !== null).map(({ press }) => press);
-  const cutShort = unreached.slice(0, unreached.length - limited.length);
   const searched = selectedCount(attempted) - selectedCount(cutShort);
   const libraries = [...new Set(unindexed.map(({ module }) => libraryFor(module).longLabel))];
   const grabbed = grabbedSentence(titles);
@@ -731,10 +775,17 @@ function selectionResult(presses: readonly Press[], tally: Tally): SelectionResu
       ? `No indexer is enabled for ${libraries.join(" and ")}. Add or enable one in Settings → Indexers.`
       : null,
     unreached.length > 0
-      ? `${String(selectedCount(unreached))} not reached because of the limit of ${String(PRESS_QUERY_LIMIT)} searches and ${String(PRESS_GRAB_LIMIT)} grabs for one press. ${selectedCount(unreached) === 1 ? "It is" : "They are"} still selected.`
+      ? `${String(selectedCount(unreached))} not reached because of the limit of ${String(PRESS_QUERY_LIMIT)} searches and ${String(PRESS_GRAB_LIMIT)} grabs for one press.${stillSelected(kept, selectedCount(unreached) === 1 ? " It is" : " They are")}`
+      : null,
+    runs.some(({ run }) => run.partly)
+      ? "Not every title was searched; Manual search can look further."
+      : null,
+    // Nothing remembers which of all that match were reached.
+    !kept && unreached.length > 0
+      ? "Searching all that match again starts from the top of the list."
       : null,
     abandoned.length > 0
-      ? `${String(selectedCount(abandoned))} not searched after that and still selected.`
+      ? `${String(selectedCount(abandoned))} not searched after that${kept ? " and still selected" : ""}.`
       : null,
     failure,
   ];
@@ -764,6 +815,7 @@ const selecting = new WeakSet<Database>();
 export async function searchSelected(
   context: SearchAndGrabDeps,
   presses: readonly Press[],
+  { keptSelected = true }: { readonly keptSelected?: boolean } = {},
 ): Promise<SelectionResult> {
   const refused = (message: string): SelectionResult => ({
     type: "error",
@@ -779,7 +831,7 @@ export async function searchSelected(
   }
   selecting.add(context.db);
   try {
-    return selectionResult(presses, await pressAll(context, presses));
+    return selectionResult(presses, await pressAll(context, presses), keptSelected);
   } finally {
     selecting.delete(context.db);
   }

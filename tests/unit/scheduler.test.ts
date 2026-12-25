@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import type { ModuleContext } from "../../src/core/modules";
 import { createScheduler, cronMatches, msUntilNextCron } from "../../src/core/scheduler";
+import { jobsCleanup } from "../../src/core/job-handlers";
 import { createLogger } from "../../src/core/logging";
 import { runMigrations } from "../../src/core/migrations";
 import { createTestDatabase } from "../fixtures/database";
@@ -65,6 +66,82 @@ describe("cron scheduling", () => {
         handler: () => ({}),
       });
     }).toThrow(/never matches|invalid cron/iu);
+  });
+});
+
+describe("run history", () => {
+  test("keeps failures in reach behind many repeated successes", () => {
+    const db = freshDb();
+    const insert = db.prepare(
+      `INSERT INTO job_runs (job_name, started_at, finished_at, status, stats, created_at)
+       VALUES (?, ?, ?, ?, '{}', ?)`,
+    );
+    const add = (job: string, second: number, status: string): void => {
+      const at = new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
+      insert.run(job, at, at, status, at);
+    };
+    add("search", 0, "success");
+    add("search", 1, "failed");
+    add("search", 2, "failed");
+    for (let second = 3; second < 43; second += 1) {
+      add("poll", second, "success");
+    }
+    add("search", 43, "success");
+    add("poll", 44, "success");
+    const scheduler = createScheduler({ db, logger });
+
+    const listed = scheduler.listRuns({ limit: 5, withoutRepeatedSuccesses: true });
+
+    expect(listed.map((run) => `${run.jobName} ${run.status}`)).toEqual([
+      "poll success",
+      "search success",
+      "search failed",
+      "search failed",
+      "search success",
+    ]);
+    expect(scheduler.listRuns({ limit: 5 }).every((run) => run.status === "success")).toBe(true);
+  });
+});
+
+describe("run history cleanup", () => {
+  test("drops old runs and replaced successes, but no job's last run", () => {
+    const db = freshDb();
+    const insert = db.prepare(
+      `INSERT INTO job_runs (job_name, started_at, finished_at, status, stats, created_at)
+       VALUES (?, ?, ?, ?, '{}', ?)`,
+    );
+    const add = (job: string, daysOld: number, status: string): void => {
+      const at = new Date(Date.now() - daysOld * 24 * 60 * 60 * 1000).toISOString();
+      insert.run(job, at, at, status, at);
+    };
+    add("rare", 90, "success");
+    add("broken", 50, "success");
+    add("steady", 20, "success");
+    add("steady", 10, "failed");
+    add("broken", 40, "failed");
+    add("search", 31, "failed");
+    add("search", 29, "failed");
+    add("search", 3, "success");
+    add("search", 2, "success");
+    add("search", 0.5, "success");
+    add("poll", 5, "success");
+    add("poll", 4, "failed");
+
+    jobsCleanup({ db, logger });
+
+    const left = createScheduler({ db, logger })
+      .listRuns()
+      .map((run) => `${run.jobName} ${run.status}`);
+    expect(left).toEqual([
+      "search success",
+      "poll failed",
+      "poll success",
+      "steady failed",
+      "steady success",
+      "search failed",
+      "broken failed",
+      "rare success",
+    ]);
   });
 });
 

@@ -271,12 +271,14 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
       }
       case "monitor": {
         const library = createLibraryRepository(deps.db);
-        for (const [itemId, monitored] of snapshot.previous) {
-          library.updateItemMonitor(itemId, monitored);
-        }
-        for (const episodeId of snapshot.episodes ?? []) {
-          library.updateEpisodeMonitor(episodeId, true);
-        }
+        deps.db.transaction(() => {
+          for (const [itemId, monitored] of snapshot.previous) {
+            library.updateItemMonitor(itemId, monitored);
+          }
+          for (const episodeId of snapshot.episodes ?? []) {
+            library.updateEpisodeMonitor(episodeId, true);
+          }
+        })();
         recordUndone(deps.db, monitorUndone(library, snapshot));
         const path = snapshot.module === "both" ? "/" : libraryFor(snapshot.module).basePath;
         return redirectWithFlash(snapshot.backHref ?? path, {

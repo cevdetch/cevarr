@@ -19,10 +19,21 @@ export const musicModule: ModuleManifest = {
   routes: musicRoutes,
   nav: [{ href: "/music", label: "Music" }],
   jobs: [
-    { name: "music.rss-sync", intervalMs: HOUR_MS / 4, handler: jobHandlers.rssSync },
-    { name: "music.backlog-search", intervalMs: 24 * HOUR_MS, handler: jobHandlers.backlogSearch },
+    {
+      name: "music.rss-sync",
+      label: "Music: check for new releases",
+      intervalMs: HOUR_MS / 4,
+      handler: jobHandlers.rssSync,
+    },
+    {
+      name: "music.backlog-search",
+      label: "Music: search for wanted items",
+      intervalMs: 24 * HOUR_MS,
+      handler: jobHandlers.backlogSearch,
+    },
     {
       name: "music.metadata-refresh",
+      label: "Music: refresh details",
       intervalMs: HOUR_MS,
       handler: async (context): Promise<Record<string, unknown>> => {
         const service = createMusicService(context);

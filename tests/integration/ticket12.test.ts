@@ -452,7 +452,10 @@ function bootAppWithJobs(): { app: ReturnType<typeof createApp>; db: TestDatabas
       nav: registry.nav,
       modules: registry.modules,
       jobs: {
-        list: () => scheduler.list().map((job) => ({ name: job.name, intervalMs: job.intervalMs })),
+        list: () =>
+          scheduler
+            .list()
+            .map((job) => ({ name: job.name, label: job.label, intervalMs: job.intervalMs })),
         isRunning: scheduler.isRunning,
         run: async (jobName: string) => scheduler.run(jobName, moduleContext),
         listRuns: scheduler.listRuns,
@@ -489,6 +492,7 @@ describe("ticket 12: Jobs UI", () => {
     const html = await response.text();
     expect(html).toContain("tv.rss-sync");
     expect(html).toContain("tv.backlog-search");
+    expect(html).toContain("Never");
     expect(html).toContain("Run now");
   });
 
@@ -511,9 +515,36 @@ describe("ticket 12: Jobs UI", () => {
   });
 });
 
+describe("manual run messages", () => {
+  test("name the job as the table does", async () => {
+    const { app } = bootAppWithJobs();
+
+    const response = await postForm(app, "/settings/jobs/tv.backlog-search/run");
+
+    expect(decodeURIComponent(response.headers.get("set-cookie") ?? "")).toContain(
+      '\\"TV: search for wanted items\\" started.',
+    );
+  });
+});
+
+describe("job names", () => {
+  test("every job a module defines has a name in words", () => {
+    const jobs = ALL_MODULES.flatMap((manifest) => manifest.jobs);
+
+    expect(jobs.filter((job) => job.label === undefined)).toEqual([]);
+    expect(new Set(jobs.map((job) => job.label)).size).toBe(jobs.length);
+  });
+});
+
 describe("jobs table wording", () => {
   const html = jobsSettings({
-    list: () => [{ name: "downloads.poll", intervalMs: 30_000 }],
+    list: () => [
+      { name: "downloads.poll", label: "Downloads: check progress", intervalMs: 10_000 },
+      { name: "a.minutes", intervalMs: 15 * 60_000 },
+      { name: "a.hourly", intervalMs: 3_600_000 },
+      { name: "a.daily", intervalMs: 86_400_000 },
+      { name: "a.odd", intervalMs: 90_000 },
+    ],
     isRunning: () => false,
     listRuns: () => [
       {
@@ -526,9 +557,32 @@ describe("jobs table wording", () => {
     ],
   } as unknown as Parameters<typeof jobsSettings>[0]);
 
-  test("an interval under a minute is shown in seconds", () => {
-    expect(html).toContain("30 sec");
-    expect(html).not.toContain("0 min");
+  test("cadence is said in words", () => {
+    for (const words of [
+      "every 10 seconds",
+      "every 15 minutes",
+      "hourly",
+      "daily",
+      "every 90 seconds",
+    ]) {
+      expect(html).toContain(`<td>${words}</td>`);
+    }
+  });
+
+  test("a job reads in words, with its internal name beneath", () => {
+    expect(html).toMatch(
+      /Downloads: check progress\s*<span class="table__sub">downloads\.poll<\/span>/u,
+    );
+    expect(html).toContain('<td class="table__mono">a.daily</td>');
+  });
+
+  test("each job shows its last run and the result", () => {
+    expect(html).toMatch(/data-badge-status="failed">[^<]*<\/span>\s*<span class="table__sub">/u);
+  });
+
+  test("running a job now is a quiet button", () => {
+    expect(html).toContain("button button--small button--ghost");
+    expect(html).not.toContain("button--primary");
   });
 
   test("idle is neutral, not a warning", () => {

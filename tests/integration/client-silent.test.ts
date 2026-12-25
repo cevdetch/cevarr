@@ -213,3 +213,41 @@ describe("a download client that does not answer", () => {
     expect(silent()).toBe(0);
   });
 });
+
+describe("a download client that is disabled", () => {
+  test("shows its progress as last known until it is enabled again", async () => {
+    const { app, client, movieId, poll } = await setup();
+    await poll(1);
+    app.downloads.updateDownloadClient(client.id, { enabled: false });
+    const pages = pagesOf(movieId).slice(0, 3);
+
+    for (const path of pages) {
+      // eslint-disable-next-line eslint/no-await-in-loop -- a few pages
+      const { html } = await app.get(path);
+      expect(html).toContain("progress--stale");
+      expect(html).toContain("Last known progress");
+    }
+    const off = await apiQueue(app);
+    expect(off.downloads.map((row) => row.lastKnown)).toEqual([true]);
+
+    app.downloads.updateDownloadClient(client.id, { enabled: true });
+    for (const path of pages) {
+      // eslint-disable-next-line eslint/no-await-in-loop -- a few pages
+      const { html } = await app.get(path);
+      expect(html).not.toContain("progress--stale");
+    }
+    const on = await apiQueue(app);
+    expect(on.downloads.map((row) => row.lastKnown)).toEqual([false]);
+  });
+
+  test("leaves failed and completed rows as they are", async () => {
+    for (const status of ["failed", "completed"]) {
+      // eslint-disable-next-line eslint/no-await-in-loop -- one app at a time
+      const { app, client } = await setup(status);
+      app.downloads.updateDownloadClient(client.id, { enabled: false });
+      // eslint-disable-next-line eslint/no-await-in-loop -- one app at a time
+      const off = await apiQueue(app);
+      expect(off.downloads.map((row) => row.lastKnown)).toEqual([false]);
+    }
+  });
+});

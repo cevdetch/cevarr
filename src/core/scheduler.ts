@@ -21,10 +21,14 @@ export interface JobRegistry {
   readonly isRunning: (jobName: string) => boolean;
   /** When the job is due; undefined when it is not scheduled. */
   readonly nextRunAt: (jobName: string) => string | undefined;
-  readonly listRuns: (options?: {
-    readonly jobName?: string;
-    readonly limit?: number;
-  }) => readonly JobRun[];
+  readonly listRuns: (options?: RunQuery) => readonly JobRun[];
+}
+
+export interface RunQuery {
+  readonly jobName?: string;
+  readonly limit?: number;
+  /** Of the successes a job had in a row, only the newest. */
+  readonly withoutRepeatedSuccesses?: boolean;
 }
 
 export interface SchedulerOptions {
@@ -307,13 +311,38 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
     await Promise.allSettled(activeRuns);
   }
 
-  function listRuns(opts?: {
-    readonly jobName?: string;
-    readonly limit?: number;
-  }): readonly JobRun[] {
-    let sql = "SELECT id, job_name, started_at, finished_at, status, error, stats FROM job_runs";
+  function listRuns(opts?: RunQuery): readonly JobRun[] {
     const conditions: string[] = [];
+    let sql = "SELECT id, job_name, started_at, finished_at, status, error, stats FROM job_runs";
     const values: SQLQueryBindings[] = [];
+    const limit = opts?.limit === undefined ? undefined : Math.trunc(opts.limit);
+
+    if (opts?.withoutRepeatedSuccesses === true) {
+      // A success is listed when no newer run of its job was one: it is the job's last run, or
+      // the run before a failure. Looking those up keeps the cost apart from the table's size.
+      // Ids rise with the start of a run, and the job name index answers for them.
+      sql = `WITH RECURSIVE
+        jobs(name) AS (
+          SELECT MIN(job_name) FROM job_runs
+          UNION ALL
+          SELECT (SELECT MIN(job_name) FROM job_runs WHERE job_name > name)
+          FROM jobs WHERE name IS NOT NULL
+        ),
+        unsuccessful AS (
+          SELECT id, job_name FROM job_runs
+          WHERE status <> 'success' AND job_name = IFNULL(?, job_name)
+          ORDER BY id DESC LIMIT ${limit ?? -1}
+        )
+        ${sql}`;
+      values.push(opts.jobName ?? null);
+      conditions.push(`id IN (
+        SELECT id FROM unsuccessful
+        UNION SELECT (SELECT MAX(id) FROM job_runs WHERE job_name = name) FROM jobs
+        UNION SELECT (SELECT MAX(id) FROM job_runs AS older
+          WHERE older.job_name = unsuccessful.job_name AND older.id < unsuccessful.id)
+          FROM unsuccessful
+      )`);
+    }
 
     if (opts?.jobName !== undefined) {
       conditions.push("job_name = ?");
@@ -324,10 +353,11 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
       sql += ` WHERE ${conditions.join(" AND ")}`;
     }
 
-    sql += " ORDER BY started_at DESC";
+    // By id alone for one job, so that its last run is found without sorting all of them.
+    sql += opts?.jobName === undefined ? " ORDER BY started_at DESC, id DESC" : " ORDER BY id DESC";
 
-    if (opts?.limit !== undefined) {
-      sql += ` LIMIT ${Math.trunc(opts.limit)}`;
+    if (limit !== undefined) {
+      sql += ` LIMIT ${limit}`;
     }
 
     const rows = db.prepare(sql).all(...values) as {

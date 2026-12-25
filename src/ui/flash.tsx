@@ -95,8 +95,10 @@ export function readFlash(cookieHeader: string | null): Flash | undefined {
   }
 }
 
+// The element types list autofocus for form controls only; it is a global attribute.
+const AUTOFOCUS = { autofocus: true };
+
 export function flashBanner(flash: Flash): string {
-  const role = flash.type === "error" ? "alert" : "status";
   let action: string | undefined;
   if (flash.action?.method === "post") {
     action = asString(
@@ -114,9 +116,19 @@ export function flashBanner(flash: Flash): string {
     );
   }
   return asString(
-    <div class={`flash flash--${flash.type}`} role={role} data-flash>
+    // Focus lands on the message and reads it; a live region would say it a second time.
+    <div
+      class={`flash flash--${flash.type}`}
+      role="group"
+      aria-labelledby="flash-text"
+      tabindex="-1"
+      {...AUTOFOCUS}
+      data-flash
+    >
       <span class="flash__mark" aria-hidden="true"></span>
-      <p class="flash__text">{escapeHtml(flash.message)}</p>
+      <p class="flash__text" id="flash-text">
+        {escapeHtml(flash.message)}
+      </p>
       {action}
       <button
         type="button"

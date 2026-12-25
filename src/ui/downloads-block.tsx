@@ -1,7 +1,6 @@
 import type { ItemDownload } from "../core/releases/wanted";
 import { failureWords } from "../modules/downloads/display";
-import type { SilentClient } from "../core/downloads/client-health";
-import { isLastKnown, LAST_KNOWN, silentClientNotice } from "./client-notice";
+import { type ClientStates, isLastKnown, LAST_KNOWN, silentClientNotice } from "./client-notice";
 import { scopeWords } from "./download-subject";
 import { asString, badge, countOf, escapeHtml } from "./html";
 import { librarySectionHead } from "./library-views";
@@ -31,8 +30,8 @@ function progressBar({ status, progress, releaseTitle }: ItemDownload, lastKnown
   );
 }
 
-function entry(download: ItemDownload, silent: readonly SilentClient[]): string {
-  const lastKnown = isLastKnown(download, silent);
+function entry(download: ItemDownload, states: ClientStates): string {
+  const lastKnown = isLastKnown(download, states);
   const { id, status, releaseTitle, error } = download;
   const scope = scopeWords(download.scope);
   return asString(
@@ -58,8 +57,7 @@ function entry(download: ItemDownload, silent: readonly SilentClient[]): string 
   );
 }
 
-export interface DownloadsBlockOptions {
-  readonly silent: readonly SilentClient[];
+export interface DownloadsBlockOptions extends ClientStates {
   readonly timezone: string;
   readonly limit?: number;
 }
@@ -67,7 +65,7 @@ export interface DownloadsBlockOptions {
 /** What an item's downloads are doing; nothing when there is nothing to say. */
 export function downloadsBlock(
   downloads: readonly ItemDownload[],
-  { silent, timezone, limit = Number.POSITIVE_INFINITY }: DownloadsBlockOptions,
+  { clients, silent, timezone, limit = Number.POSITIVE_INFINITY }: DownloadsBlockOptions,
 ): string {
   if (downloads.length === 0) {
     return "";
@@ -81,7 +79,7 @@ export function downloadsBlock(
       <article class="card">
         {librarySectionHead("Downloads", countOf(downloads.length, "download"))}
         <ul class="downloads">
-          {downloads.slice(0, limit).map((download) => entry(download, silent))}
+          {downloads.slice(0, limit).map((download) => entry(download, { clients, silent }))}
         </ul>
         {downloads.length > limit ? (
           <a class="button button--small downloads__all" href="/queue">

@@ -294,14 +294,29 @@ export function sessionsCleanup(context: JobHandlerDeps): Record<string, unknown
   return { deleted };
 }
 
+function daysAgo(days: number): string {
+  return new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+}
+
 /**
- * Jobs cleanup job — deletes job_runs rows older than 30 days so the history
- * table does not grow unbounded. Runs daily (spec §11).
+ * Jobs cleanup job — deletes job_runs rows so the history table does not grow
+ * unbounded: everything after 30 days, and a success after one day when its job
+ * has succeeded since. The last run of each job stays. Runs daily (spec §11).
  */
-export function jobsCleanup(context: JobHandlerDeps): Record<string, unknown> {
+export function jobsCleanup(
+  context: Pick<JobHandlerDeps, "db" | "logger">,
+): Record<string, unknown> {
   const { db, logger } = context;
-  const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-  const result = db.prepare(`DELETE FROM job_runs WHERE started_at < ?`).run(cutoff);
+  // Ids rise with the start of a run, so the highest one of a job is its last.
+  const result = db
+    .prepare(
+      `DELETE FROM job_runs
+       WHERE (started_at < ?
+           AND id NOT IN (SELECT MAX(id) FROM job_runs GROUP BY job_name))
+         OR (status = 'success' AND started_at < ?
+           AND id NOT IN (SELECT MAX(id) FROM job_runs WHERE status = 'success' GROUP BY job_name))`,
+    )
+    .run(daysAgo(30), daysAgo(1));
   const deleted = result.changes ?? 0;
   logger.info("jobs cleanup", { deleted });
   return { deleted };

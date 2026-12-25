@@ -215,27 +215,55 @@ for (const form of document.querySelectorAll('form[action$="/monitor"], form[dat
   // The elements of a form include boxes elsewhere that name it.
   const checkboxes = [...form.elements].filter((box) => box.name === "ids" && !box.disabled);
   const countNode = form.querySelector(".selection-count");
-  const selectAll = form.querySelector("[data-select-all]");
-  const selectNone = form.querySelector("[data-select-none]");
-
+  // The list shows these both in its bar and in the fold that phones see.
+  const list = form.closest(".bulk-list") ?? form;
+  const selectAll = [...list.querySelectorAll("[data-select-all]")];
+  const selectNone = [...list.querySelectorAll("[data-select-none]")];
+  // Widens a whole-page selection to every row the filter matches; the server
+  // works those out, so only the choice is sent.
+  const matchLine = form.querySelector("[data-matching]");
+  const matchAll = form.querySelector("[data-match-all]");
+  const matchOffer = form.querySelector("[data-select-matching]");
+  const searchLimit = form.querySelector("[data-search-limit]");
   const refresh = () => {
     let checked = 0;
     for (const box of checkboxes) {
       if (box.checked) checked += 1;
     }
+    const everyRow = checkboxes.length > 0 && checked === checkboxes.length;
+    // The enabled field is the choice itself.
+    const matching = matchAll?.disabled === false && everyRow;
+    const count = matching ? Number(matchOffer.dataset.selectMatching) : checked;
     if (countNode) {
-      countNode.textContent = `${String(checked)} selected`;
+      countNode.textContent = `${String(count)} selected`;
+    }
+    if (matchAll) {
+      matchAll.disabled = !matching;
+    }
+    if (matchOffer) {
+      matchOffer.hidden = !everyRow;
+      matchOffer.setAttribute("aria-pressed", String(matching));
+    }
+    if (searchLimit) {
+      searchLimit.hidden = count <= Number(searchLimit.dataset.searchLimit);
+    }
+    if (matchLine) {
+      matchLine.hidden = matchOffer.hidden;
     }
     for (const button of form.querySelectorAll(
       'button[name="monitor"], button[data-bulk-action]',
     )) {
       button.disabled = checked === 0;
     }
-    selectAll?.toggleAttribute(
-      "aria-pressed",
-      String(checkboxes.length === checked && checkboxes.length > 0),
-    );
-    selectNone?.toggleAttribute("aria-pressed", String(checked === 0));
+    for (const button of selectAll) {
+      button.toggleAttribute(
+        "aria-pressed",
+        String(checkboxes.length === checked && checkboxes.length > 0),
+      );
+    }
+    for (const button of selectNone) {
+      button.toggleAttribute("aria-pressed", String(checked === 0));
+    }
   };
 
   for (const box of checkboxes) {
@@ -254,16 +282,29 @@ for (const form of document.querySelectorAll('form[action$="/monitor"], form[dat
       refresh();
     });
   }
-  selectAll?.addEventListener("click", () => {
-    for (const box of checkboxes) {
-      box.checked = true;
+  const selectEvery = (buttons, checked) => {
+    for (const button of buttons) {
+      button.addEventListener("click", () => {
+        for (const box of checkboxes) {
+          box.checked = checked;
+        }
+        refresh();
+      });
     }
-    refresh();
-  });
-  selectNone?.addEventListener("click", () => {
-    for (const box of checkboxes) {
-      box.checked = false;
-    }
+  };
+  selectEvery(selectAll, true);
+  selectEvery(selectNone, false);
+  // Choosing the page, or nothing, starts over.
+  for (const button of [...selectAll, ...selectNone]) {
+    button.addEventListener("click", () => {
+      if (matchAll) {
+        matchAll.disabled = true;
+        refresh();
+      }
+    });
+  }
+  matchOffer?.addEventListener("click", () => {
+    matchAll.disabled = !matchAll.disabled;
     refresh();
   });
   refresh();
@@ -387,7 +428,24 @@ for (const form of document.querySelectorAll('form[action="/queue/bulk"]')) {
   refreshBulk();
 }
 
-/* Flash dismiss -------------------------------------------------------- */
+/* Flash ---------------------------------------------------------------- */
+
+// Autofocus is left out when the address points to a row, and going there drops
+// any focus taken before it.
+addEventListener("load", () => {
+  const flash = document.querySelector("[data-flash]");
+  if (flash && document.activeElement === document.body) {
+    flash.focus({ preventScroll: true });
+  }
+  // A long message is taller than the room kept above the row.
+  const failed = location.hash === "#failed-release" && document.querySelector("#failed-release");
+  if (flash && failed) {
+    const covered = flash.getBoundingClientRect().bottom - failed.getBoundingClientRect().top;
+    if (covered > 0) {
+      scrollBy({ top: -covered - 8, behavior: "instant" });
+    }
+  }
+});
 
 for (const dismiss of document.querySelectorAll("[data-flash-dismiss]")) {
   dismiss.addEventListener("click", () => {
@@ -410,16 +468,6 @@ const revealTarget = () => {
 };
 globalThis.addEventListener("hashchange", revealTarget);
 revealTarget();
-
-/* Queue filters in one scrolling row ------------------------------------ */
-
-const currentFilter = document.querySelector(
-  'nav[aria-label="Queue status filters"] .chip--current',
-);
-if (currentFilter) {
-  const row = currentFilter.parentElement;
-  row.scrollLeft = currentFilter.offsetLeft + currentFilter.offsetWidth - row.clientWidth;
-}
 
 /* Table details disclosure --------------------------------------------- */
 
@@ -1065,11 +1113,19 @@ globalThis.addEventListener("pageshow", () => {
 
     // The language and title filters stay with this search, for the way back from a grab.
     const address = new URLSearchParams(location.search);
+    // The same search shown again from memory names its words differently.
+    if (address.has("results")) {
+      address.set("query", address.get("results"));
+      address.delete("results");
+    }
     address.sort();
     const filterKey = `cevarr-release-filter:${location.pathname}?${address.toString()}`;
+    // The column sorted by, also one the sort list does not offer.
+    let columnSort = "";
     const rememberFilters = () => {
       try {
-        sessionStorage.setItem(filterKey, JSON.stringify({ language, text: text.value }));
+        const chosen = { language, text: text.value, sort: columnSort };
+        sessionStorage.setItem(filterKey, JSON.stringify(chosen));
       } catch {
         /* storage can be unavailable in private contexts */
       }
@@ -1136,6 +1192,11 @@ globalThis.addEventListener("pageshow", () => {
           if (chips.some((chip) => chip.dataset.language === stored.language)) {
             chooseLanguage(stored.language);
           }
+          const [key, direction] = String(stored.sort ?? "").split(":");
+          if (key && sorter?.sort(key, direction)) {
+            columnSort = stored.sort;
+            sort.value = stored.sort;
+          }
         }
       } catch {
         /* storage can be unavailable in private contexts */
@@ -1160,14 +1221,18 @@ globalThis.addEventListener("pageshow", () => {
       apply();
     });
     sort.addEventListener("change", () => {
+      columnSort = "";
       writeStored("cevarr-release-sort", sort.value);
       chooseSort();
+      rememberFilters();
     });
     if (sorter) {
       sorter.onSort = (key, direction) => {
-        sort.value = `${key}:${direction}`;
+        columnSort = `${key}:${direction}`;
+        sort.value = columnSort;
         writeStored("cevarr-release-sort", sort.value);
         describe();
+        rememberFilters();
       };
     }
     document.querySelector("[data-release-clear]")?.addEventListener("click", () => {
@@ -1188,6 +1253,10 @@ globalThis.addEventListener("pageshow", () => {
     tools.querySelector("[data-release-controls]").hidden = false;
     restoreFilters();
     apply();
+    // Sorting and filtering move rows after the browser went to the failed one.
+    if (location.hash === "#failed-release") {
+      document.querySelector("#failed-release")?.scrollIntoView({ block: "center" });
+    }
   }
 
   /* Queue polling ------------------------------------------------------ */
@@ -1629,10 +1698,14 @@ globalThis.addEventListener("pageshow", () => {
       const release = form.dataset.confirmRelease;
       const lines = form.dataset.confirmDetail?.split("\n") ?? [];
       if (confirmBody) {
-        // A bulk action names what the checked rows are for.
-        const chosen = [
-          ...document.querySelectorAll(`input[form="${form.id}"][data-subject]:checked`),
-        ].map((box) => box.dataset.subject);
+        // A bulk action names what the checked rows are for, unless it goes past
+        // the page, where the question's number is all that holds.
+        const past = form.querySelector("[data-match-all]:not(:disabled)") !== null;
+        const chosen = past
+          ? []
+          : [...document.querySelectorAll(`input[form="${form.id}"][data-subject]:checked`)].map(
+              (box) => box.dataset.subject,
+            );
         const rest = chosen.length - 5;
         const parts = [
           ...(form.dataset.confirmSubject
@@ -1666,7 +1739,9 @@ globalThis.addEventListener("pageshow", () => {
       const proxy = Object.assign(document.createElement("button"), {
         type: "button",
         className: submitter.className,
-        textContent: (choice?.value ? choice.selectedOptions[0] : submitter).textContent.trim(),
+        textContent:
+          submitter.dataset.confirmLabel ??
+          (choice?.value ? choice.selectedOptions[0] : submitter).textContent.trim(),
       });
       proxy.addEventListener("click", () => {
         closeConfirm(true);
@@ -1697,7 +1772,8 @@ globalThis.addEventListener("pageshow", () => {
       }
       confirmText.textContent = confirmQuestion(form, message);
       showConfirmDetail(form);
-      if (hasVisibleFields(form)) {
+      // A list's action bar stays where it is, whatever it holds.
+      if (Object.hasOwn(submitter.dataset, "confirmMatching") || hasVisibleFields(form)) {
         offerSubmit(form, submitter);
       } else {
         moveIntoDialog(form);
@@ -1726,6 +1802,17 @@ globalThis.addEventListener("pageshow", () => {
     };
     for (const form of document.querySelectorAll("form[data-confirm]")) {
       wireConfirm(form);
+    }
+    // Changing more than the page shows asks first, naming the number.
+    for (const form of new Set(
+      [...document.querySelectorAll("[data-confirm-matching]")].map((button) => button.form),
+    )) {
+      form.addEventListener("submit", (event) => {
+        const question = event.submitter?.dataset.confirmMatching;
+        if (question && form.querySelector("[data-match-all]:not(:disabled)")) {
+          armForm(form, question, event);
+        }
+      });
     }
   }
 

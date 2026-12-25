@@ -344,7 +344,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
           <ul class="list">
             {shownQueue.map((row) => {
               const subject = subjects.get(row.id);
-              const lastKnown = isLastKnown(row, silent);
+              const lastKnown = isLastKnown(row, { clients, silent });
               const percent = Math.max(0, Math.min(100, Math.round(row.progress)));
               return asString(
                 <li class="list__item">

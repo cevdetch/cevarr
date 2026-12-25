@@ -7,6 +7,7 @@ import {
   escapeHtml,
   FILE_NOT_LINKED,
   formatBytes,
+  formatTime,
   stoppedBadge,
   timeElement,
   UNDO_NOTE,
@@ -18,7 +19,7 @@ import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "./client-no
 import { type DownloadClientRow, NO_CLIENT, noClientReason } from "../core/downloads/types";
 import { sinceLabel } from "../modules/downloads/display";
 import { REASON_BLOCKLISTED } from "../core/releases";
-import { indexerFailureSentence } from "../core/search-and-grab";
+import { indexerFailureSentence, PRESS_QUERY_LIMIT } from "../core/search-and-grab";
 import { TmdbError } from "../core/metadata/types";
 
 /** Words of the shared pages that differ between libraries. */
@@ -212,6 +213,90 @@ export interface LibraryListPageOptions {
   readonly selected?: readonly string[];
 }
 
+/** Select all and Select none, in the bar and again in the fold that phones see. */
+export function selectionButtons(extraClass?: string): string {
+  const classes = cx("button button--ghost button--small", extraClass);
+  return asString(
+    <>
+      <button type="button" class={classes} data-select-all>
+        Select all
+      </button>
+      <button type="button" class={classes} data-select-none>
+        Select none
+      </button>
+    </>,
+  );
+}
+
+/** An item can take several searches, so a few rows can already reach the limit of a press. */
+const ROWS_ALWAYS_SEARCHED = 3;
+
+/**
+ * How far one press of a search gets. It shows without the page script, which
+ * hides it while too few rows are selected to reach the limit.
+ */
+export function searchLimitNote(): string {
+  return asString(
+    <span class="form__hint" data-search-limit={String(ROWS_ALWAYS_SEARCHED)}>
+      At most {String(PRESS_QUERY_LIMIT)} searches per press.
+    </span>,
+  );
+}
+
+/**
+ * What a whole-page selection can be widened to: everything the list's filter
+ * matches, worked out when the form is sent. It shows only once the page script
+ * has something to offer.
+ */
+export function selectMatching({
+  total,
+  pageSize,
+}: {
+  readonly total: number;
+  readonly pageSize: number;
+}): string {
+  if (total <= pageSize) {
+    return "";
+  }
+  return asString(
+    <div class="bulk-bar__matching" data-matching hidden>
+      <input type="hidden" name="match" value="all" data-match-all disabled />
+      <button
+        type="button"
+        class="button button--ghost button--small"
+        data-select-matching={String(total)}
+        aria-pressed="false"
+        hidden
+      >
+        Select all {String(total)} that match
+      </button>
+    </div>,
+  );
+}
+
+/**
+ * A list's fields and selection tools. Phones show them behind one control, which
+ * says what is active; wider screens show them as they are.
+ */
+export function listTools({
+  label,
+  active,
+  content,
+}: {
+  readonly label: string;
+  readonly active: readonly string[];
+  readonly content: string;
+}): string {
+  return asString(
+    <details class="list-tools">
+      <summary class="list-tools__summary">
+        {active.length === 0 ? label : escapeHtml(`${label}: ${active.join(", ")}`)}
+      </summary>
+      {content}
+    </details>,
+  );
+}
+
 /** Stops searching for everything wanted, in this library or all of them. */
 function unmonitorWanted(current: LibraryModule): string {
   return asString(
@@ -375,7 +460,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
   const firstId = firstItem === undefined ? "" : String(firstItem.id);
 
   return asString(
-    <article class="card">
+    <article class="card bulk-list">
       {librarySectionHead(title, countOf(total, itemLabel, itemLabelPlural), {
         repeatsPageTitle: true,
       })}
@@ -387,26 +472,36 @@ export function libraryListPage(options: LibraryListPageOptions): string {
       )}
       <div class="toolbar toolbar--centered">
         {libraryFilterChips(module, filter, query)}
-        <form method="get" action={`/${module}`} class="form form--inline" role="search">
-          <div class="form__field">
-            <label class="visually-hidden" for={`${module}-query`}>
-              Search {itemLabelPlural}
-            </label>
-            <input
-              id={`${module}-query`}
-              name="query"
-              class="form__control"
-              type="search"
-              value={query ?? ""}
-              placeholder={`Search ${itemLabelPlural}`}
-              autocomplete="off"
-            />
-            <input name="filter" value={filter} type="hidden" />
-          </div>
-          <button type="submit" class="button button--small">
-            Search
-          </button>
-        </form>
+        {listTools({
+          label: rows === "" ? "Search" : "Search and select",
+          active: query === null || query.trim() === "" ? [] : [`"${query.trim()}"`],
+          content: asString(
+            <>
+              <form method="get" action={`/${module}`} class="form form--inline" role="search">
+                <div class="form__field">
+                  <label class="visually-hidden" for={`${module}-query`}>
+                    Search {itemLabelPlural}
+                  </label>
+                  <input
+                    id={`${module}-query`}
+                    name="query"
+                    class="form__control"
+                    type="search"
+                    value={query ?? ""}
+                    placeholder={`Search ${itemLabelPlural}`}
+                    autocomplete="off"
+                  />
+                  <input name="filter" value={filter} type="hidden" />
+                </div>
+                <button type="submit" class="button button--small">
+                  Search
+                </button>
+              </form>
+              {rows === "" ? undefined : selectionButtons("list-tools__select")}
+              {filter === "wanted" && rows !== "" ? unmonitorWanted(module) : undefined}
+            </>,
+          ),
+        })}
         <div class="toolbar__actions">
           <a
             class="button button--primary"
@@ -416,7 +511,6 @@ export function libraryListPage(options: LibraryListPageOptions): string {
           </a>
         </div>
       </div>
-      {filter === "wanted" && rows !== "" ? unmonitorWanted(module) : undefined}
       {rows === "" || clients === undefined || noClientReason(clients) === null ? undefined : (
         <div class="mt-4">{noDownloadClientNotice(clients, NO_CLIENT_ID)}</div>
       )}
@@ -429,6 +523,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
               method="post"
               action={`/${module}/${firstId}/monitor`}
               class="form form--wide mt-4"
+              data-confirm-detail={UNDO_NOTE}
             >
               <input type="hidden" name="filter" value={escapeHtml(filter)} />
               {query === null ? undefined : (
@@ -437,19 +532,16 @@ export function libraryListPage(options: LibraryListPageOptions): string {
               {offset === 0 ? undefined : (
                 <input type="hidden" name="offset" value={String(offset)} />
               )}
-              <div class="toolbar__actions">
+              <div class="toolbar__actions bulk-bar">
                 <span class="selection-count">0 selected</span>
-                <button type="button" class="button button--ghost button--small" data-select-all>
-                  Select all
-                </button>
-                <button type="button" class="button button--ghost button--small" data-select-none>
-                  Select none
-                </button>
+                {selectionButtons("bulk-bar__select")}
                 <button
                   type="submit"
                   class="button button--small button--primary"
                   name="monitor"
                   value="true"
+                  data-confirm-matching={`Monitor all ${String(total)} ${itemLabelPlural} that match?`}
+                  data-confirm-label={`Monitor ${String(total)} items`}
                 >
                   Monitor selected
                 </button>
@@ -458,6 +550,8 @@ export function libraryListPage(options: LibraryListPageOptions): string {
                   class="button button--small button--ghost"
                   name="monitor"
                   value="false"
+                  data-confirm-matching={`Unmonitor all ${String(total)} ${itemLabelPlural} that match?`}
+                  data-confirm-label={`Unmonitor ${String(total)} items`}
                 >
                   Unmonitor selected
                 </button>
@@ -470,6 +564,8 @@ export function libraryListPage(options: LibraryListPageOptions): string {
                 >
                   Search selected
                 </button>
+                {noClient ? undefined : searchLimitNote()}
+                {selectMatching({ total, pageSize: limit })}
               </div>
               <div class="table-wrap table-wrap--library">
                 <table class="table">
@@ -712,6 +808,10 @@ export interface LibraryManualSearchPageOptions {
   readonly timezone: string;
   /** The wanted list the search was opened from. */
   readonly wantedBack?: string | null;
+  /** When the shown results were found, if they are remembered from an earlier search. */
+  readonly searchedAt?: Date | undefined;
+  /** The release whose grab failed. */
+  readonly failed?: { readonly title: string; readonly link: string } | null;
   readonly results: readonly {
     readonly title: string;
     readonly resolution: string | null;
@@ -1086,11 +1186,16 @@ function releaseAction(
 
 export function libraryManualSearchPage(options: LibraryManualSearchPageOptions): string {
   const { module, itemId, itemTitle, query, suggestion, results, error, scope } = options;
+  const { searchedAt, failed } = options;
+  const failedAt = results.findIndex(
+    ({ title, link }) => failed?.title === title && failed.link === (link ?? ""),
+  );
 
   const rows = results
-    .map((release) =>
+    .map((release, index) =>
       asString(
         <tr
+          id={index === failedAt ? "failed-release" : undefined}
           data-languages={escapeHtml(release.languageKeys.join(" "))}
           data-title={escapeHtml(release.title)}
         >
@@ -1098,6 +1203,9 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             <div class="table__long">
               {escapeHtml(release.title)}
               {languageLine(release.language, release.maybeLanguages)}
+              {index === failedAt ? (
+                <span class="table__sub">{badge("failed", "Grab failed")}</span>
+              ) : undefined}
             </div>
           </td>
           <td data-sort-value={escapeHtml(release.resolution ?? "")}>
@@ -1201,6 +1309,9 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
           </button>
         </div>
       </form>
+      {searchedAt === undefined ? undefined : (
+        <p class="form__hint">{`Results from ${formatTime(searchedAt, options.timezone)}`}</p>
+      )}
       <p class="mt-4">{escapeHtml(options.onDisk)}</p>
       <h3 class="form__legend mt-4">Releases</h3>
       {releaseTools(options)}

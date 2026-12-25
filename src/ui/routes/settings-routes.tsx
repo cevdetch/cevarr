@@ -1048,19 +1048,20 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           "/settings",
         );
       }
+      const label = deps.jobs.list().find((job) => job.name === name)?.label ?? name;
       try {
         await deps.jobs.run(name);
       } catch (error) {
         deps.logger.error("manual job run failed", { job: name, error });
         return redirectWithFlash("/settings?section=jobs", {
           type: "error",
-          message: `Job "${name}" failed. Check the job configuration and logs, then run it again.`,
+          message: `"${label}" failed. Check the job configuration and logs, then run it again.`,
         });
       }
       deps.logger.info("manual job run triggered", { job: name });
       return redirectWithFlash("/settings?section=jobs", {
         type: "success",
-        message: `Job "${name}" started.`,
+        message: `"${label}" started.`,
       });
     })
     .post("/settings/blocklist/:id/remove", async ({ params, request }): Promise<Response> => {

@@ -273,7 +273,7 @@ export function movieDetailPage(options: {
   readonly lastSearch: LastSearch | null;
   readonly blocked: readonly BlockedImport[];
   readonly downloads: readonly ItemDownload[];
-  readonly clients: readonly Pick<DownloadClientRow, "enabled">[];
+  readonly clients: readonly Pick<DownloadClientRow, "id" | "enabled">[];
   readonly silent: readonly SilentClient[];
 }): string {
   const { detail, error, subtitles = false, timezone, downloads, clients, silent } = options;
@@ -357,7 +357,7 @@ export function movieDetailPage(options: {
               Delete
             </a>
           </div>
-          {downloadsBlock(downloads, { silent, timezone })}
+          {downloadsBlock(downloads, { clients, silent, timezone })}
         </div>
         <div class="card card--quiet">
           <div class="facts">

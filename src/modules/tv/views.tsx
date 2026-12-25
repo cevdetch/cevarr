@@ -769,7 +769,7 @@ export function seriesDetailPage(options: {
   readonly episodes: readonly EpisodeRow[];
   readonly blocked: readonly BlockedImport[];
   readonly downloads: readonly ItemDownload[];
-  readonly clients: readonly Pick<DownloadClientRow, "enabled">[];
+  readonly clients: readonly Pick<DownloadClientRow, "id" | "enabled">[];
   readonly silent: readonly SilentClient[];
 }): string {
   const { detail, error, subtitles = false, timezone, downloads, clients, silent } = options;
@@ -869,7 +869,7 @@ export function seriesDetailPage(options: {
               Delete
             </a>
           </div>
-          {downloadsBlock(downloads, { silent, timezone, limit: SERIES_DOWNLOAD_LIMIT })}
+          {downloadsBlock(downloads, { clients, silent, timezone, limit: SERIES_DOWNLOAD_LIMIT })}
         </div>
         <div class="card card--quiet">
           <div class="facts">

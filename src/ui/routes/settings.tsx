@@ -6,6 +6,7 @@ import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
 import type { ModuleManifest } from "../../core/modules";
+import type { RunQuery } from "../../core/scheduler";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createLibraryRepository } from "../../core/library/repository";
@@ -57,16 +58,14 @@ export interface SettingsDeps {
 export interface JobsBridge {
   readonly list: () => readonly {
     readonly name: string;
+    readonly label?: string;
     readonly intervalMs?: number;
     /** When a scheduled job runs next. */
     readonly nextRunAt?: string;
   }[];
   readonly isRunning: (jobName: string) => boolean;
   readonly run: (jobName: string) => Promise<void>;
-  readonly listRuns: (options?: {
-    readonly jobName?: string;
-    readonly limit?: number;
-  }) => readonly {
+  readonly listRuns: (options?: RunQuery) => readonly {
     readonly jobName: string;
     readonly startedAt: string;
     readonly finishedAt: string | null;
@@ -1617,10 +1616,31 @@ export function rootFoldersSettings(db: Database, attempt?: AddAttempt): string 
   );
 }
 
+const CADENCE_UNITS = [
+  { ms: 86_400_000, unit: "day", once: "daily" },
+  { ms: 3_600_000, unit: "hour", once: "hourly" },
+  { ms: 60_000, unit: "minute", once: "every minute" },
+] as const;
+
+/** An interval in words, in the largest unit that fits it exactly. */
 function cadence(intervalMs: number): string {
-  return intervalMs < 60_000
-    ? `${String(Math.trunc(intervalMs / 1000))} sec`
-    : `${String(Math.trunc(intervalMs / 1000 / 60))} min`;
+  const found = CADENCE_UNITS.find(({ ms }) => intervalMs % ms === 0);
+  const { ms, unit, once } = found ?? { ms: 1000, unit: "second", once: "every second" };
+  const count = Math.trunc(intervalMs / ms);
+  return count === 1 ? once : `every ${String(count)} ${unit}s`;
+}
+
+/** A job in words, with its internal name small beneath. */
+function jobCell(name: string, label: string | undefined): string {
+  if (label === undefined) {
+    return asString(<td class="table__mono">{escapeHtml(name)}</td>);
+  }
+  return asString(
+    <td>
+      {escapeHtml(label)}
+      <span class="table__sub">{escapeHtml(name)}</span>
+    </td>,
+  );
 }
 
 export function jobsSettings(jobs?: JobsBridge, timezone = "UTC"): string {
@@ -1628,16 +1648,29 @@ export function jobsSettings(jobs?: JobsBridge, timezone = "UTC"): string {
   const rows = jobDefinitions
     .map((job) => {
       const running = jobs?.isRunning(job.name) === true;
+      const [last] = jobs?.listRuns({ jobName: job.name, limit: 1 }) ?? [];
       return asString(
         <tr>
-          <td class="table__mono">{escapeHtml(job.name)}</td>
+          {jobCell(job.name, job.label)}
           <td>{job.intervalMs === undefined ? "Manual only" : cadence(job.intervalMs)}</td>
+          <td>
+            {last === undefined ? (
+              "Never"
+            ) : (
+              <>
+                {badge(last.status)}
+                <span class="table__sub">
+                  {escapeHtml(formatDateTime(last.startedAt, timezone))}
+                </span>
+              </>
+            )}
+          </td>
           <td>{running ? badge("running") : badge("idle")}</td>
           <td class="table__actions">
             <form method="post" action={`/settings/jobs/${job.name}/run`}>
               <button
                 type="submit"
-                class="button button--small button--primary"
+                class="button button--small button--ghost"
                 disabled={running ? true : undefined}
               >
                 Run now
@@ -1649,12 +1682,13 @@ export function jobsSettings(jobs?: JobsBridge, timezone = "UTC"): string {
     })
     .join("");
 
-  const runs = jobs?.listRuns({ limit: 20 }) ?? [];
+  const labels = new Map(jobDefinitions.map((job) => [job.name, job.label]));
+  const runs = jobs?.listRuns({ limit: 20, withoutRepeatedSuccesses: true }) ?? [];
   const runRows = runs
     .map((run) =>
       asString(
         <tr>
-          <td class="table__mono">{escapeHtml(run.jobName)}</td>
+          {jobCell(run.jobName, labels.get(run.jobName))}
           <td class="table__mono">{escapeHtml(formatDateTime(run.startedAt, timezone))}</td>
           <td class="table__mono">{escapeHtml(formatDateTime(run.finishedAt, timezone))}</td>
           <td>{escapeHtml(run.status)}</td>
@@ -1671,7 +1705,7 @@ export function jobsSettings(jobs?: JobsBridge, timezone = "UTC"): string {
       </div>
       <p class="text-muted">
         Scheduled jobs keep your library current. Run a job manually from here, or review recent
-        runs to check for failures.
+        runs to check for failures. Of the successes a job had in a row, only the newest is listed.
       </p>
       <div class="table-wrap">
         <table class="table mt-4">
@@ -1679,6 +1713,7 @@ export function jobsSettings(jobs?: JobsBridge, timezone = "UTC"): string {
             <tr>
               <th>Job</th>
               <th>Cadence</th>
+              <th>Last run</th>
               <th>State</th>
               <th></th>
             </tr>
@@ -1686,7 +1721,7 @@ export function jobsSettings(jobs?: JobsBridge, timezone = "UTC"): string {
           <tbody>
             {jobDefinitions.length === 0 ? (
               <tr>
-                <td colspan="4" class="text-muted">
+                <td colspan="5" class="text-muted">
                   No jobs defined yet.
                 </td>
               </tr>

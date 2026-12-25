@@ -37,6 +37,8 @@ export interface SettingsSchema {
 
 export interface JobDefinition {
   readonly name: string;
+  /** What the job does, in words, for the Jobs page. */
+  readonly label?: string;
   readonly intervalMs?: number;
   readonly cron?: string;
   readonly timeoutMs?: number;

@@ -15,16 +15,19 @@ export const tvModule: ModuleManifest = {
   jobs: [
     {
       name: "tv.rss-sync",
+      label: "TV: check for new releases",
       intervalMs: 15 * 60 * 1000,
       handler: jobHandlers.rssSync,
     },
     {
       name: "tv.backlog-search",
+      label: "TV: search for wanted items",
       intervalMs: 24 * 60 * 60 * 1000,
       handler: jobHandlers.backlogSearch,
     },
     {
       name: "tv.metadata-refresh",
+      label: "TV: refresh details",
       intervalMs: 24 * 60 * 60 * 1000,
       // eslint-disable-next-line eslint/require-await -- returns a promise; the scheduler awaits it
       handler: async (context): Promise<Record<string, unknown>> => {

@@ -253,6 +253,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   }
   scheduler.register({
     name: "downloads.poll",
+    label: "Downloads: check progress",
     intervalMs: 10_000,
     handler: async (context): Promise<Record<string, unknown>> => {
       await context.downloadsService.poll();
@@ -261,16 +262,19 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   });
   scheduler.register({
     name: "indexers.health",
+    label: "Indexers: test connections",
     intervalMs: 60 * 60 * 1000,
     handler: indexersHealth,
   });
   scheduler.register({
     name: "sessions.cleanup",
+    label: "Sign-ins: remove expired sessions",
     intervalMs: 60 * 60 * 1000,
     handler: sessionsCleanup,
   });
   scheduler.register({
     name: "jobs.cleanup",
+    label: "Jobs: remove old run records",
     intervalMs: 24 * 60 * 60 * 1000,
     handler: jobsCleanup,
   });
@@ -289,6 +293,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
         list: () =>
           scheduler.list().map((job) => ({
             name: job.name,
+            label: job.label,
             intervalMs: job.intervalMs,
             nextRunAt: scheduler.nextRunAt(job.name),
           })),

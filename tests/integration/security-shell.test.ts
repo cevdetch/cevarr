@@ -595,7 +595,13 @@ describe("flash messages", () => {
     const html = await response.text();
     expect(html).toContain("data-flash");
     expect(html).toContain("Saved from &lt;test&gt;.");
+    expect(html).toMatch(/<div[^>]*autofocus[^>]*data-flash/u);
     expect(setCookies(response).join("; ")).toContain("cevarr_flash=;");
+
+    const plain = await app.handle(
+      new Request("http://localhost/", { headers: { cookie: cookies } }),
+    );
+    expect(await plain.text()).not.toContain("data-flash");
   });
 
   test("gives the form of a flash action the token it is checked for", async () => {
