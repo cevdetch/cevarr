@@ -229,7 +229,7 @@ function nothingWanted(
   ];
   const releaseDate = states.releaseDates.get(item.id);
   const { media } = libraryFor(module);
-  if (media === "video" && states.items.get(item.id) === "upcoming") {
+  if (media !== "audio" && states.items.get(item.id) === "upcoming") {
     return because(`not released until ${releaseDate ?? ""}`);
   }
   const tallies = reasons.flatMap(([state, short, alone]) => {

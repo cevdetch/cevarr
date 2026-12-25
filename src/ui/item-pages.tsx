@@ -107,6 +107,8 @@ const DELETE_NOTES: Readonly<Record<LibraryModule, string>> = {
   movies: "Removes this movie from Cevarr.",
   tv: "Removes this series from Cevarr, with its seasons and episodes.",
   music: "The album leaves the library and stays in the catalogue of its artist.",
+  ebooks: "Removes this ebook from Cevarr. The audiobook of the same book is kept.",
+  audiobooks: "Removes this audiobook from Cevarr. The ebook of the same book is kept.",
 };
 
 function messageOf(error: unknown): string {
@@ -281,7 +283,7 @@ function onDiskSentence(db: ItemPagesDeps["db"], { id, module }: ItemRow): strin
   if (module === "tv") {
     return `${String(files.length)} episode ${files.length === 1 ? "file" : "files"} on disk.`;
   }
-  if (module === "music") {
+  if (module === "music" || module === "audiobooks") {
     let total = 0;
     for (const { size } of files) {
       total += size;
@@ -369,7 +371,10 @@ function rankedResults(
     };
   });
   // Nobody speaks on an album.
-  return { results, languages: module === "music" ? [] : filter.groups };
+  return {
+    results,
+    languages: ["music", "ebooks", "audiobooks"].includes(module) ? [] : filter.groups,
+  };
 }
 
 /**
@@ -407,6 +412,10 @@ const REPLACE_NOTES: Readonly<Record<LibraryModule, string>> = {
   tv: "Importing it replaces and deletes an episode file only when this release brings all of that file's episodes, even if the file on disk is better. Other files are kept.",
   music:
     "Importing it replaces the album's files on disk, even if they are better. The old files are deleted.",
+  ebooks:
+    "Importing it replaces the book's file on disk, even if that file is better. The old file is deleted.",
+  audiobooks:
+    "Importing it replaces the audiobook's files on disk, even if they are better. The old files are deleted.",
 };
 
 interface Confirmation {

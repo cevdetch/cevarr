@@ -3,7 +3,7 @@
  * file can depend on it without creating a cycle.
  */
 
-export type LibraryItemType = "movie" | "series" | "album";
+export type LibraryItemType = "movie" | "series" | "album" | "ebook" | "audiobook";
 
 /** Whether an item is downloaded as one thing, or episode by episode. */
 export type WantedAs = "item" | "episodes";
@@ -31,7 +31,8 @@ export interface LibraryDefinition {
   readonly addLabel: string;
   /** What the two halves of a quality are called. */
   readonly qualityLabels: { readonly resolution: string; readonly source: string };
-  readonly media: "video" | "audio";
+  /** "text" is read, "speech" is a read-aloud book; "audio" is music. */
+  readonly media: "video" | "audio" | "text" | "speech";
   readonly wantedAs: WantedAs;
   /**
    * Torznab categories a search asks for. Jackett leaves out the sites that have none
@@ -150,7 +151,78 @@ const music: LibraryDefinition = Object.freeze({
   },
 });
 
-export const LIBRARIES = Object.freeze({ movies, tv, music });
+const ebooks: LibraryDefinition = Object.freeze({
+  itemType: "ebook",
+  noun: "ebook",
+  pluralNoun: "ebooks",
+  shortLabel: "Ebook",
+  longLabel: "Ebooks",
+  countLabel: "Ebooks",
+  wantedNoun: "ebooks",
+  addLabel: "Add an ebook",
+  qualityLabels: { resolution: "Format", source: "Kind" },
+  media: "text",
+  wantedAs: "item",
+  // Indexers file ebooks and audiobooks under one another's categories.
+  searchCategories: ["3030", "7000", "7020", "8000"],
+  basePath: "/ebooks",
+  // Downloads are mounted at /media, where /media/ebooks is the library itself.
+  downloadCategory: "books-ebooks",
+  downloadCategoryLabel: "Ebook category",
+  downloadCategoryEnv: "CEVARR_DOWNLOAD_CLIENT_CATEGORY_EBOOKS",
+  namingTemplate: "{{author}}/{{series}}/{{position}} - {{title}}/{{title}}.{{ext}}",
+  defaultQualityProfile: {
+    name: "Ebook Standard",
+    qualities: [
+      { resolution: "EPUB", source: "Ebook" },
+      { resolution: "AZW3", source: "Ebook" },
+      { resolution: "MOBI", source: "Ebook" },
+      { resolution: "PDF", source: "Ebook" },
+    ],
+    codecPreference: [],
+    hdrPreference: [],
+    languages: [],
+    cutoff: 2,
+    qualityDelays: [0, 0, 0, 1440],
+  },
+});
+
+const audiobooks: LibraryDefinition = Object.freeze({
+  itemType: "audiobook",
+  noun: "audiobook",
+  pluralNoun: "audiobooks",
+  shortLabel: "Audiobook",
+  longLabel: "Audiobooks",
+  countLabel: "Audiobooks",
+  wantedNoun: "audiobooks",
+  addLabel: "Add an audiobook",
+  qualityLabels: { resolution: "Format", source: "Kind" },
+  media: "speech",
+  wantedAs: "item",
+  // Indexers file ebooks and audiobooks under one another's categories.
+  searchCategories: ["3030", "7000", "7020", "8000"],
+  basePath: "/audiobooks",
+  // Downloads are mounted at /media, where /media/audiobooks is the library itself.
+  downloadCategory: "books-audio",
+  downloadCategoryLabel: "Audiobook category",
+  downloadCategoryEnv: "CEVARR_DOWNLOAD_CLIENT_CATEGORY_AUDIOBOOKS",
+  namingTemplate: "{{author}}/{{series}}/{{position}} - {{title}}/{{title}}.{{ext}}",
+  defaultQualityProfile: {
+    name: "Audiobook Standard",
+    qualities: [
+      { resolution: "M4B", source: "Audiobook" },
+      { resolution: "MP3", source: "Audiobook" },
+      { resolution: "Unstated", source: "Audiobook" },
+    ],
+    codecPreference: [],
+    hdrPreference: [],
+    languages: [],
+    cutoff: 2,
+    qualityDelays: [0, 0, 0],
+  },
+});
+
+export const LIBRARIES = Object.freeze({ movies, tv, music, ebooks, audiobooks });
 
 export type LibraryModule = keyof typeof LIBRARIES;
 
@@ -164,7 +236,13 @@ export const LIBRARY_MODULES: readonly LibraryModule[] = Object.keys(LIBRARIES).
 );
 
 /** Every library module in navigation order. */
-export const NAV_ORDER_MODULES: readonly LibraryModule[] = ["tv", "movies", "music"];
+export const NAV_ORDER_MODULES: readonly LibraryModule[] = [
+  "tv",
+  "movies",
+  "music",
+  "ebooks",
+  "audiobooks",
+];
 
 /** The library modules whose files are videos, in navigation order. */
 export const VIDEO_MODULES: readonly LibraryModule[] = NAV_ORDER_MODULES.filter(

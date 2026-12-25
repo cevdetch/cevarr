@@ -60,9 +60,11 @@ const GROUP_LABELS: Record<NavGroup, string> = {
   system: "System",
 };
 
-const LIBRARY_PATHS: readonly string[] = LIBRARY_MODULES.map(
-  (module) => libraryFor(module).basePath,
-);
+const LIBRARY_PATHS: readonly string[] = [
+  ...LIBRARY_MODULES.map((module) => libraryFor(module).basePath),
+  // One entry for both book libraries.
+  "/books",
+];
 
 const moduleNavigation = new WeakMap<SettingsService, readonly NavEntry[]>();
 
@@ -101,6 +103,9 @@ function moduleIcon(entry: NavEntry): string {
   }
   if (value.includes("jellyfin") || value.includes("audiobookshelf")) {
     return "server";
+  }
+  if (value.includes("book")) {
+    return "books";
   }
   return "movies";
 }

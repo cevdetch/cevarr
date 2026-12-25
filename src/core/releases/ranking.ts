@@ -78,7 +78,7 @@ function compareRanked(left: RankedRelease, right: RankedRelease, options: Ranki
 
 export function rankRelease(release: Release, options: RankingOptions): RankedRelease {
   const { profile, originalLanguage, blocklistedTitles } = options;
-  const parsed = parseReleaseFor(profile.mediaType, release.title);
+  const parsed = parseReleaseFor(profile.mediaType, release.title, release);
   const quality = qualityOfParsed(parsed);
   const audio = audioStanding(
     { languages: profile.languages, original: originalLanguage },

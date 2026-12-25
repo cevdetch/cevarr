@@ -1,7 +1,12 @@
+/* eslint-disable import/max-dependencies -- every library's matching meets here */
+import type { BooksRepository, StoredBookFacts } from "../books/repository";
 import type { Release } from "../indexers/types";
 import { isLibraryModule, libraryFor, type LibraryModule } from "../libraries";
 import type { ItemRow, LibraryRepository } from "../library/repository";
 import type { MusicRepository } from "../music/repository";
+import { bookSearchQueries, matchBookRelease } from "./books";
+// eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
+import type { BookFacts } from "./books";
 import { matchRelease, matchReplacement, matchSeasonPack, judgeTitle } from "./matcher";
 import { otherTitles } from "./other-titles";
 import { parseRelease } from "./parser";
@@ -14,7 +19,7 @@ export interface Refusal {
   readonly unsure: boolean;
 }
 
-/** How the releases of every library are told apart. Album data is read once per matcher. */
+/** How the releases of every library are told apart. Album and book data is read once per matcher. */
 export interface ReleaseMatcher {
   readonly find: (
     release: Release,
@@ -49,9 +54,32 @@ function isAudio(item: ItemRow): boolean {
   return isLibraryModule(item.module) && libraryFor(item.module).media === "audio";
 }
 
+/** An ebook or an audiobook. */
+function isBook(item: ItemRow): boolean {
+  if (!isLibraryModule(item.module)) {
+    return false;
+  }
+  const { media } = libraryFor(item.module);
+  return media === "text" || media === "speech";
+}
+
 /** A video search: the title, then the year or what names a part of it. */
 export function videoQuery(title: string, suffix: string): string {
   return `${title} ${suffix}`.trimEnd();
+}
+
+function toBookFacts(stored: StoredBookFacts): BookFacts {
+  const { otherTitles: translations, otherWorks, series, ...rest } = stored;
+  const position = Number(series?.position ?? Number.NaN);
+  return {
+    ...rest,
+    otherLanguageTitles: translations,
+    otherTitles: otherWorks,
+    series:
+      series === null
+        ? null
+        : { name: series.name, position: Number.isFinite(position) ? position : null },
+  };
 }
 
 function withTitle(item: ItemRow, title: string): ItemRow {
@@ -62,8 +90,10 @@ export function createReleaseMatcher(sources: {
   readonly music: MusicRepository;
   readonly library: LibraryRepository;
   readonly releases: ReleasesRepository;
+  readonly books: Pick<BooksRepository, "bookFacts">;
 }): ReleaseMatcher {
   const { music } = sources;
+  const bookFacts = new Map<number, BookFacts | null>();
   const aliases = new WeakMap<readonly ItemRow[], readonly ItemRow[]>();
   const facts = new Map<number, AlbumFacts | null>();
 
@@ -80,6 +110,32 @@ export function createReleaseMatcher(sources: {
   function matchAlbum(item: ItemRow, release: Release): MusicMatch {
     const album = factsOf(item);
     return album === null ? UNKNOWN_ALBUM : matchMusicRelease(release.title, album);
+  }
+
+  function factsOfBook(item: ItemRow): BookFacts | null {
+    const known = bookFacts.get(item.id);
+    if (known !== undefined) {
+      return known;
+    }
+    const stored = sources.books.bookFacts(item.id);
+    const read = stored === null ? null : toBookFacts(stored);
+    bookFacts.set(item.id, read);
+    return read;
+  }
+
+  function bookRefusal(item: ItemRow, release: Release): Refusal | null {
+    const book = factsOfBook(item);
+    if (book === null) {
+      return { reason: "The book is not known.", unsure: false };
+    }
+    const { title, size, categories = [] } = release;
+    const { verdict, reason } = matchBookRelease({ title, size, categories }, book);
+    return verdict === "match" ? null : { reason: reason ?? "", unsure: verdict === "unsure" };
+  }
+
+  /** Only a sure match is taken without a person. */
+  function isSureBook(item: ItemRow, release: Release): boolean {
+    return bookRefusal(item, release) === null;
   }
 
   /** The items once more under each of their other titles. */
@@ -143,8 +199,12 @@ export function createReleaseMatcher(sources: {
 
   return {
     find: (release, candidates, module): ItemRow | null => {
-      if (libraryFor(module).media === "video") {
+      const { media } = libraryFor(module);
+      if (media === "video") {
         return findVideo(release, candidates, module);
+      }
+      if (media !== "audio") {
+        return candidates.find((item) => isSureBook(item, release)) ?? null;
       }
       let found: ItemRow | null = null;
       for (const item of candidates) {
@@ -157,20 +217,38 @@ export function createReleaseMatcher(sources: {
       }
       return found;
     },
-    replaces: (item, currentTitle, release): boolean =>
-      isAudio(item)
+    replaces: (item, currentTitle, release): boolean => {
+      if (isBook(item)) {
+        return isSureBook(item, release);
+      }
+      return isAudio(item)
         ? matchAlbum(item, release).matches
         : [item, ...aliasesOf([item])].some((entry) =>
             matchReplacement(entry, currentTitle, release),
-          ),
-    names: (item, release): boolean =>
-      isLibraryModule(item.module) &&
-      (findVideo(release, [item], item.module) !== null ||
-        (item.module === "tv" && matchSeasonPack(release, [item, ...aliasesOf([item])]) !== null)),
-    refusal: (item, release): Refusal | null =>
-      isAudio(item) ? albumRefusal(item, release) : videoRefusal(item, release),
+          );
+    },
+    names: (item, release): boolean => {
+      if (isBook(item)) {
+        return isSureBook(item, release);
+      }
+      return (
+        isLibraryModule(item.module) &&
+        (findVideo(release, [item], item.module) !== null ||
+          (item.module === "tv" && matchSeasonPack(release, [item, ...aliasesOf([item])]) !== null))
+      );
+    },
+    refusal: (item, release): Refusal | null => {
+      if (isBook(item)) {
+        return bookRefusal(item, release);
+      }
+      return isAudio(item) ? albumRefusal(item, release) : videoRefusal(item, release);
+    },
     yearFits: (item, release): boolean => !isAudio(item) || matchAlbum(item, release).yearFits,
     queries: (item, about): readonly string[] => {
+      const book = isBook(item) ? factsOfBook(item) : null;
+      if (book !== null) {
+        return bookSearchQueries(book);
+      }
       const album = isAudio(item) ? factsOf(item) : null;
       if (album !== null) {
         return musicSearchQueries(album);

@@ -1,13 +1,6 @@
 import { toLanguageCode } from "../languages";
-import {
-  createJsonSource,
-  isObject,
-  optionalList,
-  strings,
-  text,
-  type JsonSourceOptions,
-  type Payload,
-} from "./json-source";
+import { createJsonSource, isObject, optionalList, strings, text } from "./json-source";
+import type { JsonSourceOptions, Payload } from "./json-source";
 import type { RunOptions } from "./request-queue";
 
 const BASE_URL = "https://openlibrary.org";
@@ -92,6 +85,8 @@ export interface OpenLibraryClient {
   ) => Promise<WorkHit[]>;
   readonly searchAuthors: (name: string, options?: RunOptions) => Promise<AuthorHit[]>;
   readonly getWork: (id: string, options?: RunOptions) => Promise<Work>;
+  /** The work as a search lists it, with its authors' names and first year. */
+  readonly findWork: (id: string, options?: RunOptions) => Promise<WorkHit | null>;
   readonly listEditions: (workId: string, options?: LimitedOptions) => Promise<WorkEdition[]>;
   /** The works with the most editions first. */
   readonly listAuthorWorks: (authorId: string, options?: LimitedOptions) => Promise<AuthorWorks>;
@@ -253,6 +248,11 @@ export function createOpenLibraryClient(options: JsonSourceOptions): OpenLibrary
     getWork: async (workId, runOptions): Promise<Work> => {
       const payload = await get(`/works/${encodeURIComponent(workId)}.json`, runOptions);
       return readWork(payload);
+    },
+
+    findWork: async (workId, runOptions): Promise<WorkHit | null> => {
+      const found = await search({ q: `key:"/works/${workId}"`, limit: "1" }, runOptions);
+      return found.works.find((work) => work.id === workId) ?? null;
     },
 
     listEditions: async (workId, runOptions): Promise<WorkEdition[]> => {

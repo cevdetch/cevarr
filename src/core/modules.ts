@@ -15,6 +15,7 @@ import type {
   SettingsService,
   TvdbClient,
 } from "./index";
+import type { BookSources } from "./books/client";
 import type { CoverArt } from "./metadata/cover-art";
 import type { MusicBrainzClient } from "./metadata/musicbrainz";
 import type { LibraryDefinition } from "./libraries";
@@ -97,6 +98,8 @@ export interface ModuleContext {
   /** The sources of the music module; optional so fakes stay small. */
   readonly musicbrainz?: MusicBrainzClient;
   readonly coverArt?: CoverArt;
+  /** The sources of the books module; optional so fakes stay small. */
+  readonly bookSources?: BookSources;
   readonly library: LibraryRepository;
   readonly indexers: IndexerRegistry;
   readonly releases: ReleasesRepository;
@@ -160,6 +163,23 @@ export type MusicDeps = Pick<
   | "importPipeline"
   | "musicbrainz"
   | "coverArt"
+  | "publish"
+>;
+
+export type BooksDeps = Pick<
+  ModuleContext,
+  | "db"
+  | "logger"
+  | "settings"
+  | "library"
+  | "indexers"
+  | "releases"
+  | "downloads"
+  | "downloadsService"
+  | "seenReleases"
+  | "grabDecision"
+  | "importPipeline"
+  | "bookSources"
   | "publish"
 >;
 

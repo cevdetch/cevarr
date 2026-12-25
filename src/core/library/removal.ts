@@ -3,7 +3,8 @@ import { readdirSync, rmdirSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import type { DownloadService } from "../downloads/service";
 import { createMediaFilesRepository } from "../import/repository";
-import { libraryFor, type LibraryModule } from "../libraries";
+import { libraryFor } from "../libraries";
+import type { LibraryDefinition, LibraryModule } from "../libraries";
 import type { PublishEvent } from "../modules";
 import { registerSnapshot } from "../undo";
 import { removeRows } from "../removed-rows";
@@ -53,6 +54,53 @@ function removeAlbumFolder(folder: string): void {
   }
 }
 
+/** What the import writes beside the files of a book. */
+const BOOK_SIDECAR = /^(?:cover\.\w+|metadata\.opf)$/u;
+
+/**
+ * Removes a book folder with nothing but its sidecars left, after any disc
+ * folders in it, and then the series and author folders that are empty.
+ */
+function removeBookFolder(folder: string, root: string): void {
+  let current = folder;
+  let sidecarsTaken = false;
+  try {
+    while (path.relative(root, current) !== "" && !path.relative(root, current).startsWith("..")) {
+      const names = readdirSync(current);
+      if (names.length > 0) {
+        // Only the book's own folder has them to take.
+        if (sidecarsTaken || !names.every((name) => BOOK_SIDECAR.test(name))) {
+          return;
+        }
+        for (const name of names) {
+          unlinkSync(path.join(current, name));
+        }
+        sidecarsTaken = true;
+      }
+      rmdirSync(current);
+      current = path.dirname(current);
+    }
+  } catch {
+    // The folder is gone or still in use.
+  }
+}
+
+/** Removes the folders that only held these files of an album or a book. */
+function removeFolders(
+  media: LibraryDefinition["media"],
+  files: readonly string[],
+  root: string | null,
+): void {
+  for (const folder of new Set(files.map((file) => path.dirname(file)))) {
+    if (media === "audio") {
+      removeAlbumFolder(folder);
+    } else if (media === "text" || media === "speech") {
+      // Without the root folder nothing above the files is touched but their own folder.
+      removeBookFolder(folder, root ?? path.dirname(folder));
+    }
+  }
+}
+
 /** Removes an item of a library; null when the library has no such item. */
 export async function removeItem(
   deps: RemoveItemDeps,
@@ -77,11 +125,8 @@ export async function removeItem(
     for (const file of paths) {
       unlinkIfThere(file);
     }
-    if (definition.media === "audio") {
-      for (const folder of new Set(paths.map((file) => path.dirname(file)))) {
-        removeAlbumFolder(folder);
-      }
-    }
+    const root = library.findRootFolders(module).find(({ id }) => id === item.rootFolderId);
+    removeFolders(definition.media, paths, root?.path ?? null);
   }
 
   const removed = removeRows(db, "items", itemId);

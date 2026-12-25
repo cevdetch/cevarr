@@ -1,4 +1,7 @@
-import { libraryFor, type LibraryDefinition, type LibraryModule } from "../libraries";
+import type { Release } from "../indexers/types";
+import { libraryFor } from "../libraries";
+import type { LibraryDefinition, LibraryModule } from "../libraries";
+import { AUDIOBOOK_QUALITIES, EBOOK_QUALITIES, parseBookQuality, parseBookRelease } from "./books";
 import { MUSIC_QUALITIES, parseMusicQuality } from "./music-quality";
 import { parseMusicRelease } from "./music-title";
 import { parseQuality, parseRelease } from "./parser";
@@ -20,13 +23,23 @@ const VIDEO_QUALITIES: readonly Quality[] = [
   ...pair("480p", LOW),
 ];
 
+/** What an indexer says besides the title. A book release can need it to be read. */
+export type ReleaseDetails = Pick<Release, "size" | "categories">;
+
 export interface MediaRules {
   /** Reads a release title. */
-  readonly parseRelease: (title: string) => ParsedRelease;
+  readonly parseRelease: (title: string, details?: ReleaseDetails) => ParsedRelease;
   /** Reads a stored quality of a file in the library. */
   readonly parseQuality: (quality: string) => Quality | null;
   /** Every quality of this media, best first. */
   readonly qualities: readonly Quality[];
+}
+
+function readBook(title: string, details?: ReleaseDetails): ParsedRelease {
+  return parseBookRelease(title, {
+    size: details?.size ?? 0,
+    categories: details?.categories ?? [],
+  });
 }
 
 const MEDIA_RULES: Readonly<Record<LibraryDefinition["media"], MediaRules>> = {
@@ -36,6 +49,12 @@ const MEDIA_RULES: Readonly<Record<LibraryDefinition["media"], MediaRules>> = {
     parseQuality: parseMusicQuality,
     qualities: MUSIC_QUALITIES,
   },
+  text: { parseRelease: readBook, parseQuality: parseBookQuality, qualities: EBOOK_QUALITIES },
+  speech: {
+    parseRelease: readBook,
+    parseQuality: parseBookQuality,
+    qualities: AUDIOBOOK_QUALITIES,
+  },
 };
 
 export function rulesFor(module: LibraryModule): MediaRules {
@@ -43,8 +62,12 @@ export function rulesFor(module: LibraryModule): MediaRules {
 }
 
 /** Reads a release title the way the library's media is named. */
-export function parseReleaseFor(module: LibraryModule, title: string): ParsedRelease {
-  return rulesFor(module).parseRelease(title);
+export function parseReleaseFor(
+  module: LibraryModule,
+  title: string,
+  details?: ReleaseDetails,
+): ParsedRelease {
+  return rulesFor(module).parseRelease(title, details);
 }
 
 /** Reads a stored quality of a file in the library. */

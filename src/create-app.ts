@@ -31,6 +31,7 @@ import { indexersHealth, jobsCleanup, sessionsCleanup } from "./core/job-handler
 import { LIBRARY_MODULES, libraryFor } from "./core/libraries";
 import { createCoverArt } from "./core/metadata/cover-art";
 import { createMusicBrainz } from "./core/music/client";
+import { createBookSources } from "./core/books/client";
 import { createAlbumImporter } from "./core/import/audio/album";
 import { createMusicRepository } from "./core/music/repository";
 import { ALL_MODULES } from "./modules";
@@ -93,6 +94,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   const tvdb = createTvdbClient({ db, settings, logger });
   const musicbrainz = createMusicBrainz({ settings, version });
   const coverArt = createCoverArt({ directory: path.join(config.dataDir, "covers") });
+  const bookSources = createBookSources({ settings, version });
   const library = createLibraryRepository(db);
   const indexers = createIndexerRegistry(db, logger, settings);
   const releases = createReleasesRepository(db);
@@ -235,6 +237,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     tvdb,
     musicbrainz,
     coverArt,
+    bookSources,
     library,
     indexers,
     releases,

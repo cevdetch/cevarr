@@ -42,6 +42,16 @@ const WORDS: Record<
     search: "Radiohead OK Computer FLAC",
     path: "/downloads/Radiohead - OK Computer (1997) [FLAC]",
   },
+  ebooks: {
+    back: "ebooks",
+    search: "Andy Weir Project Hail Mary EPUB",
+    path: "/downloads/Andy Weir - Project Hail Mary (2021).epub",
+  },
+  audiobooks: {
+    back: "audiobooks",
+    search: "Andy Weir Project Hail Mary M4B",
+    path: "/downloads/Andy Weir - Project Hail Mary (2021) [M4B]",
+  },
 };
 
 const FILTER_LABELS: Record<string, string> = {
@@ -195,6 +205,8 @@ export interface LibraryListPageOptions {
   readonly itemLabelPlural: string;
   /** The add button, when it is not "Add a" and the item. */
   readonly addLabel?: string;
+  /** False where the library has no add page; the button is left out. */
+  readonly addable?: boolean;
   /** Links shown above the list. */
   readonly tabs?: string;
   readonly module: LibraryModule;
@@ -351,10 +363,14 @@ function libraryEmptyState(options: LibraryListPageOptions, addLabel: string): s
     return emptyState({
       title: `No ${plural} yet`,
       description: `${addLabel} and Cevarr will track ${plural} against your indexers.`,
-      action: {
-        href: `/${module}/add?query=${encodeURIComponent(query)}&filter=${encodeURIComponent(filter)}`,
-        label: addLabel,
-      },
+      ...(options.addable === false
+        ? {}
+        : {
+            action: {
+              href: `/${module}/add?query=${encodeURIComponent(query)}&filter=${encodeURIComponent(filter)}`,
+              label: addLabel,
+            },
+          }),
     });
   }
   if (offset > 0 && total > 0) {
@@ -390,6 +406,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
     error,
     tabs,
     addLabel = `Add a ${itemLabel}`,
+    addable = true,
     clients,
     selected = [],
   } = options;
@@ -502,14 +519,16 @@ export function libraryListPage(options: LibraryListPageOptions): string {
             </>,
           ),
         })}
-        <div class="toolbar__actions">
-          <a
-            class="button button--primary"
-            href={`/${module}/add?query=${encodeURIComponent(query ?? "")}&filter=${encodeURIComponent(filter)}`}
-          >
-            {addLabel}
-          </a>
-        </div>
+        {addable ? (
+          <div class="toolbar__actions">
+            <a
+              class="button button--primary"
+              href={`/${module}/add?query=${encodeURIComponent(query ?? "")}&filter=${encodeURIComponent(filter)}`}
+            >
+              {addLabel}
+            </a>
+          </div>
+        ) : undefined}
       </div>
       {rows === "" || clients === undefined || noClientReason(clients) === null ? undefined : (
         <div class="mt-4">{noDownloadClientNotice(clients, NO_CLIENT_ID)}</div>

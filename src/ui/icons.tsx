@@ -13,6 +13,8 @@ const PATHS: Record<string, string> = {
     '<rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M3 15h18M8 4v5M8 15v5M16 4v5M16 15v5" />',
   music:
     '<path d="M9 18V5l11-2v13" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="17.5" cy="16" r="2.5" />',
+  books:
+    '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z" /><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5" />',
   subtitles:
     '<rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 11h4M14 11h3M7 15h7M17 15h0" />',
   settings:

@@ -13,6 +13,7 @@ import type { SettingsService } from "../settings";
 import { createMusicRepository } from "../music/repository";
 import { translateEpisode } from "./matcher";
 import { createReleaseMatcher, type ReleaseMatcher } from "./matching";
+import { createBooksRepository } from "../books/repository";
 import { namedEpisodes, seasonSpan, parseRelease } from "./parser";
 import { defaultProfileFor, effectiveDelayMinutes } from "./quality";
 import { REASON_BELOW_CUTOFF, rankReleases } from "./ranking";
@@ -286,6 +287,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
   const now = options.now ?? ((): Date => new Date());
   const wanted = createWanted({ db, settings, now, logger });
   const music = createMusicRepository(db);
+  const books = createBooksRepository(db);
 
   function profileFor(item: ItemRow): QualityProfile {
     return (
@@ -434,7 +436,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       (item) => itemId === undefined || item.id === itemId,
     );
     const blocklisted = blocklist();
-    const matcher = createReleaseMatcher({ music, library, releases });
+    const matcher = createReleaseMatcher({ music, books, library, releases });
     // Several searches for one item find the same release more than once.
     const unique = new Map(
       found.map((release) => [JSON.stringify([release.indexer, releaseGuid(release)]), release]),
@@ -502,7 +504,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     if (item === null) {
       return [];
     }
-    const matcher = createReleaseMatcher({ music, library, releases });
+    const matcher = createReleaseMatcher({ music, books, library, releases });
     const series = isByEpisode(item) ? loadSeries(library, item.id) : null;
     /** Below the cutoff is no reason to refuse what there is no file of. */
     const allowed = (entry: RankedRelease): RankedRelease =>
@@ -550,7 +552,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       return byEpisode;
     }
     const series = loadSeries(library, itemId);
-    const matcher = createReleaseMatcher({ music, library, releases });
+    const matcher = createReleaseMatcher({ music, books, library, releases });
     for (const release of found) {
       if (isMultiEpisode(release.title) || matcher.find(release, [item], item.module) === null) {
         continue;
@@ -579,7 +581,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       return null;
     }
     const excluded = new Set([...blocklist(), currentTitle, ...excludeTitles]);
-    const matcher = createReleaseMatcher({ music, library, releases });
+    const matcher = createReleaseMatcher({ music, books, library, releases });
     const ranked = rankUnder(
       item,
       found.filter(
@@ -617,7 +619,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     releasesByEpisode,
     episodesOf,
     queries: (item, about) =>
-      createReleaseMatcher({ music, library, releases }).queries(item, about),
+      createReleaseMatcher({ music, books, library, releases }).queries(item, about),
     replacement,
   };
 }
