@@ -116,6 +116,11 @@ export function queueErrorCategory(error: string | null): string {
   return connectionText(error) ?? readableError(error);
 }
 
+/** Why a download failed, in words. */
+export function failureWords(error: string | null): string {
+  return error === null || error === "" ? "No reason recorded" : queueErrorCategory(error);
+}
+
 /** How long ago a moment was, in the largest whole unit. */
 export function sinceLabel(value: string, now: number = Date.now()): string {
   const time = Date.parse(value);

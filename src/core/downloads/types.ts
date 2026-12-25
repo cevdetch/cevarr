@@ -4,6 +4,23 @@ export const IMPORT_WAITS = "The import waits:";
 /** Why a retry leaves a download as it is. */
 export const RETRY_REFUSED_REASON = "Another download for the same title is in progress.";
 
+/** "Add" when there is no client to enable. */
+function enableVerb(clients: readonly unknown[]): string {
+  return clients.length === 0 ? "Add" : "Enable";
+}
+
+/** What no enabled client means, without the way to mend it. */
+export const NO_CLIENT = "No download client is enabled, so nothing new can be downloaded.";
+
+/** Why nothing at all can be grabbed because of the download clients, else null. */
+export function noClientReason(
+  clients: readonly Pick<DownloadClientRow, "enabled">[],
+): string | null {
+  return clients.some((client) => client.enabled)
+    ? null
+    : `${NO_CLIENT} ${enableVerb(clients)} one in Settings → Download clients.`;
+}
+
 /** Why nothing can be grabbed for a download because of its clients, else null. */
 export function missingClientReason(
   clients: readonly Pick<DownloadClientRow, "id" | "enabled">[],
@@ -11,7 +28,7 @@ export function missingClientReason(
 ): string | null {
   const enable = "in Settings → Download clients, then retry.";
   if (!clients.some((client) => client.enabled)) {
-    return `no download client is enabled. Add or enable one ${enable}`;
+    return `no download client is enabled. ${enableVerb(clients)} one ${enable}`;
   }
   return clients.some((client) => client.id === downloadClientId && !client.enabled)
     ? `its download client is disabled. Enable it ${enable}`
@@ -107,7 +124,17 @@ export interface CreateHistoryInput {
   readonly data?: Record<string, unknown>;
 }
 
+/** What it takes to look up why a download failed. */
+export interface ReasonRow {
+  readonly itemId: number | null;
+  readonly releaseTitle: string;
+  readonly status: string;
+  readonly error: string | null;
+}
+
 export interface DownloadRepository {
+  /** A failed row that stored no error gets the last reason history has for it. */
+  readonly withRecordedReasons: <Row extends ReasonRow>(rows: readonly Row[]) => readonly Row[];
   readonly listDownloadClients: () => readonly DownloadClientRow[];
   readonly findDownloadClient: (id: number) => DownloadClientRow | null;
   readonly createDownloadClient: (input: CreateDownloadClientInput) => DownloadClientRow;

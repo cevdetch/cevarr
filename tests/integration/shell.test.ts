@@ -129,6 +129,10 @@ describe("shell routes", () => {
     expect(html).toContain('role="alertdialog"');
     expect(html).toContain('aria-labelledby="confirm-text"');
     expect(html).toContain('id="confirm-text"');
+    expect(html).toContain(
+      '<div class="confirm__detail" id="confirm-detail" data-confirm-body hidden',
+    );
+    expect(html).toContain('aria-describedby="confirm-detail"');
     expect(html).toContain("data-confirm-cancel");
     expect(html).toContain("data-confirm-slot");
   });

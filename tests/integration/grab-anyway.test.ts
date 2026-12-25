@@ -197,6 +197,17 @@ function rowOf(html: string, title: string): string {
   return row.split("</tr>")[0] ?? "";
 }
 
+/** The labelled facts of a question page. */
+function factsOf(html: string): Record<string, string> {
+  return Object.fromEntries(
+    [
+      ...html.matchAll(
+        /class="facts__label">(?<label>[^<]+)<\/span><span class="facts__value">(?<value>.*?)<\/span>(?=<span class="facts__label"|<\/div>)/gsu,
+      ),
+    ].map((match) => [match.groups?.["label"] ?? "", match.groups?.["value"] ?? ""]),
+  );
+}
+
 /** A series with two episodes in season 1 and one in season 2. */
 function addSeries(harness: Harness): {
   readonly itemId: number;
@@ -254,6 +265,8 @@ describe("grab anyway on the search page", () => {
     for (const html of [disabled, none]) {
       expect(html).toContain(notice);
       expect(html).toContain('href="/settings?section=download-clients"');
+      // The link says where to go, so the sentence does not.
+      expect(html).not.toContain("one in Settings");
       expect(html.split(notice)).toHaveLength(2);
       expect(html.indexOf(notice)).toBeLessThan(html.indexOf("<table"));
       expect(html).not.toContain('action="/movies/grab"');
@@ -284,7 +297,7 @@ describe("grab anyway on the search page", () => {
     expect(rowOf(html, "Two.2020")).not.toContain("<button");
     expect(html.match(/id="no-client-reason"/gu)).toHaveLength(1);
     expect(html).toContain("3 releases");
-    expect(refused.status).not.toBe(303);
+    expect(refused.headers.get("set-cookie")).toContain("error");
     expect(harness.grabbed()).toEqual([]);
   });
 
@@ -362,7 +375,12 @@ describe("grab anyway on the search page", () => {
 
     expect(rowOf(html, "One.2020")).toContain("Already grabbed");
     expect(rowOf(html, "One.2020")).not.toContain("<form");
-    expect([confirm.status, twice.status]).toEqual([409, 409]);
+    expect([confirm.status, twice.status]).toEqual([303, 303]);
+    for (const response of [confirm, twice]) {
+      expect(decodeURIComponent(response.headers.get("set-cookie") ?? "")).toContain(
+        "is already in the queue",
+      );
+    }
     expect(harness.grabbed()).toHaveLength(1);
   });
 
@@ -554,6 +572,132 @@ describe("a release that may be another title", () => {
   });
 });
 
+describe("a grab that fails", () => {
+  test("goes back to the search with the words filled in, and searches nothing", async () => {
+    const harness = boot("movies", [release("One.2020.1080p.WEB-DL")]);
+    const itemId = harness.add("One");
+    harness.db.run("UPDATE download_clients SET enabled = 0");
+
+    const response = await harness.post("/movies/grab", {
+      itemId: String(itemId),
+      title: "One.2020.1080p.WEB-DL",
+      link: LINK,
+      query: 'one "<2020>"',
+    });
+    const location = response.headers.get("location") ?? "";
+    const flash = decodeURIComponent(response.headers.get("set-cookie") ?? "");
+    const html = await harness.get(location);
+
+    expect(response.status).toBe(303);
+    expect(location).toBe(`/movies/${String(itemId)}/search?words=one+%22%3C2020%3E%22`);
+    expect(flash).toContain("One.2020.1080p.WEB-DL");
+    expect(flash).toContain("Press Search indexers to see the results again.");
+    expect(html).toContain('value="one &quot;&lt;2020&gt;&quot;"');
+    expect(harness.asked).toEqual([]);
+  });
+});
+
+/** The fields a form on the page submits, as the browser reads them. */
+function fieldsOf(html: string, action: string): Record<string, string> {
+  const form = html.split(`action="${action}"`)[1]?.split("</form>")[0] ?? "";
+  return Object.fromEntries(
+    [...form.matchAll(/<input[^>]*>/gu)].map(([input]) => {
+      const read = (name: string): string =>
+        (new RegExp(`${name}="(?<value>[^"]*)"`, "u").exec(input)?.groups?.["value"] ?? "")
+          .replaceAll("&quot;", '"')
+          .replaceAll("&#39;", "'")
+          .replaceAll("&lt;", "<")
+          .replaceAll("&gt;", ">")
+          .replaceAll("&amp;", "&");
+      return [read("name"), read("value")];
+    }),
+  );
+}
+
+describe("the Grab form of a result", () => {
+  test("sends the words searched for, so a failed grab returns with them", async () => {
+    const harness = boot("movies", [release("One.2020.1080p.WEB-DL")]);
+    const itemId = harness.add("One");
+    const words = 'one "<2020>" & more';
+    const page = await harness.get(
+      `/movies/${String(itemId)}/search?query=${encodeURIComponent(words)}`,
+    );
+    harness.db.run("UPDATE download_clients SET enabled = 0");
+
+    const response = await harness.post("/movies/grab", fieldsOf(page, "/movies/grab"));
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(
+      `/movies/${String(itemId)}/search?${new URLSearchParams({ words }).toString()}`,
+    );
+  });
+});
+
+describe("a search opened from Wanted", () => {
+  const BACK = "/wanted?kind=movies&sort=title#wanted-list";
+  const BACK_HTML = 'href="/wanted?kind=movies&amp;sort=title#wanted-list"';
+  const ENCODED = "return=%2Fwanted%3Fkind%3Dmovies%26sort%3Dtitle%23wanted-list";
+  const TITLE = "One.2020.480p.WEB-DL.x264";
+
+  test("offers the way back, and keeps it in the forms", async () => {
+    const harness = boot("movies", [release("One.2020.1080p.WEB-DL")]);
+    const itemId = harness.add("One");
+    const address = `/movies/${String(itemId)}/search?query=one&${ENCODED}`;
+
+    const html = await harness.get(address);
+    const unasked = await harness.get(`/movies/${String(itemId)}/search?${ENCODED}`);
+
+    expect(html).toContain("Back to Wanted");
+    expect(html).toContain(BACK_HTML);
+    expect(unasked).toContain("Back to Wanted");
+    expect(html.match(/name="return"/gv)).toHaveLength(2);
+  });
+
+  test("takes no other address back", async () => {
+    const harness = boot("movies", [release("One.2020.1080p.WEB-DL")]);
+    const itemId = harness.add("One");
+
+    const html = await harness.get(
+      `/movies/${String(itemId)}/search?query=one&return=https%3A%2F%2Fexample.org%2Fwanted`,
+    );
+
+    expect(html).not.toContain("Back to Wanted");
+    expect(html).not.toContain("example.org");
+    expect(html).not.toContain('name="return"');
+  });
+
+  test("keeps the way back through grab anyway", async () => {
+    const harness = boot("movies", [release(TITLE)]);
+    const itemId = harness.add("One");
+    const fields = { itemId: String(itemId), title: TITLE, link: LINK, query: "one" };
+
+    const asked = await harness.post("/movies/grab/anyway", { ...fields, return: BACK });
+    const html = await asked.text();
+    const grabbed = await harness.post("/movies/grab", { ...fields, override: "1", return: BACK });
+
+    expect(html).toContain('name="return"');
+    expect(html).toContain(`search?${ENCODED}&amp;query=one"`);
+    expect(grabbed.headers.get("location")).toBe(
+      `/movies/${String(itemId)}/search?${ENCODED}&query=one`,
+    );
+  });
+
+  test("keeps the way back when a grab fails", async () => {
+    const harness = boot("movies", [release("One.2020.1080p.WEB-DL")]);
+    const itemId = harness.add("One");
+    harness.db.run("UPDATE download_clients SET enabled = 0");
+
+    const response = await harness.post("/movies/grab", {
+      itemId: String(itemId),
+      title: "One.2020.1080p.WEB-DL",
+      link: LINK,
+      return: BACK,
+    });
+
+    expect(response.headers.get("location")).toBe(`/movies/${String(itemId)}/search?${ENCODED}`);
+  });
+});
+
 describe("confirming a grab against the profile", () => {
   test("names the release and the reason, and leads back with scope and words", async () => {
     const harness = boot("tv");
@@ -641,6 +785,91 @@ describe("confirming a grab against the profile", () => {
 
     expect(html).toContain('class="button button--ghost">Back to results</a>');
     expect(html).toContain('class="button button--primary">Grab anyway</button>');
+  });
+
+  test("shows what is known of the release, and what the profile allows", async () => {
+    const harness = boot("movies");
+    const itemId = harness.add("One");
+    const profile = harness.releases.createQualityProfile({
+      name: "Any <b>",
+      mediaType: "movies",
+      qualities: [{ resolution: "1080p", source: "WEB-DL" }],
+      codecPreference: [],
+      hdrPreference: [],
+      languages: [],
+      cutoff: 0,
+    });
+    harness.releases.setItemQualityProfile(itemId, profile.id);
+
+    const response = await harness.post("/movies/grab/anyway", {
+      itemId: String(itemId),
+      title: "One.2020.480p.WEB-DL.x264.FRENCH",
+      link: LINK,
+      size: "2147483648",
+      seeders: "0",
+      indexer: '"<b>Only</b>"',
+      published: "2026-01-02T03:04:05Z",
+    });
+    const facts = factsOf(await response.text());
+
+    expect(response.status).toBe(200);
+    expect(facts["Quality"]).toBe("480p · WEB-DL · H.264");
+    expect(facts["Size"]).toBe("2.0 GB");
+    expect(facts["Seeders"]).toBe("0");
+    expect(facts["Language"]).toBe("French");
+    expect(facts["Indexer"]).toBe("&quot;&lt;b&gt;Only&lt;/b&gt;&quot;");
+    expect(facts["Published"]).toContain('<time datetime="2026-01-02T03:04:05.000Z"');
+    expect(facts["Quality profile"]).toContain(
+      `<a href="/settings/quality-profiles/${String(profile.id)}">Any &lt;b&gt;</a>`,
+    );
+    expect(facts["Quality profile"]).toContain("1080p WEB-DL · any language");
+    // The link has a line of its own on a phone.
+    expect(facts["Quality profile"]).toContain('<span class="facts__lead">');
+    // The colon is separate, so that it can go when the name stands alone.
+    expect(facts["Quality profile"]).toContain('<span class="facts__colon">:</span></span>');
+    const styles = await Bun.file("public/css/app.css").text();
+    expect(styles).toMatch(/\.facts__colon \{\s*display: none;/u);
+    expect(facts["On disk"]).toBe("Nothing on disk yet.");
+  });
+
+  test("leaves out what is missing or cannot be true", async () => {
+    const harness = boot("movies");
+    const itemId = harness.add("One");
+    const fields = { itemId: String(itemId), title: "One.2020", link: LINK };
+
+    const bare = await harness.post("/movies/grab/anyway", fields);
+    const forged = await harness.post("/movies/grab/anyway", {
+      ...fields,
+      size: "-1",
+      seeders: "1e999",
+      published: "<script>",
+      indexer: "x".repeat(500),
+    });
+    const bareFacts = factsOf(await bare.text());
+    const forgedFacts = factsOf(await forged.text());
+
+    expect(Object.keys(bareFacts)).toEqual(["On disk", "Quality profile"]);
+    expect(Object.keys(forgedFacts)).toEqual(["Indexer", "On disk", "Quality profile"]);
+    expect(bareFacts["On disk"]).toBe("Nothing on disk yet.");
+    expect(forgedFacts["Indexer"]).toBe("x".repeat(100));
+  });
+
+  test("carries what the results show to the question", async () => {
+    const harness = boot("movies", [
+      { ...release("One.2020"), publishDate: "2026-01-02T03:04:05Z" },
+    ]);
+    const itemId = harness.add("One");
+
+    const html = await harness.get(`/movies/${String(itemId)}/search?query=one`);
+    const row = rowOf(html, "One.2020");
+    for (const field of [
+      'name="size" value="1000"',
+      'name="seeders" value="10"',
+      'name="indexer" value="Only"',
+      'name="published" value="2026-01-02T03:04:05Z"',
+    ]) {
+      expect(row).toContain(field);
+    }
   });
 
   test("turns down what cannot be overridden", async () => {

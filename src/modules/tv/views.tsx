@@ -16,11 +16,16 @@ import {
   libraryAddErrorPage,
   libraryAddPage,
   libraryListPage,
+  type LibraryListPageOptions,
   librarySectionHead,
   subtitlesCell,
 } from "../../ui/library-views";
 import { blockedImportFacts, episodeSearchNote, lastSearchFact } from "../../ui/search-outcome";
 import type { BlockedImport } from "../../core/downloads/blocked-import";
+import type { ItemDownload } from "../../core/releases/wanted";
+import { type DownloadClientRow, noClientReason } from "../../core/downloads/types";
+import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "../../ui/client-notice";
+import { downloadsBlock, SERIES_DOWNLOAD_LIMIT } from "../../ui/downloads-block";
 import type { LastSearch } from "../../core/search-outcomes";
 import { EPISODE_STATE_WORDS, type EpisodeState } from "../../core/releases/episode-state";
 import type { EpisodeDetail, SeasonDetail, UnplacedFile } from "./service";
@@ -228,6 +233,8 @@ export interface SeriesListPageItem {
   readonly quality: string | null;
   readonly mediaFileId: number | null;
   readonly missing?: number;
+  /** A failed download is still the latest word on it. */
+  readonly failed?: boolean;
 }
 
 export function seriesListPage(options: {
@@ -239,6 +246,8 @@ export function seriesListPage(options: {
   readonly limit: number;
   readonly offset: number;
   readonly error: string | null;
+  readonly clients?: LibraryListPageOptions["clients"];
+  readonly selected?: LibraryListPageOptions["selected"];
 }): string {
   return libraryListPage({
     title: options.title,
@@ -252,6 +261,8 @@ export function seriesListPage(options: {
     limit: options.limit,
     offset: options.offset,
     error: options.error,
+    clients: options.clients,
+    selected: options.selected,
   });
 }
 
@@ -406,6 +417,7 @@ function monitorForm(options: {
 function searchAndGrabForm(
   itemId: number,
   scope: { readonly name: "season" | "episode"; readonly value: number; readonly spoken: string },
+  noClient: boolean,
 ): string {
   return asString(
     <form method="post" action={`/tv/${String(itemId)}/auto-search`} class="inline-form">
@@ -414,6 +426,7 @@ function searchAndGrabForm(
         type="submit"
         class="button button--small"
         aria-label={`Search and grab ${scope.spoken}`}
+        {...withoutClient(noClient)}
       >
         Search and grab
       </button>
@@ -429,6 +442,8 @@ interface ListedSeries {
   readonly timezone: string;
   /** Every episode with its numbering, by id: what a search calls it. */
   readonly numbered: ReadonlyMap<number, EpisodeRow>;
+  /** No download client is enabled, so nothing can be searched and grabbed. */
+  readonly noClient: boolean;
 }
 
 /** The manual search of one season or episode of a series, with the words naming it. */
@@ -485,7 +500,11 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
       </td>
       <td class="table__actions episodes__action">
         {episode.state === "missing"
-          ? searchAndGrabForm(item.id, { name: "episode", value: episode.id, spoken: code })
+          ? searchAndGrabForm(
+              item.id,
+              { name: "episode", value: episode.id, spoken: code },
+              series.noClient,
+            )
           : undefined}
         <a
           class="button button--small"
@@ -516,12 +535,25 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
   );
 }
 
-export function seasonCounts({ episodes, onDiskCount, missingCount }: SeasonDetail): string {
+/** The states counted after what is on disk, in the order they are named. */
+const NOT_ON_DISK: readonly EpisodeState[] = [
+  "missing",
+  "downloading",
+  "notYetAired",
+  "notMonitored",
+  "noAirDate",
+  "unknown",
+];
+
+export function seasonCounts({ episodes, onDiskCount }: SeasonDetail): string {
   if (episodes.length === 0) {
     return "No episodes recorded";
   }
-  const onDisk = `${String(onDiskCount)} of ${String(episodes.length)} on disk`;
-  return missingCount === 0 ? onDisk : `${onDisk}, ${String(missingCount)} missing`;
+  const rest = NOT_ON_DISK.flatMap((state) => {
+    const count = episodes.filter((episode) => episode.state === state).length;
+    return count === 0 ? [] : [`${String(count)} ${EPISODE_STATE_WORDS[state].toLowerCase()}`];
+  });
+  return [`${String(onDiskCount)} of ${String(episodes.length)} on disk`, ...rest].join(", ");
 }
 
 /** The form is outside the details so that no control sits inside the summary. */
@@ -614,7 +646,11 @@ function seasonBlock(series: ListedSeries, season: SeasonDetail, open: boolean):
     <div class="season" id={`season-${String(season.id)}`}>
       <div class="season__actions">
         {season.missingCount > 0
-          ? searchAndGrabForm(item.id, { name: "season", value: season.id, spoken })
+          ? searchAndGrabForm(
+              item.id,
+              { name: "season", value: season.id, spoken },
+              series.noClient,
+            )
           : undefined}
         <a
           class="button button--small"
@@ -669,6 +705,51 @@ function seasonBlock(series: ListedSeries, season: SeasonDetail, open: boolean):
   );
 }
 
+/** How many episodes are missing, linking to the first of them in broadcast order. */
+function missingLine(seasons: readonly SeasonDetail[]): string | undefined {
+  const missing = seasons.flatMap((season) =>
+    season.episodes
+      .filter((episode) => episode.state === "missing")
+      .map(({ id, episodeNumber }) => ({
+        id,
+        code: episodeCode(season.seasonNumber, episodeNumber),
+      })),
+  );
+  const [first] = missing;
+  if (first === undefined) {
+    return undefined;
+  }
+  return asString(
+    <p class="series-missing">
+      <a href={`#episode-${String(first.id)}`}>
+        {String(missing.length)}
+        {missing.length > 1 ? " missing, first " : " missing: "}
+        {first.code}
+      </a>
+    </p>,
+  );
+}
+
+/** A long series gets a link to each season. */
+function seasonJumps(seasons: readonly SeasonDetail[]): string | undefined {
+  if (seasons.length <= 5) {
+    return undefined;
+  }
+  return asString(
+    <nav class="season-jumps" aria-label="Jump to season">
+      {seasons
+        .map(({ id, seasonNumber }) =>
+          asString(
+            <a class="button button--small" href={`#season-${String(id)}`}>
+              {seasonNumber === 0 ? "Specials" : `S${String(seasonNumber).padStart(2, "0")}`}
+            </a>,
+          ),
+        )
+        .join("")}
+    </nav>,
+  );
+}
+
 export function seriesDetailPage(options: {
   readonly detail: SeriesDetailPage;
   readonly error: string | null;
@@ -684,21 +765,30 @@ export function seriesDetailPage(options: {
   /** The episodes of the series as stored, with their numbering. */
   readonly episodes: readonly EpisodeRow[];
   readonly blocked: readonly BlockedImport[];
+  readonly downloads: readonly ItemDownload[];
+  readonly clients: readonly Pick<DownloadClientRow, "enabled">[];
 }): string {
-  const { detail, error, subtitles = false, timezone } = options;
+  const { detail, error, subtitles = false, timezone, downloads, clients } = options;
+  const noClient = noClientReason(clients) !== null;
   const { item, series, seasons, qualityProfile, mediaFiles, history } = detail;
 
   const listed = {
     item,
     searches: options.episodeSearches,
     timezone,
+    noClient,
     numbered: new Map(options.episodes.map((episode) => [episode.id, episode])),
   };
   // One episode downloading does not make the rest any less missing.
   const missing = seasons.some((season) => season.missingCount > 0);
   // After a search for single episodes only, their rows say what it came to.
   const searchShown = options.lastSearch !== null || options.episodeSearches.size === 0;
-  const seasonList = seasons
+  // Newest first, with specials last.
+  const listedSeasons = [
+    ...seasons.filter((season) => season.seasonNumber !== 0).toReversed(),
+    ...seasons.filter((season) => season.seasonNumber === 0),
+  ];
+  const seasonList = listedSeasons
     .map((season) => seasonBlock(listed, season, season.open || season.id === options.openSeasonId))
     .join("");
 
@@ -724,7 +814,7 @@ export function seriesDetailPage(options: {
               )}
               {escapeHtml(historyDetails(event, item.title, options.clientNames))}
               <details>
-                <summary>Raw data</summary>
+                <summary>Technical details</summary>
                 {escapeHtml(rawEventData(event.data))}
               </details>
             </div>
@@ -738,6 +828,7 @@ export function seriesDetailPage(options: {
 
   return asString(
     <>
+      {noDownloadClientNotice(clients, NO_CLIENT_ID)}
       <article class="detail">
         <div class="detail__body">
           {error === null ? undefined : (
@@ -745,12 +836,13 @@ export function seriesDetailPage(options: {
               {escapeHtml(error)}
             </p>
           )}
+          {missingLine(seasons)}
           <p class="detail__overview">
             {escapeHtml(item.overview === "" ? "No overview recorded." : item.overview)}
           </p>
           <div class="detail__actions">
             <form method="post" action={`/tv/${String(item.id)}/auto-search`}>
-              <button type="submit" class="button button--primary">
+              <button type="submit" class="button button--primary" {...withoutClient(noClient)}>
                 Search and grab
               </button>
             </form>
@@ -773,12 +865,15 @@ export function seriesDetailPage(options: {
               Delete
             </a>
           </div>
+          {downloadsBlock(downloads, SERIES_DOWNLOAD_LIMIT)}
         </div>
         <div class="card card--quiet">
           <div class="facts">
             <span class="facts__label">Status</span>
             <span class="facts__value">{badge(item.status)}</span>
-            {missing && searchShown ? lastSearchFact(options.lastSearch, timezone) : undefined}
+            {missing && searchShown
+              ? lastSearchFact(options.lastSearch, timezone, downloads.length > 0)
+              : undefined}
             {blockedImportFacts(options.blocked, `/tv/${String(item.id)}/import`)}
             <span class="facts__label">Monitoring</span>
             <span class="facts__value">{item.monitor ? "Monitored" : "Unmonitored"}</span>
@@ -794,7 +889,7 @@ export function seriesDetailPage(options: {
             </span>
             <span class="facts__label">Provider</span>
             <span class="facts__value mono">
-              {escapeHtml(item.provider)} / {escapeHtml(item.providerId)}
+              {escapeHtml(item.provider.toUpperCase())} {escapeHtml(item.providerId)}
             </span>
           </div>
         </div>
@@ -805,6 +900,7 @@ export function seriesDetailPage(options: {
           ? undefined
           : unplacedNotice(item.id, detail.unplacedFiles)}
         {detail.asideFiles.length === 0 ? undefined : asideList(item.id, detail.asideFiles)}
+        {seasonJumps(listedSeasons)}
         {seasonList === ""
           ? emptyState({
               title: "No seasons",

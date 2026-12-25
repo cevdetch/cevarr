@@ -742,8 +742,8 @@
   .auth__footer {
     text-align: center;
     font-family: var(--font-mono);
-    font-size: var(--text-2xs);
-    letter-spacing: 0.08em;
+    font-size: var(--text-xs);
+    letter-spacing: normal;
     color: var(--color-text-subtle);
   }
 
@@ -1516,7 +1516,7 @@
   }
 
   .form__hint {
-    max-width: 62ch;
+    max-width: 52ch;
     font-size: var(--text-xs);
     color: var(--color-text-muted);
   }
@@ -1540,6 +1540,22 @@
     gap: var(--space-2);
   }
 
+  /* Stays at the bottom of the screen while the form is longer than it. */
+  .form__actions--sticky {
+    position: sticky;
+    bottom: 0;
+    z-index: calc(var(--z-sticky) - 1);
+    padding: var(--space-3) 0 max(var(--space-3), env(safe-area-inset-bottom));
+    background: var(--color-surface);
+    border-top: 1px solid var(--color-border);
+  }
+
+  /* A field that takes focus is scrolled clear of both bars. */
+  html:has(.form__actions--sticky) {
+    scroll-padding-top: calc(var(--topbar-height) + var(--space-4));
+    scroll-padding-bottom: 6rem;
+  }
+
   .order {
     container-type: inline-size;
     display: flex;
@@ -1555,8 +1571,8 @@
 
   .order__row {
     display: grid;
-    grid-template-columns: 2ch minmax(0, 1fr) auto auto;
-    grid-template-areas: "number name delay buttons";
+    grid-template-columns: 2ch minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "number name cutoff delay buttons";
     align-items: center;
     gap: var(--space-2) var(--space-3);
     padding: var(--space-2) 0;
@@ -1573,6 +1589,32 @@
   .order__name {
     grid-area: name;
     overflow-wrap: anywhere;
+  }
+
+  .order__cutoff {
+    grid-area: cutoff;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+    cursor: pointer;
+  }
+
+  .order__cutoff:has(:checked) {
+    font-weight: 640;
+    color: var(--color-text);
+  }
+
+  .order__more summary {
+    cursor: pointer;
+  }
+
+  .order__group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
   }
 
   .order__delay {
@@ -1649,13 +1691,25 @@
     overflow-wrap: anywhere;
   }
 
-  @container (max-width: 560px) {
+  @container (max-width: 720px) {
     .order__row {
       grid-template-columns: 2ch minmax(0, 1fr);
       grid-template-areas:
         "number name"
+        ". cutoff"
         ". delay"
         ". buttons";
+    }
+  }
+
+  @media (max-width: 760px) {
+    .order__cutoff,
+    .order__more summary {
+      min-height: 44px;
+    }
+
+    .order__more summary {
+      line-height: 44px;
     }
   }
 
@@ -1693,38 +1747,28 @@
     gap: var(--space-2);
   }
 
-  .queue__help {
-    display: none;
-  }
-
   .queue__help summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
     cursor: pointer;
   }
 
+  .queue__help summary::before {
+    content: "▸";
+  }
+
+  .queue__help[open] summary::before {
+    content: "▾";
+  }
+
+  .queue__help ul {
+    padding-left: var(--space-5);
+    list-style: disc;
+  }
+
   @media (max-width: 760px) {
-    .queue__help {
-      display: block;
-    }
-
-    .queue__help summary {
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-      min-height: 44px;
-    }
-
-    .queue__help summary::before {
-      content: "▸";
-    }
-
-    .queue__help[open] summary::before {
-      content: "▾";
-    }
-
-    .queue__help-wide {
-      display: none;
-    }
-
     .queue-bulk__controls {
       flex-wrap: nowrap;
     }
@@ -1754,6 +1798,28 @@
     font-size: var(--text-sm);
     color: var(--color-text);
     overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+
+  .confirm__text--heading {
+    font-size: var(--text-base);
+    font-weight: 640;
+  }
+
+  .confirm__detail {
+    display: grid;
+    gap: var(--space-3);
+    margin-top: var(--space-4);
+    font-size: var(--text-sm);
+    color: var(--color-text-muted);
+  }
+
+  .confirm__detail[hidden] {
+    display: none;
+  }
+
+  .confirm__detail .release-name {
+    color: var(--color-text);
   }
 
   .confirm .button {
@@ -1877,6 +1943,29 @@
 
   .table__actions {
     white-space: nowrap;
+  }
+
+  .table__actions .queue__reason {
+    max-width: 16rem;
+    margin-top: var(--space-1);
+    white-space: normal;
+  }
+
+  .table tbody td a.table__failed {
+    display: flex;
+    align-items: center;
+    width: fit-content;
+    margin-top: var(--space-1);
+  }
+
+  @media (max-width: 760px) {
+    .table tbody td a.table__failed {
+      min-height: 44px;
+    }
+
+    .js .table-wrap--library td:has(> .table__failed) {
+      flex-wrap: wrap;
+    }
   }
 
   .table--plain th {
@@ -2144,6 +2233,140 @@
 
     .js .table.table--details th.table__detail {
       display: block;
+    }
+  }
+
+  .history__fold {
+    display: none;
+  }
+
+  /* One compact entry per event: what and when, the title, a line of detail. */
+  @media (max-width: 640px) {
+    .table.history-table,
+    .table.history-table :is(tbody, tr, td) {
+      display: block;
+    }
+
+    .history-table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .table.history-table tr {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-areas:
+        "event when"
+        "item item"
+        "detail detail";
+      align-items: center;
+      column-gap: var(--space-2);
+      margin: 0;
+      padding: var(--space-2) 0;
+      background: none;
+      border: 0;
+      border-bottom: 1px solid var(--color-border);
+      border-radius: 0;
+    }
+
+    .table.history-table td {
+      min-width: 0;
+      padding: 0;
+      border: 0;
+    }
+
+    /* Without the column names that stacked tables show. */
+    .table.history-table td::before {
+      content: none;
+    }
+
+    .table.history-table td[colspan] {
+      grid-column: 1 / -1;
+    }
+
+    .history__event {
+      grid-area: event;
+    }
+
+    .history__when {
+      grid-area: when;
+      justify-self: end;
+      font-size: var(--text-xs);
+      color: var(--color-text-muted);
+    }
+
+    /* The link also covers the line above it, which gives it a full touch target. */
+    .table.history-table td.table__item {
+      grid-area: item;
+      position: relative;
+      line-height: 24px;
+      white-space: nowrap;
+    }
+
+    .table.history-table .table__item a {
+      display: block;
+      min-height: 24px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .table.history-table .table__item a::after {
+      content: "";
+      position: absolute;
+      inset: -22px 0 0;
+    }
+
+    .history__detail {
+      grid-area: detail;
+    }
+
+    .history__full {
+      display: none;
+    }
+
+    .history__fold {
+      display: block;
+    }
+
+    .history__fold summary {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      cursor: pointer;
+    }
+
+    .history__fold summary::before {
+      content: "▸";
+    }
+
+    .history__fold[open] summary::before {
+      content: "▾";
+    }
+
+    .history__line {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .history__fold[open] .history__line {
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+
+    .history__detail .table__long {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .history__detail .history__full {
+      display: none;
     }
   }
 
@@ -2444,6 +2667,30 @@
     margin-bottom: var(--space-4);
     padding-inline: var(--space-4);
     color: var(--color-text-muted);
+  }
+
+  .series-missing a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    color: var(--color-warning);
+    font-weight: 600;
+    text-decoration: underline;
+    overflow-wrap: anywhere;
+  }
+
+  .season-jumps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+  }
+
+  @media (max-width: 760px) {
+    .season-jumps .button {
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+    }
   }
 
   .link-choices {
@@ -2761,6 +3008,10 @@
 
   .text-muted {
     color: var(--color-text-muted);
+  }
+
+  p.text-muted {
+    max-width: 52ch;
   }
 
   .flash {
@@ -3137,16 +3388,34 @@
     box-shadow: var(--shadow-sm);
   }
 
-  /* Two, four or eight across, so that eight frames fill whole rows. */
+  /* One row: as many frames as fit, the rest are left out. */
   .roll__strip {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-3);
   }
 
+  .roll__frame:nth-child(n + 3) {
+    display: none;
+  }
+
   @media (min-width: 600px) {
     .roll__strip {
       grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .roll__frame:nth-child(-n + 4) {
+      display: flex;
+    }
+  }
+
+  @media (min-width: 1280px) {
+    .roll__strip {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    .roll__frame:nth-child(-n + 6) {
+      display: flex;
     }
   }
 
@@ -3154,13 +3423,16 @@
     .roll__strip {
       grid-template-columns: repeat(8, minmax(0, 1fr));
     }
+
+    .roll__frame:nth-child(-n + 8) {
+      display: flex;
+    }
   }
 
   .roll__frame {
     position: relative;
     display: flex;
     flex-direction: column;
-    min-height: 172px;
     padding: var(--space-3);
     color: var(--color-text);
     text-decoration: none;
@@ -3239,14 +3511,15 @@
 
   .roll__title {
     display: -webkit-box;
-    margin: var(--space-4) 0 var(--space-2);
+    margin: var(--space-2) 0;
     overflow: hidden;
+    overflow-wrap: anywhere;
     font-size: var(--text-base);
     font-weight: 620;
     line-height: 1.35;
     letter-spacing: -0.01em;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 4;
+    -webkit-line-clamp: 2;
   }
 
   .roll__meta {
@@ -3260,33 +3533,47 @@
 
   /* dashboard: stats and health */
 
-  /* Tiles share each row, so the last row is filled as well. */
+  /* One row of counts; a library and what it wants stay together. */
   .stat-grid {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-3);
-  }
-
-  .stat-grid > * {
-    flex: 1 1 150px;
-  }
-
-  .stat {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    padding: var(--space-4);
+    gap: var(--space-2) var(--space-6);
+    padding: var(--space-3) var(--space-4);
     background: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
   }
 
+  .stat-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+  }
+
+  .stat {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 24px;
+    color: var(--color-text);
+    text-decoration: none;
+  }
+
+  .stat:hover .stat__label {
+    color: var(--color-text);
+    text-decoration: underline;
+  }
+
+  @media (max-width: 760px) {
+    .stat {
+      min-height: 44px;
+    }
+  }
+
   .stat__value {
     font-family: var(--font-mono);
-    font-size: var(--text-2xl);
-    font-weight: 500;
-    line-height: 1;
-    letter-spacing: -0.04em;
+    font-size: var(--text-base);
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
 
@@ -3296,11 +3583,6 @@
     letter-spacing: 0.1em;
     text-transform: uppercase;
     color: var(--color-text-subtle);
-  }
-
-  .stat__link {
-    font-size: var(--text-xs);
-    margin-top: var(--space-2);
   }
 
   .ops-grid {
@@ -3432,13 +3714,15 @@
     border-bottom: 0;
   }
 
+  /* A long name wraps inside its card instead of widening the row. */
+  .list__item > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
   .list__title {
     overflow-wrap: break-word;
     font-weight: 560;
-  }
-
-  .list__title--release {
-    overflow-wrap: anywhere;
   }
 
   .list__meta {
@@ -3719,6 +4003,23 @@
     color: var(--color-text-subtle);
   }
 
+  .calendar__kind {
+    margin-right: var(--space-1);
+    font-family: var(--font-mono);
+    font-size: var(--text-2xs);
+    color: var(--color-text-muted);
+  }
+
+  .calendar__month-list .calendar__kind {
+    display: inline-block;
+    margin: 0 0 0 var(--space-1);
+  }
+
+  .calendar__more {
+    margin-top: var(--space-1);
+    font-size: var(--text-2xs);
+  }
+
   .calendar__empty {
     font-size: var(--text-xs);
     color: var(--color-text-subtle);
@@ -3823,7 +4124,6 @@
   /* The state mark, title and episode code wrap as one line of text. */
   .calendar__month-list li > a {
     display: block;
-    align-content: center;
     overflow-wrap: break-word;
   }
 
@@ -3838,9 +4138,18 @@
     color: var(--color-text-muted);
   }
 
+  .calendar__earlier {
+    display: none;
+  }
+
   @media (max-width: 760px) {
     .calendar__month {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    .calendar__earlier {
+      display: block;
+      margin-bottom: var(--space-3);
     }
 
     .calendar__month-head,
@@ -3873,6 +4182,29 @@
       margin-top: var(--space-1);
       font-size: var(--text-xs);
     }
+
+    .calendar__month-day--earlier {
+      display: none;
+    }
+  }
+
+  .calendar__earlier summary {
+    cursor: pointer;
+  }
+
+  .calendar__earlier ul {
+    list-style: none;
+  }
+
+  .calendar__earlier-day {
+    padding: var(--space-2) var(--space-3);
+    border-top: 1px solid var(--color-border);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+  }
+
+  .calendar__earlier-day .calendar__month-list {
+    font-family: var(--font-sans);
   }
 
   /* queue */
@@ -3910,6 +4242,63 @@
     color: var(--color-text-subtle);
   }
 
+  .downloads {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .downloads__item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-3) 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .downloads__item:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .downloads__item:last-child {
+    padding-bottom: 0;
+  }
+
+  /* A release title, set as the file name it is. */
+  .release-name {
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+    max-width: 100%;
+  }
+
+  .downloads__state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .downloads__progress {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    max-width: 32rem;
+  }
+
+  .downloads__reason {
+    font-size: var(--text-sm);
+    color: var(--color-danger);
+    overflow-wrap: anywhere;
+    max-width: 68ch;
+  }
+
+  .downloads__all {
+    margin-top: var(--space-3);
+  }
+
   /* detail page */
 
   .detail {
@@ -3926,6 +4315,12 @@
 
   .detail__body {
     min-width: 0;
+  }
+
+  /* What a title is downloading stands beside its facts, on the first screen. */
+  .detail__body > .card {
+    clear: both;
+    margin-top: var(--space-4);
   }
 
   .cover {
@@ -4007,6 +4402,17 @@
     white-space: normal;
   }
 
+  /* On a phone a long list starts under its name and wraps evenly. */
+  @media (max-width: 640px) {
+    .facts__lead {
+      display: block;
+    }
+
+    .facts__colon {
+      display: none;
+    }
+  }
+
   @media (max-width: 899px) {
     .detail {
       grid-template-columns: minmax(0, 1fr);
@@ -4028,9 +4434,14 @@
     color: var(--color-text-muted);
   }
 
+  .error-code {
+    margin-top: var(--space-4);
+    font-size: var(--text-xs);
+    color: var(--color-text-subtle);
+  }
+
   /* target sizes */
 
-  .stat__link,
   a.section-head__meta,
   .list__title a,
   a.list__title,
@@ -4039,6 +4450,7 @@
   .facts__value a,
   .table td a:not(.button, .chip, .icon-button),
   .calendar__month-list a,
+  .calendar__more a,
   .release-tools__reason a {
     display: inline-flex;
     align-items: center;
@@ -4129,7 +4541,6 @@
       min-width: 44px;
     }
 
-    .stat__link,
     .back-link,
     a.section-head__meta,
     .list__title a,
@@ -4139,6 +4550,7 @@
     .facts__value a,
     .table td a:not(.button, .chip, .icon-button),
     .calendar__month-list a,
+    .calendar__more a,
     .release-tools__reason a,
     .settings__link,
     .search__option,
@@ -4147,17 +4559,25 @@
       min-height: 44px;
     }
 
-    .stat__link,
     a.list__title,
     .attention__item a,
     .health__value--link {
       min-width: 44px;
     }
 
+    /* Fixed padding, not centring, so entries stay evenly spaced when a title
+       wraps. It sits above a week title, which keeps the details under it. */
+    .calendar__episodes {
+      gap: 0;
+    }
+
     .calendar__episode a {
-      display: grid;
-      align-content: center;
+      padding-block: calc(44px - 1.4em - var(--space-1)) var(--space-1);
       min-height: 44px;
+    }
+
+    .calendar__month-list li > a {
+      padding-block: calc((44px - 1.35em) / 2);
     }
 
     .settings__link {

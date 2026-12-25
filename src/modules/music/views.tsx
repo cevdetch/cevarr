@@ -1,5 +1,9 @@
 /* eslint-disable import/max-dependencies -- the music pages share the detail page helpers */
-import type { HistoryRow } from "../../core/downloads/types";
+import {
+  type DownloadClientRow,
+  type HistoryRow,
+  noClientReason,
+} from "../../core/downloads/types";
 import type { ArtistHit, Edition } from "../../core/metadata/musicbrainz";
 import { editionLabel } from "../../core/music/editions";
 import type {
@@ -27,6 +31,9 @@ import type { Choice, Choices } from "../../ui/library-choices";
 import { librarySectionHead } from "../../ui/library-views";
 import { blockedReason, lastSearchFact } from "../../ui/search-outcome";
 import type { BlockedImport } from "../../core/downloads/blocked-import";
+import type { ItemDownload } from "../../core/releases/wanted";
+import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "../../ui/client-notice";
+import { downloadsBlock } from "../../ui/downloads-block";
 import type { LastSearch } from "../../core/search-outcomes";
 
 export interface ArtistSettings {
@@ -549,6 +556,8 @@ export interface AlbumPageOptions {
   readonly lastSearch: LastSearch | null;
   /** Why the import of a finished download was refused. */
   readonly blocked: readonly BlockedImport[];
+  readonly downloads: readonly ItemDownload[];
+  readonly clients: readonly Pick<DownloadClientRow, "enabled">[];
 }
 
 /** What a finished download waits for. */
@@ -565,6 +574,8 @@ function waitingNote(
 
 export function albumPage(options: AlbumPageOptions): string {
   const { item, status, album, artist, tracks, files, history, clientNames } = options;
+  const { downloads, clients } = options;
+  const noClient = noClientReason(clients) !== null;
   const base = `/music/${String(item.id)}`;
   const kind = [album.primaryType ?? "Album", ...album.secondaryTypes].join(", ");
   const historyRows = history.map((event) =>
@@ -582,6 +593,7 @@ export function albumPage(options: AlbumPageOptions): string {
   );
   return asString(
     <>
+      {noDownloadClientNotice(clients, NO_CLIENT_ID)}
       <article class="detail">
         <div class="detail__body">
           <img class="cover" src={`${base}/cover`} alt="" width="220" height="220" />
@@ -590,7 +602,7 @@ export function albumPage(options: AlbumPageOptions): string {
           </p>
           <div class="detail__actions">
             <form method="post" action={`${base}/auto-search`}>
-              <button type="submit" class="button button--primary">
+              <button type="submit" class="button button--primary" {...withoutClient(noClient)}>
                 Search and grab
               </button>
             </form>
@@ -610,12 +622,15 @@ export function albumPage(options: AlbumPageOptions): string {
               Delete
             </a>
           </div>
+          {downloadsBlock(downloads)}
         </div>
         <div class="card card--quiet">
           <div class="facts">
             <span class="facts__label">Status</span>
             <span class="facts__value">{badge(status)}</span>
-            {status === "wanted" ? lastSearchFact(options.lastSearch, options.timezone) : undefined}
+            {status === "wanted"
+              ? lastSearchFact(options.lastSearch, options.timezone, downloads.length > 0)
+              : undefined}
             <span class="facts__label">Monitoring</span>
             <span class="facts__value">{item.monitor ? "Monitored" : "Unmonitored"}</span>
             <span class="facts__label">Type</span>

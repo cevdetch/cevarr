@@ -14,7 +14,14 @@ import { handOverProblem } from "../core/downloads/hand-over";
 import { audioFilter } from "../core/releases/audio-filter";
 import { releaseAudioLabel } from "../core/releases/release-audio";
 import type { RankedRelease } from "../core/releases/types";
-import { handOverFailure, searchAndGrab, type SearchAndGrabDeps } from "../core/search-and-grab";
+import {
+  CLIENT_SETTINGS,
+  handOverFailure,
+  searchAndGrab,
+  searchSelected,
+  type SearchAndGrabDeps,
+} from "../core/search-and-grab";
+import { noClientReason } from "../core/downloads/types";
 import { registerSnapshot } from "../core/undo";
 import { redirectWithFlash, undoAction } from "./flash";
 import { asString, escapeHtml, formatBytes } from "./html";
@@ -24,9 +31,11 @@ import {
   libraryManualSearchPage,
   librarySectionHead,
   releaseFields,
+  returnField,
   type LibraryManualSearchPageOptions,
   type SearchScope,
 } from "./library-views";
+import { readReleaseFacts, type ReleaseFacts, releaseFactList } from "./release-facts";
 import { replaceBetterPage } from "./replace-better";
 import { errorPage, formValue, page } from "./routes/responses";
 import { timezoneOf } from "./layout";
@@ -369,8 +378,11 @@ interface Confirmation {
   readonly rejected: boolean;
   readonly backHref: string;
   readonly query: string;
-  readonly onDisk: string;
   readonly replaces: boolean;
+  /** The list of what is known about the release. */
+  readonly facts: string;
+  /** The wanted list the search was opened from. */
+  readonly wantedBack: string | null;
 }
 
 /** The series episodes a season or episode scope holds. */
@@ -413,16 +425,14 @@ function grabAnywayPage(confirmation: Confirmation): string {
           <strong>{escapeHtml(scope.label)}</strong>
         </p>
       )}
-      <p class="confirm__text mt-4">{escapeHtml(release.releaseTitle)}</p>
+      <p class="release-name mt-4">{escapeHtml(release.releaseTitle)}</p>
       <p class="confirm__text mt-4">
         {confirmation.rejected ? "Rejected: " : ""}
         {escapeHtml(reason)}
         {confirmation.rejected ? "" : "."}
       </p>
-      <p>
-        {escapeHtml(confirmation.onDisk)}
-        {confirmation.replaces ? ` ${escapeHtml(REPLACE_NOTES[module])}` : ""}
-      </p>
+      {confirmation.facts}
+      {confirmation.replaces ? <p class="mt-4">{escapeHtml(REPLACE_NOTES[module])}</p> : undefined}
       <form method="post" action={`${libraryFor(module).basePath}/grab`} class="form mt-4">
         {releaseFields({
           itemId: item.id,
@@ -433,6 +443,7 @@ function grabAnywayPage(confirmation: Confirmation): string {
         })}
         <input name="query" value={escapeHtml(query)} type="hidden" />
         <input name="override" value="1" type="hidden" />
+        {returnField(confirmation.wantedBack)}
         <div class="form__actions">
           <a href={escapeHtml(backHref)} class="button button--ghost">
             Back to results
@@ -462,9 +473,14 @@ interface GrabForm {
   readonly release: ChosenRelease;
   readonly query: string;
   readonly override: boolean;
+  readonly facts: ReleaseFacts;
+  /** The wanted list the search was opened from. */
+  readonly wantedBack: string | null;
   /** The search page of the item or its part, without and with the words searched for. */
   readonly searchHref: string;
   readonly resultsHref: string;
+  /** The search page with the words filled in and nothing searched. */
+  readonly wordsHref: string;
   /** Where a link back leads: the results again, searching if no words were sent. */
   readonly backHref: string;
 }
@@ -503,7 +519,12 @@ async function readGrabForm(
     return itemNotFound(deps, module);
   }
   const searchPath = `${itemPath(module, item.id)}/search`;
+  const wantedBack = wantedReturn(formValue(form, "return"));
+  // Every way back to the search page keeps the part and the list it came from.
   const part: [string, string][] = scope === undefined ? [] : [[scope.field, String(scope.id)]];
+  if (wantedBack !== null) {
+    part.push(["return", wantedBack]);
+  }
   const query = formValue(form, "query") ?? "";
   const hrefWith = (params: [string, string][]): string =>
     params.length === 0 ? searchPath : `${searchPath}?${new URLSearchParams(params).toString()}`;
@@ -525,8 +546,11 @@ async function readGrabForm(
     },
     query,
     override: formValue(form, "override") === "1",
+    facts: readReleaseFacts(form),
+    wantedBack,
     searchHref,
     resultsHref: hrefWith(query === "" ? part : [...part, ["query", query]]),
+    wordsHref: hrefWith(query === "" ? part : [...part, ["words", query]]),
     backHref: hrefWith([
       ...part,
       ["query", query || suggestedQuery(deps, item, { module, scope })],
@@ -548,39 +572,37 @@ function notGrabbed(
   );
 }
 
+/**
+ * Back to the search page with the words filled in. The results are not kept, and
+ * showing them again would ask every indexer again, which is left to the reader.
+ */
 function grabFailed(
-  deps: ItemPagesDeps,
+  { downloads }: Pick<ItemPagesDeps, "downloads">,
   {
     error,
     title,
     searchHref,
   }: { readonly error: unknown; readonly title: string; readonly searchHref: string },
 ): Response {
-  if (error instanceof AlreadyGrabbedError) {
-    return errorPage(
-      deps,
-      "Release already grabbed",
-      `"${title}" is already in the queue. Nothing was sent twice.`,
-      409,
-      { href: "/queue", label: "Open queue" },
-    );
+  const clientSettings = { ...CLIENT_SETTINGS, label: "Open download clients" };
+  const queued = error instanceof AlreadyGrabbedError;
+  const noClient = queued ? null : noClientReason(downloads.listDownloadClients());
+  let message: string;
+  let action: { href: string; label: string } | undefined;
+  if (queued) {
+    message = `"${title}" is already in the queue. Nothing was sent twice.`;
+    action = { href: "/queue", label: "Open queue" };
+  } else if (noClient === null) {
+    message = handOverFailure(title, error);
+    action = handOverProblem(error, title).kind === "noLink" ? undefined : clientSettings;
+  } else {
+    message = `"${title}" was not grabbed. ${noClient}`;
+    action = clientSettings;
   }
-  if (!deps.downloads.listDownloadClients().some((client) => client.enabled)) {
-    return errorPage(
-      deps,
-      "No download client ready",
-      "Cevarr has no download client to send releases to. Add one in Settings → Download clients, then grab the release again.",
-      400,
-      { href: "/settings?section=download-clients", label: "Configure download clients" },
-    );
-  }
-  const heading =
-    handOverProblem(error, title).kind === "unconfirmed"
-      ? "Grab not confirmed"
-      : "Could not send to download client";
-  return errorPage(deps, heading, handOverFailure(title, error), 502, {
-    href: searchHref,
-    label: "Back to manual search",
+  return redirectWithFlash(searchHref, {
+    type: "error",
+    message: `${message} Press Search indexers to see the results again.`,
+    action,
   });
 }
 
@@ -596,9 +618,10 @@ export function itemPages(
   const show = (body: string, title: string): Response => page({ settings }, body, title, basePath);
   const notFound = (): Response => itemNotFound(context, module);
   const askBeforeGrab = (
-    { item, scope, release, query, resultsHref }: GrabForm,
+    form: GrabForm,
     { reason, rejected }: Pick<Confirmation, "reason" | "rejected">,
   ): Response => {
+    const { item, scope, release, query, resultsHref, facts, wantedBack } = form;
     const body = grabAnywayPage({
       module,
       item,
@@ -608,8 +631,16 @@ export function itemPages(
       rejected,
       backHref: resultsHref,
       query,
-      onDisk: scope?.onDisk ?? onDiskSentence(context.db, item),
+      wantedBack,
       replaces: hasFile(context, item.id, scope),
+      facts: releaseFactList({
+        facts,
+        parsed: verdictOn(context, release, scope)?.parsed,
+        profile: releases.findItemQualityProfile(item.id),
+        timezone: timezoneOf(settings),
+        module,
+        onDisk: scope?.onDisk ?? onDiskSentence(context.db, item),
+      }),
     });
     return show(body, "Grab anyway");
   };
@@ -634,6 +665,34 @@ export function itemPages(
         message: `Monitoring ${monitor ? "enabled" : "disabled"} for ${String(count)} ${count === 1 ? noun : pluralNoun}.`,
         ...undoAction(token),
       });
+    })
+    .post(`${basePath}/search-selected`, async ({ request, server }): Promise<Response> => {
+      // The searches and grabs can outlast the server's idle timeout.
+      server?.timeout(request, 0);
+      const form = await request.formData();
+      const items = [...new Set(form.getAll("ids"))].flatMap(
+        (id) => (typeof id === "string" ? find(id) : null) ?? [],
+      );
+      const view = new URLSearchParams();
+      for (const name of ["filter", "query", "offset"]) {
+        const value = formValue(form, name);
+        if (value !== null) {
+          view.set(name, value);
+        }
+      }
+      const back = (): string => (view.size === 0 ? basePath : `${basePath}?${view.toString()}`);
+      if (items.length === 0) {
+        return redirectWithFlash(back(), { type: "info", message: "Nothing was selected." });
+      }
+      const { type, message, action, unreached } = await searchSelected(
+        context,
+        items.map((item) => ({ module, item })),
+      );
+      logger.info("library items searched", { selected: items.length, message });
+      for (const { item } of unreached) {
+        view.append("selected", String(item.id));
+      }
+      return redirectWithFlash(back(), { type, message, action });
     })
     .get(`${basePath}/:id/edit`, ({ params }): Response => {
       const item = find(params.id);
@@ -723,7 +782,7 @@ export function itemPages(
         itemTitle: title,
         query: query === "" ? null : query,
         // Filled in so that one press is enough.
-        suggestion: suggestedQuery(context, item, { module, scope }),
+        suggestion: searchParams.get("words") ?? suggestedQuery(context, item, { module, scope }),
         ...ranked,
         error,
         failedIndexers,
@@ -735,8 +794,9 @@ export function itemPages(
         onDisk: scope?.onDisk ?? onDiskSentence(context.db, item),
         scope,
         profile: releases.findItemQualityProfile(id),
-        noClient: !context.downloads.listDownloadClients().some((client) => client.enabled),
+        clients: context.downloads.listDownloadClients(),
         timezone: timezoneOf(context.settings),
+        wantedBack: wantedReturn(searchParams.get("return")),
       });
       return show(body, "Manual search");
     })
@@ -745,7 +805,7 @@ export function itemPages(
       if (form instanceof Response) {
         return form;
       }
-      const { item, scope, release, resultsHref } = form;
+      const { item, scope, release, resultsHref, wordsHref } = form;
       const { releaseTitle: title } = release;
       const verdict = verdictOn(context, release, scope);
       const accepted = verdict?.accepted === true;
@@ -765,7 +825,7 @@ export function itemPages(
         });
       }
       if (isAlreadyGrabbed(context.downloads, release)) {
-        const conflict = { error: new AlreadyGrabbedError(), title, searchHref: resultsHref };
+        const conflict = { error: new AlreadyGrabbedError(), title, searchHref: wordsHref };
         return grabFailed(context, conflict);
       }
       return askBeforeGrab(form, { reason, rejected: !accepted });
@@ -775,7 +835,8 @@ export function itemPages(
       if (form instanceof Response) {
         return form;
       }
-      const { item, scope, release, override, searchHref, resultsHref, backHref } = form;
+      const { item, scope, release, override, backHref, ...hrefs } = form;
+      const { searchHref, resultsHref, wordsHref } = hrefs;
       const { releaseTitle: title } = release;
       const verdict = verdictOn(context, release, scope);
       const rejected = verdict?.accepted !== true;
@@ -795,7 +856,7 @@ export function itemPages(
         });
       } catch (error) {
         logger.error("grab failed", { module, itemId: item.id, title, error: messageOf(error) });
-        const failed = { error, title, searchHref: backHref };
+        const failed = { error, title, searchHref: wordsHref };
         return grabFailed(context, failed);
       }
       return redirectWithFlash(rejected ? resultsHref : searchHref, {

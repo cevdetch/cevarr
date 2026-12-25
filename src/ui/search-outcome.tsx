@@ -42,7 +42,15 @@ export function lastSearchText(search: LastSearch | null, timeZone: string): str
 }
 
 /** The last search of an item, as rows of its facts. */
-export function lastSearchFact(search: LastSearch | null, timeZone: string): string {
+export function lastSearchFact(
+  search: LastSearch | null,
+  timeZone: string,
+  /** Downloads are shown, so a release was grabbed even when no search is recorded. */
+  grabShown = false,
+): string {
+  if (search === null && grabShown) {
+    return "";
+  }
   return asString(
     <>
       <span class="facts__label">Search</span>

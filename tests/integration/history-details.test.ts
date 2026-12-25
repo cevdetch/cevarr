@@ -249,7 +249,7 @@ describe("history details cell", () => {
     expect(html).toContain("Grabbed by download client “Main qBittorrent”");
     expect(html).toContain("&#039;s Burgers");
     // Raw JSON is behind a disclosure, not escaped in the main cell.
-    expect(html).toContain("<details><summary>Raw data</summary>");
+    expect(html).toContain("<details><summary>Technical details</summary>");
     expect(html).toContain("hash-1");
   });
 
@@ -264,7 +264,7 @@ describe("history details cell", () => {
 
     expect(html).toContain("Grabbed by download client “Main qBittorrent”");
     expect(html).toContain("&#039;s Burgers");
-    expect(html).toContain("<details><summary>Raw data</summary>");
+    expect(html).toContain("<details><summary>Technical details</summary>");
   });
 });
 
@@ -389,7 +389,7 @@ describe("history failure summary", () => {
     const response = await app.handle(new Request(`http://localhost/${module}/${String(itemId)}`));
     const html = await response.text();
 
-    expect(html).toContain("Raw data");
+    expect(html).toContain("Technical details");
     expect(html).toContain("passkey=[removed]");
     expect(html).not.toContain("abc123");
   });
@@ -493,5 +493,21 @@ describe("history names the episode", () => {
       expect(html).toContain("A &lt;i&gt; Show S01E04");
       expect(html).not.toContain("A <i> Show");
     }
+  });
+});
+
+describe("the provider on an item page", () => {
+  test.each(["movies", "tv"] as const)("is named in capitals and escaped, on /%s", async (base) => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    const create = base === "tv" ? createTvItem : createMovieItem;
+    const itemId = create(db, downloads);
+    db.query("UPDATE items SET provider = 'tmdb', provider_id = '<12>' WHERE id = ?").run(itemId);
+
+    const response = await app.handle(new Request(`http://localhost/${base}/${String(itemId)}`));
+    const html = await response.text();
+
+    expect(html).toContain("TMDB &lt;12&gt;");
+    expect(html).not.toContain("tmdb / ");
   });
 });

@@ -8,8 +8,10 @@ import {
   formatBytes,
   timeElement,
 } from "./html";
+import { releaseFactFields } from "./release-facts";
 import { LIBRARY_MODULES, libraryFor, type LibraryModule } from "../core/libraries";
-import { noDownloadClientNotice } from "./client-notice";
+import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "./client-notice";
+import { type DownloadClientRow, NO_CLIENT, noClientReason } from "../core/downloads/types";
 import { sinceLabel } from "../modules/downloads/display";
 import { REASON_BLOCKLISTED } from "../core/releases";
 import { indexerFailureSentence } from "../core/search-and-grab";
@@ -176,6 +178,8 @@ export interface LibraryListPageItem {
   readonly mediaFileId: number | null;
   /** Wanted episodes, shown beside the status; series only. */
   readonly missing?: number;
+  /** A failed download is still the latest word on it. */
+  readonly failed?: boolean;
 }
 
 export interface LibraryListPageOptions {
@@ -194,6 +198,10 @@ export interface LibraryListPageOptions {
   readonly limit: number;
   readonly offset: number;
   readonly error: string | null;
+  /** The download clients; "Search selected" is off while none is enabled. */
+  readonly clients?: readonly Pick<DownloadClientRow, "enabled">[];
+  /** The ids of the rows to show as selected. */
+  readonly selected?: readonly string[];
 }
 
 /** Stops searching for everything wanted, in this library or all of them. */
@@ -241,7 +249,11 @@ export function libraryListPage(options: LibraryListPageOptions): string {
     error,
     tabs,
     addLabel = `Add a ${itemLabel}`,
+    clients,
+    selected = [],
   } = options;
+  const noClient = clients !== undefined && noClientReason(clients) !== null;
+  const checked = new Set(selected);
 
   const rows = items
     .map((item) =>
@@ -254,6 +266,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
                 value={String(item.id)}
                 type="checkbox"
                 aria-label={`Select ${escapeHtml(item.title)}`}
+                checked={checked.has(String(item.id)) ? true : undefined}
               />
             </label>
           </td>
@@ -270,6 +283,15 @@ export function libraryListPage(options: LibraryListPageOptions): string {
             {item.missing === undefined || item.missing === 0 ? undefined : (
               <span class="table__count">· {String(item.missing)} missing</span>
             )}
+            {item.failed === true ? (
+              <a
+                class="table__failed"
+                href={`/${module}/${String(item.id)}`}
+                aria-label={`Download failed: ${escapeHtml(item.title)}`}
+              >
+                {badge("failed", "Download failed")}
+              </a>
+            ) : undefined}
           </td>
           <td>{escapeHtml(item.quality ?? "—")}</td>
           <td class="table__num table__actions">
@@ -330,6 +352,9 @@ export function libraryListPage(options: LibraryListPageOptions): string {
         </div>
       </div>
       {filter === "wanted" && rows !== "" ? unmonitorWanted(module) : undefined}
+      {rows === "" || clients === undefined || noClientReason(clients) === null ? undefined : (
+        <div class="mt-4">{noDownloadClientNotice(clients, NO_CLIENT_ID)}</div>
+      )}
       {rows === ""
         ? emptyState({
             title:
@@ -351,6 +376,13 @@ export function libraryListPage(options: LibraryListPageOptions): string {
               action={`/${module}/${firstId}/monitor`}
               class="form form--wide mt-4"
             >
+              <input type="hidden" name="filter" value={escapeHtml(filter)} />
+              {query === null ? undefined : (
+                <input type="hidden" name="query" value={escapeHtml(query)} />
+              )}
+              {offset === 0 ? undefined : (
+                <input type="hidden" name="offset" value={String(offset)} />
+              )}
               <div class="toolbar__actions">
                 <span class="selection-count">0 selected</span>
                 <button type="button" class="button button--ghost button--small" data-select-all>
@@ -374,6 +406,15 @@ export function libraryListPage(options: LibraryListPageOptions): string {
                   value="false"
                 >
                   Unmonitor selected
+                </button>
+                <button
+                  type="submit"
+                  class="button button--small"
+                  formaction={`/${module}/search-selected`}
+                  data-bulk-action={noClient ? undefined : true}
+                  {...withoutClient(noClient)}
+                >
+                  Search selected
                 </button>
               </div>
               <div class="table-wrap table-wrap--library">
@@ -623,6 +664,8 @@ export interface LibraryManualSearchPageOptions {
   readonly unanswered?: boolean;
   /** The zone release dates are shown in. */
   readonly timezone: string;
+  /** The wanted list the search was opened from. */
+  readonly wantedBack?: string | null;
   readonly results: readonly {
     readonly title: string;
     readonly resolution: string | null;
@@ -656,8 +699,8 @@ export interface LibraryManualSearchPageOptions {
     readonly count: number;
   }[];
   readonly error: string | null;
-  /** No enabled download client exists, so nothing is offered for grabbing. */
-  readonly noClient: boolean;
+  /** With none enabled, nothing is offered for grabbing. */
+  readonly clients: readonly Pick<DownloadClientRow, "enabled">[];
   readonly profile: {
     readonly name: string;
     readonly qualities: readonly { readonly resolution: string; readonly source: string }[];
@@ -847,12 +890,13 @@ function noReleases({
 /** How many releases there are, who did not answer, and why none of them can be grabbed. */
 function releaseStatus({
   results,
-  noClient,
+  clients,
   failedIndexers = [],
 }: LibraryManualSearchPageOptions): string | undefined {
   if (results.length === 0) {
     return undefined;
   }
+  const unable = noClientReason(clients);
   return asString(
     <div class="release-tools__status">
       <p class="form__hint" role="status" data-release-count>
@@ -863,12 +907,11 @@ function releaseStatus({
           {failedIndexersLine(failedIndexers)}
         </p>
       )}
-      {noClient ? (
-        <p class="release-tools__reason" id="no-client-reason">
-          No download client is enabled, so nothing new can be downloaded.{" "}
-          <a href="/settings?section=download-clients">Open download clients</a>
+      {unable === null ? undefined : (
+        <p class="release-tools__reason" id={NO_CLIENT_ID}>
+          {NO_CLIENT} <a href="/settings?section=download-clients">Open download clients</a>
         </p>
-      ) : undefined}
+      )}
     </div>,
   );
 }
@@ -952,9 +995,16 @@ export function releaseFields(release: {
     .join("");
 }
 
+/** Carries the wanted list to come back to. */
+export function returnField(back: string | null | undefined): string {
+  return back === null || back === undefined
+    ? ""
+    : asString(<input type="hidden" name="return" value={escapeHtml(back)} />);
+}
+
 /** Grab for an accepted release; for a rejected one, grab anyway where that is possible. */
 function releaseAction(
-  { module, itemId, scope, query, noClient }: LibraryManualSearchPageOptions,
+  { module, itemId, scope, query, clients, wantedBack }: LibraryManualSearchPageOptions,
   release: LibraryManualSearchPageOptions["results"][number],
 ): string {
   const { accepted, override } = release;
@@ -968,9 +1018,9 @@ function releaseAction(
   }
   const buttonClass = `button button--small ${direct ? "button--primary" : "button--ghost"}`;
   const label = direct ? "Grab" : "Grab anyway";
-  if (noClient) {
+  if (noClientReason(clients) !== null) {
     return asString(
-      <button type="button" class={buttonClass} disabled aria-describedby="no-client-reason">
+      <button type="button" class={buttonClass} {...withoutClient(true)}>
         {label}
       </button>,
     );
@@ -978,7 +1028,9 @@ function releaseAction(
   return asString(
     <form method="post" action={direct ? `/${module}/grab` : `/${module}/grab/anyway`}>
       {releaseFields({ ...release, itemId, scope })}
-      {direct ? undefined : <input name="query" value={escapeHtml(query ?? "")} type="hidden" />}
+      {releaseFactFields(release)}
+      {returnField(wantedBack)}
+      <input name="query" value={escapeHtml(query ?? "")} type="hidden" />
       <button type="submit" class={buttonClass}>
         {label}
       </button>
@@ -1056,7 +1108,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
     .join("");
 
   // With results, the reason stands beside their count.
-  const notice = options.noClient && results.length === 0 ? noDownloadClientNotice() : "";
+  const notice = results.length === 0 ? noDownloadClientNotice(options.clients) : "";
   const card = asString(
     <article class="card">
       {librarySectionHead(itemTitle)}
@@ -1079,6 +1131,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
         {scope === undefined ? undefined : (
           <input name={scope.field} value={String(scope.id)} type="hidden" />
         )}
+        {returnField(options.wantedBack)}
         <div class="form__field">
           <label class="form__label" for="query">
             Search query
@@ -1091,7 +1144,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             aria-invalid={error === null ? undefined : "true"}
             aria-describedby={error === null ? undefined : "search-query-error"}
             type="search"
-            value={query ?? suggestion}
+            value={escapeHtml(query ?? suggestion)}
             placeholder={`e.g. ${WORDS[module].search}`}
           />
           <p class="form__hint">Passed to every enabled indexer. Accepted releases sort first.</p>
@@ -1156,6 +1209,15 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
         <a class="back-link" href={`/${module}`}>
           Back to {WORDS[module].back}
         </a>
+        {options.wantedBack === null || options.wantedBack === undefined ? undefined : (
+          <>
+            {" "}
+            ·{" "}
+            <a class="back-link" href={escapeHtml(options.wantedBack)}>
+              Back to Wanted
+            </a>
+          </>
+        )}
       </p>
     </article>,
   );

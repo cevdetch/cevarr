@@ -50,7 +50,10 @@ function attribute(tag: string, name: string): string {
 function formFields(html: string): [string, string][] {
   const form = /<form[^>]*data-order-form[\s\S]*?<\/form>/u.exec(html)?.[0] ?? "";
   const controls = form.match(/<input\b[^>]*>|<select\b[\s\S]*?<\/select>/gu) ?? [];
-  return controls.map((control) => {
+  const sent = controls.filter(
+    (control) => !control.includes('type="radio"') || / checked\b/u.test(control),
+  );
+  return sent.map((control) => {
     const tag = /<[^>]*>/u.exec(control)?.[0] ?? "";
     if (!tag.startsWith("<select")) {
       return [attribute(tag, "name"), attribute(tag, "value")];
@@ -59,6 +62,14 @@ function formFields(html: string): [string, string][] {
     const chosen = options.find((option) => / selected\b/u.test(option)) ?? options[0] ?? "";
     return [attribute(tag, "name"), attribute(chosen, "value")];
   });
+}
+
+/** The choice of where to stop upgrading that each row offers. */
+function radios(html: string): { readonly value: string; readonly checked: boolean }[] {
+  return (html.match(/<input\b[^>]*type="radio"[^>]*name="cutoff"[^>]*>/gu) ?? []).map((tag) => ({
+    value: attribute(tag, "value"),
+    checked: / checked\b/u.test(tag),
+  }));
 }
 
 /** The names in the ordered list of a page, best first. */
@@ -396,7 +407,12 @@ describe("the quality cutoff in the list", () => {
     await app.save(id, fields);
     const html = await app.open(id);
     expect(html).not.toContain("Stop upgrading at");
-    expect(html).toMatch(/for="profile-cutoff">\s*Quality cutoff/u);
+    expect(radios(html).map(({ value, checked }) => [value, checked])).toEqual([
+      ["FLAC 24bit", false],
+      ["FLAC 16bit", true],
+      ["MP3 320", false],
+      ["AAC 256", false],
+    ]);
     expect(rows(html)).toEqual([
       { note: "", line: false },
       { note: "", line: true },
@@ -429,6 +445,94 @@ describe("the quality cutoff in the list", () => {
       { note: "", line: false },
       { note: "", line: false },
     ]);
+  });
+});
+
+describe("choosing the cutoff on the list", () => {
+  test("labels one required choice per quality, escaped, and keeps no second field", async () => {
+    const app = boot();
+    const { id } = app.repository.createQualityProfile({
+      name: "Own",
+      mediaType: "movies",
+      qualities: [
+        { resolution: "720p", source: "HDTV" },
+        { resolution: "4320p", source: 'Laser "Disc" <i>' },
+      ],
+      codecPreference: [],
+      hdrPreference: [],
+      languages: [],
+      cutoff: 0,
+      qualityDelays: [0, 0],
+    });
+    const html = await app.open(id);
+    expect(html).not.toContain('<select id="profile-cutoff"');
+    expect(html).not.toContain("<i>");
+    expect(radios(html)).toHaveLength(2);
+    expect(html).toMatch(
+      /<label class="order__cutoff">\s*<input[^>]*type="radio"[^>]*required[^>]*>\s*<span>\s*Stop upgrading here<span class="visually-hidden">\s*: 720p HDTV<\/span>/u,
+    );
+  });
+
+  test("says next to the list that a cutoff is missing", async () => {
+    const app = boot();
+    const { id } = app.profile("Lossless");
+    const fields = formFields(await app.open(id)).filter(([name]) => name !== "cutoff");
+    const { status, text } = await app.save(id, fields);
+    expect(status).toBe(400);
+    expect(text).toMatch(/id="cutoff-error"[^>]*>\s*Choose where to stop upgrading\./u);
+    expect(text).toMatch(
+      /type="radio"[^>]*aria-describedby="cutoff-error cutoff-hint"[^>]*aria-invalid="true"/u,
+    );
+  });
+});
+
+/** The names offered under each resolution in the closed part. */
+function leftOut(html: string): [string, string[]][] {
+  const groups = html.match(/<div class="order__group">[\s\S]*?<\/div>/gu) ?? [];
+  return groups.map((group) => [
+    /<h4[^>]*>\s*(?<title>[^<]*?)\s*<\/h4>/u.exec(group)?.groups?.["title"] ?? "",
+    [...group.matchAll(/value="add:(?<name>[^"]*)"/gu)].map(
+      (match) => match.groups?.["name"] ?? "",
+    ),
+  ]);
+}
+
+describe("the qualities that are not in the list", () => {
+  test("are counted in a closed disclosure and grouped by resolution", async () => {
+    const app = boot();
+    const { id } = app.profile("Movie Standard");
+    const html = await app.open(id);
+    const groups = leftOut(html);
+    const count = groups.reduce((sum, [, added]) => sum + added.length, 0);
+    expect(count).toBeGreaterThan(0);
+    expect(html).toMatch(
+      new RegExp(
+        `<details class="order__more">\\s*<summary>\\s*Not in the list \\(${String(count)}\\)`,
+        "u",
+      ),
+    );
+    expect(new Set(groups.map(([resolution]) => resolution)).size).toBe(groups.length);
+    for (const [resolution, added] of groups) {
+      expect(added.every((name) => name.startsWith(`${resolution} `))).toBeTrue();
+    }
+  });
+
+  test("open again when the focus goes to one of them", async () => {
+    const app = boot();
+    const { id } = app.profile("Lossless");
+    await app.save(id, [["name", "Lossless"], ...ladder("MP3 320"), ["cutoff", "MP3 320"]]);
+    const emptied = await press(app, id, "remove:MP3 320");
+    expect(emptied.text).toContain('<details class="order__more" open>');
+  });
+});
+
+describe("saving from anywhere in the editor", () => {
+  test("keeps the buttons in a bar that stays in reach", async () => {
+    const app = boot();
+    const html = await app.open(app.profile("MP3").id);
+    expect(html).toMatch(
+      /<div class="form__actions form__actions--sticky">\s*<button[^>]*>\s*Save profile/u,
+    );
   });
 });
 
@@ -492,5 +596,20 @@ describe("editing the audio languages of a quality profile", () => {
   test("are not offered for music", async () => {
     const app = boot();
     expect(await app.open(app.profile("MP3").id)).not.toContain("audioLanguage_");
+  });
+});
+
+describe("the quality profile editor page", () => {
+  test("has one title, and keeps a focused control clear of both bars", async () => {
+    const app = boot();
+
+    const html = await app.open(app.repository.listQualityProfiles()[0]?.id ?? 0);
+
+    expect(html).not.toMatch(/<h2[^>]*>\s*Edit quality profile\s*</u);
+    expect(html).toMatch(/<h2 class="card__title"[^>]*>\s*Custom format scores\s*</u);
+    expect(html).not.toContain("<h3");
+    const styles = await Bun.file("public/css/app.css").text();
+    const rule = /html:has\(\.form__actions--sticky\) \{(?<body>[^}]*)\}/u.exec(styles);
+    expect(rule?.groups?.["body"]).toContain("scroll-padding-top: calc(var(--topbar-height)");
   });
 });

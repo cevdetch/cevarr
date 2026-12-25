@@ -183,6 +183,9 @@ describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) =
     ]);
 
     expect(answers.map((answer) => answer.status)).toEqual([404, 404, 404, 404, 404, 404, 404]);
+    const missing = await get(`${basePath}/${id}/edit`);
+    const page = await missing.text();
+    expect(page.indexOf("is not in the library")).toBeLessThan(page.indexOf("Error 404"));
   });
 
   test("delete asks first and then removes the item", async () => {
@@ -241,7 +244,15 @@ describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) =
     failure = new AlreadyGrabbedError();
     const twice = await post(`${basePath}/grab`, fields);
 
-    expect([withoutClient.status, unreachable.status, twice.status]).toEqual([400, 502, 409]);
+    const told = [withoutClient, unreachable, twice];
+    expect(told.map(({ status }) => status)).toEqual([303, 303, 303]);
+    const flashes = told.map((response) =>
+      decodeURIComponent(response.headers.get("set-cookie") ?? ""),
+    );
+    expect(flashes[0]).toContain('"label":"Open download clients"');
+    expect(flashes[1]).toContain('"label":"Open download clients"');
+    expect(flashes[2]).toContain("is already in the queue. Nothing was sent twice.");
+    expect(flashes[2]).toContain('"label":"Open queue"');
   });
 });
 

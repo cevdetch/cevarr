@@ -288,6 +288,26 @@ export interface SeriesFiles {
   readonly aside: readonly { readonly id: number; readonly relativePath: string }[];
 }
 
+/** What a download was for. */
+export type DownloadScope =
+  | { readonly kind: "item" | "series" }
+  | { readonly kind: "season"; readonly season: number }
+  | {
+      readonly kind: "episodes";
+      readonly episodes: readonly { readonly season: number; readonly episode: number }[];
+    };
+
+/** A download an item page has something to say about. */
+export interface ItemDownload {
+  readonly id: number;
+  readonly status: string;
+  readonly releaseTitle: string;
+  readonly progress: number;
+  /** The stored error, or else the reason history has for the failure; may be empty. */
+  readonly error: string;
+  readonly scope: DownloadScope;
+}
+
 export interface Wanted {
   /**
    * What may be grabbed for one item: what is missing, and files below the cutoff
@@ -303,6 +323,12 @@ export interface Wanted {
   readonly releaseStates: (itemIds: readonly number[], today: string) => ReleaseStates;
   /** Which files each episode of a series has. */
   readonly seriesFiles: (itemId: number) => SeriesFiles;
+  /**
+   * Downloads in flight, and failures that are still the latest word: nothing
+   * newer was grabbed for the same thing and it is not on disk. Failures come
+   * first, then the newest. An item without any is absent.
+   */
+  readonly downloads: (itemIds: readonly number[]) => ReadonlyMap<number, readonly ItemDownload[]>;
 }
 
 const IN_FLIGHT_STATUSES = new Set(["grabbed", "downloading", "paused", "completed"]);
@@ -829,6 +855,133 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
   });
 }
 
+interface DownloadStanding extends InFlight {
+  readonly id: number;
+  readonly itemId: number;
+  readonly status: string;
+  readonly progress: number;
+  readonly error: string;
+}
+
+function scopeOf(row: DownloadStanding, series: Series | null): DownloadScope {
+  if (series === null) {
+    return { kind: "item" };
+  }
+  const named = row.episodeId === null ? namedEpisodes(row.releaseTitle) : null;
+  if (named !== null && named.episodes.length === 0) {
+    return { kind: "season", season: named.season };
+  }
+  const covered = coveredEpisodes([row], series);
+  if (covered === null || covered.size === 0) {
+    return { kind: "series" };
+  }
+  return {
+    kind: "episodes",
+    episodes: series.episodes
+      .filter(({ id }) => covered.has(id))
+      .map(({ seasonId, episodeNumber }) => ({
+        season: series.seasonNumbers.get(seasonId) ?? 0,
+        episode: episodeNumber,
+      })),
+  };
+}
+
+/** Whether nothing has answered a failure: a newer row, a download in flight or a file. */
+function stillFailed(
+  { files, series }: LoadedItem,
+  {
+    failed,
+    answers,
+  }: { readonly failed: DownloadStanding; readonly answers: readonly DownloadStanding[] },
+  today: string,
+): boolean {
+  if (series === null) {
+    return files.length === 0 && answers.length === 0;
+  }
+  const covered = coveredEpisodes([failed], series);
+  if (covered !== null && covered.size === 0) {
+    return answers.every((row) => row.releaseTitle !== failed.releaseTitle);
+  }
+  // A release of a season or of the whole series holds only what had aired.
+  const pack = scopeOf(failed, series).kind !== "episodes";
+  const meant = series.episodes.filter(
+    ({ id, airDate }) =>
+      (covered === null || covered.has(id)) &&
+      (!pack || (airDate !== null && airDate !== "" && airDate <= today)),
+  );
+  const { byEpisode } = heldFiles(files, series);
+  const since = coveredEpisodes(answers, series);
+  return since !== null && meant.some(({ id }) => !byEpisode.has(id) && !since.has(id));
+}
+
+/** The downloads that matter for each item, in a fixed number of queries. */
+function itemDownloads(
+  { db, downloads }: { readonly db: Database; readonly downloads: DownloadRepository },
+  itemIds: readonly number[],
+  today: string,
+): ReadonlyMap<number, readonly ItemDownload[]> {
+  const rows = groupBy(
+    db
+      .query<DownloadStanding, [string]>(
+        `SELECT id, item_id AS itemId, episode_id AS episodeId, release_title AS releaseTitle,
+                status, progress, COALESCE(error, '') AS error
+         FROM downloads WHERE item_id IN ${LISTED} ORDER BY id DESC`,
+      )
+      .all(JSON.stringify(itemIds)),
+    (row) => row.itemId,
+    (row) => row,
+  );
+  const shown = loadItems(db, [...rows.keys()]).map((item) => {
+    const ofItem = rows.get(item.id) ?? [];
+    const relevant = ofItem.filter((row, index) =>
+      row.status === "failed"
+        ? stillFailed(
+            item,
+            {
+              failed: row,
+              // A retry keeps the row, so one in flight can be older than the failure.
+              answers: ofItem.filter(
+                (other, at) => at < index || IN_FLIGHT_STATUSES.has(other.status),
+              ),
+            },
+            today,
+          )
+        : IN_FLIGHT_STATUSES.has(row.status),
+    );
+    return {
+      item,
+      rows: relevant.toSorted(
+        (a, b) => Number(b.status === "failed") - Number(a.status === "failed"),
+      ),
+    };
+  });
+  const explained = new Map(
+    downloads
+      .withRecordedReasons(shown.flatMap(({ rows: ofItem }) => ofItem))
+      .map((row) => [row.id, row.error]),
+  );
+
+  return new Map(
+    shown.flatMap(({ item, rows: ofItem }) =>
+      ofItem.length === 0
+        ? []
+        : [
+            [
+              item.id,
+              ofItem.map((row): ItemDownload => ({
+                id: row.id,
+                status: row.status,
+                releaseTitle: row.releaseTitle,
+                progress: row.progress,
+                error: explained.get(row.id) ?? row.error,
+                scope: scopeOf(row, item.series),
+              })),
+            ] as const,
+          ],
+    ),
+  );
+}
+
 /**
  * The one rule for what is wanted, for pages, bulk actions and the grab
  * decision. Calculated when asked, from files, downloads and air dates.
@@ -913,6 +1066,7 @@ export function createWanted(options: {
   }
 
   return {
+    downloads: (itemIds) => itemDownloads({ db, downloads }, itemIds, todayFor(settings, now())),
     seriesFiles(itemId): SeriesFiles {
       const [item] = loadItems(db, [itemId]);
       if (item === undefined || item.series === null) {

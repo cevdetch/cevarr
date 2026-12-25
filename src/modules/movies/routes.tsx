@@ -59,6 +59,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
             title: item.title,
             year: item.year,
             status: item.status,
+            failed: item.failed,
             monitor: item.monitor,
             quality: item.quality,
             mediaFileId: item.mediaFileId,
@@ -67,6 +68,8 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           limit: PAGE_SIZE,
           offset,
           error: null,
+          clients: context.downloads.listDownloadClients(),
+          selected: url.searchParams.getAll("selected"),
         });
         return htmlPage(body, {
           title: "Movies",
@@ -406,6 +409,11 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         timezone: timezoneOf(context.settings),
         lastSearch: lastSearches(context.db, itemId).item,
         blocked: blockedImports(context.downloads, itemId),
+        downloads:
+          createWanted({ db: context.db, settings: context.settings })
+            .downloads([itemId])
+            .get(itemId) ?? [],
+        clients: context.downloads.listDownloadClients(),
       });
       return htmlPage(body, {
         title:

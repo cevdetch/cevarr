@@ -315,6 +315,27 @@ describe("first-run dashboard", () => {
     expect(html).not.toContain("View calendar");
   });
 
+  test("shows activity before the counts, and each count as one link", async () => {
+    const harness = bootDashboard();
+    seedWantedItem(harness.library, "movies", "Wanted Film", "order-movie-1");
+
+    const html = await getDashboard(harness.app);
+
+    expectOrder(html, [
+      'id="queue-title"',
+      'id="history-title"',
+      'id="upcoming-title"',
+      'class="stat-grid"',
+      'id="contact-roll-title"',
+    ]);
+    expect(html).toContain(
+      '<a class="stat" href="/movies"><span class="stat__label">Movies</span><span class="stat__value">1</span></a><a class="stat" href="/wanted?kind=movies"><span class="stat__label">Wanted movies</span><span class="stat__value">1</span></a>',
+    );
+    expect(html).toContain(
+      '<a class="stat" href="/queue"><span class="stat__label">Downloading</span><span class="stat__value" data-queue-count="downloading">0</span></a>',
+    );
+  });
+
   test("movies-only dashboard shows only the wanted-movies stat", async () => {
     const { db } = createTestDatabase("cevarr-dashboard-wanted-movies-only-");
     databases.push(db);
@@ -512,5 +533,56 @@ describe("dashboard problems", () => {
     expect(html).toMatch(
       /health__dot--warn"[^>]*><\/span>\s*<span class="health__label">Download clients/u,
     );
+  });
+});
+
+describe("dashboard words", () => {
+  test("a failed download gives the last reason from history, or says there is none", async () => {
+    const { app, library, downloads } = bootDashboard();
+    seedClient(downloads, true);
+    seedWantedItem(library, "movies", "Film", "1");
+    const itemId = library.findItems({ module: "movies", limit: 1, offset: 0 }).items[0]?.id ?? 0;
+    for (const releaseTitle of ["Film.2020.1080p", "Silent.2020.1080p"]) {
+      downloads.createDownload({
+        itemId,
+        episodeId: null,
+        indexerId: null,
+        downloadClientId: 1,
+        releaseTitle,
+        clientId: `hash-${releaseTitle}`,
+        category: "movies",
+        status: "failed",
+        size: 0,
+      });
+    }
+    downloads.createHistory({
+      itemId,
+      episodeId: null,
+      eventType: "failure",
+      data: { releaseTitle: "Film.2020.1080p", reason: "connect ECONNREFUSED" },
+    });
+
+    const html = await getDashboard(app);
+
+    expect(html).toContain("Connection refused. Check that the service is running");
+    expect(html).toContain("No reason recorded");
+    expect(html).toContain('<p class="release-name">Film.2020.1080p</p>');
+  });
+
+  test("an entry without an item reads as on the History page", async () => {
+    const { app, downloads } = bootDashboard();
+    downloads.createHistory({
+      itemId: null,
+      episodeId: null,
+      eventType: "undone",
+      data: { what: "a monitoring change for 2 items <b>" },
+    });
+
+    const html = await getDashboard(app);
+
+    expect(html).toContain(
+      '<span class="list__title">Undid a monitoring change for 2 items &lt;b&gt;</span>',
+    );
+    expect(html).not.toContain(">Undone<");
   });
 });

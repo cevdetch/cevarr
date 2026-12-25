@@ -93,6 +93,11 @@ interface Harness {
   readonly page: (path: string) => Promise<string>;
   readonly grabbedEpisodes: (itemId: number) => readonly (number | null)[];
   readonly addMovie: (title: string) => number;
+  readonly searchList: (
+    path: string,
+    ids: readonly number[],
+    view?: Readonly<Record<string, string>>,
+  ) => Promise<Pressed>;
   /** Presses "Search selected" on the wanted page. */
   readonly searchSelected: (ids: readonly string[], back?: string) => Promise<Pressed>;
   readonly wantedPage: (path: string) => Promise<string>;
@@ -281,6 +286,23 @@ function boot(options: Options = {}): Harness {
     return pressed(response);
   }
 
+  /** Presses "Search selected" on a library list. */
+  async function searchList(
+    path: string,
+    ids: readonly number[],
+    view: Readonly<Record<string, string>> = {},
+  ): Promise<Pressed> {
+    const app = path.startsWith("/movies") ? movies : tv;
+    const body = new URLSearchParams([
+      ...Object.entries(view),
+      ...ids.map((id): [string, string] => ["ids", String(id)]),
+    ]);
+    const response = await app.handle(
+      new Request(`http://localhost${path}`, { method: "POST", body }),
+    );
+    return pressed(response);
+  }
+
   async function searchSelected(ids: readonly string[], back = "/wanted"): Promise<Pressed> {
     const body = new URLSearchParams([
       ["return", back] as [string, string],
@@ -323,6 +345,7 @@ function boot(options: Options = {}): Harness {
     grabbedEpisodes,
     addMovie,
     searchSelected,
+    searchList,
     wantedPage,
   };
 }
@@ -533,8 +556,9 @@ describe("search and grab outcomes", () => {
     const result = await h.press(`/tv/${String(show.id)}/auto-search`);
     expect(result.type).toBe("error");
     expect(result.message).toBe(
-      "Found 3 releases. Nothing was grabbed: no download client is enabled. Add one in Settings → Download clients.",
+      "No download client is enabled, so nothing new can be downloaded. Enable one in Settings → Download clients.",
     );
+    expect(h.words).toEqual([]);
   });
 
   test("tells that the download client could not be reached", async () => {
@@ -718,7 +742,7 @@ describe("searching the selected wanted rows", () => {
     expect(h.words).toEqual([]);
     expect(result.type).toBe("error");
     expect(result.message).toBe(
-      "Nothing was searched: no download client is enabled. Add one in Settings → Download clients.",
+      "No download client is enabled, so nothing new can be downloaded. Enable one in Settings → Download clients.",
     );
     expect(result.location).toContain("selected=");
   });
@@ -816,5 +840,183 @@ describe("searching the selected wanted rows", () => {
     const html = await h.wantedPage("/wanted");
 
     expect(html).toMatch(/formaction="\/wanted\/search"[^>]*>\s*Search selected/u);
+  });
+});
+
+describe("search selected on a library list", () => {
+  test("searches what is wanted and reports the rest", async () => {
+    const h = boot();
+    const wanted = h.addMovie("Wanted");
+    const unmonitored = h.addItem("movies", "Unwatched", false);
+    const complete = h.addMovie("Complete");
+    h.addFile(complete, "Complete.mkv");
+
+    const result = await h.searchList("/movies/search-selected", [wanted, unmonitored, complete]);
+
+    expect(result.status).toBe(303);
+    expect(result.location).toBe("/movies");
+    expect(result.message).toBe(
+      "Searched 1 of 3 selected. Nothing was grabbed. 1 not searched: not monitored. 1 not searched: already on disk.",
+    );
+    expect(h.words).toHaveLength(1);
+  });
+
+  test("grabs the wanted episodes of a selected series", async () => {
+    const h = boot();
+    const show = h.addShow(TWO_SEASONS);
+
+    const result = await h.searchList("/tv/search-selected", [show.id]);
+
+    expect(result.location).toBe("/tv");
+    expect(result.type).toBe("success");
+    expect(h.grabbedEpisodes(show.id)).toHaveLength(3);
+  });
+
+  test("keeps the filter, the query and the page of the list", async () => {
+    const h = boot();
+    const movie = h.addMovie("Wanted");
+
+    const result = await h.searchList("/movies/search-selected", [movie], {
+      filter: "wanted",
+      query: "a&b #c",
+      offset: "50",
+    });
+
+    expect(result.location).toBe("/movies?filter=wanted&query=a%26b+%23c&offset=50");
+  });
+
+  test("ignores ids of another library", async () => {
+    const h = boot();
+    const show = h.addShow(TWO_SEASONS);
+
+    const result = await h.searchList("/movies/search-selected", [show.id, 9999]);
+
+    expect(result.message).toBe("Nothing was selected.");
+    expect(h.words).toEqual([]);
+  });
+
+  test("refuses without a download client and keeps the rows selected", async () => {
+    const h = boot({ clientEnabled: false });
+    const movie = h.addMovie("Wanted");
+
+    const result = await h.searchList("/movies/search-selected", [movie]);
+
+    expect(result.type).toBe("error");
+    expect(result.message).toContain("No download client is enabled");
+    expect(result.location).toBe(`/movies?selected=${String(movie)}`);
+    expect(h.words).toEqual([]);
+  });
+
+  test("offers the button in the bulk bar and checks the rows still selected", async () => {
+    const h = boot();
+    const movie = h.addMovie("Wanted");
+    const other = h.addMovie("Other");
+
+    const html = await h.page(`/movies?filter=all&selected=${String(movie)}`);
+
+    expect(html).toContain('formaction="/movies/search-selected"');
+    expect(html).toContain("Search selected");
+    expect(html).toContain('<input type="hidden" name="filter" value="all"/>');
+    expect(html).toMatch(new RegExp(`value="${String(movie)}" type="checkbox"[^>]*checked`, "u"));
+    expect(html).not.toMatch(
+      new RegExp(`value="${String(other)}" type="checkbox"[^>]*checked`, "u"),
+    );
+  });
+
+  test("disables the button and says why without a download client", async () => {
+    const h = boot({ clientEnabled: false });
+    h.addMovie("Wanted");
+
+    const html = await h.page("/movies");
+    const button =
+      /<button[^>]*formaction="\/movies\/search-selected"[^>]*>/u.exec(html)?.[0] ?? "";
+
+    expect(button).toContain("disabled");
+    expect(button).toContain('aria-describedby="no-client-reason"');
+    // The script enables these again once a row is checked.
+    expect(button).not.toContain("data-bulk-action");
+    expect(html).toContain('id="no-client-reason"');
+  });
+});
+
+/** A download of an item, failed when it has an error. */
+function addDownload(
+  { db }: Harness,
+  { itemId, title, error = "" }: { itemId: number; title: string; error?: string },
+): number {
+  const downloads = createDownloadRepository(db);
+  const { id } = downloads.createDownload({
+    itemId,
+    episodeId: null,
+    indexerId: null,
+    downloadClientId: 1,
+    releaseTitle: title,
+    clientId: title,
+    category: "",
+    status: error === "" ? "downloading" : "failed",
+    size: 1,
+  });
+  if (error !== "") {
+    downloads.updateDownload(id, { error });
+  }
+  return id;
+}
+
+describe("downloads on the item pages and lists", () => {
+  test("shows the item's own downloads, escaped, with a way to the queue", async () => {
+    const h = boot();
+    const movie = h.addMovie("Mine");
+    const other = h.addMovie("Other");
+    const id = addDownload(h, { itemId: movie, title: "Mine <script>", error: "<b>no space</b>" });
+    addDownload(h, { itemId: other, title: "Someone.Else" });
+
+    const html = await h.page(`/movies/${String(movie)}`);
+
+    expect(html).toContain("Mine &lt;script&gt;");
+    expect(html).toContain(`href="/queue#download-${String(id)}"`);
+    expect(html).not.toContain("<script>no");
+    expect(html).not.toContain("<b>no space</b>");
+    expect(html).not.toContain("Someone.Else");
+  });
+
+  test("sits under the actions, ahead of the facts, one compact entry each", async () => {
+    const h = boot();
+    const movie = h.addMovie("Mine");
+    addDownload(h, { itemId: movie, title: "Mine.Release", error: "No space left" });
+
+    const html = await h.page(`/movies/${String(movie)}`);
+
+    const block = html.indexOf('class="downloads__item"');
+    expect(block).toBeGreaterThan(html.indexOf('class="detail__actions"'));
+    expect(block).toBeLessThan(html.indexOf('class="facts"'));
+    const state = html.slice(html.indexOf('class="downloads__state"'));
+    expect(state.slice(0, state.indexOf("</p>"))).toContain("Show in queue");
+    expect(html.indexOf("Show in queue")).toBeLessThan(html.indexOf('class="downloads__reason"'));
+  });
+
+  test("leaves the rest of a long series to the queue", async () => {
+    const h = boot();
+    const show = h.addShow(TWO_SEASONS);
+    for (let index = 0; index < 7; index += 1) {
+      addDownload(h, { itemId: show.id, title: `Show.${String(index)}` });
+    }
+
+    const html = await h.page(`/tv/${String(show.id)}`);
+
+    expect(html.match(/class="downloads__item"/gu)).toHaveLength(5);
+    expect(html).toContain("Show all in queue");
+  });
+
+  test("marks only the listed item whose download failed", async () => {
+    const h = boot();
+    const movie = h.addMovie("Mine <b>");
+    const other = h.addMovie("Other");
+    addDownload(h, { itemId: movie, title: "Mine.Release", error: "No space left" });
+    addDownload(h, { itemId: other, title: "Other.Release" });
+
+    const html = await h.page("/movies");
+
+    expect(html.match(/class="table__failed"/gu)).toHaveLength(1);
+    expect(html).toContain('aria-label="Download failed: Mine &lt;b&gt;"');
   });
 });

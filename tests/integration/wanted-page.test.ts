@@ -303,11 +303,13 @@ describe("the wanted page", () => {
     const { html } = await app.get("/wanted");
 
     expect(html).toContain(`action="/movies/${String(film)}/auto-search"`);
-    expect(html).toContain(`href="/movies/${String(film)}/search?query=Arrival+2020"`);
+    expect(html).toContain(`href="/movies/${String(film)}/search?query=Arrival+2020&return=`);
+    // Each row is searched for by hand with the way back to its place in the list.
+    expect(html).toMatch(/query=Arrival\+2020&return=%2Fwanted%23[\w\-]+"/v);
     expect(html).toContain(`action="/tv/${String(show)}/auto-search"`);
     expect(html).toContain(`name="episode" value="${String(pilot)}"`);
     expect(html).toContain(
-      `href="/tv/${String(show)}/search?episode=${String(pilot)}&query=Severance+S01E04"`,
+      `href="/tv/${String(show)}/search?episode=${String(pilot)}&query=Severance+S01E04&return=`,
     );
     expect(html).toContain('name="return" value="/wanted#wanted-list"');
   });
@@ -324,12 +326,12 @@ describe("the wanted page", () => {
 
     const { html } = await app.get("/wanted");
 
-    expect(html).toContain(`href="/music/${String(album)}/search?query=Artist+Kid+A"`);
+    expect(html).toContain(`href="/music/${String(album)}/search?query=Artist+Kid+A&return=`);
     expect(html).toContain(
-      `href="/movies/${String(odd)}/search?query=%22Odd%22+%26+%3CSons%3E+2020"`,
+      `href="/movies/${String(odd)}/search?query=%22Odd%22+%26+%3CSons%3E+2020&return=`,
     );
     expect(html).toContain(
-      `href="/tv/${String(show)}/search?episode=${String(episode)}&query=Mapped+S03E07"`,
+      `href="/tv/${String(show)}/search?episode=${String(episode)}&query=Mapped+S03E07&return=`,
     );
   });
 

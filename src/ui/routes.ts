@@ -110,7 +110,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
         "Calendar",
         "/calendar",
         200,
-        view === "week" ? "Episodes and albums by week" : "Month at a glance",
+        view === "week" ? "Movies, episodes and albums by week" : "Month at a glance",
       );
     })
     .get("/history", ({ request }): Response => {

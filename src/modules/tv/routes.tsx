@@ -114,6 +114,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
             title: item.title,
             year: item.year,
             status: item.status,
+            failed: item.failed,
             monitor: item.monitor,
             quality: item.quality,
             mediaFileId: item.mediaFileId,
@@ -122,6 +123,8 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           limit: PAGE_SIZE,
           offset,
           error: null,
+          clients: context.downloads.listDownloadClients(),
+          selected: url.searchParams.getAll("selected"),
         });
         return htmlPage(body, {
           title: "TV",
@@ -432,8 +435,9 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         return itemNotFound(context, "tv");
       }
       const searches = lastSearches(context.db, itemId);
+      const releases = createWanted({ db: context.db, settings: context.settings });
       const wanted = new Set(
-        createWanted({ db: context.db, settings: context.settings })
+        releases
           .targets(itemId)
           .filter((target) => target.upgradeFrom === null)
           .map((target) => target.episodeId),
@@ -444,6 +448,8 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           [...searches.episodes].filter(([episodeId]) => wanted.has(episodeId)),
         ),
         blocked: blockedImports(context.downloads, itemId),
+        downloads: releases.downloads([itemId]).get(itemId) ?? [],
+        clients: context.downloads.listDownloadClients(),
         episodes: context.library.findEpisodesBySeries(itemId),
         detail,
         error: null,

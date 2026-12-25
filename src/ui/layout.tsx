@@ -391,8 +391,10 @@ export function shellPage(body: string, options: ShellOptions): string {
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-text"
+        aria-describedby="confirm-detail"
       >
-        <p class="confirm__text" id="confirm-text"></p>
+        <h2 class="confirm__text" id="confirm-text"></h2>
+        <div class="confirm__detail" id="confirm-detail" data-confirm-body hidden></div>
         <div class="confirm-dialog__actions">
           <button type="button" class="button button--ghost" data-confirm-cancel>
             Cancel

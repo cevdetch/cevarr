@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { createLibraryRepository } from "../../core/library/repository";
+import { createLibraryRepository, type UpcomingEpisode } from "../../core/library/repository";
 import { createMusicRepository } from "../../core/music/repository";
 import {
   episodeState,
@@ -73,6 +73,9 @@ function dayLabel(date: Date): string {
   }).format(date);
 }
 
+/** What a month day has room for. */
+const MONTH_DAY_ENTRIES = 3;
+
 const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 interface StateText {
@@ -95,26 +98,77 @@ const EPISODE_STATES = {
   notMonitored: episodeText("notMonitored", "not-monitored", "–"),
 } satisfies Partial<Record<EpisodeState, StateText>>;
 
-const ALBUM_STATES: Readonly<Record<ReleaseState, StateText>> = {
-  have: { tone: "have", mark: "✓", label: "Have" },
+/** The states of a whole movie or album. */
+const ITEM_STATES: Readonly<Record<ReleaseState, StateText>> = {
+  have: { tone: "have", mark: "✓", label: "On disk" },
   downloading: { tone: "downloading", mark: "↓", label: "Downloading" },
   missing: { tone: "missing", mark: "!", label: "Missing" },
   upcoming: { tone: "upcoming", mark: "○", label: "Not yet released" },
 };
 
-interface CalendarEntry {
+/** The word that tells the entries apart. */
+export const RELEASE_KINDS = { episode: "Series", movie: "Movie", album: "Album" } as const;
+
+/** Something that comes out on a day: an episode, a movie or an album. */
+export interface Release {
   readonly day: string;
+  readonly itemId: number;
   readonly href: string;
   readonly title: string;
-  /** What of the title comes out: an episode, or an album. */
+  /** What of the title comes out: an episode number or an album; empty for a movie. */
   readonly detail: string;
-  readonly kind: "episode" | "album";
+  /** The episode's own title. */
+  readonly name: string;
+  readonly kind: keyof typeof RELEASE_KINDS;
+  readonly episode?: UpcomingEpisode;
+}
+
+/** Episodes, movies and albums that come out between two days, in day order. */
+export function releasesBetween(
+  db: Database,
+  options: { readonly from: string; readonly to: string; readonly monitored: boolean },
+): readonly Release[] {
+  const library = createLibraryRepository(db);
+  const episodes = library.findUpcomingEpisodes(options).map((episode) => ({
+    day: episode.airDate ?? "",
+    itemId: episode.itemId,
+    href: episodeHref(episode.itemId, episode.seasonId, episode.id),
+    title: episode.seriesTitle,
+    detail: episodeCode(episode.seasonNumber, episode.episodeNumber),
+    name: episode.title,
+    kind: "episode" as const,
+    episode,
+  }));
+  const movies = library.moviesReleased(options).map((movie) => ({
+    day: movie.releaseDate,
+    itemId: movie.itemId,
+    href: `/movies/${String(movie.itemId)}`,
+    title: movie.title,
+    detail: "",
+    name: "",
+    kind: "movie" as const,
+  }));
+  const albums = createMusicRepository(db)
+    .albumsReleased(options)
+    .map((album) => ({
+      day: album.releaseDate,
+      itemId: album.itemId,
+      href: `/music/${String(album.itemId)}`,
+      title: album.artistCredit,
+      detail: album.title,
+      name: "",
+      kind: "album" as const,
+    }));
+  return [...episodes, ...movies, ...albums].toSorted((a, b) => a.day.localeCompare(b.day));
+}
+
+interface CalendarEntry extends Release {
   /** Absent when the files do not say. */
   readonly state: StateText | undefined;
 }
 
-function albumStateText(state: ReleaseState | undefined): StateText | undefined {
-  return state === undefined ? undefined : ALBUM_STATES[state];
+function itemStateText(state: ReleaseState | undefined): StateText | undefined {
+  return state === undefined ? undefined : ITEM_STATES[state];
 }
 
 /** Every episode on the calendar has an air date, so the other two states cannot be shown. */
@@ -122,12 +176,22 @@ function episodeStateText(state: EpisodeState): StateText | undefined {
   return state === "noAirDate" || state === "unknown" ? undefined : EPISODE_STATES[state];
 }
 
+/** An episode code already says that the entry is a series. */
+function kindLabel(entry: CalendarEntry): string {
+  return entry.kind === "episode" && entry.detail !== ""
+    ? ""
+    : asString(<span class="calendar__kind">{RELEASE_KINDS[entry.kind]}</span>);
+}
+
 function entryLine(entry: CalendarEntry): string {
   const { state } = entry;
   return asString(
     <li class="calendar__episode">
       <a href={entry.href}>{escapeHtml(entry.title)}</a>
-      <span class="calendar__episode-code">{escapeHtml(entry.detail)}</span>
+      {kindLabel(entry)}
+      {entry.detail === "" ? undefined : (
+        <span class="calendar__episode-code">{escapeHtml(entry.detail)}</span>
+      )}
       {state === undefined ? undefined : (
         <span class={`calendar__state calendar__state--${state.tone}`}>{state.label}</span>
       )}
@@ -139,7 +203,7 @@ function monthLine(entry: CalendarEntry): string {
   const { state } = entry;
   return asString(
     <li>
-      <a href={entry.href} title={`${entry.title} ${entry.detail}`}>
+      <a href={entry.href} title={escapeHtml(`${entry.title} ${entry.detail}`.trim())}>
         {state === undefined ? undefined : (
           <>
             <span class={`calendar__mark calendar__state--${state.tone}`} aria-hidden="true">
@@ -149,6 +213,7 @@ function monthLine(entry: CalendarEntry): string {
           </>
         )}
         <span>{escapeHtml(entry.title)}</span>
+        {kindLabel(entry)}
         {entry.kind === "episode" ? (
           <span class="calendar__episode-code">{escapeHtml(entry.detail)}</span>
         ) : undefined}
@@ -174,45 +239,29 @@ function monthLegend(): string {
   );
 }
 
-/** Episodes and albums that come out between two days, by day. */
+/** The releases between two days with where each stands, by day. */
 function entriesByDay(
   context: CalendarContext,
   range: { readonly from: string; readonly to: string },
 ): Map<string, CalendarEntry[]> {
-  const { db } = context.deps;
-  const options = { ...range, monitored: context.monitored };
-  const episodes = createLibraryRepository(db).findUpcomingEpisodes(options);
-  const albums = createMusicRepository(db).albumsReleased(options);
-  const itemIds = new Set([...episodes, ...albums].map((row) => row.itemId));
-  const { settings } = context.deps;
+  const { db, settings } = context.deps;
+  const releases = releasesBetween(db, { ...range, monitored: context.monitored });
+  const itemIds = new Set(releases.map((release) => release.itemId));
   const states = createWanted({ db, settings }).releaseStates(
     [...itemIds],
     todayIn(context.timezone),
   );
-  const entries: CalendarEntry[] = [
-    ...episodes.map((episode) => ({
-      day: episode.airDate ?? "",
-      href: episodeHref(episode.itemId, episode.seasonId, episode.id),
-      title: episode.seriesTitle,
-      detail: episodeCode(episode.seasonNumber, episode.episodeNumber),
-      kind: "episode" as const,
-      state: episodeStateText(
-        episodeState(
-          states.episodes.get(episode.id),
-          states.watched.has(episode.id),
-          episode.airDate,
-        ),
-      ),
-    })),
-    ...albums.map((album) => ({
-      day: album.releaseDate,
-      href: `/music/${String(album.itemId)}`,
-      title: album.artistCredit,
-      detail: album.title,
-      kind: "album" as const,
-      state: albumStateText(states.items.get(album.itemId)),
-    })),
-  ];
+  const stateOf = ({ episode, itemId }: Release): StateText | undefined => {
+    if (episode === undefined) {
+      return itemStateText(states.items.get(itemId));
+    }
+    const state = states.episodes.get(episode.id);
+    const watched = states.watched.has(episode.id);
+    return episodeStateText(episodeState(state, watched, episode.airDate));
+  };
+  const entries: CalendarEntry[] = releases.map((release) =>
+    Object.assign(release, { state: stateOf(release) }),
+  );
   return Map.groupBy(entries, (entry) => entry.day);
 }
 
@@ -246,6 +295,35 @@ export function weekView(context: CalendarContext): string {
   return asString(<div class="calendar__week">{days}</div>);
 }
 
+/** The days of the month that have passed, folded above the list a phone shows. */
+function earlierThisMonth(
+  byDay: ReadonlyMap<string, readonly CalendarEntry[]>,
+  { from, before }: { readonly from: string; readonly before: string },
+): string {
+  const days = [...byDay.keys()].filter((day) => day >= from && day < before).toSorted();
+  if (days.length === 0) {
+    return "";
+  }
+  return asString(
+    <details class="calendar__earlier">
+      <summary>Earlier this month</summary>
+      <ul>
+        {days.map((day) => {
+          const date = new Date(`${day}T00:00:00Z`);
+          return asString(
+            <li class="calendar__earlier-day">
+              <span>{escapeHtml(`${formatWeekday(date)} ${dayLabel(date)}`)}</span>
+              <ul class="calendar__month-list">
+                {(byDay.get(day) ?? []).map((entry) => monthLine(entry)).join("")}
+              </ul>
+            </li>,
+          );
+        })}
+      </ul>
+    </details>,
+  );
+}
+
 export function monthView(context: CalendarContext): string {
   const reference = new Date(`${context.date}T00:00:00Z`);
   const monthStart = new Date(Date.UTC(reference.getUTCFullYear(), reference.getUTCMonth(), 1));
@@ -262,6 +340,10 @@ export function monthView(context: CalendarContext): string {
     .map((day) => asString(<div class="calendar__month-head">{day}</div>))
     .join("");
 
+  // The list a phone shows starts at today in the current month, else at the first.
+  const firstDay = formatDate(monthStart);
+  const start = today.slice(0, 7) === firstDay.slice(0, 7) ? today : firstDay;
+
   const cells: string[] = [];
   const totalDays = Math.round((gridEnd.getTime() - gridStart.getTime()) / 86_400_000) + 1;
   for (let index = 0; index < totalDays; index++) {
@@ -272,6 +354,7 @@ export function monthView(context: CalendarContext): string {
     const classes = cx(
       "calendar__month-day",
       outside && "calendar__month-day--outside",
+      dateString < start && "calendar__month-day--earlier",
       dateString === today && "calendar__month-day--today",
       items.length > 0 && "calendar__month-day--has-episodes",
     );
@@ -286,10 +369,19 @@ export function monthView(context: CalendarContext): string {
           {items.length === 0 ? undefined : (
             <ul class="calendar__month-list">
               {items
-                .slice(0, 3)
+                .slice(0, MONTH_DAY_ENTRIES)
                 .map((entry) => monthLine(entry))
                 .join("")}
             </ul>
+          )}
+          {items.length <= MONTH_DAY_ENTRIES ? undefined : (
+            <p class="calendar__more">
+              <a
+                href={`/calendar?view=week&date=${dateString}${context.monitored ? "&monitored=true" : ""}`}
+              >
+                +{String(items.length - MONTH_DAY_ENTRIES)} more
+              </a>
+            </p>
           )}
         </div>,
       ),
@@ -299,6 +391,7 @@ export function monthView(context: CalendarContext): string {
   return asString(
     <>
       {monthLegend()}
+      {earlierThisMonth(byDay, { from: firstDay, before: start })}
       <div class="calendar__month">
         {heads}
         {cells.join("")}

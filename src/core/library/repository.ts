@@ -73,6 +73,12 @@ export interface RootFolderRow {
   readonly createdAt: string;
 }
 
+export interface ReleasedMovie {
+  readonly itemId: number;
+  readonly title: string;
+  readonly releaseDate: string;
+}
+
 export interface UpcomingEpisode {
   readonly seasonId: number;
   readonly id: number;
@@ -206,6 +212,12 @@ export interface LibraryRepository {
     readonly to: string;
     readonly monitored?: boolean;
   }) => readonly UpcomingEpisode[];
+  /** Movies whose full release date lies between two days. */
+  readonly moviesReleased: (options: {
+    readonly from: string;
+    readonly to: string;
+    readonly monitored?: boolean;
+  }) => readonly ReleasedMovie[];
   readonly updateSeasonMonitor: (seasonId: number, monitored: boolean) => void;
   readonly updateEpisodeMonitor: (episodeId: number, monitored: boolean) => void;
 }
@@ -649,6 +661,17 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         monitored ? 1 : 0,
         episodeId,
       );
+    },
+
+    moviesReleased({ from, to, monitored }): readonly ReleasedMovie[] {
+      return db
+        .query<ReleasedMovie, [string, string, number]>(
+          `SELECT i.id AS itemId, i.title, m.release_date AS releaseDate
+           FROM movies m JOIN items i ON i.id = m.item_id
+           WHERE length(m.release_date) = 10 AND m.release_date BETWEEN ? AND ? AND i.monitor >= ?
+           ORDER BY m.release_date, i.title`,
+        )
+        .all(from, to, monitored === true ? 1 : 0);
     },
 
     findUpcomingEpisodes(options: {

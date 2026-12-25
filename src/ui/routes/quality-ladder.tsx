@@ -182,6 +182,26 @@ function moveButton(options: {
   );
 }
 
+/** Picks the quality of a row as the cutoff; the radios of all rows are one field. */
+function cutoffChoice(name: string, chosen: boolean, error: string | undefined): string {
+  return asString(
+    <label class="order__cutoff">
+      <input
+        type="radio"
+        name="cutoff"
+        value={escapeHtml(name)}
+        checked={chosen ? true : undefined}
+        required
+        aria-describedby={error === undefined ? "cutoff-hint" : "cutoff-error cutoff-hint"}
+        aria-invalid={error === undefined ? undefined : "true"}
+      />
+      <span>
+        Stop upgrading here<span class="visually-hidden">{escapeHtml(`: ${name}`)}</span>
+      </span>
+    </label>,
+  );
+}
+
 function listRow(options: {
   readonly rung: Rung;
   readonly index: number;
@@ -190,8 +210,9 @@ function listRow(options: {
   /** Where the cutoff is in the list, or -1 while none is chosen. */
   readonly cutoffIndex: number;
   readonly globalDelay: number;
+  readonly cutoffError: string | undefined;
 }): string {
-  const { rung, index, count, focus, cutoffIndex, globalDelay } = options;
+  const { rung, index, count, focus, cutoffIndex, globalDelay, cutoffError } = options;
   const { name } = rung;
   const below = cutoffIndex !== -1 && index > cutoffIndex;
   return asString(
@@ -201,6 +222,7 @@ function listRow(options: {
       </span>
       <span class="order__name">{escapeHtml(name)}</span>
       <input type="hidden" name="quality" value={escapeHtml(name)} />
+      {cutoffChoice(name, index === cutoffIndex, cutoffError)}
       <label class="order__delay">
         <span aria-hidden="true">Delay (min)</span>
         <input
@@ -240,54 +262,67 @@ function listRow(options: {
   );
 }
 
-function cutoffField(
-  { rungs, cutoff }: Ladder,
-  profile: QualityProfile,
-  error: string | undefined,
-): string {
+/** What choosing a cutoff does, and what is missing while none is chosen. */
+function cutoffHint(profile: QualityProfile, error: string | undefined): string {
   const audio =
     libraryFor(profile.mediaType).media === "video"
       ? " Only a better audio language still replaces it."
       : "";
   return asString(
-    <div class="form__field">
-      <label class="form__label" for="profile-cutoff">
-        Quality cutoff
-      </label>
-      <select
-        id="profile-cutoff"
-        name="cutoff"
-        class="form__control"
-        required
-        aria-invalid={error === undefined ? undefined : "true"}
-        aria-describedby={error === undefined ? "cutoff-hint" : "cutoff-error cutoff-hint"}
-      >
-        {cutoff === "" ? (
-          <option value="" selected>
-            Choose a quality
-          </option>
-        ) : undefined}
-        {rungs.map(({ name }) =>
-          asString(
-            <option value={escapeHtml(name)} selected={name === cutoff ? true : undefined}>
-              {escapeHtml(name)}
-            </option>,
-          ),
-        )}
-      </select>
+    <>
+      <p class="form__hint" id="cutoff-hint">
+        {`"Stop upgrading here" sets the quality cutoff: once a file is that quality or better, a better quality no longer replaces it.${audio}`}
+      </p>
       {error === undefined ? undefined : (
         <p class="form__error" id="cutoff-error">
           {escapeHtml(error)}
         </p>
       )}
-      <p class="form__hint" id="cutoff-hint">
-        {`Once a file is this quality or better, a better quality no longer replaces it.${audio}`}
-      </p>
-    </div>,
+    </>,
   );
 }
 
-/** The ordered list of qualities, the ones left out, and the cutoff among those listed. */
+/** The qualities left out, closed until asked for, by resolution. */
+function leftOut(others: readonly Quality[], focus: string | undefined): string {
+  if (others.length === 0) {
+    return asString(<p class="text-muted">Every quality is in the list.</p>);
+  }
+  const groups = new Map<string, string[]>();
+  for (const quality of others) {
+    const names = groups.get(quality.resolution) ?? [];
+    groups.set(quality.resolution, [...names, qualityName(quality)]);
+  }
+  return asString(
+    // Removing a quality can put the focus on its button in here.
+    <details class="order__more" open={focus?.startsWith("add:") === true ? true : undefined}>
+      <summary>Not in the list ({String(others.length)})</summary>
+      {[...groups].map(([resolution, names]) =>
+        asString(
+          <div class="order__group">
+            <h4 class="form__label">{escapeHtml(resolution)}</h4>
+            <ul class="order__others">
+              {names.map((name) =>
+                asString(
+                  <li>
+                    {moveButton({
+                      move: `add:${name}`,
+                      text: `Add ${name}`,
+                      label: `Add ${name}`,
+                      focus,
+                      quiet: true,
+                    })}
+                  </li>,
+                ),
+              )}
+            </ul>
+          </div>,
+        ),
+      )}
+    </details>,
+  );
+}
+
+/** The ordered list of qualities with the cutoff among them, and the ones left out. */
 export function ladderFields(options: {
   readonly profile: QualityProfile;
   readonly ladder: Ladder;
@@ -299,7 +334,9 @@ export function ladderFields(options: {
   const { profile, ladder, errors, focus, globalDelay } = options;
   const cutoffIndex = ladder.rungs.findIndex((rung) => rung.name === ladder.cutoff);
   const listed = new Set(ladder.rungs.map((rung) => rung.name));
-  const others = [...offeredFor(profile).keys()].filter((name) => !listed.has(name));
+  const others = [...offeredFor(profile)].flatMap(([name, quality]) =>
+    listed.has(name) ? [] : [quality],
+  );
   return asString(
     <div
       class="order"
@@ -308,14 +345,15 @@ export function ladderFields(options: {
       data-below-wait={BELOW_WAIT}
       data-below-now={BELOW_NOW}
     >
-      <h3 class="card__title" id="qualities-title">
+      <h2 class="card__title" id="qualities-title">
         Qualities
-      </h3>
+      </h2>
       <p class="form__hint">
         Best first. A quality that is not in the list is never taken. A release below the quality
         cutoff is grabbed on its own only when there is no file. A delay holds it until it has been
         seen that long; 0 uses the delay set under Download clients.
       </p>
+      {cutoffHint(profile, errors.cutoff)}
       {errors.list === undefined ? undefined : (
         <p class="form__error" role="alert">
           {escapeHtml(errors.list)}
@@ -333,33 +371,12 @@ export function ladderFields(options: {
               focus,
               cutoffIndex,
               globalDelay,
+              cutoffError: errors.cutoff,
             }),
           )}
         </ol>
       )}
-      <h4 class="form__label" id="other-qualities-title">
-        Not in the list
-      </h4>
-      {others.length === 0 ? (
-        <p class="text-muted">Every quality is in the list.</p>
-      ) : (
-        <ul class="order__others" aria-labelledby="other-qualities-title">
-          {others.map((name) =>
-            asString(
-              <li>
-                {moveButton({
-                  move: `add:${name}`,
-                  text: `Add ${name}`,
-                  label: `Add ${name}`,
-                  focus,
-                  quiet: true,
-                })}
-              </li>,
-            ),
-          )}
-        </ul>
-      )}
-      {cutoffField(ladder, profile, errors.cutoff)}
+      {leftOut(others, focus)}
     </div>,
   );
 }

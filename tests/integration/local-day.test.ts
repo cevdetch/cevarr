@@ -134,7 +134,7 @@ function plusDays(day: string, days: number): string {
 /** The episode ids the dashboard lists for the next seven days. */
 function upcomingIds(html: string): number[] {
   const start = html.indexOf('id="upcoming-title"');
-  const card = html.slice(start, html.indexOf('id="history-title"'));
+  const card = html.slice(start, html.indexOf('id="health-title"'));
   return [...card.matchAll(/#episode-(?<id>\d+)/gu)].map((match) => Number(match.groups?.id));
 }
 

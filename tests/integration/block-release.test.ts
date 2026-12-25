@@ -288,6 +288,68 @@ function boot(options: Options = {}): Harness {
 const remove = (id: number): string => `/queue/${String(id)}/delete`;
 const TICKED = { block: "true" };
 
+function disable(h: Harness): void {
+  const [own] = h.downloads.listDownloadClients();
+  h.downloads.updateDownloadClient(own?.id ?? 0, { enabled: false });
+}
+
+describe("blocking when the download client cannot take it", () => {
+  const BLOCK = /<button(?=[^>]*\sdisabled)[^>]*>\s*Block and search again/u;
+  const TICK = /<input(?=[^>]*name="block")(?=[^>]*\sdisabled)[^>]*>/u;
+  const REMOVE = /<button(?![^>]*\sdisabled)[^>]*>\s*Remove\s*</u;
+
+  test("disables both ways of blocking when no client is enabled", async () => {
+    const h = boot();
+    h.addDownload(h.addItem("movies", "Film"), { status: "failed" });
+    h.addDownload(h.addItem("movies", "Other"), { status: "downloading" });
+    disable(h);
+
+    const html = await h.page("/queue");
+
+    expect(html).toMatch(BLOCK);
+    expect(html).toMatch(/aria-describedby="no-client-reason"[^>]*>\s*Block and search again/u);
+    expect(html).toMatch(TICK);
+    expect(html).toMatch(/aria-describedby="no-client-reason block-\d+-help"/u);
+    expect(html).toMatch(REMOVE);
+  });
+
+  test("disables blocking for a row whose own client is disabled, and says why", async () => {
+    const h = boot();
+    const failed = h.addDownload(h.addItem("movies", "Film"), { status: "failed" });
+    const running = h.addDownload(h.addItem("movies", "Other"), { status: "downloading" });
+    disable(h);
+    h.downloads.createDownloadClient({
+      name: "Second",
+      type: "qbittorrent",
+      baseUrl: "http://localhost:1",
+      username: "admin",
+      password: "admin",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: true,
+    });
+
+    const html = await h.page("/queue");
+
+    expect(html).toMatch(BLOCK);
+    expect(html).toContain(`aria-describedby="retry-reason-${String(failed)}"`);
+    expect(html).toMatch(TICK);
+    expect(html).toMatch(/Cannot block: its download client is disabled/u);
+    expect(html).toContain(`block-${String(running)}-help`);
+    expect(html).toMatch(REMOVE);
+  });
+
+  test("leaves blocking on with a working client", async () => {
+    const h = boot();
+    h.addDownload(h.addItem("movies", "Film"), { status: "failed" });
+
+    const html = await h.page("/queue");
+
+    expect(html).not.toMatch(BLOCK);
+    expect(html).not.toMatch(TICK);
+  });
+});
+
 describe("removal from the queue", () => {
   test("offers an unticked box that works without JavaScript, and links the blocked releases", async () => {
     const h = boot();
@@ -316,20 +378,24 @@ describe("removal from the queue", () => {
     const plain = forms.find((part) => part.includes(">Remove</button>")) ?? "";
     expect(forms).toHaveLength(2);
     expect(own).toContain('name="block" value="true" type="hidden"');
-    expect(own).toContain('data-confirm="Block Film.&quot;&lt;b&gt;&quot;.2020 and search again?');
+    expect(own).toContain('data-confirm="Block and search again?"');
+    expect(own).toContain('data-confirm-release="Film.&quot;&lt;b&gt;&quot;.2020"');
     expect(plain).not.toContain('name="block"');
     expect(html).not.toContain("<b>");
     expect(html).not.toContain("Block this release and search again");
   });
 
-  test("folds the explanation away on phones", async () => {
+  test("folds the explanation away, one line for each action", async () => {
     const h = boot();
     h.addDownload(h.addItem("movies", "Film"));
 
     const html = await h.page("/queue");
 
     expect(html).toContain('<details class="queue__help">');
-    expect(html).toContain('<p class="text-muted queue__help-wide">');
+    expect(html).toContain("<summary>What these actions do</summary>");
+    expect(html).toMatch(/<li>\s*Pause: /u);
+    expect(html).toMatch(/<li>\s*Block and search again: /u);
+    expect(html).not.toContain("queue__help-wide");
   });
 
   test("without the tick blocks and searches nothing", async () => {
@@ -472,7 +538,9 @@ describe("removal from the queue", () => {
 
     const result = await h.press(remove(id), TICKED);
 
-    expect(result.type).toBe("error");
+    // The block stands: only the search is still to be done.
+    expect(result.type).toBe("info");
+    expect(result.undo).toStartWith("/undo/");
     expect(result.message).toContain("removed from the queue. The release is now blocked.");
     expect(result.message).toContain("Search failed");
     expect(result.message).not.toContain("new download");

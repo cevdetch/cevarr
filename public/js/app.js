@@ -454,6 +454,11 @@ document.addEventListener("submit", (event) => {
       if (!response.ok || !list) {
         throw new Error("The list did not come back");
       }
+      // Adding several qualities in a row keeps their part open.
+      const more = list.querySelector(".order__more");
+      if (more && form.querySelector("[data-order] .order__more")?.open) {
+        more.open = true;
+      }
       form.querySelector("[data-order]").replaceWith(list);
       list.querySelector("[autofocus]")?.focus();
       form.querySelector("[data-order-status]").textContent =
@@ -470,7 +475,7 @@ document.addEventListener("submit", (event) => {
   const showCutoff = () => {
     const list = form.querySelector("[data-order]");
     const rows = [...list.querySelectorAll(".order__row")];
-    const chosen = form.elements.cutoff.value;
+    const chosen = form.querySelector("[name=cutoff]:checked")?.value;
     const at = rows.findIndex((row) => row.querySelector("[name=quality]").value === chosen);
     for (const [index, row] of rows.entries()) {
       const own = Math.trunc(Number(row.querySelector("[name=qualityDelay]").value));
@@ -1430,6 +1435,7 @@ globalThis.addEventListener("pageshow", () => {
   const confirmDialog = document.querySelector("[data-confirm-dialog]");
   const confirmText = confirmDialog?.querySelector("#confirm-text");
   const confirmSlot = confirmDialog?.querySelector("[data-confirm-slot]");
+  const confirmBody = confirmDialog?.querySelector("[data-confirm-body]");
   const confirmCancel =
     confirmDialog instanceof HTMLDialogElement
       ? confirmDialog.querySelector("[data-confirm-cancel]")
@@ -1510,6 +1516,25 @@ globalThis.addEventListener("pageshow", () => {
       }
     });
 
+    // The release in question and what happens to it, each on its own line.
+    const showConfirmDetail = (form) => {
+      const release = form.dataset.confirmRelease;
+      const lines = form.dataset.confirmDetail?.split("\n") ?? [];
+      if (confirmBody) {
+        const parts = [
+          ...(release ? [[release, "release-name"]] : []),
+          ...lines.map((line) => [line, "confirm__line"]),
+        ];
+        confirmBody.replaceChildren(
+          ...parts.map(([textContent, className]) =>
+            Object.assign(document.createElement("p"), { className, textContent }),
+          ),
+        );
+        confirmBody.hidden = confirmBody.childElementCount === 0;
+        confirmText.classList.toggle("confirm__text--heading", !confirmBody.hidden);
+      }
+    };
+
     const armForm = (form, message, event) => {
       if (Object.hasOwn(form.dataset, "confirmed")) {
         return;
@@ -1533,6 +1558,7 @@ globalThis.addEventListener("pageshow", () => {
       const placeholder = document.createComment("confirm-dialog-slot");
       form.before(placeholder);
       confirmText.textContent = message;
+      showConfirmDetail(form);
       confirmSlot.replaceChildren(form);
       armedForm = form;
       armedSubmitter = submitter;

@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { libraryFor, type LibraryModule } from "../libraries";
-import { createWanted, type ItemStanding, type ItemStatus } from "../releases/wanted";
+import { createWanted, type ItemStanding, type ItemStatus, type Wanted } from "../releases/wanted";
 import type { SettingsService } from "../settings";
 import { createLibraryRepository, type ItemSummary } from "./repository";
 
@@ -25,10 +25,23 @@ export interface ListedItem extends ItemSummary {
   readonly status: ItemStatus;
   /** Wanted episodes without a file; 1 or 0 for an item wanted as a whole. */
   readonly missing: number;
+  /** A download for it failed and nothing has answered that. */
+  readonly failed: boolean;
 }
 
-function listed(item: ItemSummary, standing: ItemStanding | undefined): ListedItem {
-  return { ...item, status: standing?.status ?? "missing", missing: standing?.missing ?? 0 };
+/** Adds their standing to the items, and whether a download failed. */
+function listed(
+  wanted: Wanted,
+  items: readonly ItemSummary[],
+  standings: ReadonlyMap<number, ItemStanding>,
+): readonly ListedItem[] {
+  const downloads = wanted.downloads(items.map((item) => item.id));
+  return items.map((item) => ({
+    ...item,
+    status: standings.get(item.id)?.status ?? "missing",
+    missing: standings.get(item.id)?.missing ?? 0,
+    failed: downloads.get(item.id)?.some((row) => row.status === "failed") ?? false,
+  }));
 }
 
 /** Adds what the items' files and downloads say about them. */
@@ -37,8 +50,8 @@ export function withStatus(
   settings: SettingsService,
   items: readonly ItemSummary[],
 ): readonly ListedItem[] {
-  const standings = createWanted({ db, settings }).standings(items.map((item) => item.id));
-  return items.map((item) => listed(item, standings.get(item.id)));
+  const wanted = createWanted({ db, settings });
+  return listed(wanted, items, wanted.standings(items.map((item) => item.id)));
 }
 
 export interface ListingOptions {
@@ -68,8 +81,9 @@ export function listLibrary(
     .query<{ id: number }, [string]>("SELECT id FROM items WHERE module = ?")
     .all(module)
     .map((row) => row.id);
-  const standings = createWanted({ db, settings }).standings(everyId);
+  const wanted = createWanted({ db, settings });
+  const standings = wanted.standings(everyId);
   const ids = everyId.filter((id) => standings.get(id)?.status === filter);
   const { items, total } = library.findItems({ ...options, ids });
-  return { items: items.map((item) => listed(item, standings.get(item.id))), total };
+  return { items: listed(wanted, items, standings), total };
 }

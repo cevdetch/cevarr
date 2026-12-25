@@ -2,6 +2,7 @@ import { libraryFor, type LibraryModule } from "../../core/libraries";
 import type { LastSearches } from "../../core/search-outcomes";
 import type { WantedEntry } from "../../core/wanted-list";
 import { librarySectionHead } from "../library-views";
+import { withoutClient } from "../client-notice";
 import {
   asString,
   countOf,
@@ -97,18 +98,21 @@ interface RowOptions {
   /** The row to come back to: a row that is searched for may leave the list. */
   readonly anchor: string;
   readonly selected: ReadonlySet<string>;
+  /** No download client is enabled, so nothing can be searched and grabbed. */
+  readonly noClient: boolean;
 }
 
 function row(entry: WantedEntry, options: RowOptions): string {
-  const { searches, timeZone, here, anchor, selected } = options;
+  const { searches, timeZone, here, anchor, selected, noClient } = options;
   const { itemId, module, episode } = entry;
   const itemPath = `${libraryFor(module).basePath}/${String(itemId)}`;
   const href = episode === null ? itemPath : episodeHref(itemId, episode.seasonId, episode.id);
-  const manual = manualSearchHref(
+  const search = manualSearchHref(
     itemPath,
     entry.query,
     episode === null ? undefined : ["episode", episode.id],
   );
+  const manual = `${search}&${new URLSearchParams({ return: `${here}#${anchor}` }).toString()}`;
   const name = entryName(entry);
   return asString(
     <tr id={rowId(entry)} role="row">
@@ -147,6 +151,7 @@ function row(entry: WantedEntry, options: RowOptions): string {
             type="submit"
             class="button button--small"
             aria-label={`Search and grab ${escapeHtml(name)}`}
+            {...withoutClient(noClient)}
           >
             Search and grab
           </button>
@@ -224,7 +229,10 @@ function filterForm({ kind, query, sort }: WantedView): string {
   );
 }
 
-function bulkForm(here: string, searchable: boolean): string {
+function bulkForm(
+  here: string,
+  { searchable, noClient }: Pick<WantedListOptions, "searchable" | "noClient">,
+): string {
   return asString(
     <form id="wanted-bulk" method="post" action="/wanted/unmonitor" data-bulk class="mt-4">
       <input type="hidden" name="return" value={escapeHtml(here)} />
@@ -241,7 +249,8 @@ function bulkForm(here: string, searchable: boolean): string {
             type="submit"
             class="button button--small"
             formaction="/wanted/search"
-            data-bulk-action
+            data-bulk-action={noClient ? undefined : true}
+            {...withoutClient(noClient)}
           >
             Search selected
           </button>
@@ -293,21 +302,23 @@ export interface WantedListOptions {
   readonly selected: ReadonlySet<string>;
   /** Whether the selected rows can be searched for. */
   readonly searchable: boolean;
+  /** No download client is enabled, so nothing can be searched and grabbed. */
+  readonly noClient: boolean;
 }
 
 function table(options: WantedListOptions): string {
-  const { view, entries, total, searches, timeZone, selected, searchable } = options;
+  const { view, entries, total, searches, timeZone, selected, noClient } = options;
   const here = wantedHref(view);
   const rows = entries
     .map((entry, index) => {
       const previous = entries[index - 1];
       const anchor = previous === undefined ? "wanted-list" : rowId(previous);
-      return row(entry, { searches, timeZone, here, anchor, selected });
+      return row(entry, { searches, timeZone, here, anchor, selected, noClient });
     })
     .join("");
   return asString(
     <>
-      {bulkForm(here, searchable)}
+      {bulkForm(here, options)}
       <div class="table-wrap table-wrap--cards table-wrap--wanted mt-4">
         <table class="table" role="table">
           <thead role="rowgroup">

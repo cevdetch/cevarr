@@ -515,6 +515,117 @@ describe("seasons", () => {
   });
 });
 
+/** The season ids in the order the season cards are listed. */
+function seasonOrder(html: string): number[] {
+  return [...html.matchAll(/class="season" id="season-(?<id>\d+)"/gu)].map((match) =>
+    Number(match.groups?.["id"]),
+  );
+}
+
+/** A show with one aired episode in each season, specials first. */
+function showWithSeasons(tv: Harness, count: number): { show: number; seasons: number[] } {
+  const show = tv.addSeries();
+  const seasons = Array.from({ length: count }, (_, number) => {
+    const season = tv.addSeason(show, number);
+    tv.addEpisode({ seriesId: show, seasonId: season, number: 1 });
+    return season;
+  });
+  return { show, seasons };
+}
+
+describe("finding your way in a long series", () => {
+  test("lists the newest season first and specials last", async () => {
+    const tv = boot();
+    const { show, seasons } = showWithSeasons(tv, 3);
+
+    const { html } = await tv.page(`/tv/${String(show)}`);
+
+    expect(seasonOrder(html)).toEqual([seasons[2], seasons[1], seasons[0]].map(Number));
+  });
+
+  test("says what is missing at the top and links to the first missing episode", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const specials = tv.addSeason(show, 0);
+    tv.addEpisode({ seriesId: show, seasonId: specials, number: 1 });
+    const first = tv.addSeason(show, 1);
+    tv.addFile(show, "Show.S01E01.mkv", [
+      tv.addEpisode({ seriesId: show, seasonId: first, number: 1 }),
+    ]);
+    const gap = tv.addEpisode({ seriesId: show, seasonId: first, number: 2 });
+    tv.addEpisode({ seriesId: show, seasonId: tv.addSeason(show, 2), number: 1 });
+
+    const { html } = await tv.page(`/tv/${String(show)}`);
+    const line = `<a href="#episode-${String(gap)}">3 missing, first S01E02</a>`;
+
+    expect(html).toContain(line);
+    expect(html.indexOf(line)).toBeLessThan(html.indexOf("detail__actions"));
+  });
+
+  test("names a single missing episode without more to follow, and no line with none", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const season = tv.addSeason(show, 1);
+    const gap = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 });
+
+    const one = await tv.page(`/tv/${String(show)}`);
+    expect(one.html).toContain(`<a href="#episode-${String(gap)}">1 missing: S01E01</a>`);
+
+    tv.addFile(show, "Show.S01E01.mkv", [gap]);
+    const none = await tv.page(`/tv/${String(show)}`);
+    expect(none.html).not.toContain("series-missing");
+  });
+
+  test("links to each season when there are more than five", async () => {
+    const tv = boot();
+    const { show, seasons } = showWithSeasons(tv, 6);
+
+    const { html } = await tv.page(`/tv/${String(show)}`);
+    const nav = /<nav class="season-jumps"[^>]*>(?<links>.*?)<\/nav>/su.exec(html)?.groups?.[
+      "links"
+    ];
+    const links = [
+      ...(nav ?? "").matchAll(/href="#season-(?<id>\d+)"[^>]*>\s*(?<name>[^<]*?)\s*</gu),
+    ];
+
+    expect(links.map((link) => link.groups?.["name"])).toEqual([
+      "S05",
+      "S04",
+      "S03",
+      "S02",
+      "S01",
+      "Specials",
+    ]);
+    expect(links.map((link) => Number(link.groups?.["id"]))).toEqual(
+      seasons.toReversed().map(Number),
+    );
+
+    const other = boot();
+    const { show: brief } = showWithSeasons(other, 5);
+    const short = await other.page(`/tv/${String(brief)}`);
+    expect(short.html).not.toContain("season-jumps");
+  });
+
+  test("a season says what the episodes not on disk are", async () => {
+    const tv = boot();
+    const show = tv.addSeries();
+    const season = tv.addSeason(show, 1);
+    const place = (number: number): EpisodePlace => ({ seriesId: show, seasonId: season, number });
+    tv.addEpisode(place(1));
+    tv.addDownload(show, tv.addEpisode(place(2)));
+    tv.addEpisode(place(3), { airDate: FUTURE });
+    tv.addEpisode(place(4), { airDate: FUTURE });
+    tv.addEpisode(place(5), { monitored: false });
+    tv.addEpisode(place(6), { airDate: null });
+
+    const { html } = await tv.page(`/tv/${String(show)}`);
+
+    expect(html).toContain(
+      "0 of 6 on disk, 1 missing, 1 downloading, 2 not yet aired, 1 not monitored, 1 no air date<",
+    );
+  });
+});
+
 describe("series page", () => {
   test("gives rows and seasons ids, names the buttons and keeps controls out of summaries", async () => {
     const tv = boot();

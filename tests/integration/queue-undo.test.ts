@@ -1,4 +1,5 @@
 /* eslint-disable import/max-dependencies -- the queue and undo routes run over the real services */
+import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { Elysia } from "elysia";
 import {
@@ -35,6 +36,7 @@ afterEach(async () => {
 
 interface Queue {
   readonly client: FakeClient;
+  readonly db: Database;
   readonly downloads: DownloadRepository;
   readonly service: DownloadService;
   readonly id: number;
@@ -42,6 +44,8 @@ interface Queue {
   readonly press: (action: "pause" | "resume" | "retry" | "delete") => Promise<string>;
   /** Presses the newest undo button and returns the message shown. */
   readonly undo: () => Promise<string>;
+  /** The queue page as it follows a press that answered with this cookie. */
+  readonly page: (cookie?: string) => Promise<string>;
 }
 
 function boot(status = "downloading"): Queue {
@@ -99,6 +103,7 @@ function boot(status = "downloading"): Queue {
   const deps = { db, logger, settings, library, downloads, downloadsService };
   return {
     client,
+    db,
     downloads,
     service: downloadsService,
     id,
@@ -107,6 +112,12 @@ function boot(status = "downloading"): Queue {
         new Request(`http://localhost/queue/${String(id)}/${action}`, { method: "POST" }),
       );
       return decodeURIComponent(response.headers.get("set-cookie") ?? "");
+    },
+    async page(cookie = ""): Promise<string> {
+      const response = await downloadsRoutes(deps).handle(
+        new Request("http://localhost/queue", { headers: { cookie } }),
+      );
+      return response.text();
     },
     async undo(): Promise<string> {
       const snapshot = listSnapshots().findLast((entry) => entry.title === releaseTitle);
@@ -130,6 +141,17 @@ describe("undo of a queue removal", () => {
     await queue.undo();
     expect(events()).toEqual(["undone", "removed"]);
     expect(queue.downloads.listHistory()[0]?.data["what"]).toBe("the removal from the queue of");
+  });
+
+  test("is not offered below the message that offers it", async () => {
+    const queue = boot();
+
+    const cookie = await queue.press("delete");
+    const undo = `action="${/\/undo\/[\w\-]+/v.exec(cookie)?.[0] ?? "no undo"}"`;
+
+    const [sent = ""] = cookie.split(";");
+    expect(await queue.page(sent)).not.toContain(undo);
+    expect(await queue.page()).toContain(undo);
   });
 
   test("adds the torrent again where it was", async () => {
@@ -252,6 +274,21 @@ describe("a download client that does not answer", () => {
     queue.client.reachable = true;
     await queue.undo();
     expect(queue.downloads.findDownload(queue.id)?.status).toBe(before);
+  });
+});
+
+describe("a download client that is disabled but answers", () => {
+  test.each([
+    { action: "pause", status: "downloading", after: "paused" },
+    { action: "resume", status: "paused", after: "downloading" },
+  ] as const)("still takes $action, so the button stays", async ({ action, status, after }) => {
+    const queue = boot(status);
+    queue.db.run("UPDATE download_clients SET enabled = 0");
+
+    expect(await queue.page()).toContain(`/queue/${String(queue.id)}/${action}`);
+    await queue.press(action);
+
+    expect(queue.downloads.findDownload(queue.id)?.status).toBe(after);
   });
 });
 

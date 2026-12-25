@@ -54,8 +54,11 @@ async function searchAgain(
       result.noReplacement === true && !result.message.includes("Manual search")
         ? " Manual search on the item page can look further."
         : "";
+    // With no word from the grab, an error means the search could not run. The
+    // release is blocked all the same, so that is news rather than a failure.
+    const unsearched = result.type === "error" && result.noReplacement === undefined;
     return {
-      type: result.type,
+      type: unsearched ? "info" : result.type,
       message: `${result.message}${next}`,
       grabbed: result.grabbed ? result.releaseTitle : null,
     };
@@ -64,8 +67,9 @@ async function searchAgain(
       downloadId: download.id,
       error: error instanceof Error ? error.message : String(error),
     });
+    // The release is removed and blocked; only the search is left to do.
     return {
-      type: "error",
+      type: "info",
       message: "Search failed. Search again from the item page.",
       grabbed: null,
     };

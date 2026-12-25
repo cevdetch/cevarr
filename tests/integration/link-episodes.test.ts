@@ -142,6 +142,16 @@ describe("files that name no episode on the series page", () => {
 });
 
 describe("the link page", () => {
+  test("frames the file and lets a long path wrap after its separators", async () => {
+    const app = await boot();
+    const file = app.addFile(app.show, "Season_01/<b>.Harbour-x.mkv");
+
+    const { html } = await app.get(`/tv/${String(app.show)}/files/${String(file)}/episodes`);
+
+    expect(html).toContain('<article class="card stack">');
+    expect(html).toContain("Season_<wbr>01/<wbr>&lt;b&gt;.<wbr>Harbour-<wbr>x.<wbr>mkv");
+  });
+
   test("groups episodes by season with specials last and marks those with a file", async () => {
     const app = await boot();
     app.addFile(app.show, "one.mkv", { episodes: [app.pilot] });
@@ -149,7 +159,7 @@ describe("the link page", () => {
     const { status, html } = await app.get(app.link);
 
     expect(status).toBe(200);
-    expect(html).toContain("extras.mkv");
+    expect(html).toContain("extras.<wbr>mkv");
     expect(html.indexOf("Season 1</legend>")).toBeGreaterThan(0);
     expect(html.indexOf("Specials</legend>")).toBeGreaterThan(html.indexOf("Season 1</legend>"));
     expect(html.split("Has a file")).toHaveLength(2);

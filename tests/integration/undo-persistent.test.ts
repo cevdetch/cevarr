@@ -346,12 +346,12 @@ describe("undo persistent safety net", () => {
     expect(withoutFlash.status).toBe(200);
     const withoutFlashHtml = await withoutFlash.text();
 
-    for (const html of [withFlashHtml, withoutFlashHtml]) {
-      expect(html).toContain("Recent queue changes");
-      expect(html).toContain(releaseTitle);
-      expect(html).toContain("expires in 15 minutes");
-      expect(html).toContain(`/undo/${token}`);
-    }
+    // While the message offers the undo, the list below does not repeat it.
+    expect(withFlashHtml).not.toContain(`/undo/${token}`);
+    expect(withoutFlashHtml).toContain("Recent queue changes");
+    expect(withoutFlashHtml).toContain(releaseTitle);
+    expect(withoutFlashHtml).toContain("expires in 15 minutes");
+    expect(withoutFlashHtml).toContain(`/undo/${token}`);
 
     const undo: Response = await app.handle(
       new Request(`http://localhost/undo/${token}`, { method: "POST" }),
@@ -410,17 +410,13 @@ describe("undo persistent safety net", () => {
 
     const token = undoTokenFromCookie(del.headers.get("set-cookie") ?? "");
 
-    const withFlash = await app.handle(
-      new Request("http://localhost/queue", {
-        headers: { cookie: del.headers.get("set-cookie") ?? "" },
-      }),
-    );
-    expect(withFlash.status).toBe(200);
-    const withFlashHtml = await withFlash.text();
-    expect(withFlashHtml).toContain("Recent queue changes");
-    expect(withFlashHtml).toContain(releaseTitle);
-    expect(withFlashHtml).toContain("removed");
-    expect(withFlashHtml).toContain(`/undo/${token}`);
+    const later = await app.handle(new Request("http://localhost/queue"));
+    expect(later.status).toBe(200);
+    const laterHtml = await later.text();
+    expect(laterHtml).toContain("Recent queue changes");
+    expect(laterHtml).toContain(releaseTitle);
+    expect(laterHtml).toContain("removed");
+    expect(laterHtml).toContain(`/undo/${token}`);
 
     const undo: Response = await app.handle(
       new Request(`http://localhost/undo/${token}`, { method: "POST" }),

@@ -42,6 +42,8 @@ describe("HTML error pages", () => {
     expect(html).toContain("Not Found");
     expect(html).toContain("doesn&#039;t exist");
     expect(html).toContain("Error 404");
+    // What happened comes before the number.
+    expect(html.indexOf("doesn&#039;t exist")).toBeLessThan(html.indexOf("Error 404"));
     expect(html).toContain("Back to dashboard");
   });
 
