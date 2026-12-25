@@ -1,6 +1,6 @@
 # Cevarr coding standards
 
-Judgement calls only. Mechanical rules (syntax, banned APIs, import shapes, formatting) are enforced by `bun run verify` (oxlint --type-aware, tsc --noEmit, oxfmt --check); this file does not restate them.
+Judgement calls only. Mechanical rules (syntax, banned APIs, import shapes, formatting) are enforced by `bun run verify` (bun lint --type-aware, bun check, bun fmt --check); this file does not restate them.
 
 ## Commit discipline
 
@@ -30,10 +30,10 @@ Judgement calls only. Mechanical rules (syntax, banned APIs, import shapes, form
 
 ## Verification
 
-- `bun run verify` must pass on every change (test + tsc --noEmit + oxlint --type-aware + oxfmt --check).
+- `bun run verify` must pass on every change (test + bun check + bun lint --type-aware + bun fmt --check).
 - Pre-commit hook (`.husky/pre-commit`) runs the gate automatically.
 
 ## What this file is NOT for
 
-- Do not add rules that tooling already enforces (oxlint categories, tsc strict flags, oxfmt printWidth/quotes/semi/trailing-comma). A standards file that duplicates a linter rule goes stale and drifts; trust the gate instead.
-- Do not add syntactic bans that can be expressed as an oxlint rule — put them in `.oxlintrc.json` instead.
+- Do not add rules that tooling already enforces (lint categories, strict compiler flags, printWidth/quotes/semi/trailing-comma). A standards file that duplicates a linter rule goes stale and drifts; trust the gate instead.
+- Do not add syntactic bans that can be expressed as a lint rule — put them in `.oxlintrc.json` instead.
