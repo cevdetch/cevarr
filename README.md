@@ -13,7 +13,7 @@ One Bun process, one SQLite database, server-rendered pages, no client framework
 | HTTP/UI     | Elysia + Elysia JSX             |
 | DB          | `bun:sqlite`, WAL, foreign keys |
 | Scheduling  | In-process scheduler            |
-| Lint/format | oxlint + oxfmt                  |
+| Lint/format | `bun lint` + `bun fmt`          |
 | Tests       | `bun test`                      |
 
 Data lives in a single SQLite file at `$CEVARR_DATA_DIR/cevarr.db`. Backups are a file copy.
@@ -328,9 +328,9 @@ Cevarr uses data from [TMDB](https://www.themoviedb.org/), but this application 
 ```sh
 bun run dev        # watch mode
 bun test           # test suite
-bun run typecheck  # tsc --noEmit
-bun run lint       # oxlint --type-aware
-bun run format     # oxfmt
+bun run typecheck  # bun check
+bun run lint       # bun lint --type-aware
+bun run format     # bun fmt
 bun run verify     # test + typecheck + lint + format check (the gate)
 ```
 
