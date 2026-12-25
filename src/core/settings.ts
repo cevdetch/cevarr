@@ -14,6 +14,7 @@ export const APP_SETTINGS: readonly SettingDefinition[] = [
   { key: "metadata.tvdbApiKey", default: "", secret: true },
   { key: "metadata.tvdbPin", default: "", secret: true },
   { key: "metadata.musicbrainzContact", default: "" },
+  { key: "metadata.openLibraryContact", default: "" },
   { key: "imports.mode", default: "hardlink" },
   { key: "imports.template", default: "" },
   { key: "imports.removeTorrentAfterImport", default: "false" },
