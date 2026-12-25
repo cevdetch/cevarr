@@ -16,3 +16,5 @@ extend-ignore-re = ["\\\\p\\{[A-Za-z_=]+\\}"]
 [default.extend-words]
 # Subf2m's own spelling in the address of its Brazilian Portuguese pages.
 brazillian = "brazillian"
+# The ending of the file that holds the metadata of a book.
+opf = "opf"

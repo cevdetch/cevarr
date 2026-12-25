@@ -120,6 +120,8 @@ const ACCEPTED_TITLES: Readonly<Record<LibraryModule, string>> = {
   movies: "One.2020.1080p.WEB-DL",
   tv: "One.S01.1080p.WEB-DL",
   music: "Depeche Mode - Violator (1990) [FLAC]",
+  ebooks: "Sabahattin Ali - Kurk Mantolu Madonna (EPUB)",
+  audiobooks: "Sabahattin Ali - Kurk Mantolu Madonna [M4B]",
 };
 
 /** What the page says is lost, per library. */
@@ -127,6 +129,8 @@ const REMOVES: Readonly<Record<LibraryModule, string>> = {
   movies: "Removes this movie from Cevarr.",
   tv: "Removes this series from Cevarr, with its seasons and episodes.",
   music: "The album leaves the library and stays in the catalogue of its artist.",
+  ebooks: "Removes this ebook from Cevarr. The audiobook of the same book is kept.",
+  audiobooks: "Removes this audiobook from Cevarr. The ebook of the same book is kept.",
 };
 
 describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) => {

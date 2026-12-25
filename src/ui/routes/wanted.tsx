@@ -19,7 +19,7 @@ import { wantedReturn } from "../wanted-return";
 import { formValue, page } from "./responses";
 import { entryKey, entryName, wantedList, WANTED_PAGE_SIZE, type WantedView } from "./wanted-views";
 
-const PAGE_ORDER: readonly LibraryModule[] = ["movies", "tv", "music"];
+const PAGE_ORDER: readonly LibraryModule[] = ["movies", "tv", "music", "ebooks", "audiobooks"];
 
 function enabledModules({ modules }: ShellRoutesDeps): readonly LibraryModule[] {
   const active = new Set(activeLibraries(modules ?? []));

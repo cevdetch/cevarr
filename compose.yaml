@@ -25,6 +25,8 @@ services:
       CEVARR_DOWNLOAD_CLIENT_CATEGORY_MOVIES: "movies"
       CEVARR_DOWNLOAD_CLIENT_CATEGORY_TV: "tv"
       CEVARR_DOWNLOAD_CLIENT_CATEGORY_MUSIC: "music"
+      CEVARR_DOWNLOAD_CLIENT_CATEGORY_EBOOKS: "books-ebooks"
+      CEVARR_DOWNLOAD_CLIENT_CATEGORY_AUDIOBOOKS: "books-audio"
       # qBittorrent's path for the shared tree, then Cevarr's.
       CEVARR_DOWNLOAD_CLIENT_PATH_MAPPING: "/downloads:/media"
     volumes:

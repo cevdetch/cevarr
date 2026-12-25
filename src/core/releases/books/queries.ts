@@ -14,6 +14,11 @@ export function bookSearchQueries({ titles, authors }: BookFacts): string[] {
   if (title === "") {
     return [];
   }
-  const full = plain(`${authors[0]?.name ?? ""} ${title}`);
-  return [...new Set([full, title])];
+  // Spellings of first names differ; the surname is what releases share.
+  const surname =
+    plain(authors[0]?.name ?? "")
+      .split(" ")
+      .at(-1) ?? "";
+  const both = plain(`${surname} ${title}`);
+  return [...new Set([both, title])];
 }

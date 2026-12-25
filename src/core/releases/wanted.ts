@@ -12,17 +12,16 @@ import type { SettingsService } from "../settings";
 import { filesStanding } from "./audio-standing";
 import { translateEpisode } from "./matcher";
 import { namedEpisodes, qualityOf } from "./parser";
-import { MUSIC_QUALITIES } from "./music-quality";
 import { absoluteRank, defaultProfileFor, findQuality, resolutionRank } from "./quality";
 import { createReleasesRepository } from "./repository";
-import { parseQualityFor, parseReleaseFor } from "./rules";
+import { parseQualityFor, parseReleaseFor, rulesFor } from "./rules";
 import type { Quality, QualityProfile, RankedRelease } from "./types";
 
 /**
  * Wanted: monitored and missing. Missing: aired or released, and without a
  * file. Downloading: a file it lacks is in flight. Available: has files, and
- * nothing it lacks is wanted. Upcoming: a movie that is not released yet and has
- * no file.
+ * nothing it lacks is wanted. Upcoming: a movie or book that is not released yet
+ * and has no file.
  */
 export type ItemStatus = "available" | "downloading" | "wanted" | "missing" | "upcoming";
 
@@ -99,8 +98,8 @@ function ladderIndexes(
     quality === null
       ? qualityOf(parseReleaseFor(mediaType, path.basename(relativePath)))
       : parseQualityFor(mediaType, quality);
-  // The quality of an audio file is measured, so its title cannot know better.
-  if (libraryFor(mediaType).media === "audio" && own !== null) {
+  // The stored quality of audio and of books says what the file is; its title cannot know better.
+  if (libraryFor(mediaType).media !== "video" && own !== null) {
     return [findQuality(profile, own)];
   }
   const released =
@@ -119,12 +118,13 @@ function isLower(left: Placed, right: Placed, profile: QualityProfile): boolean 
   if (left.index !== -1 && right.index !== -1) {
     return left.index > right.index;
   }
-  if (libraryFor(profile.mediaType).media !== "audio") {
+  if (libraryFor(profile.mediaType).media === "video") {
     return absoluteRank(left.quality) > absoluteRank(right.quality);
   }
+  const { qualities } = rulesFor(profile.mediaType);
   const rank = ({ quality }: Placed): number => {
-    const index = findQuality({ ...profile, qualities: MUSIC_QUALITIES }, quality);
-    return index === -1 ? MUSIC_QUALITIES.length : index;
+    const index = findQuality({ ...profile, qualities }, quality);
+    return index === -1 ? qualities.length : index;
   };
   return rank(left) > rank(right);
 }
@@ -177,8 +177,8 @@ function onLadder(quality: Quality | null, profile: QualityProfile): Placed | nu
 /** The quality of a file on disk: the better of what it and its release say. */
 function heldQuality(file: ComparedFile, profile: QualityProfile): Placed | null {
   const { own, released } = qualitiesSaid(file, profile);
-  // The quality of an audio file is measured, so its title cannot know better.
-  if (libraryFor(profile.mediaType).media === "audio" && own !== null) {
+  // The stored quality of audio and of books says what the file is; its title cannot know better.
+  if (libraryFor(profile.mediaType).media !== "video" && own !== null) {
     return onLadder(own, profile);
   }
   const said = [own, released].flatMap((quality) => onLadder(quality, profile) ?? []);
@@ -192,7 +192,7 @@ function heldQuality(file: ComparedFile, profile: QualityProfile): Placed | null
  */
 function arrivingQuality(file: ComparedFile, profile: QualityProfile): Placed | null {
   const { own, released } = qualitiesSaid(file, profile);
-  if (libraryFor(profile.mediaType).media === "audio") {
+  if (libraryFor(profile.mediaType).media !== "video") {
     return onLadder(own ?? released, profile);
   }
   if (released === null) {
@@ -225,8 +225,9 @@ export function lossOf(
   const audio = libraryFor(profile.mediaType).media === "audio";
   // A file nothing can be told of, such as an extra, does not stand for the others.
   const known = current.flatMap((file) => heldQuality(file, profile) ?? []);
-  // Nobody speaks on an album.
-  const choice = { languages: audio ? [] : profile.languages, original };
+  // Nobody speaks on an album, and a book has its own language.
+  const spoken = libraryFor(profile.mediaType).media === "video";
+  const choice = { languages: spoken ? profile.languages : [], original };
   const standingOf = (files: readonly ComparedFile[]): number | null =>
     filesStanding(
       choice,
@@ -627,7 +628,8 @@ function standingOfWhole(item: LoadedItem, today: string): Standing {
     return { ...NOTHING, arriving: files.length === 0 };
   }
   // A movie that already has a file stays upgradeable, whatever its date says.
-  const waits = files.length === 0 || libraryFor(module).media !== "video";
+  // So does a book: the only date it can have is the year of the work.
+  const waits = files.length === 0 || libraryFor(module).media === "audio";
   if (!monitor || (waits && comesLater(item, today))) {
     return NOTHING;
   }
@@ -719,8 +721,8 @@ function statusOf(item: LoadedItem, standing: Standing, today: string): ItemStat
   if (item.files.length > 0) {
     return "available";
   }
-  const unreleasedMovie = libraryFor(item.module).media === "video" && comesLater(item, today);
-  return unreleasedMovie ? "upcoming" : "missing";
+  const unreleased = libraryFor(item.module).media !== "audio" && comesLater(item, today);
+  return unreleased ? "upcoming" : "missing";
 }
 
 function groupBy<Row, Value>(
@@ -758,9 +760,11 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
       [string]
     >(
       `SELECT i.id, i.module, i.type, i.monitor, i.original_language AS originalLanguage,
-              COALESCE(a.release_date, m.release_date) AS releaseDate
+              COALESCE(a.release_date, m.release_date, CAST(b.first_published AS TEXT)) AS releaseDate
        FROM items i LEFT JOIN albums a ON a.item_id = i.id
        LEFT JOIN movies m ON m.item_id = i.id
+       LEFT JOIN book_items bi ON bi.item_id = i.id
+       LEFT JOIN books b ON b.id = bi.book_id
        WHERE i.id IN ${LISTED} ORDER BY i.id`,
     )
     .all(ids);

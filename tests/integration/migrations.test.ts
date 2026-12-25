@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { statSync } from "node:fs";
-import { createTestDatabase, type TestDatabase } from "../fixtures/database";
+import { createTestDatabase } from "../fixtures/database";
+import type { TestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { runMigrations } from "../../src/core/migrations";
 
@@ -83,14 +84,15 @@ describe("runMigrations", () => {
       "core:21:replace_better",
       "core:22:episodes_by_hand",
       "core:23:books",
+      "core:24:book_quality_profiles",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(23);
+    expect(firstRun).toHaveLength(24);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(23);
+    expect(migrationCount(db)).toBe(24);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);
@@ -135,7 +137,7 @@ describe("runMigrations", () => {
     );
     const read = (sql: string): unknown => db.query(sql).all();
     const queries = [
-      "SELECT * FROM quality_profiles WHERE media_type <> 'music' ORDER BY id",
+      "SELECT * FROM quality_profiles WHERE media_type IN ('movies', 'tv') ORDER BY id",
       "SELECT * FROM quality_profile_formats",
       "SELECT id, quality_profile_id FROM items",
     ];

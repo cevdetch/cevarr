@@ -7,10 +7,8 @@ import {
   matchBookRelease,
   parseBookQuality,
   parseBookRelease,
-  type BookFacts,
-  type BookFormat,
-  type BookMatch,
 } from "../../src/core/releases/books";
+import type { BookFacts, BookFormat, BookMatch } from "../../src/core/releases/books";
 
 const MB = 1e6;
 
@@ -425,9 +423,9 @@ describe("qualities", () => {
 
 describe("search queries", () => {
   test("author and title, then the title", () => {
-    expect(bookSearchQueries(guards)).toEqual(["Terry Pratchett Guards Guards", "Guards Guards"]);
+    expect(bookSearchQueries(guards)).toEqual(["Pratchett Guards Guards", "Guards Guards"]);
     expect(bookSearchQueries(madonna)).toEqual([
-      "Sabahattin Ali Kürk Mantolu Madonna",
+      "Ali Kürk Mantolu Madonna",
       "Kürk Mantolu Madonna",
     ]);
   });

@@ -41,9 +41,9 @@ describe("ReleasesRepository", () => {
     expect(created.mediaType).toBe("tv");
     expect(created.qualities.length).toBeGreaterThan(0);
 
-    // The migrations seed one profile for movies, one for TV and four for music.
+    // The migrations seed one profile for movies, one for TV, four for music and two for books.
     const profiles = repository.listQualityProfiles();
-    expect(profiles.length).toBe(7);
+    expect(profiles.length).toBe(9);
 
     const byMedia = repository.listQualityProfilesByMediaType("tv");
     expect(byMedia.length).toBe(2);

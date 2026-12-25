@@ -40,12 +40,16 @@ export const KIND_LABELS: Readonly<Record<LibraryModule, string>> = {
   movies: "Movies",
   tv: "TV",
   music: "Music",
+  ebooks: "Ebooks",
+  audiobooks: "Audiobooks",
 };
 
 const ROW_KINDS: Readonly<Record<LibraryModule, string>> = {
   movies: "Movie",
   tv: "Episode",
   music: "Album",
+  ebooks: "Ebook",
+  audiobooks: "Audiobook",
 };
 
 export function wantedHref({ kind, query, sort, offset }: WantedView): string {
