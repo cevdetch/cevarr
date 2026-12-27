@@ -289,6 +289,8 @@ describe("tv full loop", () => {
       monitor: "true",
       rootFolderId: "",
       qualityProfileId: "",
+      "season-1-monitored": "on",
+      "season-2-monitored": "on",
     });
     expect(configured.status).toBe(303);
     const added = library.findItems({ module: "tv", type: "series", limit: 10, offset: 0 });
@@ -461,6 +463,57 @@ describe("tv full loop", () => {
     });
     expect(flash.message).not.toContain("grabbed");
     expect(flash.message).not.toContain("success");
+  });
+
+  test("seasons left unchecked when adding are stored as not monitored", async () => {
+    const { app, db, library, settings } = bootTv();
+
+    const added = await postForm(app, "/tv/add/1399/configure", {
+      title: "Game of Thrones",
+      monitor: "true",
+      rootFolderId: "",
+      qualityProfileId: "",
+      "season-2-monitored": "on",
+    });
+    expect(added.status).toBe(303);
+
+    const [item] = library.findItems({ module: "tv", type: "series", limit: 10, offset: 0 }).items;
+    const itemId = item?.id ?? 0;
+    expect(
+      library
+        .findSeasonsBySeries(itemId)
+        .map(({ seasonNumber, monitored }) => [seasonNumber, monitored]),
+    ).toEqual([
+      [1, false],
+      [2, true],
+    ]);
+    // The only aired episode is in season 1.
+    const wanted = (): string | undefined =>
+      createWanted({ db, settings }).statuses([itemId]).get(itemId);
+    expect(wanted()).not.toBe("wanted");
+
+    // Monitoring the season later is enough to have its episodes searched.
+    const [first] = library.findSeasonsBySeries(itemId);
+    library.updateSeasonMonitor(first?.id ?? 0, true);
+    expect(wanted()).toBe("wanted");
+  });
+
+  test("a rejected add keeps the seasons as they were checked", async () => {
+    const { app, library } = bootTv();
+
+    const rejected = await postForm(app, "/tv/add/1399/configure", {
+      title: " ",
+      monitor: "true",
+      rootFolderId: "",
+      qualityProfileId: "",
+      "season-2-monitored": "on",
+    });
+    const html = await rejected.text();
+
+    expect(html).toContain("Title is required.");
+    expect(/<input[^>]*name="season-1-monitored"[^>]*>/u.exec(html)?.[0]).not.toContain("checked");
+    expect(/<input[^>]*name="season-2-monitored"[^>]*>/u.exec(html)?.[0]).toContain("checked");
+    expect(library.findItems({ module: "tv", type: "series", limit: 10, offset: 0 }).total).toBe(0);
   });
 
   test("monitor toggles on seasons and episodes", async () => {

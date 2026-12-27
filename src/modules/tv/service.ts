@@ -168,9 +168,13 @@ export interface TvService {
   }) => Promise<void>;
   /**
    * Assemble TMDB seasons + episodes for a series with the TVDB numbering
-   * overlay applied. Used by the add flow and by metadata refresh.
+   * overlay applied. Used by the add flow and by metadata refresh. A season
+   * is monitored unless `seasonMonitored` says otherwise for its number.
    */
-  readonly buildSeriesSeasons: (providerId: string) => Promise<{
+  readonly buildSeriesSeasons: (
+    providerId: string,
+    seasonMonitored?: ReadonlyMap<number, boolean>,
+  ) => Promise<{
     readonly tvdbId: number | null;
     readonly seasons: {
       readonly seasonNumber: number;
@@ -206,8 +210,13 @@ export function createTvService(context: TvDeps): TvService {
    * Build the season/episode inputs for a series from TMDB, applying the
    * TVDB numbering overlay when a TVDB client is configured and TMDB knows
    * the series' TVDB id. Season 0 (specials) is skipped, as before.
+   * Episodes stay monitored in an unmonitored season, which keeps them from
+   * being searched, so that monitoring the season later is enough.
    */
-  async function buildSeriesSeasons(providerId: string): Promise<{
+  async function buildSeriesSeasons(
+    providerId: string,
+    seasonMonitored: ReadonlyMap<number, boolean> = new Map(),
+  ): Promise<{
     readonly tvdbId: number | null;
     readonly seasons: {
       readonly seasonNumber: number;
@@ -271,7 +280,7 @@ export function createTvService(context: TvDeps): TvService {
         title: season.title,
         overview: season.overview,
         posterPath: season.posterPath ?? "",
-        monitored: true,
+        monitored: seasonMonitored.get(season.seasonNumber) ?? true,
         episodes: episodeDetails.map((episode) => {
           const mapped = tvdbMapping.get(`${episode.seasonNumber}:${episode.episodeNumber}`);
           return {
