@@ -73,6 +73,13 @@ export interface SearchOptions {
   readonly episodeNumber?: number;
   /** Called for each indexer whose search failed; the others still count. */
   readonly onFailure?: (indexer: { readonly id: number; readonly name: string }) => void;
+  /**
+   * Answer after this time with what was found so far. The other searches run
+   * on, so that an indexer with a cache, such as Jackett, has them the next time.
+   */
+  readonly answerWithinMs?: number;
+  /** Called for each indexer that is still searching when the time is up. */
+  readonly onPending?: (indexer: { readonly id: number; readonly name: string }) => void;
 }
 
 export interface IndexerHealth {

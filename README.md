@@ -143,6 +143,9 @@ one indexer for each tracker configured in Jackett, and Cevarr looks for new one
 A sync leaves the name, scope, priority and state of the indexers it finds alone, and removes
 none: remove an indexer yourself when its tracker is gone from Jackett.
 
+A manual search shows what was found after 3 seconds and names the indexers that are still
+searching. Search again a little later to add their releases, which Jackett has cached by then.
+
 A feed can also be added by hand with the same API key:
 
 - **Aggregate feed** — `http://jackett:9117/api/v2.0/indexers/all/results/torznab/api` — every configured Jackett indexer in one row, searched at the same time. The simplest setup. It answers when the slowest site has; after 70 seconds the results of all sites are lost, so remove sites that are slow or find nothing. Disable it when the trackers have indexers of their own.

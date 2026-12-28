@@ -7,10 +7,14 @@ export interface FailedRelease {
   readonly link: string;
 }
 
+type NewSearch = Pick<RememberedSearch, "found" | "failedIndexers" | "pendingIndexers">;
+
 export interface RememberedSearch {
   readonly found: readonly Release[];
   /** The indexers that did not answer. */
   readonly failedIndexers: readonly string[];
+  /** The indexers that were still searching. */
+  readonly pendingIndexers: readonly string[];
   readonly searchedAt: Date;
   /** The release whose grab failed. */
   failed: FailedRelease | null;
@@ -24,14 +28,14 @@ const KEPT_SEARCHES = 20;
  * asking the indexers. Release links can hold keys, so they are kept only here.
  */
 export interface SearchMemory {
-  readonly keep: (key: string, search: Pick<RememberedSearch, "found" | "failedIndexers">) => void;
+  readonly keep: (key: string, search: NewSearch) => void;
   readonly get: (key: string) => RememberedSearch | null;
 }
 
 export function createSearchMemory(now: () => number = Date.now): SearchMemory {
   const searches = new Map<string, RememberedSearch>();
   return {
-    keep(key: string, search: Pick<RememberedSearch, "found" | "failedIndexers">): void {
+    keep(key: string, search: NewSearch): void {
       searches.delete(key);
       searches.set(key, { ...search, searchedAt: new Date(now()), failed: null });
       if (searches.size > KEPT_SEARCHES) {

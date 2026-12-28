@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createSearchMemory } from "../../src/ui/search-memory";
 
-const SEARCH = { found: [], failedIndexers: ["Slow"] };
+const SEARCH = { found: [], failedIndexers: ["Slow"], pendingIndexers: [] };
 const MINUTE = 60_000;
 
 describe("the memory of manual searches", () => {

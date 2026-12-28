@@ -51,6 +51,9 @@ import { timezoneOf } from "./layout";
 import type { Crumb } from "./layout";
 import { wantedReturn } from "./wanted-return";
 
+/** Most indexers answer within this; the page does not wait for the slow ones. */
+const MANUAL_SEARCH_WAIT_MS = 3000;
+
 type ItemPagesDeps = Pick<
   ModuleContext,
   | "db"
@@ -941,6 +944,7 @@ export function itemPages(
       let ranked: ReturnType<typeof rankedResults> = { results: [], languages: [] };
       let error: string | null = null;
       const failedIndexers: string[] = [...(kept?.failedIndexers ?? [])];
+      const pendingIndexers: string[] = [...(kept?.pendingIndexers ?? [])];
       if (kept !== null) {
         ranked = rankedResults(context, item, { found: kept.found, scope });
       } else if (query !== "") {
@@ -951,9 +955,13 @@ export function itemPages(
             onFailure: ({ name }) => {
               failedIndexers.push(name);
             },
+            answerWithinMs: MANUAL_SEARCH_WAIT_MS,
+            onPending: ({ name }) => {
+              pendingIndexers.push(name);
+            },
           });
           ranked = rankedResults(context, item, { found, scope });
-          memory.keep(memoryKey(id, scope, query), { found, failedIndexers });
+          memory.keep(memoryKey(id, scope, query), { found, failedIndexers, pendingIndexers });
         } catch (searchError) {
           logger.error("manual search failed", {
             module,
@@ -977,6 +985,7 @@ export function itemPages(
         failed: kept?.failed ?? null,
         error,
         failedIndexers,
+        pendingIndexers,
         // A search that threw got no answer from any of them.
         unanswered:
           error !== null ||

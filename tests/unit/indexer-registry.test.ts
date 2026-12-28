@@ -197,4 +197,89 @@ describe("IndexerRegistry", () => {
       await server.stop(true);
     }
   });
+
+  test("answers in time and lets a slow indexer finish its search", async () => {
+    const registry = createIndexerRegistry(freshDb(), testLogger(), testSettings());
+    const slow = Promise.withResolvers<null>();
+    const served: string[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async (request): Promise<Response> => {
+        const name = new URL(request.url).pathname.slice(1);
+        if (name === "slow") {
+          await slow.promise;
+        }
+        served.push(name);
+        return name === "slow"
+          ? new Response("gone", { status: 500 })
+          : new Response(
+              "<rss><channel><item><title>Found</title><guid>found</guid></item></channel></rss>",
+            );
+      },
+    });
+    for (const name of ["slow", "fast"]) {
+      registry.add({
+        name,
+        url: `http://127.0.0.1:${server.port}/${name}`,
+        apiKey: null,
+        enabled: true,
+        priority: 0,
+        mediaScope: "both",
+        rateLimitMs: 0,
+      });
+    }
+    const pending: string[] = [];
+    const failed: string[] = [];
+
+    try {
+      const releases = await registry.search({
+        query: "found",
+        mediaType: "movies",
+        answerWithinMs: 200,
+        onPending: ({ name }) => {
+          pending.push(name);
+        },
+        onFailure: ({ name }) => {
+          failed.push(name);
+        },
+      });
+      expect(releases.map((release) => release.indexer)).toEqual(["fast"]);
+      expect(pending).toEqual(["slow"]);
+
+      slow.resolve(null);
+      await Bun.sleep(100);
+      expect(served).toEqual(["fast", "slow"]);
+      expect(failed).toEqual([]);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  test("does not wait out the time when every indexer has answered", async () => {
+    const registry = createIndexerRegistry(freshDb(), testLogger(), testSettings());
+    registry.add({
+      name: "refuses",
+      url: "http://127.0.0.1:1/",
+      apiKey: null,
+      enabled: true,
+      priority: 0,
+      mediaScope: "both",
+      rateLimitMs: 0,
+    });
+    const pending: string[] = [];
+    const started = performance.now();
+
+    await registry.search({
+      query: "found",
+      mediaType: "movies",
+      answerWithinMs: 4000,
+      onPending: ({ name }) => {
+        pending.push(name);
+      },
+    });
+
+    expect(pending).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
 });

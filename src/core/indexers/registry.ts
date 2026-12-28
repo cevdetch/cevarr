@@ -290,6 +290,7 @@ export function createIndexerRegistry(
 
       const queue = [...filtered];
       let index = 0;
+      const pending = new Set(queue);
 
       const runWorker = async (): Promise<void> => {
         if (index >= queue.length) {
@@ -303,6 +304,7 @@ export function createIndexerRegistry(
 
         const adapter = this.adapterFor(row.id);
         if (adapter?.supports(options.mediaType) !== true) {
+          pending.delete(row);
           await runWorker();
           return;
         }
@@ -330,8 +332,12 @@ export function createIndexerRegistry(
             name: row.name,
             error,
           });
-          options.onFailure?.({ id: row.id, name: row.name });
+          // Not for a search that was reported as pending.
+          if (pending.has(row)) {
+            options.onFailure?.({ id: row.id, name: row.name });
+          }
         }
+        pending.delete(row);
         await runWorker();
       };
 
@@ -339,10 +345,17 @@ export function createIndexerRegistry(
       for (let i = 0; i < maxConcurrentSearches; i += 1) {
         workers.push(runWorker());
       }
-      await Promise.all(workers);
+      const finished = Promise.all(workers);
+      await (options.answerWithinMs === undefined
+        ? finished
+        : Promise.race([finished, Bun.sleep(options.answerWithinMs)]));
+      for (const { id, name } of pending) {
+        options.onPending?.({ id, name });
+      }
+      pending.clear();
 
-      releases.sort((a, b) => b.seeders - a.seeders || b.peers - a.peers);
-      return releases;
+      // A copy, since a search that runs on still adds to the list.
+      return releases.toSorted((a, b) => b.seeders - a.seeders || b.peers - a.peers);
     },
   };
 }
