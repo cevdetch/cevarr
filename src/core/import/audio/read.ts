@@ -178,7 +178,7 @@ export async function readAudio(path: string): Promise<AudioFile> {
     const metadata = await parse(path);
     format = formatOf(metadata);
     tags = tagsOf(metadata);
-    locked = metadata.format.trackInfo.some((track) => LOCKED_CODECS.has(track.codecId ?? ""));
+    locked = metadata.tracks.some((track) => LOCKED_CODECS.has(track.codecId ?? ""));
   } catch (error_) {
     error = error_ instanceof Error ? error_.message : String(error_);
   }

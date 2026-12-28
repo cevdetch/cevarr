@@ -16,14 +16,14 @@
     "verify": "bun test && bun check --no-pretty && bun lint --type-aware --pass-on-unpruned-suppressions . && bun fmt --check . && bun run knip"
   },
   "dependencies": {
-    "@kitajs/html": "^4.2.13",
+    "@kitajs/html": "^5.0.3",
     "elysia": "^2.0.0-rc.13",
-    "music-metadata": "^13.6.5"
+    "music-metadata": "^13.10.0"
   },
   "devDependencies": {
     "@types/bun": "1.5.0",
     "knip": "6.59.0",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "packageManager": "bun@1.5.0"
 }
