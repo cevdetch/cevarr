@@ -8,7 +8,7 @@ One Bun process, one SQLite database, server-rendered pages, no client framework
 
 | Layer       | Choice                          |
 | ----------- | ------------------------------- |
-| Runtime     | Bun 1.4.x                       |
+| Runtime     | Bun 1.5.0                       |
 | Language    | TypeScript strict               |
 | HTTP/UI     | Elysia + Elysia JSX             |
 | DB          | `bun:sqlite`, WAL, foreign keys |
@@ -69,7 +69,7 @@ save path) automatically on the first grab per module.
 
 The stack tracks `ghcr.io/hotio/qbittorrent:latest`; run `docker compose pull` and
 `docker compose up -d` to pick up a newer qBittorrent. Cevarr is built on the
-current `oven/bun` release (1.4.5).
+`oven/bun` image of the same version as `packageManager` in `package.json`.
 
 | Service     | URL                   | Data                                         |
 | ----------- | --------------------- | -------------------------------------------- |
