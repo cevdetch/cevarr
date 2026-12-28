@@ -17,7 +17,6 @@ export interface BookCoversOptions {
   readonly fetch?: typeof globalThis.fetch;
 }
 
-// eslint-disable-next-line typescript/prefer-readonly-parameter-types -- fetch is a function type
 export function createBookCovers(options: BookCoversOptions): BookCovers {
   const { directory, userAgent } = options;
   const fetch = options.fetch ?? globalThis.fetch;

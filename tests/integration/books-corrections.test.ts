@@ -1,5 +1,4 @@
 /* eslint-disable import/max-dependencies -- integration test composes a full app */
-/* eslint-disable typescript/prefer-readonly-parameter-types -- the test app holds the SQLite handle */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";

@@ -91,7 +91,6 @@ export interface OtherItem {
 }
 
 /** Removal without a download client to clean up. */
-// eslint-disable-next-line typescript/prefer-readonly-parameter-types -- holds the database handle
 export function removal({ db, library }: Readonly<Pick<Setup, "db" | "library">>): RemoveItemDeps {
   return {
     db,
@@ -114,7 +113,6 @@ export interface Options {
   readonly fs?: ImportFs;
 }
 
-// eslint-disable-next-line typescript/prefer-readonly-parameter-types -- holds the database handle
 export async function setup(options: Readonly<Options> = {}): Promise<Setup> {
   // Nothing here waits yet; the tests read better when every setup is awaited.
   await Promise.resolve();

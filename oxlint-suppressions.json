@@ -19,30 +19,16 @@
   "src/core/app.ts": {
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
     }
   },
   "src/core/auth/auth.ts": {
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 12
     }
   },
   "src/core/auth/routes.tsx": {
     "max-lines-per-function": {
       "count": 2
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "src/core/auth/sessions.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 5
     }
   },
   "src/core/books/merge.ts": {
@@ -56,19 +42,6 @@
     },
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "src/core/downloads/client-connection-error.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "src/core/downloads/client-unreachable-error.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
     }
   },
   "src/core/downloads/qbittorrent.ts": {
@@ -77,17 +50,11 @@
     },
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 5
     }
   },
   "src/core/downloads/repository.ts": {
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
     }
   },
   "src/core/downloads/service.ts": {
@@ -99,19 +66,6 @@
     },
     "max-lines-per-function": {
       "count": 3
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
-    }
-  },
-  "src/core/downloads/types.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "src/core/events.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
     }
   },
   "src/core/import/audio/album.ts": {
@@ -120,9 +74,6 @@
     },
     "typescript/prefer-optional-chain": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
     }
   },
   "src/core/import/audio/match.ts": {
@@ -130,39 +81,13 @@
       "count": 1
     }
   },
-  "src/core/import/audio/read.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "src/core/import/audio/tags.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
-    }
-  },
   "src/core/import/executor.ts": {
     "max-lines-per-function": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "src/core/import/file-languages.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "src/core/import/naming.ts": {
-    "typescript/prefer-readonly-parameter-types": {
       "count": 1
     }
   },
   "src/core/import/repository.ts": {
     "max-lines-per-function": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
       "count": 1
     }
   },
@@ -172,21 +97,10 @@
     },
     "max-lines-per-function": {
       "count": 2
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "src/core/import/worse-files.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
     }
   },
   "src/core/indexers/registry.ts": {
     "max-lines-per-function": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
       "count": 1
     }
   },
@@ -196,9 +110,6 @@
     },
     "max-lines-per-function": {
       "count": 2
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
     }
   },
   "src/core/indexers/xml.ts": {
@@ -215,22 +126,6 @@
   "src/core/job-handlers.ts": {
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 8
-    }
-  },
-  "src/core/library/listing.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "src/core/library/removal.ts": {
-    "import/consistent-type-specifier-style": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
     }
   },
   "src/core/library/repository.ts": {
@@ -242,9 +137,6 @@
     },
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
     }
   },
   "src/core/library/scan.ts": {
@@ -256,53 +148,20 @@
     },
     "max-lines-per-function": {
       "count": 3
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "src/core/matroska.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 6
-    }
-  },
-  "src/core/metadata/cover-art.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
     }
   },
   "src/core/metadata/inventaire.ts": {
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "src/core/metadata/json-source.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
     }
   },
   "src/core/metadata/musicbrainz.ts": {
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 7
     }
   },
   "src/core/metadata/open-library.ts": {
-    "import/consistent-type-specifier-style": {
-      "count": 2
-    },
     "max-lines-per-function": {
-      "count": 1
-    },
-    "sort-imports": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
       "count": 1
     }
   },
@@ -312,41 +171,21 @@
     },
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 8
     }
   },
   "src/core/metadata/tvdb.ts": {
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "src/core/modules.ts": {
-    "sort-imports": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
     }
   },
   "src/core/music/editions.ts": {
     "complexity": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
     }
   },
   "src/core/music/repository.ts": {
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 5
     }
   },
   "src/core/releases/books/languages.ts": {
@@ -373,52 +212,23 @@
   "src/core/releases/books/signs.ts": {
     "complexity": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
     }
   },
   "src/core/releases/grab-decision.ts": {
-    "import/consistent-type-specifier-style": {
-      "count": 6
-    },
     "max-lines": {
       "count": 1
     },
     "max-lines-per-function": {
       "count": 1
-    },
-    "sort-imports": {
-      "count": 2
-    },
-    "typescript/prefer-optional-chain": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "src/core/releases/matcher.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
     }
   },
   "src/core/releases/matching.ts": {
-    "import/consistent-type-specifier-style": {
-      "count": 3
-    },
     "max-lines-per-function": {
       "count": 1
-    },
-    "sort-imports": {
-      "count": 2
     }
   },
   "src/core/releases/parser.ts": {
     "complexity": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
       "count": 1
     }
   },
@@ -430,24 +240,10 @@
   "src/core/releases/repository.ts": {
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "src/core/releases/rules.ts": {
-    "import/consistent-type-specifier-style": {
-      "count": 2
-    },
-    "sort-imports": {
-      "count": 1
     }
   },
   "src/core/releases/wanted.ts": {
     "complexity": {
-      "count": 1
-    },
-    "import/consistent-type-specifier-style": {
       "count": 1
     },
     "max-lines": {
@@ -457,10 +253,7 @@
       "count": 2
     },
     "typescript/prefer-optional-chain": {
-      "count": 4
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
+      "count": 2
     }
   },
   "src/core/removed-rows.ts": {
@@ -472,9 +265,6 @@
     },
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 15
     }
   },
   "src/core/scheduler.ts": {
@@ -483,80 +273,27 @@
     },
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 7
     }
   },
   "src/core/search-and-grab.ts": {
     "complexity": {
       "count": 2
     },
-    "import/consistent-type-specifier-style": {
-      "count": 5
-    },
     "max-lines": {
       "count": 1
     },
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 19
-    }
-  },
-  "src/core/search-outcomes.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
-    }
-  },
-  "src/core/seen-releases.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "src/core/settings.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "src/core/undo.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
-    }
-  },
-  "src/core/wanted-list.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
     }
   },
   "src/create-app.ts": {
-    "import/consistent-type-specifier-style": {
-      "count": 4
-    },
     "max-lines-per-function": {
-      "count": 1
-    },
-    "sort-imports": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
       "count": 1
     }
   },
   "src/index.ts": {
     "max-lines-per-function": {
       "count": 1
-    }
-  },
-  "src/modules/audiobookshelf/client.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "src/modules/audiobookshelf/index.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
     }
   },
   "src/modules/audiobookshelf/service.ts": {
@@ -574,11 +311,6 @@
       "count": 1
     }
   },
-  "src/modules/downloads/block-and-search.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
-    }
-  },
   "src/modules/downloads/routes.tsx": {
     "complexity": {
       "count": 2
@@ -591,19 +323,6 @@
     },
     "max-lines-per-function": {
       "count": 3
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
-    }
-  },
-  "src/modules/jellyfin/client.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "src/modules/jellyfin/index.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
     }
   },
   "src/modules/jellyfin/service.ts": {
@@ -628,16 +347,10 @@
     },
     "max-statements": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
     }
   },
   "src/modules/movies/service.ts": {
     "max-lines-per-function": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
       "count": 1
     }
   },
@@ -647,50 +360,25 @@
     },
     "max-lines-per-function": {
       "count": 2
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
     }
   },
   "src/modules/music/album-routes.ts": {
     "max-lines-per-function": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
       "count": 1
     }
   },
   "src/modules/music/artist-routes.ts": {
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
     }
   },
   "src/modules/music/import-routes.ts": {
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "src/modules/music/import-views.tsx": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "src/modules/music/routes.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
     }
   },
   "src/modules/music/service.ts": {
     "max-lines-per-function": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
       "count": 1
     }
   },
@@ -703,14 +391,6 @@
     },
     "max-lines-per-function": {
       "count": 2
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "src/modules/music/wait.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
     }
   },
   "src/modules/subtitles/download.ts": {
@@ -718,31 +398,8 @@
       "count": 1
     }
   },
-  "src/modules/subtitles/files.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "src/modules/subtitles/gestdown.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
   "src/modules/subtitles/http.ts": {
     "complexity": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 17
-    }
-  },
-  "src/modules/subtitles/index.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "src/modules/subtitles/moviehash.ts": {
-    "typescript/prefer-readonly-parameter-types": {
       "count": 1
     }
   },
@@ -752,30 +409,16 @@
     },
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
     }
   },
   "src/modules/subtitles/release-files.ts": {
     "complexity": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "src/modules/subtitles/repository.ts": {
-    "typescript/prefer-readonly-parameter-types": {
       "count": 1
     }
   },
   "src/modules/subtitles/routes.tsx": {
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
     }
   },
   "src/modules/subtitles/service.ts": {
@@ -783,24 +426,6 @@
       "count": 2
     },
     "max-lines": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "src/modules/subtitles/subf2m.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "src/modules/subtitles/subtitle-text.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "src/modules/subtitles/title-ids.ts": {
-    "typescript/prefer-readonly-parameter-types": {
       "count": 1
     }
   },
@@ -813,21 +438,10 @@
     },
     "max-lines-per-function": {
       "count": 3
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "src/modules/subtitles/zip.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
     }
   },
   "src/modules/tv/link-routes.tsx": {
     "max-lines-per-function": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
       "count": 1
     }
   },
@@ -843,14 +457,6 @@
     },
     "max-lines-per-function": {
       "count": 3
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "src/modules/tv/search-scope.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
     }
   },
   "src/modules/tv/service.ts": {
@@ -859,9 +465,6 @@
     },
     "max-lines-per-function": {
       "count": 2
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
     }
   },
   "src/modules/tv/views.tsx": {
@@ -876,9 +479,6 @@
     },
     "max-lines-per-function": {
       "count": 2
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
     }
   },
   "src/ui/flash.tsx": {
@@ -895,17 +495,11 @@
     },
     "max-statements": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 5
     }
   },
   "src/ui/item-pages.tsx": {
     "complexity": {
       "count": 4
-    },
-    "import/consistent-type-specifier-style": {
-      "count": 10
     },
     "max-lines": {
       "count": 1
@@ -915,12 +509,6 @@
     },
     "no-useless-assignment": {
       "count": 1
-    },
-    "sort-imports": {
-      "count": 6
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 15
     }
   },
   "src/ui/layout.tsx": {
@@ -929,16 +517,10 @@
     },
     "max-lines-per-function": {
       "count": 1
-    },
-    "sort-imports": {
-      "count": 1
     }
   },
   "src/ui/library-views.tsx": {
     "complexity": {
-      "count": 2
-    },
-    "import/consistent-type-specifier-style": {
       "count": 2
     },
     "jsx-a11y/control-has-associated-label": {
@@ -954,22 +536,11 @@
   "src/ui/routes.ts": {
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
     }
   },
   "src/ui/routes/blocked-releases.tsx": {
     "jsx-a11y/control-has-associated-label": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "src/ui/routes/calendar.tsx": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
     }
   },
   "src/ui/routes/dashboard.tsx": {
@@ -984,14 +555,6 @@
     },
     "max-statements": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "src/ui/routes/enabled-switch.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
     }
   },
   "src/ui/routes/history.tsx": {
@@ -999,9 +562,6 @@
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
       "count": 1
     }
   },
@@ -1021,17 +581,11 @@
     },
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
     }
   },
   "src/ui/routes/scan-routes.ts": {
     "max-lines-per-function": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
     }
   },
   "src/ui/routes/scan.tsx": {
@@ -1039,14 +593,6 @@
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 2
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "src/ui/routes/search-routes.ts": {
-    "typescript/prefer-readonly-parameter-types": {
       "count": 2
     }
   },
@@ -1064,9 +610,6 @@
     },
     "max-lines-per-function": {
       "count": 2
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 7
     }
   },
   "src/ui/routes/settings.tsx": {
@@ -1078,19 +621,6 @@
     },
     "max-lines-per-function": {
       "count": 9
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 8
-    }
-  },
-  "src/ui/routes/undo-history.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "src/ui/routes/undo-overtaken.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 5
     }
   },
   "src/ui/routes/undo-routes.ts": {
@@ -1102,510 +632,16 @@
     },
     "max-statements": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "src/ui/routes/wanted-views.tsx": {
-    "import/consistent-type-specifier-style": {
-      "count": 1
-    },
-    "sort-imports": {
-      "count": 1
     }
   },
   "src/ui/routes/wanted.tsx": {
-    "import/consistent-type-specifier-style": {
-      "count": 6
-    },
     "sort-imports": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 21
-    }
-  },
-  "src/ui/unmonitor-wanted.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/e2e/boot.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/fixtures/audio.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 5
     }
   },
   "tests/fixtures/download-client.ts": {
     "complexity": {
       "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/fixtures/downloads-service.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/fixtures/grab-decision.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/fixtures/library-app.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 9
-    }
-  },
-  "tests/fixtures/logs.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/fixtures/music.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
-    }
-  },
-  "tests/fixtures/subtitles.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "tests/integration/audiobookshelf.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "tests/integration/block-release.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/integration/books-repository.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "tests/integration/bulk-monitor.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/integration/calendar-history-queue.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 11
-    }
-  },
-  "tests/integration/client-hanging.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 5
-    }
-  },
-  "tests/integration/client-silent.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/integration/file-languages.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/integration/first-run-dashboard.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/integration/grab-anyway.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 6
-    }
-  },
-  "tests/integration/grab-callers.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "tests/integration/grab-recovery.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 15
-    }
-  },
-  "tests/integration/grab-safety.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/integration/history-changes.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/integration/history-details.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 7
-    }
-  },
-  "tests/integration/import-copies.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/integration/import-keeps-better.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/integration/import-pipeline.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
-    }
-  },
-  "tests/integration/import-safety.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 7
-    }
-  },
-  "tests/integration/indexer-edit.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "tests/integration/item-pages.test.ts": {
-    "import/consistent-type-specifier-style": {
-      "count": 3
-    },
-    "sort-imports": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 5
-    }
-  },
-  "tests/integration/jellyfin.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/integration/library-table.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/integration/link-episodes.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/integration/local-day.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
-    }
-  },
-  "tests/integration/migrations.test.ts": {
-    "import/consistent-type-specifier-style": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "tests/integration/modules.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/integration/movie-add-no-grab.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "tests/integration/movies-automation.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 5
-    }
-  },
-  "tests/integration/movies-loop.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 5
-    }
-  },
-  "tests/integration/movies-routes.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/integration/music-grabs.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/integration/music-import.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/integration/music-pages.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
-    }
-  },
-  "tests/integration/quality-ladder.test.ts": {
-    "import/consistent-type-specifier-style": {
-      "count": 2
-    },
-    "sort-imports": {
-      "count": 1
-    },
-    "typescript/dot-notation": {
-      "count": 4
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/integration/queue-undo.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/integration/search-and-grab.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 6
-    }
-  },
-  "tests/integration/security-shell.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "tests/integration/select-matching.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/integration/settings-housekeeping.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
-    }
-  },
-  "tests/integration/settings-lists.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 5
-    }
-  },
-  "tests/integration/stopped-series.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/integration/subtitles-failures.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
-    }
-  },
-  "tests/integration/subtitles-pages.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/integration/subtitles-release-files.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "tests/integration/subtitles-sources.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/integration/ticket12.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "tests/integration/tv-episodes.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/integration/tv-loop.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
-    }
-  },
-  "tests/integration/tv-series-page.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/integration/undo-persistent.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/integration/wanted-page.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/integration/why-wanted.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/unit/audio-filter.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/unit/audio-tags.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/unit/auth.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/unit/book-releases.test.ts": {
-    "import/consistent-type-specifier-style": {
-      "count": 3
-    },
-    "sort-imports": {
-      "count": 1
-    },
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "tests/unit/confirm-dialog.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/unit/downloads-service.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/unit/flash-arrival.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/unit/grab-decision.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 15
-    }
-  },
-  "tests/unit/indexers.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/unit/matroska.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 10
-    }
-  },
-  "tests/unit/metadata.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
-    }
-  },
-  "tests/unit/musicbrainz.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 6
-    }
-  },
-  "tests/unit/navigation.test.ts": {
-    "typescript/dot-notation": {
-      "count": 5
-    }
-  },
-  "tests/unit/open-library.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/unit/qbittorrent-commands.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/unit/qbittorrent.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/unit/queue-refresh.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 11
-    }
-  },
-  "tests/unit/removed-rows.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "tests/unit/scan.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 6
-    }
-  },
-  "tests/unit/subtitles/gestdown.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "tests/unit/subtitles/moviehash.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 2
-    }
-  },
-  "tests/unit/subtitles/opensubtitles.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 5
-    }
-  },
-  "tests/unit/subtitles/release-match.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/unit/subtitles/subf2m.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "tests/unit/subtitles/subtitle-text.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/unit/subtitles/zip.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 1
-    }
-  },
-  "tests/unit/tvdb.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 3
-    }
-  },
-  "tests/unit/wanted.test.ts": {
-    "typescript/prefer-readonly-parameter-types": {
-      "count": 4
     }
   }
 }

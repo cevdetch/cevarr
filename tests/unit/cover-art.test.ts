@@ -88,7 +88,6 @@ describe("book covers", () => {
       directory,
       userAgent: () => "test",
       fetch: Object.assign(
-        // eslint-disable-next-line typescript/prefer-readonly-parameter-types, typescript/require-await -- the fetch signature
         async (input: Parameters<typeof globalThis.fetch>[0]) => {
           urls.push(input instanceof Request ? input.url : String(input));
           return image();
