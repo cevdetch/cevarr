@@ -396,7 +396,7 @@ describe("account", () => {
       new Request(`http://localhost/settings/account/${action}`, {
         method: "POST",
         headers: { cookie: cookies },
-        body: new URLSearchParams({ currentPassword: "correct-horse" }),
+        body: new URLSearchParams(),
       }),
     );
 
