@@ -52,6 +52,7 @@ const ACTIVITY_NAV: readonly IconEntry[] = [
 
 const SYSTEM_NAV: readonly IconEntry[] = [
   { href: "/scan", label: "Scan", icon: "scan" },
+  { href: "/media-servers", label: "Media servers", icon: "server" },
   { href: "/settings", label: "Settings", icon: "settings" },
 ];
 
@@ -101,9 +102,6 @@ function moduleIcon(entry: NavEntry): string {
   }
   if (value.includes("subtitle")) {
     return "subtitles";
-  }
-  if (value.includes("jellyfin") || value.includes("audiobookshelf")) {
-    return "server";
   }
   if (value.includes("book")) {
     return "books";

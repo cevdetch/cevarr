@@ -1,30 +1,64 @@
 import type { SettingDefinition, SettingsService } from "../settings";
-import type { MediaServerConnection } from "./types";
+import { audiobookshelf } from "./audiobookshelf";
+import { jellyfin } from "./jellyfin";
+import type { MediaServerAdapter, MediaServerConnection } from "./types";
 
-export interface ConnectionKeys {
+/** In the order the page shows them. */
+export const MEDIA_SERVERS: readonly MediaServerAdapter[] = [jellyfin, audiobookshelf];
+
+/** Media servers that were modules once; a config file may still name them. */
+export const FORMER_MODULE_IDS: readonly string[] = [jellyfin.id, audiobookshelf.id];
+
+export interface MediaServerKeys {
+  /** "true" or "false"; empty until a connection is saved. */
+  readonly enabled: string;
   readonly baseUrl: string;
   readonly apiKey: string;
 }
 
-export function connectionKeys(serverId: string): ConnectionKeys {
-  return { baseUrl: `${serverId}.baseUrl`, apiKey: `${serverId}.apiKey` };
+export function mediaServerKeys(serverId: string): MediaServerKeys {
+  return {
+    enabled: `${serverId}.enabled`,
+    baseUrl: `${serverId}.baseUrl`,
+    apiKey: `${serverId}.apiKey`,
+  };
 }
 
-export function connectionSettings(serverId: string): readonly SettingDefinition[] {
-  const { baseUrl, apiKey } = connectionKeys(serverId);
-  return [
-    { key: baseUrl, default: "" },
-    { key: apiKey, default: "", secret: true },
-  ];
-}
+export const MEDIA_SERVER_SETTINGS: readonly SettingDefinition[] = MEDIA_SERVERS.flatMap(
+  ({ id }) => {
+    const { enabled, baseUrl, apiKey } = mediaServerKeys(id);
+    return [
+      { key: enabled, default: "" },
+      { key: baseUrl, default: "" },
+      { key: apiKey, default: "", secret: true },
+    ];
+  },
+);
 
-/** Null until both the address and the key are set. */
-export function readConnection(
+/** The saved connection, also of a server that is off; null until address and key are set. */
+export function savedConnection(
   settings: SettingsService,
   serverId: string,
 ): MediaServerConnection | null {
-  const keys = connectionKeys(serverId);
+  const keys = mediaServerKeys(serverId);
   const baseUrl = settings.get(keys.baseUrl) ?? "";
   const apiKey = settings.getSecret(keys.apiKey) ?? "";
   return baseUrl === "" || apiKey === "" ? null : { baseUrl, apiKey };
+}
+
+export function isSwitchedOff(settings: SettingsService, serverId: string): boolean {
+  return settings.get(mediaServerKeys(serverId).enabled) === "false";
+}
+
+/**
+ * Gives a server that was a module its switch, as the config file had it: left out
+ * of the modules, it stays off although its connection is still saved.
+ */
+export function adoptFormerModules(settings: SettingsService, modules: readonly string[]): void {
+  for (const id of FORMER_MODULE_IDS) {
+    const { enabled } = mediaServerKeys(id);
+    if (settings.get(enabled) === "" && savedConnection(settings, id) !== null) {
+      settings.set(enabled, String(modules.includes(id)));
+    }
+  }
 }

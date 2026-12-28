@@ -301,11 +301,6 @@
       "count": 1
     }
   },
-  "src/modules/audiobookshelf/views.tsx": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "src/modules/downloads/actions.ts": {
     "complexity": {
       "count": 1
@@ -323,11 +318,6 @@
     },
     "max-lines-per-function": {
       "count": 3
-    }
-  },
-  "src/modules/jellyfin/views.tsx": {
-    "max-lines-per-function": {
-      "count": 1
     }
   },
   "src/modules/movies/routes.tsx": {

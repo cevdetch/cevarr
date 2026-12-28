@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createLibraryRepository, createSettingsService } from "../../src/core";
-import { connectModuleEvents, createEventBus } from "../../src/core/events";
+import { createEventBus } from "../../src/core/events";
+import { audiobookshelf as adapter } from "../../src/core/media-servers/audiobookshelf";
+import { createMediaServers } from "../../src/core/media-servers/servers";
+import { MEDIA_SERVER_SETTINGS, mediaServerKeys } from "../../src/core/media-servers/settings";
 import { createMediaServerService } from "../../src/core/media-servers/service";
 import type { MediaServerService } from "../../src/core/media-servers/service";
-import type { ModuleContext } from "../../src/core/modules";
-import { audiobookshelfModule, stopAudiobookshelf } from "../../src/modules/audiobookshelf";
-import { audiobookshelfRoutes } from "../../src/modules/audiobookshelf/routes";
-import { audiobookshelf as adapter } from "../../src/modules/audiobookshelf/adapter";
-import { AUDIOBOOKSHELF_SETTINGS, SETTING_KEYS } from "../../src/modules/audiobookshelf/settings";
+import { mediaServerRoutes } from "../../src/ui/routes/media-server-routes";
 import { createSubtitleLibrary } from "../fixtures/subtitles";
 
 const KEY = "header.payload.signature";
+const SETTING_KEYS = mediaServerKeys("audiobookshelf");
 const cleanups: (() => Promise<void> | void)[] = [];
 
 afterEach(async () => {
@@ -113,7 +113,7 @@ function boot({ connected = true }: { readonly connected?: boolean } = {}): Harn
   const server = startServer();
   const fixture = createSubtitleLibrary();
   cleanups.push(fixture.close);
-  const settings = createSettingsService(fixture.db, AUDIOBOOKSHELF_SETTINGS);
+  const settings = createSettingsService(fixture.db, MEDIA_SERVER_SETTINGS);
   if (connected) {
     settings.set(SETTING_KEYS.baseUrl, server.url);
     settings.set(SETTING_KEYS.apiKey, KEY);
@@ -127,7 +127,7 @@ function boot({ connected = true }: { readonly connected?: boolean } = {}): Harn
     firstRetryMs: 20,
   });
   cleanups.push(service.stop);
-  const app = audiobookshelfRoutes({ settings }, service);
+  const app = mediaServerRoutes({ settings }, [{ adapter, service }]);
   return {
     settings,
     service,
@@ -236,7 +236,7 @@ describe("the item page of a library path", () => {
     const server = startServer();
     const fixture = createSubtitleLibrary();
     cleanups.push(fixture.close);
-    const settings = createSettingsService(fixture.db, AUDIOBOOKSHELF_SETTINGS);
+    const settings = createSettingsService(fixture.db, MEDIA_SERVER_SETTINGS);
     settings.set(SETTING_KEYS.baseUrl, server.url);
     settings.set(SETTING_KEYS.apiKey, KEY);
     const service = createMediaServerService({
@@ -269,9 +269,12 @@ describe("the Audiobookshelf page", () => {
   test("names the version and book libraries, warns about folders, and hides the key", async () => {
     const { send, settings, server } = boot({ connected: false });
 
-    const saved = await send("/audiobookshelf", { baseUrl: `${server.url}/`, apiKey: KEY });
-    const kept = await send("/audiobookshelf", { baseUrl: server.url, apiKey: "" });
-    const shown = await send("/audiobookshelf");
+    const saved = await send("/media-servers/audiobookshelf", {
+      baseUrl: `${server.url}/`,
+      apiKey: KEY,
+    });
+    const kept = await send("/media-servers/audiobookshelf", { baseUrl: server.url, apiKey: "" });
+    const shown = await send("/media-servers");
     const html = await shown.text();
 
     expect(flashOf(saved)).toContain("Connected to Audiobookshelf 3.0.1.");
@@ -289,8 +292,8 @@ describe("the Audiobookshelf page", () => {
     const { send, server, service } = boot();
     server.userType = "user";
 
-    await send("/audiobookshelf/test", {});
-    const shown = await send("/audiobookshelf");
+    await send("/media-servers/audiobookshelf/test", {});
+    const shown = await send("/media-servers");
 
     await expect(shown.text()).resolves.toContain(
       "Audiobookshelf finds new files by itself; Cevarr cannot ask it to look at once",
@@ -302,10 +305,15 @@ describe("the Audiobookshelf page", () => {
   test("says what is wrong with the connection", async () => {
     const { send, server } = boot({ connected: false });
 
-    const wrongKey = await send("/audiobookshelf", { baseUrl: server.url, apiKey: "wrong" });
+    const wrongKey = await send("/media-servers/audiobookshelf", {
+      baseUrl: server.url,
+      apiKey: "wrong",
+    });
     server.status = 302;
-    const redirected = await send("/audiobookshelf", { baseUrl: server.url });
-    const unreachable = await send("/audiobookshelf", { baseUrl: "http://127.0.0.1:1" });
+    const redirected = await send("/media-servers/audiobookshelf", { baseUrl: server.url });
+    const unreachable = await send("/media-servers/audiobookshelf", {
+      baseUrl: "http://127.0.0.1:1",
+    });
 
     expect(flashOf(wrongKey)).toContain("did not accept the API key");
     expect(flashOf(redirected)).toContain("leads to another one");
@@ -318,7 +326,7 @@ describe("the Audiobookshelf page", () => {
   ])("refuses $baseUrl with $apiKey", async (form) => {
     const { send, settings } = boot({ connected: false });
 
-    const response = await send("/audiobookshelf", form);
+    const response = await send("/media-servers/audiobookshelf", form);
 
     expect(flashOf(response)).toContain("Not saved.");
     expect(settings.get(SETTING_KEYS.baseUrl)).toBe("");
@@ -326,29 +334,22 @@ describe("the Audiobookshelf page", () => {
 });
 
 describe("what reaches Audiobookshelf", () => {
-  test("the module scans after an import and a deletion in its libraries", async () => {
+  test("it is asked for a scan after an import and a deletion in its libraries", async () => {
     const server = startServer();
     const bus = createEventBus();
     const fixture = createSubtitleLibrary(bus.publish);
     cleanups.push(fixture.close);
     createLibraryRepository(fixture.db).addRootFolder("movies", "/media/x");
-    const settings = createSettingsService(fixture.db, AUDIOBOOKSHELF_SETTINGS);
+    const settings = createSettingsService(fixture.db, MEDIA_SERVER_SETTINGS);
     settings.set(SETTING_KEYS.baseUrl, server.url);
     settings.set(SETTING_KEYS.apiKey, KEY);
-    const context = {
-      db: fixture.db,
-      logger: fixture.logger,
-      settings,
-    } as unknown as ModuleContext;
-    connectModuleEvents({ bus, modules: [audiobookshelfModule], context });
-    cleanups.push(() => {
-      stopAudiobookshelf(fixture.db);
-    });
+    const servers = createMediaServers({ db: fixture.db, logger: fixture.logger, settings, bus });
+    cleanups.push(servers.stop);
 
     bus.publish("media.deleted", { itemId: 1, paths: ["/media/ebooks/Jane Doe/Book/a.epub"] });
-    const page = await audiobookshelfModule
-      .routes(context)
-      .handle(new Request("http://localhost/audiobookshelf"));
+    const page = await mediaServerRoutes({ settings }, servers.list).handle(
+      new Request("http://localhost/media-servers"),
+    );
 
     await expect(page.text()).resolves.toContain(">Scanning<");
   });

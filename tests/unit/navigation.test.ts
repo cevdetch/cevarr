@@ -41,7 +41,7 @@ describe("navigation groups", () => {
         ["Dashboard", "Movies", "TV", "Music", "Books", "Wanted", "Calendar", "Subtitles"],
       ],
       ["Activity", ["Queue", "History"]],
-      ["System", ["Scan", "Settings", "Jellyfin", "Audiobookshelf"]],
+      ["System", ["Scan", "Media servers", "Settings"]],
     ]);
     expect(navHtml(html)).not.toContain("/recently-deleted");
   });
@@ -49,14 +49,14 @@ describe("navigation groups", () => {
   test("some modules: only the active ones appear", () => {
     const nav = [
       { href: "/tv", label: "TV" },
-      { href: "/jellyfin", label: "Jellyfin", group: "system" as const },
+      { href: "/extra", label: "Extra", group: "system" as const },
     ];
     const html = shellPage("", { title: "Page", active: "/", nav });
 
     expect(groups(html)).toEqual({
       Library: ["Dashboard", "TV", "Wanted", "Calendar"],
       Activity: ["Queue", "History"],
-      System: ["Scan", "Settings", "Jellyfin"],
+      System: ["Scan", "Media servers", "Settings", "Extra"],
     });
   });
 
@@ -66,7 +66,7 @@ describe("navigation groups", () => {
     expect(groups(html)).toEqual({
       Library: ["Dashboard", "Calendar"],
       Activity: ["Queue", "History"],
-      System: ["Scan", "Settings"],
+      System: ["Scan", "Media servers", "Settings"],
     });
   });
 
@@ -89,8 +89,7 @@ describe("navigation groups", () => {
     ["/scan", "/scan"],
     ["/settings", "/settings"],
     ["/subtitles", "/subtitles"],
-    ["/jellyfin", "/jellyfin"],
-    ["/audiobookshelf", "/audiobookshelf"],
+    ["/media-servers", "/media-servers"],
   ])("a page under %s marks one entry", (active, href) => {
     const html = shellPage("", { title: "Page", active, nav: allNav });
 

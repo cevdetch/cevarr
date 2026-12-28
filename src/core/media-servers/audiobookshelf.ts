@@ -1,9 +1,5 @@
-import { createMediaServerHttp, fields } from "../../core/media-servers/http";
-import type {
-  MediaServerAdapter,
-  MediaServerItem,
-  MediaServerLibrary,
-} from "../../core/media-servers/types";
+import { createMediaServerHttp, fields } from "./http";
+import type { MediaServerAdapter, MediaServerItem, MediaServerLibrary } from "./types";
 
 /** Only book libraries; podcast libraries are left out. */
 function toLibrary(value: unknown): MediaServerLibrary[] {
@@ -36,17 +32,11 @@ function toItem(value: unknown): MediaServerItem[] {
 export const audiobookshelf: MediaServerAdapter = {
   id: "audiobookshelf",
   name: "Audiobookshelf",
-  messages: {
-    incomplete: "Saved. Audiobookshelf is not asked until both are set.",
-    connected(version, names): string {
-      const found =
-        names.length === 0
-          ? "It has no book libraries yet."
-          : `Book libraries: ${names.join(", ")}.`;
-      return `Connected to Audiobookshelf ${version ?? ""}. ${found}`;
-    },
-    notConnected: (reason) => `Not connected. ${reason}`,
-  },
+  libraryWord: "book libraries",
+  files: "a file",
+  exampleAddress: "http://audiobookshelf",
+  keyHint: "Create one in Audiobookshelf under Settings → API Keys, for an admin.",
+  isApiKey: (value) => /^[\w.-]+$/u.test(value),
   unknownFiles: "none",
   readsSubtitles: false,
   connect({ baseUrl, apiKey }, signal) {

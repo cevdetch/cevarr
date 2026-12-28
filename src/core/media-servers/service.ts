@@ -2,7 +2,7 @@ import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import { createChangeQueue } from "./change-queue";
 import { findItem, librariesOf, withoutSlash } from "./paths";
-import { readConnection } from "./settings";
+import { isSwitchedOff, mediaServerKeys, savedConnection } from "./settings";
 import { MediaServerError } from "./types";
 import type {
   MediaServerAdapter,
@@ -31,7 +31,10 @@ export interface MediaServerReport {
 }
 
 export interface MediaServerStatus {
+  /** Whether an address and a key are saved. */
   readonly configured: boolean;
+  /** Configured and not switched off; only then Cevarr sends it anything. */
+  readonly on: boolean;
   /** Changes the server has not been told of yet. */
   readonly pending: boolean;
   /** The key may not ask for a scan; the server's own watcher finds the files. */
@@ -45,12 +48,16 @@ export interface MediaServerStatus {
 export interface MediaServerService {
   /** Has the server look at the libraries that hold these files, shortly. */
   readonly changed: (paths: readonly string[]) => void;
+  /** Whether `changed` does anything. */
+  readonly listens: () => boolean;
   /** Has the server look at every library now. */
   readonly scanAll: () => Promise<ActionResult>;
   /** Checks the saved connection, and sends what is waiting. */
   readonly connect: () => Promise<ActionResult>;
   /** The address of the item at a file or folder; null when there is none to be found. */
   readonly itemPage: (path: string) => Promise<string | null>;
+  /** Switching off drops what is waiting or running, and keeps the connection. */
+  readonly switchOn: (on: boolean) => Promise<ActionResult>;
   readonly status: () => MediaServerStatus;
   readonly stop: () => void;
 }
@@ -76,7 +83,8 @@ function connectionId({ baseUrl, apiKey }: MediaServerConnection): string {
 export function createMediaServerService(options: MediaServerServiceOptions): MediaServerService {
   const { adapter, settings, logger, importFolders } = options;
   const { name } = adapter;
-  const shutdown = new AbortController();
+  let stopped = false;
+  let requests = new AbortController();
   let lastScan: MediaServerStatus["lastScan"] = null;
   let lastError: string | null = null;
   // These three belong to one connection, so that they end with its address or key.
@@ -88,10 +96,13 @@ export function createMediaServerService(options: MediaServerServiceOptions): Me
     readonly items: readonly MediaServerItem[];
   } | null = null;
 
-  const connection = (): MediaServerConnection | null => readConnection(settings, adapter.id);
+  /** Null while the server is off or not set up. */
+  function connection(): MediaServerConnection | null {
+    return isSwitchedOff(settings, adapter.id) ? null : savedConnection(settings, adapter.id);
+  }
 
   function clientFor(target: MediaServerConnection): MediaServerClient {
-    return adapter.connect(target, shutdown.signal);
+    return adapter.connect(target, requests.signal);
   }
 
   function isWatcherOnly(target: MediaServerConnection): boolean {
@@ -106,7 +117,7 @@ export function createMediaServerService(options: MediaServerServiceOptions): Me
     const client = clientFor(target);
     const libraries = await client.libraries();
     if (libraries.length === 0 && adapter.unknownFiles === "all") {
-      throw new MediaServerError(`${name} has no libraries yet.`);
+      throw new MediaServerError(`${name} has no ${adapter.libraryWord} yet.`);
     }
     const chosen = choose(libraries);
     for (const library of chosen) {
@@ -134,7 +145,7 @@ export function createMediaServerService(options: MediaServerServiceOptions): Me
       return true;
     } catch (error) {
       // The database is closed once the service is stopped.
-      if (shutdown.signal.aborted) {
+      if (stopped || connection() === null) {
         return true;
       }
       if (error instanceof MediaServerError) {
@@ -146,7 +157,7 @@ export function createMediaServerService(options: MediaServerServiceOptions): Me
       } else {
         logger.error("media server scan failed", { server: adapter.id, error });
       }
-      return connection() === null;
+      return false;
     }
   }
 
@@ -190,6 +201,37 @@ export function createMediaServerService(options: MediaServerServiceOptions): Me
     return found;
   }
 
+  async function connect(): Promise<ActionResult> {
+    const target = connection();
+    if (target === null) {
+      queue.clear();
+      lastError = null;
+      return { ok: true, message: `Saved. ${name} stays off until an address and a key are set.` };
+    }
+    try {
+      const { version, libraries } = await test(target);
+      lastError = null;
+      if (isWatcherOnly(target)) {
+        queue.clear();
+      } else {
+        queue.sendNow();
+      }
+      const server = version === null ? name : `${name} ${version}`;
+      const found =
+        libraries.length === 0
+          ? `It has no ${adapter.libraryWord} yet.`
+          : `Libraries: ${names(libraries)}.`;
+      return { ok: true, message: `Connected to ${server}. ${found}` };
+    } catch (error) {
+      if (!(error instanceof MediaServerError)) {
+        throw error;
+      }
+      lastError = error.message;
+      tested = null;
+      return { ok: false, message: `Not connected. ${error.message}` };
+    }
+  }
+
   return {
     changed(paths): void {
       const target = connection();
@@ -198,16 +240,24 @@ export function createMediaServerService(options: MediaServerServiceOptions): Me
       }
     },
 
+    listens(): boolean {
+      const target = connection();
+      return target !== null && !isWatcherOnly(target);
+    },
+
     async scanAll(): Promise<ActionResult> {
       const target = connection();
       if (target === null) {
-        return { ok: false, message: `Enter ${name}'s address and an API key first.` };
+        return { ok: false, message: `${name} is off or not set up.` };
       }
       try {
         const scanned = await scan(target, (libraries) => libraries);
-        return isWatcherOnly(target)
-          ? { ok: false, message: `This key may not ask ${name} for a scan.` }
-          : { ok: true, message: `${name} is refreshing ${names(scanned)}.` };
+        if (isWatcherOnly(target)) {
+          return { ok: false, message: `This key may not ask ${name} for a scan.` };
+        }
+        return scanned.length === 0
+          ? { ok: false, message: `${name} has no ${adapter.libraryWord} yet.` }
+          : { ok: true, message: `${name} is scanning ${names(scanned)}.` };
       } catch (error) {
         if (!(error instanceof MediaServerError)) {
           throw error;
@@ -217,31 +267,19 @@ export function createMediaServerService(options: MediaServerServiceOptions): Me
       }
     },
 
-    async connect(): Promise<ActionResult> {
-      const target = connection();
-      if (target === null) {
-        queue.clear();
-        lastError = null;
-        return { ok: true, message: adapter.messages.incomplete };
+    connect,
+
+    async switchOn(on): Promise<ActionResult> {
+      settings.set(mediaServerKeys(adapter.id).enabled, String(on));
+      if (on) {
+        const result = await connect();
+        return result;
       }
-      try {
-        const { version, libraries } = await test(target);
-        lastError = null;
-        if (isWatcherOnly(target)) {
-          queue.clear();
-        } else {
-          queue.sendNow();
-        }
-        const found = libraries.map((library) => library.name);
-        return { ok: true, message: adapter.messages.connected(version, found) };
-      } catch (error) {
-        if (!(error instanceof MediaServerError)) {
-          throw error;
-        }
-        lastError = error.message;
-        tested = null;
-        return { ok: false, message: adapter.messages.notConnected(error.message) };
-      }
+      requests.abort();
+      requests = new AbortController();
+      queue.clear();
+      lastError = null;
+      return { ok: true, message: `${name} is off. Its address and key stay saved.` };
     },
 
     async itemPage(path): Promise<string | null> {
@@ -265,17 +303,19 @@ export function createMediaServerService(options: MediaServerServiceOptions): Me
       const target = connection();
       const id = target === null ? null : connectionId(target);
       return {
-        configured: target !== null,
+        configured: savedConnection(settings, adapter.id) !== null,
+        on: target !== null,
         pending: queue.pending(),
         watcherOnly: target !== null && isWatcherOnly(target),
         report: tested?.id === id ? tested.report : null,
         lastScan,
-        error: lastError,
+        error: target === null ? null : lastError,
       };
     },
 
     stop(): void {
-      shutdown.abort();
+      stopped = true;
+      requests.abort();
       queue.stop();
     },
   };

@@ -14,8 +14,6 @@ import type { LogFields, Logger } from "./core";
 import { createBackups, migrateSafely } from "./core/backups";
 import { applyRestore } from "./core/restore";
 import { createCevarrApp } from "./create-app";
-import { stopAudiobookshelf } from "./modules/audiobookshelf";
-import { stopJellyfin } from "./modules/jellyfin";
 import { stopSubtitles } from "./modules/subtitles";
 import { runResetPassword } from "./reset-password";
 
@@ -154,8 +152,7 @@ function run(): void {
 
     // First, so that a running subtitle search ends early.
     await stopSubtitles(db);
-    stopJellyfin(db);
-    stopAudiobookshelf(db);
+    app.mediaServers.stop();
     await app.scheduler.stop();
 
     try {
