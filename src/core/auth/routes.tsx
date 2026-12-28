@@ -3,8 +3,10 @@ import type { AnyElysia, Elysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../logging";
 import { redirectTo } from "../errors";
+import { clientAddress } from "./client-address";
+import { MIN_PASSWORD_LENGTH } from "./passwords";
 import { loginRateLimiter } from "./rate-limiter";
-import { authCookie, parseSessionId, requestUsesHttps } from "./sessions";
+import { parseSessionId, setSessionCookies } from "./sessions";
 import { authPage } from "../../ui/layout";
 import { asString, escapeHtml } from "../../ui/html";
 
@@ -27,15 +29,6 @@ export interface AuthRoutesDeps {
     readonly csrfToken: string;
   };
   readonly destroySession: (sessionId: string) => void;
-}
-
-interface AddressLookup {
-  readonly requestIP: (request: Request) => { readonly address: string } | null;
-}
-
-/** The peer address. Behind a reverse proxy all clients share the proxy's. */
-function clientAddress(server: AddressLookup | null | undefined, request: Request): string {
-  return server?.requestIP(request)?.address ?? "unknown";
 }
 
 function formValue(form: { readonly get: (name: string) => unknown }, name: string): string {
@@ -83,18 +76,21 @@ function initialModules(deps: AuthRoutesDeps): readonly string[] {
   return deps.availableModules.map((module) => module.id);
 }
 
-const COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
-
 function recoveryNote(databasePath: string, lead: string): string {
   return asString(
     <div class="auth__note" id="password-recovery" aria-labelledby="password-recovery-title">
       <p class="auth__note__title" id="password-recovery-title">
-        There is no password reset
+        If you lose the password
       </p>
       <p class="auth__note__text">
+        Set a new one with this command where Cevarr runs. In Docker, put{" "}
+        <code>docker compose exec cevarr</code> before it.
+      </p>
+      <code class="auth__note__path">./cevarr reset-password</code>
+      <p class="auth__note__text">
         {escapeHtml(lead)} Stop Cevarr, copy the file somewhere safe, then start it again. Restoring
-        the copy restores the account; changes saved after the copy are lost. The copy holds saved
-        credentials, so keep it private.
+        the copy brings back everything in it; changes saved after the copy are lost. The copy holds
+        saved credentials, so keep it private.
       </p>
       <p class="auth__note__label">Database file</p>
       <code class="auth__note__path">{escapeHtml(databasePath)}</code>
@@ -217,7 +213,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
         .filter((value) => availableIds.has(value));
       const selectedUnique = [...new Set(selected)];
 
-      if (username === "" || password.length < 8) {
+      if (username === "" || password.length < MIN_PASSWORD_LENGTH) {
         return authPage({
           title: "Set up Cevarr",
           kicker: "First run",
@@ -286,19 +282,8 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
         }
         return redirectTo("/login");
       }
-      const { sessionId, csrfToken } = created;
       deps.logger.info("admin created", { username, modules: selectedUnique });
-      const secure = requestUsesHttps(request);
-      const response = redirectTo("/setup/complete");
-      response.headers.set(
-        "Set-Cookie",
-        authCookie("cevarr_session", sessionId, { secure, maxAgeSeconds: COOKIE_MAX_AGE_SECONDS }),
-      );
-      response.headers.append(
-        "Set-Cookie",
-        authCookie("cevarr_csrf", csrfToken, { secure, maxAgeSeconds: COOKIE_MAX_AGE_SECONDS }),
-      );
-      return response;
+      return setSessionCookies(redirectTo("/setup/complete"), request, created);
     })
     .get("/setup/complete", (): Response => {
       if (deps.setupRequired()) {
@@ -381,34 +366,13 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
         });
       }
       loginRateLimiter.recordSuccess(ip);
-      const { sessionId, csrfToken } = deps.createSession(userId);
-      const secure = requestUsesHttps(request);
-      const response = redirectTo("/");
-      response.headers.set(
-        "Set-Cookie",
-        authCookie("cevarr_session", sessionId, { secure, maxAgeSeconds: COOKIE_MAX_AGE_SECONDS }),
-      );
-      response.headers.append(
-        "Set-Cookie",
-        authCookie("cevarr_csrf", csrfToken, { secure, maxAgeSeconds: COOKIE_MAX_AGE_SECONDS }),
-      );
-      return response;
+      return setSessionCookies(redirectTo("/"), request, deps.createSession(userId));
     })
     .post("/logout", ({ request }): Response => {
       const sessionId = parseSessionId(request.headers.get("cookie"));
       if (sessionId !== undefined) {
         deps.destroySession(sessionId);
       }
-      const secure = requestUsesHttps(request);
-      const response = redirectTo("/login");
-      response.headers.append(
-        "Set-Cookie",
-        authCookie("cevarr_session", "", { secure, maxAgeSeconds: 0 }),
-      );
-      response.headers.append(
-        "Set-Cookie",
-        authCookie("cevarr_csrf", "", { secure, maxAgeSeconds: 0 }),
-      );
-      return response;
+      return setSessionCookies(redirectTo("/login"), request, null);
     });
 }

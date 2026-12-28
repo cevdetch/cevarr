@@ -105,9 +105,11 @@ export function createAuthService(): AuthService {
         return null;
       }
       if (!isHashCurrent(row.password_hash)) {
-        db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(
+        // Hashing yields, so the password may have been changed meanwhile.
+        db.prepare("UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?").run(
           await hashPassword(password),
           row.id,
+          row.password_hash,
         );
       }
       return row.id;

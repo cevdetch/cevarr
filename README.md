@@ -343,7 +343,7 @@ Changes within five seconds share one scan. When Audiobookshelf does not answer,
 
 1. Start the server (`bun run dev` or `docker run`).
 2. Open `/setup`, create the admin username and password.
-3. Log in at `/`.
+3. Log in at `/`. The password is changed under Settings → Account.
 4. Add a TMDB API key under Settings → Metadata (get one from [themoviedb.org](https://www.themoviedb.org/)).
 5. Add an indexer (Torznab/Newznab) and a download client (qBittorrent) under Settings.
 6. Add a root folder and a quality profile.
@@ -455,6 +455,8 @@ TLS terminates in front of Cevarr (Caddy, Tailscale, or an ingress). The session
 ### Security
 
 - Data dir is created with mode `0700`; the DB file is `0600`.
+- Changing the password under Settings → Account logs out every other device; "Log out everywhere" there ends all sessions.
+- Lost password: run `docker compose exec cevarr ./cevarr reset-password`, or without Docker `bun run src/index.ts reset-password` with the same `CEVARR_DATA_DIR` as the server. It asks for a new password and ends all sessions; Cevarr can keep running.
 - The session cookie is `HttpOnly`, `SameSite=Lax`, 30-day expiry; login is rate-limited.
 - Secrets live in SQLite and are masked in the UI; never log cookie values or session IDs.
 - Backups contain secrets — encrypt them.

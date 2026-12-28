@@ -9,7 +9,7 @@ export function requestUsesHttps(request: Request): boolean {
   return new URL(request.url).protocol === "https:";
 }
 
-export function authCookie(
+function authCookie(
   name: string,
   value: string,
   options: { readonly secure: boolean; readonly maxAgeSeconds?: number },
@@ -22,6 +22,31 @@ export function authCookie(
     parts.push(`Max-Age=${String(options.maxAgeSeconds)}`);
   }
   return parts.join("; ");
+}
+
+const COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+
+export interface NewSession {
+  readonly sessionId: string;
+  readonly csrfToken: string;
+}
+
+/** Adds the cookies of a new session to the response, or with null, those that end one. */
+export function setSessionCookies(
+  response: Response,
+  request: Request,
+  session: NewSession | null,
+): Response {
+  const options = {
+    secure: requestUsesHttps(request),
+    maxAgeSeconds: session === null ? 0 : COOKIE_MAX_AGE_SECONDS,
+  };
+  response.headers.append("Set-Cookie", authCookie(COOKIE_NAME, session?.sessionId ?? "", options));
+  response.headers.append(
+    "Set-Cookie",
+    authCookie(CSRF_COOKIE_NAME, session?.csrfToken ?? "", options),
+  );
+  return response;
 }
 
 export function clearSessionCookie(response: Response, secure: boolean): Response {

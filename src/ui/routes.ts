@@ -11,6 +11,7 @@ import type { createScanService } from "../core/library/scan";
 import { todayIn } from "../core/day";
 import { registerModuleNavigation } from "./layout";
 import { errorPage, page } from "./routes/responses";
+import { withAccountRoutes } from "./routes/account-routes";
 import { calendarControls, monthView, weekRange, weekView } from "./routes/calendar";
 import type { CalendarContext } from "./routes/calendar";
 import { dashboardPage } from "./routes/dashboard";
@@ -133,6 +134,6 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
 
   const withSearch = withSearchRoutes(shell, deps);
   const withSettings = withSettingsRoutes(withSearch, deps);
-  const withUndo = withUndoRoutes(withSettings, deps);
+  const withUndo = withUndoRoutes(withAccountRoutes(withSettings, deps), deps);
   return withWantedRoutes(withScanRoutes(withUndo, deps), deps);
 }
