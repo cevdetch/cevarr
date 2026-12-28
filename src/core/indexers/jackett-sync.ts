@@ -7,7 +7,7 @@ import { childText, findChildren, parseXml } from "./xml";
 
 export const JACKETT_KEYS = {
   url: "indexers.jackettUrl",
-  apiKey: "indexers.jackettApiKey",
+  key: "indexers.jackettApiKey",
 } as const;
 
 /** The feed that searches every tracker at once. */
@@ -135,7 +135,7 @@ async function fetchTrackers(
 export async function syncJackettIndexers(deps: JackettSyncDeps): Promise<JackettSyncResult> {
   const { indexers, settings, logger } = deps;
   const baseUrl = parseBaseUrl(settings.get(JACKETT_KEYS.url) ?? "");
-  const apiKey = settings.getSecret(JACKETT_KEYS.apiKey)?.trim() ?? "";
+  const apiKey = settings.getSecret(JACKETT_KEYS.key)?.trim() ?? "";
   if (baseUrl === null || apiKey === "") {
     return { ok: false, error: "Enter the Jackett URL and API key first." };
   }
@@ -192,7 +192,7 @@ export async function jackettSyncJob(deps: JackettSyncDeps): Promise<Record<stri
   const { settings } = deps;
   if (
     (settings.get(JACKETT_KEYS.url) ?? "") === "" ||
-    (settings.getSecret(JACKETT_KEYS.apiKey) ?? "") === ""
+    (settings.getSecret(JACKETT_KEYS.key) ?? "") === ""
   ) {
     return {};
   }

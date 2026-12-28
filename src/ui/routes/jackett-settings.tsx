@@ -55,7 +55,7 @@ export function jackettSettings(
   settings: SettingsService,
   indexers: readonly IndexerRow[],
 ): string {
-  const masked = settings.mask(JACKETT_KEYS.apiKey);
+  const masked = settings.mask(JACKETT_KEYS.key);
   return asString(
     <article class="card mt-4">
       <div class="section-head">
@@ -127,7 +127,7 @@ function saveConnection(settings: SettingsService, form: ConnectionForm): string
   }
   const apiKey = formValue(form, "apiKey")?.trim() ?? "";
   if (apiKey !== "") {
-    settings.set(JACKETT_KEYS.apiKey, apiKey);
+    settings.set(JACKETT_KEYS.key, apiKey);
   }
   return null;
 }
