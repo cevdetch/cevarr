@@ -2,7 +2,7 @@
 import type { BookSources } from "../../src/core/books/client";
 import type { WorkEdition, WorkHit } from "../../src/core/metadata/open-library";
 
-export const AUTHOR = { id: "OL1A", name: "Andy <Weir>" };
+const AUTHOR = { id: "OL1A", name: "Andy <Weir>" };
 export const TITLE = "Project Hail Mary";
 
 export function hit(id: string, title: string): WorkHit {

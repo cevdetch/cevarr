@@ -37,7 +37,7 @@ export interface WantedView {
   readonly offset: number;
 }
 
-export const KIND_LABELS: Readonly<Record<LibraryModule, string>> = {
+const KIND_LABELS: Readonly<Record<LibraryModule, string>> = {
   movies: "Movies",
   tv: "TV",
   music: "Music",
@@ -53,7 +53,7 @@ const ROW_KINDS: Readonly<Record<LibraryModule, string>> = {
   audiobooks: "Audiobook",
 };
 
-export function wantedHref({ kind, query, sort, offset }: WantedView): string {
+function wantedHref({ kind, query, sort, offset }: WantedView): string {
   const params = new URLSearchParams();
   if (kind !== null) {
     params.set("kind", kind);

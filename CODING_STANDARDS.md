@@ -1,6 +1,6 @@
 # Cevarr coding standards
 
-Judgement calls only. Mechanical rules (syntax, banned APIs, import shapes, formatting) are enforced by `bun run verify` (bun lint --type-aware, bun check, bun fmt --check); this file does not restate them.
+Judgement calls only. Mechanical rules (syntax, banned APIs, import shapes, formatting) are enforced by `bun run verify` (bun lint --type-aware, bun check, bun fmt --check, knip); this file does not restate them.
 
 ## Commit discipline
 
@@ -30,7 +30,7 @@ Judgement calls only. Mechanical rules (syntax, banned APIs, import shapes, form
 
 ## Verification
 
-- `bun run verify` must pass on every change (test + bun check + bun lint --type-aware + bun fmt --check).
+- `bun run verify` must pass on every change (test + bun check + bun lint --type-aware + bun fmt --check + knip).
 - Pre-commit hook (`.husky/pre-commit`) runs the gate automatically.
 
 ## What this file is NOT for

@@ -1,6 +1,6 @@
 import path from "node:path";
 
-export const STATIC_CONTENT_TYPES: Record<string, string> = {
+const STATIC_CONTENT_TYPES: Record<string, string> = {
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".map": "application/json; charset=utf-8",
@@ -11,7 +11,7 @@ export const STATIC_CONTENT_TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
-export function resolveStaticPath(publicDir: string, relative: string): string | null {
+function resolveStaticPath(publicDir: string, relative: string): string | null {
   let decoded: string;
   try {
     decoded = decodeURIComponent(relative);

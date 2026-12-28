@@ -17,7 +17,7 @@ export interface Flash {
 const FLASH_COOKIE = "cevarr_flash";
 const FLASH_MAX_AGE_SECONDS = 5;
 
-export function readCookie(cookieHeader: string | null, name: string): string | undefined {
+function readCookie(cookieHeader: string | null, name: string): string | undefined {
   if (cookieHeader === null) {
     return undefined;
   }
@@ -143,7 +143,7 @@ export function flashBanner(flash: Flash): string {
   );
 }
 
-export function flashCookie(flash: Flash): string {
+function flashCookie(flash: Flash): string {
   return `${FLASH_COOKIE}=${encodeURIComponent(
     JSON.stringify(flash),
   )}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${String(FLASH_MAX_AGE_SECONDS)}`;

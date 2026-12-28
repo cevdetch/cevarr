@@ -37,7 +37,7 @@ export interface BooksListOptions extends ListAddress {
   readonly limit: number;
 }
 
-export function booksHref({ format, filter, query }: ListAddress, offset = 0): string {
+function booksHref({ format, filter, query }: ListAddress, offset = 0): string {
   const params = new URLSearchParams();
   if (format !== null) {
     params.set("format", format);

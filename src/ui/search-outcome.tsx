@@ -96,7 +96,7 @@ export function episodeSearchNote(search: LastSearch, timeZone: string): string 
 }
 
 /** Why an import was refused, as a sentence. */
-export function blockedReason(reason: string): string {
+function blockedReason(reason: string): string {
   const text = queueErrorCategory(reason).replace(/\.$/u, "");
   return text.endsWith("…") ? `Blocked: ${text}` : `Blocked: ${text}.`;
 }

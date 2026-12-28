@@ -1,0 +1,7 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["public/js/*.js"],
+  "project": ["src/**/*.{ts,tsx}", "public/js/**/*.js", "tests/**/*.{ts,tsx}"],
+  "ignoreBinaries": ["compile"],
+  "ignoreExportsUsedInFile": { "interface": true, "type": true }
+}

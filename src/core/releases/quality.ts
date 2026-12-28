@@ -34,7 +34,7 @@ export function resolutionRank(resolution: string): number {
   return index === -1 ? RESOLUTION_ORDER.length : index;
 }
 
-export function sourceRank(source: string): number {
+function sourceRank(source: string): number {
   const normalized = SOURCE_ALIASES[source.toLowerCase()] ?? source;
   const index = SOURCE_ORDER.indexOf(normalized);
   return index === -1 ? SOURCE_ORDER.length : index;
@@ -42,10 +42,6 @@ export function sourceRank(source: string): number {
 
 export function qualityRank(quality: Quality): number {
   return resolutionRank(quality.resolution) * 100 + sourceRank(quality.source);
-}
-
-export function compareQuality(left: Quality, right: Quality): number {
-  return qualityRank(left) - qualityRank(right);
 }
 
 /** Sources from best to worst for two files a profile's list cannot order. */
@@ -84,10 +80,7 @@ export function meetsCutoff(profile: QualityProfile, qualityIndex: number): bool
 }
 
 /** Delay minutes configured for one ladder rung; 0 for missing/invalid entries. */
-export function qualityDelayFor(
-  profile: QualityProfile,
-  qualityIndex: number | null | undefined,
-): number {
+function qualityDelayFor(profile: QualityProfile, qualityIndex: number | null | undefined): number {
   if (qualityIndex === null || qualityIndex === undefined || qualityIndex < 0) {
     return 0;
   }
@@ -111,22 +104,6 @@ export function effectiveDelayMinutes(
   return Number.isFinite(globalDelayMinutes) && globalDelayMinutes > 0
     ? Math.trunc(globalDelayMinutes)
     : 0;
-}
-
-export function codecPreferenceRank(profile: QualityProfile, codec: string | null): number {
-  if (codec === null) {
-    return profile.codecPreference.length;
-  }
-  const index = profile.codecPreference.indexOf(codec);
-  return index === -1 ? profile.codecPreference.length : index;
-}
-
-export function hdrPreferenceRank(profile: QualityProfile, hdr: string | null): number {
-  if (hdr === null) {
-    return profile.hdrPreference.length;
-  }
-  const index = profile.hdrPreference.indexOf(hdr);
-  return index === -1 ? profile.hdrPreference.length : index;
 }
 
 /** The quality profile a library module uses until one is configured. */

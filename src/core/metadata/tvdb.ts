@@ -29,7 +29,7 @@ export interface TvdbClient {
   readonly getSeriesEpisodes: (tvdbSeriesId: number, seasonType?: string) => Promise<TvdbEpisode[]>;
 }
 
-export class TvdbError extends Error {
+class TvdbError extends Error {
   public readonly status: number;
 
   public constructor(message: string, status: number) {

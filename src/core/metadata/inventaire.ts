@@ -10,7 +10,7 @@ const CANDIDATES = 5;
 /** Duplicate records of a work, each of which costs a request. */
 const MAX_IDS = 3;
 
-export class InventaireError extends Error {
+class InventaireError extends Error {
   public readonly status: number;
 
   public constructor(status: number, message: string) {

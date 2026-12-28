@@ -19,7 +19,7 @@ import type { LibraryModule } from "./libraries";
 import type { RemovedRows } from "./removed-rows";
 
 export const UNDO_TTL_MINUTES = 15;
-export const UNDO_TTL_MS = UNDO_TTL_MINUTES * 60 * 1000;
+const UNDO_TTL_MS = UNDO_TTL_MINUTES * 60 * 1000;
 
 export interface UndoItemPayload {
   readonly kind: "item";
@@ -175,11 +175,6 @@ export function takeSnapshot(token: string): UndoSnapshot | undefined {
 
 export function purgeSnapshot(token: string): void {
   store.delete(token);
-}
-
-export function snapshotCount(): number {
-  purgeExpired();
-  return store.size;
 }
 
 /** Test seam: backdate a snapshot's createdAt to simulate expiry. */

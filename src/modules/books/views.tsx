@@ -15,7 +15,7 @@ export const FORMAT_NAMES: Readonly<Record<BookFormat, string>> = {
   audiobook: "Audiobook",
 };
 
-export const ROOT_FOLDERS_HREF = "/settings?section=root-folders";
+const ROOT_FOLDERS_HREF = "/settings?section=root-folders";
 
 export function languageLabel(code: string): string {
   return languageName(code) ?? code;

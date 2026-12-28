@@ -82,16 +82,6 @@ export interface SearchOptions {
   readonly onPending?: (indexer: { readonly id: number; readonly name: string }) => void;
 }
 
-export interface IndexerHealth {
-  readonly id: number;
-  readonly name: string;
-  readonly enabled: boolean;
-  readonly consecutiveFailures: number;
-  readonly lastTestedAt: string | null;
-  readonly lastTestOk: boolean | null;
-  readonly healthy: boolean;
-}
-
 export interface IndexerAdapter {
   readonly id: string;
   readonly name: string;

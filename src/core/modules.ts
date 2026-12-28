@@ -22,7 +22,7 @@ import type { MusicBrainzClient } from "./metadata/musicbrainz";
 import type { LibraryDefinition } from "./libraries";
 import type { SeenReleases } from "./seen-releases";
 
-export { LIBRARY_MODULES, libraryFor, NAV_ORDER_MODULES } from "./libraries";
+export { libraryFor, NAV_ORDER_MODULES } from "./libraries";
 
 export type NavGroup = "library" | "activity" | "system";
 

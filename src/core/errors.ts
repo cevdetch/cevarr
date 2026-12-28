@@ -1,6 +1,6 @@
 export type StatusCode = 200 | 204 | 302 | 303 | 400 | 401 | 403 | 404 | 409 | 429 | 500 | 503;
 
-export class HttpError extends Error {
+class HttpError extends Error {
   public readonly status: StatusCode;
 
   public constructor(message: string, status: StatusCode) {
@@ -10,7 +10,7 @@ export class HttpError extends Error {
   }
 }
 
-export class AppError extends Error {
+class AppError extends Error {
   public readonly status: StatusCode;
 
   public constructor(message: string, status: StatusCode = 500) {
@@ -28,10 +28,6 @@ export function errorToStatus(error: unknown): StatusCode {
     return error.status;
   }
   return 500;
-}
-
-export function isAuthError(error: unknown): error is HttpError {
-  return error instanceof HttpError && error.status === 401;
 }
 
 export function redirectTo(path: string): Response {

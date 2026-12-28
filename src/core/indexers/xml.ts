@@ -269,12 +269,4 @@ function childText(node: XmlNode, name: string): string {
   return child === undefined ? "" : child.text;
 }
 
-function childAttribute(node: XmlNode, name: string, attribute: string): string {
-  const child = findChild(node, name);
-  if (child === undefined) {
-    return "";
-  }
-  return child.attributes.get(attribute) ?? "";
-}
-
-export { type XmlNode, findChildren, findChild, childText, childAttribute };
+export { type XmlNode, findChildren, findChild, childText };
