@@ -558,16 +558,17 @@ export function createLibraryRepository(db: Database): LibraryRepository {
                   i.monitor AS monitor, i.root_folder_id AS rootFolderId, i.folder_path AS folderPath,
                   i.original_language AS originalLanguage,
                   i.created_at AS createdAt, i.updated_at AS updatedAt,
-                  mf.quality AS quality, mf.media_file_id AS mediaFileId
-           FROM items i
-           LEFT JOIN (
-             SELECT item_id, id AS media_file_id, quality,
-                    ROW_NUMBER() OVER (PARTITION BY item_id ORDER BY imported_at DESC) AS rn
-             FROM media_files
-           ) mf ON mf.item_id = i.id AND mf.rn = 1
-           WHERE ${where}
-           ORDER BY i.title COLLATE NOCASE, i.id
-           LIMIT ? OFFSET ?`,
+                  mf.quality AS quality, mf.id AS mediaFileId
+           FROM (
+             SELECT * FROM items i WHERE ${where}
+             ORDER BY i.title COLLATE NOCASE, i.id
+             LIMIT ? OFFSET ?
+           ) i
+           LEFT JOIN media_files mf ON mf.id = (
+             SELECT id FROM media_files WHERE item_id = i.id
+             ORDER BY imported_at DESC, id LIMIT 1
+           )
+           ORDER BY i.title COLLATE NOCASE, i.id`,
         )
         .all(...values, limit, offset);
 
