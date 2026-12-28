@@ -100,7 +100,7 @@ function groupedSections(): readonly {
   const items: { readonly id: string; readonly label: string; readonly group: string }[] = [];
   for (const [group, sections] of Object.entries(groups)) {
     for (const section of sections) {
-      items.push({ ...section, group });
+      items.push({ id: section.id, label: section.label, group });
     }
   }
   return items;

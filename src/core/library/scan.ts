@@ -466,20 +466,17 @@ export function createScanService(options: {
         library.findSeasonsBySeries(itemId).map((season) => [season.seasonNumber, season]),
       );
       const seasons = [...bySeason.entries()].map(([seasonNumber, scanned]) => {
-        const season = {
-          ...scanned,
-          ...existingSeasons.get(seasonNumber),
-          episodes: scanned.episodes.filter(
-            (episode) => !known.has(`${String(seasonNumber)}:${String(episode.episodeNumber)}`),
-          ),
-        };
+        // What the library already says about a season wins over the scanned values.
+        const season = existingSeasons.get(seasonNumber) ?? scanned;
         return {
           seasonNumber,
           title: season.title,
           overview: season.overview,
           posterPath: season.posterPath,
           monitored: true,
-          episodes: season.episodes,
+          episodes: scanned.episodes.filter(
+            (episode) => !known.has(`${String(seasonNumber)}:${String(episode.episodeNumber)}`),
+          ),
         };
       });
 

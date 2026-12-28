@@ -220,7 +220,17 @@ function inDiscFolder({ folder }: Part): boolean {
 
 /** The files of the discs, one disc after the other. */
 function discsOrder(parts: readonly Part[]): Ordered {
-  const discs = [...Map.groupBy(parts, (part) => discOf(part))]
+  const byDisc = new Map<number, Part[]>();
+  for (const part of parts) {
+    const disc = discOf(part);
+    const group = byDisc.get(disc);
+    if (group === undefined) {
+      byDisc.set(disc, [part]);
+    } else {
+      group.push(part);
+    }
+  }
+  const discs = [...byDisc]
     .toSorted(([left], [right]) => left - right)
     .map(([, group]) => discOrder(group));
   return {

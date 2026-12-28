@@ -298,7 +298,9 @@ const EDITION_KIND =
 /** "40th Anniversary Edition": the word for an edition and the words that say which. */
 export function readEdition(words: readonly Word[]): Found {
   const positions: number[] = [];
-  for (const [at, word] of words.entries()) {
+  let at = -1;
+  for (const word of words) {
+    at += 1;
     if (EDITION.test(word.text)) {
       positions.push(at);
       for (let before = at - 1; EDITION_KIND.test(textAt(words, before)); before -= 1) {
@@ -319,9 +321,12 @@ export function readNarrator(words: readonly Word[]): Found {
   if (lead === -1) {
     return { positions };
   }
-  for (const [offset, word] of words.slice(lead + 2, lead + 6).entries()) {
+  let position = lead + 1;
+  for (const word of words.slice(lead + 2, lead + 6)) {
+    position += 1;
     const stops =
-      (offset > 0 && (/[-–|,/]/u.test(word.gap) || word.block !== words[lead + 2]?.block)) ||
+      (position > lead + 2 &&
+        (/[-–|,/]/u.test(word.gap) || word.block !== words[lead + 2]?.block)) ||
       /^(?:\d+|and|the|german|english|french|turkish)$/u.test(word.text) ||
       [AUDIO_WORDS, EBOOK_WORDS, RELEASE_WORDS, DERIVATIVE_WORDS].some((listed) =>
         listed.has(word.text),
@@ -329,7 +334,7 @@ export function readNarrator(words: readonly Word[]): Found {
     if (stops) {
       break;
     }
-    positions.push(lead + 2 + offset);
+    positions.push(position);
   }
   return { positions };
 }

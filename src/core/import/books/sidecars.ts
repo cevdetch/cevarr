@@ -60,7 +60,9 @@ export function ownSidecars(folder: string): OwnSidecars {
   if (digestOf(document.replace(GENERATOR, "")) !== digest) {
     return none;
   }
-  const { name, hash } = COVER.exec(document)?.groups ?? {};
+  const groups = COVER.exec(document)?.groups;
+  const name = groups === undefined ? undefined : String(groups.name);
+  const hash = groups === undefined ? undefined : String(groups.hash);
   // The record is only as good as the file still matching it.
   return name !== undefined && hash !== undefined && coverHash(path.join(folder, name)) === hash
     ? { names: [OPF_NAME, name], cover: { name, hash } }

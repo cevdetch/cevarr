@@ -52,10 +52,14 @@ export async function removeSubtitlesOf(
       if ((await removeOwnFile(dependencies, row)) === "removed") {
         removed.push(row.path);
         repository.addHistory({
-          ...row,
           itemId: options.itemId,
           mediaFileId: null,
           event: "removed",
+          language: row.language,
+          variant: row.variant,
+          releaseName: row.releaseName,
+          provider: row.provider,
+          providerFileId: row.providerFileId,
         });
       }
     } catch (error) {

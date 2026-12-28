@@ -920,7 +920,10 @@ export function downloadScopes(
   })[],
 ): ReadonlyMap<number, DownloadScope> {
   const itemIds = new Set(rows.flatMap(({ itemId }) => (itemId === null ? [] : [itemId])));
-  const series = new Map(loadItems(db, [...itemIds]).map((item) => [item.id, item.series]));
+  const series = new Map<number, LoadedItem["series"]>();
+  for (const item of loadItems(db, [...itemIds])) {
+    series.set(item.id, item.series);
+  }
   return new Map(
     rows.flatMap((row) =>
       row.itemId === null ? [] : [[row.id, scopeOf(row, series.get(row.itemId) ?? null)]],
@@ -1004,26 +1007,26 @@ function itemDownloads(
       .map((row) => [row.id, row.error]),
   );
 
-  return new Map(
-    shown.flatMap(({ item, rows: ofItem }) =>
-      ofItem.length === 0
-        ? []
-        : [
-            [
-              item.id,
-              ofItem.map((row): ItemDownload => ({
-                id: row.id,
-                status: row.status,
-                downloadClientId: row.downloadClientId,
-                releaseTitle: row.releaseTitle,
-                progress: row.progress,
-                error: explained.get(row.id) ?? row.error,
-                scope: scopeOf(row, item.series),
-              })),
-            ] as const,
-          ],
-    ),
-  );
+  const byItem = new Map<number, readonly ItemDownload[]>();
+  for (const { item, rows: ofItem } of shown) {
+    if (ofItem.length === 0) {
+      continue;
+    }
+    const entries: ItemDownload[] = [];
+    for (const row of ofItem) {
+      entries.push({
+        id: row.id,
+        status: row.status,
+        downloadClientId: row.downloadClientId,
+        releaseTitle: row.releaseTitle,
+        progress: row.progress,
+        error: explained.get(row.id) ?? row.error,
+        scope: scopeOf(row, item.series),
+      });
+    }
+    byItem.set(item.id, entries);
+  }
+  return byItem;
 }
 
 /**
@@ -1123,12 +1126,13 @@ export function createWanted(options: {
         .all(
           JSON.stringify(modules.filter((module) => libraryFor(module).wantedAs === "episodes")),
         );
-      const loaded = new Map(
-        loadItems(
-          db,
-          rows.map((row) => row.id),
-        ).map((item) => [item.id, item]),
-      );
+      const loaded = new Map<number, LoadedItem>();
+      for (const item of loadItems(
+        db,
+        rows.map((row) => row.id),
+      )) {
+        loaded.set(item.id, item);
+      }
       return rows.flatMap(({ id, title }) => {
         const item = loaded.get(id);
         if (item === undefined || item.series === null) {

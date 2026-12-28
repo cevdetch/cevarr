@@ -633,7 +633,14 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         const item = itemId === null ? undefined : items.get(itemId);
         const scope = scopes.get(id);
         if (item !== undefined && scope !== undefined) {
-          subjects.set(id, { ...item, scope });
+          subjects.set(id, {
+            itemId: item.itemId,
+            module: item.module,
+            title: item.title,
+            year: item.year,
+            artist: item.artist,
+            scope,
+          });
         }
       }
       return subjects;

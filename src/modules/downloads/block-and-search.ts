@@ -40,7 +40,10 @@ async function searchAgain(
     }
     const result = await searchAndGrab(
       {
-        ...search,
+        db: search.db,
+        indexers: search.indexers,
+        grabDecision: search.grabDecision,
+        seenReleases: search.seenReleases,
         logger: context.logger,
         settings: context.settings,
         library: context.library,

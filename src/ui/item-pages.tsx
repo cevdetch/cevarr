@@ -347,7 +347,11 @@ function canOverride(refusal: RankedRelease["refusal"] | undefined): boolean {
 function overrideOf(
   { downloads }: Pick<ItemPagesDeps, "downloads">,
   itemId: number,
-  { release, refusal, worse }: RankedRelease & { readonly worse: boolean },
+  {
+    release,
+    refusal,
+    worse,
+  }: Pick<RankedRelease, "release" | "refusal"> & { readonly worse: boolean },
 ): "offer" | "queued" | null {
   const link = release.link ?? "";
   if ((!canOverride(refusal) && !worse) || link === "") {
@@ -385,10 +389,10 @@ function rankedResults(
     ranked.map(({ parsed }) => parsed.audio),
   );
   const results = ranked.map((entry, index) => {
-    const { release, parsed, ...verdict } = entry;
-    const worse = verdict.accepted ? worseThanOnDisk(deps, item, release.title) : null;
+    const { release, parsed } = entry;
+    const worse = entry.accepted ? worseThanOnDisk(deps, item, release.title) : null;
     return {
-      override: overrideOf(deps, id, { ...entry, worse: worse !== null }),
+      override: overrideOf(deps, id, { release, refusal: entry.refusal, worse: worse !== null }),
       title: release.title,
       resolution: parsed.resolution,
       source: parsed.source,
@@ -398,10 +402,10 @@ function rankedResults(
       languageKeys: filter.releases[index]?.keys ?? [],
       maybeLanguages: filter.releases[index]?.maybe ?? [],
       releaseGroup: parsed.releaseGroup,
-      accepted: verdict.accepted,
-      reason: worse ?? verdict.reason,
-      customFormatScore: verdict.customFormatScore,
-      matchedFormats: verdict.matchedFormats,
+      accepted: entry.accepted,
+      reason: worse ?? entry.reason,
+      customFormatScore: entry.customFormatScore,
+      matchedFormats: entry.matchedFormats,
       seeders: release.seeders,
       peers: release.peers,
       size: release.size,
