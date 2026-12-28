@@ -16,7 +16,7 @@ One Bun process, one SQLite database, server-rendered pages, no client framework
 | Lint/format | `bun lint` + `bun fmt`          |
 | Tests       | `bun test`                      |
 
-Data lives in a single SQLite file at `$CEVARR_DATA_DIR/cevarr.db`. Backups are a file copy.
+Data lives in a single SQLite file at `$CEVARR_DATA_DIR/cevarr.db`. Cevarr backs it up every day, see [Backup and restore](#backup-and-restore).
 
 ## Quick start
 
@@ -356,16 +356,20 @@ Changes within five seconds share one scan. When Audiobookshelf does not answer,
 
 ## Backup and restore
 
-The database and config are regular files. Stop the app (or use SQLite's backup API), then copy:
+Cevarr makes a backup once a day while it runs, and one before an update changes the database; when that one fails, Cevarr does not start and leaves the database as it is. Settings → Backups lists them, downloads and deletes them, and makes one on request. The last 7 of each kind are kept in `$CEVARR_DATA_DIR/backups`. A failed daily backup shows on the dashboard.
+
+A backup is one file: a copy of the database, with `cevarr.config.json` stored inside. Sign-ins are left out, media files too. The folder is on the same disk as the database, so store a copy somewhere else as well. Backups contain your saved passwords and API keys in readable form.
+
+To restore, stop the app and replace the database:
 
 ```sh
-cp "$CEVARR_DATA_DIR/cevarr.db" backups/
-cp "$CEVARR_DATA_DIR/cevarr.config.json" backups/
+cd "$CEVARR_DATA_DIR"
+mv cevarr.db cevarr.db.old
+rm -f cevarr.db-wal cevarr.db-shm
+cp backups/cevarr-2026-12-28T030000Z-daily.db cevarr.db
 ```
 
-Backups contain secrets (indexer/download-client credentials, TMDB key) and must be encrypted at rest.
-
-To restore, stop the app, place `cevarr.db` and `cevarr.config.json` back into `$CEVARR_DATA_DIR`, and start the app again.
+Then start the app and log in again. If `cevarr.config.json` is lost too, take it from the backup before starting: `sqlite3 cevarr.db "SELECT config FROM cevarr_backup" > cevarr.config.json`.
 
 ## TMDB attribution
 
@@ -463,7 +467,7 @@ Behind a proxy, set `CEVARR_TRUSTED_PROXIES` to its address or range, for exampl
 - The session cookie is `HttpOnly`, `SameSite=Lax`, 30-day expiry.
 - Five wrong passwords from one address (IPv6: one /64) block further tries from there for 15 minutes. Behind a proxy, see above.
 - Secrets live in SQLite and are masked in the UI; never log cookie values or session IDs.
-- Backups contain secrets — encrypt them.
+- Passwords and API keys are stored in readable form in the database, and so in every backup. Keep backups private, and encrypt the copies you store elsewhere.
 
 ## License
 
