@@ -112,12 +112,18 @@ export function dashboardPage(options: DashboardPageOptions): string {
   const activeModules = activeLibraries(deps.modules ?? []);
 
   const wanted = createWanted({ db: deps.db, settings: deps.settings });
-  const libraries = activeModules.map((module) => ({
-    ...libraryFor(module),
-    module,
-    total: library.findItems({ module, limit: 1, offset: 0 }).total,
-    wanted: wanted.missing(module).length,
-  }));
+  const libraries = activeModules.map((module) => {
+    const { basePath, addLabel, countLabel, wantedNoun } = libraryFor(module);
+    return {
+      module,
+      href: basePath,
+      addText: addLabel,
+      countLabel,
+      wantedText: `Wanted ${wantedNoun}`,
+      total: library.findItems({ module, limit: 1, offset: 0 }).total,
+      wanted: wanted.missing(module).length,
+    };
+  });
   const libraryTotal = libraries.reduce((sum, entry) => sum + entry.total, 0);
 
   const downloads = downloadRepository.listDownloads();
@@ -251,9 +257,9 @@ export function dashboardPage(options: DashboardPageOptions): string {
                     class={
                       anyPrerequisiteMissing || index > 0 ? "button" : "button button--primary"
                     }
-                    href={`${entry.basePath}/add`}
+                    href={`${entry.href}/add`}
                   >
-                    {entry.addLabel}
+                    {entry.addText}
                   </a>,
                 ),
               )}
@@ -267,12 +273,12 @@ export function dashboardPage(options: DashboardPageOptions): string {
       {libraries.map((entry) =>
         asString(
           <div class="stat-group">
-            <a class="stat" href={entry.basePath}>
+            <a class="stat" href={entry.href}>
               <span class="stat__label">{entry.countLabel}</span>
               <span class="stat__value">{String(entry.total)}</span>
             </a>
             <a class="stat" href={`/wanted?kind=${entry.module}`}>
-              <span class="stat__label">Wanted {entry.wantedNoun}</span>
+              <span class="stat__label">{entry.wantedText}</span>
               <span class="stat__value">{String(entry.wanted)}</span>
             </a>
           </div>,

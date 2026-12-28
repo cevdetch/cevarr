@@ -418,7 +418,7 @@ export function createSubtitleRepository(db: Database, now: () => number): Subti
     },
 
     findSubtitleFiles(videoPath: string): SubtitleFileRow[] {
-      return db
+      const rows = db
         .prepare<SubtitleFileRow, [string]>(
           `SELECT id, video_path AS videoPath, path, language, variant, provider,
              provider_file_id AS providerFileId, release_name AS releaseName, match, sha256,
@@ -426,6 +426,23 @@ export function createSubtitleRepository(db: Database, now: () => number): Subti
            FROM subtitle_files WHERE video_path = ? ORDER BY path`,
         )
         .all(videoPath);
+      const files: SubtitleFileRow[] = [];
+      for (const row of rows) {
+        files.push({
+          id: row.id,
+          videoPath: row.videoPath,
+          path: row.path,
+          language: row.language,
+          variant: row.variant,
+          provider: row.provider,
+          providerFileId: row.providerFileId,
+          releaseName: row.releaseName,
+          match: row.match,
+          sha256: row.sha256,
+          createdAt: row.createdAt,
+        });
+      }
+      return files;
     },
 
     addSubtitleFile(input: NewSubtitleFile): void {

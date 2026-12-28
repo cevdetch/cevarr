@@ -41,10 +41,15 @@ export function readTitle(title: string): Reading {
   const tidied = tidy(title);
   const rate = [...tidied.matchAll(BITRATE)][0]?.groups?.rate;
   const text = tidied.replaceAll(BITRATE, " ").replaceAll(SAMPLE_RATE, " ");
-  const words = tokenize(text).map((word) =>
+  const words: Word[] = [];
+  for (const word of tokenize(text)) {
     // "ve" is the Turkish "and".
-    word.text === "ve" ? Object.assign(word, { text: "and" }) : word,
-  );
+    words.push(
+      word.text === "ve"
+        ? { text: "and", gap: word.gap, bracketed: word.bracketed, block: word.block }
+        : word,
+    );
+  }
   return {
     text,
     words,
@@ -56,9 +61,13 @@ export function readTitle(title: string): Reading {
 
 /** The words of a name or title from the catalogue, spelled as those of a release are. */
 export function wordsOf(value: string): string[] {
-  return readTitle(value)
-    .words.map((word) => word.text)
-    .filter((text) => text !== "+");
+  const texts: string[] = [];
+  for (const word of readTitle(value).words) {
+    if (word.text !== "+") {
+      texts.push(word.text);
+    }
+  }
+  return texts;
 }
 
 /** A title's words without its leading article. */
@@ -71,7 +80,7 @@ export function titleWords(title: string): string[] {
 export function runsOf(words: readonly Word[], wanted: readonly string[]): number[] {
   const starts: number[] = [];
   for (let start = 0; wanted.length > 0 && start + wanted.length <= words.length; start += 1) {
-    if (wanted.every((text, offset) => words[start + offset]?.text === text)) {
+    if (wanted.every((text, offset) => words.at(start + offset)?.text === text)) {
       starts.push(start);
     }
   }

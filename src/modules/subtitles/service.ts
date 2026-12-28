@@ -935,9 +935,26 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
       fileId: row.providerFileId,
       releaseName: row.releaseName,
     });
-    const entry = { ...row, itemId: video.itemId, mediaFileId };
-    repository.addHistory({ ...entry, event: "removed" });
-    repository.addHistory({ ...entry, event: "blocked" });
+    repository.addHistory({
+      itemId: video.itemId,
+      mediaFileId,
+      event: "removed",
+      language: row.language,
+      variant: row.variant,
+      releaseName: row.releaseName,
+      provider: row.provider,
+      providerFileId: row.providerFileId,
+    });
+    repository.addHistory({
+      itemId: video.itemId,
+      mediaFileId,
+      event: "blocked",
+      language: row.language,
+      variant: row.variant,
+      releaseName: row.releaseName,
+      provider: row.provider,
+      providerFileId: row.providerFileId,
+    });
     await inspect(mediaFileId, createFolderListings(), settings());
     return { ok: true, message: "Subtitle removed and blocked." };
   }

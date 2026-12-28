@@ -310,7 +310,12 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         };
         for (const entry of snapshot.entries) {
           repository.addToBlocklist(entry);
-          recordBlockEvent(repositories, "release_blocked", { ...entry, episodeId: null });
+          recordBlockEvent(repositories, "release_blocked", {
+            itemId: entry.itemId,
+            episodeId: null,
+            releaseTitle: entry.releaseTitle,
+            reason: entry.reason,
+          });
         }
         const [first, ...others] = snapshot.entries;
         if (first !== undefined) {

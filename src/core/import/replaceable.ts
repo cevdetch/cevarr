@@ -91,9 +91,13 @@ export function besideKeptFiles(
     }
     used.add(numbered(destinationPath, copy));
     return {
-      ...placement,
+      sourcePath,
       destinationPath: numbered(destinationPath, copy),
       relativePath: numbered(relativePath, copy),
+      mode: placement.mode,
+      quality: placement.quality,
+      episodeIds: placement.episodeIds,
+      correct: placement.correct,
     };
   });
   return { ...plan, placements };

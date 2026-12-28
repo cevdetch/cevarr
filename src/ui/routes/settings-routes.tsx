@@ -1116,7 +1116,12 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           library: createLibraryRepository(deps.db),
         },
         "release_unblocked",
-        { ...unblocked, episodeId: null },
+        {
+          itemId: unblocked.itemId,
+          episodeId: null,
+          releaseTitle: unblocked.releaseTitle,
+          reason: unblocked.reason,
+        },
       );
       const token = registerSnapshot({ kind: "blocklist", entries: [unblocked] });
       const form = request.headers.has("content-type") ? await request.formData() : null;

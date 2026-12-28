@@ -1007,26 +1007,26 @@ function itemDownloads(
       .map((row) => [row.id, row.error]),
   );
 
-  return new Map(
-    shown.flatMap(({ item, rows: ofItem }) =>
-      ofItem.length === 0
-        ? []
-        : [
-            [
-              item.id,
-              ofItem.map((row): ItemDownload => ({
-                id: row.id,
-                status: row.status,
-                downloadClientId: row.downloadClientId,
-                releaseTitle: row.releaseTitle,
-                progress: row.progress,
-                error: explained.get(row.id) ?? row.error,
-                scope: scopeOf(row, item.series),
-              })),
-            ] as const,
-          ],
-    ),
-  );
+  const byItem = new Map<number, readonly ItemDownload[]>();
+  for (const { item, rows: ofItem } of shown) {
+    if (ofItem.length === 0) {
+      continue;
+    }
+    const entries: ItemDownload[] = [];
+    for (const row of ofItem) {
+      entries.push({
+        id: row.id,
+        status: row.status,
+        downloadClientId: row.downloadClientId,
+        releaseTitle: row.releaseTitle,
+        progress: row.progress,
+        error: explained.get(row.id) ?? row.error,
+        scope: scopeOf(row, item.series),
+      });
+    }
+    byItem.set(item.id, entries);
+  }
+  return byItem;
 }
 
 /**

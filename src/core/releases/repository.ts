@@ -112,9 +112,10 @@ function parseDelays(value: string | undefined, qualityCount: number): readonly 
   if (!Array.isArray(parsed)) {
     return normalizeDelays(undefined, qualityCount);
   }
-  const numbers = parsed.map((entry) =>
-    typeof entry === "number" && Number.isFinite(entry) ? Math.trunc(entry) : 0,
-  );
+  const numbers: number[] = [];
+  for (const entry of parsed) {
+    numbers.push(typeof entry === "number" && Number.isFinite(entry) ? Math.trunc(entry) : 0);
+  }
   return normalizeDelays(numbers, qualityCount);
 }
 

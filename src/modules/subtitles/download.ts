@@ -164,10 +164,14 @@ async function write(
   if (replaced !== null) {
     dependencies.repository.deleteSubtitleFile(replaced.id);
     dependencies.repository.addHistory({
-      ...replaced,
       itemId: video.itemId,
       mediaFileId: video.mediaFileId,
       event: "removed",
+      language: replaced.language,
+      variant: replaced.variant,
+      releaseName: replaced.releaseName,
+      provider: replaced.provider,
+      providerFileId: replaced.providerFileId,
     });
   }
   const written = {
@@ -185,7 +189,16 @@ async function write(
     match: choice.level,
     sha256: sha256(text),
   });
-  dependencies.repository.addHistory({ ...written, itemId: video.itemId, event: "downloaded" });
+  dependencies.repository.addHistory({
+    itemId: video.itemId,
+    mediaFileId: written.mediaFileId,
+    event: "downloaded",
+    language: written.language,
+    variant: written.variant,
+    releaseName: written.releaseName,
+    provider: written.provider,
+    providerFileId: written.providerFileId,
+  });
   return { status: "written", name };
 }
 

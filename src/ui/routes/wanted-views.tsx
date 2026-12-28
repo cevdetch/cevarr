@@ -377,11 +377,17 @@ function table(options: WantedListOptions): string {
   const { view, entries, total, episodeTotals, searches, timeZone, selected, noClient } = options;
   const here = wantedHref(view);
   // Episodes of one series stand together, where the first of them was listed.
-  const groups = [
-    ...Map.groupBy(entries, (entry) =>
-      entry.episode === null ? entryKey(entry) : `series:${String(entry.itemId)}`,
-    ).values(),
-  ];
+  const byKey = new Map<string, WantedEntry[]>();
+  for (const entry of entries) {
+    const key = entry.episode === null ? entryKey(entry) : `series:${String(entry.itemId)}`;
+    const group = byKey.get(key);
+    if (group === undefined) {
+      byKey.set(key, [entry]);
+    } else {
+      group.push(entry);
+    }
+  }
+  const groups = [...byKey.values()];
   const listed = groups.flat();
   const rows = groups
     .flatMap((group) => {

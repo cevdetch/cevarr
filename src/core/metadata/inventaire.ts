@@ -99,7 +99,14 @@ export function createInventaireClient(options: JsonSourceOptions): InventaireCl
     const query = encodeURIComponent([...new Set(uris)].join("|"));
     const payload = await get(`/api/entities/by-uris?uris=${query}`, runOptions);
     const found = isObject(payload.entities) ? Object.values(payload.entities) : [];
-    return found.flatMap((value) => readEntity(value) ?? []);
+    const read: Entity[] = [];
+    for (const value of found) {
+      const entity = readEntity(value);
+      if (entity !== null) {
+        read.push(entity);
+      }
+    }
+    return read;
   }
 
   /** The one work among these that is by one of the authors. */
