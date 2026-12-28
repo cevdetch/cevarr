@@ -10,6 +10,8 @@
     "restriction": "error",
     "nursery": "off"
   },
+  // Hidden folders at the top hold local files, not code of this repo.
+  "ignorePatterns": ["/.*/"],
   "settings": { "jsx-a11y": { "attributes": { "for": ["for"] } } },
   "rules": {
     // Off: no code passes both this rule and its opposite, which is on.
