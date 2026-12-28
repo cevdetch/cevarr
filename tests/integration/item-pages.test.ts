@@ -485,7 +485,7 @@ describe("language filter of the manual search", () => {
   });
 });
 
-describe("manual search with a failing indexer", () => {
+describe("manual search with a failing or slow indexer", () => {
   const release = {
     title: "Film.2020.1080p.WEB-DL.x264-GRP",
     size: 1,
@@ -500,23 +500,40 @@ describe("manual search with a failing indexer", () => {
     link: "magnet:?one",
   };
   const settings = '<a href="/settings?section=indexers">Settings → Indexers</a>';
+  const searching = "Still searching &lt;One&gt;. Search again in a moment to add their releases.";
+  type Report = (indexer: { readonly name: string }) => void;
 
   async function searched(
     failed: readonly string[],
     found: readonly (typeof release)[],
+    {
+      pending = [],
+      again = false,
+    }: { readonly pending?: readonly string[]; readonly again?: boolean } = {},
   ): Promise<string> {
     const { context, add, get } = boot("movies");
     Object.assign(context.indexers, {
       select: () => [{ name: "<One>" }, { name: "Two" }],
-      search: async ({ onFailure }: { onFailure?: (indexer: { name: string }) => void }) => {
+      search: async ({
+        onFailure,
+        onPending,
+      }: {
+        readonly onFailure?: Report;
+        readonly onPending?: Report;
+      }) => {
         for (const name of failed) {
           onFailure?.({ name });
+        }
+        for (const name of pending) {
+          onPending?.({ name });
         }
         return found;
       },
     });
-    const answer = await get(`/movies/${String(add("movies", "Film"))}/search?query=film`);
-    return answer.text();
+    const address = `/movies/${String(add("movies", "Film"))}/search`;
+    const answer = await get(`${address}?query=film`);
+    const shown = again ? await get(`${address}?results=film`) : answer;
+    return shown.text();
   }
 
   test("names it above the empty state when nothing was found", async () => {
@@ -543,5 +560,22 @@ describe("manual search with a failing indexer", () => {
     expect(html).not.toContain("Nothing matched");
     expect(html).not.toContain("No releases found");
     expect(html).toContain("No indexer answered, so there are no releases.");
+  });
+
+  test("names one that is still searching, also when the results are shown again", async () => {
+    const first = await searched([], [release], { pending: ["<One>"] });
+    const again = await searched([], [release], { pending: ["<One>"], again: true });
+
+    expect(first).toContain("1 release");
+    expect(first).toContain(searching);
+    expect(again).toContain(searching);
+  });
+
+  test("does not say nothing matched while one is still searching", async () => {
+    const html = await searched([], [], { pending: ["<One>"] });
+
+    expect(html).toContain("No releases yet");
+    expect(html).toContain(searching);
+    expect(html).not.toContain("Nothing matched");
   });
 });

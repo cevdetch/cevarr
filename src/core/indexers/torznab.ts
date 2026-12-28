@@ -140,6 +140,16 @@ function mapRelease(item: XmlNode, label: string): Release | null {
   };
 }
 
+/** The releases of a search answer or feed. */
+function readReleases(root: XmlNode | null, label: string): Release[] {
+  const channel = root === null ? undefined : findChild(root, "channel");
+  return channel === undefined
+    ? []
+    : findChildren(channel, "item")
+        .map((item) => mapRelease(item, label))
+        .filter((release) => release !== null);
+}
+
 function categoryParams(mediaType: LibraryModule): [string, string][] {
   const categories = libraryFor(mediaType).searchCategories;
   return categories.length === 0 ? [] : [["cat", categories.join(",")]];
@@ -242,20 +252,7 @@ export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAda
           ["ep", String(searchOptions.episodeNumber)],
         );
       }
-      const root = await getXml(params);
-      const releases: Release[] = [];
-      if (root !== null) {
-        const channel = findChild(root, "channel");
-        if (channel !== undefined) {
-          for (const item of findChildren(channel, "item")) {
-            const release = mapRelease(item, adapterName);
-            if (release !== null) {
-              releases.push(release);
-            }
-          }
-        }
-      }
-      return releases;
+      return readReleases(await getXml(params), adapterName);
     },
     rssFeed: async (params?: {
       readonly query?: string;
@@ -270,20 +267,7 @@ export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAda
       if (params?.mediaType !== undefined) {
         feedParams.push(...categoryParams(params.mediaType));
       }
-      const root = await getXml(feedParams);
-      const releases: Release[] = [];
-      if (root !== null) {
-        const channel = findChild(root, "channel");
-        if (channel !== undefined) {
-          for (const item of findChildren(channel, "item")) {
-            const release = mapRelease(item, adapterName);
-            if (release !== null) {
-              releases.push(release);
-            }
-          }
-        }
-      }
-      return releases;
+      return readReleases(await getXml(feedParams), adapterName);
     },
   };
 }

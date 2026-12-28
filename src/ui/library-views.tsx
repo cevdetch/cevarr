@@ -823,6 +823,8 @@ export interface LibraryManualSearchPageOptions {
   readonly suggestion: string;
   /** The indexers that did not answer this search. */
   readonly failedIndexers?: readonly string[];
+  /** The indexers that were still searching when the page was shown. */
+  readonly pendingIndexers?: readonly string[];
   /** No indexer answered, so nothing is known about what exists. */
   readonly unanswered?: boolean;
   /** The zone release dates are shown in. */
@@ -1024,10 +1026,15 @@ function failedIndexersLine(names: readonly string[]): string {
   );
 }
 
+function pendingIndexersLine(names: readonly string[]): string {
+  return `Still searching ${names.join(", ")}. Search again in a moment to add their releases.`;
+}
+
 /** What stands where the releases would, when there are none. */
 function noReleases({
   query,
   failedIndexers = [],
+  pendingIndexers = [],
   unanswered = false,
 }: LibraryManualSearchPageOptions): string {
   const asked = query?.trim() ?? "";
@@ -1045,6 +1052,12 @@ function noReleases({
             {failedIndexersLine(failedIndexers)}
           </p>,
         );
+  if (pendingIndexers.length > 0) {
+    return `${failure}${emptyState({
+      title: "No releases yet",
+      description: pendingIndexersLine(pendingIndexers),
+    })}`;
+  }
   const empty = unanswered
     ? { title: "Search failed", description: "No indexer answered, so there are no releases." }
     : {
@@ -1059,6 +1072,7 @@ function releaseStatus({
   results,
   clients,
   failedIndexers = [],
+  pendingIndexers = [],
 }: LibraryManualSearchPageOptions): string | undefined {
   if (results.length === 0) {
     return undefined;
@@ -1072,6 +1086,11 @@ function releaseStatus({
       {failedIndexers.length === 0 ? undefined : (
         <p class="release-tools__reason" role="status">
           {failedIndexersLine(failedIndexers)}
+        </p>
+      )}
+      {pendingIndexers.length === 0 ? undefined : (
+        <p class="form__hint" role="status">
+          {escapeHtml(pendingIndexersLine(pendingIndexers))}
         </p>
       )}
       {unable === null ? undefined : (
