@@ -108,7 +108,8 @@ async function simulate(failing: Failure): Promise<Simulation> {
     }
   };
   const provider = createOpenSubtitlesClient({
-    credentials: () => ({ username: "admin", password: "pw", apiKey: "key" }),
+    credentials: () => ({ username: "admin", password: "pw" }),
+    apiKey: "key",
     version: "0.0.0",
     logger: library.logger,
     baseUrl: "https://fake.invalid/api/v1",

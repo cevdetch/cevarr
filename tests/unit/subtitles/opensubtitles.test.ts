@@ -29,7 +29,7 @@ function respond(next: Handler): void {
 const START = Date.parse("2026-01-01T00:00:00Z");
 let clock = START;
 let logs: string[] = [];
-let credentials = { username: "admin-name", password: "pass-1", apiKey: "key-1" };
+let credentials = { username: "admin-name", password: "pass-1" };
 let logins = 0;
 
 function jwt(expiresAt: number): string {
@@ -100,6 +100,7 @@ afterAll(async () => {
 function makeClient(over: Partial<OpenSubtitlesClientOptions> = {}): OpenSubtitlesClient {
   return createOpenSubtitlesClient({
     credentials: () => credentials,
+    apiKey: "key-1",
     version: "1.2.3",
     logger: createLogger({
       level: "debug",
@@ -146,7 +147,7 @@ beforeEach(() => {
   clock = START;
   logs = [];
   logins = 0;
-  credentials = { username: "admin-name", password: "pass-1", apiKey: "key-1" };
+  credentials = { username: "admin-name", password: "pass-1" };
 });
 
 function answers(pathname: string, status: number): Handler {
@@ -322,7 +323,7 @@ describe("account", () => {
     expect(calls).toHaveLength(before);
 
     handler = unhandled;
-    credentials = { ...credentials, apiKey: "key-2" };
+    credentials = { ...credentials, password: "pass-2" };
     expect(client.state().status).toBe("ready");
     await client.download("77");
   });
@@ -414,7 +415,6 @@ describe("parking", () => {
   test.each([
     { field: "username", status: "ready" },
     { field: "password", status: "parked" },
-    { field: "apiKey", status: "parked" },
   ] as const)("after a changed $field the quota leaves it $status", async ({ field, status }) => {
     respond((call) =>
       call.url.pathname === "/download" ? new Response(null, { status: 406 }) : null,

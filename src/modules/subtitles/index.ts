@@ -4,6 +4,7 @@ import pkg from "../../../package.json";
 import type { ModuleContext, ModuleManifest } from "../../core/modules";
 import { createGestdownClient } from "./gestdown";
 import { createOpenSubtitlesClient } from "./opensubtitles";
+import { OPENSUBTITLES_API_KEY } from "./opensubtitles-key";
 import type { OpenSubtitlesClient } from "./opensubtitles-types";
 import type { SubtitleProvider } from "./provider";
 import { subtitlesRoutes } from "./routes";
@@ -37,6 +38,7 @@ export function createSubtitlesModule(
         options.provider ??
         createOpenSubtitlesClient({
           credentials: () => readCredentials(settings),
+          apiKey: OPENSUBTITLES_API_KEY,
           version: pkg.version,
           logger,
         });

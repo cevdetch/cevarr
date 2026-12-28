@@ -14,7 +14,6 @@ export const SETTING_KEYS = {
   minimumMatch: "subtitles.minimumMatch",
   username: `${ACCOUNT}.username`,
   password: `${ACCOUNT}.password`,
-  apiKey: `${ACCOUNT}.apiKey`,
   gestdown: "subtitles.gestdown.enabled",
   subf2m: "subtitles.subf2m.enabled",
   release: "subtitles.release.enabled",
@@ -27,7 +26,6 @@ export const SUBTITLE_SETTINGS: readonly SettingDefinition[] = [
   { key: SETTING_KEYS.minimumMatch, default: "source" },
   { key: SETTING_KEYS.username, default: "" },
   { key: SETTING_KEYS.password, default: "", secret: true },
-  { key: SETTING_KEYS.apiKey, default: "", secret: true },
   { key: SETTING_KEYS.gestdown, default: "true" },
   { key: SETTING_KEYS.subf2m, default: "true" },
   { key: SETTING_KEYS.release, default: "true" },
@@ -96,6 +94,5 @@ export function readCredentials(settings: SettingsService): OpenSubtitlesCredent
   return {
     username: settings.get(SETTING_KEYS.username) ?? "",
     password: settings.getSecret(SETTING_KEYS.password) ?? "",
-    apiKey: settings.getSecret(SETTING_KEYS.apiKey) ?? "",
   };
 }

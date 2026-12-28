@@ -9,6 +9,7 @@ import {
   formatDateTime,
   moduleHref,
 } from "../../ui/html";
+import { openSubtitlesCredit } from "../../ui/credits";
 import { languageName } from "../../core/languages";
 import { SUBTITLE_LANGUAGES } from "./languages";
 import { candidateKey, variantOf } from "./release-match";
@@ -169,6 +170,13 @@ function sourceName(sources: readonly SourceStatus[], id: string): string {
   return sources.find((source) => source.id === id)?.name ?? id;
 }
 
+/** The credit OpenSubtitles asks for where its subtitles are searched or picked; it needs an account. */
+function sourceCredit(sources: readonly SourceStatus[]): string | undefined {
+  return sources.some(({ id, state }) => id === "opensubtitles" && state.status !== "notConfigured")
+    ? openSubtitlesCredit()
+    : undefined;
+}
+
 function stateLabel({ enabled, state }: SourceStatus, timezone: string): string {
   if (state.status === "notConfigured") {
     return "Not set up";
@@ -235,6 +243,7 @@ export function overviewPage(options: {
           sources.map((source) => sourceRow(source, timezone)),
           "None.",
         )}
+        {sourceCredit(sources)}
         <div class="form__actions mt-3">
           {usable && settings.languages.length > 0
             ? postButton("/subtitles/search", "Search now")
@@ -655,6 +664,7 @@ export function videoPage(options: {
         ) : (
           <p class="text-muted">{view.searchBlocked}</p>
         )}
+        {sourceCredit(sources)}
       </>,
     ),
   );
@@ -830,12 +840,11 @@ export function settingsView(options: {
   readonly settings: SubtitleSettings;
   readonly username: string;
   readonly maskedPassword: string | null;
-  readonly maskedApiKey: string | null;
   readonly gestdown: boolean;
   readonly subf2m: boolean;
   readonly release: boolean;
 }): string {
-  const { settings, username, maskedPassword, maskedApiKey, gestdown, subf2m, release } = options;
+  const { settings, username, maskedPassword, gestdown, subf2m, release } = options;
   const rows = [...settings.languages, ...Array.from<null>({ length: SPARE_ROWS }).fill(null)].map(
     (wish, index) => wishRow(wish, index),
   );
@@ -914,14 +923,6 @@ export function settingsView(options: {
         </p>
       </div>
       {secretField("password", "password", maskedPassword)}
-      {secretField("apiKey", "API key", maskedApiKey)}
-      <p class="form__hint">
-        Create the key on the{" "}
-        <a href="https://www.opensubtitles.com/consumers" rel="noreferrer noopener">
-          API consumers page
-        </a>
-        .
-      </p>
       <div class="form__actions">
         <button type="submit" class="button button--primary">
           Save changes

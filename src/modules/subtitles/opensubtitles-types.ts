@@ -11,7 +11,6 @@ export {
 export interface OpenSubtitlesCredentials {
   readonly username: string;
   readonly password: string;
-  readonly apiKey: string;
 }
 
 /** `quota` and `linkHost` hold back downloads only; every other park holds back all requests. */
@@ -25,6 +24,8 @@ export interface OpenSubtitlesClient extends SubtitleProvider {
 export interface OpenSubtitlesClientOptions {
   /** Read on every call, so a settings change takes effect at once. */
   readonly credentials: () => OpenSubtitlesCredentials;
+  /** Names the application, not the user. */
+  readonly apiKey: string;
   readonly version: string;
   readonly logger: Logger;
   readonly now?: () => number;
