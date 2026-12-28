@@ -142,6 +142,8 @@ export interface DownloadRepository {
     id: number,
     input: UpdateDownloadClientInput,
   ) => DownloadClientRow | null;
+  /** Whether a download, also a finished one, belongs to the client; it cannot be deleted then. */
+  readonly hasDownloads: (clientId: number) => boolean;
   readonly deleteDownloadClient: (id: number) => boolean;
   readonly createDownload: (input: CreateDownloadInput) => DownloadRow;
   readonly findDownload: (id: number) => DownloadRow | null;

@@ -262,3 +262,47 @@ describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
     });
   });
 });
+
+describe("removing a download client", () => {
+  test("one with downloads stays, and one without goes", async () => {
+    const { app, db } = shellApp();
+    const downloads = createDownloadRepository(db);
+    const [used, unused] = ["Used", "Unused"].map(
+      (name) =>
+        downloads.createDownloadClient({
+          name,
+          type: "qbittorrent",
+          baseUrl: "http://client.test",
+          username: "",
+          password: "",
+          categoryMap: [],
+          pathMapping: [],
+          enabled: true,
+        }).id,
+    );
+    downloads.createDownload({
+      itemId: null,
+      episodeId: null,
+      indexerId: null,
+      downloadClientId: used ?? 0,
+      releaseTitle: "Finished Release",
+      clientId: "hash",
+      category: "cevarr",
+      status: "imported",
+      size: 1,
+    });
+    const remove = async (id = 0): Promise<string> => {
+      const response = await postForm(app, `/settings/download-clients/${String(id)}/delete`, {});
+      expect(response.status).toBe(303);
+      return decodeURIComponent(response.headers.get("set-cookie") ?? "");
+    };
+
+    const refused = await remove(used);
+    const removed = await remove(unused);
+
+    expect(refused).toContain("Keep it disabled instead.");
+    expect(refused).not.toContain("/undo/");
+    expect(removed).toContain("Download client removed.");
+    expect(downloads.listDownloadClients().map((client) => client.name)).toEqual(["Used"]);
+  });
+});
