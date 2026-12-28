@@ -55,7 +55,7 @@ export interface MusicService {
 }
 
 /** Albums that count as an artist's own: no live records, compilations or soundtracks. */
-export function isStudioAlbum(entry: CatalogueRow): boolean {
+function isStudioAlbum(entry: CatalogueRow): boolean {
   return entry.primaryType === "Album" && entry.secondaryTypes.length === 0;
 }
 

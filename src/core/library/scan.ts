@@ -764,5 +764,4 @@ export function createScanService(options: {
   };
 }
 
-export { SCAN_CONFIDENCE_HIGH, SCAN_CONFIDENCE_MEDIUM };
 export type { ScanService, ScanSessionRow, ScanResult };

@@ -76,7 +76,7 @@ function compareRanked(left: RankedRelease, right: RankedRelease, options: Ranki
   return right.release.size - left.release.size;
 }
 
-export function rankRelease(release: Release, options: RankingOptions): RankedRelease {
+function rankRelease(release: Release, options: RankingOptions): RankedRelease {
   const { profile, originalLanguage, blocklistedTitles } = options;
   const parsed = parseReleaseFor(profile.mediaType, release.title, release);
   const quality = qualityOfParsed(parsed);

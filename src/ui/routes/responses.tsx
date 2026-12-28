@@ -8,7 +8,7 @@ export interface ShellResponseDeps {
   readonly settings: SettingsService;
 }
 
-export function htmlResponse(body: string, status: number): Response {
+function htmlResponse(body: string, status: number): Response {
   return new Response(body, {
     status,
     headers: {

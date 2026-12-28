@@ -60,26 +60,6 @@ export function parseCustomFormatConditions(
   return conditions;
 }
 
-export const CUSTOM_FORMAT_FIELDS = [
-  "resolution",
-  "source",
-  "codec",
-  "hdr",
-  "language",
-  "releaseGroup",
-  "proper",
-  "repack",
-  "title",
-] as const;
-
-export const CUSTOM_FORMAT_OPERATORS = [
-  "is",
-  "isNot",
-  "contains",
-  "notContains",
-  "matches",
-] as const;
-
 function fieldValue(parsed: ParsedRelease, field: CustomFormatCondition["field"]): string | null {
   switch (field) {
     case "resolution": {

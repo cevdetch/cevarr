@@ -1,12 +1,5 @@
 import type { Database } from "bun:sqlite";
 
-export interface SeenRelease {
-  readonly id: number;
-  readonly indexerId: number;
-  readonly guid: string;
-  readonly firstSeenAt: string;
-}
-
 export interface SeenReleases {
   readonly has: (indexerId: number, guid: string) => boolean;
   readonly firstSeenAt: (indexerId: number, guid: string) => string | null;

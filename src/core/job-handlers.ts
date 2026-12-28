@@ -15,26 +15,6 @@ import {
 } from "./search-and-grab";
 import { recordSearch } from "./search-outcomes";
 
-export interface RssSyncStats {
-  readonly indexersPolled: number;
-  readonly releasesSeen: number;
-  readonly newReleases: number;
-  readonly grabbed: number;
-  readonly delayed: number;
-  readonly skippedSeen: number;
-}
-
-export interface BacklogStats {
-  readonly itemsSearched: number;
-  readonly releasesFound: number;
-  readonly grabbed: number;
-  readonly delayed: number;
-}
-
-export interface MetadataRefreshStats {
-  readonly itemsRefreshed: number;
-}
-
 export interface JobHandlers {
   readonly rssSync: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
   readonly backlogSearch: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;

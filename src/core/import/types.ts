@@ -1,12 +1,4 @@
-import type { ParsedRelease } from "../releases/types";
-
 export type ImportMode = "hardlink" | "copy" | "move";
-
-export interface ImportOptions {
-  readonly downloadId: number;
-  readonly sourcePath: string;
-  readonly mode?: ImportMode;
-}
 
 export interface MediaFileRow {
   readonly id: number;
@@ -42,13 +34,4 @@ export interface ImportResult {
   readonly files: readonly ImportedFile[];
   /** Source video files the import placed from (for post-import cleanup). */
   readonly sourceFiles: readonly string[];
-}
-
-export interface ImportFileCandidate {
-  readonly path: string;
-  readonly name: string;
-  readonly size: number;
-  readonly parsed: ParsedRelease;
-  readonly season: number | null;
-  readonly episode: number | null;
 }

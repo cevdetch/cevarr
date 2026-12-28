@@ -378,7 +378,8 @@ bun test           # test suite
 bun run typecheck  # bun check
 bun run lint       # bun lint --type-aware
 bun run format     # bun fmt
-bun run verify     # test + typecheck + lint + format check (the gate)
+bun run knip       # unused files, exports and dependencies
+bun run verify     # test + typecheck + lint + format check + knip (the gate)
 ```
 
 `bun run verify` is the gate and must pass on every change. A pre-commit hook runs it automatically.

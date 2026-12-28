@@ -5,7 +5,6 @@ export {
   SubtitleProviderError,
   type SubtitleDownload,
   type SubtitleProvider,
-  type SubtitleProviderErrorKind,
   type SubtitleSearchRequest,
 } from "./provider";
 

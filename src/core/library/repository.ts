@@ -174,10 +174,6 @@ export interface SeriesEpisodeInput {
   readonly tvdbEpisodeId?: number | null;
 }
 
-export interface AddSeriesInput extends CreateItemInput {
-  readonly seasons: readonly SeriesSeasonInput[];
-}
-
 export interface EpisodePlace {
   readonly itemId: number;
   readonly seasonId: number;

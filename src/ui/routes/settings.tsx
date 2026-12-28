@@ -50,13 +50,6 @@ function categoryFields(
   }).join("");
 }
 
-export interface SettingsDeps {
-  readonly db: Database;
-  readonly logger: Logger;
-  readonly settings: SettingsService;
-  readonly modules: readonly ModuleManifest[];
-}
-
 export interface JobsBridge {
   readonly list: () => readonly {
     readonly name: string;
@@ -150,7 +143,7 @@ export function sectionNav(active: SectionId): string {
   );
 }
 
-export function generalSettings(settings: SettingsService): string {
+function generalSettings(settings: SettingsService): string {
   const { appName, timezone } = readCoreSettings(settings);
   return asString(
     <article class="card">
@@ -190,7 +183,7 @@ export function generalSettings(settings: SettingsService): string {
   );
 }
 
-export function metadataSettings(
+function metadataSettings(
   settings: SettingsService,
   modules: readonly ModuleManifest[] = [],
 ): string {
@@ -422,7 +415,7 @@ function testStatus(lastTestOk: boolean | null): string {
   return asString(<span class="text-error">Last test failed</span>);
 }
 
-export function indexersSettings(options: {
+function indexersSettings(options: {
   readonly db: Database;
   readonly logger: Logger;
   readonly settings: SettingsService;
@@ -614,7 +607,7 @@ export function indexersSettings(options: {
   return list + jackettSettings(settings, indexers);
 }
 
-export function downloadClientsSettings(
+function downloadClientsSettings(
   db: Database,
   settings: SettingsService,
   shown: { readonly silent: readonly SilentClient[]; readonly attempt?: AddAttempt },
@@ -1160,7 +1153,7 @@ function cutoffName({ qualities, cutoff }: QualityProfile): string {
   return quality === undefined ? "" : qualityName(quality);
 }
 
-export function qualityProfilesSettings(db: Database, attempt?: AddAttempt): string {
+function qualityProfilesSettings(db: Database, attempt?: AddAttempt): string {
   const repository = createReleasesRepository(db);
   const profiles = repository.listQualityProfiles();
   const rows = profiles
@@ -1415,7 +1408,7 @@ export function customFormatFormFields(
   );
 }
 
-export function customFormatsSettings(db: Database, attempt?: AddAttempt): string {
+function customFormatsSettings(db: Database, attempt?: AddAttempt): string {
   const repository = createReleasesRepository(db);
   const formats = repository.listCustomFormats();
   const rows = formats
@@ -1511,7 +1504,7 @@ export function customFormatsSettings(db: Database, attempt?: AddAttempt): strin
   );
 }
 
-export function rootFoldersSettings(db: Database, attempt?: AddAttempt): string {
+function rootFoldersSettings(db: Database, attempt?: AddAttempt): string {
   const repository = createLibraryRepository(db);
   const folders = LIBRARY_MODULES.flatMap((module) => repository.findRootFolders(module));
   const rows = folders
@@ -1766,7 +1759,7 @@ export function jobsSettings(jobs?: JobsBridge, timezone = "UTC"): string {
   );
 }
 
-export function blocklistSettings(db: Database, timezone: string, page = 1): string {
+function blocklistSettings(db: Database, timezone: string, page = 1): string {
   return asString(
     <>
       <article class="card">
@@ -1813,7 +1806,7 @@ export function blocklistSettings(db: Database, timezone: string, page = 1): str
   );
 }
 
-export function modulesSettings(modules: readonly ModuleManifest[]): string {
+function modulesSettings(modules: readonly ModuleManifest[]): string {
   const items =
     modules.length === 0
       ? emptyState({
@@ -1896,7 +1889,7 @@ export function aboutSettings(settings: SettingsService): string {
   );
 }
 
-export function settingsSection(options: {
+function settingsSection(options: {
   readonly section: SectionId;
   readonly settings: SettingsService;
   readonly modules: readonly ModuleManifest[];

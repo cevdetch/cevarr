@@ -72,7 +72,7 @@ function isBelow(folder: string, path: string): boolean {
 }
 
 /** The libraries that have one of these files in a folder of theirs. */
-export function librariesOf(
+function librariesOf(
   libraries: readonly AudiobookshelfLibrary[],
   paths: readonly string[],
 ): readonly AudiobookshelfLibrary[] {

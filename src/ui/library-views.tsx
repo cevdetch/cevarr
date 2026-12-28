@@ -64,7 +64,7 @@ export const FILTER_LABELS: Record<string, string> = {
   downloading: "Downloading",
 };
 
-export function libraryFilterUrl(options: {
+function libraryFilterUrl(options: {
   readonly module: LibraryModule;
   readonly filter: string;
   readonly query: string | null;
@@ -118,11 +118,7 @@ export function librarySectionHead(
   );
 }
 
-export function libraryFilterChips(
-  module: LibraryModule,
-  filter: string,
-  query: string | null,
-): string {
+function libraryFilterChips(module: LibraryModule, filter: string, query: string | null): string {
   return asString(
     <nav class="chips" aria-label="Library filters">
       {Object.entries(FILTER_LABELS).map(([value, label]) =>
@@ -140,7 +136,7 @@ export function libraryFilterChips(
   );
 }
 
-export function libraryPagination(options: {
+function libraryPagination(options: {
   readonly module: LibraryModule;
   readonly filter: string;
   readonly query: string | null;

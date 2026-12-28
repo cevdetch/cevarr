@@ -16,7 +16,7 @@ export interface AudioStanding {
 }
 
 /** What a profile without audio languages thinks of every release. */
-export const ANY_LANGUAGE: AudioStanding = { best: 0, proven: 0 };
+const ANY_LANGUAGE: AudioStanding = { best: 0, proven: 0 };
 
 export interface AudioChoice {
   /** Codes without a region, or ORIGINAL_LANGUAGE; best first. */

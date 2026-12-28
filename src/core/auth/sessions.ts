@@ -1,33 +1,5 @@
-import { randomBytes } from "node:crypto";
-
-const SESSION_ID_BYTES = 32;
 const COOKIE_NAME = "cevarr_session";
 const CSRF_COOKIE_NAME = "cevarr_csrf";
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const SESSION_TTL_SECONDS = Math.floor(SESSION_TTL_MS / 1000);
-
-export interface Session {
-  readonly id: string;
-  readonly createdAt: number;
-  readonly expiresAt: number;
-}
-
-export function newSession(): Session {
-  const now = Date.now();
-  return {
-    id: randomBytes(SESSION_ID_BYTES).toString("hex"),
-    createdAt: now,
-    expiresAt: now + SESSION_TTL_MS,
-  };
-}
-
-export function sessionCookieName(): string {
-  return COOKIE_NAME;
-}
-
-export function csrfCookieName(): string {
-  return CSRF_COOKIE_NAME;
-}
 
 export function requestUsesHttps(request: Request): boolean {
   const forwarded = request.headers.get("x-forwarded-proto");
@@ -50,24 +22,6 @@ export function authCookie(
     parts.push(`Max-Age=${String(options.maxAgeSeconds)}`);
   }
   return parts.join("; ");
-}
-
-export function setSessionCookie(response: Response, sessionId: string, secure: boolean): Response {
-  const headers = new Headers(response.headers);
-  headers.set(
-    "Set-Cookie",
-    authCookie(COOKIE_NAME, sessionId, { secure, maxAgeSeconds: SESSION_TTL_SECONDS }),
-  );
-  return new Response(response.body, { status: response.status, headers });
-}
-
-export function setCsrfCookie(response: Response, token: string, secure: boolean): Response {
-  const headers = new Headers(response.headers);
-  headers.append(
-    "Set-Cookie",
-    authCookie(CSRF_COOKIE_NAME, token, { secure, maxAgeSeconds: SESSION_TTL_SECONDS }),
-  );
-  return new Response(response.body, { status: response.status, headers });
 }
 
 export function clearSessionCookie(response: Response, secure: boolean): Response {

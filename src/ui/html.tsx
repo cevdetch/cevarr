@@ -17,7 +17,7 @@ export function escapeHtml(value: unknown): string {
     .replaceAll("'", "&#039;");
 }
 
-export function escapeAttribute(value: unknown): string {
+function escapeAttribute(value: unknown): string {
   return escapeHtml(value);
 }
 
@@ -94,13 +94,6 @@ export const FILE_NOT_LINKED = "File not linked";
 /** The mark on a series that is not searched until a file is linked. */
 export function stoppedBadge(): string {
   return badge("paused", FILE_NOT_LINKED);
-}
-
-export function moduleLabel(module: string | null): string {
-  if (module === null) {
-    return "—";
-  }
-  return isLibraryModule(module) ? libraryFor(module).longLabel : module.toUpperCase();
 }
 
 export function moduleHref(module: string | null, itemId: number | null): string | null {
@@ -197,26 +190,6 @@ export function formatTime(value: Date, timeZone: string): string {
     hourCycle: "h23",
     timeZone,
   }).format(value);
-}
-
-export function formatDay(value: string | null | undefined, timeZone = "UTC"): string {
-  if (value === null || value === undefined || value === "") {
-    return "—";
-  }
-  const date = new Date(`${value}T00:00:00Z`);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-  try {
-    return new Intl.DateTimeFormat("en-GB", {
-      day: "numeric",
-      month: "short",
-      weekday: "short",
-      timeZone,
-    }).format(date);
-  } catch {
-    return value;
-  }
 }
 
 const CALENDAR_DATE = /^\d{4}(?:-\d{2}(?:-\d{2})?)?$/u;
