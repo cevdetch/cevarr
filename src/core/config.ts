@@ -1,4 +1,14 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { parseTrustedProxies } from "./auth/client-address";
 import type { TrustedProxies } from "./auth/client-address";
@@ -25,8 +35,8 @@ export interface LoadConfigOptions {
 }
 
 export class ConfigError extends Error {
-  public constructor(message: string) {
-    super(message);
+  public constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "ConfigError";
   }
 }
@@ -136,9 +146,37 @@ export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
   };
 }
 
-export function ensureDataDir(config: AppConfig): void {
-  mkdirSync(config.dataDir, { mode: 0o700, recursive: true });
-  chmodSync(config.dataDir, 0o700);
+function isUsable(folder: string): boolean {
+  try {
+    for (const mode of [constants.R_OK, constants.W_OK, constants.X_OK]) {
+      accessSync(folder, mode);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Creates the data folder and closes it to other users. False when it is usable
+ * but belongs to someone else, so that its permissions stay as they are.
+ */
+export function ensureDataDir({ dataDir }: Pick<AppConfig, "dataDir">): boolean {
+  mkdirSync(dataDir, { mode: 0o700, recursive: true });
+  try {
+    chmodSync(dataDir, 0o700);
+    return true;
+  } catch (error) {
+    if (isUsable(dataDir)) {
+      return false;
+    }
+    const { uid, gid } = statSync(dataDir);
+    const user = `${String(process.getuid?.())}:${String(process.getgid?.())}`;
+    throw new ConfigError(
+      `Cevarr runs as user ${user} and cannot write to ${dataDir}, which belongs to ${String(uid)}:${String(gid)}. Give it the folder: chown -R ${user} <folder>. With Docker, that is the folder on the host that is mounted at ${dataDir}.`,
+      { cause: error },
+    );
+  }
 }
 
 export function configFileExists(configPath: string): boolean {

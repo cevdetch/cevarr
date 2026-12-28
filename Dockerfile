@@ -35,9 +35,12 @@ ENV NODE_ENV=production \
     CEVARR_LOG_LEVEL=info
 
 # curl for the HEALTHCHECK; ca-certificates for TLS to indexers/TMDB.
+# A new volume takes its owner from /data here; 1000 is also the user in compose.yaml.
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --create-home --shell /usr/sbin/nologin bun
+    && groupadd --gid 1000 bun \
+    && useradd --uid 1000 --gid bun --create-home --shell /usr/sbin/nologin bun \
+    && install -d -o bun -g bun -m 700 /data
 
 COPY --from=builder /app/cevarr ./cevarr
 COPY --from=builder /app/migrations ./migrations
