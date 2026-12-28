@@ -37,10 +37,6 @@ export function withAccountRoutes(app: AnyElysia, deps: SettingsRoutesDeps): Any
       if (userId === null) {
         return redirectTo("/login");
       }
-      const address = clientAddress(server, request);
-      if (loginRateLimiter.isLimited(address)) {
-        return rejected(deps, 429, "Too many attempts. Try again in 15 minutes.");
-      }
       const form = await request.formData();
       const next = formValue(form, "newPassword") ?? "";
       if (next.length < MIN_PASSWORD_LENGTH) {
@@ -50,12 +46,15 @@ export function withAccountRoutes(app: AnyElysia, deps: SettingsRoutesDeps): Any
         return rejected(deps, 400, "The two new passwords are not the same.");
       }
       const current = formValue(form, "currentPassword") ?? "";
+      const address = clientAddress(server, request, deps.trustedProxies);
+      if (!loginRateLimiter.take(address)) {
+        return rejected(deps, 429, "Too many attempts. Try again in 15 minutes.");
+      }
       const session = await changePassword(deps.db, userId, { current, next });
       if (session === null) {
-        loginRateLimiter.recordFailure(address);
         return rejected(deps, 400, "The current password is wrong.");
       }
-      loginRateLimiter.recordSuccess(address);
+      loginRateLimiter.clear(address);
       deps.logger.info("password changed", {});
       const response = redirectWithFlash("/settings?section=account", {
         type: "success",

@@ -292,12 +292,13 @@ A search sends the title, the year, the season of an episode, and the wanted lan
 
 ### Environment variables
 
-| Variable           | Default     | Meaning                                                    |
-| ------------------ | ----------- | ---------------------------------------------------------- |
-| `CEVARR_DATA_DIR`  | `./data`    | Directory holding the SQLite DB and config file.           |
-| `CEVARR_HOST`      | `127.0.0.1` | Host the server binds to.                                  |
-| `CEVARR_PORT`      | `3000`      | Port the server listens on.                                |
-| `CEVARR_LOG_LEVEL` | `info`      | `debug`, `info`, `warn`, or `error`. JSON lines to stdout. |
+| Variable                 | Default     | Meaning                                                                       |
+| ------------------------ | ----------- | ----------------------------------------------------------------------------- |
+| `CEVARR_DATA_DIR`        | `./data`    | Directory holding the SQLite DB and config file.                              |
+| `CEVARR_HOST`            | `127.0.0.1` | Host the server binds to.                                                     |
+| `CEVARR_PORT`            | `3000`      | Port the server listens on.                                                   |
+| `CEVARR_LOG_LEVEL`       | `info`      | `debug`, `info`, `warn`, or `error`. JSON lines to stdout.                    |
+| `CEVARR_TRUSTED_PROXIES` | empty       | Reverse proxies in front of Cevarr: addresses or ranges, separated by commas. |
 
 ### Config file
 
@@ -452,12 +453,15 @@ WantedBy=multi-user.target
 
 TLS terminates in front of Cevarr (Caddy, Tailscale, or an ingress). The session cookie's `Secure` flag is derived from `X-Forwarded-Proto`. Security headers are set on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a `Content-Security-Policy` limited to self-hosted assets, plus a per-request `x-request-id`.
 
+Behind a proxy, set `CEVARR_TRUSTED_PROXIES` to its address or range, for example `127.0.0.1` or `172.18.0.0/16`. Without it, all visitors share the proxy's address, so five wrong passwords from anyone lock everybody out of the login for 15 minutes. With it, Cevarr reads the visitor's address from `X-Forwarded-For`, which the proxy must set. List only proxies: whoever is on the list can name any address. The log line `login failed` shows the address that was counted, so without the setting it shows the proxy's.
+
 ### Security
 
 - Data dir is created with mode `0700`; the DB file is `0600`.
 - Changing the password under Settings → Account logs out every other device; "Log out everywhere" there ends all sessions.
 - Lost password: run `docker compose exec cevarr ./cevarr reset-password`, or without Docker `bun run src/index.ts reset-password` with the same `CEVARR_DATA_DIR` as the server. It asks for a new password and ends all sessions; Cevarr can keep running.
-- The session cookie is `HttpOnly`, `SameSite=Lax`, 30-day expiry; login is rate-limited.
+- The session cookie is `HttpOnly`, `SameSite=Lax`, 30-day expiry.
+- Five wrong passwords from one address (IPv6: one /64) block further tries from there for 15 minutes. Behind a proxy, see above.
 - Secrets live in SQLite and are masked in the UI; never log cookie values or session IDs.
 - Backups contain secrets — encrypt them.
 

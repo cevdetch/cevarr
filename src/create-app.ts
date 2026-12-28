@@ -240,6 +240,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       databasePath: config.databasePath,
       logger,
       appName: readCoreSettings(settings).appName,
+      trustedProxies: config.trustedProxies,
       availableModules: ALL_MODULES.map((manifest) => ({
         id: manifest.id,
         name: manifest.name,
@@ -311,6 +312,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     withShellRoutes(app, {
       db,
       logger,
+      trustedProxies: config.trustedProxies,
       settings,
       downloadsService,
       metadata,

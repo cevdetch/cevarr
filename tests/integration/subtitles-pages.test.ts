@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createAuthService } from "../../src/core/auth/auth";
+import { parseTrustedProxies } from "../../src/core/auth/client-address";
 import type { ModuleContext } from "../../src/core/modules";
 import { createCevarrApp } from "../../src/create-app";
 import { subtitlesRoutes } from "../../src/modules/subtitles/routes";
@@ -355,6 +356,7 @@ async function bootApp(modules = ["tv", "movies", "subtitles"]): Promise<Admin> 
       host: "127.0.0.1",
       port: 0,
       logLevel: "error",
+      trustedProxies: parseTrustedProxies(""),
       modules,
     },
     logger,

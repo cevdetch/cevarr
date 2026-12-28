@@ -4,6 +4,7 @@ import type { Database } from "bun:sqlite";
 import type { Logger } from "../logging";
 import { redirectTo } from "../errors";
 import { clientAddress } from "./client-address";
+import type { TrustedProxies } from "./client-address";
 import { MIN_PASSWORD_LENGTH } from "./passwords";
 import { loginRateLimiter } from "./rate-limiter";
 import { parseSessionId, setSessionCookies } from "./sessions";
@@ -15,6 +16,7 @@ export interface AuthRoutesDeps {
   readonly databasePath: string;
   readonly logger: Logger;
   readonly appName?: string;
+  readonly trustedProxies?: TrustedProxies;
   readonly availableModules: readonly { readonly id: string; readonly name: string }[];
   readonly currentModules: () => readonly string[];
   readonly writeModules: (modules: readonly string[]) => void;
@@ -312,7 +314,8 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
       if (deps.setupRequired()) {
         return redirectTo("/setup");
       }
-      const limited = loginRateLimiter.isLimited(clientAddress(server, request));
+      const address = clientAddress(server, request, deps.trustedProxies);
+      const limited = loginRateLimiter.isLimited(address);
       return authPage({
         title: "Log in",
         kicker: "",
@@ -330,8 +333,11 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
       if (deps.setupRequired()) {
         return redirectTo("/setup");
       }
-      const ip = clientAddress(server, request);
-      if (loginRateLimiter.isLimited(ip)) {
+      const address = clientAddress(server, request, deps.trustedProxies);
+      const form = await request.formData();
+      const username = formValue(form, "username").trim();
+      const password = formValue(form, "password");
+      if (!loginRateLimiter.take(address)) {
         return authPage({
           title: "Log in",
           kicker: "",
@@ -345,12 +351,9 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
           }),
         });
       }
-      const form = await request.formData();
-      const username = formValue(form, "username").trim();
-      const password = formValue(form, "password");
       const userId = await deps.authenticate(username, password);
       if (userId === null) {
-        loginRateLimiter.recordFailure(ip);
+        deps.logger.warn("login failed", { address });
         return authPage({
           title: "Log in",
           kicker: "",
@@ -365,7 +368,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
           }),
         });
       }
-      loginRateLimiter.recordSuccess(ip);
+      loginRateLimiter.clear(address);
       return setSessionCookies(redirectTo("/"), request, deps.createSession(userId));
     })
     .post("/logout", ({ request }): Response => {

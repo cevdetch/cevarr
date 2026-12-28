@@ -1,11 +1,16 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { runMigrations } from "../../src/core/migrations";
 import { createAuthService } from "../../src/core/auth/auth";
 import type { AuthService } from "../../src/core/auth/auth";
-import { hashPassword, isHashCurrent, verifyPassword } from "../../src/core/auth/passwords";
+import {
+  hashPassword,
+  isHashCurrent,
+  UNKNOWN_USER_HASH,
+  verifyPassword,
+} from "../../src/core/auth/passwords";
 import { newCsrfToken, validateCsrfToken } from "../../src/core/auth/csrf";
 import { LoginRateLimiter } from "../../src/core/auth/rate-limiter";
 
@@ -60,6 +65,18 @@ describe("passwords", () => {
     const row = db.query<{ hash: string }, []>("SELECT password_hash AS hash FROM users").get();
     expect(isHashCurrent(row?.hash ?? "")).toBe(true);
     expect(await auth.authenticate(db, "admin", "secret123")).toBe("user-1");
+  });
+
+  test("an unknown name costs the same hashing as a known one", async () => {
+    const { auth, db } = freshAuthService();
+    const verify = spyOn(Bun.password, "verify");
+    try {
+      expect(await auth.authenticate(db, "nobody", "secret123")).toBeNull();
+      expect(verify).toHaveBeenCalledTimes(1);
+      expect(isHashCurrent(UNKNOWN_USER_HASH)).toBe(true);
+    } finally {
+      verify.mockRestore();
+    }
   });
 
   test("two concurrent setups create one admin", async () => {
@@ -179,36 +196,48 @@ describe("csrf", () => {
   });
 });
 
+function useUp(limiter: LoginRateLimiter, address: string): boolean[] {
+  return Array.from({ length: 6 }, () => limiter.take(address));
+}
+
 describe("rate limiter", () => {
-  test("allows up to 5 failures then limits for 15 minutes", () => {
-    const limiter = new LoginRateLimiter();
-    const ip = "127.0.0.1";
-
-    expect(limiter.isLimited(ip)).toBe(false);
-    expect(limiter.remaining(ip)).toBe(5);
-
-    for (let i = 0; i < 4; i++) {
-      limiter.recordFailure(ip);
-      expect(limiter.isLimited(ip)).toBe(false);
-    }
-
-    limiter.recordFailure(ip);
-    expect(limiter.isLimited(ip)).toBe(true);
-    expect(limiter.remaining(ip)).toBe(0);
-
-    limiter.recordSuccess(ip);
-    expect(limiter.isLimited(ip)).toBe(false);
-    expect(limiter.remaining(ip)).toBe(5);
+  afterEach(() => {
+    setSystemTime();
   });
 
-  test("window resets after 15 minutes", () => {
+  test("allows five tries, and all of them again after a right password", () => {
     const limiter = new LoginRateLimiter();
-    const ip = "127.0.0.1";
 
-    for (let i = 0; i < 5; i++) {
-      limiter.recordFailure(ip);
-    }
-    expect(limiter.isLimited(ip)).toBe(true);
-    expect(limiter.remaining(ip)).toBe(0);
+    expect(useUp(limiter, "203.0.113.1")).toEqual([true, true, true, true, true, false]);
+    expect(limiter.isLimited("203.0.113.1")).toBe(true);
+    expect(limiter.isLimited("203.0.113.2")).toBe(false);
+
+    limiter.clear("203.0.113.1");
+    expect(limiter.take("203.0.113.1")).toBe(true);
+  });
+
+  test("counts one IPv6 /64 together", () => {
+    const limiter = new LoginRateLimiter();
+    useUp(limiter, "2001:db8:0:1::1");
+
+    expect(limiter.take("2001:db8:0:1:ffff::2")).toBe(false);
+    expect(limiter.take("2001:db8:0:2::1")).toBe(true);
+  });
+
+  test("forgets an address 15 minutes after its first try", () => {
+    const limiter = new LoginRateLimiter();
+    const start = Date.now();
+    setSystemTime(start);
+    useUp(limiter, "203.0.113.1");
+    setSystemTime(start + 60_000);
+    limiter.take("203.0.113.2");
+
+    setSystemTime(start + 15 * 60_000 - 1);
+    expect(limiter.isLimited("203.0.113.1")).toBe(true);
+
+    setSystemTime(start + 15 * 60_000);
+    expect(limiter.isLimited("203.0.113.1")).toBe(false);
+    expect(limiter.size).toBe(1);
+    expect(limiter.take("203.0.113.1")).toBe(true);
   });
 });

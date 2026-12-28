@@ -1,5 +1,5 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
-import { hashPassword, isHashCurrent, verifyPassword } from "./passwords";
+import { hashPassword, isHashCurrent, UNKNOWN_USER_HASH, verifyPassword } from "./passwords";
 import { newCsrfToken } from "./csrf";
 
 export interface AuthService {
@@ -97,11 +97,9 @@ export function createAuthService(): AuthService {
           "SELECT id, password_hash FROM users WHERE username = ?",
         )
         .get(username);
-      if (row === null) {
-        return null;
-      }
-      const ok = await verifyPassword(password, row.password_hash);
-      if (!ok) {
+      // Checked for an unknown name too, so that the time does not tell which names exist.
+      const ok = await verifyPassword(password, row?.password_hash ?? UNKNOWN_USER_HASH);
+      if (row === null || !ok) {
         return null;
       }
       if (!isHashCurrent(row.password_hash)) {
