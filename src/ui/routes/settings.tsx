@@ -23,6 +23,7 @@ import {
   NAV_ORDER_MODULES,
 } from "../../core/libraries";
 import { metadataLanguageForm } from "./metadata-language";
+import { accountSettings } from "./account-settings";
 import { bookSettings } from "./book-settings";
 import { jackettSettings } from "./jackett-settings";
 
@@ -77,6 +78,7 @@ const SECTIONS = [
   { id: "modules", label: "Modules", group: "Acquisition" },
   { id: "download-clients", label: "Download clients", group: "Delivery" },
   { id: "general", label: "General", group: "System" },
+  { id: "account", label: "Account", group: "System" },
   { id: "metadata", label: "Metadata", group: "System" },
   { id: "jobs", label: "Jobs", group: "System" },
   { id: "blocklist", label: "Blocked releases", group: "System" },
@@ -1904,6 +1906,9 @@ function settingsSection(options: {
   switch (options.section) {
     case "general": {
       return generalSettings(options.settings);
+    }
+    case "account": {
+      return accountSettings(options.attempt?.error);
     }
     case "metadata": {
       return metadataSettings(options.settings, options.modules);

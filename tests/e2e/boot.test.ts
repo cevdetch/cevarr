@@ -186,6 +186,61 @@ describe("bun run start", () => {
     expect(mapping).toEqual([['[{"remote":"/downloads","local":"/media"}]']]);
   }, 20_000);
 
+  test("reset-password takes a piped password and starts no server", async () => {
+    const dataDir = path.join(tempDir(), "data");
+    const reset = async (password: string): Promise<{ code: number; output: string }> => {
+      const proc = Bun.spawn(["bun", "run", "src/index.ts", "reset-password"], {
+        cwd: repoRoot,
+        env: { ...process.env, CEVARR_DATA_DIR: dataDir },
+        stdin: new Blob([`${password}\n`]),
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const output = `${await new Response(proc.stdout).text()}${await new Response(proc.stderr).text()}`;
+      return { code: await proc.exited, output };
+    };
+
+    const missing = await reset("new-secret");
+    expect(missing.code).toBe(1);
+    expect(missing.output).toContain("No database at");
+
+    const port = randomPort();
+    const proc = startServer(dataDir, port);
+    try {
+      await waitForHealth(port);
+      const early = await reset("new-secret");
+      expect(early.output).toContain("There is no admin yet.");
+
+      const send = async (url: string, password: string): Promise<Response> => {
+        const response = await fetch(`http://127.0.0.1:${port}${url}`, {
+          method: "POST",
+          redirect: "manual",
+          body: new URLSearchParams({ username: "admin", password, modules: "movies" }),
+        });
+        return response;
+      };
+      await send("/setup", "old-secret");
+
+      const short = await reset("short");
+      expect(short.code).toBe(1);
+      const done = await reset("new-secret");
+      expect(done).toEqual({
+        code: 0,
+        output: "New password set for admin. Every device is logged out.\n",
+      });
+
+      const oldLogin = await send("/login", "old-secret");
+      expect(oldLogin.status).toBe(401);
+      const newLogin = await send("/login", "new-secret");
+      expect(newLogin.status).toBe(303);
+      await stopServer(proc);
+    } finally {
+      if (proc.exitCode === null) {
+        proc.kill("SIGKILL");
+      }
+    }
+  }, 30_000);
+
   test("fails to boot when the config file is invalid", async () => {
     const dir = tempDir();
     const dataDir = path.join(dir, "data");

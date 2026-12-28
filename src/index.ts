@@ -16,6 +16,7 @@ import { createCevarrApp } from "./create-app";
 import { stopAudiobookshelf } from "./modules/audiobookshelf";
 import { stopJellyfin } from "./modules/jellyfin";
 import { stopSubtitles } from "./modules/subtitles";
+import { runResetPassword } from "./reset-password";
 
 /**
  * Resolve a directory that ships with the app. When compiled with
@@ -162,4 +163,14 @@ function run(): void {
   });
 }
 
-run();
+function start(): void {
+  if (process.argv[2] !== "reset-password") {
+    run();
+    return;
+  }
+  runResetPassword().catch((error: unknown) => {
+    fatal(createLogger({ level: "error" }), "resetting the password failed", { error });
+  });
+}
+
+start();

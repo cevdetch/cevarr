@@ -2,6 +2,8 @@
 const MEMORY_COST_KIB = 65_536;
 const TIME_COST = 2;
 
+export const MIN_PASSWORD_LENGTH = 8;
+
 export async function hashPassword(password: string): Promise<string> {
   return Bun.password.hash(password, {
     algorithm: "argon2id",

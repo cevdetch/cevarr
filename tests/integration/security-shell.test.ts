@@ -5,6 +5,7 @@ import type { Database } from "bun:sqlite";
 import type { ModuleContext } from "../../src/core/modules";
 import { createApp, withAuth } from "../../src/core/app";
 import { createAuthService } from "../../src/core/auth/auth";
+import { loginRateLimiter } from "../../src/core/auth/rate-limiter";
 import { withAuthRoutes } from "../../src/core/auth/routes";
 import { createDownloadRepository } from "../../src/core/downloads/repository";
 import { createLibraryRepository } from "../../src/core/library/repository";
@@ -293,13 +294,143 @@ describe("session handling", () => {
   });
 });
 
+async function accountPage(
+  app: ReturnType<typeof createApp>,
+  cookies: string,
+): Promise<{ readonly html: string; readonly token: string }> {
+  const response = await app.handle(
+    new Request("http://localhost/settings?section=account", { headers: { cookie: cookies } }),
+  );
+  const html = await response.text();
+  return { html, token: csrfFrom(html) };
+}
+
+async function submitPassword(
+  app: ReturnType<typeof createApp>,
+  cookies: string,
+  passwords: { readonly current: string; readonly next: string; readonly repeat?: string },
+): Promise<Response> {
+  const { token } = await accountPage(app, cookies);
+  return app.handle(
+    new Request("http://localhost/settings/account/password", {
+      method: "POST",
+      headers: { cookie: cookies },
+      body: new URLSearchParams({
+        csrf_token: token,
+        currentPassword: passwords.current,
+        newPassword: passwords.next,
+        repeatPassword: passwords.repeat ?? passwords.next,
+      }),
+    }),
+  );
+}
+
+async function landing(app: ReturnType<typeof createApp>, cookies: string): Promise<string | null> {
+  const response = await app.handle(
+    new Request("http://localhost/settings", { headers: { cookie: cookies } }),
+  );
+  return response.headers.get("location");
+}
+
+describe("account", () => {
+  test("a new password logs out the other devices and keeps this one", async () => {
+    const { app } = await bootApp();
+    const other = await login(app);
+    const cookies = await login(app);
+
+    const response = await submitPassword(app, cookies, {
+      current: "correct-horse",
+      next: "new-battery",
+    });
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/settings?section=account");
+    expect(await landing(app, other)).toBe("/login");
+    expect(await landing(app, cookies)).toBe("/login");
+    expect(await landing(app, cookieHeader(response))).toBeNull();
+  });
+
+  test.each([
+    [{ current: "correct-horse", next: "seven77" }, "at least eight characters"],
+    [{ current: "correct-horse", next: "new-battery", repeat: "other" }, "are not the same"],
+    [{ current: "wrong-horse", next: "new-battery" }, "The current password is wrong."],
+  ])("says what is wrong and changes nothing: %j", async (passwords, message) => {
+    const { app } = await bootApp();
+    const cookies = await login(app);
+
+    const response = await submitPassword(app, cookies, passwords);
+
+    expect(response.status).toBe(400);
+    const html = await response.text();
+    expect(html).toContain(message);
+    expect(html).not.toContain(passwords.next);
+    expect(await landing(app, cookies)).toBeNull();
+    // Also clears the wrong try from the login limit.
+    await login(app);
+  });
+
+  test("wrong current passwords count towards the login limit", async () => {
+    const { app } = await bootApp();
+    const cookies = await login(app);
+
+    await Promise.all(
+      Array.from({ length: 5 }, async () =>
+        submitPassword(app, cookies, { current: "wrong-horse", next: "new-battery" }),
+      ),
+    );
+    const limited = await submitPassword(app, cookies, {
+      current: "correct-horse",
+      next: "new-battery",
+    });
+
+    expect(limited.status).toBe(429);
+    loginRateLimiter.recordSuccess("unknown");
+    await login(app);
+  });
+
+  test.each(["password", "logout"])("%s needs the CSRF token", async (action) => {
+    const { app } = await bootApp();
+    const cookies = await login(app);
+
+    const response = await app.handle(
+      new Request(`http://localhost/settings/account/${action}`, {
+        method: "POST",
+        headers: { cookie: cookies },
+        body: new URLSearchParams(),
+      }),
+    );
+
+    expect(response.status).toBe(403);
+    expect(await landing(app, cookies)).toBeNull();
+  });
+
+  test("logging out everywhere ends every session", async () => {
+    const { app } = await bootApp();
+    const other = await login(app);
+    const cookies = await login(app);
+    const { token } = await accountPage(app, cookies);
+
+    const response = await app.handle(
+      new Request("http://localhost/settings/account/logout", {
+        method: "POST",
+        headers: { cookie: cookies, "x-csrf-token": token },
+      }),
+    );
+
+    expect(response.headers.get("location")).toBe("/login");
+    expect(setCookies(response).join("; ")).toContain("cevarr_session=;");
+    expect(await landing(app, other)).toBe("/login");
+    expect(await landing(app, cookies)).toBe("/login");
+  });
+});
+
 describe("setup recovery", () => {
-  test("pairs the no-reset warning with the database file path", async () => {
+  test("names the reset command and the database file path", async () => {
     const { app, databasePath } = await bootApp({ withAdmin: false });
     const response = await app.handle(new Request("http://localhost/setup"));
     expect(response.status).toBe(200);
     const html = await response.text();
-    expect(html).toContain("There is no password reset");
+    expect(html).toContain("./cevarr reset-password");
     expect(html).toContain("Database file");
     expect(html).toContain(databasePath);
     expect(html).toContain("After you create the admin, back up this file.");
@@ -333,7 +464,7 @@ describe("setup recovery", () => {
     expect(confirmation.status).toBe(200);
     const html = await confirmation.text();
     expect(html).toContain("Admin created");
-    expect(html).toContain("There is no password reset");
+    expect(html).toContain("./cevarr reset-password");
     expect(html).toContain(databasePath);
     expect(html).toContain("Open the dashboard");
   });
@@ -361,7 +492,7 @@ describe("setup recovery", () => {
     const html = await response.text();
     expect(html).toContain('value="cevdet"');
     expect(html).toContain('value="tv" checked');
-    expect(html).toContain("There is no password reset");
+    expect(html).toContain("./cevarr reset-password");
     expect(html).toContain(databasePath);
   });
 });
