@@ -1,5 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { parseTrustedProxies } from "./auth/client-address";
+import type { TrustedProxies } from "./auth/client-address";
 
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 
@@ -12,6 +14,8 @@ export interface AppConfig {
   readonly host: string;
   readonly port: number;
   readonly logLevel: LogLevel;
+  /** The reverse proxies whose X-Forwarded-For is believed. */
+  readonly trustedProxies: TrustedProxies;
   readonly modules: readonly string[];
 }
 
@@ -60,6 +64,15 @@ function parseLogLevel(raw: string | undefined): LogLevel {
     );
   }
   return raw;
+}
+
+function readTrustedProxies(raw: string): TrustedProxies {
+  try {
+    return parseTrustedProxies(raw);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new ConfigError(`Invalid CEVARR_TRUSTED_PROXIES: ${message}`);
+  }
 }
 
 function readModules(configPath: string): string[] {
@@ -117,6 +130,7 @@ export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
     host,
     port: parsePort(env.CEVARR_PORT),
     logLevel: parseLogLevel(env.CEVARR_LOG_LEVEL),
+    trustedProxies: readTrustedProxies(env.CEVARR_TRUSTED_PROXIES ?? ""),
     modules: readModules(configPath),
   };
 }

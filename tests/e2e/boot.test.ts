@@ -241,6 +241,43 @@ describe("bun run start", () => {
     }
   }, 30_000);
 
+  test("behind a trusted proxy each visitor has their own login limit", async () => {
+    const port = randomPort();
+    const proc = startServer(path.join(tempDir(), "data"), port, {
+      CEVARR_TRUSTED_PROXIES: "127.0.0.1",
+    });
+    const send = async (url: string, visitor: string, password: string): Promise<number> => {
+      const response = await fetch(`http://127.0.0.1:${port}${url}`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "x-forwarded-for": visitor },
+        body: new URLSearchParams({ username: "admin", password, modules: "movies" }),
+      });
+      return response.status;
+    };
+    try {
+      await waitForHealth(port);
+      await send("/setup", "203.0.113.1", "right-secret");
+
+      const wrong = await Promise.all(
+        Array.from({ length: 5 }, async () => {
+          const status = await send("/login", "203.0.113.1", "wrong-secret");
+          return status;
+        }),
+      );
+      expect(wrong).toEqual([401, 401, 401, 401, 401]);
+      expect(await send("/login", "203.0.113.1", "right-secret")).toBe(429);
+      expect(await send("/login", "198.51.100.7, 203.0.113.1", "right-secret")).toBe(429);
+      expect(await send("/login", "203.0.113.2", "right-secret")).toBe(303);
+
+      expect(await stopServer(proc)).toContain('"address":"203.0.113.1"');
+    } finally {
+      if (proc.exitCode === null) {
+        proc.kill("SIGKILL");
+      }
+    }
+  }, 30_000);
+
   test("fails to boot when the config file is invalid", async () => {
     const dir = tempDir();
     const dataDir = path.join(dir, "data");

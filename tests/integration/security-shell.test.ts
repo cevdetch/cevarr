@@ -384,7 +384,7 @@ describe("account", () => {
     });
 
     expect(limited.status).toBe(429);
-    loginRateLimiter.recordSuccess("unknown");
+    loginRateLimiter.clear("unknown");
     await login(app);
   });
 
@@ -422,6 +422,24 @@ describe("account", () => {
     expect(await landing(app, other)).toBe("/login");
     expect(await landing(app, cookies)).toBe("/login");
   });
+});
+
+test("tries sent at the same time count towards the login limit", async () => {
+  const { app } = await bootApp();
+  const tries = await Promise.all(
+    Array.from({ length: 8 }, async () =>
+      app.handle(
+        new Request("http://localhost/login", {
+          method: "POST",
+          body: new URLSearchParams({ username: "nobody" }),
+        }),
+      ),
+    ),
+  );
+  loginRateLimiter.clear("unknown");
+
+  expect(tries.filter((response) => response.status === 401)).toHaveLength(5);
+  expect(tries.filter((response) => response.status === 429)).toHaveLength(3);
 });
 
 describe("setup recovery", () => {

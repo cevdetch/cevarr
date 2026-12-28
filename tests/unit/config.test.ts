@@ -80,6 +80,16 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ cwd, env: { CEVARR_PORT: "70000" } })).toThrow(/CEVARR_PORT/u);
   });
 
+  test("reads the trusted proxies and rejects a wrong one", () => {
+    const cwd = tempDir();
+    const read = (value?: string): ReturnType<typeof loadConfig> =>
+      loadConfig({ cwd, env: { CEVARR_TRUSTED_PROXIES: value } });
+
+    expect(read().trustedProxies.includes("127.0.0.1")).toBe(false);
+    expect(read("10.0.0.0/8").trustedProxies.includes("10.1.2.3")).toBe(true);
+    expect(() => read("caddy")).toThrow(/CEVARR_TRUSTED_PROXIES: "caddy"/u);
+  });
+
   test("rejects an unknown log level", () => {
     const cwd = tempDir();
 

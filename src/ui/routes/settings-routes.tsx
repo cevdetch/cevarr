@@ -1,5 +1,6 @@
 /* eslint-disable import/max-dependencies -- settings routes compose the core services */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
+import type { TrustedProxies } from "../../core/auth/client-address";
 import type { DownloadService } from "../../core/downloads/service";
 import type { AnyElysia, Elysia } from "elysia";
 import type { Database } from "bun:sqlite";
@@ -74,6 +75,7 @@ const FORMAT_TRAIL = settingsTrail("custom-formats", "Custom formats");
 export interface SettingsRoutesDeps {
   readonly db: Database;
   readonly logger: Logger;
+  readonly trustedProxies?: TrustedProxies;
   readonly settings: SettingsService;
   readonly modules?: readonly ModuleManifest[];
   readonly jobs?: JobsBridge;

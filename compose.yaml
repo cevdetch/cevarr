@@ -14,6 +14,8 @@ services:
       CEVARR_HOST: 0.0.0.0
       CEVARR_PORT: "3000"
       CEVARR_LOG_LEVEL: info
+      # Behind a reverse proxy: its address or range, see "Reverse proxy" in the README.
+      CEVARR_TRUSTED_PROXIES: "${CEVARR_TRUSTED_PROXIES:-}"
       TZ: ${TZ:-Europe/Zurich}
       # Default qBittorrent download client seeded on a fresh install.
       # Set a fixed WebUI password in qBittorrent first (Tools > Options > Web UI),

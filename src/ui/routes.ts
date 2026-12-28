@@ -2,6 +2,7 @@
 import type { DownloadService } from "../core/downloads/service";
 import type { AnyElysia, Elysia } from "elysia";
 import type { Database } from "bun:sqlite";
+import type { TrustedProxies } from "../core/auth/client-address";
 import { readCoreSettings } from "../core/core-settings";
 import type { Logger } from "../core/logging";
 import type { ModuleManifest, NavEntry } from "../core/modules";
@@ -28,6 +29,7 @@ import { recentlyDeletedPage } from "./routes/recently-deleted";
 export interface ShellRoutesDeps {
   readonly db: Database;
   readonly logger: Logger;
+  readonly trustedProxies?: TrustedProxies;
   readonly settings: SettingsService;
   readonly downloadsService: Parameters<typeof withUndoRoutes>[1]["downloadsService"] &
     Pick<DownloadService, "silentClients">;
