@@ -111,7 +111,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
   const { timezone } = readCoreSettings(deps.settings);
   const activeModules = activeLibraries(deps.modules ?? []);
 
-  const wanted = createWanted({ db: deps.db, settings: deps.settings });
+  const wanted = createWanted({ db: deps.db, settings: deps.settings }).overview(activeModules);
   const libraries = activeModules.map((module) => {
     const { basePath, addLabel, countLabel, wantedNoun } = libraryFor(module);
     return {
@@ -121,7 +121,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
       countLabel,
       wantedText: `Wanted ${wantedNoun}`,
       total: library.findItems({ module, limit: 1, offset: 0 }).total,
-      wanted: wanted.missing(module).length,
+      wanted: wanted.missing.filter((target) => target.module === module).length,
     };
   });
   const libraryTotal = libraries.reduce((sum, entry) => sum + entry.total, 0);
@@ -308,7 +308,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
       action: "Show failed downloads",
     });
   }
-  const stopped = stoppedProblem(wanted.stoppedSeries(activeModules));
+  const stopped = stoppedProblem(wanted.stopped);
   if (stopped !== null) {
     problems.push(stopped);
   }

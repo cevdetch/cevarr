@@ -140,8 +140,9 @@ function episodeTotals(entries: readonly WantedEntry[]): ReadonlyMap<number, num
 
 function wantedBody(deps: ShellRoutesDeps, params: URLSearchParams): string {
   const modules = enabledModules(deps);
-  const entries = wantedEntries(deps, modules);
-  const stopped = createWanted({ db: deps.db, settings: deps.settings }).stoppedSeries(modules);
+  const wanted = createWanted({ db: deps.db, settings: deps.settings });
+  const { missing, stopped } = wanted.overview(modules);
+  const entries = wantedEntries(deps, modules, missing);
   const head = `${notices(deps, stopped)}${scheduleLine(deps, modules)}`;
   if (entries.length === 0) {
     return `${head}<article class="card">${nothing(deps, modules, stopped)}</article>`;
