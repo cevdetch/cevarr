@@ -27,6 +27,7 @@ import type { ItemDownload } from "../../core/releases/wanted";
 import { noClientReason } from "../../core/downloads/types";
 import type { DownloadClientRow } from "../../core/downloads/types";
 import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "../../ui/client-notice";
+import { tvdbCredit } from "../../ui/credits";
 import { downloadsBlock, SERIES_DOWNLOAD_LIMIT } from "../../ui/downloads-block";
 import type { LastSearch } from "../../core/search-outcomes";
 import { EPISODE_STATE_WORDS } from "../../core/releases/episode-state";
@@ -918,6 +919,9 @@ export function seriesDetailPage(options: {
               description: "Refresh metadata to pull the season list from TMDB.",
             })
           : seasonList}
+        {options.episodes.some((episode) => episode.tvdbEpisodeNumber !== null)
+          ? tvdbCredit("The episode numbers used in searches are")
+          : undefined}
       </article>
       <article class="card">
         {librarySectionHead("Media files", `${String(mediaFiles.length)} imported`)}

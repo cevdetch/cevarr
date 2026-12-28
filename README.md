@@ -375,9 +375,13 @@ cp backups/cevarr-2026-12-28T030000Z-daily.db cevarr.db
 
 If `cevarr.config.json` is lost too, take it from the backup before starting: `sqlite3 cevarr.db "SELECT config FROM cevarr_backup" > cevarr.config.json`.
 
-## TMDB attribution
+## Credits
 
-Cevarr uses data from [TMDB](https://www.themoviedb.org/), but this application is not endorsed or certified by TMDB. See the [TMDB Terms of Use](https://developer.themoviedb.org/docs/terms-of-use). The TMDB API key is stored in `metadata.tmdbApiKey` and masked in the UI.
+Metadata and artwork of movies and series come from [TMDB](https://www.themoviedb.org/). This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB. See the [TMDB terms of use](https://www.themoviedb.org/api-terms-of-use).
+
+With a TheTVDB key, episode numbers are provided by [TheTVDB](https://thetvdb.com/). Please consider adding missing information or [subscribing](https://thetvdb.com/subscribe). It needs an [API key](https://thetvdb.com/api-information) and the PIN of a subscription.
+
+The keys are masked in the UI.
 
 ## Development
 

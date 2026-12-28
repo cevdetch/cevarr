@@ -766,6 +766,21 @@ describe("search from an episode or a season", () => {
     );
   });
 
+  test("credits TheTVDB only where its episode numbers are used", async () => {
+    const tv = boot();
+    const plain = tv.addSeries();
+    tv.addEpisode({ seriesId: plain, seasonId: tv.addSeason(plain, 1), number: 1 });
+    const mapped = tv.addSeries({ title: "Mapped" });
+    const season = tv.addSeason(mapped, 1);
+    tv.addEpisode({ seriesId: mapped, seasonId: season, number: 1 }, { tvdb: [2, 1] });
+
+    const without = await tv.page(`/tv/${String(plain)}`);
+    const credited = await tv.page(`/tv/${String(mapped)}`);
+
+    expect(without.html).not.toContain("https://thetvdb.com/");
+    expect(credited.html).toContain('href="https://thetvdb.com/"');
+  });
+
   test("the manual search links carry the words the search page suggests", async () => {
     const tv = boot();
     const show = tv.addSeries({ title: 'Law & "Order"' });

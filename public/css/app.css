@@ -3080,6 +3080,12 @@
     overflow-wrap: anywhere;
   }
 
+  /* Smaller than the name of the app, as TMDB asks. */
+  .credits__logo {
+    width: 11rem;
+    height: auto;
+  }
+
   .season-jumps {
     display: flex;
     flex-wrap: wrap;

@@ -40,6 +40,30 @@ function shellApp(): { app: ReturnType<typeof createApp>; db: Database } {
   return { app, db };
 }
 
+describe("credits", () => {
+  test("show the logo and the notice of TMDB, and a link to TheTVDB", async () => {
+    const { app } = shellApp();
+    const response = await app.handle(new Request("http://localhost/settings?section=about"));
+    const html = await response.text();
+
+    expect(html).toContain('src="/img/tmdb.svg"');
+    expect(html).toContain(
+      "This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.",
+    );
+    expect(html).toContain('href="https://thetvdb.com/"');
+  });
+
+  test("Cevarr serves the logo itself", async () => {
+    const { db } = createTestDatabase("cevarr-shell-");
+    databases.push(db);
+    const app = createApp({ db, logger: quietLogger(), version: "0.1.0", publicDir: "public" });
+    const logo = await app.handle(new Request("http://localhost/img/tmdb.svg"));
+
+    expect(logo.status).toBe(200);
+    expect(logo.headers.get("content-type")).toBe("image/svg+xml");
+  });
+});
+
 describe("shell routes", () => {
   test("GET / renders dashboard in the shell", async () => {
     const { app } = shellApp();
