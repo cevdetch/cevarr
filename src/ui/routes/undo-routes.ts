@@ -198,23 +198,23 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         });
       }
       case "indexer": {
-        const registry = createIndexerRegistry(deps.db, deps.logger, deps.settings);
-        registry.add({
-          name: snapshot.indexer.name,
-          url: snapshot.indexer.url,
-          apiKey: snapshot.indexer.apiKey,
-          enabled: snapshot.indexer.enabled,
-          priority: snapshot.indexer.priority,
-          mediaScope: snapshot.indexer.mediaScope,
-          rateLimitMs: snapshot.indexer.rateLimitMs,
-        });
+        const result = restoreRows(deps.db, snapshot.removed);
+        if ("refused" in result) {
+          return errorPage(
+            deps,
+            "Undo unavailable",
+            `Indexer "${snapshot.name}" cannot come back.`,
+            409,
+            { href: "/settings?section=indexers", label: "Back to indexers" },
+          );
+        }
         recordUndone(deps.db, {
           what: "the deletion of the indexer",
-          title: snapshot.indexer.name,
+          title: snapshot.name,
         });
         return redirectWithFlash("/settings?section=indexers", {
           type: "success",
-          message: `Indexer "${snapshot.indexer.name}" restored.`,
+          message: `Indexer "${snapshot.name}" restored.`,
         });
       }
       case "downloadClient": {

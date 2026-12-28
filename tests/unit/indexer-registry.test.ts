@@ -87,7 +87,7 @@ describe("IndexerRegistry", () => {
     expect(updated?.priority).toBe(9);
 
     const removed = registry.remove(created.id);
-    expect(removed).toBe(true);
+    expect(removed).not.toBeNull();
     expect(registry.findById(created.id)).toBeNull();
   });
 

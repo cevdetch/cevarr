@@ -14,11 +14,14 @@ import type {
 } from "./types";
 import { isLibraryModule } from "../libraries";
 import type { LibraryModule } from "../libraries";
+import { removeRows } from "../removed-rows";
+import type { RemovedRows } from "../removed-rows";
 
 export interface IndexerRegistry {
   readonly add: (input: CreateIndexerInput) => IndexerRow;
   readonly update: (id: number, input: UpdateIndexerInput) => IndexerRow | null;
-  readonly remove: (id: number) => boolean;
+  /** Downloads and blocked releases that came from it stay. */
+  readonly remove: (id: number) => RemovedRows | null;
   readonly findById: (id: number) => IndexerRow | null;
   readonly list: () => readonly IndexerRow[];
   readonly enabled: () => readonly IndexerRow[];
@@ -186,9 +189,8 @@ export function createIndexerRegistry(
       return this.findById(id);
     },
 
-    remove(id: number): boolean {
-      const result = db.prepare("DELETE FROM indexers WHERE id = ?").run(id);
-      return (result.changes ?? 0) > 0;
+    remove(id: number): RemovedRows | null {
+      return removeRows(db, "indexers", id);
     },
 
     findById(id: number): IndexerRow | null {
