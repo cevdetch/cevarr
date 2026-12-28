@@ -179,4 +179,17 @@ describe("ensureDataDir", () => {
 
     expect(statSync(config.dataDir).mode % 0o1000).toBe(0o700);
   });
+
+  // Root may change any folder, and these belong to the system.
+  describe.skipIf(process.getuid?.() === 0)("on a folder of another user", () => {
+    test("goes on when it can be written to", () => {
+      expect(ensureDataDir({ dataDir: "/tmp" })).toBe(false);
+    });
+
+    test("says whose it is and what to do when it cannot", () => {
+      expect(() => ensureDataDir({ dataDir: "/usr" })).toThrow(
+        /cannot write to \/usr, which belongs to 0:0\. Give it the folder: chown -R \d+:\d+/u,
+      );
+    });
+  });
 });

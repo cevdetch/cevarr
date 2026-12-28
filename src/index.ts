@@ -60,7 +60,11 @@ function run(): void {
   const logger = createLogger({ level: config.logLevel });
 
   try {
-    ensureDataDir(config);
+    if (!ensureDataDir(config)) {
+      logger.warn("the data directory belongs to another user, who may read it", {
+        dataDir: config.dataDir,
+      });
+    }
   } catch (error) {
     fatal(logger, "failed to prepare the data directory", { error, dataDir: config.dataDir });
     return;
