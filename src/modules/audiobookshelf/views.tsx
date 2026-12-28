@@ -1,7 +1,7 @@
+import type { MediaServerReport, MediaServerStatus } from "../../core/media-servers/service";
 import { asString, escapeHtml, formatDateTime } from "../../ui/html";
-import type { AudiobookshelfReport, AudiobookshelfStatus } from "./service";
 
-function stateBadge({ configured, error, pending, watcherOnly }: AudiobookshelfStatus): string {
+function stateBadge({ configured, error, pending, watcherOnly }: MediaServerStatus): string {
   if (!configured) {
     return asString(<span class="badge">Not set up</span>);
   }
@@ -16,13 +16,13 @@ function stateBadge({ configured, error, pending, watcherOnly }: AudiobookshelfS
     : asString(<span class="badge badge--success">On</span>);
 }
 
-function lastScanText({ lastScan }: AudiobookshelfStatus, timezone: string): string {
+function lastScanText({ lastScan }: MediaServerStatus, timezone: string): string {
   return lastScan === null
     ? "No scan since Cevarr started."
     : `Last scan: ${formatDateTime(lastScan.at, timezone)} (${lastScan.libraries.join(", ")}).`;
 }
 
-function librarySection({ name, folders }: AudiobookshelfReport["libraries"][number]): string {
+function librarySection({ name, folders }: MediaServerReport["libraries"][number]): string {
   const warnings = folders
     .filter(({ imported }) => !imported)
     .map(({ path }): string =>
@@ -44,10 +44,10 @@ function librarySection({ name, folders }: AudiobookshelfReport["libraries"][num
   );
 }
 
-function reportSection({ version, libraries }: AudiobookshelfReport): string {
+function reportSection({ version, libraries }: MediaServerReport): string {
   return asString(
     <>
-      <p>Audiobookshelf {escapeHtml(version)}</p>
+      <p>Audiobookshelf {escapeHtml(version ?? "")}</p>
       {libraries.length === 0 ? <p>It has no book libraries yet.</p> : undefined}
       {libraries.map((library): string => librarySection(library)).join("")}
     </>,
@@ -55,7 +55,7 @@ function reportSection({ version, libraries }: AudiobookshelfReport): string {
 }
 
 export function audiobookshelfPage(options: {
-  readonly status: AudiobookshelfStatus;
+  readonly status: MediaServerStatus;
   readonly baseUrl: string;
   readonly maskedApiKey: string | null;
   readonly timezone: string;

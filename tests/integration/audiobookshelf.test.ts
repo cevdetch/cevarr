@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createLibraryRepository, createSettingsService } from "../../src/core";
 import { connectModuleEvents, createEventBus } from "../../src/core/events";
+import { createMediaServerService } from "../../src/core/media-servers/service";
+import type { MediaServerService } from "../../src/core/media-servers/service";
 import type { ModuleContext } from "../../src/core/modules";
 import { audiobookshelfModule, stopAudiobookshelf } from "../../src/modules/audiobookshelf";
 import { audiobookshelfRoutes } from "../../src/modules/audiobookshelf/routes";
-import { createAudiobookshelfService } from "../../src/modules/audiobookshelf/service";
-import type { AudiobookshelfService } from "../../src/modules/audiobookshelf/service";
+import { audiobookshelf as adapter } from "../../src/modules/audiobookshelf/adapter";
 import { AUDIOBOOKSHELF_SETTINGS, SETTING_KEYS } from "../../src/modules/audiobookshelf/settings";
 import { createSubtitleLibrary } from "../fixtures/subtitles";
 
@@ -103,7 +104,7 @@ function startServer(): FakeServer {
 
 interface Harness {
   readonly settings: ReturnType<typeof createSettingsService>;
-  readonly service: AudiobookshelfService;
+  readonly service: MediaServerService;
   readonly server: FakeServer;
   readonly send: (url: string, form?: Record<string, string>) => Promise<Response>;
 }
@@ -117,7 +118,8 @@ function boot({ connected = true }: { readonly connected?: boolean } = {}): Harn
     settings.set(SETTING_KEYS.baseUrl, server.url);
     settings.set(SETTING_KEYS.apiKey, KEY);
   }
-  const service = createAudiobookshelfService({
+  const service = createMediaServerService({
+    adapter,
     settings,
     logger: fixture.logger,
     importFolders: () => ["/media/ebooks", "/media/movies"],
@@ -237,7 +239,8 @@ describe("the item page of a library path", () => {
     const settings = createSettingsService(fixture.db, AUDIOBOOKSHELF_SETTINGS);
     settings.set(SETTING_KEYS.baseUrl, server.url);
     settings.set(SETTING_KEYS.apiKey, KEY);
-    const service = createAudiobookshelfService({
+    const service = createMediaServerService({
+      adapter,
       settings,
       logger: fixture.logger,
       importFolders: () => ["/data/audio"],

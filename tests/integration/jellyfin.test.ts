@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createSettingsService } from "../../src/core";
 import { connectModuleEvents, createEventBus } from "../../src/core/events";
+import { librariesOf } from "../../src/core/media-servers/paths";
+import { createMediaServerService } from "../../src/core/media-servers/service";
+import type { MediaServerService } from "../../src/core/media-servers/service";
 import type { ModuleContext } from "../../src/core/modules";
 import { jellyfinModule, stopJellyfin } from "../../src/modules/jellyfin";
 import { jellyfinRoutes } from "../../src/modules/jellyfin/routes";
-import { createJellyfinService, librariesOf } from "../../src/modules/jellyfin/service";
-import type { JellyfinService } from "../../src/modules/jellyfin/service";
+import { jellyfin as adapter } from "../../src/modules/jellyfin/adapter";
 import { JELLYFIN_SETTINGS, SETTING_KEYS } from "../../src/modules/jellyfin/settings";
 import { createSubtitleService } from "../../src/modules/subtitles/service";
 import { createFakeProvider, createSubtitleLibrary, videoOf } from "../fixtures/subtitles";
@@ -62,7 +64,7 @@ function startJellyfin(): FakeJellyfin {
 interface Harness {
   readonly library: ReturnType<typeof createSubtitleLibrary>;
   readonly settings: ReturnType<typeof createSettingsService>;
-  readonly service: JellyfinService;
+  readonly service: MediaServerService;
   readonly jellyfin: FakeJellyfin;
   readonly send: (url: string, form?: Record<string, string>) => Promise<Response>;
 }
@@ -76,9 +78,11 @@ function boot({ connected = true }: { readonly connected?: boolean } = {}): Harn
     settings.set(SETTING_KEYS.baseUrl, jellyfin.url);
     settings.set(SETTING_KEYS.apiKey, KEY);
   }
-  const service = createJellyfinService({
+  const service = createMediaServerService({
+    adapter,
     settings,
     logger: library.logger,
+    importFolders: () => [],
     gatherMs: 20,
     firstRetryMs: 20,
   });
@@ -115,16 +119,18 @@ function flashOf(response: Response): string {
 }
 
 describe("which libraries are refreshed", () => {
-  const movies = { id: "m1", name: "Movies", locations: ["/media/movies/"] };
-  const shows = { id: "t1", name: "Shows", locations: ["/media/tv"] };
+  const movies = { id: "m1", name: "Movies", folders: ["/media/movies/"] };
+  const shows = { id: "t1", name: "Shows", folders: ["/media/tv"] };
 
   test("the one that holds the file", () => {
-    expect(librariesOf([movies, shows], ["/media/tv/Show/S01E01.mkv"])).toEqual([shows]);
-    expect(librariesOf([movies, shows], ["/media/movies/A/A.mkv"])).toEqual([movies]);
+    expect(librariesOf([movies, shows], ["/media/tv/Show/S01E01.mkv"], "all")).toEqual([shows]);
+    expect(librariesOf([movies, shows], ["/media/movies/A/A.mkv"], "all")).toEqual([movies]);
   });
 
-  test("all of them when the file is in none", () => {
-    expect(librariesOf([movies, shows], ["/media/tv-old/a.mkv"])).toEqual([movies, shows]);
+  test("all or none of them when the file is in none, as the server wants it", () => {
+    const paths = ["/media/tv-old/a.mkv"];
+    expect(librariesOf([movies, shows], paths, "all")).toEqual([movies, shows]);
+    expect(librariesOf([movies, shows], paths, "none")).toEqual([]);
   });
 });
 
@@ -137,7 +143,7 @@ describe("refreshing Jellyfin", () => {
     await until(() => !service.status().pending);
 
     expect(jellyfin.refreshed).toEqual(["m1"]);
-    expect(service.status().lastRefresh?.libraries).toEqual(["Movies"]);
+    expect(service.status().lastScan?.libraries).toEqual(["Movies"]);
   });
 
   test("a change is kept while Jellyfin is down and sent once it is back", async () => {
@@ -146,7 +152,7 @@ describe("refreshing Jellyfin", () => {
 
     service.changed(["/media/tv/Show/S01E01.mkv"]);
     await until(() => service.status().error !== null);
-    expect(service.status()).toMatchObject({ pending: true, lastRefresh: null });
+    expect(service.status()).toMatchObject({ pending: true, lastScan: null });
     jellyfin.status = 200;
     await until(() => !service.status().pending);
 
