@@ -14,7 +14,6 @@
 import type { DownloadChange } from "./downloads/service";
 import type { DownloadClientRow } from "./downloads/types";
 import type { CustomFormat } from "./releases/types";
-import type { IndexerRow } from "./indexers/types";
 import type { RootFolderRow } from "./library/repository";
 import type { LibraryModule } from "./libraries";
 import type { RemovedRows } from "./removed-rows";
@@ -31,7 +30,9 @@ export interface UndoItemPayload {
 
 export interface UndoIndexerPayload {
   readonly kind: "indexer";
-  readonly indexer: IndexerRow;
+  readonly name: string;
+  /** The indexer with its seen releases, and what else pointed at it. */
+  readonly removed: RemovedRows;
 }
 
 export interface UndoDownloadClientPayload {
@@ -207,7 +208,7 @@ function snapshotTitle(snapshot: UndoSnapshot): string {
       return snapshot.title;
     }
     case "indexer": {
-      return snapshot.indexer.name;
+      return snapshot.name;
     }
     case "downloadClient": {
       return snapshot.client.name;

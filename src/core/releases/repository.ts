@@ -346,8 +346,9 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
       const createdAt = input.createdAt ?? new Date().toISOString();
       const result = db
         .prepare(
+          // The indexer may have been removed since the release was found.
           `INSERT INTO blocklist (item_id, release_title, indexer_id, reason, created_at)
-           VALUES (?, ?, ?, ?, ?)`,
+           VALUES (?, ?, (SELECT id FROM indexers WHERE id = ?), ?, ?)`,
         )
         .run(
           input.itemId ?? null,

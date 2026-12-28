@@ -530,7 +530,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const id = Number(params.id);
       const registry = createIndexerRegistry(deps.db, deps.logger, deps.settings);
       const indexer = registry.findById(id);
-      if (indexer === null) {
+      const removed = registry.remove(id);
+      if (indexer === null || removed === null) {
         return errorPage(
           deps,
           "Indexer not found",
@@ -540,8 +541,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           "/settings",
         );
       }
-      const token = registerSnapshot({ kind: "indexer", indexer });
-      registry.remove(id);
+      const token = registerSnapshot({ kind: "indexer", name: indexer.name, removed });
       deps.logger.info("indexer removed", { id });
       return redirectWithFlash("/settings?section=indexers", {
         type: "success",

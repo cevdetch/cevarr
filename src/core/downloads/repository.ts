@@ -324,8 +324,9 @@ export function createDownloadRepository(db: Database): DownloadRepository {
       const now = new Date().toISOString();
       const result = db
         .prepare(
+          // The indexer may have been removed since the release was found.
           `INSERT INTO downloads (item_id, episode_id, indexer_id, download_client_id, release_title, client_id, category, status, size, progress, error, grabbed_at, save_path, updated_at, replace_better)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?)`,
+           VALUES (?, ?, (SELECT id FROM indexers WHERE id = ?), ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?)`,
         )
         .run(
           input.itemId ?? null,

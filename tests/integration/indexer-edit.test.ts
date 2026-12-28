@@ -6,7 +6,10 @@ import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { createLogger } from "../../src/core/logging";
 import type { Logger } from "../../src/core/logging";
 import { createSettingsService } from "../../src/core/settings";
+import { createDownloadRepository } from "../../src/core/downloads/repository";
 import { runMigrations } from "../../src/core/migrations";
+import { createReleasesRepository } from "../../src/core/releases";
+import { createSeenReleases } from "../../src/core/seen-releases";
 import { withShellRoutes } from "../../src/ui/routes";
 import { testDownloadsService } from "../fixtures/downloads-service";
 import { createTestDatabase } from "../fixtures/database";
@@ -186,5 +189,112 @@ describe("indexer edit routes", () => {
     const { app } = shellApp();
     const response = await getHtml(app, "/settings/indexers/999/edit");
     expect(response.status).toBe(404);
+  });
+});
+
+/** An app with an indexer that a download, a blocked release and a seen release came from. */
+function appWithUsedIndexer(): ReturnType<typeof shellApp> & {
+  readonly id: number;
+  readonly downloadId: number;
+} {
+  const { app, db, settings } = shellApp();
+  const { id } = createIndexerRegistry(db, quietLogger(), settings).add({
+    name: "Used Indexer",
+    url: "http://idx.test/torznab",
+    apiKey: "key",
+    enabled: true,
+    priority: 3,
+    mediaScope: "both",
+    rateLimitMs: 0,
+  });
+  const downloads = createDownloadRepository(db);
+  const client = downloads.createDownloadClient({
+    name: "Client",
+    type: "qbittorrent",
+    baseUrl: "http://client.test",
+    username: "",
+    password: "",
+    categoryMap: [],
+    pathMapping: [],
+    enabled: true,
+  });
+  const download = downloads.createDownload({
+    itemId: null,
+    episodeId: null,
+    indexerId: id,
+    downloadClientId: client.id,
+    releaseTitle: "Used Release",
+    clientId: "hash",
+    category: "cevarr",
+    status: "imported",
+    size: 1,
+  });
+  createReleasesRepository(db).addToBlocklist({
+    itemId: null,
+    releaseTitle: "Blocked Release",
+    indexerId: id,
+    reason: "Test",
+  });
+  createSeenReleases(db).mark(id, "guid-1");
+  return { app, db, settings, id, downloadId: download.id };
+}
+
+function undoPath(cookie: string | null): string {
+  const flash = decodeURIComponent(cookie ?? "");
+  return /\/undo\/[\w-]+/u.exec(flash)?.[0] ?? "";
+}
+
+describe("indexer removal", () => {
+  test("an indexer in use can be removed; its downloads and blocks stay", async () => {
+    const { app, db, settings, id, downloadId } = appWithUsedIndexer();
+
+    const response = await postForm(app, `/settings/indexers/${String(id)}/delete`, {});
+
+    expect(response.status).toBe(303);
+    expect(createIndexerRegistry(db, quietLogger(), settings).list()).toEqual([]);
+    const download = createDownloadRepository(db).findDownload(downloadId);
+    expect(download?.releaseTitle).toBe("Used Release");
+    expect(download?.indexerId).toBeNull();
+    const releases = createReleasesRepository(db);
+    expect(releases.isBlocklisted("Blocked Release")).toBe(true);
+    expect(releases.listBlocklist()[0]?.indexer_id).toBeNull();
+    expect(createSeenReleases(db).has(id, "guid-1")).toBe(false);
+  });
+
+  test("undo brings back the indexer and what pointed at it", async () => {
+    const { app, db, settings, id, downloadId } = appWithUsedIndexer();
+    const registry = createIndexerRegistry(db, quietLogger(), settings);
+    const before = registry.findById(id);
+    const response = await postForm(app, `/settings/indexers/${String(id)}/delete`, {});
+
+    const undone = await postForm(app, undoPath(response.headers.get("set-cookie")), {});
+
+    expect(undone.status).toBe(303);
+    expect(registry.findById(id)).toEqual(before);
+    expect(createDownloadRepository(db).findDownload(downloadId)?.indexerId).toBe(id);
+    expect(createReleasesRepository(db).listBlocklist()[0]?.indexer_id).toBe(id);
+    expect(createSeenReleases(db).has(id, "guid-1")).toBe(true);
+  });
+
+  test("a release can be blocked again after its indexer was removed", async () => {
+    const { app, db, id } = appWithUsedIndexer();
+    const releases = createReleasesRepository(db);
+    const entry = releases.listBlocklist()[0]?.id ?? 0;
+    const unblocked = await postForm(app, `/settings/blocklist/${String(entry)}/remove`, {});
+    await postForm(app, `/settings/indexers/${String(id)}/delete`, {});
+
+    const undone = await postForm(app, undoPath(unblocked.headers.get("set-cookie")), {});
+
+    expect(undone.status).toBe(303);
+    expect(releases.isBlocklisted("Blocked Release")).toBe(true);
+  });
+
+  test("removing an indexer twice answers 404", async () => {
+    const { app, id } = appWithUsedIndexer();
+    const path = `/settings/indexers/${String(id)}/delete`;
+    await postForm(app, path, {});
+
+    const again = await postForm(app, path, {});
+    expect(again.status).toBe(404);
   });
 });
