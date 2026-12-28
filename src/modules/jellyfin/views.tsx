@@ -1,7 +1,7 @@
+import type { MediaServerStatus } from "../../core/media-servers/service";
 import { asString, escapeHtml, formatDateTime } from "../../ui/html";
-import type { JellyfinStatus } from "./service";
 
-function stateBadge({ configured, error, pending }: JellyfinStatus): string {
+function stateBadge({ configured, error, pending }: MediaServerStatus): string {
   if (!configured) {
     return asString(<span class="badge">Not set up</span>);
   }
@@ -13,14 +13,14 @@ function stateBadge({ configured, error, pending }: JellyfinStatus): string {
     : asString(<span class="badge badge--success">On</span>);
 }
 
-function lastRefreshText({ lastRefresh }: JellyfinStatus, timezone: string): string {
-  return lastRefresh === null
+function lastRefreshText({ lastScan }: MediaServerStatus, timezone: string): string {
+  return lastScan === null
     ? "No refresh since Cevarr started."
-    : `Last refresh: ${formatDateTime(lastRefresh.at, timezone)} (${lastRefresh.libraries.join(", ")}).`;
+    : `Last refresh: ${formatDateTime(lastScan.at, timezone)} (${lastScan.libraries.join(", ")}).`;
 }
 
 export function jellyfinPage(options: {
-  readonly status: JellyfinStatus;
+  readonly status: MediaServerStatus;
   readonly baseUrl: string;
   readonly maskedApiKey: string | null;
   readonly timezone: string;

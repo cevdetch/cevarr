@@ -1,24 +1,8 @@
-import type { SettingDefinition, SettingsService } from "../../core/settings";
-import type { JellyfinConnection } from "./client";
+import { connectionKeys, connectionSettings } from "../../core/media-servers/settings";
 
-const PREFIX = "jellyfin";
+export const SETTING_KEYS = connectionKeys("jellyfin");
 
-export const SETTING_KEYS = {
-  baseUrl: `${PREFIX}.baseUrl`,
-  apiKey: `${PREFIX}.apiKey`,
-} as const;
-
-export const JELLYFIN_SETTINGS: readonly SettingDefinition[] = [
-  { key: SETTING_KEYS.baseUrl, default: "" },
-  { key: SETTING_KEYS.apiKey, default: "", secret: true },
-];
-
-/** Null until both the address and the key are set. */
-export function readConnection(settings: SettingsService): JellyfinConnection | null {
-  const baseUrl = settings.get(SETTING_KEYS.baseUrl) ?? "";
-  const apiKey = settings.getSecret(SETTING_KEYS.apiKey) ?? "";
-  return baseUrl === "" || apiKey === "" ? null : { baseUrl, apiKey };
-}
+export const JELLYFIN_SETTINGS = connectionSettings("jellyfin");
 
 /** Jellyfin's keys are letters and digits; anything else could break out of the header. */
 export function isApiKey(value: string): boolean {

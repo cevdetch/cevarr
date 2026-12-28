@@ -150,6 +150,11 @@
       "count": 3
     }
   },
+  "src/core/media-servers/service.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
   "src/core/metadata/inventaire.ts": {
     "max-lines-per-function": {
       "count": 1
@@ -296,11 +301,6 @@
       "count": 1
     }
   },
-  "src/modules/audiobookshelf/service.ts": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "src/modules/audiobookshelf/views.tsx": {
     "max-lines-per-function": {
       "count": 1
@@ -323,11 +323,6 @@
     },
     "max-lines-per-function": {
       "count": 3
-    }
-  },
-  "src/modules/jellyfin/service.ts": {
-    "max-lines-per-function": {
-      "count": 1
     }
   },
   "src/modules/jellyfin/views.tsx": {

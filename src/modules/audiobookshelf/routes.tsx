@@ -3,10 +3,10 @@ import { Elysia } from "elysia";
 import type { AnyElysia } from "elysia";
 import { parseBaseUrl } from "../../core/base-url";
 import { readCoreSettings } from "../../core/core-settings";
+import type { ActionResult, MediaServerService } from "../../core/media-servers/service";
 import type { ModuleContext } from "../../core/modules";
 import { redirectWithFlash } from "../../ui/flash";
 import { formValue, page } from "../../ui/routes/responses";
-import type { ActionResult, AudiobookshelfService } from "./service";
 import { isApiKey, SETTING_KEYS } from "./settings";
 import { audiobookshelfPage } from "./views";
 
@@ -16,7 +16,7 @@ function report({ ok, message }: ActionResult): Response {
 
 export function audiobookshelfRoutes(
   { settings }: Pick<ModuleContext, "settings">,
-  service: AudiobookshelfService,
+  service: MediaServerService,
 ): AnyElysia {
   return new Elysia()
     .get("/audiobookshelf", (): Response => {
