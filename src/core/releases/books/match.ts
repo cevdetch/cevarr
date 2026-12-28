@@ -196,12 +196,15 @@ function namesSomeoneElse(words: readonly Word[], book: Ledger): boolean {
     return true;
   }
   const segments: number[][] = [[]];
-  for (const [at, word] of words.entries()) {
-    const parted = /\s[-–—]\s|\||\s\/\s/u.test(word.gap) || word.block !== words[at - 1]?.block;
+  let position = -1;
+  for (const word of words) {
+    position += 1;
+    const parted =
+      /\s[-–—]\s|\||\s\/\s/u.test(word.gap) || word.block !== words[position - 1]?.block;
     if (parted) {
       segments.push([]);
     }
-    segments.at(-1)?.push(at);
+    segments.at(-1)?.push(position);
   }
   return segments.some(
     (segment) =>

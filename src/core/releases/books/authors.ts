@@ -53,7 +53,9 @@ export function readAuthor(words: readonly Word[], authors: readonly BookAuthor[
       }
       continue;
     }
-    for (const [position, word] of words.entries()) {
+    let position = -1;
+    for (const word of words) {
+      position += 1;
       // "Ellison's" reads as one word.
       if (word.text !== surname && word.text !== `${surname}s`) {
         continue;

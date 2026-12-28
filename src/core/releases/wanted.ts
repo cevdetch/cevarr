@@ -920,7 +920,10 @@ export function downloadScopes(
   })[],
 ): ReadonlyMap<number, DownloadScope> {
   const itemIds = new Set(rows.flatMap(({ itemId }) => (itemId === null ? [] : [itemId])));
-  const series = new Map(loadItems(db, [...itemIds]).map((item) => [item.id, item.series]));
+  const series = new Map<number, LoadedItem["series"]>();
+  for (const item of loadItems(db, [...itemIds])) {
+    series.set(item.id, item.series);
+  }
   return new Map(
     rows.flatMap((row) =>
       row.itemId === null ? [] : [[row.id, scopeOf(row, series.get(row.itemId) ?? null)]],
@@ -1123,12 +1126,13 @@ export function createWanted(options: {
         .all(
           JSON.stringify(modules.filter((module) => libraryFor(module).wantedAs === "episodes")),
         );
-      const loaded = new Map(
-        loadItems(
-          db,
-          rows.map((row) => row.id),
-        ).map((item) => [item.id, item]),
-      );
+      const loaded = new Map<number, LoadedItem>();
+      for (const item of loadItems(
+        db,
+        rows.map((row) => row.id),
+      )) {
+        loaded.set(item.id, item);
+      }
       return rows.flatMap(({ id, title }) => {
         const item = loaded.get(id);
         if (item === undefined || item.series === null) {
