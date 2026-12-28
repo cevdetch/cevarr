@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@kitajs/html": "^4.2.13",
-    "elysia": "^2.0.0-rc.10",
+    "elysia": "^2.0.0-rc.13",
     "music-metadata": "^13.6.5"
   },
   "devDependencies": {
