@@ -137,10 +137,15 @@ docker compose --profile jackett up -d
 ```
 
 Open http://localhost:9117, enable the sites you want (1337x, The Pirate Bay,
-TorrentGalaxy, YTS, EZTV…), then add a feed in Settings → Indexers with the API key
-shown in the Jackett dashboard:
+TorrentGalaxy, YTS, EZTV…). Then enter `http://jackett:9117` and the API key shown in the
+Jackett dashboard under Settings → Indexers → Jackett, and choose **Sync from Jackett**. It adds
+one indexer for each tracker configured in Jackett, and Cevarr looks for new ones once a day.
+A sync leaves the name, scope, priority and state of the indexers it finds alone, and removes
+none: remove an indexer yourself when its tracker is gone from Jackett.
 
-- **Aggregate feed** — `http://jackett:9117/api/v2.0/indexers/all/results/torznab/api` — every configured Jackett indexer in one row, searched at the same time. The simplest setup. It answers when the slowest site has; after 70 seconds the results of all sites are lost, so remove sites that are slow or find nothing.
+A feed can also be added by hand with the same API key:
+
+- **Aggregate feed** — `http://jackett:9117/api/v2.0/indexers/all/results/torznab/api` — every configured Jackett indexer in one row, searched at the same time. The simplest setup. It answers when the slowest site has; after 70 seconds the results of all sites are lost, so remove sites that are slow or find nothing. Disable it when the trackers have indexers of their own.
 - **Per-indexer feeds** — `http://jackett:9117/api/v2.0/indexers/{name}/results/torznab/api` — one Cevarr indexer row per Jackett tracker, each with its own caps, priority, and health. Use it to prefer a site, or for one that is often slow.
 
 Cevarr asks for the categories of what it looks for, and Jackett leaves out the sites that

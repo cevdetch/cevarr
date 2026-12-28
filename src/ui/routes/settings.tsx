@@ -24,6 +24,7 @@ import {
 } from "../../core/libraries";
 import { metadataLanguageForm } from "./metadata-language";
 import { bookSettings } from "./book-settings";
+import { jackettSettings } from "./jackett-settings";
 
 /** One field per library for the category its downloads get. */
 function categoryFields(
@@ -488,7 +489,7 @@ export function indexersSettings(options: {
     )
     .join("");
 
-  return asString(
+  const list = asString(
     <article class="card">
       <div class="section-head">
         <h2 class="card__title">Indexers</h2>
@@ -610,6 +611,7 @@ export function indexersSettings(options: {
       })}
     </article>,
   );
+  return list + jackettSettings(settings, indexers);
 }
 
 export function downloadClientsSettings(

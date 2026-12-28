@@ -27,6 +27,7 @@ import { APP_SETTINGS, createSettingsService } from "./core/settings";
 import { createScheduler } from "./core/scheduler";
 import type { JobRegistry } from "./core/scheduler";
 import { indexersHealth, jobsCleanup, sessionsCleanup } from "./core/job-handlers";
+import { jackettSyncJob } from "./core/indexers/jackett-sync";
 import { LIBRARY_MODULES, libraryFor } from "./core/libraries";
 import { createCoverArt } from "./core/metadata/cover-art";
 import { createMusicBrainz } from "./core/music/client";
@@ -36,10 +37,48 @@ import { createAlbumImporter } from "./core/import/audio/album";
 import { createBookImporter } from "./core/import/books/importer";
 import { createBooksRepository } from "./core/books/repository";
 import { createMusicRepository } from "./core/music/repository";
+import type { JobDefinition } from "./core/modules";
 import { ALL_MODULES } from "./modules";
 import { downloadsRoutes } from "./modules/downloads/routes";
 import { connectModuleEvents, createEventBus } from "./core/events";
 import { withShellRoutes } from "./ui/routes";
+
+/** The scheduled jobs that run whatever modules are active. */
+const CORE_JOBS: readonly JobDefinition[] = [
+  {
+    name: "downloads.poll",
+    label: "Downloads: check progress",
+    intervalMs: 10_000,
+    handler: async (context): Promise<Record<string, unknown>> => {
+      await context.downloadsService.poll();
+      return {};
+    },
+  },
+  {
+    name: "indexers.health",
+    label: "Indexers: test connections",
+    intervalMs: 60 * 60 * 1000,
+    handler: indexersHealth,
+  },
+  {
+    name: "indexers.jackett",
+    label: "Indexers: sync from Jackett",
+    intervalMs: 24 * 60 * 60 * 1000,
+    handler: jackettSyncJob,
+  },
+  {
+    name: "sessions.cleanup",
+    label: "Sign-ins: remove expired sessions",
+    intervalMs: 60 * 60 * 1000,
+    handler: sessionsCleanup,
+  },
+  {
+    name: "jobs.cleanup",
+    label: "Jobs: remove old run records",
+    intervalMs: 24 * 60 * 60 * 1000,
+    handler: jobsCleanup,
+  },
+];
 
 export interface CreateCevarrAppDeps {
   readonly config: AppConfig;
@@ -264,36 +303,9 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   connectModuleEvents({ bus: eventBus, modules: registry.modules, context: moduleContext });
 
   const scheduler = createScheduler({ db, logger });
-  for (const job of registry.jobs) {
+  for (const job of [...registry.jobs, ...CORE_JOBS]) {
     scheduler.register(job);
   }
-  scheduler.register({
-    name: "downloads.poll",
-    label: "Downloads: check progress",
-    intervalMs: 10_000,
-    handler: async (context): Promise<Record<string, unknown>> => {
-      await context.downloadsService.poll();
-      return {};
-    },
-  });
-  scheduler.register({
-    name: "indexers.health",
-    label: "Indexers: test connections",
-    intervalMs: 60 * 60 * 1000,
-    handler: indexersHealth,
-  });
-  scheduler.register({
-    name: "sessions.cleanup",
-    label: "Sign-ins: remove expired sessions",
-    intervalMs: 60 * 60 * 1000,
-    handler: sessionsCleanup,
-  });
-  scheduler.register({
-    name: "jobs.cleanup",
-    label: "Jobs: remove old run records",
-    intervalMs: 24 * 60 * 60 * 1000,
-    handler: jobsCleanup,
-  });
 
   app.use(
     withShellRoutes(app, {
