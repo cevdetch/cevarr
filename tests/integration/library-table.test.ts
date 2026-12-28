@@ -131,7 +131,7 @@ function seedItem(db: Database, module: "tv" | "movies"): number {
   }).id;
 }
 
-/* Tiny table-shape helpers over raw HTML (Bun 1.4.x ships no DOMParser). */
+/* Tiny table-shape helpers over raw HTML (Bun ships no DOMParser). */
 
 function splitOuterTags(html: string, tag: string): string[] {
   const openTag = new RegExp(`<${tag}[\\s>]`, "iu");
@@ -176,7 +176,7 @@ function stripTags(html: string): string {
   return html.replaceAll(/<[^>]*>/gu, "");
 }
 
-/** Assert header/body cell counts line up (no DOMParser in Bun 1.4.x). */
+/** Assert header/body cell counts line up (Bun ships no DOMParser). */
 function tableShape(html: string): { headerCells: number; bodyCellMismatches: number }[] {
   const shapes: { headerCells: number; bodyCellMismatches: number }[] = [];
   const tables = splitOuterTags(html, "table");
