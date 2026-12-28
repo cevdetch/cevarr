@@ -1,7 +1,7 @@
 /* eslint-disable import/max-dependencies -- the settings page shows every core area */
 import type { SilentClient } from "../../core/downloads/client-health";
 import { silentClientWords } from "../client-notice";
-import { TMDB_NOTICE, tvdbCredit } from "../credits";
+import { openSubtitlesCredit, TMDB_NOTICE, tvdbCredit } from "../credits";
 import type { Database } from "bun:sqlite";
 import type { Backups } from "../../core/backups";
 import type { Restore } from "../../core/restore";
@@ -1896,6 +1896,7 @@ export function aboutSettings(settings: SettingsService): string {
         </a>
       </p>
       {tvdbCredit("With a TheTVDB key, episode numbers are")}
+      {openSubtitlesCredit()}
       <div class="facts mt-4">
         <span class="facts__label">TMDB key</span>
         <span class="facts__value mono">

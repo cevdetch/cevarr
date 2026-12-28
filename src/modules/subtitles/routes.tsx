@@ -76,14 +76,9 @@ function saveSettings(settings: SettingsService, form: Form): boolean {
   settings.set(SETTING_KEYS.gestdown, String(formValue(form, "gestdown") === "true"));
   settings.set(SETTING_KEYS.subf2m, String(formValue(form, "subf2m") === "true"));
   settings.set(SETTING_KEYS.username, formValue(form, "username")?.trim() ?? "");
-  for (const [field, key] of [
-    ["password", SETTING_KEYS.password],
-    ["apiKey", SETTING_KEYS.apiKey],
-  ] as const) {
-    const value = formValue(form, field) ?? "";
-    if (value !== "") {
-      settings.set(key, field === "apiKey" ? value.trim() : value);
-    }
+  const password = formValue(form, "password") ?? "";
+  if (password !== "") {
+    settings.set(SETTING_KEYS.password, password);
   }
   return true;
 }
@@ -167,7 +162,6 @@ export function subtitlesRoutes(context: ModuleContext, service: SubtitleService
             settings: service.settings(),
             username: settings.get(SETTING_KEYS.username) ?? "",
             maskedPassword: settings.mask(SETTING_KEYS.password) ?? null,
-            maskedApiKey: settings.mask(SETTING_KEYS.apiKey) ?? null,
             gestdown: isGestdownEnabled(settings),
             subf2m: isSubf2mEnabled(settings),
             release: isReleaseEnabled(settings),

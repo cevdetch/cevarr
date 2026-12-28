@@ -246,12 +246,12 @@ Open Library receives the titles and author names you type, the ids of the books
 
 The subtitles module puts subtitle files beside the videos of the movie and TV libraries, from [Gestdown](https://api.gestdown.info), [Subf2m](https://subf2m.co) and [OpenSubtitles](https://www.opensubtitles.com), and from the files that come with a download. It does nothing until languages are chosen.
 
-| Source                | Media             | Needs                                  |
-| --------------------- | ----------------- | -------------------------------------- |
-| Files in the download | Movies and series | Nothing; on by default                 |
-| OpenSubtitles         | Movies and series | Your own account and API key; optional |
-| Gestdown              | Series            | Nothing; on by default                 |
-| Subf2m                | Movies and series | Nothing; on by default                 |
+| Source                | Media             | Needs                      |
+| --------------------- | ----------------- | -------------------------- |
+| Files in the download | Movies and series | Nothing; on by default     |
+| OpenSubtitles         | Movies and series | Your own account; optional |
+| Gestdown              | Series            | Nothing; on by default     |
+| Subf2m                | Movies and series | Nothing; on by default     |
 
 Gestdown and Subf2m are unofficial community sites that can change or stop at any time. A source that answers with a challenge or a refusal is paused, and the overview says so.
 
@@ -270,7 +270,7 @@ Under Subtitles → Subtitle settings:
 | Count subtitles inside the video | Text tracks in Matroska and WebM files count as present. On by default; MP4 is not read. |
 | Minimum match                    | For automatic downloads: this exact file, the same source (default), or any release.     |
 | Sources                          | A switch each for Files in the download, Gestdown and Subf2m.                            |
-| Account                          | Optional: your OpenSubtitles username, password, and API key, with its download quota.   |
+| Account                          | Optional: your OpenSubtitles username and password, with its download quota.             |
 
 Videos are searched after each import and every six hours. Each video's page lists what it has and lets you search, download, replace or block a subtitle, or exclude the title. A file that Cevarr did not write, or that changed since it did, is never overwritten or removed.
 
@@ -278,7 +278,7 @@ If a download gives no subtitle, automatic searches skip that file for seven day
 
 ### What is sent to OpenSubtitles
 
-A search sends the title's TMDB id, the season and episode numbers of an episode, the wanted languages, and a hash of the video file. A title without a TMDB id is searched by the hash and the languages alone, and only exact-file matches are taken. Signing in sends the account and API key, and requests carry Cevarr's name and version.
+A search sends the title's TMDB id, the season and episode numbers of an episode, the wanted languages, and a hash of the video file. A title without a TMDB id is searched by the hash and the languages alone, and only exact-file matches are taken. Signing in sends the account, and requests carry Cevarr's name, version and application key.
 
 ### What is sent to Gestdown
 
@@ -380,6 +380,8 @@ If `cevarr.config.json` is lost too, take it from the backup before starting: `s
 Metadata and artwork of movies and series come from [TMDB](https://www.themoviedb.org/). This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB. See the [TMDB terms of use](https://www.themoviedb.org/api-terms-of-use).
 
 With a TheTVDB key, episode numbers are provided by [TheTVDB](https://thetvdb.com/). Please consider adding missing information or [subscribing](https://thetvdb.com/subscribe). It needs an [API key](https://thetvdb.com/api-information) and the PIN of a subscription.
+
+Subtitles provided by [OpenSubtitles.com](https://opensubtitles.com), for those who sign in with an account there.
 
 The keys are masked in the UI.
 

@@ -171,7 +171,7 @@ function assignedBase(value: unknown): string | null {
 }
 
 function isConfigured(account: Account): boolean {
-  return account.username !== "" && account.password !== "" && account.apiKey !== "";
+  return account.username !== "" && account.password !== "";
 }
 
 export function createOpenSubtitlesClient(
@@ -196,7 +196,7 @@ export function createOpenSubtitlesClient(
    */
   function currentAccount(): Account {
     const credentials = options.credentials();
-    const key = JSON.stringify([credentials.username, credentials.password, credentials.apiKey]);
+    const key = JSON.stringify([credentials.username, credentials.password]);
     if (key !== accountKey) {
       accountKey = key;
       session = null;
@@ -243,7 +243,7 @@ export function createOpenSubtitlesClient(
   ): SubtitleProviderError {
     const { status } = response;
     if (status === 401 || status === 403) {
-      const reason = `OpenSubtitles rejected the account or the API key (${status})`;
+      const reason = `OpenSubtitles rejected the account or Cevarr's key (${status})`;
       // An answer for settings that have since changed parks nothing.
       if (account.key !== accountKey) {
         return new SubtitleProviderError("credentials", reason);
@@ -277,7 +277,7 @@ export function createOpenSubtitlesClient(
   /** The parsed JSON answer, or null for an expired token the caller allowed for. */
   async function callApi(request: ApiRequest): Promise<Record<string, unknown> | null> {
     const headers: Record<string, string> = {
-      "Api-Key": request.account.apiKey,
+      "Api-Key": options.apiKey,
       "User-Agent": userAgent,
       Accept: "application/json",
     };

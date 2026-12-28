@@ -51,6 +51,7 @@ describe("credits", () => {
       "This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.",
     );
     expect(html).toContain('href="https://thetvdb.com/"');
+    expect(html).toContain('href="https://opensubtitles.com"');
   });
 
   test("Cevarr serves the logo itself", async () => {

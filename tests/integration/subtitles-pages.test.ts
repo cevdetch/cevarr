@@ -89,7 +89,6 @@ describe("subtitle pages", () => {
       onlyFirst: "true",
       username: "someone",
       password: "hunter2",
-      apiKey: "key-012",
     });
     const html = await text(pages.send("/subtitles/settings"));
 
@@ -100,7 +99,7 @@ describe("subtitle pages", () => {
     ]);
     expect(html).toContain("someone");
     expect(html).not.toContain("hunter2");
-    expect(html).not.toContain("key-012");
+    expect(html).not.toContain("API key");
   });
 
   test("a language and variant listed twice is refused", async () => {
@@ -144,6 +143,24 @@ describe("subtitle pages", () => {
     expect(missing).toContain("Arrival");
     expect(missing).toContain("German");
     expect(history).toContain("Arrival");
+  });
+
+  test("OpenSubtitles is credited where it is searched, once an account is set", async () => {
+    const pages = bootPages();
+    pages.wishLanguages("en");
+    const itemId = pages.addMovie("Arrival");
+    await pages.importVideo(itemId);
+    const urls = ["/subtitles", `/subtitles/files/${String(videoOf(pages.db, itemId).id)}`];
+    const read = async (): Promise<string[]> =>
+      Promise.all(urls.map(async (url) => text(pages.send(url))));
+    const credit = 'href="https://opensubtitles.com"';
+
+    const signedIn = await read();
+    pages.provider.status = { status: "notConfigured", remaining: null };
+    const signedOut = await read();
+
+    expect(signedIn.map((html) => html.includes(credit))).toEqual([true, true]);
+    expect(signedOut.map((html) => html.includes(credit))).toEqual([false, false]);
   });
 
   test("escapes titles and what the provider sends", async () => {

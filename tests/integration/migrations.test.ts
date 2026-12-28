@@ -86,14 +86,15 @@ describe("runMigrations", () => {
       "core:23:books",
       "core:24:book_quality_profiles",
       "core:25:book_work_titles",
+      "core:26:drop_opensubtitles_key",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(25);
+    expect(firstRun).toHaveLength(26);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(25);
+    expect(migrationCount(db)).toBe(26);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);
@@ -121,6 +122,25 @@ describe("runMigrations", () => {
     expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     db.run("DELETE FROM items WHERE id = 9");
     expect(db.query("SELECT * FROM search_outcomes").all()).toEqual([]);
+  });
+
+  test("deletes a saved OpenSubtitles key and keeps the account", () => {
+    const { db } = tempDatabase();
+    const migrations = loadCoreMigrations();
+    runMigrations(
+      db,
+      migrations.filter((migration) => migration.version < 26),
+    );
+    db.run("DELETE FROM settings");
+    db.run(
+      "INSERT INTO settings (key, value, updated_at) VALUES ('subtitles.openSubtitles.apiKey', 'a', ''), ('subtitles.openSubtitles.username', 'b', '')",
+    );
+
+    runMigrations(db, migrations);
+
+    expect(db.query("SELECT key FROM settings").all()).toEqual([
+      { key: "subtitles.openSubtitles.username" },
+    ]);
   });
 
   test("keeps profiles, their scores and the items that use them for other libraries", () => {

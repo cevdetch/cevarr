@@ -20,3 +20,15 @@ export function tvdbCredit(lead: string): string {
     </p>,
   );
 }
+
+/** What OpenSubtitles asks for where subtitles are searched or picked, in its terms for integrators. */
+export function openSubtitlesCredit(): string {
+  return asString(
+    <p class="text-muted">
+      Subtitles provided by{" "}
+      <a href="https://opensubtitles.com" rel="noreferrer noopener">
+        OpenSubtitles.com
+      </a>
+    </p>,
+  );
+}
