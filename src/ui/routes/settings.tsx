@@ -1,6 +1,7 @@
 /* eslint-disable import/max-dependencies -- the settings page shows every core area */
 import type { SilentClient } from "../../core/downloads/client-health";
 import { silentClientWords } from "../client-notice";
+import { TMDB_NOTICE, tvdbCredit } from "../credits";
 import type { Database } from "bun:sqlite";
 import type { Backups } from "../../core/backups";
 import type { Restore } from "../../core/restore";
@@ -248,9 +249,17 @@ function metadataSettings(
       <h3 class="card__title mt-4">TheTVDB (numbering overlay)</h3>
       <p class="text-muted">
         Optional. When set, Cevarr maps TheTVDB episode numbering onto your TMDB library so releases
-        named with TVDB numbers land on the right episodes. Get a free key and PIN at thetvdb.com.
-        Maps are fetched when a series is added or refreshed; new series pick them up automatically,
-        existing ones on their next metadata refresh.
+        named with TVDB numbers land on the right episodes. It needs an{" "}
+        <a href="https://thetvdb.com/api-information" rel="noreferrer noopener">
+          API key
+        </a>{" "}
+        and the PIN of a{" "}
+        <a href="https://thetvdb.com/subscribe" rel="noreferrer noopener">
+          TheTVDB subscription
+        </a>
+        , which is paid yearly or earned by adding data there. Maps are fetched when a series is
+        added or refreshed; new series pick them up automatically, existing ones on their next
+        metadata refresh.
       </p>
       <form method="post" action="/settings" class="form mt-4">
         <input type="hidden" name="key" value="metadata.tvdbApiKey" />
@@ -280,7 +289,7 @@ function metadataSettings(
             autocomplete="off"
             placeholder="Paste your TheTVDB API key"
           />
-          <p class="form__hint">Leave blank to keep the current key. Get a key from thetvdb.com.</p>
+          <p class="form__hint">Leave blank to keep the current key.</p>
         </div>
         <div class="form__actions">
           <button type="submit" class="button button--primary">
@@ -354,10 +363,7 @@ function metadataSettings(
         </div>
       </form>
       {modules.some(({ id }) => id === "books") ? bookSettings(settings) : undefined}
-      <p class="form__hint mt-4">
-        Metadata is provided by TMDB. This product uses the TMDB API but is not endorsed or
-        certified by TMDB.
-      </p>
+      <p class="form__hint mt-4">Metadata is provided by TMDB. {TMDB_NOTICE}</p>
     </article>,
   );
 }
@@ -1867,9 +1873,17 @@ export function aboutSettings(settings: SettingsService): string {
         sends releases to a download client, and files the results into your library.
       </p>
       <h3 class="card__title mt-4">Metadata</h3>
+      <p>
+        <img
+          class="credits__logo"
+          src="/img/tmdb.svg"
+          alt="The Movie Database (TMDB)"
+          width="489"
+          height="35"
+        />
+      </p>
       <p class="text-muted">
-        Metadata and artwork come from TMDB. This product uses the TMDB API but is not endorsed or
-        certified by TMDB.
+        Metadata and artwork of movies and series come from TMDB. {TMDB_NOTICE}
       </p>
       <p>
         <a href="https://www.themoviedb.org/" rel="noreferrer noopener">
@@ -1877,10 +1891,11 @@ export function aboutSettings(settings: SettingsService): string {
         </a>
       </p>
       <p>
-        <a href="https://developer.themoviedb.org/docs/terms-of-use" rel="noreferrer noopener">
+        <a href="https://www.themoviedb.org/api-terms-of-use" rel="noreferrer noopener">
           TMDB terms of use
         </a>
       </p>
+      {tvdbCredit("With a TheTVDB key, episode numbers are")}
       <div class="facts mt-4">
         <span class="facts__label">TMDB key</span>
         <span class="facts__value mono">

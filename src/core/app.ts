@@ -69,7 +69,7 @@ interface RequestLog {
 }
 
 const PUBLIC_PATHS = new Set(["/health", "/setup", "/login", "/favicon.ico"]);
-const PUBLIC_PREFIXES = ["/css/", "/js/"];
+const PUBLIC_PREFIXES = ["/css/", "/js/", "/img/"];
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const CSRF_EXEMPT_PATHS = new Set(["/setup", "/login", "/health"]);
 
@@ -151,6 +151,8 @@ export function createApp(deps: AppDependencies): AnyElysia {
       .get("/css/*", async ({ params }) => staticFileResponse(publicDir, `css/${params["*"]}`))
       // eslint-disable-next-line eslint/require-await -- returns a promise; no await needed
       .get("/js/*", async ({ params }) => staticFileResponse(publicDir, `js/${params["*"]}`))
+      // eslint-disable-next-line eslint/require-await -- returns a promise; no await needed
+      .get("/img/*", async ({ params }) => staticFileResponse(publicDir, `img/${params["*"]}`))
       // eslint-disable-next-line eslint/require-await -- returns a promise; no await needed
       .get("/favicon.ico", async () => staticFileResponse(publicDir, "favicon.svg"));
     app = app.use(staticRoutes);
