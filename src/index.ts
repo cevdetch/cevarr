@@ -9,9 +9,9 @@ import {
   loadMigrations,
   migrationKey,
   openDatabase,
-  runMigrations,
 } from "./core";
 import type { LogFields, Logger } from "./core";
+import { createBackups, migrateSafely } from "./core/backups";
 import { createCevarrApp } from "./create-app";
 import { stopAudiobookshelf } from "./modules/audiobookshelf";
 import { stopJellyfin } from "./modules/jellyfin";
@@ -74,7 +74,11 @@ function run(): void {
   }
 
   try {
-    const applied = runMigrations(db, [...loadMigrations("core", CORE_MIGRATIONS_DIR)]);
+    const migrations = loadMigrations("core", CORE_MIGRATIONS_DIR);
+    const { applied, backup } = migrateSafely(db, migrations, createBackups({ db, config }));
+    if (backup !== null) {
+      logger.info("backup made before updating the database", { name: backup.name });
+    }
     if (applied.length > 0) {
       logger.info("migrations applied", {
         migrations: applied.map((migration) => migrationKey(migration)),

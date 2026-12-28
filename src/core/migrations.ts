@@ -114,15 +114,13 @@ export function loadMigrations(scope: string, directory: string): Migration[] {
   return migrations.toSorted(compareMigrations);
 }
 
-export function runMigrations(
+/** The migrations still to run, in order; `inUse` when others ran before. */
+export function pendingMigrations(
   db: Readonly<Database>,
   migrations: readonly Migration[],
-  options: RunMigrationsOptions = {},
-): Migration[] {
+): { readonly pending: readonly Migration[]; readonly inUse: boolean } {
   db.run(SCHEMA_MIGRATIONS_SQL);
 
-  const ordered = orderMigrations(migrations);
-  const now = options.now ?? defaultNow;
   const applied = new Set<string>();
 
   const rows = db
@@ -131,14 +129,22 @@ export function runMigrations(
   for (const row of rows) {
     applied.add(migrationKey(row));
   }
+  return {
+    pending: orderMigrations(migrations).filter(
+      (migration) => !applied.has(migrationKey(migration)),
+    ),
+    inUse: applied.size > 0,
+  };
+}
 
+export function runMigrations(
+  db: Readonly<Database>,
+  migrations: readonly Migration[],
+  options: RunMigrationsOptions = {},
+): Migration[] {
+  const now = options.now ?? defaultNow;
   const newlyApplied: Migration[] = [];
-  for (const migration of ordered) {
-    const key = migrationKey(migration);
-    if (applied.has(key)) {
-      continue;
-    }
-
+  for (const migration of pendingMigrations(db, migrations).pending) {
     const apply = db.transaction((): void => {
       db.run(migration.sql);
       db.query<unknown, [string, number, string, string]>(

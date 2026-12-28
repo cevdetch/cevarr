@@ -4,6 +4,7 @@ import type { TrustedProxies } from "../../core/auth/client-address";
 import type { DownloadService } from "../../core/downloads/service";
 import type { AnyElysia, Elysia } from "elysia";
 import type { Database } from "bun:sqlite";
+import type { Backups } from "../../core/backups";
 import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
 import { isMetadataLanguage } from "../../core/metadata/languages";
@@ -79,6 +80,7 @@ export interface SettingsRoutesDeps {
   readonly settings: SettingsService;
   readonly modules?: readonly ModuleManifest[];
   readonly jobs?: JobsBridge;
+  readonly backups?: Backups;
   readonly downloadsService: Pick<DownloadService, "silentClients">;
 }
 
@@ -326,6 +328,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         modules: deps.modules ?? [],
         db: deps.db,
         jobs: deps.jobs,
+        backups: deps.backups,
         logger: deps.logger,
         silent: deps.downloadsService.silentClients(),
         page: Number(url.searchParams.get("page") ?? "1"),

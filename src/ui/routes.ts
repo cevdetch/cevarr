@@ -3,6 +3,7 @@ import type { DownloadService } from "../core/downloads/service";
 import type { AnyElysia, Elysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { TrustedProxies } from "../core/auth/client-address";
+import type { Backups } from "../core/backups";
 import { readCoreSettings } from "../core/core-settings";
 import type { Logger } from "../core/logging";
 import type { ModuleManifest, NavEntry } from "../core/modules";
@@ -13,6 +14,7 @@ import { todayIn } from "../core/day";
 import { registerModuleNavigation } from "./layout";
 import { errorPage, page } from "./routes/responses";
 import { withAccountRoutes } from "./routes/account-routes";
+import { withBackupRoutes } from "./routes/backup-routes";
 import { calendarControls, monthView, weekRange, weekView } from "./routes/calendar";
 import type { CalendarContext } from "./routes/calendar";
 import { dashboardPage } from "./routes/dashboard";
@@ -37,6 +39,7 @@ export interface ShellRoutesDeps {
   readonly nav?: readonly NavEntry[];
   readonly modules?: readonly ModuleManifest[];
   readonly jobs?: JobsBridge;
+  readonly backups?: Backups;
   /** What searching from the wanted page needs; without it the page offers no bulk search. */
   readonly search?: SearchAndGrabDeps;
 }
@@ -136,6 +139,9 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
 
   const withSearch = withSearchRoutes(shell, deps);
   const withSettings = withSettingsRoutes(withSearch, deps);
-  const withUndo = withUndoRoutes(withAccountRoutes(withSettings, deps), deps);
+  const withUndo = withUndoRoutes(
+    withBackupRoutes(withAccountRoutes(withSettings, deps), deps),
+    deps,
+  );
   return withWantedRoutes(withScanRoutes(withUndo, deps), deps);
 }

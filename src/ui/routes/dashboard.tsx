@@ -10,6 +10,7 @@ import {
 } from "../client-notice";
 import { todayIn } from "../../core/day";
 import type { Database } from "bun:sqlite";
+import { dailyBackupError } from "../../core/backups";
 import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
@@ -337,6 +338,16 @@ export function dashboardPage(options: DashboardPageOptions): string {
       message: indexerMessage(indexer),
       href: "/settings?section=indexers",
       action: "Open indexers",
+    });
+  }
+  const backupError = dailyBackupError(deps.db);
+  if (backupError !== null) {
+    problems.push({
+      status: "failed",
+      label: "Failed",
+      message: `The daily backup failed: ${backupError}`,
+      href: "/settings?section=backups",
+      action: "Open backups",
     });
   }
 

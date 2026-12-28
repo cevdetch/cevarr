@@ -24,6 +24,7 @@ import type { AppConfig, ImportPipeline, Logger } from "./core";
 import { createAuthService } from "./core/auth/auth";
 import { withAuthRoutes } from "./core/auth/routes";
 import { APP_SETTINGS, createSettingsService } from "./core/settings";
+import { createBackups, dailyBackupJob } from "./core/backups";
 import { createScheduler } from "./core/scheduler";
 import type { JobRegistry } from "./core/scheduler";
 import { indexersHealth, jobsCleanup, sessionsCleanup } from "./core/job-handlers";
@@ -78,6 +79,7 @@ const CORE_JOBS: readonly JobDefinition[] = [
     intervalMs: 24 * 60 * 60 * 1000,
     handler: jobsCleanup,
   },
+  dailyBackupJob,
 ];
 
 export interface CreateCevarrAppDeps {
@@ -319,6 +321,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       nav: registry.nav,
       modules: registry.modules,
       search: moduleContext,
+      backups: createBackups({ db, config }),
       jobs: {
         list: () =>
           scheduler.list().map((job) => ({

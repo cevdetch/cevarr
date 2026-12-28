@@ -2,6 +2,7 @@
 import type { SilentClient } from "../../core/downloads/client-health";
 import { silentClientWords } from "../client-notice";
 import type { Database } from "bun:sqlite";
+import type { Backups } from "../../core/backups";
 import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
@@ -24,6 +25,7 @@ import {
 } from "../../core/libraries";
 import { metadataLanguageForm } from "./metadata-language";
 import { accountSettings } from "./account-settings";
+import { backupSettings } from "./backup-settings";
 import { bookSettings } from "./book-settings";
 import { jackettSettings } from "./jackett-settings";
 
@@ -79,6 +81,7 @@ const SECTIONS = [
   { id: "download-clients", label: "Download clients", group: "Delivery" },
   { id: "general", label: "General", group: "System" },
   { id: "account", label: "Account", group: "System" },
+  { id: "backups", label: "Backups", group: "System" },
   { id: "metadata", label: "Metadata", group: "System" },
   { id: "jobs", label: "Jobs", group: "System" },
   { id: "blocklist", label: "Blocked releases", group: "System" },
@@ -1897,6 +1900,7 @@ function settingsSection(options: {
   readonly modules: readonly ModuleManifest[];
   readonly db: Database;
   readonly jobs?: JobsBridge;
+  readonly backups?: Backups;
   readonly logger: Logger;
   readonly silent: readonly SilentClient[];
   /** The page of a section that has a long list. */
@@ -1909,6 +1913,9 @@ function settingsSection(options: {
     }
     case "account": {
       return accountSettings(options.attempt?.error);
+    }
+    case "backups": {
+      return backupSettings(options.backups, readCoreSettings(options.settings).timezone);
     }
     case "metadata": {
       return metadataSettings(options.settings, options.modules);
@@ -1956,18 +1963,17 @@ export function settingsPage(options: {
   readonly modules: readonly ModuleManifest[];
   readonly db: Database;
   readonly jobs?: JobsBridge;
+  readonly backups?: Backups;
   readonly logger: Logger;
   readonly silent: readonly SilentClient[];
   readonly page?: number;
   readonly attempt?: AddAttempt;
 }): string {
-  const { section, settings, modules, db, jobs, logger, silent, page, attempt } = options;
+  const { section } = options;
   return asString(
     <div class="settings">
       {sectionNav(section)}
-      <div class="settings__panel">
-        {settingsSection({ section, settings, modules, db, jobs, logger, silent, page, attempt })}
-      </div>
+      <div class="settings__panel">{settingsSection(options)}</div>
     </div>,
   );
 }
