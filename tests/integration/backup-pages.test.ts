@@ -20,7 +20,8 @@ afterEach(async () => {
 interface Admin {
   readonly folder: string;
   readonly get: (url: string) => Promise<Response>;
-  readonly post: (url: string) => Promise<Response>;
+  readonly post: (url: string, body?: FormData) => Promise<Response>;
+  readonly csrfToken: string;
   readonly anonymous: (url: string) => Promise<Response>;
 }
 
@@ -55,8 +56,14 @@ async function bootApp(): Promise<Admin> {
   return {
     folder: path.join(directory, "backups"),
     get: async (url) => send(url, { headers }),
-    post: async (url) =>
-      send(url, { method: "POST", headers: { ...headers, "x-csrf-token": session.csrfToken } }),
+    post: async (url, body) =>
+      send(url, {
+        method: "POST",
+        // A form with a body brings the token along, as from the browser.
+        headers: body === undefined ? { ...headers, "x-csrf-token": session.csrfToken } : headers,
+        body,
+      }),
+    csrfToken: session.csrfToken,
     anonymous: async (url) => send(url, {}),
   };
 }
@@ -112,5 +119,40 @@ describe("backups in Settings", () => {
     await post("/settings/jobs/backups.daily/run");
     const worked = await get("/");
     expect(await worked.text()).not.toContain("The daily backup failed:");
+  });
+
+  test("one can be chosen or uploaded to restore, and cancelled", async () => {
+    const { folder, get, post, csrfToken } = await bootApp();
+    const waits = async (): Promise<boolean> => {
+      const page = await get("/settings?section=backups");
+      const html = await page.text();
+      return html.includes("A backup waits to be restored");
+    };
+    await post("/settings/backups");
+    const [name = ""] = readdirSync(folder);
+    expect(await waits()).toBe(false);
+
+    await post(`/settings/backups/${name}/restore`);
+    expect(await waits()).toBe(true);
+    await post("/settings/backups/cancel-restore");
+    expect(await waits()).toBe(false);
+
+    const form = new FormData();
+    const bytes = await Bun.file(path.join(folder, name)).bytes();
+    form.set("backup", new File([bytes], "mine.db"));
+    const forged = await post("/settings/backups/upload", form);
+    expect(forged.status).toBe(403);
+    expect(await waits()).toBe(false);
+
+    form.set("csrf_token", csrfToken);
+    await post("/settings/backups/upload", form);
+    expect(await waits()).toBe(true);
+    await post("/settings/backups/cancel-restore");
+
+    form.set("backup", new File(["no backup"], "mine.db"));
+    await post("/settings/backups/upload", form);
+    expect(await waits()).toBe(false);
+    const unknown = await post("/settings/backups/cevarr.db/restore");
+    expect(unknown.status).toBe(404);
   });
 });

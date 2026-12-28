@@ -3,6 +3,7 @@ import type { SilentClient } from "../../core/downloads/client-health";
 import { silentClientWords } from "../client-notice";
 import type { Database } from "bun:sqlite";
 import type { Backups } from "../../core/backups";
+import type { Restore } from "../../core/restore";
 import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
@@ -1901,6 +1902,7 @@ function settingsSection(options: {
   readonly db: Database;
   readonly jobs?: JobsBridge;
   readonly backups?: Backups;
+  readonly restore?: Restore;
   readonly logger: Logger;
   readonly silent: readonly SilentClient[];
   /** The page of a section that has a long list. */
@@ -1915,7 +1917,7 @@ function settingsSection(options: {
       return accountSettings(options.attempt?.error);
     }
     case "backups": {
-      return backupSettings(options.backups, readCoreSettings(options.settings).timezone);
+      return backupSettings(options, readCoreSettings(options.settings).timezone);
     }
     case "metadata": {
       return metadataSettings(options.settings, options.modules);
@@ -1964,6 +1966,7 @@ export function settingsPage(options: {
   readonly db: Database;
   readonly jobs?: JobsBridge;
   readonly backups?: Backups;
+  readonly restore?: Restore;
   readonly logger: Logger;
   readonly silent: readonly SilentClient[];
   readonly page?: number;

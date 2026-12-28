@@ -39,10 +39,13 @@ import { createBookImporter } from "./core/import/books/importer";
 import { createBooksRepository } from "./core/books/repository";
 import { createMusicRepository } from "./core/music/repository";
 import type { JobDefinition } from "./core/modules";
+import { createRestore } from "./core/restore";
 import { ALL_MODULES } from "./modules";
 import { downloadsRoutes } from "./modules/downloads/routes";
 import { connectModuleEvents, createEventBus } from "./core/events";
 import { withShellRoutes } from "./ui/routes";
+
+const moduleIds = ALL_MODULES.map((manifest) => manifest.id);
 
 /** The scheduled jobs that run whatever modules are active. */
 const CORE_JOBS: readonly JobDefinition[] = [
@@ -322,6 +325,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       modules: registry.modules,
       search: moduleContext,
       backups: createBackups({ db, config }),
+      restore: createRestore({ db, config, moduleIds }),
       jobs: {
         list: () =>
           scheduler.list().map((job) => ({
