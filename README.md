@@ -2,7 +2,7 @@
 
 Self-hosted media automation that replaces the arr stack (Sonarr/Radarr/Lidarr) for a single admin.
 
-One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series, movies, music albums and books, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. Optional modules download subtitles and keep Jellyfin and Audiobookshelf up to date.
+One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series, movies, music albums and books, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. It keeps Jellyfin and Audiobookshelf up to date, and an optional module downloads subtitles.
 
 ## Stack
 
@@ -305,26 +305,31 @@ A search sends the title, the year, the season of an episode, and the wanted lan
 `$CEVARR_DATA_DIR/cevarr.config.json`:
 
 ```json
-{ "modules": ["tv", "movies", "music", "books", "subtitles", "jellyfin", "audiobookshelf"] }
+{ "modules": ["tv", "movies", "music", "books", "subtitles"] }
 ```
 
-- `modules` lists the activated module ids (`tv`, `movies`, `music`, `books`, `subtitles`, `jellyfin`, `audiobookshelf`).
+- `modules` lists the activated module ids (`tv`, `movies`, `music`, `books`, `subtitles`). `jellyfin` and `audiobookshelf` were modules once; both are still accepted and do nothing.
 - First boot with no admin serves `/setup`; setup creates the admin and writes this file.
 - Changing modules means editing this file and restarting. Settings shows activation and the restart requirement.
 
-## Jellyfin
+## Media servers
 
-The Jellyfin module has Jellyfin look at a library again as soon as Cevarr adds, replaces or removes a video or a subtitle in it, instead of after Jellyfin's own wait of a minute or its next scheduled scan.
+Under Media servers, each server has its own address, key and switch. Entering an address and a key switches it on; no restart is needed. A server that is switched off or not set up gets no requests, and its connection stays saved.
 
-1. Add `"jellyfin"` to `modules` in `$CEVARR_DATA_DIR/cevarr.config.json` and restart.
-2. In Jellyfin, create a key under Dashboard → API Keys. Such a key gives full access to Jellyfin.
-3. In Cevarr, open Jellyfin, enter the address (`http://jellyfin:8096` with `compose.yaml`) and the key, and save.
+Changes within five seconds share one scan. When a server does not answer, Cevarr tries again after a minute, then less often, up to once an hour; what is waiting is lost when Cevarr restarts.
 
-Changes within five seconds share one refresh. When Jellyfin does not answer, Cevarr tries again after a minute, then less often, up to once an hour; what is waiting is lost when Cevarr restarts. A file under a path that no Jellyfin library has refreshes all libraries. A video that is already playing lists a new subtitle once it is started again.
+### Jellyfin
 
-## Audiobookshelf
+Cevarr has Jellyfin scan a library as soon as it adds, replaces or removes a video or a subtitle in it, instead of after Jellyfin's own wait of a minute or its next scheduled scan.
 
-The Audiobookshelf module has [Audiobookshelf](https://www.audiobookshelf.org) scan a book library again as soon as Cevarr adds, replaces or removes a file in it.
+1. In Jellyfin, create a key under Dashboard → API Keys. Such a key gives full access to Jellyfin.
+2. In Cevarr, open Media servers, enter the address (`http://jellyfin:8096` with `compose.yaml`) and the key, and save.
+
+A file under a path that no Jellyfin library has makes it scan all libraries. A video that is already playing lists a new subtitle once it is started again.
+
+### Audiobookshelf
+
+Cevarr has [Audiobookshelf](https://www.audiobookshelf.org) scan a book library as soon as it adds, replaces or removes a file in it.
 
 `compose.yaml` has an Audiobookshelf service that starts only with its profile.
 
@@ -333,12 +338,9 @@ The Audiobookshelf module has [Audiobookshelf](https://www.audiobookshelf.org) s
 3. Open http://localhost:13378 and create the root user, which is the first login.
 4. Add two libraries of type Books, one for `/media/ebooks` and one for `/media/audiobooks`. Turn on "Audiobooks only" for the audio one.
 5. Under Settings → API Keys, create a key for an active user. With an admin's key Cevarr can ask for a scan. Another user's key can do less, and Audiobookshelf then finds new files by itself.
-6. Add `"audiobookshelf"` to `modules` in `$CEVARR_DATA_DIR/cevarr.config.json` and restart.
-7. In Cevarr, open Audiobookshelf, enter the address (`http://audiobookshelf` with `compose.yaml`) and the key, and save. The page names the book libraries it found and warns about a folder that is not a root folder in Cevarr.
+6. In Cevarr, open Media servers, enter the address (`http://audiobookshelf` with `compose.yaml`) and the key, and save. The page names the book libraries it found and warns about a folder that is not a root folder in Cevarr.
 
 The two library folders are mounted read-only, so uploading and deleting files in Audiobookshelf does not work there. Think twice before removing `:ro`: as its code reads, "merge to m4b" and "embed metadata" rewrite the file in place, which would damage a torrent that still seeds it through a hardlink.
-
-Changes within five seconds share one scan. When Audiobookshelf does not answer, Cevarr tries again after a minute, then less often, up to once an hour; what is waiting is lost when Cevarr restarts.
 
 ## First-run flow
 
@@ -402,7 +404,7 @@ bun run verify     # test + typecheck + lint + format check + knip (the gate)
 ## Architecture summary
 
 - **Core**: shared services — auth, settings, scheduling, indexers, download clients, queue, history, calendar.
-- **Modules**: install-time optional feature areas. TV, movies, music, books, subtitles, Jellyfin and Audiobookshelf; each declares routes, nav, jobs, events, and settings through a typed manifest.
+- **Modules**: install-time optional feature areas. TV, movies, music, books and subtitles; each declares routes, nav, jobs, events, and settings through a typed manifest.
 - **Automation loop**: add item → search → grab → download → import → upgrade.
 - **Data**: single SQLite file; migrations are raw SQL, applied per `(scope, version)`, idempotent and additive.
 

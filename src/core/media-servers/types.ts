@@ -48,13 +48,16 @@ export interface MediaServerClient {
 export interface MediaServerAdapter {
   readonly id: string;
   readonly name: string;
-  /** What the admin reads after saving the connection. */
-  readonly messages: {
-    /** The address or the key is empty. */
-    readonly incomplete: string;
-    readonly connected: (version: string | null, libraryNames: readonly string[]) => string;
-    readonly notConnected: (reason: string) => string;
-  };
+  /** What its libraries are called in messages. */
+  readonly libraryWord: "libraries" | "book libraries";
+  /** The files it shows, as in "adds, replaces or removes …". */
+  readonly files: string;
+  /** Its address in the Docker network of compose.yaml. */
+  readonly exampleAddress: string;
+  /** Where the admin creates a key. */
+  readonly keyHint: string;
+  /** Whether the text can be a key; anything else could break out of the header. */
+  readonly isApiKey: (value: string) => boolean;
   /**
    * What to scan for a file that is in none of its libraries: all of them, as the
    * server may see it under another path, or none, as it may be of another kind.

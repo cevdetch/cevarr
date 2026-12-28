@@ -23,6 +23,13 @@ import {
 import type { AppConfig, ImportPipeline, Logger } from "./core";
 import { createAuthService } from "./core/auth/auth";
 import { withAuthRoutes } from "./core/auth/routes";
+import { createMediaServers } from "./core/media-servers/servers";
+import type { MediaServers } from "./core/media-servers/servers";
+import {
+  adoptFormerModules,
+  FORMER_MODULE_IDS,
+  MEDIA_SERVER_SETTINGS,
+} from "./core/media-servers/settings";
 import { APP_SETTINGS, createSettingsService } from "./core/settings";
 import { createBackups, dailyBackupJob } from "./core/backups";
 import { createScheduler } from "./core/scheduler";
@@ -41,11 +48,12 @@ import { createMusicRepository } from "./core/music/repository";
 import type { JobDefinition } from "./core/modules";
 import { createRestore } from "./core/restore";
 import { ALL_MODULES } from "./modules";
+import { mediaServerRoutes } from "./ui/routes/media-server-routes";
 import { downloadsRoutes } from "./modules/downloads/routes";
 import { connectModuleEvents, createEventBus } from "./core/events";
 import { withShellRoutes } from "./ui/routes";
 
-const moduleIds = ALL_MODULES.map((manifest) => manifest.id);
+const moduleIds = [...ALL_MODULES.map((manifest) => manifest.id), ...FORMER_MODULE_IDS];
 
 /** The scheduled jobs that run whatever modules are active. */
 const CORE_JOBS: readonly JobDefinition[] = [
@@ -99,6 +107,7 @@ export interface CevarrApp {
   readonly logger: Logger;
   readonly scheduler: JobRegistry;
   readonly importPipeline: ImportPipeline;
+  readonly mediaServers: MediaServers;
 }
 
 /** "/downloads:/media": the path the download client reports, then Cevarr's own. */
@@ -125,8 +134,8 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   const activeIds =
     config.modules.length === 0 && !existsSync(config.configPath)
       ? ALL_MODULES.map((manifest) => manifest.id)
-      : config.modules;
-  const appSettings = [...APP_SETTINGS];
+      : config.modules.filter((id) => !FORMER_MODULE_IDS.includes(id));
+  const appSettings = [...APP_SETTINGS, ...MEDIA_SERVER_SETTINGS];
   const registry = createModuleRegistry({
     manifests: ALL_MODULES,
     activeIds,
@@ -308,6 +317,11 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   };
   connectModuleEvents({ bus: eventBus, modules: registry.modules, context: moduleContext });
 
+  if (existsSync(config.configPath)) {
+    adoptFormerModules(settings, config.modules);
+  }
+  const mediaServers = createMediaServers({ db, settings, logger, bus: eventBus });
+
   const scheduler = createScheduler({ db, logger });
   for (const job of [...registry.jobs, ...CORE_JOBS]) {
     scheduler.register(job);
@@ -342,6 +356,8 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     }),
   );
 
+  app.use(mediaServerRoutes({ settings }, mediaServers.list));
+
   for (const manifest of registry.modules) {
     app.use(manifest.routes(moduleContext));
   }
@@ -360,5 +376,5 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
 
   scheduler.start(moduleContext);
 
-  return { app, db, logger, scheduler, importPipeline };
+  return { app, db, logger, scheduler, importPipeline, mediaServers };
 }

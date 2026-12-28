@@ -1,5 +1,5 @@
-import { createMediaServerHttp, fields } from "../../core/media-servers/http";
-import type { MediaServerAdapter, MediaServerLibrary } from "../../core/media-servers/types";
+import { createMediaServerHttp, fields } from "./http";
+import type { MediaServerAdapter, MediaServerLibrary } from "./types";
 
 function toLibrary(value: unknown): MediaServerLibrary[] {
   const { ItemId: id, Name: name, Locations: locations } = fields(value);
@@ -20,14 +20,11 @@ function toLibrary(value: unknown): MediaServerLibrary[] {
 export const jellyfin: MediaServerAdapter = {
   id: "jellyfin",
   name: "Jellyfin",
-  messages: {
-    incomplete: "Saved. Jellyfin is not refreshed until both are set.",
-    connected: (_version, names) =>
-      names.length === 0
-        ? "Connected, but Jellyfin has no libraries yet."
-        : `Connected to Jellyfin. Libraries: ${names.join(", ")}.`,
-    notConnected: (reason) => `Saved, but not connected. ${reason}`,
-  },
+  libraryWord: "libraries",
+  files: "a video or a subtitle",
+  exampleAddress: "http://jellyfin:8096",
+  keyHint: "Create one in Jellyfin under Dashboard → API Keys.",
+  isApiKey: (value) => /^[\w-]+$/u.test(value),
   unknownFiles: "all",
   readsSubtitles: true,
   connect({ baseUrl, apiKey }, signal) {

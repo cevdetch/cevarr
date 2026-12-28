@@ -1,0 +1,88 @@
+import type { Database } from "bun:sqlite";
+import type { EventBus } from "../events";
+import { LIBRARY_MODULES } from "../libraries";
+import { createLibraryRepository } from "../library/repository";
+import type { Logger } from "../logging";
+import type { SettingsService } from "../settings";
+import { createMediaServerService } from "./service";
+import type { MediaServerService } from "./service";
+import { MEDIA_SERVERS } from "./settings";
+import type { MediaServerAdapter } from "./types";
+
+export interface MediaServer {
+  readonly adapter: MediaServerAdapter;
+  readonly service: MediaServerService;
+}
+
+export interface MediaServers {
+  readonly list: readonly MediaServer[];
+  /** Ends the waiting and the running requests, before the database closes. */
+  readonly stop: () => void;
+}
+
+/** Every media server, told through `bus` of files that are added, replaced or removed. */
+export function createMediaServers(options: {
+  readonly db: Database;
+  readonly settings: SettingsService;
+  readonly logger: Logger;
+  readonly bus: Pick<EventBus, "subscribe">;
+}): MediaServers {
+  const { db, settings, logger, bus } = options;
+  const library = createLibraryRepository(db);
+  const importFolders = (): readonly string[] =>
+    LIBRARY_MODULES.flatMap((module) =>
+      library.findRootFolders(module).map((folder) => folder.path),
+    );
+  const list = MEDIA_SERVERS.map((adapter) => ({
+    adapter,
+    service: createMediaServerService({ adapter, settings, logger, importFolders }),
+  }));
+
+  /** Asks for the paths only when a server wants them. */
+  function tell(paths: () => readonly string[], subtitles = false): void {
+    try {
+      const listening = list.filter(
+        ({ adapter, service }) => (!subtitles || adapter.readsSubtitles) && service.listens(),
+      );
+      const changed = listening.length === 0 ? [] : paths();
+      for (const { service } of listening) {
+        service.changed(changed);
+      }
+    } catch (error) {
+      logger.error("telling the media servers of a change failed", { error });
+    }
+  }
+
+  function pathsOf(mediaFileIds: readonly number[]): string[] {
+    const find = db.query<{ path: string }, [number]>("SELECT path FROM media_files WHERE id = ?");
+    return mediaFileIds.flatMap((id) => find.get(id)?.path ?? []);
+  }
+
+  bus.subscribe({
+    event: "import.finished",
+    handler: ({ mediaFileIds, removedPaths }) => {
+      tell(() => [...pathsOf(mediaFileIds), ...removedPaths]);
+    },
+  });
+  bus.subscribe({
+    event: "media.deleted",
+    handler: ({ paths }) => {
+      tell(() => paths);
+    },
+  });
+  bus.subscribe({
+    event: "subtitles.changed",
+    handler: ({ paths }) => {
+      tell(() => paths, true);
+    },
+  });
+
+  return {
+    list,
+    stop(): void {
+      for (const { service } of list) {
+        service.stop();
+      }
+    },
+  };
+}

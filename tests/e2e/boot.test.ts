@@ -146,7 +146,8 @@ describe("bun run start", () => {
   test("boots with configured modules", async () => {
     const dir = tempDir();
     const dataDir = path.join(dir, "data");
-    writeConfig(dataDir, { modules: ["tv", "movies"] });
+    // Jellyfin was a module once; a config file may still name it.
+    writeConfig(dataDir, { modules: ["tv", "movies", "jellyfin"] });
     const port = randomPort();
     const proc = startServer(dataDir, port);
 

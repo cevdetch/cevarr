@@ -7,12 +7,11 @@ import { betterFileOnDisk, BetterFilesError } from "../../src/core/import/worse-
 import { ImportWaitsError } from "../../src/core/import/audio/album";
 import { removeItem } from "../../src/core/library/removal";
 import { createLogger } from "../../src/core/logging";
-import type { ModuleContext } from "../../src/core/modules";
 import { restoreRows } from "../../src/core/removed-rows";
 import { takeSnapshot } from "../../src/core/undo";
-import { connectModuleEvents, createEventBus } from "../../src/core/events";
-import { audiobookshelfModule, stopAudiobookshelf } from "../../src/modules/audiobookshelf";
-import { AUDIOBOOKSHELF_SETTINGS, SETTING_KEYS } from "../../src/modules/audiobookshelf/settings";
+import { createEventBus } from "../../src/core/events";
+import { createMediaServers } from "../../src/core/media-servers/servers";
+import { MEDIA_SERVER_SETTINGS, mediaServerKeys } from "../../src/core/media-servers/settings";
 import { flac, m4a } from "../fixtures/audio";
 import { epub, mobi, pdf } from "../fixtures/book-files";
 import {
@@ -314,14 +313,13 @@ test("imports of both libraries reach Audiobookshelf", async () => {
     { t: ebooks, events: bus },
     { t: audiobooks, events: audioBus },
   ].map(({ t, events }) => {
-    const settings = createSettingsService(t.db, AUDIOBOOKSHELF_SETTINGS);
-    settings.set(SETTING_KEYS.baseUrl, server.url);
-    settings.set(SETTING_KEYS.apiKey, "header.payload.signature");
+    const settings = createSettingsService(t.db, MEDIA_SERVER_SETTINGS);
+    const keys = mediaServerKeys("audiobookshelf");
+    settings.set(keys.baseUrl, server.url);
+    settings.set(keys.apiKey, "header.payload.signature");
     const logger = createLogger({ level: "error", sink: discardLogLine });
-    // eslint-disable-next-line typescript/no-unsafe-type-assertion -- the module reads nothing else
-    const context = { db: t.db, logger, settings } as unknown as ModuleContext;
-    connectModuleEvents({ bus: events, modules: [audiobookshelfModule], context });
-    return t.db;
+    const servers = createMediaServers({ db: t.db, logger, settings, bus: events });
+    return servers;
   });
 
   await ebooks.importOf({ "a.epub": epub() });
@@ -331,8 +329,8 @@ test("imports of both libraries reach Audiobookshelf", async () => {
     // eslint-disable-next-line eslint/no-await-in-loop -- polling
     await Bun.sleep(100);
   }
-  for (const db of connected) {
-    stopAudiobookshelf(db);
+  for (const servers of connected) {
+    servers.stop();
   }
   await server.stop();
 
