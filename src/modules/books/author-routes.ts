@@ -1,4 +1,3 @@
-/* eslint-disable typescript/prefer-readonly-parameter-types -- the module context holds the SQLite handle */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import { Elysia } from "elysia";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart

@@ -87,10 +87,8 @@ type ReleaseSize = Pick<Release, "size" | "category" | "categories">;
  * search: the same words, title, link and indexer. Null when it is not there.
  */
 function rememberedSize(
-  // eslint-disable-next-line typescript/prefer-readonly-parameter-types -- the releases as indexers give them
   search: RememberedSearch | null,
   { releaseTitle, link, indexerId }: ChosenRelease,
-  // eslint-disable-next-line typescript/prefer-readonly-parameter-types -- the module context's store
   indexers: ItemPagesDeps["indexers"],
 ): ReleaseSize | null {
   const ids = new Map(indexers.enabled().map((row) => [row.name, row.id]));

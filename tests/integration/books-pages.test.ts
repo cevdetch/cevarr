@@ -1,5 +1,4 @@
 /* eslint-disable import/max-dependencies -- integration test composes a full app */
-/* eslint-disable typescript/prefer-readonly-parameter-types -- the test app holds the SQLite handle */
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { createBooksRepository } from "../../src/core/books/repository";

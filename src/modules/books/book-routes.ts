@@ -1,4 +1,3 @@
-/* eslint-disable typescript/prefer-readonly-parameter-types -- the module context holds the SQLite handle */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 /* eslint-disable import/max-dependencies -- the book page draws on the library, downloads and search */
 import { Elysia } from "elysia";

@@ -30,7 +30,6 @@ export interface CoverArtOptions {
 
 type Kind = "release" | "release-group";
 
-// eslint-disable-next-line typescript/prefer-readonly-parameter-types -- a body is read once
 export async function discard(response: Response): Promise<void> {
   try {
     await response.body?.cancel();
@@ -40,7 +39,6 @@ export async function discard(response: Response): Promise<void> {
 }
 
 /** The body, or null when it is larger than a cover may be. */
-// eslint-disable-next-line typescript/prefer-readonly-parameter-types -- a body is read once
 export async function readLimited(response: Response): Promise<Blob | null> {
   if (Number(response.headers.get("content-length") ?? "0") > MAX_BYTES) {
     await discard(response);

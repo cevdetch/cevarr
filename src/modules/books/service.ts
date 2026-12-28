@@ -1,4 +1,3 @@
-/* eslint-disable typescript/prefer-readonly-parameter-types -- the module context holds the SQLite handle */
 /* eslint-disable import/max-dependencies -- adding a book draws on the sources, the library, removal and search */
 import { BOOK_SOURCE, createBooksRepository } from "../../core/books/repository";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart

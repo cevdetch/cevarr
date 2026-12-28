@@ -128,7 +128,6 @@ function factsOf(books: Readonly<BooksRepository>, itemId: number): ReturnType<t
 }
 
 async function chosenFiles(
-  // eslint-disable-next-line typescript/prefer-readonly-parameter-types -- holds the database handle
   { db, books }: Readonly<BookImporterDeps>,
   { item, module, releaseTitle, confirmed = false }: Readonly<Parameters<BookImporter["plan"]>[0]>,
   files: readonly DownloadFile[],
@@ -155,7 +154,6 @@ interface Cover extends CoverRecord {
 
 /** The source's cover, else one that came with the download. A book may have none. */
 async function coverFor(
-  // eslint-disable-next-line typescript/prefer-readonly-parameter-types -- holds the database handle
   { covers, logger }: Readonly<BookImporterDeps>,
   { itemId, coverId }: { readonly itemId: number; readonly coverId: number | null },
   files: readonly DownloadFile[],
@@ -195,7 +193,6 @@ function hasUsersCover(folder: string, own: CoverRecord | null): boolean {
 
 /** The metadata and cover to write; the user's own are left alone and nothing replaces them. */
 async function sidecarsOf(
-  // eslint-disable-next-line typescript/prefer-readonly-parameter-types -- holds the database handle
   deps: Readonly<BookImporterDeps>,
   {
     item,
@@ -300,7 +297,6 @@ function tidy(
 }
 
 async function planBook(
-  // eslint-disable-next-line typescript/prefer-readonly-parameter-types -- holds the database handle
   deps: Readonly<BookImporterDeps>,
   input: Parameters<BookImporter["plan"]>[0],
 ): Promise<PlacementPlan> {
@@ -370,7 +366,6 @@ async function planBook(
   };
 }
 
-// eslint-disable-next-line typescript/prefer-readonly-parameter-types -- holds the database handle
 export function createBookImporter(deps: Readonly<BookImporterDeps>): BookImporter {
   // eslint-disable-next-line eslint/require-await -- hands planBook's promise to the caller
   return { plan: async (input): Promise<PlacementPlan> => planBook(deps, input) };

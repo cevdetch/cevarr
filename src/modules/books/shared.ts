@@ -1,4 +1,3 @@
-/* eslint-disable typescript/prefer-readonly-parameter-types -- the module context holds the SQLite handle */
 /* eslint-disable import/max-dependencies -- what the route files share */
 import type { BooksDeps } from "../../core/modules";
 import { noClientReason } from "../../core/downloads/types";

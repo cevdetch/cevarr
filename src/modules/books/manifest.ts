@@ -1,4 +1,3 @@
-/* eslint-disable typescript/prefer-readonly-parameter-types -- the module context holds the SQLite handle */
 import { BOOK_SOURCE } from "../../core/books/repository";
 import { createJobHandlers } from "../../core/job-handlers";
 import { LIBRARIES } from "../../core/libraries";

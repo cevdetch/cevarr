@@ -1,5 +1,4 @@
 /* eslint-disable import/max-dependencies -- the service is built from its parts */
-/* eslint-disable typescript/prefer-readonly-parameter-types -- the app under test holds the SQLite handle */
 import { afterEach, describe, expect, test } from "bun:test";
 
 import {

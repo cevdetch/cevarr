@@ -1,4 +1,3 @@
-/* eslint-disable typescript/prefer-readonly-parameter-types -- the module context holds the SQLite handle */
 import { BOOK_SOURCE } from "../../core/books/repository";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { AuthorRow, BookFormat } from "../../core/books/repository";
