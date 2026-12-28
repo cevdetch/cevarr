@@ -314,6 +314,13 @@ export function createDownloadRepository(db: Database): DownloadRepository {
       return this.findDownloadClient(id);
     },
 
+    hasDownloads(clientId: number): boolean {
+      return (
+        db.prepare("SELECT 1 FROM downloads WHERE download_client_id = ? LIMIT 1").get(clientId) !==
+        null
+      );
+    },
+
     deleteDownloadClient(id: number): boolean {
       reviseClient(db, id);
       const result = db.prepare("DELETE FROM download_clients WHERE id = ?").run(id);

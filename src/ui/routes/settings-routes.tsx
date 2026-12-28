@@ -767,6 +767,12 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const id = Number(params.id);
       const repository = createDownloadRepository(deps.db);
       const client = repository.findDownloadClient(id);
+      if (client !== null && repository.hasDownloads(id)) {
+        return redirectWithFlash("/settings?section=download-clients", {
+          type: "error",
+          message: `"${client.name}" was not removed, because downloads in the queue or history belong to it. Keep it disabled instead.`,
+        });
+      }
       const token =
         client === null ? undefined : registerSnapshot({ kind: "downloadClient", client });
       const removed = repository.deleteDownloadClient(id);
