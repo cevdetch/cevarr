@@ -24,6 +24,8 @@ export const APP_SETTINGS: readonly SettingDefinition[] = [
   { key: "indexers.maxConcurrentSearches", default: "3" },
   // Jackett gives FlareSolverr 55 seconds for a challenge.
   { key: "indexers.searchTimeoutMs", default: "70000" },
+  { key: "indexers.jackettUrl", default: "" },
+  { key: "indexers.jackettApiKey", default: "", secret: true },
 ];
 
 export interface SettingsService {

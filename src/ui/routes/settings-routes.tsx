@@ -9,6 +9,7 @@ import { isMetadataLanguage } from "../../core/metadata/languages";
 import type { ModuleManifest } from "../../core/modules";
 import { SETTING_KEYS } from "../../modules/books/settings";
 import { isBookLanguage } from "./book-settings";
+import { saveJackett, syncJackett } from "./jackett-settings";
 import { APP_SETTINGS } from "../../core/settings";
 import type { SettingsService } from "../../core/settings";
 import { createDownloadRepository } from "../../core/downloads/repository";
@@ -437,6 +438,15 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         type: "success",
         message: `Indexer "${name}" added.`,
       });
+    })
+    .post("/settings/indexers/jackett", async ({ request }): Promise<Response> =>
+      saveJackett(deps.settings, await request.formData()),
+    )
+    .post("/settings/indexers/sync-jackett", async ({ request }): Promise<Response> => {
+      const { db, logger, settings } = deps;
+      const indexers = createIndexerRegistry(db, logger, settings);
+      const response = await syncJackett({ indexers, settings, logger }, await request.formData());
+      return response;
     })
     .get("/settings/indexers/:id/edit", ({ params }): Response => {
       const id = Number(params.id);

@@ -44,6 +44,11 @@ export function addErrorPage(message: string, query: string | null = null): stri
   return libraryAddErrorPage("tv", message, query);
 }
 
+/** The checkbox of a season; a browser sends it only when it is checked. */
+export function seasonMonitoredField(seasonNumber: number): string {
+  return `season-${String(seasonNumber)}-monitored`;
+}
+
 export interface SeriesConfigurePageOptions {
   readonly providerId: string;
   readonly title: string;
@@ -92,7 +97,7 @@ export function seriesConfigurePage(options: SeriesConfigurePageOptions): string
           <td>
             <label class="checkbox">
               <input
-                name={`season-${String(season.seasonNumber)}-monitored`}
+                name={seasonMonitoredField(season.seasonNumber)}
                 type="checkbox"
                 checked={season.monitored ? true : undefined}
               />

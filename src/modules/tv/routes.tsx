@@ -26,6 +26,7 @@ import { createTvService } from "./service";
 import { linkRoutes } from "./link-routes";
 import {
   addErrorPage,
+  seasonMonitoredField,
   seriesAddPage,
   seriesConfigurePage,
   seriesDetailPage,
@@ -349,7 +350,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
             title: season.title,
             overview: season.overview,
             posterPath: season.posterPath ?? "",
-            monitored: true,
+            monitored: form.has(seasonMonitoredField(season.seasonNumber)),
           })),
           rootFolders: rootFolders.map((folder) => ({
             id: folder.id,
@@ -401,7 +402,13 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       // Seasons/episodes (TVDB overlay applied) come from the service builder.
       let built;
       try {
-        built = await service.buildSeriesSeasons(providerId);
+        const seasonMonitored = new Map(
+          series.seasons.map(({ seasonNumber }) => [
+            seasonNumber,
+            form.has(seasonMonitoredField(seasonNumber)),
+          ]),
+        );
+        built = await service.buildSeriesSeasons(providerId, seasonMonitored);
       } catch (error) {
         context.logger.error("TMDB season lookup failed", {
           providerId,
