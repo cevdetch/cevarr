@@ -16,9 +16,31 @@ function notFound(deps: SettingsRoutesDeps): Response {
   );
 }
 
+async function stageBackup(
+  deps: SettingsRoutesDeps,
+  backup: Blob,
+  name: string,
+): Promise<Response> {
+  try {
+    await deps.restore?.stage(backup);
+    deps.logger.info("backup chosen to restore", { name });
+    return redirectWithFlash(SECTION_PATH, {
+      type: "success",
+      message: "The backup is checked. Restart Cevarr to restore it.",
+    });
+  } catch (error) {
+    deps.logger.error("backup not accepted", { name, error });
+    const reason = error instanceof Error ? error.message : String(error);
+    return redirectWithFlash(SECTION_PATH, {
+      type: "error",
+      message: `Nothing will be restored: ${reason}`,
+    });
+  }
+}
+
 export function withBackupRoutes(app: AnyElysia, deps: SettingsRoutesDeps): AnyElysia {
-  const { backups, logger } = deps;
-  if (backups === undefined) {
+  const { backups, restore, logger } = deps;
+  if (backups === undefined || restore === undefined) {
     return app;
   }
   return (app as Elysia)
@@ -49,6 +71,31 @@ export function withBackupRoutes(app: AnyElysia, deps: SettingsRoutesDeps): AnyE
           "cache-control": "no-store",
         },
       });
+    })
+    .post("/settings/backups/upload", async ({ request }): Promise<Response> => {
+      const form = await request.formData();
+      const upload = form.get("backup");
+      if (!(upload instanceof File) || upload.size === 0) {
+        return redirectWithFlash(SECTION_PATH, { type: "error", message: "Choose a file first." });
+      }
+      return stageBackup(deps, upload, upload.name);
+    })
+    .post("/settings/backups/cancel-restore", (): Response => {
+      if (restore.cancel()) {
+        logger.info("restore cancelled");
+      }
+      return redirectWithFlash(SECTION_PATH, {
+        type: "success",
+        message: "Nothing will be restored.",
+      });
+    })
+    .post("/settings/backups/:name/restore", async ({ params }): Promise<Response> => {
+      const file = backups.pathOf(params.name);
+      if (file === null) {
+        return notFound(deps);
+      }
+      const response = await stageBackup(deps, Bun.file(file), params.name);
+      return response;
     })
     .post("/settings/backups/:name/delete", ({ params }): Response => {
       if (!backups.remove(params.name)) {

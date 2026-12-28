@@ -16,9 +16,9 @@ import { pendingMigrations, runMigrations } from "./migrations";
 import type { Migration } from "./migrations";
 import type { JobDefinition } from "./modules";
 
-const KINDS = ["daily", "manual", "update"] as const;
+const KINDS = ["daily", "manual", "update", "restore"] as const;
 
-/** What a backup was made for: the day, a press of the button, or an update of the database. */
+/** What a backup was made for: the day, a press of the button, an update of the database or a restore. */
 export type BackupKind = (typeof KINDS)[number];
 
 export interface Backup {

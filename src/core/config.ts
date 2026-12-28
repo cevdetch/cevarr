@@ -75,14 +75,11 @@ function readTrustedProxies(raw: string): TrustedProxies {
   }
 }
 
-function readModules(configPath: string): string[] {
-  if (!existsSync(configPath)) {
-    return [];
-  }
-
+/** The module ids of a config file; `configPath` is for the error messages. */
+export function parseModules(text: string, configPath: string): string[] {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(configPath, "utf8"));
+    parsed = JSON.parse(text);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new ConfigError(`Invalid config file ${configPath}: ${message}`);
@@ -112,6 +109,10 @@ function readModules(configPath: string): string[] {
     ids.push(value);
   }
   return ids;
+}
+
+function readModules(configPath: string): string[] {
+  return existsSync(configPath) ? parseModules(readFileSync(configPath, "utf8"), configPath) : [];
 }
 
 export function loadConfig(options: LoadConfigOptions = {}): AppConfig {

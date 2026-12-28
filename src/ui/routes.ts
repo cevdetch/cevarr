@@ -4,6 +4,7 @@ import type { AnyElysia, Elysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { TrustedProxies } from "../core/auth/client-address";
 import type { Backups } from "../core/backups";
+import type { Restore } from "../core/restore";
 import { readCoreSettings } from "../core/core-settings";
 import type { Logger } from "../core/logging";
 import type { ModuleManifest, NavEntry } from "../core/modules";
@@ -40,6 +41,7 @@ export interface ShellRoutesDeps {
   readonly modules?: readonly ModuleManifest[];
   readonly jobs?: JobsBridge;
   readonly backups?: Backups;
+  readonly restore?: Restore;
   /** What searching from the wanted page needs; without it the page offers no bulk search. */
   readonly search?: SearchAndGrabDeps;
 }

@@ -12,6 +12,7 @@ import {
 } from "./core";
 import type { LogFields, Logger } from "./core";
 import { createBackups, migrateSafely } from "./core/backups";
+import { applyRestore } from "./core/restore";
 import { createCevarrApp } from "./create-app";
 import { stopAudiobookshelf } from "./modules/audiobookshelf";
 import { stopJellyfin } from "./modules/jellyfin";
@@ -62,6 +63,17 @@ function run(): void {
     ensureDataDir(config);
   } catch (error) {
     fatal(logger, "failed to prepare the data directory", { error, dataDir: config.dataDir });
+    return;
+  }
+
+  try {
+    const restored = applyRestore(config);
+    if (restored !== null) {
+      logger.info("backup restored", { previous: restored.previous });
+      config = loadConfig();
+    }
+  } catch (error) {
+    fatal(logger, "failed to restore the backup", { error });
     return;
   }
 
