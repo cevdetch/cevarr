@@ -64,12 +64,12 @@ function searchWords(item: ItemName, episode: EpisodePlace | null): string {
   return query;
 }
 
-/** Everything wanted in these libraries, in a fixed number of queries. */
+/** Everything wanted in these libraries, or what these targets name, in a fixed number of queries. */
 export function wantedEntries(
   { db, settings }: { readonly db: Database; readonly settings: SettingsService },
   modules: readonly LibraryModule[],
+  targets: readonly MissingTarget[] = createWanted({ db, settings }).missing(),
 ): readonly WantedEntry[] {
-  const targets: readonly MissingTarget[] = createWanted({ db, settings }).missing();
   const itemIds = JSON.stringify(targets.map((target) => target.itemId));
   const episodeIds = JSON.stringify(targets.flatMap(({ episodeId }) => episodeId ?? []));
   const items = new Map(

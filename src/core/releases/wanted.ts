@@ -46,6 +46,12 @@ export interface MissingTarget {
   readonly episodeId: number | null;
 }
 
+export interface WantedOverview {
+  readonly missing: readonly (MissingTarget & { readonly module: LibraryModule })[];
+  /** The monitored series that have a file which cannot be placed, by title. */
+  readonly stopped: readonly StoppedSeries[];
+}
+
 export interface GrabTarget extends MissingTarget {
   /** Ladder index of the current file, null when missing. */
   readonly upgradeFrom: number | null;
@@ -331,8 +337,8 @@ export interface Wanted {
   readonly statuses: (itemIds: readonly number[]) => ReadonlyMap<number, ItemStatus>;
   /** The status of each item with the number of episodes, or whole items, it is missing. */
   readonly standings: (itemIds: readonly number[]) => ReadonlyMap<number, ItemStanding>;
-  /** The monitored series of these libraries that have a file which cannot be placed, by title. */
-  readonly stoppedSeries: (modules: readonly LibraryModule[]) => readonly StoppedSeries[];
+  /** What these libraries are missing and which series are stopped, read once for a page. */
+  readonly overview: (modules: readonly LibraryModule[]) => WantedOverview;
   /** State of every episode and whole item, monitored or not, as of the given day. */
   readonly releaseStates: (itemIds: readonly number[], today: string) => ReleaseStates;
   /** Which files each episode of a series has. */
@@ -1117,32 +1123,38 @@ export function createWanted(options: {
   }
 
   return {
-    stoppedSeries(modules): readonly StoppedSeries[] {
+    overview(modules): WantedOverview {
       const rows = db
         .query<{ id: number; title: string }, [string]>(
           `SELECT id, title FROM items WHERE monitor = 1 AND module IN ${LISTED}
            ORDER BY sort_title, id`,
         )
-        .all(
-          JSON.stringify(modules.filter((module) => libraryFor(module).wantedAs === "episodes")),
-        );
-      const loaded = new Map<number, LoadedItem>();
+        .all(JSON.stringify(modules));
+      const today = todayFor(settings, now());
+      const missing: (MissingTarget & { readonly module: LibraryModule })[] = [];
+      const stoppedFiles = new Map<number, readonly number[]>();
       for (const item of loadItems(
         db,
         rows.map((row) => row.id),
       )) {
-        loaded.set(item.id, item);
-      }
-      return rows.flatMap(({ id, title }) => {
-        const item = loaded.get(id);
-        if (item === undefined || item.series === null) {
-          return [];
+        const { id: itemId, module, series } = item;
+        const stands = standing(item, today);
+        missing.push(...stands.missing.map((episodeId) => ({ itemId, episodeId, module })));
+        if (series !== null && stands.unplaced !== null) {
+          const { unplaced } = heldFiles(item.files, series);
+          stoppedFiles.set(
+            itemId,
+            unplaced.map((file) => file.id),
+          );
         }
-        const { unplaced } = heldFiles(item.files, item.series);
-        return unplaced.length === 0
-          ? []
-          : [{ itemId: id, title, files: unplaced.map((file) => file.id) }];
-      });
+      }
+      return {
+        missing,
+        stopped: rows.flatMap(({ id, title }) => {
+          const files = stoppedFiles.get(id);
+          return files === undefined ? [] : [{ itemId: id, title, files }];
+        }),
+      };
     },
 
     downloads: (itemIds) => itemDownloads({ db, downloads }, itemIds, todayFor(settings, now())),
