@@ -15,6 +15,7 @@ import type { GrabDecision } from "../releases/grab-decision";
 import { hasOtherDownloadInFlight } from "../releases/wanted";
 import { createClientHealth } from "./client-health";
 import type { SilentClient } from "./client-health";
+import { createStallClock, stalledReason } from "./stall-clock";
 import { clientRevision } from "./repository";
 import { createQbittorrentAdapter, infoHashFromLink, TorrentRejectedError } from "./qbittorrent";
 import type { QbittorrentClient, RemovedTorrent, TorrentInfo } from "./qbittorrent";
@@ -189,7 +190,8 @@ export interface DownloadService {
    * the item-delete flow calls this before unlinking library hardlinks.
    */
   readonly deleteForItem: (itemId: number, deleteFiles: boolean) => Promise<void>;
-  readonly poll: () => Promise<void>;
+  /** Returns the stalled downloads it removed, for which nothing was searched yet. */
+  readonly poll: () => Promise<readonly number[]>;
   /** Seeds and peers by lowercase torrent hash, from the clients that answer. */
   readonly peers: () => Promise<ReadonlyMap<string, TorrentPeers>>;
   /** Enabled clients whose last polls failed. */
@@ -229,10 +231,14 @@ const COMPLETE_TORRENT_STATES = new Set([
   "completed",
 ]);
 
-/** How long a running download may go without progress before it is marked failed. */
-const STALLED_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 const TRANSITIONAL_TORRENT_STATES = new Set(["moving", "checkingUP", "checkingResumeData"]);
 const PAUSED_TORRENT_STATES = new Set(["pausedDL", "stoppedDL"]);
+
+interface StalledTorrent {
+  readonly downloadId: number;
+  readonly idleMs: number;
+  readonly torrent: TorrentInfo;
+}
 
 function mapRemotePath(mappings: DownloadClientRow["pathMapping"], remotePath: string): string {
   let best: { readonly remote: string; readonly local: string } | null = null;
@@ -309,8 +315,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   const { downloads, library, releases, indexers, grabDecision, settings, logger, importPipeline } = options;
   const importFailures = new Map<number, string>();
   const health = createClientHealth((id) => clientRevision(options.db, id));
-  /** Last observed progress of each running download, and when it last moved. */
-  const lastProgress = new Map<number, { readonly progress: number; readonly at: number }>();
+  const stallClock = createStallClock(options.db);
 
   function adapterFor(client: DownloadClientRow, signal?: AbortSignal): QbittorrentClient {
     return createQbittorrentAdapter({
@@ -795,6 +800,37 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     }
   }
 
+  /** Takes a stalled torrent and its partial files out of the client, and blocks its release. */
+  async function removeStalled({ downloadId, idleMs }: StalledTorrent, sharesFiles: boolean): Promise<boolean> {
+    const running = (): DownloadRow | null => {
+      const row = downloads.findDownload(downloadId);
+      return row?.status === "downloading" ? row : null;
+    };
+    const download = running();
+    if (download === null || removing.has(downloadId)) {
+      return false;
+    }
+    removing.add(downloadId);
+    try {
+      const outcome = await command(download, "delete", async (adapter) => {
+        await adapter.deleteTorrent(download.clientId, !sharesFiles);
+      });
+      // Not removed: the next poll tries again.
+      if (outcome !== "done" || running() === null) {
+        return false;
+      }
+      const reason = stalledReason(idleMs);
+      failDownload(downloadId, reason);
+      const { itemId, releaseTitle, indexerId } = download;
+      if (!releases.isBlocklisted(releaseTitle)) {
+        releases.addToBlocklist({ itemId, releaseTitle, indexerId, reason });
+      }
+      return true;
+    } finally {
+      removing.delete(downloadId);
+    }
+  }
+
   async function restoreRemoved(
     download: DownloadRow,
     { previousStatus, torrent = null }: DownloadChange,
@@ -828,7 +864,6 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         }
       }
     }
-    lastProgress.delete(download.id);
     downloads.updateDownload(download.id, { status: previousStatus });
     return "restored";
   }
@@ -1051,13 +1086,45 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     }
   }
 
-  async function pollClient(client: DownloadClientRow): Promise<void> {
+  async function removeAllStalled(
+    stalled: readonly StalledTorrent[],
+    torrents: readonly TorrentInfo[],
+  ): Promise<readonly number[]> {
+    const removed: number[] = [];
+    for (const entry of stalled) {
+      const { contentPath } = entry.torrent;
+      // Another torrent may still need the same files.
+      const sharesFiles = contentPath !== "" && torrents.filter((one) => one.contentPath === contentPath).length > 1;
+      // eslint-disable-next-line eslint/no-await-in-loop -- one request at a time to the client
+      if (await removeStalled(entry, sharesFiles)) {
+        removed.push(entry.downloadId);
+      }
+    }
+    return removed;
+  }
+
+  async function listWatched(
+    client: DownloadClientRow,
+  ): Promise<{ readonly torrents: readonly TorrentInfo[]; readonly watchedMs: number }> {
+    const adapter = adapterFor(client);
     try {
-      const adapter = adapterFor(client);
       const torrents = await health.watch(client.id, async () => {
         await adapter.login();
         return adapter.listTorrents();
       });
+      return { torrents, watchedMs: stallClock.answered(client.id) };
+    } catch (error) {
+      stallClock.silent(client.id);
+      throw error;
+    }
+  }
+
+  async function pollClient(client: DownloadClientRow): Promise<readonly number[]> {
+    const removed: number[] = [];
+    try {
+      const { torrents, watchedMs } = await listWatched(client);
+      const { stalledHours } = readCoreSettings(settings);
+      const stalled: StalledTorrent[] = [];
       const seenHashes = new Set(torrents.map((torrent) => torrent.hash.toLowerCase()));
       const completed: { readonly downloadId: number; readonly torrent: TorrentInfo }[] = [];
       for (const torrent of torrents) {
@@ -1072,7 +1139,6 @@ export function createDownloadService(options: DownloadServiceOptions): Download
           if (download.status !== "failed") {
             failDownload(download.id, `qBittorrent state: ${torrent.state}`);
           }
-          lastProgress.delete(download.id);
           continue;
         }
         const complete =
@@ -1088,7 +1154,6 @@ export function createDownloadService(options: DownloadServiceOptions): Download
           if (updated !== null) {
             completed.push({ downloadId: updated.id, torrent });
           }
-          lastProgress.delete(download.id);
           continue;
         }
 
@@ -1097,18 +1162,9 @@ export function createDownloadService(options: DownloadServiceOptions): Download
           continue;
         }
 
-        const previous = lastProgress.get(download.id);
-        if (
-          previous === undefined ||
-          previous.progress !== torrent.progress ||
-          PAUSED_TORRENT_STATES.has(torrent.state)
-        ) {
-          lastProgress.set(download.id, { progress: torrent.progress, at: Date.now() });
-        } else if (Date.now() - previous.at >= STALLED_TIMEOUT_MS) {
-          const minutes = Math.round((Date.now() - previous.at) / 60_000);
-          failDownload(download.id, `Stalled download timeout (${String(minutes)}min)`);
-          lastProgress.delete(download.id);
-          continue;
+        const idleMs = stallClock.observe(download.id, torrent, watchedMs);
+        if (client.enabled && stalledHours > 0 && idleMs >= stalledHours * 60 * 60 * 1000) {
+          stalled.push({ downloadId: download.id, idleMs, torrent });
         }
         if (!TRANSITIONAL_TORRENT_STATES.has(torrent.state)) {
           downloads.updateDownload(download.id, {
@@ -1139,6 +1195,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         }
         failDownload(download.id, "Torrent no longer present in download client");
       }
+      removed.push(...(await removeAllStalled(stalled, torrents)));
       // Last, because a copy can take minutes: the torrent list above is out of
       // date by then, and a release grabbed meanwhile would look missing.
       for (const { downloadId, torrent } of completed) {
@@ -1154,15 +1211,18 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         error: error instanceof Error ? error.message : String(error),
       });
     }
+    return removed;
   }
 
-  async function poll(): Promise<void> {
+  async function poll(): Promise<readonly number[]> {
     const clients = downloads.listDownloadClients();
-    await Promise.all(
+    const removed = await Promise.all(
       clients.map(async (client) => {
-        await pollClient(client);
+        const ids = await pollClient(client);
+        return ids;
       }),
     );
+    return removed.flat();
   }
 
   return {

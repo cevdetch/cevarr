@@ -152,6 +152,15 @@ function boot(torrent: { progress: number }): {
   return { service, downloads, add };
 }
 
+/** Polls every ten minutes for so many hours. */
+async function pollFor(service: DownloadService, hours: number): Promise<void> {
+  for (let at = 0; at < hours * 6; at += 1) {
+    setSystemTime(new Date(Date.now() + 10 * 60 * 1000));
+    // eslint-disable-next-line eslint/no-await-in-loop -- polls follow one another
+    await service.poll();
+  }
+}
+
 describe("poll keeps settled downloads settled", () => {
   test("a removed download is not revived by its torrent", async () => {
     const { service, downloads, add } = boot({ progress: 0.5 });
@@ -166,9 +175,9 @@ describe("poll keeps settled downloads settled", () => {
     const { service, downloads, add } = boot({ progress: 0.5 });
     const id = add("downloading");
     await service.poll();
-    setSystemTime(new Date(Date.now() + 25 * 60 * 60 * 1000));
-
-    await service.poll();
+    await pollFor(service, 23);
+    expect(downloads.findDownload(id)?.status).toBe("downloading");
+    await pollFor(service, 1);
     expect(downloads.findDownload(id)?.status).toBe("failed");
     await service.poll();
     expect(downloads.findDownload(id)?.status).toBe("failed");
@@ -179,10 +188,9 @@ describe("poll keeps settled downloads settled", () => {
     const { service, downloads, add } = boot(torrent);
     const id = add("downloading");
     await service.poll();
-    setSystemTime(new Date(Date.now() + 25 * 60 * 60 * 1000));
-    torrent.progress = 0.6;
-
-    await service.poll();
+    await pollFor(service, 23);
+    torrent.progress = 0.5001;
+    await pollFor(service, 23);
 
     expect(downloads.findDownload(id)?.status).toBe("downloading");
   });

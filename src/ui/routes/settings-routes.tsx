@@ -688,6 +688,11 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         "downloads.delayMinutes",
         Number.isFinite(delayMinutes) && delayMinutes > 0 ? String(delayMinutes) : "0",
       );
+      const stalledRaw = form.get("stalledHours");
+      if (typeof stalledRaw === "string") {
+        const stalledHours = Math.trunc(Number(stalledRaw));
+        deps.settings.set("downloads.stalledHours", stalledHours > 0 ? String(stalledHours) : "0");
+      }
       return redirectWithFlash("/settings?section=download-clients", {
         type: "success",
         message: enabled

@@ -155,6 +155,8 @@ it. Then:
    `/downloads` → `/media`. On a new installation `compose.yaml` has already added
    this client; only the password may be missing.
 
+A torrent that makes no progress for 24 hours is removed from qBittorrent with its partial files. Its release is blocked and Cevarr searches for another one, at most three times a day for one title. Time paused, in the queue of qBittorrent or without an answer from it does not count. Settings → Download clients changes the hours; 0 turns it off.
+
 #### Upgrading from separate mounts
 
 Earlier versions of `compose.yaml` mounted `/downloads`, `/media/movies` and `/media/tv`

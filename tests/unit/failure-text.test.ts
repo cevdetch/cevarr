@@ -73,6 +73,10 @@ describe("queueErrorCategory", () => {
     ["qBittorrent state: error", "Download client reports an error"],
     ["Stalled download timeout (1440min)", "Stalled: no progress for 24 hours"],
     ["Stalled download timeout (90min)", "Stalled: no progress for 90 minutes"],
+    [
+      "Stalled download timeout (1440min), removed",
+      "Stalled: no progress for 24 hours. Removed from the download client",
+    ],
     ["the tracker returned error 404", "The tracker returned error 404"],
     ["connect ECONNREFUSED 127.0.0.1:8080", "Connection refused. Check that the service is running"],
     ["Unable to connect. Is the computer able to access the url?", "Could not connect"],

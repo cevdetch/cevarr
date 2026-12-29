@@ -10,6 +10,8 @@ export interface FakeClient {
   readonly paused: string[];
   readonly resumed: string[];
   readonly deleted: string[];
+  /** Those of them deleted with their files. */
+  readonly deletedFiles: string[];
   /** Whether it can hand out .torrent files. */
   exports: boolean;
   reachable: boolean;
@@ -41,6 +43,7 @@ export function startFakeClient(): FakeClient {
     paused: [] as string[],
     resumed: [] as string[],
     deleted: [] as string[],
+    deletedFiles: [] as string[],
     exports: true,
     reachable: true,
     refusing: false,
@@ -48,7 +51,14 @@ export function startFakeClient(): FakeClient {
     asked: [] as string[],
     reset(): void {
       client.torrents.clear();
-      for (const list of [client.added, client.paused, client.resumed, client.deleted, client.asked]) {
+      for (const list of [
+        client.added,
+        client.paused,
+        client.resumed,
+        client.deleted,
+        client.deletedFiles,
+        client.asked,
+      ]) {
         list.length = 0;
       }
       client.exports = true;
@@ -95,8 +105,11 @@ export function startFakeClient(): FakeClient {
           return new Response("");
         }
         case "torrents/delete": {
-          const { hashes = "" } = await fieldsOf(request);
+          const { hashes = "", deleteFiles = "" } = await fieldsOf(request);
           client.deleted.push(hashes);
+          if (deleteFiles === "true") {
+            client.deletedFiles.push(hashes);
+          }
           client.torrents.delete(hashes);
           return new Response("");
         }
