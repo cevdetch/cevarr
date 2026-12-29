@@ -89,14 +89,15 @@ describe("runMigrations", () => {
       "core:32:stalled_downloads",
       "core:33:imported_from",
       "core:34:indexer_protocol",
+      "core:35:download_client_types",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(34);
+    expect(firstRun).toHaveLength(35);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(34);
+    expect(migrationCount(db)).toBe(35);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);
@@ -167,6 +168,32 @@ describe("runMigrations", () => {
     expect(queries.map((sql) => read(sql))).toMatchObject(before);
     expect(read("PRAGMA foreign_key_check")).toEqual([]);
     expect(() => db.run("UPDATE items SET quality_profile_id = 999")).toThrow();
+  });
+
+  test("a download client keeps its downloads when more types are allowed", () => {
+    const { db } = tempDatabase();
+    const migrations = loadCoreMigrations();
+    runMigrations(
+      db,
+      migrations.filter(({ version }) => version < 35),
+    );
+    db.run(
+      "INSERT INTO download_clients (id, name, type, base_url, created_at, updated_at) VALUES (7, 'Mine', 'qbittorrent', 'http://q', '', '')",
+    );
+    db.run(
+      "INSERT INTO downloads (download_client_id, release_title, client_id, grabbed_at, updated_at) VALUES (7, 'Film', 'abc', '', '')",
+    );
+
+    runMigrations(db, migrations);
+
+    expect(db.query("SELECT id, name, type, base_url FROM download_clients").all()).toEqual([
+      { id: 7, name: "Mine", type: "qbittorrent", base_url: "http://q" },
+    ]);
+    expect(db.query("SELECT download_client_id FROM downloads").all()).toEqual([{ download_client_id: 7 }]);
+    expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+    db.run(
+      "INSERT INTO download_clients (name, type, base_url, created_at, updated_at) VALUES ('N', 'sabnzbd', '', '', '')",
+    );
   });
 
   test("runs core before modules and orders each scope by version", () => {

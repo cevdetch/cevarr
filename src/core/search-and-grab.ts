@@ -8,6 +8,7 @@ import { grabIfStillWanted } from "./downloads/automatic-grab";
 import { ReleaseRejectedError } from "./downloads/release-rejected-error";
 import { noClientReason } from "./downloads/types";
 import { readFileLanguages } from "./import/file-languages";
+import { indexerOf } from "./indexers/release-protocol";
 import type { Release } from "./indexers/types";
 import { isLibraryModule, itemPath, libraryFor } from "./libraries";
 import type { LibraryModule } from "./libraries";
@@ -36,7 +37,7 @@ type SeenContext = Pick<ModuleContext, "indexers"> & {
 export function markSeen(context: SeenContext, found: readonly Release[]): void {
   const rows = context.indexers.enabled();
   for (const release of found) {
-    const indexerId = rows.find((row) => row.name === release.indexer)?.id;
+    const indexerId = indexerOf(rows, release)?.id;
     if (indexerId !== undefined) {
       context.seenReleases?.mark(indexerId, releaseGuid(release));
     }

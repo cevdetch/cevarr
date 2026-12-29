@@ -1,4 +1,5 @@
 import type { ImportMode } from "./import/types";
+import type { IndexerProtocol } from "./indexers/types";
 import { isMetadataLanguage } from "./metadata/languages";
 import { APP_SETTINGS } from "./settings";
 import type { SettingsService } from "./settings";
@@ -32,6 +33,8 @@ export interface CoreSettings {
   readonly delayMinutes: number;
   /** How long a torrent may make no progress before it is removed; 0 is never. */
   readonly stalledHours: number;
+  /** Which of two releases of the same quality is taken, when one is a torrent and one is on usenet. */
+  readonly preferredProtocol: IndexerProtocol;
   readonly maxConcurrentSearches: number;
   readonly searchTimeoutMs: number;
 }
@@ -75,6 +78,7 @@ export function readCoreSettings(settings: SettingsService): CoreSettings {
     defaultClientId: count("downloads.defaultClient") || null,
     delayMinutes: count("downloads.delayMinutes"),
     stalledHours: Number(text("downloads.stalledHours", (value) => value === "0" || isPositiveInteger(value))),
+    preferredProtocol: settings.get("downloads.preferredProtocol") === "torrent" ? "torrent" : "usenet",
     maxConcurrentSearches: count("indexers.maxConcurrentSearches"),
     searchTimeoutMs: count("indexers.searchTimeoutMs"),
   };

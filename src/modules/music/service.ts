@@ -2,6 +2,7 @@
 import { todayFor } from "../../core/day";
 import { AlreadyGrabbedError } from "../../core/downloads/already-grabbed-error";
 import { grabIfStillWanted } from "../../core/downloads/automatic-grab";
+import { indexerOf } from "../../core/indexers/release-protocol";
 import type { Release } from "../../core/indexers/types";
 import { libraryFor } from "../../core/libraries";
 import type { ArtistHit, Edition, MusicBrainzClient, ReleaseGroup } from "../../core/metadata/musicbrainz";
@@ -95,7 +96,7 @@ export function createMusicService(context: MusicDeps): MusicService {
   function markSeen(found: readonly Release[]): void {
     const rows = context.indexers.enabled();
     for (const release of found) {
-      const indexerId = rows.find((row) => row.name === release.indexer)?.id;
+      const indexerId = indexerOf(rows, release)?.id;
       if (indexerId !== undefined) {
         context.seenReleases.mark(indexerId, releaseGuid(release));
       }

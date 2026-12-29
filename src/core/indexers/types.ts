@@ -70,6 +70,8 @@ export interface Release {
   readonly categories?: readonly number[];
   readonly publishDate: string | null;
   readonly link: string | null;
+  /** Torrent when left out. A usenet post has no seeders, leechers or infohash. */
+  readonly protocol?: IndexerProtocol;
 }
 
 export interface SearchOptions {

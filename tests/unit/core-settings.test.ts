@@ -27,6 +27,7 @@ const DEFAULTS = {
   defaultClientId: null,
   delayMinutes: 0,
   stalledHours: 24,
+  preferredProtocol: "usenet",
   maxConcurrentSearches: 3,
   searchTimeoutMs: 70_000,
 } as const;
@@ -51,6 +52,7 @@ describe("readCoreSettings", () => {
         "downloads.defaultClient": "7",
         "downloads.delayMinutes": "90",
         "downloads.stalledHours": "0",
+        "downloads.preferredProtocol": "torrent",
         "indexers.maxConcurrentSearches": "5",
         "indexers.searchTimeoutMs": "1000",
       }),
@@ -69,6 +71,7 @@ describe("readCoreSettings", () => {
       defaultClientId: 7,
       delayMinutes: 90,
       stalledHours: 0,
+      preferredProtocol: "torrent",
       maxConcurrentSearches: 5,
       searchTimeoutMs: 1000,
     });
@@ -86,6 +89,7 @@ describe("readCoreSettings", () => {
         "downloads.defaultClient": "first",
         "downloads.delayMinutes": "-5",
         "downloads.stalledHours": "-5",
+        "downloads.preferredProtocol": "both",
         "indexers.maxConcurrentSearches": "many",
         "indexers.searchTimeoutMs": "0",
       }),

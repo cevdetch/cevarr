@@ -1,5 +1,6 @@
 import type { ParsedRelease, RankedRelease, RankingOptions } from "./types";
-import type { Release } from "../indexers/types";
+import { releaseProtocol } from "../indexers/release-protocol";
+import type { IndexerProtocol, Release } from "../indexers/types";
 import { audioStanding } from "./audio-standing";
 import { findQuality } from "./quality";
 import { qualityName } from "./known-qualities";
@@ -38,6 +39,19 @@ function groupStanding(preference: readonly string[], { releaseGroup, title }: P
   return index === -1 ? preference.length : index;
 }
 
+/** A torrent that nobody seeds. A usenet post needs no seeders. */
+function isDead(release: Release): boolean {
+  return releaseProtocol(release) === "torrent" && release.seeders <= 0;
+}
+
+/** The preferred protocol first, and a torrent that nobody seeds after either. */
+function protocolStanding(release: Release, preferred: IndexerProtocol): number {
+  if (isDead(release)) {
+    return 2;
+  }
+  return releaseProtocol(release) === preferred ? 0 : 1;
+}
+
 /** Compares by dual audio, then by the profile's groups, its HDR formats and its codecs. */
 function comparePreferences(
   left: RankedRelease,
@@ -48,8 +62,8 @@ function comparePreferences(
     return 0;
   }
   // A release that nobody seeds is not worth waiting for because of its group or codec.
-  const leftDead = left.release.seeders <= 0;
-  if (leftDead !== right.release.seeders <= 0) {
+  const leftDead = isDead(left.release);
+  if (leftDead !== isDead(right.release)) {
     return leftDead ? 1 : -1;
   }
   const dualAudio = preferDualAudio
@@ -63,7 +77,12 @@ function comparePreferences(
   );
 }
 
-function compareRanked(left: RankedRelease, right: RankedRelease, options: RankingOptions): number {
+interface Comparison extends RankingOptions {
+  /** The list holds torrents and usenet posts, so that one goes before the other. */
+  readonly mixed: boolean;
+}
+
+function compareRanked(left: RankedRelease, right: RankedRelease, options: Comparison): number {
   // Accepted releases sort before rejected ones.
   if (left.accepted !== right.accepted) {
     return left.accepted ? -1 : 1;
@@ -97,9 +116,18 @@ function compareRanked(left: RankedRelease, right: RankedRelease, options: Ranki
     return preferred;
   }
 
+  if (options.mixed) {
+    const { preferredProtocol } = options;
+    const byProtocol =
+      protocolStanding(left.release, preferredProtocol) - protocolStanding(right.release, preferredProtocol);
+    if (byProtocol !== 0) {
+      return byProtocol;
+    }
+  }
+
   // Tie-break by indexer priority (higher number wins).
-  const leftPriority = options.indexerPriority(left.release.indexer);
-  const rightPriority = options.indexerPriority(right.release.indexer);
+  const leftPriority = options.indexerPriority(left.release);
+  const rightPriority = options.indexerPriority(right.release);
   if (leftPriority !== rightPriority) {
     return rightPriority - leftPriority;
   }
@@ -181,7 +209,8 @@ function rankRelease(release: Release, options: RankingOptions): RankedRelease {
 
 export function rankReleases(releases: readonly Release[], options: RankingOptions): RankedRelease[] {
   const ranked = releases.map((release) => rankRelease(release, options));
-  return ranked.toSorted((left, right) => compareRanked(left, right, options));
+  const mixed = new Set(releases.map((release) => releaseProtocol(release))).size > 1;
+  return ranked.toSorted((left, right) => compareRanked(left, right, { ...options, mixed }));
 }
 
 export { REASON_BLOCKLISTED, REASON_BELOW_CUTOFF, REASON_LANGUAGE, REASON_NO_QUALITY };

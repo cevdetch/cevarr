@@ -22,6 +22,7 @@ export const APP_SETTINGS: readonly SettingDefinition[] = [
   { key: "downloads.autoImport", default: "true" },
   { key: "downloads.delayMinutes", default: "0" },
   { key: "downloads.stalledHours", default: "24" },
+  { key: "downloads.preferredProtocol", default: "usenet" },
   { key: "indexers.maxConcurrentSearches", default: "3" },
   // Jackett gives FlareSolverr 55 seconds for a challenge.
   { key: "indexers.searchTimeoutMs", default: "70000" },

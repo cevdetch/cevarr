@@ -14,6 +14,7 @@ import type { ModuleManifest } from "../../core/modules";
 import { SETTING_KEYS } from "../../modules/books/settings";
 import { isBookLanguage } from "./book-settings";
 import { findSourceCard, saveSource, syncSource } from "./indexer-source-settings";
+import { postedProtocol } from "./protocol-fields";
 import { APP_SETTINGS } from "../../core/settings";
 import type { SettingsService } from "../../core/settings";
 import { createDownloadRepository } from "../../core/downloads/repository";
@@ -424,6 +425,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           priority: Number.isFinite(priority) ? Math.max(0, Math.trunc(priority)) : 0,
           mediaScope,
           rateLimitMs: 0,
+          ...postedProtocol(formValue(form, "protocol")),
         });
       } catch (error) {
         deps.logger.error("indexer add failed", { name, url, error });
@@ -465,7 +467,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       }
       return page(
         deps,
-        indexerEditPage({ indexer, error: null, modules: deps.modules }),
+        indexerEditPage({ indexer, error: null, takesUsenet: registry.takes("usenet"), modules: deps.modules }),
         "Edit indexer",
         "/settings",
         200,
@@ -494,12 +496,14 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const apiKey = formValue(form, "apiKey")?.trim() ?? "";
       const mediaScopeRaw = formValue(form, "mediaScope") ?? "both";
       const priority = Number(formValue(form, "priority") ?? "0");
+      const protocol = postedProtocol(formValue(form, "protocol"));
       if (name === "" || url === "") {
         return page(
           deps,
           indexerEditPage({
-            indexer: { ...existing, name, url, mediaScope: mediaScopeRaw },
+            indexer: { ...existing, name, url, mediaScope: mediaScopeRaw, ...protocol },
             error: "Name and URL are required.",
+            takesUsenet: registry.takes("usenet"),
             modules: deps.modules,
           }),
           "Edit indexer",
@@ -517,6 +521,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         mediaScope,
         priority: Number.isFinite(priority) ? Math.max(0, Math.trunc(priority)) : 0,
         enabled: form.get("enabled") === "on",
+        ...protocol,
       });
       deps.logger.info("indexer updated", { id, name });
       return redirectWithFlash("/settings?section=indexers", {
@@ -704,6 +709,10 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       if (typeof stalledRaw === "string") {
         const stalledHours = Math.trunc(Number(stalledRaw));
         deps.settings.set("downloads.stalledHours", stalledHours > 0 ? String(stalledHours) : "0");
+      }
+      const { protocol: preferred } = postedProtocol(formValue(form, "preferredProtocol"));
+      if (preferred !== undefined) {
+        deps.settings.set("downloads.preferredProtocol", preferred);
       }
       return redirectWithFlash("/settings?section=download-clients", {
         type: "success",

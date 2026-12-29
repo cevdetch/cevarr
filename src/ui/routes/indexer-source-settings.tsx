@@ -3,6 +3,7 @@ import { JACKETT } from "../../core/indexers/jackett";
 import { PROWLARR } from "../../core/indexers/prowlarr";
 import { enabledAggregateRow, sourceRows, syncIndexers } from "../../core/indexers/source-sync";
 import type { IndexerSource, SourceSyncDeps } from "../../core/indexers/source-sync";
+import type { IndexerRegistry } from "../../core/indexers/registry";
 import type { IndexerRow } from "../../core/indexers/types";
 import type { SettingsService } from "../../core/settings";
 import { redirectWithFlash } from "../flash";
@@ -44,14 +45,15 @@ export function findSourceCard(id: string): SourceCard | undefined {
 }
 
 /** Whether an indexer is searched, as a badge. */
-export function indexerState({ enabled, protocol }: IndexerRow): string {
-  if (enabled && protocol === "usenet") {
-    return badge("skipped", "usenet, not searched");
+export function indexerState({ enabled, protocol }: IndexerRow, registry: Pick<IndexerRegistry, "takes">): string {
+  if (enabled && !registry.takes(protocol)) {
+    return badge("skipped", `${protocol === "usenet" ? "usenet" : "torrents"}, not searched`);
   }
   return badge(enabled ? "available" : "skipped", enabled ? "enabled" : "disabled");
 }
 
-function sourceTable({ source, item }: SourceCard, rows: readonly IndexerRow[]): string {
+function sourceTable({ source, item }: SourceCard, settings: SettingsService, registry: IndexerRegistry): string {
+  const rows = sourceRows(source, registry.list(), settings);
   return rows.length === 0
     ? ""
     : asString(
@@ -68,7 +70,7 @@ function sourceTable({ source, item }: SourceCard, rows: readonly IndexerRow[]):
                 asString(
                   <tr>
                     <td>{escapeHtml(row.name)}</td>
-                    <td>{indexerState(row)}</td>
+                    <td>{indexerState(row, registry)}</td>
                   </tr>,
                 ),
               )}
@@ -79,7 +81,7 @@ function sourceTable({ source, item }: SourceCard, rows: readonly IndexerRow[]):
 }
 
 /** The connection to a source and the indexers that came from it. */
-function sourceSettings(card: SourceCard, settings: SettingsService, indexers: readonly IndexerRow[]): string {
+function sourceSettings(card: SourceCard, settings: SettingsService, registry: IndexerRegistry): string {
   const { source, item, placeholder, keyPlace } = card;
   const { id, name } = source;
   const masked = settings.mask(source.settings.key);
@@ -129,13 +131,13 @@ function sourceSettings(card: SourceCard, settings: SettingsService, indexers: r
           </button>
         </div>
       </form>
-      {sourceTable(card, sourceRows(source, indexers, settings))}
+      {sourceTable(card, settings, registry)}
     </article>,
   );
 }
 
-export function indexerSourceSettings(settings: SettingsService, indexers: readonly IndexerRow[]): string {
-  return CARDS.map((card) => sourceSettings(card, settings, indexers)).join("");
+export function indexerSourceSettings(settings: SettingsService, registry: IndexerRegistry): string {
+  return CARDS.map((card) => sourceSettings(card, settings, registry)).join("");
 }
 
 /** Stores the connection as typed; the words for the admin when the URL cannot be used. */
@@ -178,7 +180,8 @@ export async function syncSource(card: SourceCard, deps: SourceSyncDeps, form: C
     return redirectWithFlash(SECTION, { type: "error", message: result.error });
   }
   const { added, updated, skipped, usenet = 0 } = result;
-  const leftOut = usenet === 0 ? "" : ` ${String(usenet)} for usenet left out, as Cevarr only downloads torrents.`;
+  const leftOut =
+    usenet === 0 ? "" : ` ${String(usenet)} for usenet left out, as no enabled download client takes them.`;
   const counts = `${source.name} sync: ${String(added)} added, ${String(updated)} updated, ${String(skipped)} unchanged.${leftOut}`;
   const aggregate = enabledAggregateRow(source, indexers.list(), settings);
   return redirectWithFlash(

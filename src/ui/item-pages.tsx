@@ -7,6 +7,7 @@ import { isAlreadyGrabbed } from "../core/downloads/service";
 import { ConfirmableImportError } from "../core/import/audio/confirmable-import-error";
 import { createMediaFilesRepository } from "../core/import/repository";
 import { betterFileOnDisk, BetterFilesError, leftOutSentence } from "../core/import/worse-files";
+import { indexerOf, releaseProtocol } from "../core/indexers/release-protocol";
 import type { Release } from "../core/indexers/types";
 import { holdsSeries, itemPath, libraryFor } from "../core/libraries";
 import type { LibraryModule } from "../core/libraries";
@@ -86,10 +87,10 @@ function rememberedSize(
   { releaseTitle, link, indexerId }: ChosenRelease,
   indexers: ItemPagesDeps["indexers"],
 ): ReleaseSize | null {
-  const ids = new Map(indexers.enabled().map((row) => [row.name, row.id]));
+  const rows = indexers.list();
   const known = search?.found.find(
     (release) =>
-      release.title === releaseTitle && release.link === link && (ids.get(release.indexer) ?? null) === indexerId,
+      release.title === releaseTitle && release.link === link && (indexerOf(rows, release)?.id ?? null) === indexerId,
   );
   if (known === undefined) {
     return null;
@@ -353,7 +354,8 @@ function rankedResults(
 ): Pick<LibraryManualSearchPageOptions, "results" | "languages"> {
   const { id, module, originalLanguage } = item;
   const { indexers, grabDecision, releases } = deps;
-  const ids = new Map(indexers.enabled().map((row) => [row.name, row.id]));
+  // Disabled ones too: the results can be from before that.
+  const rows = indexers.list();
   const ranked = grabDecision.rank(id, found, scope);
   const filter = audioFilter(
     {
@@ -385,7 +387,8 @@ function rankedResults(
       size: release.size,
       publishDate: release.publishDate,
       indexer: release.indexer,
-      indexerId: ids.get(release.indexer) ?? null,
+      indexerId: indexerOf(rows, release)?.id ?? null,
+      protocol: releaseProtocol(release),
       link: release.link ?? null,
     };
   });

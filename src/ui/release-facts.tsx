@@ -1,3 +1,4 @@
+import type { IndexerProtocol } from "../core/indexers/types";
 import type { QualityProfile, RankedRelease } from "../core/releases/types";
 import { ORIGINAL_LANGUAGE } from "../core/releases/audio-standing";
 import { releaseAudioLabel } from "../core/releases/release-audio";
@@ -25,11 +26,12 @@ export function releaseFactFields(release: {
   readonly seeders: number;
   readonly indexer: string;
   readonly publishDate: string | null;
+  readonly protocol?: IndexerProtocol;
 }): string {
   const fields = [
     // A size of 0 is an indexer not saying.
     ["size", release.size > 0 ? String(release.size) : ""],
-    ["seeders", String(release.seeders)],
+    ["seeders", release.protocol === "usenet" ? "" : String(release.seeders)],
     ["indexer", release.indexer],
     ["published", release.publishDate ?? ""],
   ];

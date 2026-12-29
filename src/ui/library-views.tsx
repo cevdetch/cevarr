@@ -19,6 +19,7 @@ import type { LibraryModule } from "../core/libraries";
 import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "./client-notice";
 import { NO_CLIENT, noClientReason } from "../core/downloads/types";
 import type { DownloadClientRow } from "../core/downloads/types";
+import type { IndexerProtocol } from "../core/indexers/types";
 import { sinceLabel } from "../modules/downloads/display";
 import { REASON_BLOCKLISTED } from "../core/releases";
 import { indexerFailureSentence, PRESS_QUERY_LIMIT } from "../core/search-and-grab";
@@ -798,6 +799,7 @@ export interface LibraryManualSearchPageOptions {
     readonly publishDate: string | null;
     readonly indexer: string;
     readonly indexerId?: number | null;
+    readonly protocol?: IndexerProtocol;
     readonly link: string | null;
     /** For a rejected release: whether it can be grabbed anyway, or is in the queue. */
     readonly override?: "offer" | "queued" | null;
@@ -1071,6 +1073,26 @@ function publishedCell(publishDate: string | null, timezone: string): string {
   );
 }
 
+/** Nobody seeds a usenet post: how old it is says how likely it is still there. */
+function seedersCell({
+  protocol,
+  seeders,
+  publishDate,
+}: Pick<LibraryManualSearchPageOptions["results"][number], "protocol" | "seeders" | "publishDate">): string {
+  return protocol === "usenet"
+    ? asString(
+        <td class="table__num" data-sort-value="">
+          {publishDate === null ? "—" : escapeHtml(sinceLabel(publishDate, Date.now()))}
+          <span class="table__sub">Usenet</span>
+        </td>,
+      )
+    : asString(
+        <td class="table__num table__mono" data-sort-value={String(seeders)}>
+          {String(seeders)}
+        </td>,
+      );
+}
+
 function languageLine(language: string | null, maybe: readonly string[]): string | undefined {
   const parts = [
     ...(language === null ? [] : [language]),
@@ -1175,9 +1197,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
           </td>
           {publishedCell(release.publishDate, options.timezone)}
           <td>{escapeHtml(release.indexer)}</td>
-          <td class="table__num table__mono" data-sort-value={String(release.seeders)}>
-            {String(release.seeders)}
-          </td>
+          {seedersCell(release)}
           <td data-sort-value={release.accepted ? "1" : "0"}>
             <span data-rejected={release.accepted ? undefined : ""}>
               {release.accepted ? badge("available", "Accepted") : badge("failed", "Rejected")}
@@ -1195,8 +1215,11 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
               <span class="table__sub">{escapeHtml(release.matchedFormats.join(", "))}</span>
             )}
           </td>
-          <td class="table__num table__mono table__detail" data-sort-value={String(release.peers)}>
-            {String(release.peers)}
+          <td
+            class="table__num table__mono table__detail"
+            data-sort-value={release.protocol === "usenet" ? "" : String(release.peers)}
+          >
+            {release.protocol === "usenet" ? "—" : String(release.peers)}
           </td>
           <td class="table__mono table__detail">
             {escapeHtml(release.codec ?? "—")}

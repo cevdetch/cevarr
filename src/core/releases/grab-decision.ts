@@ -5,6 +5,7 @@ import { todayFor } from "../day";
 import { infoHashFromLink, normalizeInfoHash } from "../downloads/info-hash";
 import type { DownloadRepository } from "../downloads/types";
 import type { IndexerRegistry } from "../indexers/registry";
+import { indexerOf } from "../indexers/release-protocol";
 import type { IndexerRow, Release } from "../indexers/types";
 import { findMonitoredItems } from "../library/repository";
 import type { ItemRow, LibraryRepository } from "../library/repository";
@@ -273,7 +274,8 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       minutesOf: minutesFor(item, profile),
       originalLanguage: item.originalLanguage,
       blocklistedTitles: ranking.blocklisted,
-      indexerPriority: (name) => ranking.rows.find((row) => row.name === name)?.priority ?? 0,
+      indexerPriority: (release) => indexerOf(ranking.rows, release)?.priority ?? 0,
+      preferredProtocol: readCoreSettings(settings).preferredProtocol,
       now,
     });
   }
@@ -362,7 +364,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
         delayMinutes: effectiveDelayMinutes(profile, qualityIndex, globalDelay),
       }));
     const ready = found.filter(({ release, delayMinutes }) => {
-      const indexerId = rows.find((row) => row.name === release.indexer)?.id ?? null;
+      const indexerId = indexerOf(rows, release)?.id ?? null;
       return delayMinutes === 0 || ageMinutes(release, indexerId) >= delayMinutes;
     });
     return {
@@ -405,14 +407,13 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     );
     const { delayMinutes: globalDelay } = readCoreSettings(settings);
     const rows = indexers.enabled();
-    const indexerIdFor = (name: string): number | null => rows.find((row) => row.name === name)?.id ?? null;
     const grabs: PlannedGrab[] = [];
     const held: { release: Release; delayMinutes: number }[] = [];
     /** Plans the first release, with the rest as fallbacks; false without any. */
     const grab = (target: GrabTarget, inOrder: readonly Release[]): boolean => {
       const [first, ...fallbacks] = inOrder
         .slice(0, CANDIDATE_LIMIT)
-        .map((release) => ({ release, indexerId: indexerIdFor(release.indexer) }));
+        .map((release) => ({ release, indexerId: indexerOf(rows, release)?.id ?? null }));
       if (first !== undefined) {
         grabs.push({ target, ...first, fallbacks });
       }
