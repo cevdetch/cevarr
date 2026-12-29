@@ -63,7 +63,7 @@ interface ScanService {
   readonly executeScan: (sessionId: number) => Promise<void>;
 }
 
-function isVideoFile(name: string): boolean {
+export function isVideoFile(name: string): boolean {
   const lower = name.toLowerCase();
   return VIDEO_EXTENSIONS.some((extension) => lower.endsWith(extension));
 }

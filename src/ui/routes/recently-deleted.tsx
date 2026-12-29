@@ -9,6 +9,7 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   blocklist: "unblocked release",
   fileLink: "file link",
   enabled: "enabled or disabled",
+  move: "moved to another library",
 };
 
 /** A download's stored action as the words to show. */
@@ -92,7 +93,7 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
         </div>
         <p class="text-muted">
           Changes made in the last 15 minutes can be undone here until restart: deletions, queue changes, monitoring,
-          unblocks and file links.
+          unblocks, file links and moves to another library.
         </p>
         <div class="table-wrap table-wrap--undo">
           <table class="table mt-4">

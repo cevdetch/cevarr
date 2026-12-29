@@ -2,6 +2,7 @@
 import type { AnyElysia, Elysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../../core/logging";
+import type { PublishEvent } from "../../core/modules";
 import type { SettingsService } from "../../core/settings";
 import type { DownloadService, RestoreResult } from "../../core/downloads/service";
 import { createDownloadRepository } from "../../core/downloads/repository";
@@ -23,6 +24,7 @@ import type { LibraryModule } from "../../core/libraries";
 import { BLOCKED_ON_REMOVAL, recordBlockEvent } from "../../core/releases/block-events";
 import { monitorUndone, recordUndone } from "./undo-history";
 import { enabledRefusal, fileLinkRefusal } from "./undo-overtaken";
+import { undoMoveResponse } from "./undo-move";
 import { SWITCH_TARGETS } from "./enabled-switch";
 
 export interface UndoRoutesDeps {
@@ -30,6 +32,8 @@ export interface UndoRoutesDeps {
   readonly logger: Logger;
   readonly settings: SettingsService;
   readonly downloadsService: Pick<DownloadService, "restore">;
+  /** Tells the media servers of files that move back. */
+  readonly publish?: PublishEvent | undefined;
 }
 
 function undoDownloadFlash(snapshot: UndoDownloadPayload, unblocked: boolean): Flash {
@@ -384,6 +388,9 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
           type: "success",
           message: before.length === 0 && after.length > 0 ? "Link removed." : "Episodes restored.",
         });
+      }
+      case "move": {
+        return undoMoveResponse(deps, snapshot);
       }
       case "enabled": {
         const { target, id, name, before } = snapshot;

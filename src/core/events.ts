@@ -29,6 +29,7 @@ export function createEventBus(): EventBus {
   const subscribers: HandlerSets = {
     "import.finished": new Set(),
     "media.deleted": new Set(),
+    "media.moved": new Set(),
     "subtitles.changed": new Set(),
   };
 

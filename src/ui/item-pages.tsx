@@ -196,7 +196,7 @@ export function downloadClientNames(downloads: ItemPagesDeps["downloads"], itemI
   return names;
 }
 
-function choiceField(options: {
+export function choiceField(options: {
   readonly name: string;
   readonly label: string;
   readonly choices: readonly Choice[];

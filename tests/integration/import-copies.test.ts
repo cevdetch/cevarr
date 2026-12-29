@@ -247,6 +247,20 @@ describe("during a copy", () => {
     expect(importEvents(harness)).toEqual([]);
   });
 
+  test("an item moved to another library is not imported to its old place", async () => {
+    const harness = boot(
+      separateMounts(() => {
+        harness.db.run("UPDATE items SET module = 'anime' WHERE id = ?", [harness.itemId]);
+      }),
+    );
+
+    await expect(harness.pipeline.importDownload(harness.downloadId, { sourcePath: harness.source })).rejects.toThrow(
+      "was moved to another library during the import",
+    );
+
+    expect(harness.libraryFiles()).toEqual([]);
+  });
+
   test("the same download cannot be imported a second time", async () => {
     const harness = boot(separateMounts(async () => Bun.sleep(5)));
     const start = async (): Promise<unknown> =>
