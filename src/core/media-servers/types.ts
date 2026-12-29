@@ -65,8 +65,6 @@ export interface MediaServerAdapter {
   readonly name: string;
   /** What its libraries are called in messages. */
   readonly libraryWord: "libraries" | "book libraries";
-  /** The files it shows, as in "adds, replaces or removes …". */
-  readonly files: string;
   /** Its address in the Docker network of compose.yaml. */
   readonly exampleAddress: string;
   /** What the key is called in messages. */

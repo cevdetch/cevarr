@@ -88,7 +88,6 @@ export function plexAdapter(accountUrl: string): MediaServerAdapter {
     id: "plex",
     name: "Plex",
     libraryWord: "libraries",
-    files: "a video, a track or a subtitle",
     exampleAddress: "http://plex:32400",
     keyName: "sign-in",
     keyHint:

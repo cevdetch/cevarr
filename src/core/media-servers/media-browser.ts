@@ -32,7 +32,6 @@ export function mediaBrowserAdapter(
     keyName: "API key",
     keyHint,
     libraryWord: "libraries",
-    files: "a video or a subtitle",
     isApiKey: (value) => /^[\w-]+$/u.test(value),
     unknownFiles: "all",
     readsSubtitles: true,
