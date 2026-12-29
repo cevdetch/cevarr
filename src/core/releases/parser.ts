@@ -3,8 +3,21 @@ import { readReleaseAudio } from "./release-audio";
 import type { ReleaseAudio } from "./release-audio";
 import type { ParsedRelease, Quality } from "./types";
 
-const RESOLUTION_PATTERN =
-  /\b(?<resolution>2160p|4k|uhd|1080p|1080i|720p|576p|480p|1080|720|576|480)\b/iu;
+/** Surest first: "UHD.BluRay.1080p" is the smaller copy of a UHD disc. */
+const RESOLUTION_PATTERNS: readonly (readonly [RegExp, string | null])[] = [
+  [/(?:\b|4kto)(?<resolution>2160p|1080p|1080i|720p|576p|480p)\b/iu, null],
+  // A cropped picture keeps its width.
+  [/\b3840x\d{3,4}\b/iu, "2160p"],
+  [/\b1920x\d{3,4}\b/iu, "1080p"],
+  [/\b1280x\d{3,4}\b/iu, "720p"],
+  [/\b(?:720|768|1024)x576\b/iu, "576p"],
+  [/\b(?:640|720|848|852|854)x480\b/iu, "480p"],
+  [/\b(?:4k|uhd)\b/iu, "2160p"],
+  [/\b1080\b/u, "1080p"],
+  [/\b720\b/u, "720p"],
+  [/\b576\b/u, "576p"],
+  [/\b480\b/u, "480p"],
+];
 
 const SOURCE_PATTERNS: [RegExp, string][] = [
   [/\bremux\b/iu, "REMUX"],
@@ -29,8 +42,8 @@ const CODEC_PATTERNS: [RegExp, string][] = [
 ];
 
 const HDR_PATTERNS: [RegExp, string][] = [
-  [/\bdolby.?vision\b|\bdo?by\b|\bvision\b/iu, "Dolby Vision"],
-  [/\bhdr10\+?\b/iu, "HDR10+"],
+  [/\bdolby.?vision\b|\bdovi\b|\bdv\b/iu, "Dolby Vision"],
+  [/\bhdr10(?:\+|p\b|[ ._-]?plus\b)/iu, "HDR10+"],
   [/\bhdr10\b/iu, "HDR10"],
   [/\bhdr\b/iu, "HDR"],
   [/\bsdr\b/iu, "SDR"],
@@ -45,7 +58,7 @@ const YEAR_PATTERN = /(?:\(|\[|\b)(?<year>\d{4})(?:\)|\]|\b)/u;
 
 const SEASON_EPISODE_PATTERNS: [RegExp, "seasonEpisode" | "seasonOnly"][] = [
   [/\bS(?<season>\d{1,3})E(?<episode>\d{1,3})\b/iu, "seasonEpisode"],
-  [/\b(?<season>\d{1,3})x(?<episode>\d{1,3})\b/iu, "seasonEpisode"],
+  [/\b(?!\d{3}x\d{3}\b)(?<season>\d{1,3})x(?<episode>\d{1,3})\b/iu, "seasonEpisode"],
   [/\bSeason\s*(?<season>\d{1,3})\b/iu, "seasonOnly"],
   [/\bS(?<season>\d{1,3})\b/iu, "seasonOnly"],
 ];
@@ -82,26 +95,34 @@ function languageLabel(title: string, { languages, multi }: ReleaseAudio): strin
   return languageName(first);
 }
 
-export function parseRelease(title: string): ParsedRelease {
-  const resolutionMatch = RESOLUTION_PATTERN.exec(title);
-  let resolution: string | null = null;
-  if (resolutionMatch !== null) {
-    const token = resolutionMatch.groups?.resolution ?? "";
-    if (/^4k|uhd$/iu.test(token)) {
-      resolution = "2160p";
-    } else if (/^1080$/iu.test(token)) {
-      resolution = "1080p";
-    } else if (/^720$/iu.test(token)) {
-      resolution = "720p";
-    } else if (/^576$/iu.test(token)) {
-      resolution = "576p";
-    } else if (/^480$/iu.test(token)) {
-      resolution = "480p";
-    } else {
-      const lower = token.toLowerCase();
-      resolution = lower.endsWith("p") || lower.endsWith("i") ? token : `${token}p`;
+function resolutionOf(title: string): string | null {
+  for (const [pattern, resolution] of RESOLUTION_PATTERNS) {
+    const found = pattern.exec(title);
+    if (found !== null) {
+      return resolution ?? found.groups?.resolution?.toLowerCase() ?? null;
     }
   }
+  return null;
+}
+
+/** "-GROUP" at the end, unless the hyphen belongs to a word such as WEB-DL or DTS-HD. */
+const GROUP_AT_END = /(?<!\b(?:web|blu|dts|h|x))-(?<group>[A-Za-z0-9]+)(?:\s*\(|\[\s*|$)/iu;
+/** "[Group] Title", as anime is named. */
+const GROUP_IN_FRONT = /^\s*\[(?<group>[\p{L}\p{N}][^[\]]*)\]\s*[^\s[]/u;
+const SITE = /^www\b|\.[a-z]{2,4}$/iu;
+
+function releaseGroupOf(title: string): string | null {
+  const last = GROUP_AT_END.exec(title)?.groups?.group;
+  // A year, or the end of a range such as "S01-S05" or "01-12".
+  if (last !== undefined && !/^[SE]?\d+$/iu.test(last)) {
+    return last;
+  }
+  const first = GROUP_IN_FRONT.exec(title)?.groups?.group?.trim();
+  return first === undefined || SITE.test(first) || resolutionOf(first) !== null ? null : first;
+}
+
+export function parseRelease(title: string): ParsedRelease {
+  const resolution = resolutionOf(title);
 
   const sourceMatch = firstMatch(SOURCE_PATTERNS, title);
   const source = sourceMatch === null ? null : normalizeSource(sourceMatch);
@@ -112,15 +133,7 @@ export function parseRelease(title: string): ParsedRelease {
 
   const audio = readReleaseAudio(title);
 
-  // Release group: trailing -GROUP or -group at the end of the title.
-  let releaseGroup: string | null = null;
-  const groupMatch = /-(?<group>[A-Za-z0-9]+)(?:\s*\(|\[\s*|$)/u.exec(title);
-  if (groupMatch !== null) {
-    const candidate = groupMatch.groups?.group ?? "";
-    if (!/^\d{4}$/u.test(candidate)) {
-      releaseGroup = candidate;
-    }
-  }
+  const releaseGroup = releaseGroupOf(title);
 
   let season: number | null = null;
   let episode: number | null = null;
@@ -183,7 +196,7 @@ const EPISODE_NAME =
   /(?<![\p{L}\d])S(?<season>\d{1,3})[ ._]?E(?<first>\d{1,3})(?<rest>(?:[ ._-]?E\d{1,3}|-(?:\d{1,3}x)?\d{1,3}(?![\dpi]))*)(?!\d)/giu;
 /** The NxNN form, read only when a name has no SxxEyy. */
 const CROSS_NAME =
-  /(?<![\p{L}\d])(?<season>\d{1,3})x(?<first>\d{1,3})(?<rest>(?:[ ._-]?E\d{1,3}|-(?:\d{1,3}x)?\d{1,3}(?![\dpi]))*)(?!\d)/giu;
+  /(?<![\p{L}\d])(?!\d{3}x\d{3}(?!\d))(?<season>\d{1,3})x(?<first>\d{1,3})(?<rest>(?:[ ._-]?E\d{1,3}|-(?:\d{1,3}x)?\d{1,3}(?![\dpi]))*)(?!\d)/giu;
 
 export interface NamedEpisodes {
   readonly season: number;

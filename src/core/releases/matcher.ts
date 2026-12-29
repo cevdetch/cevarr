@@ -89,10 +89,10 @@ const DOUBTFUL_TAIL =
   /[^\p{L}\p{N}]+(?:dc|3d|(?<!\d(?:st|[n]d|rd|th)[ ._]+)anniversary)[^\p{L}\p{N}]*$/iu;
 /** After one of these, a release name holds technical details only. */
 const SOURCE_OR_RESOLUTION =
-  /^(?:2160p|1080[pi]|720p|576p|480p|4k|uhd|blu|bluray|bdrip|bd|brrip|bdremux|remux|web|webdl|webrip|hdtv|dvdrip|dvd|hdrip|hdcam|cam|telesync|screener|dvdscr) /u;
+  /^(?:2160p|(?:3840|1920|1280)x\d{3,4}|1080[pi]|720p|576p|480p|4k|uhd|blu|bluray|bdrip|bd|brrip|bdremux|remux|web|webdl|webrip|hdtv|dvdrip|dvd|hdrip|hdcam|cam|telesync|screener|dvdscr) /u;
 /** What else may follow a title that no year or season marks off. */
 const AFTER_TITLE =
-  /^(?:directors cut|(?:the )?(?:final|ultimate) (?:cut|edition)|(?:extended|theatrical)(?: cut| edition)?|(?:special|collectors|anniversary) edition|open matte|remastered|restored|redux|unrated|uncut|imax|proper|repack|rerip|internal|limited|hybrid|criterion|dc|3d|english|french|german|spanish|italian|turkish|japanese|korean|hindi|russian|multi|dual|dubbed|dub|subbed|subs|sub|vostfr|truefrench|eng|ger|fr[e]|spa|ita|tur|dl|[xh]26[45]|h 26[45]|hevc|avc|av1|xvid|divx|10bit|8bit|hdr10|hdr|dv|sdr|(?:aac|ac3|eac3|dts|truehd|ddp|dd)\d?(?: \d)?|atmos|flac|mp3|amzn|nf|dsnp|hmax|atvp|mkv|mp4|avi|(?:the )?complete(?: series)?|collection|series|seasons|specials?|(?:19|20)\d\d(?: \d\d \d\d)?|episode \d{1,4}|(?:e|ep)\d{1,4}|audio|nordic|norsk|svensk|dansk|suomi|swesub|swedub|dksub|dkdub|nosub|norsub|nordub|finsub|trsub) /u;
+  /^(?:directors cut|(?:the )?(?:final|ultimate) (?:cut|edition)|(?:extended|theatrical)(?: cut| edition)?|(?:special|collectors|anniversary) edition|open matte|remastered|restored|redux|unrated|uncut|imax|proper|repack|rerip|internal|limited|hybrid|criterion|dc|3d|english|french|german|spanish|italian|turkish|japanese|korean|hindi|russian|multi|dual|dubbed|dub|subbed|subs|sub|vostfr|truefrench|eng|ger|fr[e]|spa|ita|tur|dl|[xh]26[45]|h 26[45]|hevc|avc|av1|xvid|divx|10bit|8bit|hdr10(?:p|plus)?|hdr|dv|dovi|sdr|(?:aac|ac3|eac3|dts|truehd|ddp|dd)\d?(?: \d)?|atmos|flac|mp3|amzn|nf|dsnp|hmax|atvp|mkv|mp4|avi|(?:the )?complete(?: series)?|collection|series|seasons|specials?|(?:19|20)\d\d(?: \d\d \d\d)?|episode \d{1,4}|(?:e|ep)\d{1,4}|audio|nordic|norsk|svensk|dansk|suomi|swesub|swedub|dksub|dkdub|nosub|norsub|nordub|finsub|trsub) /u;
 /** A series may number an episode, or a range of them, with nothing in front. */
 const EPISODE_NUMBER = /^\d{2,4}(?:v\d)? /u;
 /** The day an episode aired, after which its subject or guest may be named. */
