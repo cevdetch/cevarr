@@ -430,9 +430,31 @@ describe("size and category", () => {
 });
 
 describe("qualities", () => {
+  test.each<readonly [string, string | null]>([
+    ["Mara Ellison - The Long Harbor (Audiobook) FLAC", "FLAC Audiobook"],
+    ["Mara Ellison - The Long Harbor (Audiobook) MP3 FLAC", "MP3 Audiobook"],
+    ["Mara Ellison - The Long Harbor (Audiobook)", "Unstated Audiobook"],
+    ["Mara Ellison - The Long Harbor (ebook)", "Unstated Ebook"],
+    ["Mara Ellison - The Long Harbor (ebook) fb2", null],
+  ])("reads %s as %s", (title, expected) => {
+    const { quality } = parseBookRelease(title, { size: 5 * MB, categories: [] });
+    expect(quality === null ? null : `${quality.resolution} ${quality.source}`).toBe(expected);
+  });
+
   test("the ladders", () => {
-    expect(EBOOK_QUALITIES.map((q) => q.resolution)).toEqual(["EPUB", "AZW3", "MOBI", "PDF"]);
-    expect(AUDIOBOOK_QUALITIES.map((q) => q.resolution)).toEqual(["M4B", "MP3", "Unstated"]);
+    expect(EBOOK_QUALITIES.map((q) => q.resolution)).toEqual([
+      "EPUB",
+      "AZW3",
+      "MOBI",
+      "PDF",
+      "Unstated",
+    ]);
+    expect(AUDIOBOOK_QUALITIES.map((q) => q.resolution)).toEqual([
+      "M4B",
+      "MP3",
+      "FLAC",
+      "Unstated",
+    ]);
   });
 
   test("parses a quality name", () => {

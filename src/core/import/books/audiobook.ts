@@ -1,6 +1,8 @@
 import path from "node:path";
 import type { BookFacts } from "../../releases/books";
-import type { QualityProfile } from "../../releases/types";
+import { qualityName } from "../../releases/known-qualities";
+import { findQuality } from "../../releases/quality";
+import type { Quality, QualityProfile } from "../../releases/types";
 import { ImportWaitsError } from "../audio/album";
 import { ConfirmableImportError } from "../audio/confirmable-import-error";
 import { readAudio } from "../audio/read";
@@ -49,11 +51,15 @@ function isSample({ name, relativePath }: DownloadFile): boolean {
   );
 }
 
-function qualityOf({ extension }: DownloadFile): string {
-  if (extension === "m4b" || extension === "m4a") {
-    return "M4B Audiobook";
-  }
-  return extension === "mp3" ? "MP3 Audiobook" : "Unstated Audiobook";
+const FORMATS: ReadonlyMap<string, string> = new Map([
+  ["m4b", "M4B"],
+  ["m4a", "M4B"],
+  ["mp3", "MP3"],
+  ["flac", "FLAC"],
+]);
+
+function qualityOf({ extension }: DownloadFile): Quality {
+  return { resolution: FORMATS.get(extension) ?? "Unstated", source: "Audiobook" };
 }
 
 function skips(numbers: ReadonlySet<number>): boolean {
@@ -183,10 +189,9 @@ function doubtsOf(parts: readonly Part[], wanted: AudiobookWanted): readonly str
 /** The files of the best format the profile allows; one book is not heard twice. */
 function bestFormat(
   files: readonly DownloadFile[],
-  { qualities }: QualityProfile,
+  profile: QualityProfile,
 ): readonly DownloadFile[] {
-  const rank = (file: DownloadFile): number =>
-    qualities.findIndex(({ resolution }) => qualityOf(file) === `${resolution} Audiobook`);
+  const rank = (file: DownloadFile): number => findQuality(profile, qualityOf(file));
   const allowed = files.filter((file) => rank(file) >= 0);
   const best = Math.min(...allowed.map((file) => rank(file)));
   if (allowed.length === 0) {
@@ -248,5 +253,5 @@ export async function chooseAudiobook(
   if (doubts.length > 0) {
     throw new ConfirmableImportError(doubts);
   }
-  return ordered.parts.map(({ file }) => ({ file, quality: qualityOf(file) }));
+  return ordered.parts.map(({ file }) => ({ file, quality: qualityName(qualityOf(file)) }));
 }

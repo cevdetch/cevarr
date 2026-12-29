@@ -2,6 +2,8 @@ import type { Quality, QualityProfile } from "./types";
 import { qualityKey } from "./parser";
 import { LIBRARIES } from "../libraries";
 import type { LibraryModule } from "../libraries";
+import { asUnstated } from "./books/quality";
+import { asFlac } from "./music-quality";
 import { PRE_RELEASE_SOURCES } from "./video-source";
 
 const RESOLUTION_ORDER: readonly string[] = ["2160p", "1080p", "1080i", "720p", "576p", "480p"];
@@ -69,7 +71,7 @@ function counterpart({ resolution, source }: Quality): Quality | null {
     return { resolution, source: "WEB-DL" };
   }
   if (resolution !== "480p" && resolution !== "576p") {
-    return null;
+    return asFlac({ resolution, source }) ?? asUnstated({ resolution, source });
   }
   if (source === "SDTV") {
     return { resolution, source: "HDTV" };

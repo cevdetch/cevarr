@@ -201,9 +201,9 @@ describe("audiobook import", () => {
       [1, 2, 3].map((n) => statSync(path.join(t.root, FOLDER, `${TITLE} - 0${n}.flac`)).ino),
     ).toEqual([inode("CD 1/9 early.flac"), inode("CD 1/10 later.flac"), inode("CD 2/01 end.flac")]);
     expect(t.rows().map((file) => file.quality)).toEqual([
-      "Unstated Audiobook",
-      "Unstated Audiobook",
-      "Unstated Audiobook",
+      "FLAC Audiobook",
+      "FLAC Audiobook",
+      "FLAC Audiobook",
     ]);
   });
 

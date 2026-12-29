@@ -95,7 +95,14 @@ function compared(details: EditionDetails): ComparedEdition {
 
 function qualityOf(file: AudioFile): string | null {
   const { codec } = file.format;
-  const quality = codec === null ? null : musicQualityOf({ ...file.format, codec });
+  const quality =
+    codec === null
+      ? null
+      : musicQualityOf({
+          ...file.format,
+          codec,
+          extension: path.extname(file.name).slice(1),
+        });
   return quality === null ? null : `${quality.resolution} ${quality.source}`;
 }
 

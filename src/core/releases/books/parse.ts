@@ -45,6 +45,9 @@ function readKind(
   return { kind: small ? "ebook" : "unknown", stated: false };
 }
 
+/** Formats that a name can give but an import does not place. */
+const NOT_TAKEN = ["fb2", "rtf", "txt", "djvu"];
+
 function readQuality({ words }: Reading, { kind, stated }: KindReading): Quality | null {
   const named = new Set(words.map((word) => word.text));
   // A bare "azw" is the same Kindle file as far as the ladder goes.
@@ -57,8 +60,11 @@ function readQuality({ words }: Reading, { kind, stated }: KindReading): Quality
       null
     );
   }
-  const listed = kind === "ebook" && stated;
-  return listed ? (EBOOK_QUALITIES.find(({ resolution }) => has(resolution)) ?? null) : null;
+  if (kind !== "ebook" || !stated) {
+    return null;
+  }
+  const format = EBOOK_QUALITIES.find(({ resolution }) => has(resolution));
+  return format ?? (NOT_TAKEN.some((word) => has(word)) ? null : (EBOOK_QUALITIES.at(-1) ?? null));
 }
 
 function readYear({ words }: Reading): number | null {
