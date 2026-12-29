@@ -44,7 +44,7 @@ export interface SourceSyncCounts {
   readonly added: number;
   readonly updated: number;
   readonly skipped: number;
-  /** Not added, as Cevarr has no way to download from them. */
+  /** Not added, as no enabled download client takes their releases. */
   readonly usenet?: number;
 }
 
@@ -110,9 +110,10 @@ function applyList(indexers: IndexerRegistry, found: readonly SourceIndexer[], a
   let updated = 0;
   let skipped = 0;
   let usenet = 0;
+  const takesUsenet = indexers.takes("usenet");
   for (const { name, url, protocol } of found) {
     const existing = known.get(sameFeedKey(url));
-    if (existing === undefined && protocol === "usenet") {
+    if (existing === undefined && protocol === "usenet" && !takesUsenet) {
       usenet += 1;
     } else if (existing === undefined) {
       // The application checks its key on the feed of each indexer too.

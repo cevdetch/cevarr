@@ -8,6 +8,8 @@ import { IMPORT_WAITS, missingClientReason, RETRY_REFUSED_REASON } from "./types
 import type { DownloadClientRow, DownloadRepository, DownloadRow } from "./types";
 import type { ImportPipeline, ImportResult } from "../import/service";
 import type { IndexerRegistry } from "../indexers/registry";
+import type { IndexerProtocol } from "../indexers/types";
+import { clientProtocol } from "./client-protocol";
 import type { LibraryRepository } from "../library/repository";
 import type { ReleasesRepository } from "../releases/repository";
 import type { GrabDecision } from "../releases/grab-decision";
@@ -326,15 +328,21 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     return adapterFor(clientRow, signal);
   }
 
-  function resolveClient(): DownloadClientRow {
+  /** The default client, or the first enabled one when the default does not take such releases. */
+  function resolveClient(protocol: IndexerProtocol): DownloadClientRow {
+    const takes = (client: DownloadClientRow): boolean => client.enabled && clientProtocol(client) === protocol;
     const { defaultClientId } = readCoreSettings(settings);
     const chosen = defaultClientId === null ? null : downloads.findDownloadClient(defaultClientId);
-    if (chosen?.enabled === true) {
+    if (chosen !== null && takes(chosen)) {
       return chosen;
     }
-    const first = downloads.listDownloadClients().find((client) => client.enabled);
+    const first = downloads.listDownloadClients().find((client) => takes(client));
     if (first === undefined) {
-      throw new Error("No download client configured. Add qBittorrent in Settings → Download clients.");
+      throw new Error(
+        protocol === "usenet"
+          ? "No enabled download client takes usenet releases. Check Settings → Download clients."
+          : "No download client configured. Add qBittorrent in Settings → Download clients.",
+      );
     }
     return first;
   }
@@ -350,7 +358,8 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       throw new NoDownloadLinkError();
     }
 
-    const clientRow = resolveClient();
+    const protocol = indexerId === null ? undefined : indexers?.findById(indexerId)?.protocol;
+    const clientRow = resolveClient(protocol ?? "torrent");
     const adapter = adapterFor(clientRow);
     const category = categoryFor(clientRow, item.module);
     // Ensure the qBittorrent category exists with its own save folder

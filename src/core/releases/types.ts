@@ -1,4 +1,4 @@
-import type { Release } from "../indexers/types";
+import type { IndexerProtocol, Release } from "../indexers/types";
 import type { LibraryModule } from "../libraries";
 import type { AudioStanding } from "./audio-standing";
 import type { ReleaseAudio } from "./release-audio";
@@ -145,6 +145,8 @@ export interface RankingOptions {
   /** Minutes of what a release holds, null when unknown; sizes are not checked without it. */
   readonly minutesOf?: (title: string) => number | null;
   readonly blocklistedTitles: Set<string>;
-  readonly indexerPriority: (indexer: string) => number;
+  readonly indexerPriority: (release: Release) => number;
+  /** Which of two releases of the same quality comes first, when one is a torrent and one is on usenet. */
+  readonly preferredProtocol: IndexerProtocol;
   readonly now: () => Date;
 }

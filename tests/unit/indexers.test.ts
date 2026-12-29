@@ -218,6 +218,43 @@ describe("createTorznabAdapter", () => {
     expect(first.link).toBe("magnet:?xt=urn:btih:abc123&dn=Oppenheimer");
   });
 
+  test("search reads a usenet post", async () => {
+    const body =
+      '<rss version="2.0" xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/"><channel>' +
+      "<item><title>Oppenheimer.2023.1080p.BluRay.x264-GRP</title>" +
+      '<guid isPermaLink="true">https://nzb.test/details/1</guid><link>https://nzb.test/details/1</link>' +
+      "<pubDate>Wed, 08 Nov 2023 23:31:08 +0000</pubDate>" +
+      '<enclosure url="https://nzb.test/get/1.nzb?a=1&amp;b=2" length="2166271375" type="application/x-nzb"/>' +
+      '<newznab:attr name="usenetdate" value="Tue, 07 Nov 2023 10:00:00 +0000"/></item></channel></rss>';
+    const adapter = createTorznabAdapter({
+      id: "1",
+      adapterName: "NZB site",
+      url: "https://nzb.test/api",
+      apiKey: null,
+      mediaScope: "both",
+      protocol: "usenet",
+      logger: testLogger(),
+      settings: testSettings(),
+      fetch: (async (): Promise<Response> => new Response(body)) as unknown as typeof globalThis.fetch,
+    });
+    expect(await adapter.search({ query: "oppenheimer", mediaType: "movies" })).toEqual([
+      {
+        title: "Oppenheimer.2023.1080p.BluRay.x264-GRP",
+        size: 2_166_271_375,
+        seeders: 0,
+        leechers: 0,
+        peers: 0,
+        infohash: null,
+        guid: "https://nzb.test/details/1",
+        indexer: "NZB site",
+        category: null,
+        publishDate: "2023-11-07T10:00:00.000Z",
+        link: "https://nzb.test/get/1.nzb?a=1&b=2",
+        protocol: "usenet",
+      },
+    ]);
+  });
+
   test("search keeps every standard category an item names", async () => {
     const body =
       '<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>' +

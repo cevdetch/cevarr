@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../core-settings";
+import { offeredProtocols } from "../downloads/client-protocol";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import { createTorznabAdapter } from "./torznab";
@@ -7,6 +8,7 @@ import type {
   CreateIndexerInput,
   IndexerAdapter,
   IndexerCategory,
+  IndexerProtocol,
   IndexerRow,
   Release,
   SearchOptions,
@@ -24,7 +26,9 @@ export interface IndexerRegistry {
   readonly remove: (id: number) => RemovedRows | null;
   readonly findById: (id: number) => IndexerRow | null;
   readonly list: () => readonly IndexerRow[];
-  /** The ones to search: a usenet indexer is left out, as no client takes its releases. */
+  /** Whether an enabled download client takes such releases. */
+  readonly takes: (protocol: IndexerProtocol) => boolean;
+  /** The ones to search; one whose releases no enabled download client takes is left out. */
   readonly enabled: () => readonly IndexerRow[];
   readonly adapterFor: (id: number) => IndexerAdapter | undefined;
   readonly setHealth: (id: number, consecutiveFailures: number, lastTestOk: boolean) => void;
@@ -126,9 +130,15 @@ export function createIndexerRegistry(db: Database, logger: Logger, settings: Se
       url: row.url,
       apiKey: row.apiKey,
       mediaScope: row.mediaScope,
+      protocol: row.protocol,
       logger,
       settings,
     });
+  }
+
+  function offered(): ReadonlySet<IndexerProtocol> {
+    const clients = db.prepare<{ type: string }, []>("SELECT type FROM download_clients WHERE enabled = 1").all();
+    return offeredProtocols(clients.map(({ type }) => ({ type, enabled: true })));
   }
 
   return {
@@ -204,13 +214,13 @@ export function createIndexerRegistry(db: Database, logger: Logger, settings: Se
       return rows.map((row) => mapRow(row));
     },
 
+    takes(protocol: IndexerProtocol): boolean {
+      return offered().has(protocol);
+    },
+
     enabled(): readonly IndexerRow[] {
-      const rows = db
-        .prepare<IndexerDbRow, []>(
-          "SELECT * FROM indexers WHERE enabled = 1 AND protocol = 'torrent' ORDER BY priority DESC, name ASC",
-        )
-        .all();
-      return rows.map((row) => mapRow(row));
+      const protocols = offered();
+      return this.list().filter((row) => row.enabled && protocols.has(row.protocol));
     },
 
     setHealth(id: number, consecutiveFailures: number, lastTestOk: boolean): void {

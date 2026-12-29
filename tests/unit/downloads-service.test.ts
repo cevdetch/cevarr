@@ -277,7 +277,8 @@ describe("DownloadService.retryDownload", () => {
       },
     ];
     const indexers = {
-      enabled: () => [{ id: indexer.id, name: "Fake", priority: 0 }],
+      enabled: () => [indexer],
+      findById: () => indexer,
       search: async () => candidates,
     } as unknown as IndexerRegistry;
 

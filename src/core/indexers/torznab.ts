@@ -3,7 +3,7 @@ import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import { childText, findChild, findChildren, parseXml } from "./xml";
 import type { XmlNode } from "./xml";
-import type { IndexerAdapter, IndexerCaps, IndexerCategory, Release, SearchOptions } from "./types";
+import type { IndexerAdapter, IndexerCaps, IndexerCategory, IndexerProtocol, Release, SearchOptions } from "./types";
 import { holdsSeries, libraryFor } from "../libraries";
 import type { LibraryModule } from "../libraries";
 
@@ -140,13 +140,36 @@ function mapRelease(item: XmlNode, label: string): Release | null {
   };
 }
 
+/** The same item read as a usenet post, whose file and date Newznab gives in places of their own. */
+function asUsenet(item: XmlNode, release: Release): Release {
+  const enclosure = findChild(item, "enclosure");
+  const url = enclosure === undefined ? "" : readAttr(enclosure, "url");
+  const length = enclosure === undefined ? "" : readAttr(enclosure, "length");
+  const posted = findChildren(item, "attr").find((attr) => readAttr(attr, "name") === "usenetdate");
+  return {
+    ...release,
+    protocol: "usenet",
+    size: release.size > 0 ? release.size : parseInt(length),
+    seeders: 0,
+    leechers: 0,
+    peers: 0,
+    infohash: null,
+    // The day it was posted, not the day the indexer found it.
+    publishDate: (posted === undefined ? null : parseDate(readAttr(posted, "value"))) ?? release.publishDate,
+    link: url === "" ? release.link : url,
+  };
+}
+
 /** The releases of a search answer or feed. */
-function readReleases(root: XmlNode | null, label: string): Release[] {
+function readReleases(root: XmlNode | null, label: string, protocol: IndexerProtocol): Release[] {
   const channel = root === null ? undefined : findChild(root, "channel");
   return channel === undefined
     ? []
     : findChildren(channel, "item")
-        .map((item) => mapRelease(item, label))
+        .map((item) => {
+          const release = mapRelease(item, label);
+          return release !== null && protocol === "usenet" ? asUsenet(item, release) : release;
+        })
         .filter((release) => release !== null);
 }
 
@@ -161,13 +184,15 @@ export interface TorznabAdapterOptions {
   readonly url: string;
   readonly apiKey: string | null;
   readonly mediaScope: LibraryModule | "both";
+  /** Torrent when left out. */
+  readonly protocol?: IndexerProtocol;
   readonly logger: Logger;
   readonly settings: SettingsService;
   readonly fetch?: typeof globalThis.fetch;
 }
 
 export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAdapter {
-  const { id, adapterName, url, apiKey, mediaScope, settings, fetch: providedFetch } = options;
+  const { id, adapterName, url, apiKey, mediaScope, protocol = "torrent", settings, fetch: providedFetch } = options;
   const fetch = providedFetch ?? globalThis.fetch;
 
   function buildUrl(params: readonly [string, string][]): string {
@@ -249,7 +274,7 @@ export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAda
       if (mode === "tvsearch") {
         params.push(["season", String(searchOptions.seasonNumber)], ["ep", String(searchOptions.episodeNumber)]);
       }
-      return readReleases(await getXml(params), adapterName);
+      return readReleases(await getXml(params), adapterName, protocol);
     },
     rssFeed: async (params?: { readonly query?: string; readonly mediaType?: LibraryModule }): Promise<Release[]> => {
       // Torznab has no separate feed function: a search without a query
@@ -261,7 +286,7 @@ export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAda
       if (params?.mediaType !== undefined) {
         feedParams.push(...categoryParams(params.mediaType));
       }
-      return readReleases(await getXml(feedParams), adapterName);
+      return readReleases(await getXml(feedParams), adapterName, protocol);
     },
   };
 }

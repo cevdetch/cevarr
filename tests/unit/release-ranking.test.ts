@@ -39,8 +39,23 @@ function options(profile = defaultTvProfile()): Parameters<typeof rankReleases>[
     originalLanguage: "en",
     blocklistedTitles: new Set(),
     indexerPriority: () => 0,
+    preferredProtocol: "usenet",
     now: () => new Date(),
   };
+}
+
+/** The ranked releases by the last letter of their titles; the indexer "high" has the higher priority. */
+function lastLetters(
+  releases: readonly Release[],
+  preferredProtocol: "torrent" | "usenet",
+  profile = defaultTvProfile(),
+): string {
+  const ranked = rankReleases(releases, {
+    ...options(profile),
+    indexerPriority: ({ indexer }) => (indexer === "high" ? 10 : 0),
+    preferredProtocol,
+  });
+  return ranked.map((entry) => entry.release.title.slice(-1)).join("");
 }
 
 describe("music ranking", () => {
@@ -185,11 +200,33 @@ describe("quality ranking", () => {
       ],
       {
         ...options(profile),
-        indexerPriority: (indexer) => (indexer === "high" ? 10 : 0),
+        indexerPriority: ({ indexer }) => (indexer === "high" ? 10 : 0),
       },
     );
     expect(ranked[0]?.release.title).toContain(".B");
     expect(ranked[1]?.release.title).toContain(".A");
+  });
+
+  describe("a torrent and a usenet post", () => {
+    const TORRENT = release("Movie.2023.1080p.WEB-DL.T", { indexer: "high" });
+    const DEAD = release("Movie.2023.1080p.WEB-DL.D", { seeders: 0, indexer: "high" });
+    const POST = release("Movie.2023.1080p.WEB-DL.U", { seeders: 0, leechers: 0, protocol: "usenet" });
+    test("follow the preference, and a torrent without seeders comes last", () => {
+      expect(lastLetters([DEAD, TORRENT, POST], "usenet")).toBe("UTD");
+      expect(lastLetters([DEAD, POST, TORRENT], "torrent")).toBe("TUD");
+    });
+
+    test("go by quality first", () => {
+      const better = release("Movie.2023.1080p.BluRay.B");
+      const profile = defaultMovieProfile();
+      expect(lastLetters([POST, better], "usenet", profile)).toBe("BU");
+    });
+
+    test("go by the preferred group first, as a post needs no seeders", () => {
+      const profile = { ...defaultTvProfile(), preferredGroups: ["U"] };
+      const post = { ...POST, title: "Movie.2023.1080p.WEB-DL-U" };
+      expect(lastLetters([TORRENT, post], "torrent", profile)).toBe("UT");
+    });
   });
 
   test("tie-breaks by seeders descending when priority equal", () => {

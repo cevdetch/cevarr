@@ -133,7 +133,7 @@ function addClient(harness: Harness): void {
 
 function movieService(harness: Harness, results: readonly (typeof release)[]): ReturnType<typeof createMovieService> {
   const indexers = {
-    enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+    enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0, protocol: "torrent" }],
     search: async () => results,
   } as unknown as IndexerRegistry;
   addClient(harness);
@@ -342,7 +342,7 @@ function jobContext(harness: Harness): JobHandlerDeps {
     rssFeed: async (): Promise<(typeof release)[]> => [release],
   };
   const indexers = {
-    enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+    enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0, protocol: "torrent" }],
     adapterFor: (): typeof adapter => adapter,
     search: async () => [release],
   } as unknown as IndexerRegistry;
@@ -422,7 +422,7 @@ describe("movie jobs", () => {
     const context = jobContext(harness);
     const other = { ...release, title: release.title.replace(/-[^-]+$/u, "-OTHER") };
     const indexers = {
-      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0, protocol: "torrent" }],
       adapterFor: () => ({
         supports: (): boolean => true,
         rssFeed: async (): Promise<(typeof release)[]> => [release, other],
@@ -440,7 +440,7 @@ describe("movie jobs", () => {
     const better = { ...release, title: "The.Matrix.1999.2160p.BluRay.x265-BEST" };
     const worse = { ...release, title: "The.Matrix.1999.1080p.WEB-DL.x264-FIRST" };
     const indexers = {
-      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0, protocol: "torrent" }],
       search: async () => [worse, better],
     } as unknown as IndexerRegistry;
 
@@ -492,7 +492,7 @@ describe("movie jobs", () => {
     const belowCutoff = { ...release, title: "The.Matrix.1999.1080p.BluRay.x264-GROUP" };
     const context = jobContext(harness);
     const indexers = {
-      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0, protocol: "torrent" }],
       adapterFor: () => ({
         supports: (): boolean => true,
         rssFeed: async (): Promise<(typeof belowCutoff)[]> => [belowCutoff],
@@ -539,7 +539,7 @@ describe("movie jobs", () => {
     const belowCutoff = { ...release, title: "The.Matrix.1999.1080p.BluRay.x264-GROUP" };
     const context = jobContext(harness);
     const indexers = {
-      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0, protocol: "torrent" }],
       adapterFor: () => ({
         supports: (): boolean => true,
         rssFeed: async (): Promise<(typeof belowCutoff)[]> => [belowCutoff],
@@ -619,7 +619,7 @@ describe("movie jobs", () => {
     };
     const context = jobContext(harness);
     const indexers = {
-      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0, protocol: "torrent" }],
       adapterFor: () => ({
         supports: (): boolean => true,
         rssFeed: async (): Promise<(typeof belowCutoff)[]> => [belowCutoff],
@@ -711,7 +711,7 @@ describe("movie jobs", () => {
       category: "TV",
     };
     const indexers = {
-      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
+      enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0, protocol: "torrent" }],
       adapterFor: () => ({
         supports: (): boolean => true,
         rssFeed: async (): Promise<(typeof feedRelease)[]> => [feedRelease],

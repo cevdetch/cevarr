@@ -26,6 +26,9 @@ import { accountSettings } from "./account-settings";
 import { backupSettings } from "./backup-settings";
 import { bookSettings } from "./book-settings";
 import { indexerSourceSettings, indexerState } from "./indexer-source-settings";
+import { indexerProtocolField, postedProtocol, preferredProtocolField } from "./protocol-fields";
+import { offeredProtocols } from "../../core/downloads/client-protocol";
+import type { IndexerProtocol } from "../../core/indexers/types";
 
 type Modules = readonly ModuleManifest[] | undefined;
 
@@ -430,7 +433,7 @@ function indexersSettings(options: {
             <span class="table__mono">{String(indexer.id)}</span> <strong>{escapeHtml(indexer.name)}</strong>
             <span class="table__sub table__mono table__break">{escapeHtml(indexer.url)}</span>
           </td>
-          <td>{indexerState(indexer)}</td>
+          <td>{indexerState(indexer, registry)}</td>
           <td>{escapeHtml(scopeLabel(indexer.mediaScope))}</td>
           <td>{String(indexer.priority)}</td>
           <td>
@@ -539,6 +542,9 @@ function indexersSettings(options: {
               </label>
               <input id="indexer-api-key" name="apiKey" class="form__control" type="password" autocomplete="off" />
             </div>
+            {registry.takes("usenet")
+              ? indexerProtocolField(postedProtocol(attempt?.values.protocol).protocol ?? "torrent")
+              : undefined}
             <div class="form__field">
               <label class="form__label" for="indexer-scope">
                 Scope
@@ -579,7 +585,7 @@ function indexersSettings(options: {
       })}
     </article>,
   );
-  return list + indexerSourceSettings(settings, indexers);
+  return list + indexerSourceSettings(settings, registry);
 }
 
 function downloadClientsSettings(
@@ -592,7 +598,9 @@ function downloadClientsSettings(
   const repository = createDownloadRepository(db);
   const { timezone } = readCoreSettings(settings);
   const clients = repository.listDownloadClients();
-  const { autoImport, defaultClientId, delayMinutes, removeTorrent, stalledHours } = readCoreSettings(settings);
+  const { autoImport, defaultClientId, delayMinutes, removeTorrent, stalledHours, preferredProtocol } =
+    readCoreSettings(settings);
+  const offersBoth = offeredProtocols(clients).size > 1;
   const rows = clients
     .map((client) => {
       const isDefault = defaultClientId === client.id;
@@ -819,6 +827,7 @@ function downloadClientsSettings(
             BitTorrent → Seeding Limits, with the action to stop the torrent.
           </p>
         </div>
+        {offersBoth ? preferredProtocolField(preferredProtocol) : undefined}
         <div class="form__field">
           <label class="form__label" for="download-client-delay">
             Delay below-cutoff grabs (minutes)
@@ -1009,8 +1018,11 @@ export function indexerEditPage(options: {
     readonly mediaScope: string;
     readonly priority: number;
     readonly enabled: boolean;
+    readonly protocol: IndexerProtocol;
   };
   readonly error: string | null;
+  /** Whether a download client takes usenet posts. */
+  readonly takesUsenet: boolean;
   readonly modules?: Modules;
 }): string {
   const { indexer, error } = options;
@@ -1071,6 +1083,7 @@ export function indexerEditPage(options: {
             placeholder="Leave blank to keep the current key"
           />
         </div>
+        {options.takesUsenet || indexer.protocol === "usenet" ? indexerProtocolField(indexer.protocol) : undefined}
         <div class="form__field">
           <label class="form__label" for="indexer-scope">
             Scope

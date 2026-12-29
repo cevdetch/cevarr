@@ -1,4 +1,5 @@
 import type { IndexerRegistry } from "../indexers/registry";
+import { indexerOf } from "../indexers/release-protocol";
 import type { ItemRow } from "../library/repository";
 import type { GrabDecision } from "../releases/grab-decision";
 import { isLibraryModule, libraryFor } from "../libraries";
@@ -43,6 +44,6 @@ export async function findNextRelease(options: FindNextReleaseOptions): Promise<
   return {
     title: best.title,
     link: best.link ?? "",
-    indexerId: indexers.enabled().find((row) => row.name === best.indexer)?.id ?? null,
+    indexerId: indexerOf(indexers.enabled(), best)?.id ?? null,
   };
 }
