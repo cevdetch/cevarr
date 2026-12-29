@@ -55,8 +55,8 @@ describe("qBittorrent adapter", () => {
     await adapter.login();
     expect(loggedIn).toBe(true);
 
-    const hash = await adapter.addTorrent({
-      urls: "magnet:?xt=urn:btih:abc",
+    const hash = await adapter.add({
+      link: "magnet:?xt=urn:btih:abc",
       category: "cevarr",
       savePath: null,
     });
@@ -87,8 +87,8 @@ describe("qBittorrent adapter", () => {
       password: "secret",
     });
 
-    const hash = await adapter.addTorrent({
-      urls: "magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01",
+    const hash = await adapter.add({
+      link: "magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01",
       category: "movies",
       savePath: null,
     });
@@ -135,8 +135,8 @@ describe("qBittorrent adapter", () => {
       password: "secret",
     });
 
-    const hash = await adapter.addTorrent({
-      urls: "http://indexer.test/download/123.torrent",
+    const hash = await adapter.add({
+      link: "http://indexer.test/download/123.torrent",
       category: "movies",
       savePath: null,
       expectedName: "The.Matrix.1999.1080p.BluRay.x264-GROUP",
@@ -167,8 +167,8 @@ describe("qBittorrent adapter", () => {
 
     let caught: Error | null = null;
     try {
-      await adapter.addTorrent({
-        urls: "http://indexer.test/download/123.torrent",
+      await adapter.add({
+        link: "http://indexer.test/download/123.torrent",
         category: "movies",
         savePath: null,
       });
@@ -212,12 +212,11 @@ describe("qBittorrent adapter", () => {
       password: "secret",
     });
 
-    const torrents = await adapter.listTorrents();
+    const torrents = await adapter.list();
     expect(torrents).toHaveLength(1);
-    expect(torrents.at(0)?.hash).toBe("hash-1");
+    expect(torrents.at(0)?.id).toBe("hash-1");
     expect(torrents.at(0)?.name).toBe("Test Release");
     expect(torrents.at(0)?.progress).toBe(0.5);
-    expect(torrents.at(0)?.completedOn).toBeNull();
   });
 
   test("login failure throws", async () => {
@@ -258,8 +257,8 @@ describe("qBittorrent adapter", () => {
 
     let caught: Error | null = null;
     try {
-      await adapter.addTorrent({
-        urls: "not-a-magnet",
+      await adapter.add({
+        link: "not-a-magnet",
         category: "cevarr",
         savePath: null,
       });

@@ -6,12 +6,12 @@ import {
   createDownloadService,
   createLibraryRepository,
   createLogger,
-  createQbittorrentAdapter,
   createReleasesRepository,
   createSettingsService,
   runMigrations,
 } from "../../src/core";
 import type { DownloadRepository, DownloadService } from "../../src/core";
+import { createQbittorrentAdapter } from "../../src/core/downloads/qbittorrent";
 import { createTestDatabase } from "../fixtures/database";
 import { discardLogLine } from "../fixtures/logs";
 import { loadCoreMigrations } from "../fixtures/migrations";
@@ -78,9 +78,9 @@ describe("qBittorrent commands", () => {
     cleanups.push(server.stop);
     const adapter = createQbittorrentAdapter({ baseUrl: server.url, username: "", password: "" });
 
-    await adapter.pauseTorrent("abc");
-    await adapter.resumeTorrent("abc");
-    await adapter.deleteTorrent("abc", true);
+    await adapter.pause("abc");
+    await adapter.resume("abc");
+    await adapter.remove("abc", true);
 
     expect(server.calls).toEqual([
       `/api/v2/torrents/${pause} hashes=abc`,
@@ -94,8 +94,8 @@ describe("qBittorrent commands", () => {
     cleanups.push(server.stop);
     const adapter = createQbittorrentAdapter({ baseUrl: server.url, username: "", password: "" });
 
-    const hash = await adapter.addTorrent({
-      urls: `magnet:?xt=urn:btih:${"A".repeat(31)}B&dn=x`,
+    const hash = await adapter.add({
+      link: `magnet:?xt=urn:btih:${"A".repeat(31)}B&dn=x`,
       category: "",
       savePath: null,
     });

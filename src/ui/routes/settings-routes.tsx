@@ -17,7 +17,7 @@ import { saveJackett, syncJackett } from "./jackett-settings";
 import { APP_SETTINGS } from "../../core/settings";
 import type { SettingsService } from "../../core/settings";
 import { createDownloadRepository } from "../../core/downloads/repository";
-import { createQbittorrentAdapter } from "../../core/downloads/qbittorrent";
+import { createClientAdapter } from "../../core/downloads/client-adapters";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createWanted } from "../../core/releases/wanted";
@@ -736,13 +736,9 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         );
       }
       try {
-        const adapter = createQbittorrentAdapter({
-          baseUrl: client.baseUrl,
-          username: client.username,
-          password: client.password,
-        });
+        const adapter = createClientAdapter(client);
         await adapter.login();
-        const torrents = await adapter.listTorrents();
+        const torrents = await adapter.list();
         return redirectWithFlash("/settings?section=download-clients", {
           type: "success",
           message: `Connected to "${client.name}". ${String(torrents.length)} torrent(s) visible.`,

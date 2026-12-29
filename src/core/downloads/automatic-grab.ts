@@ -1,7 +1,7 @@
 import type { Release } from "../indexers/types";
 import type { GrabDecision, PlannedGrab } from "../releases/grab-decision";
 import { AlreadyGrabbedError } from "./already-grabbed-error";
-import { TorrentRejectedError } from "./qbittorrent";
+import { ReleaseRejectedError } from "./release-rejected-error";
 import { GrabReservedError } from "./service";
 import type { DownloadService } from "./service";
 
@@ -44,7 +44,7 @@ export async function grabIfStillWanted(context: GrabContext, planned: PlannedGr
     if (error instanceof GrabReservedError) {
       return null;
     }
-    const turnedDown = error instanceof TorrentRejectedError || error instanceof AlreadyGrabbedError;
+    const turnedDown = error instanceof ReleaseRejectedError || error instanceof AlreadyGrabbedError;
     const [next, ...rest] = fallbacks;
     if (turnedDown && next !== undefined) {
       return grabIfStillWanted(context, { target, ...next, fallbacks: rest });

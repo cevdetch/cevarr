@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 import { AlreadyGrabbedError } from "./downloads/already-grabbed-error";
 import { checkQueueFirst, handOverProblem } from "./downloads/hand-over";
 import { grabIfStillWanted } from "./downloads/automatic-grab";
-import { TorrentRejectedError } from "./downloads/qbittorrent";
+import { ReleaseRejectedError } from "./downloads/release-rejected-error";
 import { noClientReason } from "./downloads/types";
 import { readFileLanguages } from "./import/file-languages";
 import type { Release } from "./indexers/types";
@@ -357,7 +357,7 @@ function grabProblem(context: SearchAndGrabDeps, error: unknown, title: string):
   if (error instanceof AlreadyGrabbedError) {
     return { message: `"${title}" is already in the queue.` };
   }
-  if (error instanceof TorrentRejectedError) {
+  if (error instanceof ReleaseRejectedError) {
     return {
       message: `The download client refused "${title}". Choose another release with Manual search on the item page.`,
     };
@@ -393,7 +393,7 @@ async function grabAll(
         notTaken.push({ episodeId: next.target.episodeId });
       }
       // A client that does not answer would fail the rest the same way.
-      if (!(failure instanceof AlreadyGrabbedError || failure instanceof TorrentRejectedError)) {
+      if (!(failure instanceof AlreadyGrabbedError || failure instanceof ReleaseRejectedError)) {
         stopped = true;
         break;
       }

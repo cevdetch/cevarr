@@ -1,4 +1,4 @@
-import { infoHashFromLink } from "./qbittorrent";
+import { infoHashFromLink } from "./info-hash";
 import type { DownloadRepository, DownloadRow } from "./types";
 import { isTaken } from "./undo-rule";
 

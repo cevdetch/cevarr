@@ -17,8 +17,10 @@ import type { SilentClient } from "./client-health";
 import { createStallClock, stalledReason } from "./stall-clock";
 import { areWithin, importedFiles, libraryUses, rememberImportedFiles } from "./imported-files";
 import { clientRevision } from "./repository";
-import { createQbittorrentAdapter, infoHashFromLink, TorrentRejectedError } from "./qbittorrent";
-import type { QbittorrentClient, RemovedTorrent, TorrentInfo } from "./qbittorrent";
+import type { ClientItem, DownloadClient, RemovedTorrent } from "./client";
+import { createClientAdapter } from "./client-adapters";
+import { infoHashFromLink } from "./info-hash";
+import { ReleaseRejectedError } from "./release-rejected-error";
 import { ConfirmableImportError } from "../import/audio/confirmable-import-error";
 import { BetterFilesError, keptFilesOnDisk } from "../import/worse-files";
 import { AlreadyGrabbedError } from "./already-grabbed-error";
@@ -220,29 +222,15 @@ interface DownloadServiceOptions {
 /** A page does not wait longer than this for seeds and peers. */
 const PEERS_TIMEOUT_MS = 3000;
 
-const FAILED_TORRENT_STATES = new Set(["error", "missingFiles"]);
-const COMPLETE_TORRENT_STATES = new Set([
-  "uploading",
-  "stalledUP",
-  "queuedUP",
-  "pausedUP",
-  "stoppedUP",
-  "forcedUP",
-  "completed",
-]);
-
-const TRANSITIONAL_TORRENT_STATES = new Set(["moving", "checkingUP", "checkingResumeData"]);
-const PAUSED_TORRENT_STATES = new Set(["pausedDL", "stoppedDL"]);
-
 /** Another torrent may still need the same files. */
-function sharesFiles({ contentPath }: TorrentInfo, torrents: readonly TorrentInfo[]): boolean {
+function sharesFiles({ contentPath }: ClientItem, torrents: readonly ClientItem[]): boolean {
   return contentPath !== "" && torrents.filter((one) => one.contentPath === contentPath).length > 1;
 }
 
 interface StalledTorrent {
   readonly downloadId: number;
   readonly idleMs: number;
-  readonly torrent: TorrentInfo;
+  readonly torrent: ClientItem;
 }
 
 function mapRemotePath(mappings: DownloadClientRow["pathMapping"], remotePath: string): string {
@@ -271,7 +259,7 @@ function mapRemotePath(mappings: DownloadClientRow["pathMapping"], remotePath: s
  * has no file or folder of its own (its files sit loose in the save path):
  * importing from there would pick up other downloads.
  */
-function torrentSourcePath(pathMapping: DownloadClientRow["pathMapping"], torrent: TorrentInfo): string | null {
+function torrentSourcePath(pathMapping: DownloadClientRow["pathMapping"], torrent: ClientItem): string | null {
   const root = torrent.savePath.replace(/\/+$/u, "");
   const reported = torrent.contentPath.replace(/\/+$/u, "");
   if (reported !== "") {
@@ -282,7 +270,7 @@ function torrentSourcePath(pathMapping: DownloadClientRow["pathMapping"], torren
 }
 
 /** The path offered for a manual import: the torrent's own files, else its save path. */
-function displayedSavePath(pathMapping: DownloadClientRow["pathMapping"], torrent: TorrentInfo): string {
+function displayedSavePath(pathMapping: DownloadClientRow["pathMapping"], torrent: ClientItem): string {
   return torrentSourcePath(pathMapping, torrent) ?? mapRemotePath(pathMapping, torrent.savePath).replace(/\/+$/u, "");
 }
 
@@ -322,18 +310,15 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   const health = createClientHealth((id) => clientRevision(options.db, id));
   const stallClock = createStallClock(options.db);
 
-  function adapterFor(client: DownloadClientRow, signal?: AbortSignal): QbittorrentClient {
-    return createQbittorrentAdapter({
-      baseUrl: client.baseUrl,
-      username: client.username,
-      password: client.password,
+  function adapterFor(client: DownloadClientRow, signal?: AbortSignal): DownloadClient {
+    return createClientAdapter(client, {
       timeoutMs: options.timeouts?.request,
       addTimeoutMs: options.timeouts?.add,
       signal,
     });
   }
 
-  function clientAdapter(downloadClientId: number, signal?: AbortSignal): QbittorrentClient {
+  function clientAdapter(downloadClientId: number, signal?: AbortSignal): DownloadClient {
     const clientRow = downloads.findDownloadClient(downloadClientId);
     if (clientRow === null) {
       throw new Error(`Download client "${downloadClientId}" not found.`);
@@ -380,7 +365,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         savePath: `${remoteRoot}/${category}`,
       });
     } catch {
-      // Fall through: addTorrent still works with the default save path.
+      // Fall through: adding it still works with the default save path.
     }
 
     // Checked before the client is asked, so a duplicate never reaches it.
@@ -390,15 +375,15 @@ export function createDownloadService(options: DownloadServiceOptions): Download
 
     let clientHash: string;
     try {
-      clientHash = await adapter.addTorrent({
-        urls: link,
+      clientHash = await adapter.add({
+        link,
         category,
         savePath: null,
         expectedName: releaseTitle,
       });
     } catch (error) {
       const message = `Failed to send to download client: ${error instanceof Error ? error.message : "unknown error"}.`;
-      const Failure = error instanceof TorrentRejectedError ? TorrentRejectedError : Error;
+      const Failure = error instanceof ReleaseRejectedError ? ReleaseRejectedError : Error;
       throw new Failure(message, { cause: error });
     }
     if (clientHash === "") {
@@ -447,17 +432,17 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     if (lost === null || downloads.findDownloadClient(lost.downloadClientId)?.enabled !== true) {
       return false;
     }
-    let torrents: readonly TorrentInfo[];
+    let torrents: readonly ClientItem[];
     try {
       const adapter = clientAdapter(lost.downloadClientId);
       await adapter.login();
-      torrents = await adapter.listTorrents();
+      torrents = await adapter.list();
     } catch {
       // Adding the torrent fails for the same reason and reports it.
       return false;
     }
     const hash = lost.clientId.toLowerCase();
-    if (!torrents.some((torrent) => torrent.hash.toLowerCase() === hash && !FAILED_TORRENT_STATES.has(torrent.state))) {
+    if (!torrents.some((torrent) => torrent.id.toLowerCase() === hash && torrent.state !== "failed")) {
       return false;
     }
     // Checked again: another grab may have done the same while the client was asked.
@@ -531,9 +516,9 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       try {
         const adapter = clientAdapter(download.downloadClientId);
         await adapter.login();
-        const torrents = await adapter.listTorrents();
+        const torrents = await adapter.list();
         const hash = download.clientId.toLowerCase();
-        listed = torrents.some((torrent) => torrent.hash.toLowerCase() === hash);
+        listed = torrents.some((torrent) => torrent.id.toLowerCase() === hash);
       } catch (error) {
         logger.error("retry could not ask the download client", {
           downloadId,
@@ -617,7 +602,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       if (error instanceof AlreadyGrabbedError) {
         return failedRetry("queued", `"${next.title}" is already in the queue. Check it there.`);
       }
-      if (error instanceof TorrentRejectedError) {
+      if (error instanceof ReleaseRejectedError) {
         return failedRetry(
           "rejected",
           `the download client refused "${next.title}". Choose another release with Manual search on the item page.`,
@@ -705,7 +690,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   async function command(
     download: DownloadRow,
     name: "pause" | "resume" | "delete",
-    run: (adapter: QbittorrentClient) => Promise<void>,
+    run: (adapter: DownloadClient) => Promise<void>,
   ): Promise<ClientOutcome> {
     try {
       const adapter = clientAdapter(download.downloadClientId);
@@ -727,7 +712,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       return "disabled";
     }
     const outcome = await command(download, "pause", async (adapter) => {
-      await adapter.pauseTorrent(download.clientId);
+      await adapter.pause(download.clientId);
     });
     if (outcome === "done") {
       downloads.updateDownload(downloadId, { status: "paused" });
@@ -741,7 +726,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       return "disabled";
     }
     const outcome = await command(download, "resume", async (adapter) => {
-      await adapter.resumeTorrent(download.clientId);
+      await adapter.resume(download.clientId);
     });
     if (outcome === "done") {
       downloads.updateDownload(downloadId, { status: "downloading" });
@@ -751,7 +736,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
 
   async function del(download: DownloadRow, deleteFiles: boolean): Promise<ClientOutcome> {
     const outcome = await command(download, "delete", async (adapter) => {
-      await adapter.deleteTorrent(download.clientId, deleteFiles);
+      await adapter.remove(download.clientId, deleteFiles);
     });
     downloads.updateDownload(download.id, { status: "deleted" });
     return outcome;
@@ -763,7 +748,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     let torrent: RemovedTorrent | null = null;
     if (!disabled) {
       try {
-        torrent = await clientAdapter(download.downloadClientId).captureTorrent(download.clientId);
+        torrent = await clientAdapter(download.downloadClientId).capture(download.clientId);
       } catch (error) {
         logger.warn("removed torrent could not be kept for undo", {
           downloadId,
@@ -818,7 +803,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     removing.add(downloadId);
     try {
       const outcome = await command(download, "delete", async (adapter) => {
-        await adapter.deleteTorrent(download.clientId, !keepFiles);
+        await adapter.remove(download.clientId, !keepFiles);
       });
       // Not removed: the next poll tries again.
       if (outcome !== "done" || running() === null) {
@@ -849,14 +834,14 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     if (!disabled && (torrent !== null || NEEDS_TORRENT.has(previousStatus))) {
       try {
         const adapter = clientAdapter(download.downloadClientId);
-        const torrents = await adapter.listTorrents();
+        const torrents = await adapter.list();
         const wanted = download.clientId.toLowerCase();
-        const listed = torrents.some((entry) => entry.hash.toLowerCase() === wanted);
+        const listed = torrents.some((entry) => entry.id.toLowerCase() === wanted);
         if (!listed && torrent === null) {
           return "missing";
         }
         if (!listed && torrent !== null) {
-          await adapter.restoreTorrent(torrent, previousStatus === "paused");
+          await adapter.restore(torrent, previousStatus === "paused");
         }
       } catch (error) {
         logger.error("removed torrent could not be added again", {
@@ -892,7 +877,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         return "disabled";
       }
       const outcome = await command(download, resumes ? "resume" : "pause", async (adapter) => {
-        await (resumes ? adapter.resumeTorrent(download.clientId) : adapter.pauseTorrent(download.clientId));
+        await (resumes ? adapter.resume(download.clientId) : adapter.pause(download.clientId));
       });
       if (outcome === "unreachable") {
         return "failed";
@@ -924,8 +909,8 @@ export function createDownloadService(options: DownloadServiceOptions): Download
           try {
             const adapter = clientAdapter(client.id, deadline);
             await adapter.login();
-            for (const { hash, numSeeders, numPeers } of await adapter.listTorrents()) {
-              found.set(hash.toLowerCase(), { numSeeders, numPeers });
+            for (const { id, numSeeders, numPeers } of await adapter.list()) {
+              found.set(id.toLowerCase(), { numSeeders, numPeers });
             }
           } catch {
             // The poller reports a client that does not answer.
@@ -969,7 +954,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     try {
       const adapter = clientAdapter(download.downloadClientId);
       await adapter.login();
-      await adapter.deleteTorrent(download.clientId, false);
+      await adapter.remove(download.clientId, false);
     } catch (error) {
       logger.warn("remove torrent after import failed", {
         downloadId: download.id,
@@ -1004,9 +989,9 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     client: DownloadClientRow,
     result: ImportResult,
   ): Promise<boolean> {
-    const torrents = await clientAdapter(client.id).listTorrents();
+    const torrents = await clientAdapter(client.id).list();
     const wanted = download.clientId.toLowerCase();
-    const torrent = torrents.find((entry) => entry.hash.toLowerCase() === wanted);
+    const torrent = torrents.find((entry) => entry.id.toLowerCase() === wanted);
     const source = torrent === undefined ? null : torrentSourcePath(client.pathMapping, torrent);
     if (torrent === undefined || source === null || torrent.progress < 1) {
       return false;
@@ -1052,7 +1037,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     return result;
   }
 
-  async function autoImport(download: DownloadRow, torrent: TorrentInfo, client: DownloadClientRow): Promise<void> {
+  async function autoImport(download: DownloadRow, torrent: ClientItem, client: DownloadClientRow): Promise<void> {
     if (importPipeline === undefined || !readCoreSettings(settings).autoImport) {
       return;
     }
@@ -1090,7 +1075,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
 
   async function removeAllStalled(
     stalled: readonly StalledTorrent[],
-    torrents: readonly TorrentInfo[],
+    torrents: readonly ClientItem[],
   ): Promise<readonly number[]> {
     const removed: number[] = [];
     for (const entry of stalled) {
@@ -1106,12 +1091,12 @@ export function createDownloadService(options: DownloadServiceOptions): Download
    * Removes the torrents that the client has seeded to its own limits, once their
    * files are in the library. Files the library or another torrent uses stay.
    */
-  async function removeSeeded(client: DownloadClientRow, torrents: readonly TorrentInfo[]): Promise<void> {
+  async function removeSeeded(client: DownloadClientRow, torrents: readonly ClientItem[]): Promise<void> {
     if (!client.enabled || readCoreSettings(settings).removeTorrent !== "seeded") {
       return;
     }
     for (const torrent of torrents.filter((one) => one.finishedSeeding)) {
-      const download = downloads.findDownloadByClientId(torrent.hash);
+      const download = downloads.findDownloadByClientId(torrent.id);
       const source = torrentSourcePath(client.pathMapping, torrent);
       if (download?.status !== "imported" || download.itemId === null || source === null) {
         continue;
@@ -1125,7 +1110,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       const deleteFiles = !sharesFiles(torrent, torrents) && !libraryUses(options.db, { itemId, source, files });
       // eslint-disable-next-line eslint/no-await-in-loop -- one request at a time to the client
       const outcome = await command(download, "delete", async (adapter) => {
-        await adapter.deleteTorrent(clientId, deleteFiles);
+        await adapter.remove(clientId, deleteFiles);
       });
       if (outcome === "done") {
         logger.info("removed a torrent that finished seeding", { downloadId: id, releaseTitle, deleteFiles });
@@ -1135,12 +1120,12 @@ export function createDownloadService(options: DownloadServiceOptions): Download
 
   async function listWatched(
     client: DownloadClientRow,
-  ): Promise<{ readonly torrents: readonly TorrentInfo[]; readonly watchedMs: number }> {
+  ): Promise<{ readonly torrents: readonly ClientItem[]; readonly watchedMs: number }> {
     const adapter = adapterFor(client);
     try {
       const torrents = await health.watch(client.id, async () => {
         await adapter.login();
-        return adapter.listTorrents();
+        return adapter.list();
       });
       return { torrents, watchedMs: stallClock.answered(client.id) };
     } catch (error) {
@@ -1155,26 +1140,23 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       const { torrents, watchedMs } = await listWatched(client);
       const { stalledHours } = readCoreSettings(settings);
       const stalled: StalledTorrent[] = [];
-      const seenHashes = new Set(torrents.map((torrent) => torrent.hash.toLowerCase()));
-      const completed: { readonly downloadId: number; readonly torrent: TorrentInfo }[] = [];
+      const seenHashes = new Set(torrents.map((torrent) => torrent.id.toLowerCase()));
+      const completed: { readonly downloadId: number; readonly torrent: ClientItem }[] = [];
       for (const torrent of torrents) {
-        const download = downloads.findDownloadByClientId(torrent.hash);
+        const download = downloads.findDownloadByClientId(torrent.id);
         if (download === null) {
           continue;
         }
         if (download.status === "imported" || download.status === "deleted") {
           continue;
         }
-        if (FAILED_TORRENT_STATES.has(torrent.state)) {
+        if (torrent.state === "failed") {
           if (download.status !== "failed") {
-            failDownload(download.id, `qBittorrent state: ${torrent.state}`);
+            failDownload(download.id, torrent.error);
           }
           continue;
         }
-        const complete =
-          COMPLETE_TORRENT_STATES.has(torrent.state) ||
-          (torrent.progress >= 1 && !TRANSITIONAL_TORRENT_STATES.has(torrent.state));
-        if (complete) {
+        if (torrent.state === "completed") {
           const updated = downloads.updateDownload(download.id, {
             status: "completed",
             progress: 1,
@@ -1196,9 +1178,9 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         if (client.enabled && stalledHours > 0 && idleMs >= stalledHours * 60 * 60 * 1000) {
           stalled.push({ downloadId: download.id, idleMs, torrent });
         }
-        if (!TRANSITIONAL_TORRENT_STATES.has(torrent.state)) {
+        if (torrent.state !== "busy") {
           downloads.updateDownload(download.id, {
-            status: PAUSED_TORRENT_STATES.has(torrent.state) ? "paused" : "downloading",
+            status: torrent.state === "paused" ? "paused" : "downloading",
             progress: Math.round(torrent.progress * 100) / 100,
             savePath: displayedSavePath(client.pathMapping, torrent),
           });
