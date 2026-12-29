@@ -3,6 +3,7 @@ import { createJobHandlers } from "../../core/job-handlers";
 import { LIBRARIES } from "../../core/libraries";
 import type { ModuleContext, ModuleManifest } from "../../core/modules";
 import { booksRoutes } from "./routes";
+import { bookScanner } from "./scan/scanner";
 import { createBooksService } from "./service";
 import { BOOKS_SETTINGS } from "./settings";
 
@@ -74,6 +75,7 @@ export const booksModule: ModuleManifest = {
   name: "Books",
   libraries: [LIBRARIES.ebooks, LIBRARIES.audiobooks],
   routes: booksRoutes,
+  scanner: (context, library) => bookScanner(context, library === "ebooks" ? "ebook" : "audiobook"),
   nav: [{ href: "/books", label: "Books" }],
   jobs: [
     {

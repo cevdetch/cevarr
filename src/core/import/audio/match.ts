@@ -252,7 +252,7 @@ function findPairs(files: readonly AudioFile[], tracks: readonly EditionTrack[])
 }
 
 /** One file as long as a whole disc is a rip that was never split into tracks. */
-function isUnsplit(files: readonly AudioFile[], tracks: readonly EditionTrack[]): boolean {
+export function isUnsplit(files: readonly AudioFile[], tracks: readonly EditionTrack[]): boolean {
   const discs = new Set(tracks.map((track) => track.disc)).size;
   if (files.length === 0 || files.length > discs || tracks.length <= files.length) {
     return false;

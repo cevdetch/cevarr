@@ -1,6 +1,6 @@
 /* eslint-disable import/max-dependencies -- tv routes compose module services */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
-import { tmdbSearchFailure } from "../../ui/library-views";
+import { tmdbSearchFailure } from "../../core/metadata/tmdb-failure";
 import type { TvDeps } from "../../core/modules";
 import { itemPath, libraryFor } from "../../core/libraries";
 import type { LibraryModule } from "../../core/libraries";

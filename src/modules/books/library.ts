@@ -17,6 +17,8 @@ export interface FormatChoice {
   readonly format: BookFormat;
   readonly qualityProfileId?: number | null;
   readonly rootFolderId?: number | null;
+  /** Whether to look for it; true when left out. */
+  readonly monitor?: boolean;
 }
 
 function profileFor({ releases }: BooksDeps, module: LibraryModule, asked: number | null | undefined): number | null {
@@ -46,7 +48,7 @@ function addItem(
     posterPath: book.coverId === null ? "" : coverUrl(book.coverId),
     provider: BOOK_PROVIDER,
     providerId: bookProviderId(book.id, choice.format),
-    monitor: true,
+    monitor: choice.monitor ?? true,
     rootFolderId: folder?.id ?? null,
     folderPath: "",
   });

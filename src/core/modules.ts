@@ -19,7 +19,8 @@ import type { BookSources } from "./books/client";
 import type { BookCovers } from "./books/covers";
 import type { CoverArt } from "./metadata/cover-art";
 import type { MusicBrainzClient } from "./metadata/musicbrainz";
-import type { LibraryDefinition } from "./libraries";
+import type { LibraryDefinition, LibraryModule } from "./libraries";
+import type { LibraryScanner } from "./library/scan/scanner";
 import type { SeenReleases } from "./seen-releases";
 
 export { libraryFor } from "./libraries";
@@ -231,6 +232,8 @@ export interface ModuleManifest {
   readonly routes: (context: ModuleContext) => AnyElysia;
   /** Fetches the details of one library item again; absent when they come with the item. */
   readonly refreshItem?: (context: ModuleContext, itemId: number) => Promise<void>;
+  /** How a scan takes in files for one of its libraries; a library of videos needs none. */
+  readonly scanner?: (context: ModuleContext, library: LibraryModule) => LibraryScanner;
   readonly nav: readonly NavEntry[];
   readonly jobs: readonly JobDefinition[];
   readonly events: readonly EventSubscription[];

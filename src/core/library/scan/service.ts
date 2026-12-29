@@ -1,16 +1,16 @@
 import { forEachLimited } from "../../limited";
-import { isLibraryModule, libraryFor } from "../../libraries";
+import { isLibraryModule } from "../../libraries";
 import type { LibraryModule } from "../../libraries";
-import type { MetadataProvider } from "../../metadata/types";
 import { createReleasesRepository } from "../../releases/repository";
-import { addTitle, ScanMatchError } from "./add";
-import type { AddTitleDeps } from "./add";
 import { matchFolder } from "./lookup";
 import { createScanRuns } from "./runs";
 import type { ScanRuns } from "./runs";
+import { ScanMatchError } from "./scanner";
+import type { FindScanner, LibraryScanner, ScanSource } from "./scanner";
 import { createScanStore } from "./store";
 import type { ScanResult, ScanSession, ScanStore } from "./store";
-import type { ScannedType } from "./titles";
+import { videoScanner } from "./video-scanner";
+import type { VideoScannerDeps } from "./video-scanner";
 
 /** Titles added at once; each asks for several things. */
 const ADDITIONS = 2;
@@ -21,6 +21,8 @@ export interface ScanService extends Pick<ScanRuns, "running" | "trouble">, Pick
     readonly module: LibraryModule;
     readonly monitor?: boolean;
   }) => number;
+  /** Where the titles of a library are looked up; null when that library cannot be scanned. */
+  readonly source: (module: string) => ScanSource | null;
   readonly getSession: ScanStore["session"];
   readonly listResults: ScanStore["results"];
   /** Looks up what is new in the folder; goes on where an earlier run was cut off. */
@@ -32,18 +34,15 @@ export interface ScanService extends Pick<ScanRuns, "running" | "trouble">, Pick
   readonly skipResult: (resultId: number) => void;
 }
 
-export interface ScanDeps extends Omit<AddTitleDeps, "releases"> {
-  readonly metadata: MetadataProvider;
+export interface ScanDeps extends Omit<VideoScannerDeps, "releases"> {
+  /** The scanners of the active modules; without it only videos are scanned. */
+  readonly scanners?: FindScanner;
 }
 
-function scannedType(module: string): { readonly module: LibraryModule; readonly type: ScannedType } {
-  if (isLibraryModule(module)) {
-    const { itemType } = libraryFor(module);
-    if (itemType === "movie" || itemType === "series") {
-      return { module, type: itemType };
-    }
-  }
-  throw new Error(`Cannot scan for ${module}`);
+/** What adding a result needs. */
+interface AddDeps extends Pick<ScanDeps, "library" | "logger"> {
+  readonly store: ScanStore;
+  readonly scannerOf: (module: string) => LibraryScanner;
 }
 
 function sessionOf(store: ScanStore, sessionId: number): ScanSession {
@@ -62,7 +61,7 @@ function resultOf(store: ScanStore, resultId: number): ScanResult {
   return result;
 }
 
-async function addResult(store: ScanStore, deps: AddTitleDeps, result: ScanResult): Promise<void> {
+async function addResult({ store, library, scannerOf }: AddDeps, result: ScanResult): Promise<void> {
   const { id, sessionId, matchedProviderId, matchedTitle, matchedYear } = result;
   if (result.status !== "pending") {
     return;
@@ -70,32 +69,28 @@ async function addResult(store: ScanStore, deps: AddTitleDeps, result: ScanResul
   if (matchedProviderId === "") {
     throw new ScanMatchError(`Nothing was found for "${result.relativePath}".`);
   }
-  const session = sessionOf(store, sessionId);
-  const { module, type } = scannedType(session.module);
-  const folder = deps.library.findRootFolders(module).find(({ path }) => path === session.rootFolder);
-  const itemId = await addTitle(deps, {
-    module,
-    type,
+  const { module, rootFolder, monitor } = sessionOf(store, sessionId);
+  const folder = isLibraryModule(module)
+    ? library.findRootFolders(module).find(({ path }) => path === rootFolder)
+    : undefined;
+  const itemId = await scannerOf(module).add({
     providerId: matchedProviderId,
     title: matchedTitle,
     year: matchedYear,
     rootFolderId: folder?.id ?? null,
-    monitor: session.monitor,
+    monitor,
     files: store.files(id),
   });
   store.settle(id, "confirmed", itemId);
 }
 
 /** Adds these results and returns why some were not. */
-async function addResults(
-  ids: readonly number[],
-  { store, deps, done }: { readonly store: ScanStore; readonly deps: AddTitleDeps; readonly done: () => void },
-): Promise<readonly string[]> {
+async function addResults(deps: AddDeps, ids: readonly number[], done: () => void): Promise<readonly string[]> {
   const refused: string[] = [];
   await forEachLimited(ids, ADDITIONS, async (id) => {
-    const result = resultOf(store, id);
+    const result = resultOf(deps.store, id);
     try {
-      await addResult(store, deps, result);
+      await addResult(deps, result);
     } catch (error) {
       const known = error instanceof ScanMatchError;
       if (!known) {
@@ -110,18 +105,33 @@ async function addResults(
 
 export function createScanService(options: ScanDeps): ScanService {
   const { db, library } = options;
-  const deps = { ...options, releases: createReleasesRepository(db) };
+  const videos = { ...options, releases: createReleasesRepository(db) };
   const store = createScanStore(db);
   const runs = createScanRuns();
+
+  function findScanner(module: string): LibraryScanner | null {
+    return isLibraryModule(module) ? (options.scanners?.(module) ?? videoScanner(videos, module)) : null;
+  }
+
+  function scannerOf(module: string): LibraryScanner {
+    const scanner = findScanner(module);
+    if (scanner === null) {
+      throw new ScanMatchError(`Cannot scan for ${module}. Its module may be turned off.`);
+    }
+    return scanner;
+  }
+
+  const deps: AddDeps = { ...options, store, scannerOf };
   return {
     running: runs.running,
     trouble: runs.trouble,
+    source: (module) => findScanner(module)?.source ?? null,
     getSession: store.session,
     listResults: store.results,
     findResult: store.findResult,
     counts: store.counts,
     startScan: ({ rootFolderId, module, monitor = true }): number => {
-      scannedType(module);
+      scannerOf(module);
       const folder = library.findRootFolders(module).find(({ id }) => id === rootFolderId);
       if (folder === undefined) {
         throw new Error(`Root folder ${String(rootFolderId)} not found for module ${module}`);
@@ -130,26 +140,22 @@ export function createScanService(options: ScanDeps): ScanService {
     },
     executeScan: async (sessionId): Promise<void> => {
       const session = sessionOf(store, sessionId);
-      const { type } = scannedType(session.module);
+      const scanner = scannerOf(session.module);
       if (session.status === "in_progress") {
         await runs.during(sessionId, { phase: "matching", done: 0, total: null }, async () => {
-          const trouble = await matchFolder({ ...deps, store, runs }, session, type);
+          const trouble = await matchFolder({ ...deps, db, runs, scanner }, session);
           return trouble;
         });
       }
     },
     confirmResult: async (resultId): Promise<void> => {
-      await addResult(store, deps, resultOf(store, resultId));
+      await addResult(deps, resultOf(store, resultId));
     },
     confirmSure: async (sessionId): Promise<void> => {
       const ids = store.surePending(sessionId);
       await runs.during(sessionId, { phase: "adding", done: 0, total: ids.length }, async () => {
-        const refused = await addResults(ids, {
-          store,
-          deps,
-          done: () => {
-            runs.step(sessionId);
-          },
+        const refused = await addResults(deps, ids, () => {
+          runs.step(sessionId);
         });
         return { refused };
       });

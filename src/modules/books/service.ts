@@ -27,8 +27,8 @@ const MANUAL_SOURCE = "manual";
 
 export interface AddBookInput {
   readonly providerId: string;
-  /** "original" or a code; the default language when left out. */
-  readonly language?: string;
+  /** "original" or a code, or how to tell it from the book; the default language when left out. */
+  readonly language?: string | ((found: BookPreview) => string);
   /** The title, for a language no edition is known in. */
   readonly title?: string;
   readonly formats: readonly FormatChoice[];
@@ -249,8 +249,8 @@ async function addBook(deps: ServiceDeps, input: AddBookInput): Promise<AddResul
   if (known !== null && books.listFormats(known.id).length > 0) {
     return addFormats(deps, known, input);
   }
-  const wanted = input.language ?? defaultLanguage(context.settings);
-  const resolved = resolveLanguage(wanted, found.originalLanguage);
+  const asked = typeof input.language === "function" ? input.language(found) : input.language;
+  const resolved = resolveLanguage(asked ?? defaultLanguage(context.settings), found.originalLanguage);
   if (!resolved.ok) {
     return resolved;
   }

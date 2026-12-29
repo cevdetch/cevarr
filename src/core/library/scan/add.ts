@@ -8,11 +8,7 @@ import { elsewhereReason, itemElsewhere } from "../elsewhere";
 import type { LibraryRepository } from "../repository";
 import { hasDetails, placeFiles } from "./place-files";
 import type { FilesToPlace } from "./place-files";
-
-/** The match cannot be added, for a reason to show. */
-export class ScanMatchError extends Error {
-  public override readonly name = "ScanMatchError";
-}
+import { ScanMatchError } from "./scanner";
 
 export interface TitleToAdd extends FilesToPlace {
   readonly module: LibraryModule;
@@ -29,6 +25,16 @@ export interface AddTitleDeps {
   readonly logger: Logger;
   /** Fetches the details of an item; without it the names of the files have to do. */
   readonly refreshItem?: (module: LibraryModule, itemId: number) => Promise<void>;
+}
+
+/** The profile a library starts its titles with. */
+export function usualProfileId(
+  releases: Pick<ReleasesRepository, "listQualityProfilesByMediaType">,
+  module: LibraryModule,
+): number | null {
+  const profiles = releases.listQualityProfilesByMediaType(module);
+  const { name } = libraryFor(module).defaultQualityProfile;
+  return (profiles.find((entry) => entry.name === name) ?? profiles[0])?.id ?? null;
 }
 
 /** The item of this title, added when the library does not have it. */
@@ -61,11 +67,9 @@ function itemFor({ library, releases }: AddTitleDeps, wanted: TitleToAdd): numbe
     rootFolderId,
     folderPath: "",
   });
-  const profiles = releases.listQualityProfilesByMediaType(module);
-  const { name } = libraryFor(module).defaultQualityProfile;
-  const profile = profiles.find((entry) => entry.name === name) ?? profiles[0];
-  if (profile !== undefined) {
-    releases.setItemQualityProfile(id, profile.id);
+  const profileId = usualProfileId(releases, module);
+  if (profileId !== null) {
+    releases.setItemQualityProfile(id, profileId);
   }
   return id;
 }

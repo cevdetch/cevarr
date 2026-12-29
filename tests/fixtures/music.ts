@@ -84,23 +84,28 @@ export function fakeMusicBrainz(data: {
     }
     return value;
   };
+  const credited = (group: ReleaseGroup): ReleaseGroupDetails => ({
+    ...group,
+    artistCredit: artist.name,
+    artists: [{ id: artist.id, name: artist.name }],
+  });
   return {
     requests,
     searchArtists: async (query) =>
       answer(`search ${query}`, [{ ...artist, area: "Basildon", activeFrom: "1980", activeTo: null, score: 100 }]),
     getArtist: async (id) => answer(`artist ${id}`, id === artist.id ? artist : undefined),
     listReleaseGroups: async (id) => answer(`groups ${id}`, [...data.groups()]),
+    searchReleaseGroups: async ({ title, artist: by }) =>
+      answer(
+        `albums ${title} by ${by ?? "anyone"}`,
+        data
+          .groups()
+          .filter((entry) => entry.title.toLowerCase() === title.toLowerCase())
+          .map((entry) => credited(entry)),
+      ),
     getReleaseGroup: async (id): Promise<ReleaseGroupDetails> => {
       const group = data.groups().find((entry) => entry.id === id);
-      const details: ReleaseGroupDetails | undefined =
-        group === undefined
-          ? undefined
-          : {
-              ...group,
-              artistCredit: artist.name,
-              artists: [{ id: artist.id, name: artist.name }],
-            };
-      return answer(`group ${id}`, details);
+      return answer(`group ${id}`, group === undefined ? undefined : credited(group));
     },
     listEditions: async (id) => answer<Edition[]>(`editions ${id}`, [...data.editions]),
     getEdition: async (id) =>

@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import path from "node:path";
 import type { MetadataProvider } from "../../src/core/metadata/types";
 import { bootLibraryApp, flashOf } from "../fixtures/library-app";
 import type { LibraryApp } from "../fixtures/library-app";
+import { scanInApp } from "../fixtures/scan";
+import type { ScanInApp } from "../fixtures/scan";
 
 const apps: LibraryApp[] = [];
 const roots: string[] = [];
@@ -119,50 +120,16 @@ function tmdb(world: Tmdb): MetadataProvider {
   };
 }
 
-interface Scan {
+interface Scan extends ScanInApp {
   readonly app: LibraryApp;
-  readonly root: string;
-  readonly folderId: number;
-  readonly start: (monitor?: boolean) => Promise<string>;
-  /** The session page once nothing runs any more. */
-  readonly settled: (session: string) => Promise<string>;
 }
 
 async function boot(module: "movies" | "tv", world: Tmdb, files: readonly string[]): Promise<Scan> {
   const app = await bootLibraryApp({ metadata: tmdb(world) });
   apps.push(app);
-  const root = mkdtempSync(path.join(tmpdir(), "cevarr-scan-app-"));
-  roots.push(root);
-  for (const name of files) {
-    mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
-    writeFileSync(path.join(root, name), "video");
-  }
-  const { id: folderId } = app.library.addRootFolder(module, root);
-  return {
-    app,
-    root,
-    folderId,
-    start: async (monitor = true): Promise<string> => {
-      const response = await app.post("/scan/start", [
-        ["module", module],
-        ["rootFolderId", String(folderId)],
-        ...(monitor ? ([["monitor", "on"]] as const) : []),
-      ]);
-      expect(response.status).toBe(303);
-      return response.headers.get("location") ?? "";
-    },
-    settled: async (session): Promise<string> => {
-      for (;;) {
-        // eslint-disable-next-line no-await-in-loop -- looks until the scan rests
-        const { html } = await app.get(session);
-        if (!html.includes("data-scan-running")) {
-          return html;
-        }
-        // eslint-disable-next-line no-await-in-loop -- as above
-        await Bun.sleep(2);
-      }
-    },
-  };
+  const scan = scanInApp(app, module, Object.fromEntries(files.map((name) => [name, "video"])));
+  roots.push(scan.root);
+  return { app, ...scan };
 }
 
 function tmdbWith(titles: Pick<Tmdb, "movies" | "series">): Tmdb {

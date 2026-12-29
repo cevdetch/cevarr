@@ -45,6 +45,8 @@ export interface BookPreview {
 
 export interface Lookup {
   readonly searchBooks: (query: string) => Promise<readonly BookHit[]>;
+  /** The books of this title, by this author when one is given. */
+  readonly findBooks: (wanted: { readonly title: string; readonly author?: string }) => Promise<readonly BookHit[]>;
   readonly searchAuthors: (query: string) => Promise<readonly MergedAuthor[]>;
   readonly previewBook: (providerId: string) => Promise<BookPreview>;
 }
@@ -175,6 +177,10 @@ export function createLookup(sources: () => BookSources, books: BooksRepository)
   return {
     searchBooks: async (query): Promise<readonly BookHit[]> => {
       const hits = await searchBoth(sources(), query);
+      return mergeHits(hits);
+    },
+    findBooks: async (wanted): Promise<readonly BookHit[]> => {
+      const hits = await sources().openLibrary.searchBooks(wanted);
       return mergeHits(hits);
     },
     searchAuthors: async (query): Promise<readonly MergedAuthor[]> => {

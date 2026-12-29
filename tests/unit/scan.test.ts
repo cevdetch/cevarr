@@ -219,7 +219,6 @@ describe("scan service", () => {
     expect(results).toHaveLength(1);
     for (const result of results) {
       expect(result.status).toBe("pending");
-      expect(result.matchedType).toBe("series");
       expect(result.matchedTitle).toBe("The Show");
       expect(result.matchedProviderId).toBe("1399");
       expect(result.fileCount).toBe(3);

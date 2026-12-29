@@ -50,8 +50,13 @@ const FORMATS: ReadonlyMap<string, string> = new Map([
   ["flac", "FLAC"],
 ]);
 
-function qualityOf({ extension }: DownloadFile): Quality {
+function qualityOf({ extension }: Pick<DownloadFile, "extension">): Quality {
   return { resolution: FORMATS.get(extension) ?? "Unstated", source: "Audiobook" };
+}
+
+/** The quality of a file by its extension, as Cevarr names it. */
+export function audiobookQuality(extension: string): string {
+  return qualityName(qualityOf({ extension }));
 }
 
 function skips(numbers: ReadonlySet<number>): boolean {
@@ -72,7 +77,7 @@ function hasGap(parts: readonly Part[]): boolean {
 }
 
 /** The album of a part without what numbers it among the others. */
-function albumName({ audio }: Part): string {
+export function albumName({ audio }: Pick<Part, "audio">): string {
   return capped(audio.tags.album ?? "")
     .replace(PART_OF_ALBUM, "")
     .replace(TRAILING_NUMBER, "")
@@ -85,7 +90,7 @@ function albumsOf(parts: readonly Part[]): ReadonlySet<string> {
 }
 
 /** The folder of the book a file is in: disc folders count as the one around them. */
-function bookFolder({ folder }: Part): string {
+export function bookFolder({ folder }: Pick<Part, "folder">): string {
   const name = path.posix.basename(folder);
   const disc = DISC_FOLDER.exec(name);
   return disc === null ? folder : path.posix.join(path.posix.dirname(folder), name.slice(0, disc.index).trim());

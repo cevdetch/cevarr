@@ -51,6 +51,8 @@ export interface ShellRoutesDeps {
   readonly search?: SearchAndGrabDeps;
   /** Fetches the details of what a scan adds. */
   readonly refreshItem?: ScanRoutesDeps["refreshItem"];
+  /** How a scan reads the libraries that hold no videos. */
+  readonly scanners?: ScanRoutesDeps["scanners"];
 }
 
 function calendarMessage(deps: ShellRoutesDeps, message: string): Response {

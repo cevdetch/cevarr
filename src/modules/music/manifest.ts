@@ -2,6 +2,7 @@ import { createJobHandlers } from "../../core/job-handlers";
 import { LIBRARIES } from "../../core/libraries";
 import type { ModuleManifest } from "../../core/modules";
 import { musicRoutes } from "./routes";
+import { albumScanner } from "./scan/scanner";
 import { createMusicService } from "./service";
 
 const jobHandlers = createJobHandlers("music");
@@ -17,6 +18,7 @@ export const musicModule: ModuleManifest = {
   name: "Music",
   libraries: [LIBRARIES.music],
   routes: musicRoutes,
+  scanner: (context) => albumScanner(context),
   nav: [{ href: "/music", label: "Music" }],
   jobs: [
     {

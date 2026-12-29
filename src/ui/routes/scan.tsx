@@ -13,11 +13,18 @@ export interface ScanPageOptions {
 
 /** The libraries a scan can take files in for. */
 export function scanLibraries(manifests?: readonly ModuleManifest[]): readonly LibraryModule[] {
-  const active = activeLibraries(manifests);
-  return VIDEO_MODULES.filter((module) => active.includes(module));
+  const videos: ReadonlySet<LibraryModule> = new Set(VIDEO_MODULES);
+  const scanned = new Set(
+    (manifests ?? [])
+      .filter(({ scanner }) => scanner !== undefined)
+      .flatMap(({ libraries = [] }) => libraries.map(({ id }) => id)),
+  );
+  return activeLibraries(manifests).filter((module) => videos.has(module) || scanned.has(module));
 }
 
-export function scanPage(deps: ScanPageOptions): string {
+/** The page to start a scan from; the sources are where titles are looked up. */
+export function scanPage(deps: ScanPageOptions, sources: readonly string[]): string {
+  const places = new Intl.ListFormat("en-GB", { type: "disjunction" }).format(sources);
   const library = createLibraryRepository(deps.db);
   const modules = scanLibraries(deps.modules);
   const folders = modules.flatMap((module) =>
@@ -64,7 +71,7 @@ export function scanPage(deps: ScanPageOptions): string {
                 <span>Monitor what is added</span>
               </label>
               <p id="scan-monitor-hint" class="form__hint">
-                Cevarr then looks for missing episodes and better versions. Titles it has already keep their setting.
+                Cevarr then looks for what is missing and for better versions. Titles it has already keep their setting.
               </p>
             </div>
             <div class="form__actions">
@@ -82,7 +89,7 @@ export function scanPage(deps: ScanPageOptions): string {
           <h2 class="card__title">New scan</h2>
         </div>
         <p class="text-muted">
-          A scan finds the videos in a root folder and looks their titles up on TMDB. Nothing is added before you
+          A scan finds the files in a root folder and looks their titles up on {places}. Nothing is added before you
           confirm it.
         </p>
         <div class="mt-4">{form}</div>
@@ -92,11 +99,11 @@ export function scanPage(deps: ScanPageOptions): string {
         <ol class="list">
           <li class="list__item">
             <span class="list__meta">01</span>
-            <span>List the videos in the folder, without trailers and samples.</span>
+            <span>List the files in the folder, without samples and other extras.</span>
           </li>
           <li class="list__item">
             <span class="list__meta">02</span>
-            <span>Look each title up on TMDB, in the background.</span>
+            <span>Look each title up, in the background.</span>
           </li>
           <li class="list__item">
             <span class="list__meta">03</span>
@@ -108,7 +115,7 @@ export function scanPage(deps: ScanPageOptions): string {
           </li>
         </ol>
         <p class="form__hint mt-4">
-          The files stay where they are and keep their names. Cevarr notes their quality, release group and languages. A
+          The files stay where they are and keep their names. Cevarr notes their quality and what else they tell. A
           later scan of the folder shows only what is new.
         </p>
       </article>

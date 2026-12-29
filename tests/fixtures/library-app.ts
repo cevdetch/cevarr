@@ -18,9 +18,11 @@ import type { Database } from "bun:sqlite";
 import { createAuthService } from "../../src/core/auth/auth";
 import { withAuthRoutes } from "../../src/core/auth/routes";
 import { createItemRefresh } from "../../src/core/library/refresh-item";
+import { createScanners } from "../../src/core/library/scan/scanner";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import type { LibraryRepository } from "../../src/core/library/repository";
 import type { MetadataProvider } from "../../src/core/metadata/types";
+import type { MusicBrainzClient } from "../../src/core/metadata/musicbrainz";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import type { BookSources } from "../../src/core/books/client";
 import type { BookCovers } from "../../src/core/books/covers";
@@ -46,6 +48,7 @@ export interface AppOptions {
   /** With sign-in and the CSRF check in front of every page. */
   readonly auth?: boolean;
   readonly jobs?: JobsBridge;
+  readonly musicbrainz?: MusicBrainzClient;
   readonly bookSources?: BookSources;
   readonly bookCovers?: BookCovers;
   /** Shorter waits for download clients. */
@@ -200,6 +203,7 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
     indexers: createIndexerRegistry(db, logger, settings),
     importPipeline,
     seenReleases: createSeenReleases(db),
+    musicbrainz: options.musicbrainz,
     bookSources: options.bookSources,
     bookCovers: options.bookCovers,
   };
@@ -220,6 +224,7 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
       jobs: options.jobs,
       search: context,
       refreshItem: createItemRefresh(registry.modules, context),
+      scanners: createScanners(registry.modules, context),
     }),
   );
   for (const manifest of registry.modules) {
