@@ -59,21 +59,21 @@ describe("adding a member", () => {
   });
 
   test.each([
-    { username: " ", secret: "long-enough", message: "Enter a username." },
-    { username: "k".repeat(65), secret: "long-enough", message: "Use at most 64 characters" },
-    { username: "kim", secret: "seven77", message: "at least eight characters" },
-    { username: "SAM", secret: "long-enough", message: "There is already an account named SAM." },
-    { username: "Admin", secret: "long-enough", message: "There is already an account named Admin." },
-  ])("refuses $username / $secret and keeps the name", async ({ username, secret, message }) => {
+    { username: " ", typed: "long-enough", message: "Enter a username." },
+    { username: "k".repeat(65), typed: "long-enough", message: "Use at most 64 characters" },
+    { username: "kim", typed: "seven77", message: "at least eight characters" },
+    { username: "SAM", typed: "long-enough", message: "There is already an account named SAM." },
+    { username: "Admin", typed: "long-enough", message: "There is already an account named Admin." },
+  ])("refuses $username / $typed and keeps the name", async ({ username, typed, message }) => {
     const { app } = await boot();
 
-    const response = await app.post("/settings/members", credentials(username, secret));
+    const response = await app.post("/settings/members", credentials(username, typed));
     const html = await response.text();
 
     expect(response.status).toBe(400);
     expect(html).toContain(message);
     expect(html).toContain(`value="${username}"`);
-    expect(html).not.toContain(secret);
+    expect(html).not.toContain(typed);
     expect(listMembers(app.db)).toHaveLength(1);
   });
 });
