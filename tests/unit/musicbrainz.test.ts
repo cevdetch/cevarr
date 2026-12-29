@@ -214,6 +214,15 @@ describe("musicbrainz client", () => {
     expect(urls).toHaveLength(5);
   });
 
+  test("tries more often when MusicBrainz asks for a short wait only", async () => {
+    const soon = Array.from({ length: 12 }, () => busy({ "retry-after": "1" }));
+    const { client, urls, waits } = setup([...soon, busy({ "retry-after": "1" })]);
+    const error: unknown = await client.getArtist("x").catch((error_: unknown) => error_);
+    expect(error).toMatchObject({ status: 503 });
+    expect(urls).toHaveLength(13);
+    expect(new Set(waits)).toEqual(new Set([1000]));
+  });
+
   test("does not retry other errors and rejects unreadable answers", async () => {
     const missing = setup([new Response("{}", { status: 404 })]);
     await expect(missing.client.getArtist("a1")).rejects.toMatchObject({ status: 404 });
