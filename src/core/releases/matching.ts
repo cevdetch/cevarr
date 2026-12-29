@@ -10,7 +10,9 @@ import { bookSearchQueries, matchBookRelease } from "./books";
 import type { BookFacts } from "./books";
 import { judgeTitle, matchRelease, matchReplacement, matchSeasonPack } from "./matcher";
 import { otherTitles } from "./other-titles";
-import { parseRelease } from "./parser";
+import { countedNumbers, countedReadings, countedSeries } from "./numbered-episodes";
+import type { CountedSeries } from "./numbered-episodes";
+import { namedEpisodes, parseRelease } from "./parser";
 import type { ReleasesRepository } from "./repository";
 import { matchMusicRelease, musicSearchQueries } from "./music";
 import type { AlbumFacts, MusicMatch } from "./music";
@@ -34,9 +36,9 @@ export interface ReleaseMatcher {
   readonly yearFits: (item: ItemRow, release: Release) => boolean;
   /**
    * What to ask indexers for to find an item. `about` follows each title of a video,
-   * such as "S01E02"; it is the year when absent.
+   * such as "S01E02", or each of several in turn; it is the year when absent.
    */
-  readonly queries: (item: ItemRow, about?: string) => readonly string[];
+  readonly queries: (item: ItemRow, about?: string | readonly string[]) => readonly string[];
 }
 
 /** Titles searched for besides the item's own. */
@@ -145,17 +147,6 @@ export function createReleaseMatcher(sources: {
     return found;
   }
 
-  function findVideo(release: Release, candidates: readonly ItemRow[], module: LibraryModule): ItemRow | null {
-    const byOwnTitle = matchRelease(release, candidates, module);
-    const { year, season } = parseRelease(release.title);
-    // Without a year or an episode the start of the name would be enough, which asks for mistakes.
-    if (byOwnTitle !== null || (year === null && season === null)) {
-      return byOwnTitle;
-    }
-    const alias = matchRelease(release, aliasesOf(candidates), module);
-    return candidates.find((item) => item.id === alias?.id) ?? null;
-  }
-
   const allTitles = new Map<number, readonly string[]>();
 
   /** Every title the item is known by, whatever its profile asks for. */
@@ -168,12 +159,55 @@ export function createReleaseMatcher(sources: {
     return known;
   }
 
+  const counted = new Map<number, CountedSeries | null>();
+
+  function countedOf(item: ItemRow): CountedSeries | null {
+    const known = counted.get(item.id);
+    if (known !== undefined) {
+      return known;
+    }
+    const read = countedSeries(item, titlesOf(item).slice(1));
+    counted.set(item.id, read);
+    return read;
+  }
+
+  /** The series whose title stands in front of an absolute number; null when two answer to it. */
+  function findCounted(release: Release, candidates: readonly ItemRow[]): ItemRow | null {
+    const readings = countedReadings(release.title);
+    if (readings.length === 0) {
+      return null;
+    }
+    const named = (series: CountedSeries | null): boolean =>
+      series !== null && countedNumbers(readings, series).length > 0;
+    const own = candidates.filter((item) => named(countedSeries(item, [])));
+    const found = own.length > 0 ? own : candidates.filter((item) => named(countedOf(item)));
+    return found.length === 1 ? (found[0] ?? null) : null;
+  }
+
+  function findVideo(release: Release, candidates: readonly ItemRow[], module: LibraryModule): ItemRow | null {
+    const byNumber =
+      libraryFor(module).absoluteNumbers && namedEpisodes(release.title) === null
+        ? findCounted(release, candidates)
+        : null;
+    if (byNumber !== null) {
+      return byNumber;
+    }
+    const byOwnTitle = matchRelease(release, candidates, module);
+    const { year, season } = parseRelease(release.title);
+    // Without a year or an episode the start of the name would be enough, which asks for mistakes.
+    if (byOwnTitle !== null || (year === null && season === null)) {
+      return byOwnTitle;
+    }
+    const alias = matchRelease(release, aliasesOf(candidates), module);
+    return candidates.find((item) => item.id === alias?.id) ?? null;
+  }
+
   function videoRefusal(item: ItemRow, release: Release): Refusal | null {
     if (!isLibraryModule(item.module)) {
       return null;
     }
     const match = judgeTitle(release, item, { titles: titlesOf(item), module: item.module });
-    if (match === "named") {
+    if (match === "named" || (match === "maybe" && findCounted(release, [item]) !== null)) {
       return null;
     }
     return match === "maybe"
@@ -241,8 +275,10 @@ export function createReleaseMatcher(sources: {
         return musicSearchQueries(album);
       }
       const others = otherTitles(sources, [item]).get(item.id) ?? [];
-      const suffix = about ?? String(item.year ?? "");
-      return [item.title, ...others.slice(0, OTHER_TITLE_LIMIT)].map((title) => videoQuery(title, suffix));
+      const suffixes = typeof about === "object" ? about : [about ?? String(item.year ?? "")];
+      return [item.title, ...others.slice(0, OTHER_TITLE_LIMIT)].flatMap((title) =>
+        suffixes.map((suffix) => videoQuery(title, suffix)),
+      );
     },
   };
 }

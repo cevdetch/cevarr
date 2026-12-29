@@ -12,11 +12,12 @@ import type { Logger } from "../logging";
 import type { SeenReleases } from "../seen-releases";
 import type { SettingsService } from "../settings";
 import { createMusicRepository } from "../music/repository";
-import { translateEpisode } from "./matcher";
 import { createReleaseMatcher } from "./matching";
 import type { ReleaseMatcher } from "./matching";
 import { createBooksRepository } from "../books/repository";
-import { namedEpisodes, parseRelease, seasonSpan } from "./parser";
+import { episodeIdFor, findNumbered, numberedEpisodes, seasonsSpanned } from "./numbered-episodes";
+import type { NumberedEpisodes } from "./numbered-episodes";
+import { namedEpisodes, parseRelease } from "./parser";
 import { defaultProfileFor, effectiveDelayMinutes } from "./quality";
 import { rankReleases, REASON_BELOW_CUTOFF, REASON_NO_QUALITY } from "./ranking";
 import { REASON_NO_FORMAT } from "./books/match";
@@ -102,21 +103,6 @@ function isMultiEpisode(title: string): boolean {
   return (namedEpisodes(title)?.episodes.length ?? 0) > 1;
 }
 
-function episodeIdFor(series: Series, title: string): number | null {
-  const { season, episode } = parseRelease(title);
-  if (season === null || episode === null) {
-    return null;
-  }
-  return (
-    translateEpisode({
-      episodes: series.episodes,
-      seasonNumbers: series.seasonNumbers,
-      releaseSeason: season,
-      releaseEpisode: episode,
-    })?.id ?? null
-  );
-}
-
 /** The torrent hash a release announces, or null. */
 function releaseHash(release: Release): string | null {
   const announced = release.infohash ?? "";
@@ -155,37 +141,28 @@ function seasonEpisodes(series: Series, season: number): Series["episodes"] {
 }
 
 /** The episodes a season pack or an episode release holds; empty when any of them is unknown. */
-function episodesHeld(series: Series, title: string): Series["episodes"] {
-  const named = namedEpisodes(title);
+function episodesHeld(series: Series, named: NumberedEpisodes | null): Series["episodes"] {
   if (named === null) {
     return [];
   }
   const { season, episodes } = named;
-  if (episodes.length === 0) {
+  if (season !== null && episodes.length === 0) {
     return seasonEpisodes(series, season);
   }
-  const held = episodes.flatMap(
-    (number) =>
-      translateEpisode({
-        episodes: series.episodes,
-        seasonNumbers: series.seasonNumbers,
-        releaseSeason: season,
-        releaseEpisode: number,
-      }) ?? [],
-  );
+  const held = episodes.flatMap((number) => findNumbered(series, season, number) ?? []);
   return held.length === episodes.length ? held : [];
 }
 
-/** "Season.2" is read as "Season 2". */
-function spaced(title: string): string {
-  return namedEpisodes(title) === null ? title.replaceAll(/[._]+/gu, " ") : title;
+/** What a release title names, with "Season.2" read as "Season 2". */
+function namedIn(series: Series, title: string): NumberedEpisodes | null {
+  return numberedEpisodes(title, series.counted) ?? namedEpisodes(title.replaceAll(/[._]+/gu, " "));
 }
 
 /** The episodes a release holds, a span of seasons included; empty when not known. */
 export function contentsOf(series: Series, title: string): Series["episodes"] {
-  const span = seasonSpan(title);
+  const span = seasonsSpanned(title, series.counted);
   if (span === null) {
-    return episodesHeld(series, spaced(title));
+    return episodesHeld(series, namedIn(series, title));
   }
   const [first, last] = span;
   return Array.from({ length: last - first + 1 }, (_, index) => seasonEpisodes(series, first + index)).flat();
@@ -201,31 +178,30 @@ function fitsPart(series: Series, title: string, part: ItemPart): boolean | null
   );
   const isAsked = (episode: Series["episodes"][number] | null): boolean =>
     episode !== null && asked.some((entry) => entry.id === episode.id);
-  const span = seasonSpan(title);
+  const span = seasonsSpanned(title, series.counted);
   if (span !== null) {
     const [first, last] = span;
     return asked
       .flatMap((episode) => [episode.tvdbSeasonNumber, series.seasonNumbers.get(episode.seasonId)])
       .some((season) => typeof season === "number" && season >= first && season <= last);
   }
-  const read = spaced(title);
-  const named = namedEpisodes(read);
+  const named = namedIn(series, title);
   if (named === null) {
     return null;
   }
   if (named.episodes.length === 0) {
-    return episodesHeld(series, read).some((episode) => isAsked(episode));
+    return episodesHeld(series, named).some((episode) => isAsked(episode));
   }
-  return named.episodes.some((number) =>
-    isAsked(
-      translateEpisode({
-        episodes: series.episodes,
-        seasonNumbers: series.seasonNumbers,
-        releaseSeason: named.season,
-        releaseEpisode: number,
-      }),
-    ),
-  );
+  return named.episodes.some((number) => isAsked(findNumbered(series, named.season, number)));
+}
+
+/** Whether two releases of a series with absolute numbers hold the same; null when neither says what. */
+function holdsTheSame(series: Series, current: string, other: string): boolean | null {
+  const [held, inOther] = [current, other].map((title) => {
+    const known = contentsOf(series, title).map(({ id }) => id);
+    return JSON.stringify(known.length > 0 ? known : namedIn(series, title));
+  });
+  return held === inOther && held === "null" ? null : held === inOther;
 }
 
 /** Lifts a refusal that does not hold for the item. */
@@ -536,11 +512,11 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
 
   function episodesOf(itemId: number, title: string): ReadonlySet<number> {
     const item = library.findItemById(itemId);
-    return new Set(
-      item === null || !isByEpisode(item)
-        ? []
-        : episodesHeld(loadSeries(library, itemId), title).map((episode) => episode.id),
-    );
+    if (item === null || !isByEpisode(item)) {
+      return new Set();
+    }
+    const series = loadSeries(library, itemId);
+    return new Set(episodesHeld(series, numberedEpisodes(title, series.counted)).map((episode) => episode.id));
   }
 
   function replacement(itemId: number, replacementOptions: ReplacementOptions): Release | null {
@@ -551,17 +527,19 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     }
     const excluded = new Set([...blocklist(), currentTitle, ...excludeTitles]);
     const matcher = createReleaseMatcher({ music, books, library, releases });
+    const series = isByEpisode(item) ? loadSeries(library, item.id) : null;
+    const standsIn = (release: Release): boolean => {
+      const same = series?.counted ? holdsTheSame(series, currentTitle, release.title) : null;
+      return same === null ? matcher.replaces(item, currentTitle, release) : same && matcher.names(item, release);
+    };
     const ranked = rankUnder(
       item,
-      found.filter(
-        (release) =>
-          matcher.replaces(item, currentTitle, release) && !(isByEpisode(item) && isMultiEpisode(release.title)),
-      ),
+      found.filter((release) => !(series !== null && isMultiEpisode(release.title)) && standsIn(release)),
       { blocklisted: excluded, rows: indexers.enabled() },
     );
     // A failed upgrade has a file that the stand-in must improve on as well.
     const profile = profileFor(item);
-    const episodeId = isByEpisode(item) ? episodeIdFor(loadSeries(library, item.id), currentTitle) : null;
+    const episodeId = series === null ? null : episodeIdFor(series, currentTitle);
     const target = wanted.targets(item.id).find((entry) => entry.episodeId === episodeId);
     const linked = ranked.filter((entry) => (entry.release.link ?? "") !== "");
     const best = linked.find((entry) => entry.accepted && (target === undefined || improves(entry, target, profile)));

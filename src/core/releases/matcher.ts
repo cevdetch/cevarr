@@ -38,7 +38,7 @@ export function normalizeTitle(value: string): string {
 }
 
 /** Leading "[group]" tags are not part of the title. */
-function withoutLeadingTags(title: string): string {
+export function withoutLeadingTags(title: string): string {
   return title.replace(/^\s*(?:\[[^\]]*\]\s*)+/u, "");
 }
 
@@ -325,6 +325,19 @@ export function judgeTitle(
 const EPISODE_COORDINATES = /(?:^|[^\d])S\d{1,3}E\d{1,3}(?:[^\d]|$)/iu;
 const SEASON_COORDINATES = /(?:^|[^\p{L}\p{N}])(?:S|Season[ ._-]*)\d{1,3}(?![\p{L}\p{N}])/iu;
 
+/** Whether the text in front of an episode number is this title, optionally with its year. */
+export function leadNames(lead: string, { title, year }: Pick<ItemRow, "title" | "year">): boolean {
+  if (namesTitle(lead, title)) {
+    return true;
+  }
+  const trailingYear = /[^\p{L}\p{N}](?<year>(?:19|20)\d{2})[^\p{L}\p{N}]*$/u.exec(lead);
+  return (
+    trailingYear !== null &&
+    (year === null || Number(trailingYear.groups?.year) === year) &&
+    namesTitle(lead.slice(0, trailingYear.index), title)
+  );
+}
+
 /** The series named by the text before the coordinates, optionally with its year. */
 function seriesBefore(release: Release, items: readonly ItemRow[], pattern: RegExp): ItemRow | null {
   const name = withoutLeadingTags(release.title);
@@ -333,19 +346,7 @@ function seriesBefore(release: Release, items: readonly ItemRow[], pattern: RegE
     return null;
   }
   const lead = name.slice(0, coordinates.index);
-  const trailingYear = /[^\p{L}\p{N}](?<year>(?:19|20)\d{2})[^\p{L}\p{N}]*$/u.exec(lead);
-  return (
-    items.find((item) => {
-      if (namesTitle(lead, item.title)) {
-        return true;
-      }
-      return (
-        trailingYear !== null &&
-        (item.year === null || Number(trailingYear.groups?.year) === item.year) &&
-        namesTitle(lead.slice(0, trailingYear.index), item.title)
-      );
-    }) ?? null
-  );
+  return items.find((item) => leadNames(lead, item)) ?? null;
 }
 
 /** Does this release target any of these TV items? Requires SxE coordinates;

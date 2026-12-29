@@ -213,6 +213,12 @@ Books ask for 3030 Audiobook, 7000 Books and 7020 EBook, for ebooks and audioboo
 Other is asked for everywhere because many sites file ordinary films, episodes, albums and books
 there. The title of a release decides whether it fits, not its category.
 
+An anime episode is searched for by its season and episode and by its absolute number, such as
+"One Piece 1071", and releases and files named that way are matched and imported too. The number
+counts only right behind a title of the series, so a sequel with a name of its own is not taken for
+the first season. The absolute numbers come from TheTVDB when it is set up; without it Cevarr counts
+the regular episodes in order.
+
 #### Prowlarr
 
 With `prowlarr` in `COMPOSE_PROFILES`, open http://localhost:9696 and add your indexers. Then add each

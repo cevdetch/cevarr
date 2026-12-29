@@ -13,7 +13,7 @@ import { isLibraryModule, itemPath, libraryFor } from "./libraries";
 import type { LibraryModule } from "./libraries";
 import type { ItemRow } from "./library/repository";
 import type { ModuleContext } from "./modules";
-import { episodeWords, seasonWords } from "./releases/episode-words";
+import { episodeSearches, seasonWords } from "./releases/episode-words";
 import { releaseGuid } from "./releases/grab-decision";
 import type { GrabPlan, PlannedGrab } from "./releases/grab-decision";
 import { createWanted } from "./releases/wanted";
@@ -56,12 +56,16 @@ function episodeQueries(
 ): readonly { readonly episodeId: number; readonly queries: readonly string[] }[] {
   const seasonNumbers = new Map(library.findSeasonsBySeries(item.id).map((row) => [row.id, row.seasonNumber]));
   const wanted = new Set(targets.map((target) => target.episodeId));
+  const absoluteNumbers = isLibraryModule(item.module) && libraryFor(item.module).absoluteNumbers;
   return library
     .findEpisodesBySeries(item.id)
     .filter((episode) => wanted.has(episode.id))
     .map((episode) => ({
       episodeId: episode.id,
-      queries: grabDecision.queries(item, episodeWords(episode, seasonNumbers.get(episode.seasonId) ?? 0)),
+      queries: grabDecision.queries(
+        item,
+        episodeSearches(episode, seasonNumbers.get(episode.seasonId) ?? 0, { absoluteNumbers }),
+      ),
     }));
 }
 /** The searches that look for what is wanted of an item. */
