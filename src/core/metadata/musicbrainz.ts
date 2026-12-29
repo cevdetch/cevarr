@@ -103,6 +103,8 @@ export interface MusicBrainzClient {
     wanted: { readonly title: string; readonly artist: string | null },
     options?: RunOptions,
   ) => Promise<ReleaseGroupDetails[]>;
+  /** Albums and EPs by title, by artist or by both; the studio albums of an artist of this name lead. */
+  readonly searchAlbums: (words: string, options?: RunOptions) => Promise<ReleaseGroupDetails[]>;
   readonly getReleaseGroup: (id: string, options?: RunOptions) => Promise<ReleaseGroupDetails>;
   readonly listEditions: (releaseGroupId: string, options?: RunOptions) => Promise<Edition[]>;
   readonly getEdition: (id: string, options?: RunOptions) => Promise<EditionDetails>;
@@ -510,6 +512,18 @@ export function createMusicBrainzClient(options: MusicBrainzClientOptions): Musi
         parts.push(`artist:"${escapeQuery(artist)}"`);
       }
       const payload = await get(`/release-group?query=${encodeURIComponent(parts.join(" AND "))}`, runOptions);
+      return list(payload["release-groups"]).map((group) => readReleaseGroupDetails(group));
+    },
+
+    searchAlbums: async (words: string, runOptions?: RunOptions): Promise<ReleaseGroupDetails[]> => {
+      const plain = escapeQuery(words);
+      const matches = [
+        `(artist:"${plain}" AND NOT secondarytype:*)^4`,
+        `releasegroup:"${plain}"`,
+        `(releasegroup:(${plain}) AND artist:(${plain}))`,
+      ];
+      const query = encodeURIComponent(`primarytype:(album OR ep) AND (${matches.join(" OR ")})`);
+      const payload = await get(`/release-group?query=${query}&limit=${PAGE_SIZE}`, runOptions);
       return list(payload["release-groups"]).map((group) => readReleaseGroupDetails(group));
     },
 

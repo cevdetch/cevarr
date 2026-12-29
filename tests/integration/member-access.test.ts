@@ -20,11 +20,15 @@ const OPEN_TO_MEMBERS = [
   "GET /img/*",
   "GET /js/*",
   "GET /login",
+  "GET /requests",
+  "GET /requests/search",
   "GET /setup",
   "POST /account/logout",
   "POST /account/password",
   "POST /login",
   "POST /logout",
+  "POST /requests",
+  "POST /requests/withdraw",
   "POST /setup",
 ];
 
@@ -120,23 +124,32 @@ test.each([
   expect(response.status).toBe(403);
 });
 
-test("a member lands on the own account, which leads nowhere closed", async () => {
+test("a member lands on the requests, and no page leads anywhere closed", async () => {
   const { send } = await boot();
 
   const start = await send("GET /");
   expect(start.status).toBe(303);
-  expect(start.headers.get("location")).toBe("/account");
+  expect(start.headers.get("location")).toBe("/requests");
 
-  const response = await send("GET /account");
-  const html = await response.text();
-  expect(response.status).toBe(200);
-  const targets = [...html.matchAll(/(?:href|action)="(?<url>\/[^"]*)"/gu)].map(({ groups }) => groups?.url ?? "");
+  const pages = await Promise.all(
+    ["GET /account", "GET /requests"].map(async (route) => {
+      const response = await send(route);
+      expect(response.status).toBe(200);
+      return response.text();
+    }),
+  );
+  const targets = [...pages.join("").matchAll(/(?:href|action)="(?<url>\/[^"]*)"/gu)].map(
+    ({ groups }) => groups?.url ?? "",
+  );
   expect([...new Set(targets)].toSorted()).toEqual([
     "/",
+    "/account",
     "/account/logout",
     "/account/password",
     "/css/app.css",
     "/logout",
+    "/requests",
+    "/requests/search",
   ]);
 });
 

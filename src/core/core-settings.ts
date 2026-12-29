@@ -35,6 +35,8 @@ export interface CoreSettings {
   readonly stalledHours: number;
   /** Which of two releases of the same quality is taken, when one is a torrent and one is on usenet. */
   readonly preferredProtocol: IndexerProtocol;
+  /** How many requests of one member may wait for the admin. */
+  readonly openRequests: number;
   readonly maxConcurrentSearches: number;
   readonly searchTimeoutMs: number;
 }
@@ -79,6 +81,7 @@ export function readCoreSettings(settings: SettingsService): CoreSettings {
     delayMinutes: count("downloads.delayMinutes"),
     stalledHours: Number(text("downloads.stalledHours", (value) => value === "0" || isPositiveInteger(value))),
     preferredProtocol: settings.get("downloads.preferredProtocol") === "torrent" ? "torrent" : "usenet",
+    openRequests: count("requests.openLimit"),
     maxConcurrentSearches: count("indexers.maxConcurrentSearches"),
     searchTimeoutMs: count("indexers.searchTimeoutMs"),
   };

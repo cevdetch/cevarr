@@ -2,11 +2,14 @@ import type { Database } from "bun:sqlite";
 import { listMembers } from "../../core/auth/members";
 import type { Member } from "../../core/auth/members";
 import { MIN_PASSWORD_LENGTH } from "../../core/auth/passwords";
+import type { CoreSettings } from "../../core/core-settings";
 import { asString, badge, escapeHtml, formatDate } from "../html";
+
+export const MOST_OPEN_REQUESTS = 100;
 
 interface MemberSettingsOptions {
   readonly db: Database;
-  readonly timezone: string;
+  readonly core: Pick<CoreSettings, "timezone" | "openRequests">;
   /** What was wrong with the last try to add a member, and the name typed there. */
   readonly attempt?: { readonly error: string; readonly values: Readonly<Record<string, string>> };
 }
@@ -158,7 +161,43 @@ function newPasswordCard(members: readonly Member[]): string {
   );
 }
 
-export function memberSettings({ db, timezone, attempt }: MemberSettingsOptions): string {
+function requestLimitCard(openRequests: number): string {
+  return asString(
+    <article class="card">
+      <div class="section-head">
+        <h2 class="card__title">Requests</h2>
+      </div>
+      <form method="post" action="/settings/members/requests" class="form">
+        <div class="form__field">
+          <label class="form__label" for="open-requests">
+            Open requests per member
+          </label>
+          <input
+            id="open-requests"
+            name="openRequests"
+            type="number"
+            min="1"
+            max={MOST_OPEN_REQUESTS}
+            class="form__control"
+            value={String(openRequests)}
+            aria-describedby="open-requests-hint"
+            required
+          />
+          <p class="form__hint" id="open-requests-hint">
+            How many titles one member can have waiting at once. What is in the library no longer counts.
+          </p>
+        </div>
+        <div class="form__actions">
+          <button type="submit" class="button">
+            Save
+          </button>
+        </div>
+      </form>
+    </article>,
+  );
+}
+
+export function memberSettings({ db, core, attempt }: MemberSettingsOptions): string {
   const members = listMembers(db);
   return asString(
     <>
@@ -167,12 +206,13 @@ export function memberSettings({ db, timezone, attempt }: MemberSettingsOptions)
           <h2 class="card__title">Members</h2>
         </div>
         <p class="text-muted">
-          A member signs in with an own name and password and sees only an own account page. The library, the downloads
-          and the settings stay with the admin.
+          A member signs in with an own name and password, asks for titles and sees how those are doing. The library,
+          the downloads and the settings stay with the admin.
         </p>
-        {memberTable(members, timezone)}
+        {memberTable(members, core.timezone)}
         {addForm(attempt, members.length === 0 || attempt !== undefined)}
       </article>
+      {members.length === 0 ? undefined : requestLimitCard(core.openRequests)}
       {members.length === 0 ? undefined : newPasswordCard(members)}
     </>,
   );

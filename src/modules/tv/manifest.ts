@@ -2,6 +2,7 @@ import type { ModuleManifest } from "../../core/modules";
 import { createJobHandlers, refreshLibrary } from "../../core/job-handlers";
 import { LIBRARIES } from "../../core/libraries";
 import type { LibraryDefinition } from "../../core/libraries";
+import { seriesRequests } from "../../core/requests/tmdb-source";
 import { tvRoutes } from "./routes";
 import { createTvService } from "./service";
 import { sonarr } from "./sonarr";
@@ -18,6 +19,7 @@ function seriesModule(library: LibraryDefinition): ModuleManifest {
     refreshItem: async (context, itemId): Promise<void> => {
       await createTvService(context, id).refreshSeriesMetadata(itemId);
     },
+    requests: seriesRequests,
     oldApp: sonarr,
     nav: [{ href: basePath, label: longLabel }],
     jobs: [

@@ -17,6 +17,8 @@ import { errorPage, page } from "./routes/responses";
 import { withAccountRoutes } from "./routes/account-routes";
 import { withBackupRoutes } from "./routes/backup-routes";
 import { withMemberRoutes } from "./routes/member-routes";
+import { withRequestRoutes } from "./routes/request-routes";
+import type { RequestRoutesDeps } from "./routes/request-routes";
 import { calendarControls, monthView, weekRange, weekView } from "./routes/calendar";
 import type { CalendarContext } from "./routes/calendar";
 import { dashboardPage } from "./routes/dashboard";
@@ -55,6 +57,8 @@ export interface ShellRoutesDeps {
   readonly refreshItem?: ScanRoutesDeps["refreshItem"];
   /** How a scan reads the libraries that hold no videos. */
   readonly scanners?: ScanRoutesDeps["scanners"];
+  /** Where members find titles to ask for. */
+  readonly requestSources?: RequestRoutesDeps["requestSources"];
 }
 
 function calendarMessage(deps: ShellRoutesDeps, message: string): Response {
@@ -153,6 +157,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
   const withSearch = withSearchRoutes(shell, deps);
   const withSettings = withSettingsRoutes(withSearch, deps);
   const withAccounts = withMemberRoutes(withAccountRoutes(withSettings, deps), deps);
-  const withUndo = withUndoRoutes(withBackupRoutes(withAccounts, deps), deps);
+  const withRequests = withRequestRoutes(withAccounts, deps);
+  const withUndo = withUndoRoutes(withBackupRoutes(withRequests, deps), deps);
   return withWantedRoutes(withImportRoutes(withScanRoutes(withUndo, deps), deps), deps);
 }

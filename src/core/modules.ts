@@ -22,6 +22,7 @@ import type { MusicBrainzClient } from "./metadata/musicbrainz";
 import type { LibraryDefinition, LibraryModule } from "./libraries";
 import type { OldApp } from "./library/migrate/types";
 import type { LibraryScanner } from "./library/scan/scanner";
+import type { RequestSource } from "./requests/types";
 import type { SeenReleases } from "./seen-releases";
 
 export { libraryFor } from "./libraries";
@@ -235,6 +236,8 @@ export interface ModuleManifest {
   readonly refreshItem?: (context: ModuleContext, itemId: number) => Promise<void>;
   /** How a scan takes in files for one of its libraries; a library of videos needs none. */
   readonly scanner?: (context: ModuleContext, library: LibraryModule) => LibraryScanner;
+  /** How members find titles to ask for, for one of its libraries. */
+  readonly requests?: (context: ModuleContext, library: LibraryModule) => RequestSource;
   /** The app this module stands in for, whose library can be imported. */
   readonly oldApp?: OldApp;
   readonly nav: readonly NavEntry[];

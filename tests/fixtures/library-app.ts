@@ -19,6 +19,7 @@ import { createAuthService } from "../../src/core/auth/auth";
 import { withAuthRoutes } from "../../src/core/auth/routes";
 import { createItemRefresh } from "../../src/core/library/refresh-item";
 import { createScanners } from "../../src/core/library/scan/scanner";
+import { createRequestSources } from "../../src/core/requests/sources";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import type { LibraryRepository } from "../../src/core/library/repository";
 import type { MetadataProvider } from "../../src/core/metadata/types";
@@ -225,6 +226,7 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
       search: context,
       refreshItem: createItemRefresh(registry.modules, context),
       scanners: createScanners(registry.modules, context),
+      requestSources: createRequestSources(registry.modules, context),
     }),
   );
   for (const manifest of registry.modules) {

@@ -103,6 +103,14 @@ export function fakeMusicBrainz(data: {
           .filter((entry) => entry.title.toLowerCase() === title.toLowerCase())
           .map((entry) => credited(entry)),
       ),
+    searchAlbums: async (words) =>
+      answer(
+        `albums named ${words}`,
+        data
+          .groups()
+          .filter(({ title }) => [title, artist.name].some((name) => name.toLowerCase() === words.toLowerCase()))
+          .map((entry) => credited(entry)),
+      ),
     getReleaseGroup: async (id): Promise<ReleaseGroupDetails> => {
       const group = data.groups().find((entry) => entry.id === id);
       return answer(`group ${id}`, group === undefined ? undefined : credited(group));
