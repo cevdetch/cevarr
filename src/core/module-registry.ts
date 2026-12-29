@@ -156,7 +156,9 @@ function resolveActiveModules(
     }
     const manifest = byId.get(id);
     if (manifest === undefined) {
-      throw new ModuleRegistryError(`Unknown module id "${id}" in module configuration`);
+      throw new ModuleRegistryError(
+        `Unknown module id "${id}" in module configuration: expected one of ${[...byId.keys()].join(", ")}`,
+      );
     }
     active.add(id);
     modules.push(manifest);

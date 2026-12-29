@@ -39,6 +39,8 @@ async function bootApp(): Promise<Admin> {
       logLevel: "error",
       trustedProxies: parseTrustedProxies(""),
       modules: ["movies"],
+      modulesFixed: false,
+      savedModules: [],
     },
     logger: createLogger({ level: "error", sink: discardLogLine }),
     db,

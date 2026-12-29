@@ -44,6 +44,7 @@ async function bootApp(
   options: {
     readonly withAdmin?: boolean;
     readonly onWriteModules?: (modules: readonly string[]) => void;
+    readonly fixedModules?: readonly string[];
   } = {},
 ): Promise<BootedApp> {
   const { db, databasePath } = createTestDatabase("cevarr-security-");
@@ -67,7 +68,8 @@ async function bootApp(
         { id: "tv", name: "TV" },
         { id: "movies", name: "Movies" },
       ],
-      currentModules: () => [],
+      currentModules: () => options.fixedModules ?? [],
+      modulesFixed: options.fixedModules !== undefined,
       writeModules: (modules): void => {
         options.onWriteModules?.(modules);
       },
@@ -251,6 +253,37 @@ describe("session handling", () => {
 
     const loginPage = await app.handle(new Request("http://localhost/login"));
     expect(loginPage.status).toBe(200);
+  });
+
+  test("setup shows modules chosen by the environment and keeps to them", async () => {
+    const written: (readonly string[])[] = [];
+    const { app } = await bootApp({
+      withAdmin: false,
+      fixedModules: ["tv"],
+      onWriteModules: (modules): void => {
+        written.push(modules);
+      },
+    });
+
+    const page = await app.handle(new Request("http://localhost/setup"));
+    const html = await page.text();
+    expect(html).toContain("CEVARR_MODULES");
+    expect(html).toContain("<p>TV</p>");
+    expect(html).not.toContain('name="modules"');
+
+    const passphrase = "correct-horse";
+    const response = await app.handle(
+      new Request("http://localhost/setup", {
+        method: "POST",
+        body: new URLSearchParams({
+          username: "cevdet",
+          password: passphrase,
+          modules: "movies",
+        }),
+      }),
+    );
+    expect(response.status).toBe(303);
+    expect(written).toEqual([["tv"]]);
   });
 
   test("sets Secure cookies only when the request is HTTPS", async () => {

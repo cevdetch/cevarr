@@ -26,7 +26,12 @@ export interface AppConfig {
   readonly logLevel: LogLevel;
   /** The reverse proxies whose X-Forwarded-For is believed. */
   readonly trustedProxies: TrustedProxies;
+  /** The modules to run: those of CEVARR_MODULES, else of the config file. */
   readonly modules: readonly string[];
+  /** CEVARR_MODULES chose the modules, so setup and the config file cannot. */
+  readonly modulesFixed: boolean;
+  /** The modules of the config file, also while CEVARR_MODULES overrules them. */
+  readonly savedModules: readonly string[];
 }
 
 export interface LoadConfigOptions {
@@ -125,6 +130,21 @@ function readModules(configPath: string): string[] {
   return existsSync(configPath) ? parseModules(readFileSync(configPath, "utf8"), configPath) : [];
 }
 
+/** "movies, tv"; empty when unset, so that the config file decides. */
+function parseModuleList(raw: string): string[] {
+  const ids: string[] = [];
+  for (const part of raw.split(",")) {
+    const id = part.trim();
+    if (ids.includes(id)) {
+      throw new ConfigError(`Invalid CEVARR_MODULES "${raw}": duplicate module id "${id}"`);
+    }
+    if (id !== "") {
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
 export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
   const env = options.env ?? Bun.env;
   const cwd = options.cwd ?? process.cwd();
@@ -134,6 +154,10 @@ export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
   const trimmedHost = env.CEVARR_HOST?.trim();
   const host = trimmedHost === undefined || trimmedHost === "" ? DEFAULT_HOST : trimmedHost;
 
+  const savedModules = readModules(configPath);
+  const chosenModules = parseModuleList(env.CEVARR_MODULES ?? "");
+  const modulesFixed = chosenModules.length > 0;
+
   return {
     dataDir,
     databasePath: path.join(dataDir, "cevarr.db"),
@@ -142,7 +166,9 @@ export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
     port: parsePort(env.CEVARR_PORT),
     logLevel: parseLogLevel(env.CEVARR_LOG_LEVEL),
     trustedProxies: readTrustedProxies(env.CEVARR_TRUSTED_PROXIES ?? ""),
-    modules: readModules(configPath),
+    modules: modulesFixed ? chosenModules : savedModules,
+    modulesFixed,
+    savedModules,
   };
 }
 
