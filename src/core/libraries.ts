@@ -6,7 +6,7 @@
 export type LibraryItemType = "movie" | "series" | "album" | "ebook" | "audiobook";
 
 /** The ids of the libraries. Several may hold the same type of item. */
-export type LibraryModule = "movies" | "tv" | "music" | "ebooks" | "audiobooks";
+export type LibraryModule = "movies" | "tv" | "anime" | "music" | "ebooks" | "audiobooks";
 
 /** Whether an item is downloaded as one thing, or episode by episode. */
 export type WantedAs = "item" | "episodes";
@@ -87,6 +87,10 @@ const movies: LibraryDefinition = Object.freeze({
   },
 });
 
+/** Media servers read this layout, whatever numbers a release uses. */
+const SERIES_TEMPLATE =
+  "{{series}}/Season {{seasonNumber}}/{{series}} - S{{seasonNumber:2}}E{{episodeNumber:2}} - {{episodeTitle}}.{{ext}}";
+
 const tv: LibraryDefinition = Object.freeze({
   id: "tv",
   itemType: "series",
@@ -105,8 +109,7 @@ const tv: LibraryDefinition = Object.freeze({
   downloadCategory: "tv",
   downloadCategoryLabel: "TV category",
   downloadCategoryEnv: "CEVARR_DOWNLOAD_CLIENT_CATEGORY_TV",
-  namingTemplate:
-    "{{series}}/Season {{seasonNumber}}/{{series}} - S{{seasonNumber:2}}E{{episodeNumber:2}} - {{episodeTitle}}.{{ext}}",
+  namingTemplate: SERIES_TEMPLATE,
   defaultQualityProfile: {
     name: "TV Standard",
     qualities: [
@@ -120,6 +123,44 @@ const tv: LibraryDefinition = Object.freeze({
     languages: [],
     cutoff: 1,
     qualityDelays: [0, 0, 0, 0],
+  },
+});
+
+const anime: LibraryDefinition = Object.freeze({
+  id: "anime",
+  itemType: "series",
+  noun: "series",
+  pluralNoun: "series",
+  shortLabel: "Anime",
+  longLabel: "Anime",
+  countLabel: "Anime",
+  wantedNoun: "episodes",
+  addLabel: "Add anime",
+  qualityLabels: { resolution: "Resolution", source: "Source" },
+  media: "video",
+  wantedAs: "episodes",
+  searchCategories: ["5070", "8000"],
+  basePath: "/anime",
+  downloadCategory: "anime",
+  downloadCategoryLabel: "Anime category",
+  downloadCategoryEnv: "CEVARR_DOWNLOAD_CLIENT_CATEGORY_ANIME",
+  namingTemplate: SERIES_TEMPLATE,
+  defaultQualityProfile: {
+    name: "Anime Standard",
+    // Many groups name only the resolution, so that is enough here, also for the cutoff.
+    qualities: [
+      { resolution: "1080p", source: "BluRay" },
+      { resolution: "1080p", source: "WEB-DL" },
+      { resolution: "1080p", source: "Unstated" },
+      { resolution: "720p", source: "BluRay" },
+      { resolution: "720p", source: "WEB-DL" },
+      { resolution: "720p", source: "Unstated" },
+    ],
+    codecPreference: ["HEVC", "H.264"],
+    hdrPreference: ["Dolby Vision", "HDR10", "HDR"],
+    languages: [],
+    cutoff: 2,
+    qualityDelays: [0, 0, 0, 0, 0, 0],
   },
 });
 
@@ -234,6 +275,7 @@ const audiobooks: LibraryDefinition = Object.freeze({
 export const LIBRARIES: Readonly<Record<LibraryModule, LibraryDefinition>> = Object.freeze({
   movies,
   tv,
+  anime,
   music,
   ebooks,
   audiobooks,
@@ -249,7 +291,7 @@ export const LIBRARY_MODULES: readonly LibraryModule[] = Object.keys(LIBRARIES).
 );
 
 /** Every library module in navigation order. */
-export const NAV_ORDER_MODULES: readonly LibraryModule[] = ["tv", "movies", "music", "ebooks", "audiobooks"];
+export const NAV_ORDER_MODULES: readonly LibraryModule[] = ["tv", "anime", "movies", "music", "ebooks", "audiobooks"];
 
 /** The library modules whose files are videos, in navigation order. */
 export const VIDEO_MODULES: readonly LibraryModule[] = NAV_ORDER_MODULES.filter(
@@ -294,10 +336,13 @@ export function libraryForFound(found: string, itemType: LibraryItemType): Libra
   return module;
 }
 
-/** The libraries these modules own, in navigation order. */
+/** The libraries these modules own, in navigation order; all of them when the modules are not known. */
 export function activeLibraries(
-  manifests: readonly { readonly libraries?: readonly LibraryDefinition[] }[],
+  manifests?: readonly { readonly libraries?: readonly LibraryDefinition[] }[],
 ): readonly LibraryModule[] {
+  if (manifests === undefined) {
+    return NAV_ORDER_MODULES;
+  }
   const owned = new Set(manifests.flatMap(({ libraries }) => (libraries ?? []).map(({ id }) => id)));
   return NAV_ORDER_MODULES.filter((module) => owned.has(module));
 }

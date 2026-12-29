@@ -2,7 +2,7 @@
 
 Self-hosted media automation that replaces the arr stack (Sonarr/Radarr/Lidarr) for a single admin.
 
-One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series, movies, music albums and books, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. It keeps Jellyfin, Emby, Plex, Navidrome and Audiobookshelf up to date, and an optional module downloads subtitles.
+One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series, anime, movies, music albums and books, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. It keeps Jellyfin, Emby, Plex, Navidrome and Audiobookshelf up to date, and an optional module downloads subtitles.
 
 ## Stack
 
@@ -54,7 +54,7 @@ Create the folders first; Docker creates a missing one as root, and then Cevarr 
 
 ```sh
 mkdir -p ~/cevarr/{data,navidrome,audiobookshelf/{config,metadata}}
-mkdir -p ~/cevarr/downloads/{movies,tv,music,albums,ebooks,audiobooks}
+mkdir -p ~/cevarr/downloads/{movies,tv,anime,music,albums,ebooks,audiobooks}
 ln -sfn downloads/movies ~/cevarr/movies
 ln -sfn downloads/tv ~/cevarr/tv
 ```
@@ -66,18 +66,19 @@ echo 'COMPOSE_PROFILES=movies,tv,subtitles,jackett,jellyfin' >> .env
 docker compose up -d --build
 ```
 
-| For                       | `COMPOSE_PROFILES=`                                |
-| ------------------------- | -------------------------------------------------- |
-| Movies, like Radarr       | `movies,jackett,jellyfin`                          |
-| Series, like Sonarr       | `tv,jackett,jellyfin`                              |
-| Movies, series, subtitles | `movies,tv,subtitles,jackett,jellyfin`             |
-| Music, like Lidarr        | `music,jackett,navidrome`                          |
-| Books, like Readarr       | `books,jackett`                                    |
-| Everything                | `movies,tv,music,books,subtitles,jackett,jellyfin` |
+| For                       | `COMPOSE_PROFILES=`                                      |
+| ------------------------- | -------------------------------------------------------- |
+| Movies, like Radarr       | `movies,jackett,jellyfin`                                |
+| Series, like Sonarr       | `tv,jackett,jellyfin`                                    |
+| Anime                     | `anime,jackett,jellyfin`                                 |
+| Movies, series, subtitles | `movies,tv,subtitles,jackett,jellyfin`                   |
+| Music, like Lidarr        | `music,jackett,navidrome`                                |
+| Books, like Readarr       | `books,jackett`                                          |
+| Everything                | `movies,tv,anime,music,books,subtitles,jackett,jellyfin` |
 
 The line names two things:
 
-- **Modules**: `movies`, `tv`, `music`, `books`, `subtitles`. Cevarr runs exactly these, and setup has nothing left to choose. A module brings the service that nothing else here can replace: qBittorrent for the first four, and Audiobookshelf for `books`.
+- **Modules**: `movies`, `tv`, `anime`, `music`, `books`, `subtitles`. Cevarr runs exactly these, and setup has nothing left to choose. A module brings the service that nothing else here can replace: qBittorrent for the first five, and Audiobookshelf for `books`.
 - **Services you choose between**: `jackett` or `prowlarr` for indexers, and `jellyfin`, `plex`, `emby` or, for music, `navidrome` to play the library. Name the one you like, or none if you have it elsewhere.
 
 | Profile          | Service                     | In the browser             | For Cevarr                |
@@ -93,8 +94,9 @@ The line names two things:
 
 - Without a module in the line you choose the modules in setup, which then shows the line that fits them. Settings → Modules shows it too.
 - Changing the modules in the line changes what Cevarr runs. A module left out disappears from Cevarr, and its data stays for when it comes back.
-- To run Cevarr with modules but without the services they bring, such as a qBittorrent you have already, name only services in `COMPOSE_PROFILES` and put the modules in `CEVARR_MODULES`. Subtitles for videos you already have, like Bazarr: `COMPOSE_PROFILES=jellyfin` and `CEVARR_MODULES=movies,tv,subtitles`. Subtitles need the movie or TV module, and a library scan takes in the videos.
-- Add the libraries `/media/movies`, `/media/tv` and `/media/albums` in Jellyfin, Emby or Plex.
+- To run Cevarr with modules but without the services they bring, such as a qBittorrent you have already, name only services in `COMPOSE_PROFILES` and put the modules in `CEVARR_MODULES`. Subtitles for videos you already have, like Bazarr: `COMPOSE_PROFILES=jellyfin` and `CEVARR_MODULES=movies,tv,subtitles`. Subtitles need the movie, TV or anime module, and a library scan takes in the videos.
+- Add the libraries `/media/movies`, `/media/tv`, `/media/anime` and `/media/albums` in Jellyfin, Emby or Plex, for the modules you run.
+- Anime is off until you choose it. It has its own folder, download category and quality profile, and a series is in TV or in Anime, never in both. Before an existing stack is updated, create `~/cevarr/downloads/anime`, since the media servers mount it.
 - Navidrome has its folder already, so there is no library to add.
 - Plex needs a token from https://plex.tv/claim on its first start. It lasts four minutes: add `PLEX_CLAIM=` with the token to `.env` right before starting, and remove it afterwards.
 - A service taken off the list keeps running until you stop it, for example with `docker compose stop jackett`.
@@ -203,6 +205,7 @@ have none of them:
 | ------- | ----------------------------------- |
 | Movies  | 2000 Movies, 5070 Anime, 8000 Other |
 | TV      | 5000 TV, 8000 Other                 |
+| Anime   | 5070 Anime, 8000 Other              |
 | Music   | 3000 Audio, 8000 Other              |
 | Books   | 3030, 7000, 7020 and 8000 Other     |
 
@@ -297,7 +300,7 @@ Open Library receives the titles and author names you type, the ids of the books
 
 ## Subtitles
 
-The subtitles module puts subtitle files beside the videos of the movie and TV libraries, from [Gestdown](https://api.gestdown.info), [Subf2m](https://subf2m.co) and [OpenSubtitles](https://www.opensubtitles.com), and from the files that come with a download. It does nothing until languages are chosen.
+The subtitles module puts subtitle files beside the videos of the movie, TV and anime libraries, from [Gestdown](https://api.gestdown.info), [Subf2m](https://subf2m.co) and [OpenSubtitles](https://www.opensubtitles.com), and from the files that come with a download. It does nothing until languages are chosen.
 
 | Source                | Media             | Needs                      |
 | --------------------- | ----------------- | -------------------------- |
@@ -363,7 +366,7 @@ A search sends the title, the year, the season of an episode, and the wanted lan
 { "modules": ["tv", "movies", "music", "books", "subtitles"] }
 ```
 
-- `modules` lists the activated module ids (`tv`, `movies`, `music`, `books`, `subtitles`). `jellyfin` and `audiobookshelf` were modules once; both are still accepted and do nothing.
+- `modules` lists the activated module ids (`tv`, `anime`, `movies`, `music`, `books`, `subtitles`). `jellyfin` and `audiobookshelf` were modules once; both are still accepted and do nothing.
 - First boot with no admin serves `/setup`; setup creates the admin and writes this file.
 - While `CEVARR_MODULES` or `COMPOSE_PROFILES` names modules, this file is not used, and setup shows the modules without a choice.
 - Changing modules means editing this file, or that variable, and restarting. Settings shows activation and the restart requirement.
@@ -478,7 +481,7 @@ bun run verify     # test + typecheck + lint + format check + knip (the gate)
 ## Architecture summary
 
 - **Core**: shared services — auth, settings, scheduling, indexers, download clients, queue, history, calendar.
-- **Modules**: install-time optional feature areas. TV, movies, music, books and subtitles; each declares routes, nav, jobs, events, and settings through a typed manifest.
+- **Modules**: install-time optional feature areas. TV, anime, movies, music, books and subtitles; each declares routes, nav, jobs, events, and settings through a typed manifest.
 - **Automation loop**: add item → search → grab → download → import → upgrade.
 - **Data**: single SQLite file; migrations are raw SQL, applied per `(scope, version)`, idempotent and additive.
 

@@ -119,6 +119,7 @@ function flashOf(response: Response): string | undefined {
 const ACCEPTED_TITLES: Readonly<Record<LibraryModule, string>> = {
   movies: "One.2020.1080p.WEB-DL",
   tv: "One.S01.1080p.WEB-DL",
+  anime: "One.S01.1080p.WEB-DL",
   music: "Depeche Mode - Violator (1990) [FLAC]",
   ebooks: "Sabahattin Ali - Kurk Mantolu Madonna (EPUB)",
   audiobooks: "Sabahattin Ali - Kurk Mantolu Madonna [M4B]",
@@ -128,12 +129,13 @@ const ACCEPTED_TITLES: Readonly<Record<LibraryModule, string>> = {
 const REMOVES: Readonly<Record<LibraryModule, string>> = {
   movies: "Removes this movie from Cevarr.",
   tv: "Removes this series from Cevarr, with its seasons and episodes.",
+  anime: "Removes this series from Cevarr, with its seasons and episodes.",
   music: "The album leaves the library and stays in the catalogue of its artist.",
   ebooks: "Removes this ebook from Cevarr. The audiobook of the same book is kept.",
   audiobooks: "Removes this audiobook from Cevarr. The ebook of the same book is kept.",
 };
 
-describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) => {
+describe.each(["movies", "tv", "anime", "music"] as const)("item pages of %s", (module) => {
   const { basePath, noun } = libraryFor(module);
 
   test("edit saves only choices that are on offer", async () => {

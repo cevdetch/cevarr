@@ -19,33 +19,47 @@ import { qualityName } from "../../core/releases/known-qualities";
 import type { QualityProfile } from "../../core/releases/types";
 import { blockedReleasesTable } from "./blocked-releases";
 import { asString, badge, emptyState, escapeHtml, formatDateTime } from "../html";
-import { categoryField, isLibraryModule, LIBRARY_MODULES, libraryFor, NAV_ORDER_MODULES } from "../../core/libraries";
+import { activeLibraries, categoryField, isLibraryModule, LIBRARY_MODULES, libraryFor } from "../../core/libraries";
+import type { LibraryModule } from "../../core/libraries";
 import { metadataLanguageForm } from "./metadata-language";
 import { accountSettings } from "./account-settings";
 import { backupSettings } from "./backup-settings";
 import { bookSettings } from "./book-settings";
 import { jackettSettings } from "./jackett-settings";
 
+type Modules = readonly ModuleManifest[] | undefined;
+
+/** The libraries the forms and lists name: those of the active modules, movies first. */
+function offeredLibraries(modules: Modules): readonly LibraryModule[] {
+  const active = activeLibraries(modules);
+  return LIBRARY_MODULES.filter((module) => active.includes(module));
+}
+
 /** One field per library for the category its downloads get. */
-function categoryFields(current: readonly { readonly module: string; readonly category: string }[]): string {
-  return LIBRARY_MODULES.map((module) => {
-    const { downloadCategory, downloadCategoryLabel } = libraryFor(module);
-    const id = `download-client-category-${module}`;
-    return asString(
-      <div class="form__field">
-        <label class="form__label" for={id}>
-          {downloadCategoryLabel}
-        </label>
-        <input
-          id={id}
-          name={categoryField(module)}
-          class="form__control"
-          value={escapeHtml(current.find((entry) => entry.module === module)?.category ?? "")}
-          placeholder={downloadCategory}
-        />
-      </div>,
-    );
-  }).join("");
+function categoryFields(
+  libraries: readonly LibraryModule[],
+  categoryOf: (module: LibraryModule) => string | undefined,
+): string {
+  return libraries
+    .map((module) => {
+      const { downloadCategory, downloadCategoryLabel } = libraryFor(module);
+      const id = `download-client-category-${module}`;
+      return asString(
+        <div class="form__field">
+          <label class="form__label" for={id}>
+            {downloadCategoryLabel}
+          </label>
+          <input
+            id={id}
+            name={categoryField(module)}
+            class="form__control"
+            value={escapeHtml(categoryOf(module) ?? "")}
+            placeholder={downloadCategory}
+          />
+        </div>,
+      );
+    })
+    .join("");
 }
 
 export interface JobsBridge {
@@ -401,6 +415,7 @@ function indexersSettings(options: {
   readonly db: Database;
   readonly logger: Logger;
   readonly settings: SettingsService;
+  readonly modules?: Modules;
   readonly attempt?: AddAttempt;
 }): string {
   const { db, logger, settings, attempt } = options;
@@ -530,7 +545,7 @@ function indexersSettings(options: {
               </label>
               <select id="indexer-scope" name="mediaScope" class="form__control">
                 <option value="both">All libraries</option>
-                {LIBRARY_MODULES.map((module) =>
+                {offeredLibraries(options.modules).map((module) =>
                   asString(
                     <option value={module} selected={attempt?.values.mediaScope === module}>
                       {`${libraryFor(module).longLabel} only`}
@@ -570,9 +585,10 @@ function indexersSettings(options: {
 function downloadClientsSettings(
   db: Database,
   settings: SettingsService,
-  shown: { readonly silent: readonly SilentClient[]; readonly attempt?: AddAttempt },
+  shown: { readonly silent: readonly SilentClient[]; readonly modules?: Modules; readonly attempt?: AddAttempt },
 ): string {
   const { silent, attempt } = shown;
+  const libraries = offeredLibraries(shown.modules);
   const repository = createDownloadRepository(db);
   const { timezone } = readCoreSettings(settings);
   const clients = repository.listDownloadClients();
@@ -582,6 +598,7 @@ function downloadClientsSettings(
       const isDefault = defaultClientId === client.id;
       const categories =
         client.categoryMap
+          .filter((entry) => libraries.some((module) => module === entry.module))
           .map((entry) => `${entry.module}: ${entry.category}`)
           .filter((entry) => !entry.endsWith(": "))
           .join(", ") || "module name";
@@ -730,12 +747,7 @@ function downloadClientsSettings(
                 autocomplete="new-password"
               />
             </div>
-            {categoryFields(
-              LIBRARY_MODULES.map((module) => ({
-                module,
-                category: attempt?.values[categoryField(module)] ?? "",
-              })),
-            )}
+            {categoryFields(libraries, (module) => attempt?.values[categoryField(module)])}
             <div class="form__field">
               <label class="form__label" for="download-client-remote-path">
                 Remote download path
@@ -841,6 +853,7 @@ export function downloadClientEditPage(options: {
     readonly enabled: boolean;
   };
   readonly error: string | null;
+  readonly modules?: Modules;
 }): string {
   const { client, error } = options;
   const mapping = client.pathMapping.at(0);
@@ -910,7 +923,10 @@ export function downloadClientEditPage(options: {
             placeholder="Leave blank to keep the current password"
           />
         </div>
-        {categoryFields(client.categoryMap)}
+        {categoryFields(
+          offeredLibraries(options.modules),
+          (module) => client.categoryMap.find((entry) => entry.module === module)?.category,
+        )}
         <div class="form__field">
           <label class="form__label" for="download-client-remote-path">
             Remote download path
@@ -970,8 +986,12 @@ export function indexerEditPage(options: {
     readonly enabled: boolean;
   };
   readonly error: string | null;
+  readonly modules?: Modules;
 }): string {
   const { indexer, error } = options;
+  const offered = offeredLibraries(options.modules);
+  // A scope whose module is off stays, so that saving does not widen it.
+  const scopes = LIBRARY_MODULES.filter((module) => offered.includes(module) || module === indexer.mediaScope);
 
   return asString(
     <article class="card">
@@ -1034,7 +1054,7 @@ export function indexerEditPage(options: {
             <option value="both" selected={indexer.mediaScope === "both" ? true : undefined}>
               All libraries
             </option>
-            {LIBRARY_MODULES.map((module) =>
+            {scopes.map((module) =>
               asString(
                 <option value={module} selected={indexer.mediaScope === module ? true : undefined}>
                   {`${libraryFor(module).longLabel} only`}
@@ -1082,9 +1102,11 @@ function cutoffName({ qualities, cutoff }: QualityProfile): string {
   return quality === undefined ? "" : qualityName(quality);
 }
 
-function qualityProfilesSettings(db: Database, attempt?: AddAttempt): string {
-  const repository = createReleasesRepository(db);
-  const profiles = repository.listQualityProfiles();
+function qualityProfilesSettings(db: Database, modules: Modules, attempt?: AddAttempt): string {
+  const libraries = offeredLibraries(modules);
+  const profiles = createReleasesRepository(db)
+    .listQualityProfiles()
+    .filter(({ mediaType }) => libraries.includes(mediaType));
   const rows = profiles
     .map((profile) =>
       asString(
@@ -1174,7 +1196,7 @@ function qualityProfilesSettings(db: Database, attempt?: AddAttempt): string {
                 Media type
               </label>
               <select id="quality-profile-media-type" name="mediaType" class="form__control" required>
-                {LIBRARY_MODULES.map((module) =>
+                {libraries.map((module) =>
                   asString(
                     <option value={module} selected={attempt?.values.mediaType === module}>
                       {libraryFor(module).longLabel}
@@ -1412,9 +1434,9 @@ function customFormatsSettings(db: Database, attempt?: AddAttempt): string {
   );
 }
 
-function rootFoldersSettings(db: Database, attempt?: AddAttempt): string {
+function rootFoldersSettings(db: Database, modules: Modules, attempt?: AddAttempt): string {
   const repository = createLibraryRepository(db);
-  const folders = LIBRARY_MODULES.flatMap((module) => repository.findRootFolders(module));
+  const folders = offeredLibraries(modules).flatMap((module) => repository.findRootFolders(module));
   const rows = folders
     .map((folder) =>
       asString(
@@ -1485,7 +1507,7 @@ function rootFoldersSettings(db: Database, attempt?: AddAttempt): string {
                 Module
               </label>
               <select id="root-folder-module" name="module" class="form__control" required>
-                {NAV_ORDER_MODULES.map((module) =>
+                {activeLibraries(modules).map((module) =>
                   asString(
                     <option value={module} selected={attempt?.values.module === module}>
                       {libraryFor(module).longLabel}
@@ -1704,13 +1726,12 @@ function blocklistSettings(db: Database, timezone: string, page = 1): string {
   );
 }
 
-function modulesSettings(
-  modules: readonly ModuleManifest[],
-  from: {
-    readonly modulesSetBy?: string | null;
-    readonly suggestedProfiles?: () => readonly string[] | null;
-  },
-): string {
+function modulesSettings(from: {
+  readonly modules: Modules;
+  readonly modulesSetBy?: string | null;
+  readonly suggestedProfiles?: () => readonly string[] | null;
+}): string {
+  const { modules = [] } = from;
   const profiles = from.suggestedProfiles?.() ?? null;
   const items =
     modules.length === 0
@@ -1797,7 +1818,8 @@ export function aboutSettings(settings: SettingsService): string {
 function settingsSection(options: {
   readonly section: SectionId;
   readonly settings: SettingsService;
-  readonly modules: readonly ModuleManifest[];
+  /** Not known in some tests; every library is offered then. */
+  readonly modules: Modules;
   /** The variable that chose the modules. */
   readonly modulesSetBy?: string | null;
   readonly suggestedProfiles?: () => readonly string[] | null;
@@ -1831,13 +1853,13 @@ function settingsSection(options: {
       return downloadClientsSettings(options.db, options.settings, options);
     }
     case "quality-profiles": {
-      return qualityProfilesSettings(options.db, options.attempt);
+      return qualityProfilesSettings(options.db, options.modules, options.attempt);
     }
     case "custom-formats": {
       return customFormatsSettings(options.db, options.attempt);
     }
     case "root-folders": {
-      return rootFoldersSettings(options.db, options.attempt);
+      return rootFoldersSettings(options.db, options.modules, options.attempt);
     }
     case "jobs": {
       return jobsSettings(options.jobs, readCoreSettings(options.settings).timezone);
@@ -1846,7 +1868,7 @@ function settingsSection(options: {
       return blocklistSettings(options.db, readCoreSettings(options.settings).timezone, options.page);
     }
     case "modules": {
-      return modulesSettings(options.modules, options);
+      return modulesSettings(options);
     }
     case "about": {
       return aboutSettings(options.settings);
@@ -1860,7 +1882,8 @@ function settingsSection(options: {
 export function settingsPage(options: {
   readonly section: SectionId;
   readonly settings: SettingsService;
-  readonly modules: readonly ModuleManifest[];
+  /** Not known in some tests; every library is offered then. */
+  readonly modules: Modules;
   /** The variable that chose the modules. */
   readonly modulesSetBy?: string | null;
   readonly suggestedProfiles?: () => readonly string[] | null;

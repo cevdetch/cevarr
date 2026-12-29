@@ -41,13 +41,16 @@ describe("ReleasesRepository", () => {
     expect(created.mediaType).toBe("tv");
     expect(created.qualities.length).toBeGreaterThan(0);
 
-    // The migrations seed one profile for movies, one for TV, four for music and two for books.
+    // The migrations seed one profile for movies, one for TV, one for anime, four for music and two for books.
     const profiles = repository.listQualityProfiles();
-    expect(profiles.length).toBe(9);
+    expect(profiles.length).toBe(10);
 
     const byMedia = repository.listQualityProfilesByMediaType("tv");
     expect(byMedia.length).toBe(2);
     expect(repository.listQualityProfilesByMediaType("movies").length).toBe(1);
+    const anime = repository.listQualityProfilesByMediaType("anime");
+    expect(anime).toHaveLength(1);
+    expect(anime[0]).toMatchObject(libraryFor("anime").defaultQualityProfile);
     const music = repository.listQualityProfilesByMediaType("music");
     expect(music.map((profile) => profile.name)).toEqual(["Hi-Res", "Lossless", "Lossless, MP3 meanwhile", "MP3"]);
     expect(music[2]).toMatchObject(libraryFor("music").defaultQualityProfile);

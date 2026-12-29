@@ -18,12 +18,18 @@ export interface AuthRoutesDeps {
   readonly logger: Logger;
   readonly appName?: string;
   readonly trustedProxies?: TrustedProxies;
-  readonly availableModules: readonly { readonly id: string; readonly name: string }[];
+  readonly availableModules: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly offByDefault?: boolean;
+  }[];
   readonly currentModules: () => readonly string[];
   /** The variable that chose the modules; setup then only shows them. */
   readonly modulesSetBy?: string | null;
   /** The COMPOSE_PROFILES that fit the modules chosen in setup; null when there is no need. */
   readonly suggestedProfiles?: () => readonly string[] | null;
+  /** Names of modules that were chosen in setup and start with the next start of Cevarr. */
+  readonly waitingModules?: () => readonly string[];
   readonly writeModules: (modules: readonly string[]) => void;
   readonly setupRequired: () => boolean;
   readonly createAdmin: (
@@ -88,7 +94,7 @@ function initialModules(deps: AuthRoutesDeps): readonly string[] {
   if (current.length > 0) {
     return current;
   }
-  return deps.availableModules.map((module) => module.id);
+  return deps.availableModules.filter((module) => module.offByDefault !== true).map((module) => module.id);
 }
 
 function recoveryNote(databasePath: string, lead: string): string {
@@ -302,6 +308,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
         return redirectTo("/setup");
       }
       const profiles = deps.suggestedProfiles?.() ?? null;
+      const waiting = deps.waitingModules?.() ?? [];
       return authPage({
         title: "Admin created",
         kicker: "Setup complete",
@@ -314,6 +321,12 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
               <div class="auth__note mt-4">
                 <p class="auth__note__title">Services for your modules</p>
                 {composeLineNote(profiles)}
+              </div>
+            )}
+            {waiting.length === 0 ? undefined : (
+              <div class="auth__note mt-4">
+                <p class="auth__note__title">Restart Cevarr once</p>
+                <p class="auth__note__text">{escapeHtml(waiting.join(", "))} starts after a restart.</p>
               </div>
             )}
             <div class="form__actions mt-4">

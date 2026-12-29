@@ -1,7 +1,7 @@
 /* eslint-disable import/max-dependencies -- the queue page draws on actions, undo and display text */
 import { activeLibraries } from "../../core/libraries";
 import type { LibraryModule } from "../../core/libraries";
-import { libraryFor, NAV_ORDER_MODULES } from "../../core/modules";
+import { libraryFor } from "../../core/modules";
 import type { DownloadsDeps } from "../../core/modules";
 import { missingClientReason, noClientReason } from "../../core/downloads/types";
 import type { DownloadClientRow, DownloadRow } from "../../core/downloads/types";
@@ -755,10 +755,6 @@ function queueUndoBand(downloads: DownloadsDeps["downloads"], offered?: string):
   );
 }
 
-function enabledLibraries(context: DownloadsDeps): readonly LibraryModule[] {
-  return context.modules === undefined ? NAV_ORDER_MODULES : activeLibraries(context.modules);
-}
-
 /** What the actions do, folded away until asked for. */
 function queueHelp(canBlock: boolean): string {
   const lines = [
@@ -798,7 +794,7 @@ function queuePage(options: {
 }): Response {
   const filter = normalizeStatusFilter(options.filter);
   const visible = filterDownloads(options.downloads, filter);
-  const libraries = enabledLibraries(options.context);
+  const libraries = activeLibraries(options.context.modules);
   const body = asString(
     <>
       {queueFilterChips({ downloads: options.downloads, filter })}

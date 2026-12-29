@@ -34,6 +34,7 @@ export interface WantedView {
 const KIND_LABELS: Readonly<Record<LibraryModule, string>> = {
   movies: "Movies",
   tv: "TV",
+  anime: "Anime",
   music: "Music",
   ebooks: "Ebooks",
   audiobooks: "Audiobooks",
@@ -42,6 +43,7 @@ const KIND_LABELS: Readonly<Record<LibraryModule, string>> = {
 const ROW_KINDS: Readonly<Record<LibraryModule, string>> = {
   movies: "Movie",
   tv: "Episode",
+  anime: "Anime episode",
   music: "Album",
   ebooks: "Ebook",
   audiobooks: "Audiobook",

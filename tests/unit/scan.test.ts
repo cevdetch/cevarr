@@ -434,6 +434,48 @@ describe("scan service", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  test("a series of another library is refused and keeps its files", async () => {
+    const db = freshDb();
+    const library = createLibraryRepository(db);
+    const root = `${tmpdir()}/cevarr-elsewhere-${Date.now()}`;
+    const metadata = makeMetadata({
+      movies: [],
+      series: [{ id: "1399", name: "The Show", firstAirDate: "2011-04-17" }],
+    });
+    const scanService = createScanService({ db, library, metadata, logger: makeLogger() });
+    const [tv, anime] = await Promise.all(
+      (["tv", "anime"] as const).map(async (module) => {
+        makeMediaTree(`${root}/${module}`, "tv");
+        const folder = library.addRootFolder(module, `${root}/${module}`);
+        const sessionId = scanService.startScan({ rootFolderId: folder.id, module });
+        await scanService.executeScan(sessionId);
+        return { sessionId, results: scanService.listResults(sessionId) };
+      }),
+    );
+    const confirm = (result: ReturnType<typeof scanService.listResults>[number] | undefined): void => {
+      scanService.confirmResult({
+        resultId: result?.id ?? 0,
+        matchedProviderId: "1399",
+        matchedTitle: "The Show",
+        matchedYear: 2011,
+        matchedType: "series",
+      });
+    };
+    confirm(tv?.results[0]);
+    const item = library.findItemByProvider("tmdb", "1399");
+    const files = countMediaFiles(db, item?.id ?? 0);
+    expect(files).toBeGreaterThan(0);
+
+    expect(() => {
+      confirm(anime?.results[0]);
+    }).toThrow('"The Show" is already in TV');
+
+    expect(library.findItemByProvider("tmdb", "1399")).toEqual(item);
+    expect(countMediaFiles(db, item?.id ?? 0)).toBe(files);
+    expect(scanService.listResults(anime?.sessionId ?? 0)[0]?.status).toBe("pending");
+    rmSync(root, { recursive: true, force: true });
+  });
+
   test("skip result marks skipped", async () => {
     const db = freshDb();
     const library = createLibraryRepository(db);

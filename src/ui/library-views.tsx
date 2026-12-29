@@ -14,7 +14,7 @@ import {
 } from "./html";
 import type { Crumb } from "./layout";
 import { releaseFactFields } from "./release-facts";
-import { holdsSeries, itemPath, LIBRARY_MODULES, libraryFor } from "../core/libraries";
+import { holdsSeries, itemPath, libraryFor } from "../core/libraries";
 import type { LibraryModule } from "../core/libraries";
 import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "./client-notice";
 import { NO_CLIENT, noClientReason } from "../core/downloads/types";
@@ -35,6 +35,11 @@ const WORDS: Record<LibraryModule, { readonly back: string; readonly search: str
     back: "TV",
     search: "Breaking Bad S01E01",
     path: "/downloads/Show Name/Show.Name.S01E01.mkv",
+  },
+  anime: {
+    back: "anime",
+    search: "Frieren S01E01",
+    path: "/downloads/Frieren/Frieren.S01E01.mkv",
   },
   music: {
     back: "music",
@@ -305,17 +310,9 @@ function unmonitorWanted(current: LibraryModule): string {
         <option value="both" data-confirm-name="all libraries">
           All libraries
         </option>
-        {LIBRARY_MODULES.map((module) =>
-          asString(
-            <option
-              value={module}
-              selected={module === current ? true : undefined}
-              data-confirm-name={libraryFor(module).longLabel}
-            >
-              {`${libraryFor(module).longLabel} only`}
-            </option>,
-          ),
-        )}
+        <option value={current} selected data-confirm-name={libraryFor(current).longLabel}>
+          {`${libraryFor(current).longLabel} only`}
+        </option>
       </select>
       <button type="submit" class="button button--small button--ghost">
         Unmonitor all wanted items

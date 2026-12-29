@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Elysia } from "elysia";
-import { activeLibraries, LIBRARIES } from "../../src/core/libraries";
+import { activeLibraries, LIBRARIES, NAV_ORDER_MODULES } from "../../src/core/libraries";
 import { createModuleRegistry, ModuleRegistryError } from "../../src/core/module-registry";
 import type { ModuleManifest } from "../../src/core/modules";
 
@@ -204,6 +204,10 @@ describe("libraries of modules", () => {
 
     expect(activeLibraries(manifests)).toEqual(["tv", "movies", "music"]);
     expect(activeLibraries(manifests.slice(0, 1))).toEqual(["tv", "music"]);
+  });
+
+  test("lists every library when the modules are not known", () => {
+    expect(activeLibraries()).toEqual(NAV_ORDER_MODULES);
   });
 
   test("tells two libraries of one item type apart by their id", () => {

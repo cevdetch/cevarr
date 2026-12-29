@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { Logger } from "../logging";
 import type { MetadataProvider } from "../metadata/types";
 import type { LibraryRepository } from "./repository";
+import { elsewhereReason, itemElsewhere } from "./elsewhere";
 import { parseRelease } from "../releases/parser";
 import { readdirSync, statSync } from "node:fs";
 import { isLibraryModule, libraryForFound } from "../libraries";
@@ -40,6 +41,11 @@ interface ScanResult {
     readonly episodeNumber: number | null;
     readonly parsedTitle: string;
   }[];
+}
+
+/** The matched title is in another library, so the files cannot join this one. */
+export class ScanMatchElsewhereError extends Error {
+  public override readonly name = "ScanMatchElsewhereError";
 }
 
 interface ScanService {
@@ -254,6 +260,10 @@ export function createScanService(options: {
       readonly rootFolderId: number | null;
     },
   ): number {
+    const elsewhere = itemElsewhere(library, module, input.providerId);
+    if (elsewhere !== null) {
+      throw new ScanMatchElsewhereError(elsewhereReason(elsewhere, type));
+    }
     const existing = library.findItemByProvider("tmdb", input.providerId);
     if (existing !== null) {
       // Known item: keep its metadata and monitoring, only record the files.

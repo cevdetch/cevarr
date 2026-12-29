@@ -19,6 +19,7 @@ import type { AnyElysia } from "elysia";
 import { seriesSearchScope } from "./search-scope";
 import { createTvService } from "./service";
 import { linkRoutes } from "./link-routes";
+import { refusedAdd } from "./refused-add";
 import {
   addErrorPage,
   seasonMonitoredField,
@@ -256,6 +257,10 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
     })
     .get(`${addPath}/:providerId/configure`, async ({ params }): Promise<Response> => {
       const { providerId } = params;
+      const refused = refusedAdd(context, module, providerId);
+      if (refused !== null) {
+        return refused;
+      }
       let series;
       try {
         series = await context.metadata.getSeries(providerId);
@@ -410,6 +415,11 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
         });
       }
       const { tvdbId, seasons } = built;
+      // Asked last, as another library can have taken the series in the meantime.
+      const refused = refusedAdd(context, module, providerId);
+      if (refused !== null) {
+        return refused;
+      }
       const itemId = service.addSeries({
         providerId,
         title,

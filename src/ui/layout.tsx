@@ -86,6 +86,9 @@ function moduleIcon(entry: NavEntry): string {
   if (value.includes("tv") || value.includes("series") || value.includes("show")) {
     return "tv";
   }
+  if (value.includes("anime")) {
+    return "anime";
+  }
   if (value.includes("music")) {
     return "music";
   }

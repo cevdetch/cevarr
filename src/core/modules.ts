@@ -22,7 +22,7 @@ import type { MusicBrainzClient } from "./metadata/musicbrainz";
 import type { LibraryDefinition } from "./libraries";
 import type { SeenReleases } from "./seen-releases";
 
-export { libraryFor, NAV_ORDER_MODULES } from "./libraries";
+export { libraryFor } from "./libraries";
 
 export type NavGroup = "library" | "activity" | "system";
 
@@ -219,6 +219,8 @@ export interface ModuleManifest {
   readonly id: string;
   readonly name: string;
   readonly requires?: readonly string[];
+  /** Setup leaves it out until it is chosen. */
+  readonly offByDefault?: boolean;
   /** Absent for modules without library items. A library has one owner. */
   readonly libraries?: readonly LibraryDefinition[];
   readonly routes: (context: ModuleContext) => AnyElysia;
