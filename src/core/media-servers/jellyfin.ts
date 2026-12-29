@@ -1,55 +1,9 @@
-import { createMediaServerHttp, fields } from "./http";
-import type { MediaServerAdapter, MediaServerLibrary } from "./types";
+import { mediaBrowserAdapter } from "./media-browser";
 
-function toLibrary(value: unknown): MediaServerLibrary[] {
-  const { ItemId: id, Name: name, Locations: locations } = fields(value);
-  if (typeof id !== "string" || id === "") {
-    return [];
-  }
-  return [
-    {
-      id,
-      name: typeof name === "string" ? name : id,
-      folders: Array.isArray(locations)
-        ? locations.filter((location): location is string => typeof location === "string")
-        : [],
-    },
-  ];
-}
-
-export const jellyfin: MediaServerAdapter = {
+export const jellyfin = mediaBrowserAdapter({
   id: "jellyfin",
   name: "Jellyfin",
-  libraryWord: "libraries",
-  files: "a video or a subtitle",
   exampleAddress: "http://jellyfin:8096",
   keyHint: "Create one in Jellyfin under Dashboard → API Keys.",
-  isApiKey: (value) => /^[\w-]+$/u.test(value),
-  unknownFiles: "all",
-  readsSubtitles: true,
-  connect({ baseUrl, apiKey }, signal) {
-    const http = createMediaServerHttp({
-      name: "Jellyfin",
-      baseUrl,
-      authorization: { Authorization: `MediaBrowser Token=${JSON.stringify(apiKey)}` },
-      signal,
-    });
-    return {
-      async libraries(): Promise<readonly MediaServerLibrary[]> {
-        const body = await http.json("/Library/VirtualFolders");
-        if (!Array.isArray(body)) {
-          throw http.foreign();
-        }
-        return body.flatMap((entry) => toLibrary(entry));
-      },
-      /** Looks for new, changed and removed files. */
-      async scan(libraryId): Promise<boolean> {
-        const query = "Recursive=true&metadataRefreshMode=Default&imageRefreshMode=Default";
-        const path = `/Items/${encodeURIComponent(libraryId)}/Refresh?${query}`;
-        const response = await http.send("POST", path);
-        await response.body?.cancel();
-        return true;
-      },
-    };
-  },
-};
+  authorization: (apiKey) => ({ Authorization: `MediaBrowser Token=${JSON.stringify(apiKey)}` }),
+});
