@@ -1,0 +1,236 @@
+import { forEachLimited } from "../../limited";
+import { libraryFor } from "../../libraries";
+import type { LibraryModule } from "../../libraries";
+import type { ReleasesRepository } from "../../releases/repository";
+import { addTitle, usualProfileId } from "../scan/add";
+import type { AddTitleDeps } from "../scan/add";
+import { ScanMatchError } from "../scan/scanner";
+import { planImport, rootsOf, suggestRoots } from "./plan";
+import type { OldRoot, PlannedTitle, RootChoices } from "./plan";
+import { closestProfile } from "./profiles";
+import type { OldApp, OldAppConnection, OldLibrary, OldProfile } from "./types";
+
+/** Titles added at once; each asks TMDB for its details. */
+const ADDITIONS = 2;
+
+/** An old profile, for the titles of one library. */
+export interface UsedProfile {
+  readonly old: OldProfile;
+  readonly library: LibraryModule;
+  readonly titles: number;
+}
+
+export interface ImportChoices {
+  /** By the place in `roots`. */
+  readonly roots: RootChoices;
+  /** The profile of Cevarr by the place in `profiles`. */
+  readonly profiles: readonly (number | null)[];
+}
+
+export interface ImportPreview {
+  readonly app: OldApp;
+  readonly roots: readonly OldRoot[];
+  readonly profiles: readonly UsedProfile[];
+  readonly choices: ImportChoices;
+  readonly titles: readonly PlannedTitle[];
+}
+
+/** What came of a title. */
+export interface ImportedTitle extends PlannedTitle {
+  /** Why it was not added though it was planned. */
+  readonly failure: string | null;
+}
+
+export interface ImportReport {
+  readonly app: OldApp;
+  readonly titles: readonly ImportedTitle[];
+}
+
+export type ImportState =
+  | { readonly phase: "none" }
+  | { readonly phase: "reading" | "checking"; readonly app: OldApp }
+  | { readonly phase: "adding"; readonly app: OldApp; readonly done: number; readonly total: number }
+  | { readonly phase: "failed"; readonly app: OldApp; readonly error: unknown }
+  | { readonly phase: "preview"; readonly preview: ImportPreview }
+  | { readonly phase: "done"; readonly report: ImportReport };
+
+export interface LibraryImport {
+  readonly state: () => ImportState;
+  /**
+   * Resolves once the app has accepted the key; the library is then read in the background.
+   * Rejects with a reason to show otherwise. False while another import is at work.
+   */
+  readonly start: (app: OldApp, connection: OldAppConnection) => Promise<boolean>;
+  /** Looks at every title again with these choices. */
+  readonly check: (choices: ImportChoices) => void;
+  /** Takes the titles in with these choices. */
+  readonly run: (choices: ImportChoices) => void;
+  /** Forgets the preview or the report; work that runs goes on. */
+  readonly clear: () => void;
+}
+
+export interface LibraryImportDeps extends AddTitleDeps {
+  readonly releases: Pick<ReleasesRepository, "listQualityProfilesByMediaType" | "setItemQualityProfile">;
+}
+
+interface Source {
+  readonly app: OldApp;
+  readonly old: OldLibrary;
+}
+
+function usedProfiles({ titles, profiles }: OldLibrary): readonly UsedProfile[] {
+  return profiles.flatMap((old) => {
+    const users = titles.filter(({ profileId }) => profileId === old.id);
+    return [...Map.groupBy(users, ({ library }) => library)].map(([library, inside]) => ({
+      old,
+      library,
+      titles: inside.length,
+    }));
+  });
+}
+
+function isBusy({ phase }: ImportState): boolean {
+  return phase === "reading" || phase === "checking" || phase === "adding";
+}
+
+function isToAdd({ as }: PlannedTitle): boolean {
+  return as === "add" || as === "add-empty" || as === "fill";
+}
+
+async function previewOf(deps: LibraryImportDeps, { app, old }: Source, asked?: ImportChoices): Promise<ImportPreview> {
+  const { releases } = deps;
+  const roots = rootsOf(old);
+  const profiles = usedProfiles(old);
+  const choices = asked ?? {
+    roots: await suggestRoots(deps, old, roots),
+    profiles: profiles.map(({ old: profile, library }) =>
+      closestProfile(profile, releases.listQualityProfilesByMediaType(library), usualProfileId(releases, library)),
+    ),
+  };
+  return { app, roots, profiles, choices, titles: await planImport(deps, old, choices.roots) };
+}
+
+function profileFor({ profiles, choices }: ImportPreview, { old }: PlannedTitle): number | undefined {
+  const place = profiles.findIndex((used) => used.old.id === old.profileId && used.library === old.library);
+  return choices.profiles[place] ?? undefined;
+}
+
+/** Adds a title; what comes back says why when it could not be. */
+async function add(
+  deps: LibraryImportDeps,
+  planned: PlannedTitle,
+  qualityProfileId: number | undefined,
+): Promise<ImportedTitle> {
+  const { old, files, rootFolderId } = planned;
+  try {
+    const itemId = await addTitle(deps, {
+      module: old.library,
+      type: libraryFor(old.library).itemType === "movie" ? "movie" : "series",
+      providerId: old.providerId ?? "",
+      title: old.title,
+      year: old.year,
+      monitor: old.monitored,
+      rootFolderId,
+      files,
+      qualityProfileId,
+    });
+    return { ...planned, itemId, failure: null };
+  } catch (error) {
+    if (error instanceof ScanMatchError) {
+      return { ...planned, failure: error.message };
+    }
+    deps.logger.error("title could not be imported", { title: old.title, error });
+    return { ...planned, failure: "It could not be added. The log has the reason." };
+  }
+}
+
+/** Adds what the plan has to add, and tells how far it is. */
+async function takeIn(
+  deps: LibraryImportDeps,
+  plan: ImportPreview,
+  progress: (done: number, total: number) => void,
+): Promise<ImportReport> {
+  const { app } = plan;
+  const wanted = plan.titles.filter((planned) => isToAdd(planned));
+  const results = new Map<PlannedTitle, ImportedTitle>();
+  progress(0, wanted.length);
+  await forEachLimited(wanted, ADDITIONS, async (planned) => {
+    results.set(planned, await add(deps, planned, profileFor(plan, planned)));
+    progress(results.size, wanted.length);
+  });
+  deps.logger.info("library imported", { app: app.id, titles: results.size });
+  return {
+    app,
+    titles: plan.titles.map((planned) => results.get(planned) ?? { failure: null, ...planned }),
+  };
+}
+
+/** Takes over the library of an old app, one at a time. Nothing of it outlives the process but what was added. */
+export function createLibraryImport(deps: LibraryImportDeps): LibraryImport {
+  const { logger } = deps;
+  let state: ImportState = { phase: "none" };
+  let source: Source | null = null;
+
+  /** Works after the answer; the page follows the state. */
+  function inBackground(app: OldApp, work: () => Promise<ImportState>): void {
+    // eslint-disable-next-line typescript/no-floating-promises -- a failure is shown and logged here
+    (async (): Promise<void> => {
+      try {
+        state = await work();
+      } catch (error) {
+        logger.error("import failed", { app: app.id, error });
+        state = { phase: "failed", app, error };
+      }
+    })();
+  }
+
+  return {
+    state: () => state,
+    start: async (app, connection): Promise<boolean> => {
+      if (isBusy(state)) {
+        return false;
+      }
+      state = { phase: "reading", app };
+      let read: () => Promise<OldLibrary>;
+      try {
+        read = await app.connect(connection);
+      } catch (error) {
+        state = { phase: "none" };
+        throw error;
+      }
+      inBackground(app, async () => {
+        source = { app, old: await read() };
+        state = { phase: "checking", app };
+        return { phase: "preview", preview: await previewOf(deps, source) };
+      });
+      return true;
+    },
+    check: (choices): void => {
+      const from = source;
+      if (from !== null && state.phase === "preview") {
+        state = { phase: "checking", app: from.app };
+        inBackground(from.app, async () => ({ phase: "preview", preview: await previewOf(deps, from, choices) }));
+      }
+    },
+    run: (choices): void => {
+      const from = source;
+      if (from !== null && state.phase === "preview") {
+        state = { phase: "checking", app: from.app };
+        inBackground(from.app, async () => {
+          const plan = await previewOf(deps, from, choices);
+          const report = await takeIn(deps, plan, (done, total) => {
+            state = { phase: "adding", app: from.app, done, total };
+          });
+          source = null;
+          return { phase: "done", report };
+        });
+      }
+    },
+    clear: (): void => {
+      if (!isBusy(state)) {
+        state = { phase: "none" };
+        source = null;
+      }
+    },
+  };
+}

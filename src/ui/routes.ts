@@ -21,6 +21,7 @@ import type { CalendarContext } from "./routes/calendar";
 import { dashboardPage } from "./routes/dashboard";
 import type { JobsBridge } from "./routes/settings";
 import { withSettingsRoutes } from "./routes/settings-routes";
+import { withImportRoutes } from "./routes/import-routes";
 import { withScanRoutes } from "./routes/scan-routes";
 import type { ScanRoutesDeps } from "./routes/scan-routes";
 import { withSearchRoutes } from "./routes/search-routes";
@@ -151,5 +152,5 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
   const withSearch = withSearchRoutes(shell, deps);
   const withSettings = withSettingsRoutes(withSearch, deps);
   const withUndo = withUndoRoutes(withBackupRoutes(withAccountRoutes(withSettings, deps), deps), deps);
-  return withWantedRoutes(withScanRoutes(withUndo, deps), deps);
+  return withWantedRoutes(withImportRoutes(withScanRoutes(withUndo, deps), deps), deps);
 }

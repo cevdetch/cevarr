@@ -12,6 +12,8 @@ export interface FoundFile {
   /** Below the scanned folder. */
   readonly relativePath: string;
   readonly size: number;
+  /** What another app knew about it, which counts before its name. */
+  readonly told?: { readonly quality: string | null; readonly releaseGroup: string | null };
 }
 
 /** Which files a scan looks for. */

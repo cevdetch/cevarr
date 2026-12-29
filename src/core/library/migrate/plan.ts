@@ -1,0 +1,196 @@
+import type { Database } from "bun:sqlite";
+import { stat } from "node:fs/promises";
+import path from "node:path";
+import { forEachLimited } from "../../limited";
+import { libraryFor } from "../../libraries";
+import type { LibraryModule } from "../../libraries";
+import { elsewhereReason, itemElsewhere } from "../elsewhere";
+import type { LibraryRepository } from "../repository";
+import type { FoundFile } from "../scan/files";
+import { movedPath } from "./paths";
+import type { OldFile, OldLibrary, OldTitle } from "./types";
+
+/** Files looked at together. */
+const LOOKS = 8;
+/** Files that tell whether a folder is the old one. */
+const SAMPLE = 20;
+
+/** What an import does with a title. */
+export type PlannedAs =
+  /** Added with its files. */
+  | "add"
+  /** Added without a file, because the old app has none. */
+  | "add-empty"
+  /** In the library without a file, and gets the one of the old app. */
+  | "fill"
+  /** In the library; nothing changes. */
+  | "known"
+  /** Left out, for a reason. */
+  | "out";
+
+export interface PlannedTitle {
+  readonly old: OldTitle;
+  readonly as: PlannedAs;
+  readonly reason: string | null;
+  readonly itemId: number | null;
+  readonly files: readonly FoundFile[];
+  readonly rootFolderId: number | null;
+}
+
+/** An old root folder, for one library. */
+export interface OldRoot {
+  readonly path: string;
+  readonly library: LibraryModule;
+  readonly titles: number;
+}
+
+/** The root folder of Cevarr that stands for each old one, by its place in the list; null leaves it out. */
+export type RootChoices = readonly (number | null)[];
+
+export interface PlanDeps {
+  readonly db: Database;
+  readonly library: Pick<LibraryRepository, "findRootFolders" | "findItemByProvider">;
+}
+
+export function rootsOf({ titles }: OldLibrary): readonly OldRoot[] {
+  const groups = Map.groupBy(titles, ({ library, root }) => `${library} ${root}`);
+  return [...groups.values()]
+    .flatMap(([first, ...rest]) =>
+      first === undefined ? [] : [{ path: first.root, library: first.library, titles: rest.length + 1 }],
+    )
+    .toSorted((left, right) => right.titles - left.titles);
+}
+
+function isIn(root: OldRoot, title: OldTitle): boolean {
+  return title.root === root.path && title.library === root.library;
+}
+
+/** The size of a file; null when it is not there. */
+async function sizeOf(place: string): Promise<number | null> {
+  try {
+    const found = await stat(place);
+    return found.isFile() ? found.size : null;
+  } catch {
+    return null;
+  }
+}
+
+async function countFound(files: readonly OldFile[], oldRoot: string, newRoot: string): Promise<number> {
+  const sizes = await Promise.all(
+    files.map(async (file) => {
+      const place = movedPath(file.path, oldRoot, newRoot);
+      const size = place === null ? null : await sizeOf(place);
+      return size;
+    }),
+  );
+  return sizes.filter((size) => size !== null).length;
+}
+
+/** The folder that has the files of the old one, or else the likeliest by its name. */
+async function suggestRoot({ library }: PlanDeps, root: OldRoot, titles: readonly OldTitle[]): Promise<number | null> {
+  const folders = library.findRootFolders(root.library);
+  const files = titles
+    .filter((title) => isIn(root, title))
+    .flatMap((title) => title.files)
+    .slice(0, SAMPLE);
+  const counted = await Promise.all(
+    folders.map(async ({ id, path: place }) => ({ id, found: await countFound(files, root.path, place) })),
+  );
+  const [best] = counted.toSorted((left, right) => right.found - left.found);
+  if (best !== undefined && best.found > 0) {
+    return best.id;
+  }
+  const name = path.posix.basename(root.path).toLowerCase();
+  const likely =
+    folders.find((folder) => folder.path === root.path) ??
+    folders.find((folder) => path.basename(folder.path).toLowerCase() === name) ??
+    folders[0];
+  return likely?.id ?? null;
+}
+
+export async function suggestRoots(deps: PlanDeps, old: OldLibrary, roots: readonly OldRoot[]): Promise<RootChoices> {
+  const suggested = await Promise.all(
+    roots.map(async (root) => {
+      const id = await suggestRoot(deps, root, old.titles);
+      return id;
+    }),
+  );
+  return suggested;
+}
+
+/** Looks each file up below the new root; the text is the path of the first that is not there. */
+async function locate(title: OldTitle, newRoot: string): Promise<readonly FoundFile[] | string> {
+  const files: FoundFile[] = [];
+  for (const { path: place, quality, releaseGroup } of title.files) {
+    const moved = movedPath(place, title.root, newRoot);
+    // eslint-disable-next-line no-await-in-loop -- one after another, to be gentle to a disk others use
+    const size = moved === null ? null : await sizeOf(moved);
+    if (moved === null || size === null) {
+      return moved ?? place;
+    }
+    files.push({ path: moved, relativePath: path.relative(newRoot, moved), size, told: { quality, releaseGroup } });
+  }
+  return files;
+}
+
+/** The title that has one of these files, when it is not this item. */
+function ownerOf(db: Database, files: readonly FoundFile[], itemId: number | null): string | null {
+  const find = db.query<{ id: number; title: string }, [string]>(
+    "SELECT i.id, i.title FROM media_files m JOIN items i ON i.id = m.item_id WHERE m.path = ?",
+  );
+  const owners = files.map((file) => find.get(file.path));
+  return owners.find((owner) => owner !== null && owner.id !== itemId)?.title ?? null;
+}
+
+function hasFiles(db: Database, itemId: number): boolean {
+  return db.query("SELECT 1 FROM media_files WHERE item_id = ? LIMIT 1").get(itemId) !== null;
+}
+
+async function planTitle(deps: PlanDeps, old: OldTitle, rootFolderId: number | null): Promise<PlannedTitle> {
+  const { db, library } = deps;
+  const { providerId, library: module, title } = old;
+  const nothing = { old, reason: null, itemId: null, files: [], rootFolderId };
+  const out = (reason: string): PlannedTitle => ({ ...nothing, as: "out", reason });
+  if (providerId === null) {
+    return out("It has no TMDB number.");
+  }
+  const elsewhere = itemElsewhere(library, module, providerId);
+  if (elsewhere !== null) {
+    return out(elsewhereReason(elsewhere, libraryFor(module).itemType === "movie" ? "movie" : "series"));
+  }
+  const itemId = library.findItemByProvider("tmdb", providerId)?.id ?? null;
+  if (itemId !== null && (old.files.length === 0 || hasFiles(db, itemId))) {
+    return { ...nothing, as: "known", itemId };
+  }
+  const folder = library.findRootFolders(module).find(({ id }) => id === rootFolderId);
+  if (folder === undefined) {
+    return out(`Its folder ${old.root} is left out.`);
+  }
+  const files = await locate(old, folder.path);
+  if (typeof files === "string") {
+    return out(`Its file is not at ${files}.`);
+  }
+  const owner = ownerOf(db, files, itemId);
+  if (owner !== null) {
+    return out(`The file of "${title}" belongs to "${owner}" in Cevarr.`);
+  }
+  if (itemId !== null) {
+    return { ...nothing, as: "fill", itemId, files };
+  }
+  return { ...nothing, as: files.length === 0 ? "add-empty" : "add", files };
+}
+
+/** What an import would do with every title, in the order of the old app. */
+export async function planImport(
+  deps: PlanDeps,
+  old: OldLibrary,
+  choices: RootChoices,
+): Promise<readonly PlannedTitle[]> {
+  const roots = rootsOf(old);
+  const planned = new Map<OldTitle, PlannedTitle>();
+  await forEachLimited(old.titles, LOOKS, async (title) => {
+    const place = roots.findIndex((root) => isIn(root, title));
+    planned.set(title, await planTitle(deps, title, choices[place] ?? null));
+  });
+  return old.titles.flatMap((title) => planned.get(title) ?? []);
+}

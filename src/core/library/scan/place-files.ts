@@ -71,10 +71,20 @@ function addFiles({ db, stored }: FileDeps, itemId: number, { files, type }: Fil
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const now = new Date().toISOString();
-  for (const { path: place, relativePath, size } of files) {
+  for (const { path: place, relativePath, size, told } of files) {
     if (stored(place) === null) {
       const { quality, codec, hdr, releaseGroup } = fileFacts(relativePath, type);
-      insert.run(itemId, place, relativePath, size, quality, codec, hdr, releaseGroup, now);
+      insert.run(
+        itemId,
+        place,
+        relativePath,
+        size,
+        told?.quality ?? quality,
+        codec,
+        hdr,
+        told?.releaseGroup ?? releaseGroup,
+        now,
+      );
     }
   }
 }
