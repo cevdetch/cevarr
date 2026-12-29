@@ -20,6 +20,8 @@ export interface CoreSettings {
   readonly defaultClientId: number | null;
   /** How long a release below the cutoff waits; 0 is no wait. */
   readonly delayMinutes: number;
+  /** How long a torrent may make no progress before it is removed; 0 is never. */
+  readonly stalledHours: number;
   readonly maxConcurrentSearches: number;
   readonly searchTimeoutMs: number;
 }
@@ -62,6 +64,7 @@ export function readCoreSettings(settings: SettingsService): CoreSettings {
     removeTorrentAfterImport: isOn("imports.removeTorrentAfterImport"),
     defaultClientId: count("downloads.defaultClient") || null,
     delayMinutes: count("downloads.delayMinutes"),
+    stalledHours: Number(text("downloads.stalledHours", (value) => value === "0" || isPositiveInteger(value))),
     maxConcurrentSearches: count("indexers.maxConcurrentSearches"),
     searchTimeoutMs: count("indexers.searchTimeoutMs"),
   };

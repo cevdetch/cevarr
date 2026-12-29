@@ -592,7 +592,8 @@ function downloadClientsSettings(
   const repository = createDownloadRepository(db);
   const { timezone } = readCoreSettings(settings);
   const clients = repository.listDownloadClients();
-  const { autoImport, defaultClientId, delayMinutes, removeTorrentAfterImport } = readCoreSettings(settings);
+  const { autoImport, defaultClientId, delayMinutes, removeTorrentAfterImport, stalledHours } =
+    readCoreSettings(settings);
   const rows = clients
     .map((client) => {
       const isDefault = defaultClientId === client.id;
@@ -830,6 +831,25 @@ function downloadClientsSettings(
             0 = no wait. Wait for below-cutoff releases whose quality rung has no delay of its own in its quality
             profile. With no file and nothing at the cutoff, a release below it is grabbed once it has been available
             this long.
+          </p>
+        </div>
+        <div class="form__field">
+          <label class="form__label" for="download-client-stalled">
+            Remove stalled torrents after (hours)
+          </label>
+          <input
+            id="download-client-stalled"
+            name="stalledHours"
+            type="number"
+            min="0"
+            step="1"
+            class="form__control"
+            value={String(stalledHours)}
+          />
+          <p class="form__hint">
+            0 = never. A torrent without progress for this long is removed from qBittorrent with its partial files. Its
+            release is blocked and another one is searched for, at most three times a day for one title. Time paused, in
+            the queue of qBittorrent or without an answer from it does not count.
           </p>
         </div>
         <div class="form__actions">

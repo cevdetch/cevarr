@@ -438,6 +438,10 @@ export function createDownloadRepository(db: Database): DownloadRepository {
       if (input.status !== undefined) {
         fields.push("status = ?");
         values.push(input.status);
+        if (input.status !== existing.status) {
+          // Paused, resumed or tried again: its time without progress starts anew.
+          fields.push("idle_ms = 0");
+        }
       }
       if (input.progress !== undefined) {
         fields.push("progress = ?");

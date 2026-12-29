@@ -26,6 +26,7 @@ const DEFAULTS = {
   removeTorrentAfterImport: false,
   defaultClientId: null,
   delayMinutes: 0,
+  stalledHours: 24,
   maxConcurrentSearches: 3,
   searchTimeoutMs: 70_000,
 } as const;
@@ -49,6 +50,7 @@ describe("readCoreSettings", () => {
         "imports.removeTorrentAfterImport": "true",
         "downloads.defaultClient": "7",
         "downloads.delayMinutes": "90",
+        "downloads.stalledHours": "0",
         "indexers.maxConcurrentSearches": "5",
         "indexers.searchTimeoutMs": "1000",
       }),
@@ -66,6 +68,7 @@ describe("readCoreSettings", () => {
       removeTorrentAfterImport: true,
       defaultClientId: 7,
       delayMinutes: 90,
+      stalledHours: 0,
       maxConcurrentSearches: 5,
       searchTimeoutMs: 1000,
     });
@@ -82,6 +85,7 @@ describe("readCoreSettings", () => {
         "imports.removeTorrentAfterImport": "yes",
         "downloads.defaultClient": "first",
         "downloads.delayMinutes": "-5",
+        "downloads.stalledHours": "-5",
         "indexers.maxConcurrentSearches": "many",
         "indexers.searchTimeoutMs": "0",
       }),

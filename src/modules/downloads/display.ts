@@ -47,9 +47,9 @@ export function errorDetail(error: string | null): string | null {
   return error === null || error === "" ? null : redactSecrets(error);
 }
 
-function stalledText(minutes: number): string {
+function stalledText(minutes: number, removed: boolean): string {
   const span = minutes % 60 === 0 ? [minutes / 60, "hour"] : [minutes, "minute"];
-  return `Stalled: no progress for ${String(span[0])} ${String(span[1])}${span[0] === 1 ? "" : "s"}`;
+  return `Stalled: no progress for ${String(span[0])} ${String(span[1])}${span[0] === 1 ? "" : "s"}${removed ? ". Removed from the download client" : ""}`;
 }
 
 /** Network failures, which arrive as codes rather than sentences. */
@@ -100,9 +100,9 @@ export function queueErrorCategory(error: string | null): string {
   if (error.startsWith("qBittorrent state:")) {
     return "Download client reports an error";
   }
-  const stalled = /^Stalled download timeout \((?<minutes>\d+)min\)/u.exec(error);
+  const stalled = /^Stalled download timeout \((?<minutes>\d+)min\)(?<removed>, removed)?/u.exec(error);
   if (stalled !== null) {
-    return stalledText(Number(stalled.groups?.minutes));
+    return stalledText(Number(stalled.groups?.minutes), stalled.groups?.removed !== undefined);
   }
   if (error === RETRY_REFUSED_REASON) {
     return "Left as it is; another download for it is in progress";
