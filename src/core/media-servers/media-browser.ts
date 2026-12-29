@@ -29,6 +29,7 @@ export function mediaBrowserAdapter(
     id,
     name,
     exampleAddress,
+    keyName: "API key",
     keyHint,
     libraryWord: "libraries",
     files: "a video or a subtitle",

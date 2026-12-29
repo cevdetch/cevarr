@@ -10,6 +10,7 @@ import type { MediaServer } from "../../core/media-servers/servers";
 import { FORMER_MODULE_IDS, mediaServerKeys } from "../../core/media-servers/settings";
 import type { SettingsService } from "../../core/settings";
 import { redirectWithFlash } from "../flash";
+import { createSignIns } from "./media-server-sign-in";
 import { mediaServersPage } from "./media-servers";
 import { errorPage, formValue, page } from "./responses";
 
@@ -52,6 +53,7 @@ export function mediaServerRoutes(
   servers: readonly MediaServer[],
 ): AnyElysia {
   const { settings } = deps;
+  const signIns = createSignIns(deps);
 
   function find(serverId: string): MediaServer | undefined {
     return servers.find(({ adapter }) => adapter.id === serverId);
@@ -80,6 +82,18 @@ export function mediaServerRoutes(
     .post(`${PAGE}/:id`, async ({ params, request }): Promise<Response> => {
       const server = find(params.id);
       return server === undefined ? unknown() : report(await save(settings, server, request));
+    })
+    .post(`${PAGE}/:id/sign-in`, async ({ params, request }): Promise<Response> => {
+      const server = find(params.id);
+      if (server === undefined) {
+        return unknown();
+      }
+      const begun = await signIns.start(server, request);
+      return begun instanceof Response ? begun : report(begun);
+    })
+    .get(`${PAGE}/:id/signed-in`, async ({ params }): Promise<Response> => {
+      const server = find(params.id);
+      return server === undefined ? unknown() : report(await signIns.finish(server));
     })
     .post(`${PAGE}/:id/enabled`, async ({ params, request }): Promise<Response> => {
       const server = find(params.id);

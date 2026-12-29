@@ -1,7 +1,7 @@
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import { createChangeQueue } from "./change-queue";
-import { findItem, librariesOf, withoutSlash } from "./paths";
+import { changedFolders, findItem, librariesOf, withoutSlash } from "./paths";
 import { isSwitchedOff, mediaServerKeys, savedConnection } from "./settings";
 import { MediaServerError } from "./types";
 import type {
@@ -109,20 +109,22 @@ export function createMediaServerService(options: MediaServerServiceOptions): Me
     return watcherOnlyFor === connectionId(target);
   }
 
-  /** Has the libraries `choose` picks scanned, and resolves to them. */
+  /** Has the libraries with these files scanned, or all of them, and resolves to them. */
   async function scan(
     target: MediaServerConnection,
-    choose: (libraries: readonly MediaServerLibrary[]) => readonly MediaServerLibrary[],
+    paths: readonly string[] | "all",
   ): Promise<readonly MediaServerLibrary[]> {
     const client = clientFor(target);
     const libraries = await client.libraries();
     if (libraries.length === 0 && adapter.unknownFiles === "all") {
       throw new MediaServerError(`${name} has no ${adapter.libraryWord} yet.`);
     }
-    const chosen = choose(libraries);
+    const chosen =
+      paths === "all" ? libraries : librariesOf(libraries, paths, adapter.unknownFiles);
     for (const library of chosen) {
+      const folders = paths === "all" ? [] : changedFolders(library, libraries, paths);
       // eslint-disable-next-line eslint/no-await-in-loop -- the first refusal ends the round
-      if (!(await client.scan(library.id))) {
+      if (!(await client.scan(library.id, folders))) {
         watcherOnlyFor = connectionId(target);
         lastError = null;
         return [];
@@ -141,7 +143,7 @@ export function createMediaServerService(options: MediaServerServiceOptions): Me
       return true;
     }
     try {
-      await scan(target, (libraries) => librariesOf(libraries, paths, adapter.unknownFiles));
+      await scan(target, paths);
       return true;
     } catch (error) {
       // The database is closed once the service is stopped.
@@ -206,7 +208,10 @@ export function createMediaServerService(options: MediaServerServiceOptions): Me
     if (target === null) {
       queue.clear();
       lastError = null;
-      return { ok: true, message: `Saved. ${name} stays off until an address and a key are set.` };
+      return {
+        ok: true,
+        message: `Saved. ${name} stays off until its address and ${adapter.keyName} are set.`,
+      };
     }
     try {
       const { version, libraries } = await test(target);
@@ -251,7 +256,7 @@ export function createMediaServerService(options: MediaServerServiceOptions): Me
         return { ok: false, message: `${name} is off or not set up.` };
       }
       try {
-        const scanned = await scan(target, (libraries) => libraries);
+        const scanned = await scan(target, "all");
         if (isWatcherOnly(target)) {
           return { ok: false, message: `This key may not ask ${name} for a scan.` };
         }
