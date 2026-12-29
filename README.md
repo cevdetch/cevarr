@@ -2,7 +2,7 @@
 
 Self-hosted media automation that replaces the arr stack (Sonarr/Radarr/Lidarr) for a single admin.
 
-One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series, movies, music albums and books, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. It keeps Jellyfin and Audiobookshelf up to date, and an optional module downloads subtitles.
+One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series, movies, music albums and books, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. It keeps Jellyfin, Emby and Audiobookshelf up to date, and an optional module downloads subtitles.
 
 ## Stack
 
@@ -86,7 +86,7 @@ The line names two things:
 | `jackett`        | Indexers, with FlareSolverr | http://localhost:9117      | `http://jackett:9117`     |
 | `prowlarr`       | Indexers, with FlareSolverr | http://localhost:9696      | `http://prowlarr:9696`    |
 | `jellyfin`       | Movies, series and music    | http://localhost:8096      | `http://jellyfin:8096`    |
-| `emby`           | Movies, series and music    | http://localhost:8097      | not connected yet         |
+| `emby`           | Movies, series and music    | http://localhost:8097      | `http://emby:8096`        |
 | `plex`           | Movies, series and music    | http://localhost:32400/web | not connected yet         |
 | `navidrome`      | Music                       | http://localhost:4533      | not connected yet         |
 | `audiobookshelf` | Ebooks and audiobooks       | http://localhost:13378     | `http://audiobookshelf`   |
@@ -94,7 +94,8 @@ The line names two things:
 - Without a module in the line you choose the modules in setup, which then shows the line that fits them. Settings → Modules shows it too.
 - Changing the modules in the line changes what Cevarr runs. A module left out disappears from Cevarr, and its data stays for when it comes back.
 - To run Cevarr with modules but without the services they bring, such as a qBittorrent you have already, name only services in `COMPOSE_PROFILES` and put the modules in `CEVARR_MODULES`. Subtitles for videos you already have, like Bazarr: `COMPOSE_PROFILES=jellyfin` and `CEVARR_MODULES=movies,tv,subtitles`. Subtitles need the movie or TV module, and a library scan takes in the videos.
-- Emby, Plex and Navidrome play what Cevarr imports, but Cevarr does not tell them about new files yet. Add the libraries `/media/movies`, `/media/tv` and `/media/albums` in Emby and Plex. Navidrome has its folder already and watches it.
+- Add the libraries `/media/movies`, `/media/tv` and `/media/albums` in Jellyfin, Emby or Plex.
+- Plex and Navidrome play what Cevarr imports, but Cevarr does not tell them about new files yet. Navidrome has its folder already and watches it.
 - Plex needs a token from https://plex.tv/claim on its first start. It lasts four minutes: add `PLEX_CLAIM=` with the token to `.env` right before starting, and remove it afterwards.
 - A service taken off the list keeps running until you stop it, for example with `docker compose stop jackett`.
 - Use `.env` and not `--profile`: Cevarr reads the line too.
@@ -369,18 +370,18 @@ A search sends the title, the year, the season of an episode, and the wanted lan
 
 ## Media servers
 
-Media servers lists the servers that show one of the active modules: Jellyfin for movies, series and music, Audiobookshelf for books. Each server has its own address, key and switch. Entering an address and a key switches it on; no restart is needed. A server that is switched off or not set up gets no requests, and its connection stays saved.
+Media servers lists the servers that show one of the active modules: Jellyfin and Emby for movies, series and music, Audiobookshelf for books. Each server has its own address, key and switch. Entering an address and a key switches it on; no restart is needed. A server that is switched off or not set up gets no requests, and its connection stays saved.
 
 Changes within five seconds share one scan. When a server does not answer, Cevarr tries again after a minute, then less often, up to once an hour; what is waiting is lost when Cevarr restarts.
 
-### Jellyfin
+### Jellyfin and Emby
 
-Cevarr has Jellyfin scan a library as soon as it adds, replaces or removes a video or a subtitle in it, instead of after Jellyfin's own wait of a minute or its next scheduled scan.
+Cevarr has them scan a library as soon as it adds, replaces or removes a video or a subtitle in it, instead of after their own wait or next scheduled scan.
 
-1. In Jellyfin, create a key under Dashboard → API Keys. Such a key gives full access to Jellyfin.
-2. In Cevarr, open Media servers, enter the address (`http://jellyfin:8096` with `compose.yaml`) and the key, and save.
+1. Create a key: in Jellyfin under Dashboard → API Keys, in the server menu of Emby under Advanced → Api Keys. Such a key gives full access to the server.
+2. In Cevarr, open Media servers, enter the address (with `compose.yaml` that is `http://jellyfin:8096` or `http://emby:8096`) and the key, and save.
 
-A file under a path that no Jellyfin library has makes it scan all libraries. A video that is already playing lists a new subtitle once it is started again.
+A file under a path that none of the libraries has makes the server scan all of them. A video that is already playing lists a new subtitle once it is started again.
 
 ### Audiobookshelf
 
