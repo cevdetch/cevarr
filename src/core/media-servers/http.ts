@@ -9,6 +9,8 @@ export interface MediaServerHttp {
   /** Only a good answer; a refusal rejects. */
   readonly send: (method: "GET" | "POST", path: string) => Promise<Response>;
   readonly json: (path: string, method?: "GET" | "POST") => Promise<unknown>;
+  /** Posts the fields as a form, for a server that takes the key as one of them. */
+  readonly submit: (path: string, form: Readonly<Record<string, string>>) => Promise<unknown>;
   /** The error for an answer that another program must have given. */
   readonly foreign: () => MediaServerError;
   readonly refusal: (response: Response) => MediaServerError;
@@ -19,7 +21,7 @@ export function createMediaServerHttp(options: {
   readonly keyName?: MediaServerAdapter["keyName"];
   readonly baseUrl: string;
   /** Carries the key. */
-  readonly authorization: Readonly<Record<string, string>>;
+  readonly authorization?: Readonly<Record<string, string>>;
   readonly signal: AbortSignal;
 }): MediaServerHttp {
   const { name, keyName = "API key", baseUrl, authorization, signal } = options;
@@ -38,7 +40,11 @@ export function createMediaServerHttp(options: {
     return new MediaServerError(`${name} answered with HTTP ${String(status)}.`);
   }
 
-  async function request(method: "GET" | "POST", path: string): Promise<Response> {
+  async function request(
+    method: "GET" | "POST",
+    path: string,
+    form?: Readonly<Record<string, string>>,
+  ): Promise<Response> {
     try {
       return await fetch(`${baseUrl}${path}`, {
         method,
@@ -46,14 +52,19 @@ export function createMediaServerHttp(options: {
         // The key must not follow a redirect to another host.
         redirect: "manual",
         signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+        ...(form === undefined ? {} : { body: new URLSearchParams(form) }),
       });
     } catch {
       throw new MediaServerError(`${name} could not be reached at that address.`);
     }
   }
 
-  async function send(method: "GET" | "POST", path: string): Promise<Response> {
-    const response = await request(method, path);
+  async function send(
+    method: "GET" | "POST",
+    path: string,
+    form?: Readonly<Record<string, string>>,
+  ): Promise<Response> {
+    const response = await request(method, path, form);
     if (!response.ok) {
       await response.body?.cancel();
       throw refusal(response);
@@ -61,19 +72,21 @@ export function createMediaServerHttp(options: {
     return response;
   }
 
+  async function parse(response: Response): Promise<unknown> {
+    try {
+      return await response.json();
+    } catch {
+      throw foreign();
+    }
+  }
+
   return {
     request,
     send,
     refusal,
     foreign,
-    async json(path, method = "GET"): Promise<unknown> {
-      const response = await send(method, path);
-      try {
-        return await response.json();
-      } catch {
-        throw foreign();
-      }
-    },
+    json: async (path, method = "GET") => parse(await send(method, path)),
+    submit: async (path, form) => parse(await send("POST", path, form)),
   };
 }
 

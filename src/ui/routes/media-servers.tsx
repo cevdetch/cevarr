@@ -41,8 +41,15 @@ function librarySection(
   return asString(
     <>
       <p>
-        {escapeHtml(name)}:{" "}
-        <span class="table__mono">{escapeHtml(folders.map(({ path }) => path).join(", "))}</span>
+        {escapeHtml(name)}
+        {folders.length === 0 ? undefined : (
+          <>
+            :{" "}
+            <span class="table__mono">
+              {escapeHtml(folders.map(({ path }) => path).join(", "))}
+            </span>
+          </>
+        )}
       </p>
       {unknown
         .map(({ path }): string =>

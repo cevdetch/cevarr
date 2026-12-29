@@ -27,6 +27,7 @@ interface Harness {
   readonly jellyfin: ReturnType<typeof createMediaServers>["list"][number]["service"];
   /** Requests that reached the server. */
   readonly requests: string[];
+  readonly addRootFolder: (module: string, path: string) => void;
   readonly send: (url: string, form?: Record<string, string>) => Promise<Response>;
 }
 
@@ -45,7 +46,7 @@ function boot(
     },
   });
   cleanups.push(async () => server.stop(true));
-  const { db, logger, close } = createSubtitleLibrary();
+  const { db, library, logger, close } = createSubtitleLibrary();
   cleanups.push(close);
   const settings = createSettingsService(db, MEDIA_SERVER_SETTINGS);
   settings.set(KEYS.baseUrl, `http://127.0.0.1:${String(server.port)}`);
@@ -63,6 +64,9 @@ function boot(
     publish: bus.publish,
     jellyfin: jellyfin.service,
     requests,
+    addRootFolder: (module, path) => {
+      library.addRootFolder(module, path);
+    },
     send: async (url, form) =>
       app.handle(
         new Request(
@@ -128,6 +132,20 @@ describe("the switch of a media server", () => {
     expect(html).toContain("/media-servers/jellyfin/scan");
     expect(html).not.toContain("/media-servers/audiobookshelf/enabled");
     expect(html).not.toContain("/media-servers/audiobookshelf/scan");
+  });
+});
+
+describe("a change", () => {
+  test("is not sent to a server that does not show the module of the files", () => {
+    const { publish, jellyfin, addRootFolder } = boot();
+    addRootFolder("ebooks", "/media/ebooks");
+
+    publish("media.deleted", { itemId: 1, paths: ["/media/ebooks/A/A.epub"] });
+    expect(jellyfin.status().pending).toBeFalse();
+
+    // In no root folder, so it may be anything.
+    publish("media.deleted", { itemId: 2, paths: ["/elsewhere/B.mkv"] });
+    expect(jellyfin.status().pending).toBeTrue();
   });
 });
 

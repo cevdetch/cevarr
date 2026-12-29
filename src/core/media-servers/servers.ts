@@ -1,10 +1,11 @@
 import type { Database } from "bun:sqlite";
 import { showsModules } from "../compose";
 import type { EventBus } from "../events";
-import { LIBRARY_MODULES } from "../libraries";
+import { LIBRARY_MODULES, owningModule } from "../libraries";
 import { createLibraryRepository } from "../library/repository";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
+import { isBelow } from "./paths";
 import { createMediaServerService } from "./service";
 import type { MediaServerService } from "./service";
 import { MEDIA_SERVERS } from "./settings";
@@ -32,15 +33,28 @@ export function createMediaServers(options: {
 }): MediaServers {
   const { db, settings, logger, bus, modules } = options;
   const library = createLibraryRepository(db);
-  const importFolders = (): readonly string[] =>
-    LIBRARY_MODULES.flatMap((module) =>
-      library.findRootFolders(module).map((folder) => folder.path),
-    );
+  const foldersOf = (among: readonly string[]): readonly string[] =>
+    among.flatMap((module) => library.findRootFolders(module).map((folder) => folder.path));
+  const importFolders = (): readonly string[] => foldersOf(LIBRARY_MODULES);
   const suited = MEDIA_SERVERS.filter(({ id }) => showsModules(id, modules));
   const list = suited.map((adapter) => ({
     adapter,
     service: createMediaServerService({ adapter, settings, logger, importFolders }),
   }));
+
+  /** Without the files of modules the server does not show. */
+  function concerning(serverId: string, paths: readonly string[]): readonly string[] {
+    const shown = LIBRARY_MODULES.filter((module) =>
+      showsModules(serverId, [owningModule(module)]),
+    );
+    const others = foldersOf(LIBRARY_MODULES.filter((module) => !shown.includes(module)));
+    const own = foldersOf(shown);
+    return paths.filter(
+      (path) =>
+        own.some((folder) => isBelow(folder, path)) ||
+        !others.some((folder) => isBelow(folder, path)),
+    );
+  }
 
   /** Asks for the paths only when a server wants them. */
   function tell(paths: () => readonly string[], subtitles = false): void {
@@ -49,8 +63,8 @@ export function createMediaServers(options: {
         ({ adapter, service }) => (!subtitles || adapter.readsSubtitles) && service.listens(),
       );
       const changed = listening.length === 0 ? [] : paths();
-      for (const { service } of listening) {
-        service.changed(changed);
+      for (const { adapter, service } of listening) {
+        service.changed(concerning(adapter.id, changed));
       }
     } catch (error) {
       logger.error("telling the media servers of a change failed", { error });

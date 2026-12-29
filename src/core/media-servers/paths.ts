@@ -4,7 +4,7 @@ export function withoutSlash(folder: string): string {
   return folder.replace(/\/+$/u, "");
 }
 
-function isBelow(folder: string, path: string): boolean {
+export function isBelow(folder: string, path: string): boolean {
   return path.startsWith(`${withoutSlash(folder)}/`);
 }
 
