@@ -140,17 +140,20 @@ test("a member lands on the own account, which leads nowhere closed", async () =
   ]);
 });
 
+function passwordForm(current: string, next: string): Readonly<Record<string, string>> {
+  return { currentPassword: current, newPassword: next, repeatPassword: next };
+}
+
 test("a member changes the own password on the own page", async () => {
   const { send } = await boot();
-  const form = { currentPassword: "wrong-horse", newPassword: "new-battery", repeatPassword: "new-battery" };
 
-  const wrong = await send("POST /account/password", { form });
+  const wrong = await send("POST /account/password", { form: passwordForm("wrong-horse", "new-battery") });
   const html = await wrong.text();
   expect(wrong.status).toBe(400);
   expect(html).toContain("The current password is wrong.");
   expect(html).not.toContain('href="/settings"');
 
-  const changed = await send("POST /account/password", { form: { ...form, currentPassword: "correct-horse" } });
+  const changed = await send("POST /account/password", { form: passwordForm("correct-horse", "new-battery") });
   expect(changed.status).toBe(303);
   expect(changed.headers.get("location")).toBe("/account");
   // The admin keeps the session and the old password.
