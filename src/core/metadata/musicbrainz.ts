@@ -3,6 +3,12 @@ import type { RequestQueue, RunOptions } from "./request-queue";
 const BASE_URL = "https://musicbrainz.org/ws/2";
 const REQUEST_TIMEOUT_MS = 20_000;
 const MAX_RETRIES = 4;
+/**
+ * All users of MusicBrainz share one limit, and at busy times it turns away every other request with
+ * "again in a second". Each try is a new chance then, so more tries help and longer waits do not.
+ */
+const MAX_SHORT_RETRIES = 12;
+const SHORT_WAIT_MS = 2000;
 const BACKOFF_MS = 1000;
 const MAX_WAIT_MS = 60_000;
 const PAGE_SIZE = 100;
@@ -446,11 +452,13 @@ export function createMusicBrainzClient(options: MusicBrainzClientOptions): Musi
           throw unreadable();
         }
       }
-      if (retry === MAX_RETRIES) {
+      const asked = result.retryAfterMs;
+      const isShort = asked > 0 && asked <= SHORT_WAIT_MS;
+      if (retry >= (isShort ? MAX_SHORT_RETRIES : MAX_RETRIES)) {
         throw result.error;
       }
       // eslint-disable-next-line no-await-in-loop -- the wait before the next attempt
-      await sleep(Math.min(MAX_WAIT_MS, Math.max(BACKOFF_MS * 2 ** retry, result.retryAfterMs)));
+      await sleep(isShort ? asked : Math.min(MAX_WAIT_MS, Math.max(BACKOFF_MS * 2 ** retry, asked)));
     }
   }
 

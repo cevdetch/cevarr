@@ -459,7 +459,7 @@ From Lidarr:
 - An album with files keeps the release Lidarr has chosen, and each file the track Lidarr has it for. For an album without files, Cevarr chooses the release.
 - When MusicBrainz is busy, Cevarr waits and tries the album again. What still fails is in the report; import again for it.
 - New albums of an artist are followed where Lidarr monitors new albums. An artist without any album to take comes in only then.
-- MusicBrainz answers one request a second, so an album takes a few seconds. The import goes on when the page is closed.
+- MusicBrainz answers one request a second, so an album takes about ten seconds. The import goes on when the page is closed.
 
 ## Health
 
