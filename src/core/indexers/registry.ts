@@ -3,6 +3,7 @@ import { readCoreSettings } from "../core-settings";
 import { offeredProtocols } from "../downloads/client-protocol";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
+import { IndexerRefusedError } from "./indexer-refused-error";
 import { createTorznabAdapter } from "./torznab";
 import type {
   CreateIndexerInput,
@@ -10,6 +11,7 @@ import type {
   IndexerCategory,
   IndexerProtocol,
   IndexerRow,
+  IndexerTest,
   Release,
   SearchOptions,
   UpdateIndexerInput,
@@ -18,6 +20,11 @@ import { isLibraryModule } from "../libraries";
 import type { LibraryModule } from "../libraries";
 import { removeRows } from "../removed-rows";
 import type { RemovedRows } from "../removed-rows";
+
+/** What the indexer itself says is wrong; null when it did not answer or gave no reason. */
+function refusedReason(error: unknown): string | null {
+  return error instanceof IndexerRefusedError ? error.message : null;
+}
 
 export interface IndexerRegistry {
   readonly add: (input: CreateIndexerInput) => IndexerRow;
@@ -32,7 +39,7 @@ export interface IndexerRegistry {
   readonly enabled: () => readonly IndexerRow[];
   readonly adapterFor: (id: number) => IndexerAdapter | undefined;
   readonly setHealth: (id: number, consecutiveFailures: number, lastTestOk: boolean) => void;
-  readonly test: (id: number, adapter: IndexerAdapter) => Promise<boolean>;
+  readonly test: (id: number, adapter: IndexerAdapter) => Promise<IndexerTest>;
   readonly select: (mediaType: LibraryModule) => readonly IndexerRow[];
   readonly search: (options: SearchOptions) => Promise<Release[]>;
 }
@@ -230,25 +237,29 @@ export function createIndexerRegistry(db: Database, logger: Logger, settings: Se
       ).run(consecutiveFailures, lastTestOk ? 1 : 0, now, now, id);
     },
 
-    async test(id: number, adapter: IndexerAdapter): Promise<boolean> {
+    async test(id: number, adapter: IndexerAdapter): Promise<IndexerTest> {
       const row = this.findById(id);
       if (row === null) {
-        return false;
+        return { ok: false, reason: null };
       }
       let ok = false;
+      let reason: string | null = null;
       let categories: readonly IndexerCategory[] = [];
       let searchModes: readonly string[] = [];
       try {
         const { categories: fetchedCategories, searchModes: fetchedSearchModes } = await adapter.fetchCaps();
         categories = fetchedCategories;
         searchModes = fetchedSearchModes;
+        // Indexers describe themselves to anyone; only a search shows that they take the key.
+        await adapter.rssFeed({});
         ok = true;
       } catch (error) {
+        reason = refusedReason(error);
         logger.error("indexer test failed", { id, name: row.name, error });
       }
       const current = this.findById(id);
       if (current === null) {
-        return ok;
+        return { ok, reason };
       }
       const failures = ok ? 0 : current.consecutiveFailures + 1;
       this.setHealth(id, failures, ok);
@@ -260,7 +271,7 @@ export function createIndexerRegistry(db: Database, logger: Logger, settings: Se
           id,
         );
       }
-      return ok;
+      return { ok, reason };
     },
 
     adapterFor(id: number): IndexerAdapter | undefined {
@@ -338,7 +349,8 @@ export function createIndexerRegistry(db: Database, logger: Logger, settings: Se
           });
           // Not for a search that was reported as pending.
           if (pending.has(row)) {
-            options.onFailure?.({ id: row.id, name: row.name });
+            const reason = refusedReason(error);
+            options.onFailure?.({ id: row.id, name: reason === null ? row.name : `${row.name} (${reason})` });
           }
         }
         pending.delete(row);

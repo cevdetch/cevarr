@@ -167,7 +167,7 @@ Usenet needs two things from outside: an account with a usenet provider, and an 
 1. Open http://localhost:8080 and enter the server and account of your provider in the wizard.
 2. In SABnzbd, set Config → Folders → Temporary Download Folder to `/downloads/usenet/incomplete` and Completed Download Folder to `/downloads/usenet/complete`. Both are then on the disk of the library, so an import copies nothing.
 3. In Cevarr, add a download client of the type SABnzbd with base URL `http://sabnzbd:8080`, the API key from SABnzbd's Config → General, and the path mapping `/downloads` → `/media`. **Test** checks the address and the key. Cevarr creates the categories.
-4. Add your indexer under Settings → Indexers, with the type Usenet and its Newznab address, or sync it from Prowlarr.
+4. Add your indexer under Settings → Indexers, with the type Usenet and its Newznab address, or sync it from Prowlarr. Then press **Test**: some indexers give free accounts no API access, and the message says so.
 
 With both clients, a release from usenet is taken before a torrent of the same quality; Settings → Download clients turns that round. For usenet alone, list no module in `COMPOSE_PROFILES`, since each brings qBittorrent: `COMPOSE_PROFILES=sabnzbd,prowlarr,jellyfin` and `CEVARR_MODULES=movies,tv`.
 

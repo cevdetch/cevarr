@@ -152,13 +152,54 @@ describe("IndexerRegistry", () => {
 
     const failing = makeAdapter(false);
     const failed = await registry.test(created.id, failing);
-    expect(failed).toBe(false);
+    expect(failed).toEqual({ ok: false, reason: null });
     expect(registry.findById(created.id)?.consecutiveFailures).toBe(1);
 
     const passing = makeAdapter(true);
     const restored = await registry.test(created.id, passing);
-    expect(restored).toBe(true);
+    expect(restored).toEqual({ ok: true, reason: null });
     expect(registry.findById(created.id)?.consecutiveFailures).toBe(0);
+  });
+
+  test("an indexer that describes itself but refuses the key fails, with its reason", async () => {
+    const registry = createIndexerRegistry(freshDb(), testLogger(), testSettings());
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (request): Response =>
+        new URL(request.url).searchParams.get("t") === "caps"
+          ? new Response("<caps><searching/></caps>")
+          : new Response('<error code="102" description="Premium members only"/>'),
+    });
+    const { id } = registry.add({
+      name: "Refuses",
+      url: `http://127.0.0.1:${server.port}/api`,
+      apiKey: "key",
+      enabled: true,
+      priority: 0,
+      mediaScope: "both",
+      rateLimitMs: 0,
+    });
+    const adapter = registry.adapterFor(id);
+    if (adapter === undefined) {
+      throw new Error("expected an adapter");
+    }
+
+    try {
+      const failed: string[] = [];
+      expect(await registry.test(id, adapter)).toEqual({ ok: false, reason: "Premium members only" });
+      expect(registry.findById(id)?.lastTestOk).toBe(false);
+      await registry.search({
+        query: "film",
+        mediaType: "movies",
+        onFailure: ({ name }) => {
+          failed.push(name);
+        },
+      });
+      expect(failed).toEqual(["Refuses (Premium members only)"]);
+    } finally {
+      await server.stop(true);
+    }
   });
 
   test("an indexer that never answers does not lose the results of the others", async () => {

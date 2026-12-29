@@ -1,6 +1,7 @@
 import { readCoreSettings } from "../core-settings";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
+import { IndexerRefusedError } from "./indexer-refused-error";
 import { childText, findChild, findChildren, parseXml } from "./xml";
 import type { XmlNode } from "./xml";
 import type { IndexerAdapter, IndexerCaps, IndexerCategory, IndexerProtocol, Release, SearchOptions } from "./types";
@@ -178,6 +179,29 @@ function categoryParams(mediaType: LibraryModule): [string, string][] {
   return categories.length === 0 ? [] : [["cat", categories.join(",")]];
 }
 
+const LONGEST_REASON = 200;
+
+/** What an indexer says is wrong, from its `<error code description>` answer; null for any other answer. */
+function refusal(root: XmlNode | null, apiKey: string | null): string | null {
+  if (root?.name !== "error") {
+    return null;
+  }
+  const description = readAttr(root, "description").replaceAll(/\s+/gu, " ").trim().replace(/\.$/u, "");
+  const reason = description === "" ? `error ${readAttr(root, "code") || "without a code"}` : description;
+  // Shown on pages and written to the log, where the key must not appear.
+  const safe = apiKey === null || apiKey === "" ? reason : reason.replaceAll(apiKey, "…");
+  return safe.length > LONGEST_REASON ? `${safe.slice(0, LONGEST_REASON)}…` : safe;
+}
+
+/** Null for an answer that is not XML, such as the error page of a proxy. */
+function parseAny(body: string): XmlNode | null {
+  try {
+    return parseXml(body);
+  } catch {
+    return null;
+  }
+}
+
 export interface TorznabAdapterOptions {
   readonly id: string;
   readonly adapterName: string;
@@ -212,11 +236,17 @@ export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAda
     const response = await fetch(requestUrl, {
       signal: AbortSignal.timeout(searchTimeoutMs),
     });
+    const body = await response.text();
+    const root = response.ok ? parseXml(body) : parseAny(body);
+    // Many indexers send their errors with status 200.
+    const reason = refusal(root, apiKey);
+    if (reason !== null) {
+      throw new IndexerRefusedError(reason);
+    }
     if (!response.ok) {
       throw new Error(`Torznab request failed: ${response.status}`);
     }
-    const body = await response.text();
-    return parseXml(body);
+    return root;
   }
 
   return {
