@@ -58,16 +58,27 @@ function similarity(left: string, right: string): number {
   return 1 - (row.at(-1) ?? 0) / longest;
 }
 
-/** Without the guests: a tag names them in the title, MusicBrainz in the artist credit. */
+/** Says something about the release and not about the recording, unlike "live" or "remix". */
+const NOTE = String.raw`(?:(?:\d{4}\s+)?(?:digital(?:ly)?\s+)?re-?master(?:ed)?(?:\s+version)?(?:\s+\d{4})?|explicit(?:\s+version)?|bonus(?:\s+track)?)`;
+const NOTE_IN_BRACKETS = new RegExp(String.raw`\s*[(\[]\s*${NOTE}\s*[)\]]`, "giu");
+const NOTE_AT_END = new RegExp(String.raw`\s+-\s+${NOTE}\s*$`, "iu");
+
+function withoutNotes(title: string): string {
+  return title.replaceAll(NOTE_IN_BRACKETS, "").replace(NOTE_AT_END, "").trim() || title;
+}
+
+/** Without notes and guests: a tag names guests in the title, MusicBrainz in the artist credit. */
 function titleKey(title: string): string {
   return normalizeText(
-    title.replaceAll(/[([](?:feat|ft|featuring)\b[^)\]]*[)\]]/giu, "").replace(/\s(?:feat|ft)\.\s.*$/iu, ""),
+    withoutNotes(title)
+      .replaceAll(/[([](?:feat|ft|featuring)\b[^)\]]*[)\]]/giu, "")
+      .replace(/\s(?:feat|ft)\.\s.*$/iu, ""),
   );
 }
 
 /** The titles a file may stand for: its tag, or else what its name says. */
 function fileTitles(file: AudioFile): string[] {
-  const stem = file.name.replace(/\.[^.]*$/u, "").replace(/^\d+(?:-\d+)?(?:[\s._)-]+|$)/u, "");
+  const stem = withoutNotes(file.name.replace(/\.[^.]*$/u, "").replace(/^\d+(?:-\d+)?(?:[\s._)-]+|$)/u, ""));
   const candidates = file.tags.title === null ? [stem, stem.split(" - ").at(-1) ?? ""] : [file.tags.title];
   return candidates.map((value) => titleKey(value)).filter((key) => key !== "" && !/^(?:audio)?track\d*$/u.test(key));
 }
