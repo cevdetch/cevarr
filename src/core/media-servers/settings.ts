@@ -2,10 +2,11 @@ import type { SettingDefinition, SettingsService } from "../settings";
 import { audiobookshelf } from "./audiobookshelf";
 import { emby } from "./emby";
 import { jellyfin } from "./jellyfin";
+import { plex } from "./plex";
 import type { MediaServerAdapter, MediaServerConnection } from "./types";
 
 /** In the order the page shows them. */
-export const MEDIA_SERVERS: readonly MediaServerAdapter[] = [jellyfin, emby, audiobookshelf];
+export const MEDIA_SERVERS: readonly MediaServerAdapter[] = [jellyfin, emby, plex, audiobookshelf];
 
 /** Media servers that were modules once; a config file may still name them. */
 export const FORMER_MODULE_IDS: readonly string[] = [jellyfin.id, audiobookshelf.id];
@@ -15,6 +16,8 @@ export interface MediaServerKeys {
   readonly enabled: string;
   readonly baseUrl: string;
   readonly apiKey: string;
+  /** What a server with a sign-in knows this Cevarr by; empty until the first one. */
+  readonly clientId: string;
 }
 
 export function mediaServerKeys(serverId: string): MediaServerKeys {
@@ -22,17 +25,22 @@ export function mediaServerKeys(serverId: string): MediaServerKeys {
     enabled: `${serverId}.enabled`,
     baseUrl: `${serverId}.baseUrl`,
     apiKey: `${serverId}.apiKey`,
+    clientId: `${serverId}.clientId`,
   };
 }
 
 export const MEDIA_SERVER_SETTINGS: readonly SettingDefinition[] = MEDIA_SERVERS.flatMap(
-  ({ id }) => {
-    const { enabled, baseUrl, apiKey } = mediaServerKeys(id);
-    return [
+  ({ id, signIn }) => {
+    const { enabled, baseUrl, apiKey, clientId } = mediaServerKeys(id);
+    const definitions: SettingDefinition[] = [
       { key: enabled, default: "" },
       { key: baseUrl, default: "" },
       { key: apiKey, default: "", secret: true },
     ];
+    if (signIn !== undefined) {
+      definitions.push({ key: clientId, default: "" });
+    }
+    return definitions;
   },
 );
 

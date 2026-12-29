@@ -24,6 +24,23 @@ export function librariesOf(
     : libraries;
 }
 
+/** More folders than this and one scan of the whole library is less work. */
+const MAX_FOLDERS = 20;
+
+/** The folders in the library with changed files; none when only a full scan finds them all. */
+export function changedFolders(
+  library: MediaServerLibrary,
+  libraries: readonly MediaServerLibrary[],
+  paths: readonly string[],
+): readonly string[] {
+  if (!paths.every((path) => libraries.some((other) => holds(other, path)))) {
+    return [];
+  }
+  const inside = paths.filter((path) => holds(library, path));
+  const folders = new Set(inside.map((path) => path.slice(0, path.lastIndexOf("/"))));
+  return folders.size > MAX_FOLDERS ? [] : [...folders];
+}
+
 /** The item whose path, named by `key`, is `path` or holds it; the longest one first. */
 function holding(
   items: readonly MediaServerItem[],

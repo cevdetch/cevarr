@@ -133,32 +133,9 @@ function actions({ id }: MediaServerAdapter, { on, watcherOnly }: MediaServerSta
   );
 }
 
-function connectionForm(
-  { id, exampleAddress, keyHint }: MediaServerAdapter,
-  { baseUrl, startedByCompose, maskedApiKey }: MediaServerForm,
-): string {
-  const suggested = baseUrl === "" && startedByCompose;
+function keyField({ id, keyHint }: MediaServerAdapter, maskedApiKey: string | null): string {
   return asString(
-    <form method="post" action={`/media-servers/${id}`} class="form mt-4">
-      <div class="form__field">
-        <label class="form__label" for={`${id}-url`}>
-          Address
-        </label>
-        <input
-          id={`${id}-url`}
-          name="baseUrl"
-          type="url"
-          class="form__control"
-          value={escapeHtml(suggested ? exampleAddress : baseUrl)}
-          placeholder={exampleAddress}
-          autocomplete="off"
-        />
-        <p class="form__hint">
-          {suggested
-            ? "Filled in for the one your Compose stack starts. Only the key is missing."
-            : "As Cevarr reaches it. In the same Docker network that is the container's name."}
-        </p>
-      </div>
+    <>
       {maskedApiKey === null ? undefined : (
         <p>
           Current API key: <span class="table__mono">{escapeHtml(maskedApiKey)}</span>
@@ -185,6 +162,63 @@ function connectionForm(
           Save and connect
         </button>
       </div>
+    </>,
+  );
+}
+
+/** For a server that gives a key to who signs in; saving alone is for a new address. */
+function signInField({ id, name, keyHint }: MediaServerAdapter, signedIn: boolean): string {
+  return asString(
+    <>
+      <p class="form__hint">{keyHint}</p>
+      <div class="form__actions">
+        {signedIn ? (
+          <button type="submit" class="button button--primary">
+            Save and connect
+          </button>
+        ) : undefined}
+        <button
+          type="submit"
+          class={signedIn ? "button" : "button button--primary"}
+          formaction={`/media-servers/${id}/sign-in`}
+        >
+          {signedIn ? "Sign in again" : `Sign in with ${name}`}
+        </button>
+      </div>
+    </>,
+  );
+}
+
+function connectionForm(
+  adapter: MediaServerAdapter,
+  { baseUrl, startedByCompose, maskedApiKey }: MediaServerForm,
+): string {
+  const { id, exampleAddress, keyName, signIn } = adapter;
+  const suggested = baseUrl === "" && startedByCompose;
+  return asString(
+    <form method="post" action={`/media-servers/${id}`} class="form mt-4">
+      <div class="form__field">
+        <label class="form__label" for={`${id}-url`}>
+          Address
+        </label>
+        <input
+          id={`${id}-url`}
+          name="baseUrl"
+          type="url"
+          class="form__control"
+          value={escapeHtml(suggested ? exampleAddress : baseUrl)}
+          placeholder={exampleAddress}
+          autocomplete="off"
+        />
+        <p class="form__hint">
+          {suggested
+            ? `Filled in for the one your Compose stack starts. Only the ${keyName} is missing.`
+            : "As Cevarr reaches it. In the same Docker network that is the container's name."}
+        </p>
+      </div>
+      {signIn === undefined
+        ? keyField(adapter, maskedApiKey)
+        : signInField(adapter, maskedApiKey !== null)}
     </form>,
   );
 }
