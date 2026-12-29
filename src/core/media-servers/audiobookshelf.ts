@@ -33,7 +33,6 @@ export const audiobookshelf: MediaServerAdapter = {
   id: "audiobookshelf",
   name: "Audiobookshelf",
   libraryWord: "book libraries",
-  files: "a file",
   exampleAddress: "http://audiobookshelf",
   keyName: "API key",
   keyHint: "Create one in Audiobookshelf under Settings → API Keys, for an admin.",

@@ -2844,7 +2844,7 @@ describe("calendar movies", () => {
 
     const html = await htmlOf(app, "/calendar?date=2020-03-02");
 
-    expect(html).toContain("Movies, episodes and albums by week");
+    expect(html).toContain("What comes out, week by week");
     expect(statesOf(html)).toEqual(["On disk"]);
     expect(html).not.toMatch(/>\s*Have\s*</u);
   });
@@ -2881,7 +2881,7 @@ describe("calendar movies", () => {
 
     const html = await htmlOf(app, "/");
 
-    expect(none).toContain("No movies, episodes or albums are due in the next week.");
+    expect(none).toContain("Nothing is due in the next week.");
     expect(html).toContain(`href="/movies/${String(itemId)}">Due Film</a>`);
     expect(html).toContain('<span class="table__sub">Movie</span>');
   });

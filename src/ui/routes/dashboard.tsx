@@ -228,7 +228,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
             <h2 class="roll__title">Welcome to Cevarr</h2>
             <p class="text-muted">
               Point Cevarr at a root folder, add an indexer and a download client, then add your
-              first movie, series or artist. Titles you add show up here.
+              first title. What you add shows up here.
             </p>
             <div class="form__actions mt-4">
               {needsRootFolder ? (
@@ -405,7 +405,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
 
   const upcomingItems =
     upcoming.length === 0
-      ? asString(<p class="text-muted">No movies, episodes or albums are due in the next week.</p>)
+      ? asString(<p class="text-muted">Nothing is due in the next week.</p>)
       : asString(
           <ul class="list">
             {upcoming.slice(0, 5).map((release) =>

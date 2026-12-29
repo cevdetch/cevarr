@@ -245,8 +245,7 @@ function serverCard(
         {stateBadge(status)}
       </div>
       <p>
-        {adapter.name} scans a library as soon as Cevarr adds, replaces or removes {adapter.files}{" "}
-        in it.
+        {adapter.name} scans a library as soon as Cevarr adds, replaces or removes a file in it.
       </p>
       {status.on ? activity(adapter, status, timezone) : undefined}
       {status.configured ? actions(adapter, status) : undefined}

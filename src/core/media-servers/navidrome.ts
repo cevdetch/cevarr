@@ -34,7 +34,6 @@ export const navidrome: MediaServerAdapter = {
   id: "navidrome",
   name: "Navidrome",
   libraryWord: "libraries",
-  files: "a track",
   exampleAddress: "http://navidrome:4533",
   keyName: "API key",
   keyHint: "Create one in Navidrome's user menu under Players & API keys, as an admin.",
