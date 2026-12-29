@@ -1,5 +1,6 @@
 import { ClientConnectionError } from "./client-connection-error";
 import { ClientUnreachableError } from "./client-unreachable-error";
+import { hasFinishedSeeding } from "./seeding-limit";
 import { TorrentUnmatchedError } from "./torrent-unmatched-error";
 
 export interface TorrentInfo {
@@ -16,6 +17,8 @@ export interface TorrentInfo {
   readonly contentPath: string;
   readonly category: string;
   readonly completedOn: string | null;
+  /** The client stopped it at one of its own seeding limits. */
+  readonly finishedSeeding: boolean;
 }
 
 export interface QbittorrentClient {
@@ -291,6 +294,7 @@ export function createQbittorrentAdapter(adapterOptions: QbittorrentAdapterOptio
         contentPath: typeof record.content_path === "string" ? record.content_path : "",
         category: typeof record.category === "string" ? record.category : "",
         completedOn: completedOnFromRaw(record.completed_on),
+        finishedSeeding: hasFinishedSeeding(record),
       };
     });
   }

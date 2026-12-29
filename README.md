@@ -157,6 +157,8 @@ it. Then:
 
 A torrent that makes no progress for 24 hours is removed from qBittorrent with its partial files. Its release is blocked and Cevarr searches for another one, at most three times a day for one title. Time paused, in the queue of qBittorrent or without an answer from it does not count. Settings → Download clients changes the hours; 0 turns it off.
 
+Torrents stay in qBittorrent after their import. **Remove torrent after import** in the same place changes that: at once, or when it has finished seeding. The second follows the limits of qBittorrent: set a ratio or time under Options → BitTorrent → Seeding Limits, with the action to stop the torrent. Cevarr then removes the torrents it added and imported, with their files; the library keeps its own. A torrent you stop yourself before it reaches a limit stays, and so does one imported before Cevarr had this option.
+
 #### Upgrading from separate mounts
 
 Earlier versions of `compose.yaml` mounted `/downloads`, `/media/movies` and `/media/tv`
