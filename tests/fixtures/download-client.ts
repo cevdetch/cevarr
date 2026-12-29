@@ -48,13 +48,7 @@ export function startFakeClient(): FakeClient {
     asked: [] as string[],
     reset(): void {
       client.torrents.clear();
-      for (const list of [
-        client.added,
-        client.paused,
-        client.resumed,
-        client.deleted,
-        client.asked,
-      ]) {
+      for (const list of [client.added, client.paused, client.resumed, client.deleted, client.asked]) {
         list.length = 0;
       }
       client.exports = true;

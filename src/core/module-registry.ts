@@ -46,9 +46,7 @@ function validateDependencies(byId: ReadonlyMap<string, ModuleManifest>): void {
   for (const manifest of byId.values()) {
     for (const dependency of manifest.requires ?? []) {
       if (!byId.has(dependency)) {
-        throw new ModuleRegistryError(
-          `Module "${manifest.id}" requires unknown module "${dependency}"`,
-        );
+        throw new ModuleRegistryError(`Module "${manifest.id}" requires unknown module "${dependency}"`);
       }
     }
   }
@@ -94,9 +92,7 @@ function validateNavigation(byId: ReadonlyMap<string, ModuleManifest>): void {
       }
       const owner = owners.get(entry.href);
       if (owner !== undefined) {
-        throw new ModuleRegistryError(
-          `Duplicate nav path "${entry.href}" in modules "${owner}" and "${manifest.id}"`,
-        );
+        throw new ModuleRegistryError(`Duplicate nav path "${entry.href}" in modules "${owner}" and "${manifest.id}"`);
       }
       owners.set(entry.href, manifest.id);
     }
@@ -111,9 +107,7 @@ function validateLibraries(byId: ReadonlyMap<string, ModuleManifest>): void {
       const library = moduleForItemType(itemType);
       const owner = owners.get(library);
       if (owner !== undefined) {
-        throw new ModuleRegistryError(
-          `Library "${library}" is owned by modules "${owner}" and "${manifest.id}"`,
-        );
+        throw new ModuleRegistryError(`Library "${library}" is owned by modules "${owner}" and "${manifest.id}"`);
       }
       owners.set(library, manifest.id);
     }
@@ -167,9 +161,7 @@ function resolveActiveModules(
   for (const manifest of modules) {
     for (const dependency of manifest.requires ?? []) {
       if (!active.has(dependency)) {
-        throw new ModuleRegistryError(
-          `Module "${manifest.id}" requires "${dependency}", which is not activated`,
-        );
+        throw new ModuleRegistryError(`Module "${manifest.id}" requires "${dependency}", which is not activated`);
       }
     }
   }

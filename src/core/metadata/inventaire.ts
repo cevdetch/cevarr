@@ -89,10 +89,7 @@ export function createInventaireClient(options: JsonSourceOptions): InventaireCl
     fail: (status, message) => new InventaireError(status, message),
   });
 
-  async function entities(
-    uris: readonly string[],
-    runOptions: RunOptions | undefined,
-  ): Promise<Entity[]> {
+  async function entities(uris: readonly string[], runOptions: RunOptions | undefined): Promise<Entity[]> {
     if (uris.length === 0) {
       return [];
     }
@@ -129,23 +126,15 @@ export function createInventaireClient(options: JsonSourceOptions): InventaireCl
         )
         .map((author) => author.uri),
     );
-    const [first, second] = works.filter((work) =>
-      claims(work, "wdt:P50").some((uri) => matching.has(uri)),
-    );
+    const [first, second] = works.filter((work) => claims(work, "wdt:P50").some((uri) => matching.has(uri)));
     return second === undefined ? (first ?? null) : null;
   }
 
-  async function byOpenLibraryId(
-    query: WorkQuery,
-    runOptions: RunOptions | undefined,
-  ): Promise<Entity | null> {
+  async function byOpenLibraryId(query: WorkQuery, runOptions: RunOptions | undefined): Promise<Entity | null> {
     for (const key of query.openLibraryIds.slice(0, MAX_IDS)) {
       const parameters = new URLSearchParams({ property: "wdt:P648", value: key });
       // eslint-disable-next-line no-await-in-loop -- the next id only when this one is unknown
-      const payload = await get(
-        `/api/entities/reverse-claims?${parameters.toString()}`,
-        runOptions,
-      );
+      const payload = await get(`/api/entities/reverse-claims?${parameters.toString()}`, runOptions);
       // eslint-disable-next-line no-await-in-loop -- one request at a time
       const found = await entities(strings(payload.uris), runOptions);
       // eslint-disable-next-line no-await-in-loop -- one request at a time
@@ -161,10 +150,7 @@ export function createInventaireClient(options: JsonSourceOptions): InventaireCl
     return null;
   }
 
-  async function byTitle(
-    query: WorkQuery,
-    runOptions: RunOptions | undefined,
-  ): Promise<Entity | null> {
+  async function byTitle(query: WorkQuery, runOptions: RunOptions | undefined): Promise<Entity | null> {
     const parameters = new URLSearchParams({
       types: "work",
       search: query.title,
@@ -172,9 +158,7 @@ export function createInventaireClient(options: JsonSourceOptions): InventaireCl
       limit: String(CANDIDATES),
     });
     const payload = await get(`/api/search?${parameters.toString()}`, runOptions);
-    const uris = optionalList(payload.results).flatMap((result) =>
-      isObject(result) ? [text(result.uri)] : [],
-    );
+    const uris = optionalList(payload.results).flatMap((result) => (isObject(result) ? [text(result.uri)] : []));
     const wanted = titleKey(query.title);
     const found = await entities(uris.slice(0, CANDIDATES), runOptions);
     const titled = found.filter((work) =>
@@ -204,8 +188,7 @@ export function createInventaireClient(options: JsonSourceOptions): InventaireCl
   return {
     workFacts: async (query, runOptions): Promise<WorkFacts> => {
       try {
-        const work =
-          (await byOpenLibraryId(query, runOptions)) ?? (await byTitle(query, runOptions));
+        const work = (await byOpenLibraryId(query, runOptions)) ?? (await byTitle(query, runOptions));
         return work === null ? UNKNOWN : await facts(work, runOptions);
       } catch (error) {
         if (error instanceof InventaireError) {

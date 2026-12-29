@@ -214,8 +214,7 @@ function reviseClient(db: Database, id: number): void {
 export function createDownloadRepository(db: Database): DownloadRepository {
   return {
     withRecordedReasons<Row extends ReasonRow>(rows: readonly Row[]): readonly Row[] {
-      const needs = (row: Row): boolean =>
-        row.status === "failed" && row.itemId !== null && (row.error ?? "") === "";
+      const needs = (row: Row): boolean => row.status === "failed" && row.itemId !== null && (row.error ?? "") === "";
       const itemIds = rows.filter((row) => needs(row)).map((row) => row.itemId);
       if (itemIds.length === 0) {
         return rows;
@@ -237,9 +236,7 @@ export function createDownloadRepository(db: Database): DownloadRepository {
         ),
       );
       return rows.map((row) => {
-        const reason = needs(row)
-          ? reasons.get(`${String(row.itemId)} ${row.releaseTitle}`)
-          : undefined;
+        const reason = needs(row) ? reasons.get(`${String(row.itemId)} ${row.releaseTitle}`) : undefined;
         return reason === undefined ? row : withError(row, reason);
       });
     },
@@ -315,10 +312,7 @@ export function createDownloadRepository(db: Database): DownloadRepository {
     },
 
     hasDownloads(clientId: number): boolean {
-      return (
-        db.prepare("SELECT 1 FROM downloads WHERE download_client_id = ? LIMIT 1").get(clientId) !==
-        null
-      );
+      return db.prepare("SELECT 1 FROM downloads WHERE download_client_id = ? LIMIT 1").get(clientId) !== null;
     },
 
     deleteDownloadClient(id: number): boolean {
@@ -382,10 +376,7 @@ export function createDownloadRepository(db: Database): DownloadRepository {
       return mapDownloadRow(row);
     },
 
-    listDownloads(options?: {
-      readonly status?: string;
-      readonly itemId?: number;
-    }): readonly DownloadRow[] {
+    listDownloads(options?: { readonly status?: string; readonly itemId?: number }): readonly DownloadRow[] {
       const rows: DownloadDbRow[] = db
         .prepare("SELECT * FROM downloads ORDER BY grabbed_at DESC")
         .all() as DownloadDbRow[];
@@ -485,13 +476,7 @@ export function createDownloadRepository(db: Database): DownloadRepository {
           `INSERT INTO history (item_id, episode_id, event_type, data, created_at)
            VALUES (?, ?, ?, ?, ?)`,
         )
-        .run(
-          input.itemId ?? null,
-          input.episodeId ?? null,
-          input.eventType,
-          JSON.stringify(input.data ?? {}),
-          now,
-        );
+        .run(input.itemId ?? null, input.episodeId ?? null, input.eventType, JSON.stringify(input.data ?? {}), now);
       const row: HistoryDbRow | null = db
         .prepare("SELECT * FROM history WHERE id = ?")
         .get(Number(result.lastInsertRowid)) as HistoryDbRow | null;

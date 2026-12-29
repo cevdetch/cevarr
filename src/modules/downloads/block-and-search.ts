@@ -111,8 +111,7 @@ export async function blockAndSearch(
     }
   }
   const found = await searchAgain(context, search, download);
-  const state =
-    blocked === undefined ? "The release was already blocked." : "The release is now blocked.";
+  const state = blocked === undefined ? "The release was already blocked." : "The release is now blocked.";
   return {
     snapshot: { blocked, replacedBy: found.grabbed },
     type: found.type,

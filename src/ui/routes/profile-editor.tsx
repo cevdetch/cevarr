@@ -21,10 +21,7 @@ export interface ProfileErrors extends LadderErrors {
   readonly name?: string;
 }
 
-function formatRows(
-  formats: readonly CustomFormat[],
-  scores: ReadonlyMap<number, string>,
-): readonly string[] {
+function formatRows(formats: readonly CustomFormat[], scores: ReadonlyMap<number, string>): readonly string[] {
   return formats.map((format) => {
     const conditions =
       format.conditions.length === 0
@@ -71,13 +68,7 @@ export function profileEditor(options: {
       {sectionNav("quality-profiles")}
       <div class="settings__panel">
         <article class="card">
-          <form
-            method="post"
-            action={action}
-            class="form form--wide"
-            data-order-form
-            data-unsaved={unsaved}
-          >
+          <form method="post" action={action} class="form form--wide" data-order-form data-unsaved={unsaved}>
             {/* Enter in a field uses the first button of a form. */}
             <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">
               Save profile
@@ -136,8 +127,8 @@ export function profileEditor(options: {
               </table>
             </div>
             <p class="form__hint">
-              Releases matching a format gain its score; higher totals rank first between equal
-              qualities. 0 leaves the format unattached.
+              Releases matching a format gain its score; higher totals rank first between equal qualities. 0 leaves the
+              format unattached.
             </p>
             <div class="form__actions form__actions--sticky">
               <button type="submit" class="button button--primary">

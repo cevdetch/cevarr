@@ -51,9 +51,7 @@ export const navidrome: MediaServerAdapter = {
       parameters: Readonly<Record<string, string>> = {},
     ): Promise<Readonly<Record<string, unknown>>> {
       const form = { ...parameters, apiKey, v: "1.16.1", c: "Cevarr", f: "json" };
-      const answer = fields(
-        fields(await http.submit(`/rest/${endpoint}`, form))["subsonic-response"],
-      );
+      const answer = fields(fields(await http.submit(`/rest/${endpoint}`, form))["subsonic-response"]);
       if (answer.type !== "navidrome") {
         throw http.foreign();
       }

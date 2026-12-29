@@ -9,9 +9,7 @@ type ProfileModule = "music" | "ebooks" | "audiobooks";
 
 function placed(module: ProfileModule, name: string, extra: readonly string[] = []): string | null {
   const standard = LIBRARIES[module].defaultQualityProfile;
-  const added = extra
-    .map((text) => parseQualityFor(module, text))
-    .filter((entry) => entry !== null);
+  const added = extra.map((text) => parseQualityFor(module, text)).filter((entry) => entry !== null);
   const profile: QualityProfile = {
     ...standard,
     id: 1,
@@ -30,9 +28,7 @@ describe("rules of a library's media", () => {
     const known = qualitiesFor(module, []);
 
     expect(known.length).toBeGreaterThan(0);
-    expect(known.map((quality) => parseQualityFor(module, qualityName(quality)))).toEqual([
-      ...known,
-    ]);
+    expect(known.map((quality) => parseQualityFor(module, qualityName(quality)))).toEqual([...known]);
   });
 
   test.each<readonly [ProfileModule, string, string | null]>([

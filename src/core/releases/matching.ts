@@ -23,11 +23,7 @@ export interface Refusal {
 
 /** How the releases of every library are told apart. Album and book data is read once per matcher. */
 export interface ReleaseMatcher {
-  readonly find: (
-    release: Release,
-    candidates: readonly ItemRow[],
-    module: LibraryModule,
-  ) => ItemRow | null;
+  readonly find: (release: Release, candidates: readonly ItemRow[], module: LibraryModule) => ItemRow | null;
   /** Whether a release can stand in for a failed one. */
   readonly replaces: (item: ItemRow, currentTitle: string, release: Release) => boolean;
   /** Whether a video release is named for the item: the film, or an episode or season of it. */
@@ -77,10 +73,7 @@ export function toBookFacts(stored: StoredBookFacts): BookFacts {
     ...rest,
     otherLanguageTitles: translations,
     otherTitles: otherWorks,
-    series:
-      series === null
-        ? null
-        : { name: series.name, position: Number.isFinite(position) ? position : null },
+    series: series === null ? null : { name: series.name, position: Number.isFinite(position) ? position : null },
   };
 }
 
@@ -147,18 +140,12 @@ export function createReleaseMatcher(sources: {
       return known;
     }
     const titles = otherTitles(sources, items);
-    const found = items.flatMap((item) =>
-      (titles.get(item.id) ?? []).map((title) => withTitle(item, title)),
-    );
+    const found = items.flatMap((item) => (titles.get(item.id) ?? []).map((title) => withTitle(item, title)));
     aliases.set(items, found);
     return found;
   }
 
-  function findVideo(
-    release: Release,
-    candidates: readonly ItemRow[],
-    module: LibraryModule,
-  ): ItemRow | null {
+  function findVideo(release: Release, candidates: readonly ItemRow[], module: LibraryModule): ItemRow | null {
     const byOwnTitle = matchRelease(release, candidates, module);
     const { year, season } = parseRelease(release.title);
     // Without a year or an episode the start of the name would be enough, which asks for mistakes.
@@ -225,9 +212,7 @@ export function createReleaseMatcher(sources: {
       }
       return isAudio(item)
         ? matchAlbum(item, release).matches
-        : [item, ...aliasesOf([item])].some((entry) =>
-            matchReplacement(entry, currentTitle, release),
-          );
+        : [item, ...aliasesOf([item])].some((entry) => matchReplacement(entry, currentTitle, release));
     },
     names: (item, release): boolean => {
       if (isBook(item)) {
@@ -257,9 +242,7 @@ export function createReleaseMatcher(sources: {
       }
       const others = otherTitles(sources, [item]).get(item.id) ?? [];
       const suffix = about ?? String(item.year ?? "");
-      return [item.title, ...others.slice(0, OTHER_TITLE_LIMIT)].map((title) =>
-        videoQuery(title, suffix),
-      );
+      return [item.title, ...others.slice(0, OTHER_TITLE_LIMIT)].map((title) => videoQuery(title, suffix));
     },
   };
 }

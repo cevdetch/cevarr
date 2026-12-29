@@ -246,10 +246,7 @@ describe("import keeps unrelated library files", () => {
       });
     }
 
-    expect(libraryPaths(harness).map((file) => readFileSync(file, "utf8"))).toEqual([
-      "new",
-      "other",
-    ]);
+    expect(libraryPaths(harness).map((file) => readFileSync(file, "utf8"))).toEqual(["new", "other"]);
   });
 
   test("a movie upgrade that renders the same path keeps the new file", async () => {
@@ -311,9 +308,7 @@ describe("import placement", () => {
       sourcePath: writeSource(harness, name, { file: `${name}.mkv` }),
     });
 
-    expect(path.dirname(libraryPaths(harness)[0] ?? "")).toBe(
-      path.join(root.path, "Face-Off (2020)"),
-    );
+    expect(path.dirname(libraryPaths(harness)[0] ?? "")).toBe(path.join(root.path, "Face-Off (2020)"));
   });
 });
 
@@ -330,9 +325,7 @@ describe("automatic import source", () => {
     );
 
     expect(readFileSync(libraryPaths(harness)[0] ?? "", "utf8")).toBe("wanted");
-    expect(existsSync(path.join(harness.directory, "downloads", sibling, "sibling.mkv"))).toBe(
-      true,
-    );
+    expect(existsSync(path.join(harness.directory, "downloads", sibling, "sibling.mkv"))).toBe(true);
   });
 
   test("leaves a torrent without its own folder for manual import", async () => {
@@ -345,8 +338,6 @@ describe("automatic import source", () => {
 
     expect(status).toBe("completed");
     expect(libraryPaths(harness)).toEqual([]);
-    expect(existsSync(path.join(harness.directory, "downloads/Unrelated/unrelated.mkv"))).toBe(
-      true,
-    );
+    expect(existsSync(path.join(harness.directory, "downloads/Unrelated/unrelated.mkv"))).toBe(true);
   });
 });

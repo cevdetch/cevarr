@@ -37,10 +37,7 @@ export function withoutClient(noClient: boolean): {
  * Says that nothing can be downloaded, with the way to the download clients;
  * empty while one is enabled. Give an id where disabled buttons point at it.
  */
-export function noDownloadClientNotice(
-  clients: readonly Pick<DownloadClientRow, "enabled">[],
-  id?: string,
-): string {
+export function noDownloadClientNotice(clients: readonly Pick<DownloadClientRow, "enabled">[], id?: string): string {
   if (clients.some((client) => client.enabled)) {
     return "";
   }
@@ -95,9 +92,7 @@ export function silentClientNotice(clients: readonly SilentClient[], timezone: s
           asString(
             <li class="attention__item">
               <span>{badge("paused", silentClientLabel(client))}</span>
-              <span class="attention__message">
-                {escapeHtml(silentClientWords(client, timezone))}
-              </span>
+              <span class="attention__message">{escapeHtml(silentClientWords(client, timezone))}</span>
               <a href="/settings?section=download-clients">Open download clients</a>
             </li>,
           ),
@@ -114,10 +109,7 @@ export function clientCountWords(enabled: number, silent: readonly SilentClient[
   if (first === undefined) {
     return String(enabled);
   }
-  const trouble =
-    second === undefined
-      ? silentClientLabel(first).toLowerCase()
-      : `${String(silent.length)} failing`;
+  const trouble = second === undefined ? silentClientLabel(first).toLowerCase() : `${String(silent.length)} failing`;
   return `${String(enabled)}, ${trouble}`;
 }
 
@@ -140,7 +132,6 @@ export function isLastKnown(
   const id = download.downloadClientId;
   return (
     (download.status === "downloading" || download.status === "paused") &&
-    (clients.some((client) => client.id === id && !client.enabled) ||
-      silent.some((client) => client.id === id))
+    (clients.some((client) => client.id === id && !client.enabled) || silent.some((client) => client.id === id))
   );
 }

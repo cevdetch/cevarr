@@ -32,20 +32,13 @@ export interface NewSession {
 }
 
 /** Adds the cookies of a new session to the response, or with null, those that end one. */
-export function setSessionCookies(
-  response: Response,
-  request: Request,
-  session: NewSession | null,
-): Response {
+export function setSessionCookies(response: Response, request: Request, session: NewSession | null): Response {
   const options = {
     secure: requestUsesHttps(request),
     maxAgeSeconds: session === null ? 0 : COOKIE_MAX_AGE_SECONDS,
   };
   response.headers.append("Set-Cookie", authCookie(COOKIE_NAME, session?.sessionId ?? "", options));
-  response.headers.append(
-    "Set-Cookie",
-    authCookie(CSRF_COOKIE_NAME, session?.csrfToken ?? "", options),
-  );
+  response.headers.append("Set-Cookie", authCookie(CSRF_COOKIE_NAME, session?.csrfToken ?? "", options));
   return response;
 }
 

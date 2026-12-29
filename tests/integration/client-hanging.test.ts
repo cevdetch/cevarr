@@ -39,8 +39,7 @@ function silentFetch(answers: Readonly<Record<string, () => Response>> = {}): ty
   return fake as typeof fetch;
 }
 
-const signedIn = (): Response =>
-  new Response("Ok.", { headers: { "set-cookie": "SID=session; Path=/" } });
+const signedIn = (): Response => new Response("Ok.", { headers: { "set-cookie": "SID=session; Path=/" } });
 
 function adapterOn(fetch: typeof globalThis.fetch): QbittorrentClient {
   return createQbittorrentAdapter({
@@ -71,15 +70,11 @@ describe("a request the client never replies to", () => {
     const failure = await failureOf(adapterOn(silentFetch()).login());
 
     expect(failure).toBeInstanceOf(ClientConnectionError);
-    expect(handOverProblem(new Error("Failed", { cause: failure }), "Film").kind).toBe(
-      "unreachable",
-    );
+    expect(handOverProblem(new Error("Failed", { cause: failure }), "Film").kind).toBe("unreachable");
   });
 
   test("stops looking for an added torrent when the client goes silent after taking it", async () => {
-    const adapter = adapterOn(
-      silentFetch({ "auth/login": signedIn, "torrents/add": () => new Response("Ok.") }),
-    );
+    const adapter = adapterOn(silentFetch({ "auth/login": signedIn, "torrents/add": () => new Response("Ok.") }));
 
     const failure = await failureOf(
       adapter.addTorrent({
@@ -104,9 +99,7 @@ describe("a request the client never replies to", () => {
     const failure = await failureOf(adapter.addTorrent(ADD));
 
     expect(failure).not.toBeInstanceOf(ClientConnectionError);
-    expect(handOverProblem(new Error("Failed", { cause: failure }), "Film").kind).toBe(
-      "unconfirmed",
-    );
+    expect(handOverProblem(new Error("Failed", { cause: failure }), "Film").kind).toBe("unconfirmed");
   });
 
   test("waits 10 seconds, and 60 for an add", async () => {

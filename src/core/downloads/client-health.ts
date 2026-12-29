@@ -74,10 +74,7 @@ export function createClientHealth(revisionOf: (clientId: number) => number): Cl
         seen.set(clientId, {
           revision,
           failures: failures + 1,
-          firstFailure:
-            previous !== undefined && failures > 0
-              ? previous.firstFailure
-              : new Date().toISOString(),
+          firstFailure: previous !== undefined && failures > 0 ? previous.firstFailure : new Date().toISOString(),
           lastAnswer: previous?.lastAnswer ?? null,
           reason: reasonFor(error),
         });

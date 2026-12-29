@@ -60,9 +60,7 @@ function matching(entries: readonly WantedEntry[], view: WantedView): readonly W
   return entries
     .filter((entry) => view.kind === null || entry.module === view.kind)
     .filter(
-      (entry) =>
-        query === "" ||
-        `${entryName(entry)} ${entry.episode?.title ?? ""}`.toLowerCase().includes(query),
+      (entry) => query === "" || `${entryName(entry)} ${entry.episode?.title ?? ""}`.toLowerCase().includes(query),
     )
     .toSorted(view.sort === "title" ? byTitle : byDate);
 }
@@ -108,11 +106,7 @@ function notices(deps: ShellRoutesDeps, stopped: readonly StoppedSeries[]): stri
   ].join("");
 }
 
-function nothing(
-  deps: ShellRoutesDeps,
-  modules: readonly LibraryModule[],
-  stopped: readonly StoppedSeries[],
-): string {
+function nothing(deps: ShellRoutesDeps, modules: readonly LibraryModule[], stopped: readonly StoppedSeries[]): string {
   const [first] = modules;
   if (first !== undefined && !hasItems(deps.db, modules)) {
     const { basePath, addLabel } = libraryFor(first);
@@ -155,9 +149,7 @@ function wantedBody(deps: ShellRoutesDeps, params: URLSearchParams): string {
   const clients = createDownloadRepository(deps.db).listDownloadClients();
   const list = wantedList({
     view: { ...view, offset },
-    counts: new Map(
-      modules.map((module) => [module, entries.filter((entry) => entry.module === module).length]),
-    ),
+    counts: new Map(modules.map((module) => [module, entries.filter((entry) => entry.module === module).length])),
     entries: rows,
     total: found.length,
     episodeTotals: episodeTotals(found),
@@ -205,12 +197,8 @@ function selectedEntries(deps: ShellRoutesDeps, form: PostedForm): readonly Want
   if (form.get("match") === "all") {
     return matchedEntries(deps, form);
   }
-  const wanted = new Map(
-    wantedEntries(deps, enabledModules(deps)).map((entry) => [entryKey(entry), entry]),
-  );
-  return [...new Set(form.getAll("ids"))].flatMap((id) =>
-    typeof id === "string" ? (wanted.get(id) ?? []) : [],
-  );
+  const wanted = new Map(wantedEntries(deps, enabledModules(deps)).map((entry) => [entryKey(entry), entry]));
+  return [...new Set(form.getAll("ids"))].flatMap((id) => (typeof id === "string" ? (wanted.get(id) ?? []) : []));
 }
 
 /** One press per item: the selected episodes of a series are searched together. */
@@ -255,17 +243,14 @@ async function searchSelectedRows(
   if (entries.length === 0) {
     return redirectWithFlash(back, { type: "info", message: "Nothing was selected." });
   }
-  const { type, message, action, unreached } = await searchSelected(
-    search,
-    pressesOf(search, entries),
-    { keptSelected: !all },
-  );
+  const { type, message, action, unreached } = await searchSelected(search, pressesOf(search, entries), {
+    keptSelected: !all,
+  });
   deps.logger.info("wanted items searched", { selected: entries.length, message });
   // Rows nobody ticked are not handed back ticked.
   const again = (all ? [] : entries).filter(({ itemId, episode }) =>
     unreached.some(
-      ({ item, episodeIds }) =>
-        item.id === itemId && (episode === null || episodeIds?.has(episode.id) === true),
+      ({ item, episodeIds }) => item.id === itemId && (episode === null || episodeIds?.has(episode.id) === true),
     ),
   );
   return redirectWithFlash(
@@ -307,10 +292,8 @@ export function withWantedRoutes(app: AnyElysia, deps: ShellRoutesDeps): AnyElys
       const subtitle = "Released, monitored and not on disk";
       return page(deps, body, "Wanted", "/wanted", 200, subtitle, undefined, "decides");
     })
-    .post(
-      "/wanted/unmonitor",
-      async ({ request }: { readonly request: Request }): Promise<Response> =>
-        unmonitorSelected(deps, await request.formData()),
+    .post("/wanted/unmonitor", async ({ request }: { readonly request: Request }): Promise<Response> =>
+      unmonitorSelected(deps, await request.formData()),
     )
     .post(
       "/wanted/search",

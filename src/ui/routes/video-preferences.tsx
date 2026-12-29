@@ -43,10 +43,9 @@ export function videoPreferenceFields(
     <>
       <h2 class="card__title">HDR and codec</h2>
       <p class="form__hint">
-        These decide between releases of the same quality with the same custom format score, HDR
-        first. No release is refused for them, and no file is replaced for them. Choose Dolby Vision
-        only if your screen supports it: without an HDR10 layer it shows wrong colours elsewhere.
-        SDR also stands for releases that name no HDR format.
+        These decide between releases of the same quality with the same custom format score, HDR first. No release is
+        refused for them, and no file is replaced for them. Choose Dolby Vision only if your screen supports it: without
+        an HDR10 layer it shows wrong colours elsewhere. SDR also stands for releases that name no HDR format.
       </p>
       {hdr}
       {codecs}

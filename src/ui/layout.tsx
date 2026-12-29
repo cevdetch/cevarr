@@ -29,15 +29,7 @@ export interface ShellOptions {
   readonly help?: HelpSection;
 }
 
-export type HelpSection =
-  | "setup"
-  | "decides"
-  | "queue"
-  | "importing"
-  | "books"
-  | "undo"
-  | "words"
-  | "keyboard";
+export type HelpSection = "setup" | "decides" | "queue" | "importing" | "books" | "undo" | "words" | "keyboard";
 
 type IconEntry = NavEntry & { readonly icon: string };
 
@@ -70,10 +62,7 @@ const LIBRARY_PATHS: readonly string[] = [
 
 const moduleNavigation = new WeakMap<SettingsService, readonly NavEntry[]>();
 
-export function registerModuleNavigation(
-  settings: SettingsService,
-  nav: readonly NavEntry[],
-): void {
+export function registerModuleNavigation(settings: SettingsService, nav: readonly NavEntry[]): void {
   moduleNavigation.set(settings, nav);
 }
 
@@ -122,9 +111,7 @@ function isActive(active: string, href: string): boolean {
   }
   // The two book libraries share one entry.
   const paths = href === "/books" ? [href, "/ebooks", "/audiobooks"] : [href];
-  return paths.some(
-    (path) => active === path || active.startsWith(`${path}/`) || active.startsWith(`${path}?`),
-  );
+  return paths.some((path) => active === path || active.startsWith(`${path}/`) || active.startsWith(`${path}?`));
 }
 
 function renderLink(entry: NavEntry & { readonly icon: string }, active: string): string {
@@ -341,11 +328,7 @@ export function shellPage(body: string, options: ShellOptions): string {
             <kbd class="kbd">?</kbd>
             <span>Keyboard shortcuts</span>
           </button>
-          <a
-            class="sidebar__hint"
-            href="/help"
-            aria-current={active === "/help" ? "page" : undefined}
-          >
+          <a class="sidebar__hint" href="/help" aria-current={active === "/help" ? "page" : undefined}>
             Help
           </a>
         </div>
@@ -357,13 +340,7 @@ export function shellPage(body: string, options: ShellOptions): string {
           {breadcrumb(crumb)}
           <h1 class="page-head__title">{escapeHtml(title)}</h1>
           {subtitle === undefined && help === undefined ? undefined : (
-            <p
-              class={
-                subtitle === undefined
-                  ? "page-head__subtitle page-head__subtitle--bare"
-                  : "page-head__subtitle"
-              }
-            >
+            <p class={subtitle === undefined ? "page-head__subtitle page-head__subtitle--bare" : "page-head__subtitle"}>
               {subtitle === undefined ? undefined : escapeHtml(subtitle)}{" "}
               {help === undefined ? undefined : (
                 <a class="page-head__help" href={`/help#${help}`}>
@@ -377,12 +354,7 @@ export function shellPage(body: string, options: ShellOptions): string {
         <div class="page">{body}</div>
       </main>
 
-      <dialog
-        class="shortcuts"
-        id="shortcuts-dialog"
-        data-shortcuts-dialog
-        aria-labelledby="shortcuts-title"
-      >
+      <dialog class="shortcuts" id="shortcuts-dialog" data-shortcuts-dialog aria-labelledby="shortcuts-title">
         <div class="section-head">
           <h2 class="card__title" id="shortcuts-title">
             Keyboard shortcuts
@@ -434,8 +406,8 @@ export function shellPage(body: string, options: ShellOptions): string {
         </dl>
         <div class="shortcuts__switch">
           <label class="shortcuts__label">
-            <input type="checkbox" data-shortcuts-switch aria-describedby="shortcuts-switch-hint" />{" "}
-            Use single-key shortcuts
+            <input type="checkbox" data-shortcuts-switch aria-describedby="shortcuts-switch-hint" /> Use single-key
+            shortcuts
           </label>
           <p class="form__hint" id="shortcuts-switch-hint">
             Kept in this browser. When off, only Esc still works.

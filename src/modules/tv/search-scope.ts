@@ -9,9 +9,7 @@ import { seasonCounts } from "./views";
 
 function episodeOnDisk({ files, state }: EpisodeDetail): string {
   if (files.length > 0) {
-    const described = files.map(
-      (held) => `${held.quality ?? "Quality unknown"}, ${formatBytes(held.size)}`,
-    );
+    const described = files.map((held) => `${held.quality ?? "Quality unknown"}, ${formatBytes(held.size)}`);
     return `On disk: ${described.join("; ")}.`;
   }
   if (state === "downloading") {
@@ -38,9 +36,7 @@ function seasonCrumb(itemId: number, season: SeasonDetail): Crumb {
 
 function forSeason({ library, itemId, season }: SeriesScope): SearchScope {
   const crumb = seasonCrumb(itemId, season);
-  const episodes = library
-    .findEpisodesBySeries(itemId)
-    .filter((episode) => episode.seasonId === season.id);
+  const episodes = library.findEpisodesBySeries(itemId).filter((episode) => episode.seasonId === season.id);
   return {
     field: "season",
     id: season.id,

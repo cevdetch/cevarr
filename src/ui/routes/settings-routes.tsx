@@ -20,16 +20,8 @@ import { createQbittorrentAdapter } from "../../core/downloads/qbittorrent";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createWanted } from "../../core/releases/wanted";
-import {
-  createReleasesRepository,
-  defaultProfileFor,
-  isCustomFormatCondition,
-} from "../../core/releases";
-import type {
-  CustomFormatCondition,
-  QualityProfile,
-  ReleasesRepository,
-} from "../../core/releases";
+import { createReleasesRepository, defaultProfileFor, isCustomFormatCondition } from "../../core/releases";
+import type { CustomFormatCondition, QualityProfile, ReleasesRepository } from "../../core/releases";
 import { recordBlockEvent } from "../../core/releases/block-events";
 import { blockedReleasesPath } from "./blocked-releases";
 import { asString } from "../html";
@@ -54,13 +46,7 @@ import { profileEditor } from "./profile-editor";
 import { ladderValues, moveQuality, readLadder, storedLadder } from "./quality-ladder";
 import { unmonitorTargets } from "../unmonitor-wanted";
 import { errorPage, formValue, page } from "./responses";
-import {
-  categoryField,
-  isLibraryModule,
-  LIBRARY_MODULES,
-  libraryFor,
-  NAV_ORDER_MODULES,
-} from "../../core/libraries";
+import { categoryField, isLibraryModule, LIBRARY_MODULES, libraryFor, NAV_ORDER_MODULES } from "../../core/libraries";
 
 /** The trail above a page below one settings section. */
 function settingsTrail(section: string, label: string): readonly Crumb[] {
@@ -115,9 +101,7 @@ function pathMappingFromForm(form: {
   return [{ remote, local }];
 }
 
-function conditionsFromForm(form: {
-  readonly get: (name: string) => unknown;
-}): readonly CustomFormatCondition[] {
+function conditionsFromForm(form: { readonly get: (name: string) => unknown }): readonly CustomFormatCondition[] {
   const conditions: CustomFormatCondition[] = [];
   for (let index = 0; index < 10; index += 1) {
     const field = formValue(form, `field_${String(index)}`)?.trim() ?? "";
@@ -209,14 +193,7 @@ async function switchEnabled(
 }
 
 function profileNotFound(deps: SettingsRoutesDeps): Response {
-  return errorPage(
-    deps,
-    "Quality profile not found",
-    "That profile no longer exists.",
-    404,
-    undefined,
-    "/settings",
-  );
+  return errorPage(deps, "Quality profile not found", "That profile no longer exists.", 404, undefined, "/settings");
 }
 
 /** A list button shows the form again with the list changed; anything else saves it. */
@@ -234,12 +211,7 @@ function submitProfile(
     ladder: read.ladder,
     languages: readAudioLanguages(form, profile),
     preferences: readVideoPreferences(form, profile),
-    scores: new Map(
-      formats.map((format) => [
-        format.id,
-        formValue(form, `formatScore_${String(format.id)}`) ?? "0",
-      ]),
-    ),
+    scores: new Map(formats.map((format) => [format.id, formValue(form, `formatScore_${String(format.id)}`) ?? "0"])),
   };
   const editor = (
     status: number,
@@ -275,9 +247,7 @@ function submitProfile(
     const lost = read.ladder.cutoff !== "" && result.ladder.cutoff === "";
     let cutoff: string | undefined;
     if (result.ladder.cutoff === "") {
-      cutoff = lost
-        ? `${read.ladder.cutoff} is no longer in the list. Choose where to stop upgrading.`
-        : cutoffGone;
+      cutoff = lost ? `${read.ladder.cutoff} is no longer in the list. Choose where to stop upgrading.` : cutoffGone;
     }
     return editor(200, {
       draft: { ...draft, ladder: result.ladder },
@@ -289,8 +259,7 @@ function submitProfile(
   const name = draft.name.trim();
   const errors = {
     name: name === "" ? "Enter a name." : undefined,
-    list:
-      read.problem ?? (read.ladder.rungs.length === 0 ? "Add at least one quality." : undefined),
+    list: read.problem ?? (read.ladder.rungs.length === 0 ? "Add at least one quality." : undefined),
     cutoff: read.ladder.cutoff === "" ? cutoffGone : undefined,
   };
   if (Object.values(errors).some((error) => error !== undefined)) {
@@ -769,16 +738,13 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         });
       }
     })
-    .post(
-      "/settings/download-clients/:id/enabled",
-      async ({ params, request }): Promise<Response> => {
-        const response = await switchEnabled(deps, "downloadClient", {
-          id: Number(params.id),
-          request,
-        });
-        return response;
-      },
-    )
+    .post("/settings/download-clients/:id/enabled", async ({ params, request }): Promise<Response> => {
+      const response = await switchEnabled(deps, "downloadClient", {
+        id: Number(params.id),
+        request,
+      });
+      return response;
+    })
     .post("/settings/download-clients/:id/delete", ({ params }): Response => {
       const id = Number(params.id);
       const repository = createDownloadRepository(deps.db);
@@ -789,8 +755,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           message: `"${client.name}" was not removed, because downloads in the queue or history belong to it. Keep it disabled instead.`,
         });
       }
-      const token =
-        client === null ? undefined : registerSnapshot({ kind: "downloadClient", client });
+      const token = client === null ? undefined : registerSnapshot({ kind: "downloadClient", client });
       const removed = repository.deleteDownloadClient(id);
       if (!removed) {
         return errorPage(
@@ -806,9 +771,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       return redirectWithFlash("/settings?section=download-clients", {
         type: "success",
         message: "Download client removed.",
-        ...(token === undefined
-          ? {}
-          : { action: { href: `/undo/${token}`, label: "Undo", method: "post" as const } }),
+        ...(token === undefined ? {} : { action: { href: `/undo/${token}`, label: "Undo", method: "post" as const } }),
       });
     })
     .post("/settings/root-folders", async ({ request }): Promise<Response> => {
@@ -816,12 +779,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const module = formValue(form, "module");
       const path = formValue(form, "path")?.trim() ?? "";
       if (!isLibraryModule(module) || path === "") {
-        return rejectedAdd(
-          deps,
-          "root-folders",
-          form,
-          "Choose a module and enter an absolute path.",
-        );
+        return rejectedAdd(deps, "root-folders", form, "Choose a module and enter an absolute path.");
       }
       try {
         createLibraryRepository(deps.db).addRootFolder(module, path);
@@ -898,9 +856,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           ladder: storedLadder(profile),
           languages: profile.languages,
           preferences: profile,
-          scores: new Map(
-            profile.formatScores.map((entry) => [entry.formatId, String(entry.score)]),
-          ),
+          scores: new Map(profile.formatScores.map((entry) => [entry.formatId, String(entry.score)])),
         },
       });
       const title = "Edit quality profile";
@@ -959,14 +915,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const id = Number(params.id);
       const format = createReleasesRepository(deps.db).findCustomFormat(id);
       if (format === null) {
-        return errorPage(
-          deps,
-          "Custom format not found",
-          "That format no longer exists.",
-          404,
-          undefined,
-          "/settings",
-        );
+        return errorPage(deps, "Custom format not found", "That format no longer exists.", 404, undefined, "/settings");
       }
       const body = asString(
         <div class="settings">
@@ -976,11 +925,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
               <div class="section-head">
                 <h2 class="card__title">Edit custom format</h2>
               </div>
-              <form
-                method="post"
-                action={`/settings/custom-formats/${String(format.id)}/edit`}
-                class="form form--wide"
-              >
+              <form method="post" action={`/settings/custom-formats/${String(format.id)}/edit`} class="form form--wide">
                 {customFormatFormFields(format.conditions, format.name)}
                 <div class="form__actions">
                   <button type="submit" class="button button--primary">
@@ -1003,14 +948,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const name = formValue(form, "name")?.trim() ?? "";
       const format = createReleasesRepository(deps.db).findCustomFormat(id);
       if (format === null) {
-        return errorPage(
-          deps,
-          "Custom format not found",
-          "That format no longer exists.",
-          404,
-          undefined,
-          "/settings",
-        );
+        return errorPage(deps, "Custom format not found", "That format no longer exists.", 404, undefined, "/settings");
       }
       if (name === "") {
         return page(
@@ -1045,8 +983,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const id = Number(params.id);
       const repository = createReleasesRepository(deps.db);
       const format = repository.findCustomFormat(id);
-      const token =
-        format === null ? undefined : registerSnapshot({ kind: "customFormat", format });
+      const token = format === null ? undefined : registerSnapshot({ kind: "customFormat", format });
       const removed = repository.deleteCustomFormat(id);
       if (!removed) {
         return errorPage(
@@ -1062,32 +999,16 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       return redirectWithFlash("/settings?section=custom-formats", {
         type: "success",
         message: "Custom format deleted.",
-        ...(token === undefined
-          ? {}
-          : { action: { href: `/undo/${token}`, label: "Undo", method: "post" as const } }),
+        ...(token === undefined ? {} : { action: { href: `/undo/${token}`, label: "Undo", method: "post" as const } }),
       });
     })
     .post("/settings/jobs/:name/run", async ({ params }): Promise<Response> => {
       const { name } = params;
       if (typeof name !== "string" || name.length === 0) {
-        return errorPage(
-          deps,
-          "Invalid job",
-          "A job name is required.",
-          400,
-          undefined,
-          "/settings",
-        );
+        return errorPage(deps, "Invalid job", "A job name is required.", 400, undefined, "/settings");
       }
       if (deps.jobs === undefined) {
-        return errorPage(
-          deps,
-          "Jobs unavailable",
-          "The scheduler is not configured.",
-          500,
-          undefined,
-          "/settings",
-        );
+        return errorPage(deps, "Jobs unavailable", "The scheduler is not configured.", 500, undefined, "/settings");
       }
       const label = deps.jobs.list().find((job) => job.name === name)?.label ?? name;
       try {
@@ -1180,10 +1101,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       deps.logger.info("wanted items unmonitored", { module: scope ?? "both", items, episodes });
       return redirectWithFlash(`${libraryFor(back).basePath}?filter=wanted`, {
         type: missing.length === 0 ? "info" : "success",
-        message:
-          missing.length === 0
-            ? "Nothing is wanted, so nothing was unmonitored."
-            : `Unmonitored ${counted}.`,
+        message: missing.length === 0 ? "Nothing is wanted, so nothing was unmonitored." : `Unmonitored ${counted}.`,
         ...undoAction(token),
       });
     })

@@ -11,18 +11,13 @@ export function blockedReleasesPath(page: number): string {
   return page > 1 ? `${SECTION_PATH}&page=${String(page)}` : SECTION_PATH;
 }
 
-function titleCell(
-  library: ReturnType<typeof createLibraryRepository>,
-  itemId: number | null,
-): string {
+function titleCell(library: ReturnType<typeof createLibraryRepository>, itemId: number | null): string {
   const item = itemId === null ? null : library.findItemById(itemId);
   if (item === null) {
     return "—";
   }
   const href = itemOrEpisodeHref(library, { module: item.module, itemId: item.id }, null);
-  return href === null
-    ? escapeHtml(item.title)
-    : asString(<a href={href}>{escapeHtml(item.title)}</a>);
+  return href === null ? escapeHtml(item.title) : asString(<a href={href}>{escapeHtml(item.title)}</a>);
 }
 
 function pageLinks(current: number, pages: number, total: number): string {

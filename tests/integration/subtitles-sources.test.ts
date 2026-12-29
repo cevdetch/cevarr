@@ -5,23 +5,13 @@ import { createLogger } from "../../src/core/logging";
 import type { Logger } from "../../src/core/logging";
 import type { ModuleContext } from "../../src/core/modules";
 import { SubtitleProviderError } from "../../src/modules/subtitles/provider";
-import type {
-  ProviderState,
-  SubtitleProvider,
-  SubtitleSearchRequest,
-} from "../../src/modules/subtitles/provider";
+import type { ProviderState, SubtitleProvider, SubtitleSearchRequest } from "../../src/modules/subtitles/provider";
 import { subtitlesRoutes } from "../../src/modules/subtitles/routes";
 import { createSubtitleService } from "../../src/modules/subtitles/service";
 import type { SubtitleService } from "../../src/modules/subtitles/service";
 import { SETTING_KEYS } from "../../src/modules/subtitles/settings";
 import type { SubtitleCandidate } from "../../src/modules/subtitles/types";
-import {
-  candidate,
-  createFakeProvider,
-  createSubtitleLibrary,
-  subtitleBody,
-  videoOf,
-} from "../fixtures/subtitles";
+import { candidate, createFakeProvider, createSubtitleLibrary, subtitleBody, videoOf } from "../fixtures/subtitles";
 import type { FakeProvider, SubtitleLibrary } from "../fixtures/subtitles";
 import { collectingSink, parseLogLine } from "../fixtures/logs";
 
@@ -106,10 +96,7 @@ async function boot(metadata?: MetadataProvider, logger?: Logger): Promise<App> 
     metadata,
   });
   cleanups.push(service.stop);
-  const app = subtitlesRoutes(
-    { db: library.db, settings: library.settings } as unknown as ModuleContext,
-    service,
-  );
+  const app = subtitlesRoutes({ db: library.db, settings: library.settings } as unknown as ModuleContext, service);
   async function page(url: string, form?: Record<string, string>): Promise<string> {
     const response = await app.handle(
       new Request(
@@ -120,8 +107,7 @@ async function boot(metadata?: MetadataProvider, logger?: Logger): Promise<App> 
     return response.text();
   }
   const missed = (): number =>
-    library.db.query("SELECT 1 FROM subtitle_searches WHERE last_searched_at IS NOT NULL").all()
-      .length;
+    library.db.query("SELECT 1 FROM subtitle_searches WHERE last_searched_at IS NOT NULL").all().length;
   return {
     ...library,
     account,
@@ -151,21 +137,18 @@ describe("several sources", () => {
     expect(app.account.downloads).toEqual(["1"]);
   });
 
-  test.each(["quota", "rateLimited"] as const)(
-    "a source held by %s leaves no miss",
-    async (kind) => {
-      const app = await boot();
-      app.account.results = [];
-      app.second.onSearch = (): never => {
-        throw new SubtitleProviderError(kind, "Later");
-      };
+  test.each(["quota", "rateLimited"] as const)("a source held by %s leaves no miss", async (kind) => {
+    const app = await boot();
+    app.account.results = [];
+    app.second.onSearch = (): never => {
+      throw new SubtitleProviderError(kind, "Later");
+    };
 
-      await app.service.runSearch();
+    await app.service.runSearch();
 
-      expect(app.account.searches).toHaveLength(1);
-      expect(app.missed()).toBe(0);
-    },
-  );
+    expect(app.account.searches).toHaveLength(1);
+    expect(app.missed()).toBe(0);
+  });
 
   test("a source paused out of quota before the search leaves no miss", async () => {
     const app = await boot();
@@ -311,9 +294,7 @@ describe("several sources", () => {
 
     expect(stats.searched).toBe(2);
     expect(asked).toBe(1);
-    expect(
-      lines.filter((line) => parseLogLine(line).msg === "title ids could not be looked up"),
-    ).toHaveLength(1);
+    expect(lines.filter((line) => parseLogLine(line).msg === "title ids could not be looked up")).toHaveLength(1);
 
     await app.service.manualSearch(app.videoId);
     expect(asked).toBe(2);

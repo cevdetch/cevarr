@@ -35,11 +35,7 @@ export function bookOpf(book: BookRow, title: string, authors: readonly string[]
     ...element("dc:title", title),
     ...authors.flatMap((author) => element("dc:creator", author, ' opf:role="aut"')),
     ...element("dc:language", book.language),
-    ...element(
-      "dc:identifier",
-      book.providerId,
-      ` id="book-id" opf:scheme="${escaped(book.provider.toUpperCase())}"`,
-    ),
+    ...element("dc:identifier", book.providerId, ` id="book-id" opf:scheme="${escaped(book.provider.toUpperCase())}"`),
     ...element("dc:description", book.overview),
     ...element("dc:date", book.firstPublished === null ? "" : String(book.firstPublished)),
     ...(book.seriesName === null ? [] : [meta("calibre:series", book.seriesName)]),

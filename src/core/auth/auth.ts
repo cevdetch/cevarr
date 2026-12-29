@@ -13,11 +13,7 @@ export interface AuthService {
     readonly sessionId: string;
     readonly csrfToken: string;
   }>;
-  readonly authenticate: (
-    db: Readonly<Database>,
-    username: string,
-    password: string,
-  ) => Promise<string | null>;
+  readonly authenticate: (db: Readonly<Database>, username: string, password: string) => Promise<string | null>;
   readonly createSession: (
     db: Database,
     userId: string,
@@ -87,11 +83,7 @@ export function createAuthService(): AuthService {
       return { userId, ...session };
     },
 
-    async authenticate(
-      db: Readonly<Database>,
-      username: string,
-      password: string,
-    ): Promise<string | null> {
+    async authenticate(db: Readonly<Database>, username: string, password: string): Promise<string | null> {
       const row = db
         .query<{ id: string; password_hash: string }, [string]>(
           "SELECT id, password_hash FROM users WHERE username = ?",
@@ -172,9 +164,7 @@ export function createAuthService(): AuthService {
     },
 
     deleteExpiredSessions(db: Database): number {
-      const result = db
-        .prepare("DELETE FROM sessions WHERE expires_at < ?")
-        .run(new Date().toISOString());
+      const result = db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(new Date().toISOString());
       return result.changes ?? 0;
     },
   };

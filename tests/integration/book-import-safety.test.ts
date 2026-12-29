@@ -1,37 +1,15 @@
 /* eslint-disable import/max-dependencies -- the test reaches into the services under test */
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import {
-  APP_SETTINGS,
-  createDownloadService,
-  createReleasesRepository,
-  createSettingsService,
-} from "../../src/core";
+import { APP_SETTINGS, createDownloadService, createReleasesRepository, createSettingsService } from "../../src/core";
 import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { createLogger } from "../../src/core/logging";
 import { matchBookRelease } from "../../src/core/releases/books";
 import { importPages } from "../../src/ui/item-pages";
 import { flac, m4a } from "../fixtures/audio";
 import { epub, mobi, pdf } from "../fixtures/book-files";
-import {
-  AUTHOR,
-  closeDatabases,
-  FOLDER,
-  JPEG,
-  LONG,
-  OWN,
-  setup,
-  TITLE,
-} from "../fixtures/book-library";
+import { AUTHOR, closeDatabases, FOLDER, JPEG, LONG, OWN, setup, TITLE } from "../fixtures/book-library";
 import type { Files } from "../fixtures/book-library";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { discardLogLine } from "../fixtures/logs";
@@ -160,10 +138,7 @@ describe("hostile text", () => {
   });
 
   test.each<readonly [string, Files]>([
-    [
-      "encryption entries",
-      { "a.epub": epub({ ...OWN, encryption: ["<EncryptionMethod ".repeat(20_000)] }) },
-    ],
+    ["encryption entries", { "a.epub": epub({ ...OWN, encryption: ["<EncryptionMethod ".repeat(20_000)] }) }],
     ["a title of dots", { "a.epub": epub({ ...OWN, title: `${dots}x` }) }],
     ["a title of spaces", { "a.epub": epub({ ...OWN, title: `a${spaces}x` }) }],
     ["a long author", { "a.epub": epub({ ...OWN, authors: ["Ali ".repeat(50_000)] }) }],
@@ -222,10 +197,7 @@ describe("folders books could share", () => {
 
   test("without a year it waits and says why", async () => {
     const t = await setup();
-    await t.importOf(
-      { "a.epub": epub() },
-      { item: t.addItem({ title: "Messiah", series: SERIES }) },
-    );
+    await t.importOf({ "a.epub": epub() }, { item: t.addItem({ title: "Messiah", series: SERIES }) });
     const alone = t.addItem({ title: "Dune", firstPublished: null });
 
     await expect(t.importOf({ "a.epub": epub() }, { item: alone })).rejects.toThrow("year");
@@ -324,9 +296,7 @@ describe("protected audio", () => {
     const t = await setup(audiobook);
     for (const name of ["a.m4b", "a.m4a", "a.mp3"]) {
       // eslint-disable-next-line eslint/no-await-in-loop -- one after the other
-      await expect(t.importOf({ [name]: m4a(700, codec) }, { confirmed: true })).rejects.toThrow(
-        "DRM",
-      );
+      await expect(t.importOf({ [name]: m4a(700, codec) }, { confirmed: true })).rejects.toThrow("DRM");
     }
     expect(readdirSync(t.root)).toEqual([]);
   });

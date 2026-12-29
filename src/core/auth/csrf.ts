@@ -16,10 +16,7 @@ export function csrfFieldName(): string {
   return CSRF_FIELD;
 }
 
-export function validateCsrfToken(
-  expected: string | undefined,
-  actual: string | undefined,
-): boolean {
+export function validateCsrfToken(expected: string | undefined, actual: string | undefined): boolean {
   if (expected === undefined || actual === undefined) {
     return false;
   }

@@ -133,11 +133,7 @@ describe("the video a file belongs to", () => {
 
 describe("what is not read", () => {
   test("samples and extras", () => {
-    const folder = download([
-      "Sample/English.srt",
-      "Featurettes/English.srt",
-      `${MOVIE}.sample.en.srt`,
-    ]);
+    const folder = download(["Sample/English.srt", "Featurettes/English.srt", `${MOVIE}.sample.en.srt`]);
 
     expect(read(folder)).toEqual([]);
   });

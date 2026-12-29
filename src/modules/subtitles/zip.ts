@@ -18,9 +18,7 @@ export type ZipSubtitle =
 
 function isSubtitle({ name }: ZipEntry): boolean {
   const parts = name.split(/[/\\]/u);
-  return (
-    /\.srt$/iu.test(name) && !parts.includes("__MACOSX") && parts.at(-1)?.startsWith(".") !== true
-  );
+  return /\.srt$/iu.test(name) && !parts.includes("__MACOSX") && parts.at(-1)?.startsWith(".") !== true;
 }
 
 function namedIn({ name }: ZipEntry): ReturnType<typeof namedEpisodes> {
@@ -37,8 +35,7 @@ function isEpisode(entry: ZipEntry, { season, episode }: WantedEpisode): boolean
 function isAnother(entry: ZipEntry, { season, episode }: WantedEpisode): boolean {
   const named = namedIn(entry);
   return (
-    named !== null &&
-    (named.season !== season || (named.episodes.length > 0 && !named.episodes.includes(episode)))
+    named !== null && (named.season !== season || (named.episodes.length > 0 && !named.episodes.includes(episode)))
   );
 }
 

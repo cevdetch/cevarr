@@ -19,13 +19,7 @@ import { qualityName } from "../../core/releases/known-qualities";
 import type { QualityProfile } from "../../core/releases/types";
 import { blockedReleasesTable } from "./blocked-releases";
 import { asString, badge, emptyState, escapeHtml, formatDateTime } from "../html";
-import {
-  categoryField,
-  isLibraryModule,
-  LIBRARY_MODULES,
-  libraryFor,
-  NAV_ORDER_MODULES,
-} from "../../core/libraries";
+import { categoryField, isLibraryModule, LIBRARY_MODULES, libraryFor, NAV_ORDER_MODULES } from "../../core/libraries";
 import { metadataLanguageForm } from "./metadata-language";
 import { accountSettings } from "./account-settings";
 import { backupSettings } from "./backup-settings";
@@ -33,9 +27,7 @@ import { bookSettings } from "./book-settings";
 import { jackettSettings } from "./jackett-settings";
 
 /** One field per library for the category its downloads get. */
-function categoryFields(
-  current: readonly { readonly module: string; readonly category: string }[],
-): string {
+function categoryFields(current: readonly { readonly module: string; readonly category: string }[]): string {
   return LIBRARY_MODULES.map((module) => {
     const { downloadCategory, downloadCategoryLabel } = libraryFor(module);
     const id = `download-client-category-${module}`;
@@ -102,9 +94,10 @@ function groupedSections(): readonly {
   readonly label: string;
   readonly group: string;
 }[] {
-  const groups: Readonly<
-    Record<string, readonly { readonly id: string; readonly label: string }[]>
-  > = Object.groupBy(SECTIONS, (section) => section.group);
+  const groups: Readonly<Record<string, readonly { readonly id: string; readonly label: string }[]>> = Object.groupBy(
+    SECTIONS,
+    (section) => section.group,
+  );
   const items: { readonly id: string; readonly label: string; readonly group: string }[] = [];
   for (const [group, sections] of Object.entries(groups)) {
     for (const section of sections) {
@@ -123,11 +116,7 @@ export function sectionNav(active: SectionId): string {
         asString(
           <div class="settings__group">
             <p class="settings__group__label">{escapeHtml(group)}</p>
-            <ul
-              class="settings__list"
-              id={`settings-group-${group}`}
-              aria-labelledby={`settings-group-${group}`}
-            >
+            <ul class="settings__list" id={`settings-group-${group}`} aria-labelledby={`settings-group-${group}`}>
               {items
                 .filter((item) => item.group === group)
                 .map((item) =>
@@ -170,16 +159,8 @@ function generalSettings(settings: SettingsService): string {
           <label class="form__label" for="general-timezone">
             Timezone
           </label>
-          <input
-            id="general-timezone"
-            name="general.timezone"
-            class="form__control"
-            value={timezone}
-            required
-          />
-          <p class="form__hint">
-            IANA name used for calendar boundaries and scheduled jobs, e.g. Europe/Berlin.
-          </p>
+          <input id="general-timezone" name="general.timezone" class="form__control" value={timezone} required />
+          <p class="form__hint">IANA name used for calendar boundaries and scheduled jobs, e.g. Europe/Berlin.</p>
         </div>
         <div class="form__actions">
           <button type="submit" class="button button--primary">
@@ -191,10 +172,7 @@ function generalSettings(settings: SettingsService): string {
   );
 }
 
-function metadataSettings(
-  settings: SettingsService,
-  modules: readonly ModuleManifest[] = [],
-): string {
+function metadataSettings(settings: SettingsService, modules: readonly ModuleManifest[] = []): string {
   const masked = settings.mask("metadata.tmdbApiKey");
   return asString(
     <article class="card">
@@ -229,19 +207,13 @@ function metadataSettings(
             autocomplete="off"
             placeholder="Paste a v3 API key"
           />
-          <p class="form__hint">
-            Leave blank to keep the current key. Get a key from themoviedb.org.
-          </p>
+          <p class="form__hint">Leave blank to keep the current key. Get a key from themoviedb.org.</p>
         </div>
         <div class="form__actions">
           <button type="submit" class="button button--primary">
             Save key
           </button>
-          <a
-            class="button button--ghost"
-            href="https://www.themoviedb.org/settings/api"
-            rel="noreferrer noopener"
-          >
+          <a class="button button--ghost" href="https://www.themoviedb.org/settings/api" rel="noreferrer noopener">
             Get a key
           </a>
         </div>
@@ -249,8 +221,8 @@ function metadataSettings(
       {metadataLanguageForm(settings)}
       <h3 class="card__title mt-4">TheTVDB (numbering overlay)</h3>
       <p class="text-muted">
-        Optional. When set, Cevarr maps TheTVDB episode numbering onto your TMDB library so releases
-        named with TVDB numbers land on the right episodes. It needs an{" "}
+        Optional. When set, Cevarr maps TheTVDB episode numbering onto your TMDB library so releases named with TVDB
+        numbers land on the right episodes. It needs an{" "}
         <a href="https://thetvdb.com/api-information" rel="noreferrer noopener">
           API key
         </a>{" "}
@@ -258,9 +230,8 @@ function metadataSettings(
         <a href="https://thetvdb.com/subscribe" rel="noreferrer noopener">
           TheTVDB subscription
         </a>
-        , which is paid yearly or earned by adding data there. Maps are fetched when a series is
-        added or refreshed; new series pick them up automatically, existing ones on their next
-        metadata refresh.
+        , which is paid yearly or earned by adding data there. Maps are fetched when a series is added or refreshed; new
+        series pick them up automatically, existing ones on their next metadata refresh.
       </p>
       <form method="post" action="/settings" class="form mt-4">
         <input type="hidden" name="key" value="metadata.tvdbApiKey" />
@@ -336,8 +307,8 @@ function metadataSettings(
       </form>
       <h3 class="card__title mt-4">MusicBrainz (music)</h3>
       <p class="text-muted">
-        MusicBrainz needs no key. It asks applications for a way to reach their maintainer; leave
-        this empty and Cevarr sends only its own name and version.
+        MusicBrainz needs no key. It asks applications for a way to reach their maintainer; leave this empty and Cevarr
+        sends only its own name and version.
       </p>
       <form method="post" action="/settings" class="form mt-4">
         <input type="hidden" name="key" value="metadata.musicbrainzContact" />
@@ -353,9 +324,7 @@ function metadataSettings(
             value={escapeHtml(readCoreSettings(settings).musicbrainzContact)}
             placeholder="Nothing is sent"
           />
-          <p class="form__hint">
-            A web address or an e-mail address. It is sent with every request.
-          </p>
+          <p class="form__hint">A web address or an e-mail address. It is sent with every request.</p>
         </div>
         <div class="form__actions">
           <button type="submit" class="button button--primary">
@@ -443,34 +412,21 @@ function indexersSettings(options: {
       asString(
         <tr>
           <td>
-            <span class="table__mono">{String(indexer.id)}</span>{" "}
-            <strong>{escapeHtml(indexer.name)}</strong>
+            <span class="table__mono">{String(indexer.id)}</span> <strong>{escapeHtml(indexer.name)}</strong>
             <span class="table__sub table__mono table__break">{escapeHtml(indexer.url)}</span>
           </td>
-          <td>
-            {badge(
-              indexer.enabled ? "available" : "skipped",
-              indexer.enabled ? "enabled" : "disabled",
-            )}
-          </td>
+          <td>{badge(indexer.enabled ? "available" : "skipped", indexer.enabled ? "enabled" : "disabled")}</td>
           <td>{escapeHtml(scopeLabel(indexer.mediaScope))}</td>
           <td>{String(indexer.priority)}</td>
           <td>
             {testStatus(indexer.lastTestOk)}
             {indexer.lastTestedAt === null
               ? undefined
-              : asString(
-                  <span class="table__sub">
-                    {escapeHtml(formatDateTime(indexer.lastTestedAt, timezone))}
-                  </span>,
-                )}
+              : asString(<span class="table__sub">{escapeHtml(formatDateTime(indexer.lastTestedAt, timezone))}</span>)}
           </td>
           <td class="table__actions">
             <div class="flex gap-2 flex-wrap">
-              <a
-                class="button button--small"
-                href={`/settings/indexers/${String(indexer.id)}/edit`}
-              >
+              <a class="button button--small" href={`/settings/indexers/${String(indexer.id)}/edit`}>
                 Edit
               </a>
               {enabledButton(`/settings/indexers/${String(indexer.id)}/enabled`, indexer.enabled)}
@@ -501,9 +457,8 @@ function indexersSettings(options: {
         <h2 class="card__title">Indexers</h2>
       </div>
       <p class="text-muted">
-        Torznab indexers supply release candidates. Scope limits which library an indexer is
-        searched for. Priority breaks ties when several indexers return the same release; the higher
-        number wins.
+        Torznab indexers supply release candidates. Scope limits which library an indexer is searched for. Priority
+        breaks ties when several indexers return the same release; the higher number wins.
       </p>
       <div class="table-wrap">
         <table class="table mt-4">
@@ -567,13 +522,7 @@ function indexersSettings(options: {
               <label class="form__label" for="indexer-api-key">
                 API key
               </label>
-              <input
-                id="indexer-api-key"
-                name="apiKey"
-                class="form__control"
-                type="password"
-                autocomplete="off"
-              />
+              <input id="indexer-api-key" name="apiKey" class="form__control" type="password" autocomplete="off" />
             </div>
             <div class="form__field">
               <label class="form__label" for="indexer-scope">
@@ -603,9 +552,7 @@ function indexersSettings(options: {
                 max="100"
                 value={attempt === undefined ? "0" : typed(attempt, "priority")}
               />
-              <p class="form__hint">
-                Higher numbers win ties. Leave at zero unless you run several indexers.
-              </p>
+              <p class="form__hint">Higher numbers win ties. Leave at zero unless you run several indexers.</p>
             </div>
             <div class="form__actions">
               <button type="submit" class="button button--primary">
@@ -629,8 +576,7 @@ function downloadClientsSettings(
   const repository = createDownloadRepository(db);
   const { timezone } = readCoreSettings(settings);
   const clients = repository.listDownloadClients();
-  const { autoImport, defaultClientId, delayMinutes, removeTorrentAfterImport } =
-    readCoreSettings(settings);
+  const { autoImport, defaultClientId, delayMinutes, removeTorrentAfterImport } = readCoreSettings(settings);
   const rows = clients
     .map((client) => {
       const isDefault = defaultClientId === client.id;
@@ -639,8 +585,7 @@ function downloadClientsSettings(
           .map((entry) => `${entry.module}: ${entry.category}`)
           .filter((entry) => !entry.endsWith(": "))
           .join(", ") || "module name";
-      const mapping =
-        client.pathMapping.map((entry) => `${entry.remote} → ${entry.local}`).join(", ") || "none";
+      const mapping = client.pathMapping.map((entry) => `${entry.remote} → ${entry.local}`).join(", ") || "none";
       const trouble = silent.find((entry) => entry.id === client.id);
       return asString(
         <tr>
@@ -655,36 +600,24 @@ function downloadClientsSettings(
           </td>
           <td>{isDefault ? badge("available", "default") : undefined}</td>
           <td>
-            {badge(
-              client.enabled ? "available" : "skipped",
-              client.enabled ? "enabled" : "disabled",
-            )}
+            {badge(client.enabled ? "available" : "skipped", client.enabled ? "enabled" : "disabled")}
             {trouble === undefined ? undefined : (
               <span class="table__sub">{escapeHtml(silentClientWords(trouble, timezone))}</span>
             )}
           </td>
           <td class="table__actions">
             <div class="flex gap-2 flex-wrap">
-              <a
-                class="button button--small"
-                href={`/settings/download-clients/${String(client.id)}/edit`}
-              >
+              <a class="button button--small" href={`/settings/download-clients/${String(client.id)}/edit`}>
                 Edit
               </a>
               {isDefault ? undefined : (
-                <form
-                  method="post"
-                  action={`/settings/download-clients/${String(client.id)}/default`}
-                >
+                <form method="post" action={`/settings/download-clients/${String(client.id)}/default`}>
                   <button type="submit" class="button button--small">
                     Make default
                   </button>
                 </form>
               )}
-              {enabledButton(
-                `/settings/download-clients/${String(client.id)}/enabled`,
-                client.enabled,
-              )}
+              {enabledButton(`/settings/download-clients/${String(client.id)}/enabled`, client.enabled)}
               <form method="post" action={`/settings/download-clients/${String(client.id)}/test`}>
                 <button type="submit" class="button button--small">
                   Test
@@ -712,9 +645,8 @@ function downloadClientsSettings(
         <h2 class="card__title">Download clients</h2>
       </div>
       <p class="text-muted">
-        Cevarr sends accepted releases to qBittorrent. Set the category per module so the client can
-        label downloads, and map its remote download path to a path this machine can read for
-        automatic import.
+        Cevarr sends accepted releases to qBittorrent. Set the category per module so the client can label downloads,
+        and map its remote download path to a path this machine can read for automatic import.
       </p>
       <div class="table-wrap">
         <table class="table mt-4">
@@ -851,8 +783,7 @@ function downloadClientsSettings(
             <span>Import completed downloads automatically</span>
           </label>
           <p class="form__hint">
-            Uses the path mapping of the client to find finished files, then imports them into the
-            library.
+            Uses the path mapping of the client to find finished files, then imports them into the library.
           </p>
         </div>
         <div class="form__field">
@@ -866,8 +797,8 @@ function downloadClientsSettings(
             <span>Remove torrent after import</span>
           </label>
           <p class="form__hint">
-            Off by default. After a successful import the torrent's files are unlinked and the
-            torrent is removed from qBittorrent, which stops seeding.
+            Off by default. After a successful import the torrent's files are unlinked and the torrent is removed from
+            qBittorrent, which stops seeding.
           </p>
         </div>
         <div class="form__field">
@@ -884,9 +815,9 @@ function downloadClientsSettings(
             value={String(delayMinutes)}
           />
           <p class="form__hint">
-            0 = no wait. Wait for below-cutoff releases whose quality rung has no delay of its own
-            in its quality profile. With no file and nothing at the cutoff, a release below it is
-            grabbed once it has been available this long.
+            0 = no wait. Wait for below-cutoff releases whose quality rung has no delay of its own in its quality
+            profile. With no file and nothing at the cutoff, a release below it is grabbed once it has been available
+            this long.
           </p>
         </div>
         <div class="form__actions">
@@ -924,11 +855,7 @@ export function downloadClientEditPage(options: {
           {escapeHtml(error)}
         </p>
       )}
-      <form
-        method="post"
-        action={`/settings/download-clients/${String(client.id)}/edit`}
-        class="form form--wide mt-4"
-      >
+      <form method="post" action={`/settings/download-clients/${String(client.id)}/edit`} class="form form--wide mt-4">
         <div class="form__field">
           <label class="form__label" for="download-client-name">
             Name
@@ -1056,11 +983,7 @@ export function indexerEditPage(options: {
           {escapeHtml(error)}
         </p>
       )}
-      <form
-        method="post"
-        action={`/settings/indexers/${String(indexer.id)}/edit`}
-        class="form form--wide mt-4"
-      >
+      <form method="post" action={`/settings/indexers/${String(indexer.id)}/edit`} class="form form--wide mt-4">
         <div class="form__field">
           <label class="form__label" for="indexer-name">
             Name
@@ -1133,18 +1056,11 @@ export function indexerEditPage(options: {
             max="100"
             value={String(indexer.priority)}
           />
-          <p class="form__hint">
-            Higher numbers win ties. Leave at zero unless you run several indexers.
-          </p>
+          <p class="form__hint">Higher numbers win ties. Leave at zero unless you run several indexers.</p>
         </div>
         <div class="form__field">
           <label class="checkbox" for="indexer-enabled">
-            <input
-              id="indexer-enabled"
-              name="enabled"
-              type="checkbox"
-              checked={indexer.enabled ? true : undefined}
-            />
+            <input id="indexer-enabled" name="enabled" type="checkbox" checked={indexer.enabled ? true : undefined} />
             <span>Enabled</span>
           </label>
         </div>
@@ -1181,10 +1097,7 @@ function qualityProfilesSettings(db: Database, attempt?: AddAttempt): string {
           <td>{escapeHtml(cutoffName(profile))}</td>
           <td class="table__actions">
             <div class="flex gap-2">
-              <a
-                class="button button--small"
-                href={`/settings/quality-profiles/${String(profile.id)}`}
-              >
+              <a class="button button--small" href={`/settings/quality-profiles/${String(profile.id)}`}>
                 Edit
               </a>
               <form
@@ -1209,9 +1122,9 @@ function qualityProfilesSettings(db: Database, attempt?: AddAttempt): string {
         <h2 class="card__title">Quality profiles</h2>
       </div>
       <p class="text-muted">
-        A profile is an ordered ladder of qualities plus the audio languages to look for. The
-        quality cutoff stops upgrades once a file reaches that quality. A release below it is
-        grabbed on its own only when there is no file, after its delay if it has one.
+        A profile is an ordered ladder of qualities plus the audio languages to look for. The quality cutoff stops
+        upgrades once a file reaches that quality. A release below it is grabbed on its own only when there is no file,
+        after its delay if it has one.
       </p>
       <div class="table-wrap">
         <table class="table mt-4">
@@ -1260,12 +1173,7 @@ function qualityProfilesSettings(db: Database, attempt?: AddAttempt): string {
               <label class="form__label" for="quality-profile-media-type">
                 Media type
               </label>
-              <select
-                id="quality-profile-media-type"
-                name="mediaType"
-                class="form__control"
-                required
-              >
+              <select id="quality-profile-media-type" name="mediaType" class="form__control" required>
                 {LIBRARY_MODULES.map((module) =>
                   asString(
                     <option value={module} selected={attempt?.values.mediaType === module}>
@@ -1355,12 +1263,7 @@ function customFormatConditionRow(row: CustomFormatFormRow, index: number): stri
         </select>
       </td>
       <td>
-        <input
-          name={`value_${String(index)}`}
-          class="form__control"
-          value={row.value}
-          placeholder="e.g. BluRay"
-        />
+        <input name={`value_${String(index)}`} class="form__control" value={row.value} placeholder="e.g. BluRay" />
       </td>
     </tr>,
   );
@@ -1379,10 +1282,7 @@ function attemptedConditions(attempt: AddAttempt | undefined): CustomFormatFormR
 }
 
 /** Name + condition rows shared by the create form and the edit page. Always padded so blank rows are available for new conditions. */
-export function customFormatFormFields(
-  rows: readonly CustomFormatFormRow[],
-  name: string | null,
-): string {
+export function customFormatFormFields(rows: readonly CustomFormatFormRow[], name: string | null): string {
   const padded: CustomFormatFormRow[] = [...rows];
   while (padded.length < 4) {
     padded.push({ field: "", operator: "is", value: "" });
@@ -1436,18 +1336,13 @@ function customFormatsSettings(db: Database, attempt?: AddAttempt): string {
               ? asString(<span class="text-muted">no conditions</span>)
               : format.conditions
                   .map((condition) =>
-                    escapeHtml(
-                      describeCondition(condition.field, condition.operator, condition.value),
-                    ),
+                    escapeHtml(describeCondition(condition.field, condition.operator, condition.value)),
                   )
                   .join(" AND ")}
           </td>
           <td class="table__actions">
             <div class="flex gap-2">
-              <a
-                class="button button--small"
-                href={`/settings/custom-formats/${String(format.id)}/edit`}
-              >
+              <a class="button button--small" href={`/settings/custom-formats/${String(format.id)}/edit`}>
                 Edit
               </a>
               <form
@@ -1472,9 +1367,9 @@ function customFormatsSettings(db: Database, attempt?: AddAttempt): string {
         <h2 class="card__title">Custom formats</h2>
       </div>
       <p class="text-muted">
-        A custom format is a set of conditions on a release (source, codec, HDR, proper, …). Assign
-        it a score on a quality profile: releases matching the format get that score added, and
-        higher scores rank first between releases of equal quality.
+        A custom format is a set of conditions on a release (source, codec, HDR, proper, …). Assign it a score on a
+        quality profile: releases matching the format get that score added, and higher scores rank first between
+        releases of equal quality.
       </p>
       <div class="table-wrap">
         <table class="table mt-4">
@@ -1527,11 +1422,7 @@ function rootFoldersSettings(db: Database, attempt?: AddAttempt): string {
           <td>
             <span class="table__mono">{String(folder.id)}</span>
           </td>
-          <td>
-            {escapeHtml(
-              isLibraryModule(folder.module) ? libraryFor(folder.module).longLabel : "TV",
-            )}
-          </td>
+          <td>{escapeHtml(isLibraryModule(folder.module) ? libraryFor(folder.module).longLabel : "TV")}</td>
           <td class="table__mono">
             <div class="table__long">{escapeHtml(folder.path)}</div>
           </td>
@@ -1557,8 +1448,8 @@ function rootFoldersSettings(db: Database, attempt?: AddAttempt): string {
         <h2 class="card__title">Root folders</h2>
       </div>
       <p class="text-muted">
-        Root folders are the top-level directories Cevarr scans and imports into. Add one per
-        module, or several when your library spans disks.
+        Root folders are the top-level directories Cevarr scans and imports into. Add one per module, or several when
+        your library spans disks.
       </p>
       <div class="table-wrap">
         <table class="table mt-4">
@@ -1672,20 +1563,14 @@ export function jobsSettings(jobs?: JobsBridge, timezone = "UTC"): string {
             ) : (
               <>
                 {badge(last.status)}
-                <span class="table__sub">
-                  {escapeHtml(formatDateTime(last.startedAt, timezone))}
-                </span>
+                <span class="table__sub">{escapeHtml(formatDateTime(last.startedAt, timezone))}</span>
               </>
             )}
           </td>
           <td>{running ? badge("running") : badge("idle")}</td>
           <td class="table__actions">
             <form method="post" action={`/settings/jobs/${job.name}/run`}>
-              <button
-                type="submit"
-                class="button button--small button--ghost"
-                disabled={running ? true : undefined}
-              >
+              <button type="submit" class="button button--small button--ghost" disabled={running ? true : undefined}>
                 Run now
               </button>
             </form>
@@ -1717,8 +1602,8 @@ export function jobsSettings(jobs?: JobsBridge, timezone = "UTC"): string {
         <h2 class="card__title">Jobs</h2>
       </div>
       <p class="text-muted">
-        Scheduled jobs keep your library current. Run a job manually from here, or review recent
-        runs to check for failures. Of the successes a job had in a row, only the newest is listed.
+        Scheduled jobs keep your library current. Run a job manually from here, or review recent runs to check for
+        failures. Of the successes a job had in a row, only the newest is listed.
       </p>
       <div class="table-wrap">
         <table class="table mt-4">
@@ -1780,8 +1665,8 @@ function blocklistSettings(db: Database, timezone: string, page = 1): string {
           <h2 class="card__title">Blocked releases</h2>
         </div>
         <p class="text-muted">
-          Cevarr does not grab these. A failed download blocks its release, and you can block one
-          when you remove it from the queue. Unblock a release to let Cevarr try it again.
+          Cevarr does not grab these. A failed download blocks its release, and you can block one when you remove it
+          from the queue. Unblock a release to let Cevarr try it again.
         </p>
         <form
           method="post"
@@ -1841,8 +1726,7 @@ function modulesSettings(
                   <div>
                     <p class="list__title">{escapeHtml(manifest.name)}</p>
                     <span class="list__meta">{escapeHtml(manifest.id)}</span>
-                    {manifest.requires === undefined ||
-                    manifest.requires.length === 0 ? undefined : (
+                    {manifest.requires === undefined || manifest.requires.length === 0 ? undefined : (
                       <span class="table__sub">
                         Requires: {manifest.requires.map((id) => escapeHtml(id)).join(", ")}
                       </span>
@@ -1861,9 +1745,8 @@ function modulesSettings(
         <h2 class="card__title">Modules</h2>
       </div>
       <p class="text-muted">
-        Modules are chosen when Cevarr is installed. Activation is applied at boot, so changing it
-        requires editing <code>{from.modulesSetBy ?? "cevarr.config.json"}</code> and restarting
-        Cevarr.
+        Modules are chosen when Cevarr is installed. Activation is applied at boot, so changing it requires editing{" "}
+        <code>{from.modulesSetBy ?? "cevarr.config.json"}</code> and restarting Cevarr.
       </p>
       {profiles === null ? undefined : composeLineNote(profiles)}
       <h3 class="card__title mt-4">Active modules</h3>
@@ -1879,22 +1762,14 @@ export function aboutSettings(settings: SettingsService): string {
         <h2 class="card__title">About / credits</h2>
       </div>
       <p>
-        Cevarr is a self-hosted media library. It watches your series and movies, searches indexers,
-        sends releases to a download client, and files the results into your library.
+        Cevarr is a self-hosted media library. It watches your series and movies, searches indexers, sends releases to a
+        download client, and files the results into your library.
       </p>
       <h3 class="card__title mt-4">Metadata</h3>
       <p>
-        <img
-          class="credits__logo"
-          src="/img/tmdb.svg"
-          alt="The Movie Database (TMDB)"
-          width="489"
-          height="35"
-        />
+        <img class="credits__logo" src="/img/tmdb.svg" alt="The Movie Database (TMDB)" width="489" height="35" />
       </p>
-      <p class="text-muted">
-        Metadata and artwork of movies and series come from TMDB. {TMDB_NOTICE}
-      </p>
+      <p class="text-muted">Metadata and artwork of movies and series come from TMDB. {TMDB_NOTICE}</p>
       <p>
         <a href="https://www.themoviedb.org/" rel="noreferrer noopener">
           themoviedb.org
@@ -1909,9 +1784,7 @@ export function aboutSettings(settings: SettingsService): string {
       {openSubtitlesCredit()}
       <div class="facts mt-4">
         <span class="facts__label">TMDB key</span>
-        <span class="facts__value mono">
-          {escapeHtml(settings.mask("metadata.tmdbApiKey") ?? "Not configured")}
-        </span>
+        <span class="facts__value mono">{escapeHtml(settings.mask("metadata.tmdbApiKey") ?? "Not configured")}</span>
         <span class="facts__label">Interface</span>
         <span class="facts__value">Server-rendered HTML, vanilla CSS and JavaScript</span>
         <span class="facts__label">Storage</span>
@@ -1970,11 +1843,7 @@ function settingsSection(options: {
       return jobsSettings(options.jobs, readCoreSettings(options.settings).timezone);
     }
     case "blocklist": {
-      return blocklistSettings(
-        options.db,
-        readCoreSettings(options.settings).timezone,
-        options.page,
-      );
+      return blocklistSettings(options.db, readCoreSettings(options.settings).timezone, options.page);
     }
     case "modules": {
       return modulesSettings(options.modules, options);

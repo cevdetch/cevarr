@@ -2,10 +2,7 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { createLogger } from "../../../src/core/logging";
 import { languageMeets } from "../../../src/core/languages";
 import { SUBTITLE_LANGUAGES } from "../../../src/modules/subtitles/languages";
-import type {
-  SubtitleProvider,
-  SubtitleSearchRequest,
-} from "../../../src/modules/subtitles/provider";
+import type { SubtitleProvider, SubtitleSearchRequest } from "../../../src/modules/subtitles/provider";
 import { createSubf2mClient } from "../../../src/modules/subtitles/subf2m";
 import { discardLogLine } from "../../fixtures/logs";
 import { subtitlePage } from "../../fixtures/subf2m";
@@ -136,11 +133,7 @@ describe("Subf2m search", () => {
 
     const found = await client().search({ ...MOVIE, title: "Dune: Part One" });
 
-    expect(paths()).toEqual([
-      "dune-part-one-2021/turkish",
-      "dune-part-one/turkish",
-      "dune-2021/turkish",
-    ]);
+    expect(paths()).toEqual(["dune-part-one-2021/turkish", "dune-part-one/turkish", "dune-2021/turkish"]);
     expect(found).toHaveLength(1);
   });
 
@@ -174,12 +167,7 @@ describe("Subf2m search", () => {
 
     expect(first?.map((candidate) => candidate.fileId)).toEqual(["dune-2021/english/1"]);
     expect(second).toEqual(first);
-    expect(paths()).toEqual([
-      "dune-2021/arabic",
-      "dune-2021/english",
-      "dune-2021/turkish",
-      "dune-2021/english",
-    ]);
+    expect(paths()).toEqual(["dune-2021/arabic", "dune-2021/english", "dune-2021/turkish", "dune-2021/english"]);
   });
 
   test("remembers for a day that a title has no page", async () => {
@@ -221,9 +209,7 @@ describe("Subf2m search", () => {
     ["zh-tw", ["chinese-bg-code"]],
     ["fa", ["farsi_persian"]],
   ])("asks for %s on %p", async (language, pages) => {
-    serve(
-      Object.fromEntries(pages.map((page) => [`dune-2021/${page}`, [{ id: 1, releases: [] }]])),
-    );
+    serve(Object.fromEntries(pages.map((page) => [`dune-2021/${page}`, [{ id: 1, releases: [] }]])));
 
     const found = await client().search({ ...MOVIE, languages: [language] });
 
@@ -243,9 +229,7 @@ describe("Subf2m search", () => {
       // eslint-disable-next-line eslint/no-await-in-loop -- one search at a time
       const found = await source.search({ ...MOVIE, languages: [code] });
       served += found === null ? 0 : 1;
-      expect(found?.every((candidate) => languageMeets(candidate.language, code)) ?? true).toBe(
-        true,
-      );
+      expect(found?.every((candidate) => languageMeets(candidate.language, code)) ?? true).toBe(true);
     }
 
     // One wish for each of the site's languages, and a second one for Chinese.
@@ -268,10 +252,7 @@ describe("Subf2m search", () => {
 
     const found = await client().search(SERIES);
 
-    expect(paths()).toEqual([
-      "breaking-bad-first-season/turkish",
-      "breaking-bad-2008-first-season/turkish",
-    ]);
+    expect(paths()).toEqual(["breaking-bad-first-season/turkish", "breaking-bad-2008-first-season/turkish"]);
     expect(found?.map((candidate) => candidate.fileId)).toEqual(
       [1, 2, 3].map((id) => `breaking-bad-2008-first-season/turkish/${id}#s01e02`),
     );
@@ -284,11 +265,7 @@ describe("Subf2m search", () => {
 
   test.each([
     ["a 403", new Response("", { status: 403 }), "blocked"],
-    [
-      "a challenge",
-      new Response("", { status: 503, headers: { "cf-mitigated": "challenge" } }),
-      "blocked",
-    ],
+    ["a challenge", new Response("", { status: 503, headers: { "cf-mitigated": "challenge" } }), "blocked"],
     ["a 429", new Response("", { status: 429 }), "rateLimited"],
     ["a 502", new Response("", { status: 502 }), "unavailable"],
   ])("pauses after %s", async (_, response, kind) => {

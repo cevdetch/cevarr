@@ -16,10 +16,7 @@ interface GrabContext {
  * it; other failures are thrown. The fallbacks are tried in order, moving on
  * only when nothing can have been added.
  */
-export async function grabIfStillWanted(
-  context: GrabContext,
-  planned: PlannedGrab,
-): Promise<Release | null> {
+export async function grabIfStillWanted(context: GrabContext, planned: PlannedGrab): Promise<Release | null> {
   const { target, release, indexerId, fallbacks } = planned;
   const wanted = context.grabDecision
     .wantedTargets(target.itemId)
@@ -47,8 +44,7 @@ export async function grabIfStillWanted(
     if (error instanceof GrabReservedError) {
       return null;
     }
-    const turnedDown =
-      error instanceof TorrentRejectedError || error instanceof AlreadyGrabbedError;
+    const turnedDown = error instanceof TorrentRejectedError || error instanceof AlreadyGrabbedError;
     const [next, ...rest] = fallbacks;
     if (turnedDown && next !== undefined) {
       return grabIfStillWanted(context, { target, ...next, fallbacks: rest });

@@ -17,10 +17,7 @@ function givenBeside(
     if (word === undefined) {
       break;
     }
-    const isFirst =
-      word === given[0] ||
-      word === given[0]?.slice(0, 1) ||
-      (given.length > 1 && word === initials);
+    const isFirst = word === given[0] || word === given[0]?.slice(0, 1) || (given.length > 1 && word === initials);
     const known = isFirst || given.some((name) => word === name || word === name.slice(0, 1));
     // A middle initial the catalogue does not have.
     if (!known && !/^\p{L}$/u.test(word)) {

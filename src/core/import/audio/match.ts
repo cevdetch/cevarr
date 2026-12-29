@@ -61,20 +61,15 @@ function similarity(left: string, right: string): number {
 /** Without the guests: a tag names them in the title, MusicBrainz in the artist credit. */
 function titleKey(title: string): string {
   return normalizeText(
-    title
-      .replaceAll(/[([](?:feat|ft|featuring)\b[^)\]]*[)\]]/giu, "")
-      .replace(/\s(?:feat|ft)\.\s.*$/iu, ""),
+    title.replaceAll(/[([](?:feat|ft|featuring)\b[^)\]]*[)\]]/giu, "").replace(/\s(?:feat|ft)\.\s.*$/iu, ""),
   );
 }
 
 /** The titles a file may stand for: its tag, or else what its name says. */
 function fileTitles(file: AudioFile): string[] {
   const stem = file.name.replace(/\.[^.]*$/u, "").replace(/^\d+(?:-\d+)?(?:[\s._)-]+|$)/u, "");
-  const candidates =
-    file.tags.title === null ? [stem, stem.split(" - ").at(-1) ?? ""] : [file.tags.title];
-  return candidates
-    .map((value) => titleKey(value))
-    .filter((key) => key !== "" && !/^(?:audio)?track\d*$/u.test(key));
+  const candidates = file.tags.title === null ? [stem, stem.split(" - ").at(-1) ?? ""] : [file.tags.title];
+  return candidates.map((value) => titleKey(value)).filter((key) => key !== "" && !/^(?:audio)?track\d*$/u.test(key));
 }
 
 /** The digits in a title: "Part 1" and "Part 2" are close in letters and still two titles. */
@@ -106,10 +101,7 @@ function compare(file: AudioFile, track: EditionTrack, discs: number): Compariso
   return {
     number,
     title: titleScore(file, track),
-    length:
-      gap === null
-        ? null
-        : Math.max(0, 1 - Math.max(0, Math.abs(gap) - LENGTH_GRACE_MS) / LENGTH_FADE_MS),
+    length: gap === null ? null : Math.max(0, 1 - Math.max(0, Math.abs(gap) - LENGTH_GRACE_MS) / LENGTH_FADE_MS),
   };
 }
 
@@ -148,9 +140,7 @@ function convincing(pair: TrackPair, tracks: readonly EditionTrack[]): boolean {
     return false;
   }
   if (title !== null && title >= SAME_TITLE) {
-    const only = tracks.every(
-      (other) => other === track || (titleScore(file, other) ?? 0) < SAME_TITLE,
-    );
+    const only = tracks.every((other) => other === track || (titleScore(file, other) ?? 0) < SAME_TITLE);
     return number === true || only;
   }
   return number === true && lengthAgrees && (title === null || title >= OTHER_TITLE);
@@ -180,10 +170,7 @@ function assign(cost: readonly (readonly number[])[]): number[] {
         if (used[other] === true) {
           continue;
         }
-        const reduced =
-          (cost[current - 1]?.[other - 1] ?? 0) -
-          (rowShift[current] ?? 0) -
-          (columnShift[other] ?? 0);
+        const reduced = (cost[current - 1]?.[other - 1] ?? 0) - (rowShift[current] ?? 0) - (columnShift[other] ?? 0);
         if (reduced < (lowest[other] ?? 0)) {
           lowest[other] = reduced;
           way[other] = column;
@@ -217,18 +204,12 @@ function assign(cost: readonly (readonly number[])[]): number[] {
   return columnOf;
 }
 
-function assignByLikeness(
-  files: readonly AudioFile[],
-  tracks: readonly EditionTrack[],
-  discs: number,
-): TrackPair[] {
+function assignByLikeness(files: readonly AudioFile[], tracks: readonly EditionTrack[], discs: number): TrackPair[] {
   const size = Math.max(files.length, tracks.length);
   const scores = files.map((file) => tracks.map((track) => scoreOf(file, track, discs)));
   // Staying alone costs as much as the weakest pair that is still accepted.
   const cost = Array.from({ length: size }, (_, row) =>
-    Array.from({ length: size }, (__, column) =>
-      Math.min(1 - (scores[row]?.[column] ?? 0), 1 - LOWEST_SCORE),
-    ),
+    Array.from({ length: size }, (__, column) => Math.min(1 - (scores[row]?.[column] ?? 0), 1 - LOWEST_SCORE)),
   );
   const columns = assign(cost);
   return files.flatMap((file, row) => {
@@ -258,8 +239,7 @@ function findPairs(files: readonly AudioFile[], tracks: readonly EditionTrack[])
   const pairs: TrackPair[] = [];
   const freeFiles = (): AudioFile[] =>
     files.filter((file) => file.error === null && pairs.every((pair) => pair.file !== file));
-  const freeTracks = (): EditionTrack[] =>
-    tracks.filter((track) => pairs.every((pair) => pair.track !== track));
+  const freeTracks = (): EditionTrack[] => tracks.filter((track) => pairs.every((pair) => pair.track !== track));
   pairs.push(...assignById(freeFiles(), freeTracks(), "trackId"));
   // Each step only looks at what the one before it left over.
   // eslint-disable-next-line unicorn/prefer-single-call -- each call reads what the last one paired
@@ -267,8 +247,7 @@ function findPairs(files: readonly AudioFile[], tracks: readonly EditionTrack[])
   // eslint-disable-next-line unicorn/prefer-single-call -- each call reads what the last one paired
   pairs.push(...assignByLikeness(freeFiles(), freeTracks(), discs));
   return pairs.toSorted(
-    (left, right) =>
-      left.track.disc - right.track.disc || left.track.position - right.track.position,
+    (left, right) => left.track.disc - right.track.disc || left.track.position - right.track.position,
   );
 }
 
@@ -307,19 +286,14 @@ function reasonsFor(
   return [
     ...result.missingTracks.map((track) => `${trackName(track, discs)} is missing.`),
     ...result.unmatchedFiles.map((file) =>
-      file.error === null
-        ? `"${file.name}" belongs to no track.`
-        : `"${file.name}" cannot be read.`,
+      file.error === null ? `"${file.name}" belongs to no track.` : `"${file.name}" cannot be read.`,
     ),
     ...doubts,
   ];
 }
 
 /** Gives the files of a download to the tracks of an edition. */
-export function matchTracks(
-  files: readonly AudioFile[],
-  tracks: readonly EditionTrack[],
-): MatchResult {
+export function matchTracks(files: readonly AudioFile[], tracks: readonly EditionTrack[]): MatchResult {
   const pairs = findPairs(files, tracks);
   const unmatchedFiles = files.filter((file) => pairs.every((pair) => pair.file !== file));
   const missingTracks = tracks.filter((track) => pairs.every((pair) => pair.track !== track));
@@ -342,8 +316,7 @@ export function bestEdition<Edition extends { readonly tracks: readonly EditionT
     .map((edition) => ({ edition, result: matchTracks(files, edition.tracks) }))
     .toSorted(
       (left, right) =>
-        Number(right.result.clear) - Number(left.result.clear) ||
-        costOf(left.result) - costOf(right.result),
+        Number(right.result.clear) - Number(left.result.clear) || costOf(left.result) - costOf(right.result),
     );
   return ranked[0] ?? null;
 }

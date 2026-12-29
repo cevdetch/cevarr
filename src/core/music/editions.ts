@@ -38,11 +38,7 @@ function yearsOf(editions: readonly Edition[]): number[] {
  * Reads what MusicBrainz knows about an album and stores the edition it is
  * checked against. An edition chosen by the admin or proven by files stays.
  */
-export async function loadAlbum(
-  deps: EditionDeps,
-  itemId: number,
-  options?: RunOptions,
-): Promise<void> {
+export async function loadAlbum(deps: EditionDeps, itemId: number, options?: RunOptions): Promise<void> {
   const { library, music, musicbrainz } = deps;
   const item = library.findItemById(itemId);
   const before = music.findAlbum(itemId);
@@ -87,11 +83,7 @@ export async function loadAlbum(
 }
 
 /** Makes the album follow one edition from now on. */
-export async function pinEdition(
-  deps: EditionDeps,
-  itemId: number,
-  edition: Edition,
-): Promise<EditionDetails> {
+export async function pinEdition(deps: EditionDeps, itemId: number, edition: Edition): Promise<EditionDetails> {
   const details = await deps.musicbrainz.getEdition(edition.id, { urgent: true });
   deps.music.saveEdition(itemId, details, { label: editionLabel(edition), pinned: true });
   return details;

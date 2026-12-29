@@ -245,9 +245,7 @@ const PAGES = [
 describe("page accessibility contract", () => {
   test.each(PAGES)("%s has one h1, a main landmark and unique ids", async (path) => {
     const { app } = boot();
-    const response = await app.handle(
-      new Request(`http://localhost${path}`, { headers: { accept: "text/html" } }),
-    );
+    const response = await app.handle(new Request(`http://localhost${path}`, { headers: { accept: "text/html" } }));
     expect(response.status).toBe(200);
     const html = await response.text();
 
@@ -263,9 +261,7 @@ describe("page accessibility contract", () => {
 
   test.each(PAGES)("%s labels its controls", async (path) => {
     const { app } = boot();
-    const response = await app.handle(
-      new Request(`http://localhost${path}`, { headers: { accept: "text/html" } }),
-    );
+    const response = await app.handle(new Request(`http://localhost${path}`, { headers: { accept: "text/html" } }));
     const html = await response.text();
     expect(unlabelledControls(html)).toEqual([]);
   });

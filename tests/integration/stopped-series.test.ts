@@ -62,9 +62,7 @@ describe("a series with a file that cannot be placed", () => {
     expect(dashboard.html).toContain('href="/wanted"');
     const wanted = await app.get("/wanted");
     for (const { seriesId, fileId } of [first, second]) {
-      expect(wanted.html).toContain(
-        `href="/tv/${String(seriesId)}/files/${String(fileId)}/episodes"`,
-      );
+      expect(wanted.html).toContain(`href="/tv/${String(seriesId)}/files/${String(fileId)}/episodes"`);
     }
     expect(wanted.html).toContain(`${NAME}: a file is not linked`);
     expect(wanted.html).toContain("Other: a file is not linked");

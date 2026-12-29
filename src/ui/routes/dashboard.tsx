@@ -1,13 +1,7 @@
 /* eslint-disable import/max-dependencies -- the dashboard draws on every core repository */
 import { stoppedProblem } from "../stopped-series";
 import type { DownloadService } from "../../core/downloads/service";
-import {
-  clientCountWords,
-  isLastKnown,
-  LAST_KNOWN,
-  silentClientLabel,
-  silentClientWords,
-} from "../client-notice";
+import { clientCountWords, isLastKnown, LAST_KNOWN, silentClientLabel, silentClientWords } from "../client-notice";
 import { todayIn } from "../../core/day";
 import type { Database } from "bun:sqlite";
 import { dailyBackupError } from "../../core/backups";
@@ -27,12 +21,7 @@ import { RELEASE_KINDS, releasesBetween } from "./calendar";
 import { eventLabel, eventRelease, historyDetails } from "../history-details";
 import { historySubject } from "../history-subject";
 import { failureWords, noClientEnabled } from "../../modules/downloads/display";
-import {
-  activeLibraries,
-  isLibraryModule,
-  LIBRARY_MODULES,
-  libraryFor,
-} from "../../core/libraries";
+import { activeLibraries, isLibraryModule, LIBRARY_MODULES, libraryFor } from "../../core/libraries";
 
 export interface DashboardDeps {
   readonly downloadsService: Pick<DownloadService, "silentClients">;
@@ -131,9 +120,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
   const queue = downloadRepository.withRecordedReasons(
     downloads.filter((row) => ACTIVE_QUEUE_STATUSES.has(row.status)),
   );
-  const downloading = queue.filter(
-    (row) => row.status === "grabbed" || row.status === "downloading",
-  ).length;
+  const downloading = queue.filter((row) => row.status === "grabbed" || row.status === "downloading").length;
   const queueCounts = {
     active: queue.length,
     downloading,
@@ -180,20 +167,14 @@ export function dashboardPage(options: DashboardPageOptions): string {
                     <span class="roll__top">
                       <span>
                         {escapeHtml(
-                          isLibraryModule(item.module)
-                            ? libraryFor(item.module).shortLabel.toUpperCase()
-                            : "MOVIE",
+                          isLibraryModule(item.module) ? libraryFor(item.module).shortLabel.toUpperCase() : "MOVIE",
                         )}
                       </span>
-                      <span
-                        class={`roll__mark roll__mark--${statusTone(item.status)}`}
-                        aria-hidden="true"
-                      ></span>
+                      <span class={`roll__mark roll__mark--${statusTone(item.status)}`} aria-hidden="true"></span>
                     </span>
                     <span class="roll__title">{escapeHtml(item.title)}</span>
                     <span class="roll__meta">
-                      {item.year === null ? "—" : String(item.year)} ·{" "}
-                      {escapeHtml(statusWords(item.status))}
+                      {item.year === null ? "—" : String(item.year)} · {escapeHtml(statusWords(item.status))}
                     </span>
                   </a>,
                 );
@@ -202,17 +183,13 @@ export function dashboardPage(options: DashboardPageOptions): string {
           </section>,
         );
 
-  const rootFolderCount = LIBRARY_MODULES.flatMap((module) =>
-    library.findRootFolders(module),
-  ).length;
+  const rootFolderCount = LIBRARY_MODULES.flatMap((module) => library.findRootFolders(module)).length;
   const clients = downloadRepository.listDownloadClients();
   const enabledClientCount = clients.filter((client) => client.enabled).length;
   const indexerRegistry = createIndexerRegistry(deps.db, deps.logger, deps.settings);
   const indexers = indexerRegistry.enabled();
   const indexerCount = indexers.length;
-  const failingIndexers = indexers.filter(
-    (indexer) => indexer.lastTestOk === false || indexer.consecutiveFailures > 0,
-  );
+  const failingIndexers = indexers.filter((indexer) => indexer.lastTestOk === false || indexer.consecutiveFailures > 0);
   const tmdbConfigured = (deps.settings.getSecret("metadata.tmdbApiKey") ?? "") !== "";
   const indexerHealth = indexerCheck(indexers, failingIndexers.length);
 
@@ -227,8 +204,8 @@ export function dashboardPage(options: DashboardPageOptions): string {
           <article class="card">
             <h2 class="roll__title">Welcome to Cevarr</h2>
             <p class="text-muted">
-              Point Cevarr at a root folder, add an indexer and a download client, then add your
-              first title. What you add shows up here.
+              Point Cevarr at a root folder, add an indexer and a download client, then add your first title. What you
+              add shows up here.
             </p>
             <div class="form__actions mt-4">
               {needsRootFolder ? (
@@ -237,10 +214,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
                 </a>
               ) : undefined}
               {needsIndexer ? (
-                <a
-                  class={needsRootFolder ? "button" : "button button--primary"}
-                  href="/settings?section=indexers"
-                >
+                <a class={needsRootFolder ? "button" : "button button--primary"} href="/settings?section=indexers">
                   Add an indexer
                 </a>
               ) : undefined}
@@ -255,9 +229,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
               {libraries.map((entry, index) =>
                 asString(
                   <a
-                    class={
-                      anyPrerequisiteMissing || index > 0 ? "button" : "button button--primary"
-                    }
+                    class={anyPrerequisiteMissing || index > 0 ? "button" : "button button--primary"}
                     href={`${entry.href}/add`}
                   >
                     {entry.addText}
@@ -295,9 +267,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
   );
 
   const silent = deps.downloadsService.silentClients();
-  const failedFirst = queue.toSorted(
-    (a, b) => Number(b.status === "failed") - Number(a.status === "failed"),
-  );
+  const failedFirst = queue.toSorted((a, b) => Number(b.status === "failed") - Number(a.status === "failed"));
 
   const problems: Problem[] = [];
   if (queueCounts.failed > 0) {
@@ -373,9 +343,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
                     <p class="release-name release-name--line" title={escapeHtml(row.releaseTitle)}>
                       {escapeHtml(row.releaseTitle)}
                     </p>
-                    {subject === undefined ? (
-                      <p class="list__reason">Not linked to a library item</p>
-                    ) : undefined}
+                    {subject === undefined ? <p class="list__reason">Not linked to a library item</p> : undefined}
                     <div
                       class={lastKnown ? "progress progress--stale mt-2" : "progress mt-2"}
                       role="progressbar"
@@ -390,9 +358,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
                     {row.status === "failed" ? (
                       <p class="list__reason">
                         {escapeHtml(failureWords(row.error))}{" "}
-                        <a href={`/queue?status=failed#download-${String(row.id)}`}>
-                          Show in queue
-                        </a>
+                        <a href={`/queue?status=failed#download-${String(row.id)}`}>Show in queue</a>
                       </p>
                     ) : undefined}
                   </div>
@@ -458,18 +424,14 @@ export function dashboardPage(options: DashboardPageOptions): string {
                     )}
                     {name === null ? undefined : (
                       <span
-                        class={
-                          release === undefined ? "table__sub" : "table__sub release-name--line"
-                        }
+                        class={release === undefined ? "table__sub" : "table__sub release-name--line"}
                         title={release === undefined ? undefined : escapeHtml(release)}
                       >
                         {escapeHtml(sub)}
                       </span>
                     )}
                   </div>
-                  <span class="list__meta">
-                    {escapeHtml(formatDateTime(event.createdAt, timezone))}
-                  </span>
+                  <span class="list__meta">{escapeHtml(formatDateTime(event.createdAt, timezone))}</span>
                 </li>,
               );
             })}
@@ -479,10 +441,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
   const health = asString(
     <div class="health">
       <div class="health__item">
-        <span
-          class={`health__dot health__dot--${tmdbConfigured ? "unknown" : "warn"}`}
-          aria-hidden="true"
-        ></span>
+        <span class={`health__dot health__dot--${tmdbConfigured ? "unknown" : "warn"}`} aria-hidden="true"></span>
         <span class="health__label">TMDB metadata</span>
         <span class="health__value">
           <a class="health__value--link" href="/settings?section=metadata">
@@ -491,10 +450,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
         </span>
       </div>
       <div class="health__item">
-        <span
-          class={`health__dot health__dot--${rootFolderCount > 0 ? "ok" : "warn"}`}
-          aria-hidden="true"
-        ></span>
+        <span class={`health__dot health__dot--${rootFolderCount > 0 ? "ok" : "warn"}`} aria-hidden="true"></span>
         <span class="health__label">Root folders</span>
         <span class="health__value">
           <a class="health__value--link" href="/settings?section=root-folders">

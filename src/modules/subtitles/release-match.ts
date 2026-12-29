@@ -44,13 +44,7 @@ const LEVEL_RANK: Record<SubtitleMatchLevel, number> = { hash: 2, source: 1, any
 /** Which source comes first among otherwise equal candidates. */
 const PROVIDER_ORDER = ["opensubtitles", "gestdown", "subf2m"];
 
-export function candidateKey({
-  provider,
-  fileId,
-}: {
-  readonly provider: string;
-  readonly fileId: string;
-}): string {
+export function candidateKey({ provider, fileId }: { readonly provider: string; readonly fileId: string }): string {
   return `${provider}:${fileId}`;
 }
 
@@ -99,11 +93,7 @@ function sameSource(left: string | null, right: string | null): boolean {
   if (left === null || right === null) {
     return false;
   }
-  return (
-    left === right ||
-    (left === "WEB" && WEB_SOURCES.has(right)) ||
-    (right === "WEB" && WEB_SOURCES.has(left))
-  );
+  return left === right || (left === "WEB" && WEB_SOURCES.has(right)) || (right === "WEB" && WEB_SOURCES.has(left));
 }
 
 /** Whether the text holds the release group as a whole word. */
@@ -121,9 +111,7 @@ export function matchLevel(candidate: SubtitleCandidate, videoRelease: string): 
   if (sameSource(release.source, video.source)) {
     return "source";
   }
-  return release.source === null && namesGroup(candidate.releaseName, video.releaseGroup)
-    ? "source"
-    : "any";
+  return release.source === null && namesGroup(candidate.releaseName, video.releaseGroup) ? "source" : "any";
 }
 
 function sameText(left: string | null, right: string | null): boolean {
@@ -165,17 +153,12 @@ function bestRelease(candidate: SubtitleCandidate, context: ChoiceContext): Subt
  * Every candidate of the wanted language, best first, each with whether it may
  * be downloaded without the admin choosing it.
  */
-export function chooseSubtitles(
-  candidates: readonly SubtitleCandidate[],
-  context: ChoiceContext,
-): Choice[] {
+export function chooseSubtitles(candidates: readonly SubtitleCandidate[], context: ChoiceContext): Choice[] {
   return candidates
     .flatMap((offered) => {
       const candidate = bestRelease(offered, context);
       const rejected = rejectReason(candidate, context);
-      return rejected === "language"
-        ? []
-        : [{ candidate, rejected, order: scores(candidate, context) }];
+      return rejected === "language" ? [] : [{ candidate, rejected, order: scores(candidate, context) }];
     })
     .toSorted((left, right) => compareScores(left.order, right.order))
     .map(({ candidate, rejected }) => {

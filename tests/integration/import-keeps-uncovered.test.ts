@@ -248,21 +248,18 @@ describe("an import and a file it does not cover", () => {
     expect(app.rows()).toHaveLength(2);
   });
 
-  test.each(["hardlink", "copy", "move"] as const)(
-    "keeps a file on disk that has no row on %s",
-    async (mode) => {
-      const app = await boot();
-      await app.run(app.source({ "Harbour.S01E05.mkv": "unknown" }));
-      const [row] = app.rows();
-      app.db.query("DELETE FROM episode_files").run();
-      app.db.query("DELETE FROM media_files").run();
+  test.each(["hardlink", "copy", "move"] as const)("keeps a file on disk that has no row on %s", async (mode) => {
+    const app = await boot();
+    await app.run(app.source({ "Harbour.S01E05.mkv": "unknown" }));
+    const [row] = app.rows();
+    app.db.query("DELETE FROM episode_files").run();
+    app.db.query("DELETE FROM media_files").run();
 
-      await app.run(app.source({ "Harbour.S01E05.mkv": "five" }), { mode });
+    await app.run(app.source({ "Harbour.S01E05.mkv": "five" }), { mode });
 
-      expect(readFileSync(row?.path ?? "", "utf8")).toBe("unknown");
-      expect(readFileSync(numbered(row?.path ?? "", 2), "utf8")).toBe("five");
-    },
-  );
+    expect(readFileSync(row?.path ?? "", "utf8")).toBe("unknown");
+    expect(readFileSync(numbered(row?.path ?? "", 2), "utf8")).toBe("five");
+  });
 
   test("keeps a file at another path whose name adds an episode", async () => {
     const app = await boot();

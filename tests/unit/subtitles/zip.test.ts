@@ -18,13 +18,7 @@ describe("the subtitle of a zip file", () => {
   });
 
   test("is found beside other files, dot files and __MACOSX", () => {
-    const zip = zipOf([
-      "readme.txt",
-      "__MACOSX/a.srt",
-      ".hidden.srt",
-      "a/._Movie.srt",
-      "Movie.SRT",
-    ]);
+    const zip = zipOf(["readme.txt", "__MACOSX/a.srt", ".hidden.srt", "a/._Movie.srt", "Movie.SRT"]);
     expect(read(zip)).toBe("Movie.SRT");
   });
 

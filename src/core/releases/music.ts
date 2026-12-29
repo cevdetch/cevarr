@@ -32,13 +32,9 @@ function joined(name: string): string {
 
 // The ways a name is written: "P!nk" as Pink, "The Cure" as Cure.
 function spellings(name: string): string[] {
-  const letters = name
-    .replaceAll(/(?<=\p{L})!(?=\p{L})/gu, "i")
-    .replaceAll(/\$(?=\p{L})|(?<=\p{L})\$/gu, "s");
+  const letters = name.replaceAll(/(?<=\p{L})!(?=\p{L})/gu, "i").replaceAll(/\$(?=\p{L})|(?<=\p{L})\$/gu, "s");
   const bare = name.replace(/^the\s+(?!the$)/iu, "");
-  return [...new Set([name, letters, bare].map((spelling) => joined(spelling)))].filter(
-    (spelling) => spelling !== "",
-  );
+  return [...new Set([name, letters, bare].map((spelling) => joined(spelling)))].filter((spelling) => spelling !== "");
 }
 
 interface Span {
@@ -109,8 +105,7 @@ const KINDS: readonly Kind[] = [
   },
 ];
 
-const PACK =
-  / (?:discography|discografia|discographie|diskografie|дискография|albums|collection|boxset|box set) /u;
+const PACK = / (?:discography|discografia|discographie|diskografie|дискография|albums|collection|boxset|box set) /u;
 
 function yearRange(tokens: readonly Token[], taken: readonly Span[]): boolean {
   return tokens.some((token, index) => {
@@ -139,8 +134,7 @@ const NOISE = new Set(
   ).split(" "),
 );
 
-const NOISE_SHAPE =
-  /^(?:\d+(?:bit|bits|b|khz|hz|kbps|kbit|k)|\d{1,2}(?:cd|lp)|\d{1,3}(?:st|[nr]d|th))$/u;
+const NOISE_SHAPE = /^(?:\d+(?:bit|bits|b|khz|hz|kbps|kbit|k)|\d{1,2}(?:cd|lp)|\d{1,3}(?:st|[nr]d|th))$/u;
 
 const FORMAT_WORD = /^(?:flac|alac|mp3|aac|lossless|opus|ogg|wav)$/u;
 
@@ -226,13 +220,9 @@ function read(title: string, facts: AlbumFacts): Reading {
   const albumNames = albumSpellings(facts.title);
   const selfTitled = albumNames.some((name) => artistNames.includes(name));
   const sharedName = facts.otherTitles.some((other) => joined(other) === joined(facts.title));
-  const artists = findAll(tokens, artistNames).filter(
-    (span) => tokens[span.start]?.bracketed === false,
-  );
+  const artists = findAll(tokens, artistNames).filter((span) => tokens[span.start]?.bracketed === false);
   const symbols = tokenize(facts.title).every((token) => /^[+÷×=]+$/u.test(token.text));
-  const albums = findAll(tokens, albumNames).filter(
-    (span) => !symbols || tokens[span.start]?.bracketed === false,
-  );
+  const albums = findAll(tokens, albumNames).filter((span) => !symbols || tokens[span.start]?.bracketed === false);
   const nicknamed = selfTitled && !sharedName ? nicknames(tokens) : [];
   const taken = [...artists, ...albums, ...nicknamed];
   const years = tokens
@@ -261,12 +251,8 @@ function wrongKind(reading: Reading, facts: AlbumFacts): string | null {
     .filter((_, index) => !covers(reading.taken, index))
     .map((token) => token.text)
     .join(" ");
-  const types = new Set(
-    [facts.primaryType ?? "", ...facts.secondaryTypes].map((type) => type.toLowerCase()),
-  );
-  const kind = KINDS.find(
-    ({ words, type }) => (type === null || !types.has(type)) && words.test(` ${rest} `),
-  );
+  const types = new Set([facts.primaryType ?? "", ...facts.secondaryTypes].map((type) => type.toLowerCase()));
+  const kind = KINDS.find(({ words, type }) => (type === null || !types.has(type)) && words.test(` ${rest} `));
   return kind?.reason ?? null;
 }
 
@@ -298,11 +284,7 @@ function isPack(reading: Reading): boolean {
     .filter((_, index) => !covers(reading.taken, index))
     .map((token) => token.text)
     .join(" ");
-  return (
-    PACK.test(` ${rest} `) ||
-    yearRange(reading.tokens, reading.taken) ||
-    isBox(reading.tokens, reading.taken)
-  );
+  return PACK.test(` ${rest} `) || yearRange(reading.tokens, reading.taken) || isBox(reading.tokens, reading.taken);
 }
 
 function selfTitledProblem(reading: Reading, yearKnown: boolean): string | null {
@@ -326,9 +308,7 @@ function refusal(reading: Reading, facts: AlbumFacts, yearKnown: boolean): strin
   if (longerTitle(reading, facts)) {
     return "A longer title of the same artist fits better.";
   }
-  if (
-    !albums.some((album) => artists.some((artist) => apart(album, artist) || reading.selfTitled))
-  ) {
+  if (!albums.some((album) => artists.some((artist) => apart(album, artist) || reading.selfTitled))) {
     return "The album is not in the title.";
   }
   const kind = wrongKind(reading, facts);
@@ -343,9 +323,7 @@ function refusal(reading: Reading, facts: AlbumFacts, yearKnown: boolean): strin
 
 export function matchMusicRelease(title: string, facts: AlbumFacts): MusicMatch {
   const reading = read(title, facts);
-  const known = new Set(
-    facts.year === null ? facts.editionYears : [facts.year, ...facts.editionYears],
-  );
+  const known = new Set(facts.year === null ? facts.editionYears : [facts.year, ...facts.editionYears]);
   const yearKnown = reading.years.some((year) => known.has(year));
   const yearFits = yearKnown || known.size === 0 || reading.years.length === 0;
   const reason = refusal(reading, facts, yearKnown);

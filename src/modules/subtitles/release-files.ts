@@ -59,9 +59,7 @@ interface Matched extends Found {
 
 function entriesOf(folder: string, logger: Logger): Dirent[] {
   try {
-    return readdirSync(folder, { withFileTypes: true }).toSorted((left, right) =>
-      left.name.localeCompare(right.name),
-    );
+    return readdirSync(folder, { withFileTypes: true }).toSorted((left, right) => left.name.localeCompare(right.name));
   } catch (error) {
     logger.warn("download folder could not be read", { folder, error });
     return [];
@@ -73,14 +71,10 @@ function findFiles(root: string, folders: readonly string[], logger: Logger): Fo
   const folder = path.join(root, ...folders);
   return entriesOf(folder, logger).flatMap((entry) => {
     if (entry.isDirectory()) {
-      return folders.length + 1 < MAX_DEPTH
-        ? findFiles(root, [...folders, entry.name], logger)
-        : [];
+      return folders.length + 1 < MAX_DEPTH ? findFiles(root, [...folders, entry.name], logger) : [];
     }
     const { name: stem, ext } = path.parse(entry.name);
-    return entry.isFile()
-      ? [{ file: path.join(folder, entry.name), folders, stem, extension: ext.toLowerCase() }]
-      : [];
+    return entry.isFile() ? [{ file: path.join(folder, entry.name), folders, stem, extension: ext.toLowerCase() }] : [];
   });
 }
 
@@ -91,9 +85,7 @@ function stemOf(file: string): string {
 /** Whether the name is the video's name, with or without more after it. */
 function beginsWith(name: string, videoStem: string): boolean {
   const rest = name.toLowerCase().slice(videoStem.length);
-  return (
-    name.toLowerCase().startsWith(videoStem) && (rest === "" || SEPARATORS.test(rest.charAt(0)))
-  );
+  return name.toLowerCase().startsWith(videoStem) && (rest === "" || SEPARATORS.test(rest.charAt(0)));
 }
 
 /** Season and episodes a name states, as one comparable text. */
@@ -112,35 +104,21 @@ function isExtra({ folders, stem }: Found, title: string): boolean {
 function isAlone(files: readonly Found[], { sourcePath, title }: ImportedVideo): boolean {
   return !files.some(
     (found) =>
-      isVideoName(found.file) &&
-      path.basename(found.file) !== path.basename(sourcePath) &&
-      !isExtra(found, title),
+      isVideoName(found.file) && path.basename(found.file) !== path.basename(sourcePath) && !isExtra(found, title),
   );
 }
 
 /** The video a file belongs to; null when nothing says so. */
-function videoFor(
-  { folders, stem }: Found,
-  videos: readonly ImportedVideo[],
-  alone: boolean,
-): ImportedVideo | null {
+function videoFor({ folders, stem }: Found, videos: readonly ImportedVideo[], alone: boolean): ImportedVideo | null {
   // The longest first, so that a name that is the start of another does not take its files.
-  const byLength = videos.toSorted(
-    (left, right) => stemOf(right.sourcePath).length - stemOf(left.sourcePath).length,
-  );
+  const byLength = videos.toSorted((left, right) => stemOf(right.sourcePath).length - stemOf(left.sourcePath).length);
   const named = byLength.find((video) => beginsWith(stem, stemOf(video.sourcePath)));
-  const housed = byLength.find((video) =>
-    folders.some((folder) => folder.toLowerCase() === stemOf(video.sourcePath)),
-  );
+  const housed = byLength.find((video) => folders.some((folder) => folder.toLowerCase() === stemOf(video.sourcePath)));
   if (named !== undefined || housed !== undefined) {
     return named ?? housed ?? null;
   }
-  const stated = [stem, ...folders.toReversed()]
-    .map((name) => coordinates(name))
-    .find((entry) => entry !== null);
-  const sameEpisode = videos.find(
-    (video) => stated !== undefined && coordinates(stemOf(video.sourcePath)) === stated,
-  );
+  const stated = [stem, ...folders.toReversed()].map((name) => coordinates(name)).find((entry) => entry !== null);
+  const sameEpisode = videos.find((video) => stated !== undefined && coordinates(stemOf(video.sourcePath)) === stated);
   const [only, ...others] = videos;
   if (sameEpisode !== undefined || only === undefined || others.length > 0 || !alone) {
     return sameEpisode ?? null;
@@ -283,10 +261,7 @@ export function readReleaseFiles(
     readonly logger: Logger;
   },
 ): ReadonlyMap<number, ReleaseSubtitles> {
-  const perVideo = new Map<
-    number,
-    { candidates: SubtitleCandidate[]; files: Map<string, Uint8Array> }
-  >();
+  const perVideo = new Map<number, { candidates: SubtitleCandidate[]; files: Map<string, Uint8Array> }>();
   if (lstatSync(sourcePath, { throwIfNoEntry: false })?.isDirectory() === true) {
     let count = 0;
     let total = 0;

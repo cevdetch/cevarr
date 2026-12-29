@@ -1,30 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  linkSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { copyFile } from "node:fs/promises";
 import path from "node:path";
 import type { ImportFs } from "../../src/core";
 import { ConfirmableImportError } from "../../src/core/import/audio/confirmable-import-error";
 import { flac } from "../fixtures/audio";
 import { epub, mobi } from "../fixtures/book-files";
-import {
-  AUTHOR,
-  closeDatabases,
-  FOLDER,
-  JPEG,
-  LONG,
-  OWN,
-  setup,
-  TITLE,
-} from "../fixtures/book-library";
+import { AUTHOR, closeDatabases, FOLDER, JPEG, LONG, OWN, setup, TITLE } from "../fixtures/book-library";
 
 afterEach(closeDatabases);
 
@@ -99,22 +81,19 @@ describe("files made while an import runs", () => {
     expect(t.onDisk()).toEqual([COVER, EBOOK, OPF].toSorted());
   });
 
-  test.each([EBOOK, `${FOLDER}/scan.pdf`])(
-    "a book written during the copy stops it: %s",
-    async (name) => {
-      let root = "";
-      const fs = whileCopying(() => {
-        put(root, name, "mine");
-      });
-      const t = await setup({ fs });
-      ({ root } = t);
+  test.each([EBOOK, `${FOLDER}/scan.pdf`])("a book written during the copy stops it: %s", async (name) => {
+    let root = "";
+    const fs = whileCopying(() => {
+      put(root, name, "mine");
+    });
+    const t = await setup({ fs });
+    ({ root } = t);
 
-      await expect(t.importOf({ "a.epub": epub(OWN) }, COPY)).rejects.toThrow("not imported");
+    await expect(t.importOf({ "a.epub": epub(OWN) }, COPY)).rejects.toThrow("not imported");
 
-      expect(read(t.root, name)).toBe("mine");
-      expect(t.onDisk()).toEqual([name]);
-    },
-  );
+    expect(read(t.root, name)).toBe("mine");
+    expect(t.onDisk()).toEqual([name]);
+  });
 
   test("an old cover the user replaced during the copy is not removed", async () => {
     let root = "";
@@ -154,9 +133,7 @@ describe("an import cut off between files", () => {
   /** The files are placed and the rows are not written, as after a crash. */
   async function cutOff(): ReturnType<typeof setup> {
     const t = await setup(audiobook);
-    t.db.run(
-      "CREATE TRIGGER cut BEFORE INSERT ON media_files BEGIN SELECT RAISE(ABORT, 'cut off'); END",
-    );
+    t.db.run("CREATE TRIGGER cut BEFORE INSERT ON media_files BEGIN SELECT RAISE(ABORT, 'cut off'); END");
     await expect(t.importOf(files, COPY)).rejects.toThrow("cut off");
     t.db.run("DROP TRIGGER cut");
     return t;
@@ -188,9 +165,7 @@ describe("audio tags that name something else", () => {
     const t = await setup(audiobook);
     const item = title === TITLE ? t.item : t.addItem({ title });
 
-    await expect(t.importOf({ "a.flac": tagged(album) }, { item })).rejects.toBeInstanceOf(
-      ConfirmableImportError,
-    );
+    await expect(t.importOf({ "a.flac": tagged(album) }, { item })).rejects.toBeInstanceOf(ConfirmableImportError);
     await t.importOf({ "a.flac": tagged(album) }, { item, confirmed: true });
   });
 
@@ -268,9 +243,9 @@ describe("a book file that does not name its title", () => {
     ["unrelated.epub", epub({ authors: [AUTHOR] })],
   ])("needs a name that fits: %s", async (name, data) => {
     const t = await setup();
-    await expect(
-      t.importOf({ [name]: data }, { releaseTitle: "some upload 1234" }),
-    ).rejects.toBeInstanceOf(ConfirmableImportError);
+    await expect(t.importOf({ [name]: data }, { releaseTitle: "some upload 1234" })).rejects.toBeInstanceOf(
+      ConfirmableImportError,
+    );
   });
 
   test("is taken when its name fits", async () => {

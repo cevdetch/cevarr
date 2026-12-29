@@ -26,10 +26,7 @@ export interface AudioChoice {
 }
 
 /** Null when none of the languages of the profile can be in it. */
-export function audioStanding(
-  { languages, original }: AudioChoice,
-  audio: ReleaseAudio,
-): AudioStanding | null {
+export function audioStanding({ languages, original }: AudioChoice, audio: ReleaseAudio): AudioStanding | null {
   if (languages.length === 0) {
     return ANY_LANGUAGE;
   }
@@ -40,10 +37,7 @@ export function audioStanding(
   for (const [index, entry] of languages.entries()) {
     const code = entry === ORIGINAL_LANGUAGE ? original : entry;
     const isOriginal = entry === ORIGINAL_LANGUAGE || code === original;
-    if (
-      (code !== null && audio.languages.includes(code)) ||
-      (isOriginal && (unmarked || audio.multi))
-    ) {
+    if ((code !== null && audio.languages.includes(code)) || (isOriginal && (unmarked || audio.multi))) {
       proven = Math.min(proven, index * 2);
       best = Math.min(best, index * 2);
     } else if (audio.multi) {

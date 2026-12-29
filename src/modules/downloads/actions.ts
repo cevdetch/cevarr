@@ -1,10 +1,5 @@
 import { canBeRemoved } from "../../core/downloads/service";
-import type {
-  ClientOutcome,
-  DownloadService,
-  RetryFailure,
-  RetryResult,
-} from "../../core/downloads/service";
+import type { ClientOutcome, DownloadService, RetryFailure, RetryResult } from "../../core/downloads/service";
 import { RETRY_REFUSED_REASON } from "../../core/downloads/types";
 import type { DownloadRow } from "../../core/downloads/types";
 import { registerSnapshot } from "../../core/undo";
@@ -44,9 +39,7 @@ export interface AppliedAction {
 }
 
 /** What follows a removal and belongs to its undo. */
-export type AfterRemoval = (
-  client: ClientOutcome,
-) => Promise<Pick<UndoDownloadPayload, "blocked" | "replacedBy">>;
+export type AfterRemoval = (client: ClientOutcome) => Promise<Pick<UndoDownloadPayload, "blocked" | "replacedBy">>;
 
 export interface ActionTarget {
   readonly download: DownloadRow;
@@ -71,9 +64,7 @@ export async function applyAction(
   if (action === "retry") {
     const retry = await service.retryDownload(id);
     const undoToken =
-      retry.reason === RETRY_REFUSED_REASON ||
-      retry.failure !== undefined ||
-      retry.note !== undefined
+      retry.reason === RETRY_REFUSED_REASON || retry.failure !== undefined || retry.note !== undefined
         ? null
         : registerSnapshot({
             ...change,
@@ -127,15 +118,11 @@ export const CLIENT_SETTINGS: SettingsLink = {
 };
 
 /** The settings page that puts a failed retry right, if one does. */
-export function retryFix(
-  failures: readonly (RetryFailure | undefined)[],
-): SettingsLink | undefined {
+export function retryFix(failures: readonly (RetryFailure | undefined)[]): SettingsLink | undefined {
   if (failures.some((failure) => failure === "noClient" || failure === "unreachable")) {
     return CLIENT_SETTINGS;
   }
-  return failures.includes("search")
-    ? { href: "/settings?section=indexers", label: "Open settings" }
-    : undefined;
+  return failures.includes("search") ? { href: "/settings?section=indexers", label: "Open settings" } : undefined;
 }
 
 /** How many different causes a bulk retry spells out. */
@@ -159,9 +146,7 @@ function retriedMessage(results: readonly RetryResult[], failed: number): string
     return [`${start}.`, ...notes].join(" ");
   }
   const causes = new Set(
-    results.flatMap((result) =>
-      result.grabbed || result.reason === null ? [] : [`Left as it was: ${result.reason}`],
-    ),
+    results.flatMap((result) => (result.grabbed || result.reason === null ? [] : [`Left as it was: ${result.reason}`])),
   );
   return [
     `${start}, ${String(queued)} being watched again, ${String(total - grabbed - queued)} left as they were.`,
@@ -174,10 +159,7 @@ function retriedMessage(results: readonly RetryResult[], failed: number): string
 export async function applyToAll(
   service: DownloadService,
   action: QueueAction,
-  {
-    ids,
-    find,
-  }: { readonly ids: readonly number[]; readonly find: (id: number) => DownloadRow | null },
+  { ids, find }: { readonly ids: readonly number[]; readonly find: (id: number) => DownloadRow | null },
 ): Promise<BulkResult> {
   const applied: AppliedAction[] = [];
   let skipped = 0;

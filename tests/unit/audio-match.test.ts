@@ -20,11 +20,7 @@ function track(position: number, over: Partial<EditionTrack> = {}): EditionTrack
 
 const album = [1, 2, 3, 4].map((position) => track(position));
 
-function file(
-  name: string,
-  tags: Partial<AudioTags> = {},
-  durationMs: number | null = null,
-): AudioFile {
+function file(name: string, tags: Partial<AudioTags> = {}, durationMs: number | null = null): AudioFile {
   return {
     path: `/music/${name}`,
     name,
@@ -91,9 +87,7 @@ describe("matching files to tracks", () => {
   );
 
   test("file names alone are enough when lengths agree", () => {
-    const files = album.map((entry) =>
-      file(`0${String(entry.position)} - ${entry.title}.flac`, {}, entry.lengthMs),
-    );
+    const files = album.map((entry) => file(`0${String(entry.position)} - ${entry.title}.flac`, {}, entry.lengthMs));
     expect(matchTracks(files, album).clear).toBe(true);
   });
 

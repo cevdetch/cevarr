@@ -65,26 +65,15 @@ export interface GrabDecision {
   /** Wanted targets of one item; empty when nothing may be grabbed. */
   readonly wantedTargets: (itemId: number) => readonly GrabTarget[];
   /** Best release per wanted target, over all monitored items or only `itemId`. */
-  readonly plan: (
-    module: LibraryModule,
-    releases: readonly Release[],
-    options?: PlanOptions,
-  ) => GrabPlan;
+  readonly plan: (module: LibraryModule, releases: readonly Release[], options?: PlanOptions) => GrabPlan;
   /**
    * All releases ranked under the item's profile, for manual search. No wanted
    * check. A release for another title, or for another season or episode than
    * the asked one, is turned down whatever its quality.
    */
-  readonly rank: (
-    itemId: number,
-    releases: readonly Release[],
-    part?: ItemPart,
-  ) => readonly RankedRelease[];
+  readonly rank: (itemId: number, releases: readonly Release[], part?: ItemPart) => readonly RankedRelease[];
   /** The releases of one episode each, by the episode of a series they name. */
-  readonly releasesByEpisode: (
-    itemId: number,
-    releases: readonly Release[],
-  ) => ReadonlyMap<number, readonly Release[]>;
+  readonly releasesByEpisode: (itemId: number, releases: readonly Release[]) => ReadonlyMap<number, readonly Release[]>;
   /** The episodes a release of a series holds; empty when they are not known. */
   readonly episodesOf: (itemId: number, title: string) => ReadonlySet<number>;
   /** What to search indexers for to find an item. */
@@ -141,12 +130,7 @@ export function releaseGuid(release: Release): string {
 /** False for a film release dated more than a year from the film. */
 function yearNear(item: ItemRow, release: Release): boolean {
   const { year } = parseRelease(release.title);
-  return (
-    item.module !== "movies" ||
-    item.year === null ||
-    year === null ||
-    Math.abs(year - item.year) <= 1
-  );
+  return item.module !== "movies" || item.year === null || year === null || Math.abs(year - item.year) <= 1;
 }
 
 /**
@@ -203,9 +187,7 @@ export function contentsOf(series: Series, title: string): Series["episodes"] {
     return episodesHeld(series, spaced(title));
   }
   const [first, last] = span;
-  return Array.from({ length: last - first + 1 }, (_, index) =>
-    seasonEpisodes(series, first + index),
-  ).flat();
+  return Array.from({ length: last - first + 1 }, (_, index) => seasonEpisodes(series, first + index)).flat();
 }
 
 /**
@@ -259,9 +241,7 @@ function forPart(
     return turnedDown(entry, `Another ${part.field}`);
   }
   // A name that tells no episode is not offered against the profile for one.
-  return fits === null && entry.refusal === "profile"
-    ? turnedDown(entry, entry.reason ?? "")
-    : allowed(entry);
+  return fits === null && entry.refusal === "profile" ? turnedDown(entry, entry.reason ?? "") : allowed(entry);
 }
 
 /** Allowed by the profile in all but the cutoff. */
@@ -270,14 +250,8 @@ function isBelowCutoff({ reason, audio }: RankedRelease): boolean {
 }
 
 /** A sort keeps the order of equals: a wrong year only comes last. */
-function yearFirst(
-  matcher: ReleaseMatcher,
-  item: ItemRow,
-  found: readonly Release[],
-): readonly Release[] {
-  return found.toSorted(
-    (left, right) => Number(matcher.yearFits(item, right)) - Number(matcher.yearFits(item, left)),
-  );
+function yearFirst(matcher: ReleaseMatcher, item: ItemRow, found: readonly Release[]): readonly Release[] {
+  return found.toSorted((left, right) => Number(matcher.yearFits(item, right)) - Number(matcher.yearFits(item, left)));
 }
 
 export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
@@ -289,8 +263,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
 
   function profileFor(item: ItemRow): QualityProfile {
     return (
-      releases.findItemQualityProfile(item.id) ??
-      defaultProfileFor(isLibraryModule(item.module) ? item.module : "tv")
+      releases.findItemQualityProfile(item.id) ?? defaultProfileFor(isLibraryModule(item.module) ? item.module : "tv")
     );
   }
 
@@ -368,8 +341,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
   }
 
   function ageMinutes(release: Release, indexerId: number | null): number {
-    const firstSeen =
-      indexerId === null ? null : seenReleases.firstSeenAt(indexerId, releaseGuid(release));
+    const firstSeen = indexerId === null ? null : seenReleases.firstSeenAt(indexerId, releaseGuid(release));
     return firstSeen === null ? 0 : (now().getTime() - new Date(firstSeen).getTime()) / 60_000;
   }
 
@@ -416,29 +388,20 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       const state = states.items.get(item.id);
       return state !== undefined && state !== "have";
     }
-    const ids =
-      part?.field === "episode" ? [part.id] : contentsOf(series, title).map(({ id }) => id);
+    const ids = part?.field === "episode" ? [part.id] : contentsOf(series, title).map(({ id }) => id);
     return ids.some((id) => {
       const state = states.episodes.get(id);
       return state !== undefined && state !== "have";
     });
   }
 
-  function plan(
-    module: LibraryModule,
-    found: readonly Release[],
-    planOptions: PlanOptions = {},
-  ): GrabPlan {
+  function plan(module: LibraryModule, found: readonly Release[], planOptions: PlanOptions = {}): GrabPlan {
     const { itemId } = planOptions;
-    const candidates = findMonitoredItems(library, module).filter(
-      (item) => itemId === undefined || item.id === itemId,
-    );
+    const candidates = findMonitoredItems(library, module).filter((item) => itemId === undefined || item.id === itemId);
     const blocklisted = blocklist();
     const matcher = createReleaseMatcher({ music, books, library, releases });
     // Several searches for one item find the same release more than once.
-    const unique = new Map(
-      found.map((release) => [JSON.stringify([release.indexer, releaseGuid(release)]), release]),
-    );
+    const unique = new Map(found.map((release) => [JSON.stringify([release.indexer, releaseGuid(release)]), release]));
     // A multi-episode release could replace files of episodes that are not wanted.
     const usable = [...unique.values()].filter(
       (release) =>
@@ -448,8 +411,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     );
     const { delayMinutes: globalDelay } = readCoreSettings(settings);
     const rows = indexers.enabled();
-    const indexerIdFor = (name: string): number | null =>
-      rows.find((row) => row.name === name)?.id ?? null;
+    const indexerIdFor = (name: string): number | null => rows.find((row) => row.name === name)?.id ?? null;
     const grabs: PlannedGrab[] = [];
     const held: { release: Release; delayMinutes: number }[] = [];
     /** Plans the first release, with the rest as fallbacks; false without any. */
@@ -468,9 +430,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       const { item, target } = group;
       const profile = profileFor(item);
       const ranked = rankUnder(item, group.found, { blocklisted, rows });
-      const acceptable = ranked.filter(
-        (entry) => entry.accepted && improves(entry, target, profile),
-      );
+      const acceptable = ranked.filter((entry) => entry.accepted && improves(entry, target, profile));
       const planned = grab(
         target,
         yearFirst(
@@ -493,11 +453,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     return { grabs, held };
   }
 
-  function rank(
-    itemId: number,
-    found: readonly Release[],
-    part?: ItemPart,
-  ): readonly RankedRelease[] {
+  function rank(itemId: number, found: readonly Release[], part?: ItemPart): readonly RankedRelease[] {
     const item = library.findItemById(itemId);
     if (item === null) {
       return [];
@@ -519,9 +475,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
           return turnedDown(entry, refusal.reason);
         }
         const judged =
-          series === null || part === undefined
-            ? allowed(entry)
-            : forPart(series, entry, { part, allowed });
+          series === null || part === undefined ? allowed(entry) : forPart(series, entry, { part, allowed });
         if (refusal === null || judged.refusal === "otherItem") {
           return judged;
         }
@@ -543,10 +497,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       );
   }
 
-  function releasesByEpisode(
-    itemId: number,
-    found: readonly Release[],
-  ): ReadonlyMap<number, readonly Release[]> {
+  function releasesByEpisode(itemId: number, found: readonly Release[]): ReadonlyMap<number, readonly Release[]> {
     const byEpisode = new Map<number, Release[]>();
     const item = library.findItemById(itemId);
     if (item === null || !isByEpisode(item) || !isLibraryModule(item.module)) {
@@ -587,21 +538,16 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       item,
       found.filter(
         (release) =>
-          matcher.replaces(item, currentTitle, release) &&
-          !(isByEpisode(item) && isMultiEpisode(release.title)),
+          matcher.replaces(item, currentTitle, release) && !(isByEpisode(item) && isMultiEpisode(release.title)),
       ),
       { blocklisted: excluded, rows: indexers.enabled() },
     );
     // A failed upgrade has a file that the stand-in must improve on as well.
     const profile = profileFor(item);
-    const episodeId = isByEpisode(item)
-      ? episodeIdFor(loadSeries(library, item.id), currentTitle)
-      : null;
+    const episodeId = isByEpisode(item) ? episodeIdFor(loadSeries(library, item.id), currentTitle) : null;
     const target = wanted.targets(item.id).find((entry) => entry.episodeId === episodeId);
     const linked = ranked.filter((entry) => (entry.release.link ?? "") !== "");
-    const best = linked.find(
-      (entry) => entry.accepted && (target === undefined || improves(entry, target, profile)),
-    );
+    const best = linked.find((entry) => entry.accepted && (target === undefined || improves(entry, target, profile)));
     if (best !== undefined) {
       return best.release;
     }
@@ -619,8 +565,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     rank,
     releasesByEpisode,
     episodesOf,
-    queries: (item, about) =>
-      createReleaseMatcher({ music, books, library, releases }).queries(item, about),
+    queries: (item, about) => createReleaseMatcher({ music, books, library, releases }).queries(item, about),
     replacement,
   };
 }

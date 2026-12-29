@@ -57,11 +57,7 @@ export function readFlash(cookieHeader: string | null): Flash | undefined {
     }
     const { type } = parsed as { type?: unknown };
     const { message } = parsed as { message?: unknown };
-    if (
-      typeof message !== "string" ||
-      message === "" ||
-      (type !== "success" && type !== "error" && type !== "info")
-    ) {
+    if (typeof message !== "string" || message === "" || (type !== "success" && type !== "error" && type !== "info")) {
       return undefined;
     }
     const { action } = parsed as { action?: unknown };

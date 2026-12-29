@@ -146,17 +146,9 @@ export interface TvService {
     readonly qualityProfileId?: number | null;
   }) => void;
   /** The season id; null, with nothing changed, when the series has no such season. */
-  readonly toggleSeasonMonitor: (
-    itemId: number,
-    seasonId: number,
-    monitored: boolean,
-  ) => number | null;
+  readonly toggleSeasonMonitor: (itemId: number, seasonId: number, monitored: boolean) => number | null;
   /** The episode's season id; null, with nothing changed, when the series has no such episode. */
-  readonly toggleEpisodeMonitor: (
-    itemId: number,
-    episodeId: number,
-    monitored: boolean,
-  ) => number | null;
+  readonly toggleEpisodeMonitor: (itemId: number, episodeId: number, monitored: boolean) => number | null;
   readonly refreshSeriesMetadata: (itemId: number) => Promise<void>;
   readonly grabSeries: (options: {
     readonly itemId: number;
@@ -252,10 +244,7 @@ export function createTvService(context: TvDeps): TvService {
     // Resolve the TVDB overlay: TMDB external ids carry the TVDB series id;
     // when TVDB is configured, match its aired-order episodes onto TMDB's.
     let tvdbId: number | null = null;
-    let tvdbMapping: ReadonlyMap<
-      string,
-      { id: number; seasonNumber: number; episodeNumber: number }
-    > = new Map();
+    let tvdbMapping: ReadonlyMap<string, { id: number; seasonNumber: number; episodeNumber: number }> = new Map();
     if (tvdb?.configured === true) {
       try {
         const { tvdbId: resolvedTvdbId } = await metadata.getSeriesExternalIds(providerId);
@@ -339,11 +328,7 @@ export function createTvService(context: TvDeps): TvService {
           overview: episode.overview,
           stillPath: episode.stillPath,
           monitored: episode.monitored,
-          state: episodeState(
-            states.episodes.get(episode.id),
-            states.watched.has(episode.id),
-            episode.airDate,
-          ),
+          state: episodeState(states.episodes.get(episode.id), states.watched.has(episode.id), episode.airDate),
           files: (held.episodes.get(episode.id) ?? []).flatMap((id) => {
             const file = filesById.get(id);
             return file === undefined
@@ -359,9 +344,7 @@ export function createTvService(context: TvDeps): TvService {
       episodes.some(({ airDate }) => airDate !== null && airDate !== "" && airDate <= today),
     );
     const newest = aired.findLast(({ season }) => season.seasonNumber !== 0) ?? aired.at(-1);
-    const anyNeedsAction = listed.some(({ episodes }) =>
-      episodes.some((episode) => needsAction(episode)),
-    );
+    const anyNeedsAction = listed.some(({ episodes }) => episodes.some((episode) => needsAction(episode)));
 
     const shown = (group: readonly { readonly id: number }[]): readonly UnplacedFile[] =>
       files
@@ -379,9 +362,7 @@ export function createTvService(context: TvDeps): TvService {
         episodes,
         onDiskCount: episodes.filter((episode) => episode.state === "onDisk").length,
         missingCount: episodes.filter((episode) => episode.state === "missing").length,
-        open: anyNeedsAction
-          ? episodes.some((episode) => needsAction(episode))
-          : season.id === newest?.season.id,
+        open: anyNeedsAction ? episodes.some((episode) => needsAction(episode)) : season.id === newest?.season.id,
       })),
       unplacedFiles: shown(held.unplaced),
       asideFiles: shown(held.aside),
@@ -599,14 +580,9 @@ export function createTvService(context: TvDeps): TvService {
     }
   }
 
-  function toggleSeasonMonitor(
-    itemId: number,
-    seasonId: number,
-    monitored: boolean,
-  ): number | null {
+  function toggleSeasonMonitor(itemId: number, seasonId: number, monitored: boolean): number | null {
     const owned =
-      findSeries(itemId) !== null &&
-      library.findSeasonsBySeries(itemId).some((season) => season.id === seasonId);
+      findSeries(itemId) !== null && library.findSeasonsBySeries(itemId).some((season) => season.id === seasonId);
     if (!owned) {
       return null;
     }
@@ -614,11 +590,7 @@ export function createTvService(context: TvDeps): TvService {
     return seasonId;
   }
 
-  function toggleEpisodeMonitor(
-    itemId: number,
-    episodeId: number,
-    monitored: boolean,
-  ): number | null {
+  function toggleEpisodeMonitor(itemId: number, episodeId: number, monitored: boolean): number | null {
     const episode =
       findSeries(itemId) === null
         ? undefined
@@ -683,9 +655,7 @@ export function createTvService(context: TvDeps): TvService {
     if (parsed.season !== null && parsed.episode !== null) {
       const episodes = library.findEpisodesBySeries(options.itemId);
       const seasonNumbers = new Map(
-        library
-          .findSeasonsBySeries(options.itemId)
-          .map((season) => [season.id, season.seasonNumber]),
+        library.findSeasonsBySeries(options.itemId).map((season) => [season.id, season.seasonNumber]),
       );
       episodeId =
         translateEpisode({

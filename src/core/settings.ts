@@ -45,10 +45,7 @@ function maskSecret(value: string): string {
   return `${MASK_CHAR.repeat(value.length - MASK_TAIL)}${value.slice(-MASK_TAIL)}`;
 }
 
-export function createSettingsService(
-  db: Database,
-  definitions: readonly SettingDefinition[],
-): SettingsService {
+export function createSettingsService(db: Database, definitions: readonly SettingDefinition[]): SettingsService {
   const keys = new Set(definitions.map((definition) => definition.key));
   const defaults = new Map(definitions.map((definition) => [definition.key, definition.default]));
   const secrets = new Set<string>();
@@ -63,9 +60,7 @@ export function createSettingsService(
       if (!keys.has(key)) {
         return undefined;
       }
-      const row = db
-        .prepare<{ value: string }, [string]>("SELECT value FROM settings WHERE key = ?")
-        .get(key);
+      const row = db.prepare<{ value: string }, [string]>("SELECT value FROM settings WHERE key = ?").get(key);
       return row?.value ?? defaults.get(key) ?? undefined;
     },
 
@@ -84,9 +79,7 @@ export function createSettingsService(
       if (!secrets.has(key)) {
         return undefined;
       }
-      const row = db
-        .prepare<{ value: string }, [string]>("SELECT value FROM settings WHERE key = ?")
-        .get(key);
+      const row = db.prepare<{ value: string }, [string]>("SELECT value FROM settings WHERE key = ?").get(key);
       return row?.value ?? defaults.get(key) ?? undefined;
     },
 

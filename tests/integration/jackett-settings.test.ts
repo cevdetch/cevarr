@@ -98,9 +98,7 @@ describe("jackett settings", () => {
 
     expect(message).toContain("Jackett sync: 1 added, 0 updated, 0 unchanged.");
     expect(settings.get("indexers.jackettUrl")).toBe(url);
-    expect(indexers.list().map((row) => row.url)).toEqual([
-      `${url}/api/v2.0/indexers/1337x/results/torznab/api`,
-    ]);
+    expect(indexers.list().map((row) => row.url)).toEqual([`${url}/api/v2.0/indexers/1337x/results/torznab/api`]);
     const html = await page();
     expect(html).toContain("Jackett tracker");
     expect(html).not.toContain(KEY);
@@ -145,14 +143,12 @@ describe("jackett settings", () => {
     const { post, settings, indexers } = boot();
     const url = fakeJackett();
 
-    expect(await post("/settings/indexers/jackett", { url, apiKey: KEY })).toContain(
-      "Jackett settings saved.",
-    );
+    expect(await post("/settings/indexers/jackett", { url, apiKey: KEY })).toContain("Jackett settings saved.");
     expect(indexers.list()).toEqual([]);
 
-    expect(
-      await post("/settings/indexers/jackett", { url: "ftp://jackett", apiKey: "" }),
-    ).toContain("Enter the Jackett URL like");
+    expect(await post("/settings/indexers/jackett", { url: "ftp://jackett", apiKey: "" })).toContain(
+      "Enter the Jackett URL like",
+    );
     expect(settings.get("indexers.jackettUrl")).toBe(url);
 
     await post("/settings/indexers/jackett", { url: "", apiKey: "" });

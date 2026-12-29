@@ -14,17 +14,7 @@ import { createMediaServers } from "../../src/core/media-servers/servers";
 import { MEDIA_SERVER_SETTINGS, mediaServerKeys } from "../../src/core/media-servers/settings";
 import { flac, m4a } from "../fixtures/audio";
 import { epub, mobi, pdf } from "../fixtures/book-files";
-import {
-  AUTHOR,
-  closeDatabases,
-  FOLDER,
-  JPEG,
-  LONG,
-  OWN,
-  removal,
-  setup,
-  TITLE,
-} from "../fixtures/book-library";
+import { AUTHOR, closeDatabases, FOLDER, JPEG, LONG, OWN, removal, setup, TITLE } from "../fixtures/book-library";
 import type { Files } from "../fixtures/book-library";
 import { discardLogLine } from "../fixtures/logs";
 
@@ -39,14 +29,8 @@ describe("ebook import", () => {
       "info.nfo": new Uint8Array(1),
     });
 
-    expect(t.onDisk()).toEqual([
-      `${FOLDER}/${TITLE}.epub`,
-      `${FOLDER}/cover.jpg`,
-      `${FOLDER}/metadata.opf`,
-    ]);
-    expect(statSync(path.join(t.root, FOLDER, `${TITLE}.epub`)).ino).toBe(
-      statSync(path.join(folder, "book.epub")).ino,
-    );
+    expect(t.onDisk()).toEqual([`${FOLDER}/${TITLE}.epub`, `${FOLDER}/cover.jpg`, `${FOLDER}/metadata.opf`]);
+    expect(statSync(path.join(t.root, FOLDER, `${TITLE}.epub`)).ino).toBe(statSync(path.join(folder, "book.epub")).ino);
     expect(t.rows().map((file) => file.quality)).toEqual(["EPUB Ebook"]);
     const opf = readFileSync(path.join(t.root, FOLDER, "metadata.opf"), "utf8");
     expect(Bun.XML.parse(opf)).toBeDefined();
@@ -59,10 +43,7 @@ describe("ebook import", () => {
     await t.importOf({ "book.epub": epub() });
 
     expect(t.onDisk()).toContain(`${AUTHOR}/Yapıtları/02.5 - ${TITLE}/${TITLE}.epub`);
-    const opf = readFileSync(
-      path.join(t.root, AUTHOR, "Yapıtları", `02.5 - ${TITLE}`, "metadata.opf"),
-      "utf8",
-    );
+    const opf = readFileSync(path.join(t.root, AUTHOR, "Yapıtları", `02.5 - ${TITLE}`, "metadata.opf"), "utf8");
     expect(opf).toContain('<meta name="calibre:series_index" content="2.5"/>');
   });
 
@@ -197,14 +178,12 @@ describe("audiobook import", () => {
       `${FOLDER}/metadata.opf`,
     ]);
     const inode = (name: string): number => statSync(path.join(folder, name)).ino;
-    expect(
-      [1, 2, 3].map((n) => statSync(path.join(t.root, FOLDER, `${TITLE} - 0${n}.flac`)).ino),
-    ).toEqual([inode("CD 1/9 early.flac"), inode("CD 1/10 later.flac"), inode("CD 2/01 end.flac")]);
-    expect(t.rows().map((file) => file.quality)).toEqual([
-      "FLAC Audiobook",
-      "FLAC Audiobook",
-      "FLAC Audiobook",
+    expect([1, 2, 3].map((n) => statSync(path.join(t.root, FOLDER, `${TITLE} - 0${n}.flac`)).ino)).toEqual([
+      inode("CD 1/9 early.flac"),
+      inode("CD 1/10 later.flac"),
+      inode("CD 2/01 end.flac"),
     ]);
+    expect(t.rows().map((file) => file.quality)).toEqual(["FLAC Audiobook", "FLAC Audiobook", "FLAC Audiobook"]);
   });
 
   test.each<readonly [string, Files, string]>([

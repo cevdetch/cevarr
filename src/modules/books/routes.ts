@@ -10,13 +10,7 @@ import { libraryFilter, listLibrary } from "../../core/library/listing";
 import type { LibraryFilter } from "../../core/library/listing";
 import type { ItemRow } from "../../core/library/repository";
 import type { BooksDeps } from "../../core/modules";
-import {
-  importPages,
-  itemCrumb,
-  itemNotFound,
-  itemPages,
-  searchAndGrabPages,
-} from "../../ui/item-pages";
+import { importPages, itemCrumb, itemNotFound, itemPages, searchAndGrabPages } from "../../ui/item-pages";
 import type { Crumb } from "../../ui/layout";
 import { addRoutes } from "./add-routes";
 import { authorRoutes } from "./author-routes";
@@ -63,8 +57,7 @@ function bookStates(context: BooksDeps, books: BooksRepository): States {
     for (const { id, status, failed } of itemsOf(context, format, "all")) {
       const found = books.findFormat(id);
       if (found !== null) {
-        const own =
-          states.get(found.bookId) ?? new Map<BookFormat, FormatState & { itemId: number }>();
+        const own = states.get(found.bookId) ?? new Map<BookFormat, FormatState & { itemId: number }>();
         own.set(format, { itemId: id, status, failed });
         states.set(found.bookId, own);
       }
@@ -74,9 +67,7 @@ function bookStates(context: BooksDeps, books: BooksRepository): States {
 }
 
 function matches(book: BookRow, words: string): boolean {
-  return [book.title, book.authorCredit, book.seriesName ?? ""].some((text) =>
-    titleKey(text).includes(words),
-  );
+  return [book.title, book.authorCredit, book.seriesName ?? ""].some((text) => titleKey(text).includes(words));
 }
 
 function listedBook(book: BookRow, states: States): ListedBook {

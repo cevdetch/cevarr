@@ -16,9 +16,8 @@ export function bookSettings(settings: SettingsService): string {
     <>
       <h3 class="card__title mt-4">Open Library (books)</h3>
       <p class="text-muted">
-        Books are read from Open Library and Inventaire, which need no key. They ask applications
-        for a way to reach their maintainer; leave this empty and Cevarr sends only its own name and
-        version.
+        Books are read from Open Library and Inventaire, which need no key. They ask applications for a way to reach
+        their maintainer; leave this empty and Cevarr sends only its own name and version.
       </p>
       <form method="post" action="/settings" class="form mt-4">
         <input type="hidden" name="key" value="metadata.openLibraryContact" />
@@ -35,8 +34,7 @@ export function bookSettings(settings: SettingsService): string {
             placeholder="Nothing is sent"
           />
           <p class="form__hint">
-            A web address or an e-mail address. It is sent with every request to Open Library, and
-            also to Inventaire.
+            A web address or an e-mail address. It is sent with every request to Open Library, and also to Inventaire.
           </p>
         </div>
         <div class="form__actions">
@@ -60,9 +58,7 @@ export function bookSettings(settings: SettingsService): string {
               ),
             )}
           </select>
-          <p class="form__hint">
-            Preselected when a book is added. Books already added keep their language.
-          </p>
+          <p class="form__hint">Preselected when a book is added. Books already added keep their language.</p>
         </div>
         <div class="form__actions">
           <button type="submit" class="button button--primary">

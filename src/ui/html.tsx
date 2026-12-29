@@ -22,9 +22,7 @@ function escapeAttribute(value: unknown): string {
 }
 
 export function cx(...values: readonly (string | false | null | undefined)[]): string {
-  return values
-    .filter((value): value is string => typeof value === "string" && value !== "")
-    .join(" ");
+  return values.filter((value): value is string => typeof value === "string" && value !== "").join(" ");
 }
 
 /**
@@ -84,8 +82,7 @@ export function badge(status: string, label?: string): string {
 }
 
 /** How long a change can be taken back. */
-export const STALE_SELECTION =
-  "This list cannot be read back, so nothing was changed. Reload it and select again.";
+export const STALE_SELECTION = "This list cannot be read back, so nothing was changed. Reload it and select again.";
 
 export const UNDO_NOTE = `You can undo this for up to ${String(UNDO_TTL_MINUTES)} minutes, until Cevarr restarts.`;
 
@@ -136,9 +133,7 @@ export function itemOrEpisodeHref(
   episodeId: number | null,
 ): string | null {
   const seasonId =
-    episodeId === null || item.module !== "tv"
-      ? null
-      : library.findSeasonOfEpisode(item.itemId, episodeId);
+    episodeId === null || item.module !== "tv" ? null : library.findSeasonOfEpisode(item.itemId, episodeId);
   return episodeId === null || seasonId === null
     ? moduleHref(item.module, item.itemId)
     : episodeHref(item.itemId, seasonId, episodeId);

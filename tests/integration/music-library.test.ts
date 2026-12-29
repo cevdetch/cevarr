@@ -78,10 +78,7 @@ function setup(): Setup {
   return { db, library, music, artistId: artist.id, itemId: item.id };
 }
 
-const standard = edition("standard", [
-  track(1, "World in My Eyes"),
-  track(2, "Sweetest Perfection"),
-]);
+const standard = edition("standard", [track(1, "World in My Eyes"), track(2, "Sweetest Perfection")]);
 const remaster = edition("remaster", standard.tracks, { date: "2006" });
 const deluxe = edition("deluxe", [...standard.tracks, track(3, "Dangerous")], {
   date: "2016",
@@ -210,8 +207,6 @@ describe("editions", () => {
 describe("the name sent to MusicBrainz", () => {
   test("has a contact only when one was given", () => {
     expect(musicBrainzUserAgent("1.0", "")).toBe("Cevarr/1.0");
-    expect(musicBrainzUserAgent("1.0", " https://a.example/(x)\n ")).toBe(
-      "Cevarr/1.0 ( https://a.example/x )",
-    );
+    expect(musicBrainzUserAgent("1.0", " https://a.example/(x)\n ")).toBe("Cevarr/1.0 ( https://a.example/x )");
   });
 });

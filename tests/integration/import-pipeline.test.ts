@@ -354,9 +354,7 @@ describe("import pipeline integration", () => {
     expect(countRows(database.db, "SELECT COUNT(*) AS count FROM media_files")).toBe(1);
 
     // Re-run on same download should fail since download is now imported.
-    await expect(pipeline.importDownload(downloadId, { sourcePath: sourceDir })).rejects.toThrow(
-      /already imported/u,
-    );
+    await expect(pipeline.importDownload(downloadId, { sourcePath: sourceDir })).rejects.toThrow(/already imported/u);
 
     expect(countRows(database.db, "SELECT COUNT(*) AS count FROM media_files")).toBe(1);
   });
@@ -416,9 +414,7 @@ describe("import pipeline integration", () => {
         },
       ],
     });
-    const kingsroad = library
-      .findEpisodesBySeries(itemId)
-      .find((episode) => episode.title === "The Kingsroad");
+    const kingsroad = library.findEpisodesBySeries(itemId).find((episode) => episode.title === "The Kingsroad");
     expect(kingsroad).toBeDefined();
 
     const downloadId = makeDownload(database.db, {
@@ -505,9 +501,7 @@ describe("import pipeline integration", () => {
         },
       ],
     });
-    const kingsroad = library
-      .findEpisodesBySeries(itemId)
-      .find((episode) => episode.title === "The Kingsroad");
+    const kingsroad = library.findEpisodesBySeries(itemId).find((episode) => episode.title === "The Kingsroad");
     expect(kingsroad).toBeDefined();
     if (kingsroad === undefined) {
       throw new Error("expected kingsroad episode");
@@ -543,10 +537,7 @@ describe("import pipeline integration", () => {
     const sourceDir = path.join(directory, "single");
     rmSync(sourceDir, { recursive: true, force: true });
     mkdirSync(sourceDir, { recursive: true });
-    writeFileSync(
-      path.join(sourceDir, "Game.of.Thrones.S01E03.1080p.WEB-DL.mkv"),
-      "episode-content",
-    );
+    writeFileSync(path.join(sourceDir, "Game.of.Thrones.S01E03.1080p.WEB-DL.mkv"), "episode-content");
 
     const pipeline = bootPipeline(database.db);
     const result = await pipeline.importDownload(downloadId, { sourcePath: sourceDir });
@@ -681,9 +672,7 @@ describe("import pipeline integration", () => {
       await service.poll();
 
       expect(downloads.findDownload(download.id)?.status).toBe("imported");
-      expect(createWanted({ db: database.db, settings }).statuses([item.id]).get(item.id)).toBe(
-        "available",
-      );
+      expect(createWanted({ db: database.db, settings }).statuses([item.id]).get(item.id)).toBe("available");
       const files = database.db.query<{ path: string }, []>("SELECT path FROM media_files").all();
       expect(files.length).toBe(1);
       expect(existsSync(files[0]?.path ?? "")).toBe(true);
@@ -744,10 +733,7 @@ describe("import pipeline integration", () => {
       unlink: (p: string): void => {
         unlinkSync(p);
       },
-      rm: (
-        p: string,
-        options?: { readonly recursive?: boolean; readonly force?: boolean },
-      ): void => {
+      rm: (p: string, options?: { readonly recursive?: boolean; readonly force?: boolean }): void => {
         rmSync(p, options);
       },
       mkdir: (p: string, options?: { readonly recursive?: boolean }): void => {
@@ -829,9 +815,7 @@ describe("import pipeline integration", () => {
     const files = database.db.query<{ path: string }, []>("SELECT path FROM media_files").all();
     expect(files.length).toBe(1);
 
-    const history = database.db
-      .query<{ event_type: string }, []>("SELECT event_type FROM history ORDER BY id")
-      .all();
+    const history = database.db.query<{ event_type: string }, []>("SELECT event_type FROM history ORDER BY id").all();
     expect(history.map((row) => row.event_type)).toContain("upgrade");
   });
 });

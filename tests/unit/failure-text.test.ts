@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  errorDetail,
-  queueErrorCategory,
-  redactSecrets,
-  sinceLabel,
-} from "../../src/modules/downloads/display";
+import { errorDetail, queueErrorCategory, redactSecrets, sinceLabel } from "../../src/modules/downloads/display";
 
 describe("redactSecrets", () => {
   test.each([
@@ -79,10 +74,7 @@ describe("queueErrorCategory", () => {
     ["Stalled download timeout (1440min)", "Stalled: no progress for 24 hours"],
     ["Stalled download timeout (90min)", "Stalled: no progress for 90 minutes"],
     ["the tracker returned error 404", "The tracker returned error 404"],
-    [
-      "connect ECONNREFUSED 127.0.0.1:8080",
-      "Connection refused. Check that the service is running",
-    ],
+    ["connect ECONNREFUSED 127.0.0.1:8080", "Connection refused. Check that the service is running"],
     ["Unable to connect. Is the computer able to access the url?", "Could not connect"],
     ["connect ETIMEDOUT 10.0.0.2:8080", "The connection timed out"],
     ["getaddrinfo ENOTFOUND qbit.lan", "The address was not found"],

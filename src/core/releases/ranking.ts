@@ -97,10 +97,8 @@ function compareRanked(left: RankedRelease, right: RankedRelease, options: Ranki
   }
 
   // Tie-break by age (newer first).
-  const leftDate =
-    left.release.publishDate === null ? 0 : new Date(left.release.publishDate).getTime();
-  const rightDate =
-    right.release.publishDate === null ? 0 : new Date(right.release.publishDate).getTime();
+  const leftDate = left.release.publishDate === null ? 0 : new Date(left.release.publishDate).getTime();
+  const rightDate = right.release.publishDate === null ? 0 : new Date(right.release.publishDate).getTime();
   if (leftDate !== rightDate) {
     return rightDate - leftDate;
   }
@@ -113,10 +111,7 @@ function rankRelease(release: Release, options: RankingOptions): RankedRelease {
   const { profile, originalLanguage, blocklistedTitles } = options;
   const parsed = parseReleaseFor(profile.mediaType, release.title, release);
   const quality = rulesFor(profile.mediaType).releaseQuality(parsed);
-  const audio = audioStanding(
-    { languages: profile.languages, original: originalLanguage },
-    parsed.audio,
-  );
+  const audio = audioStanding({ languages: profile.languages, original: originalLanguage }, parsed.audio);
   let reason: string | null = null;
   let accepted = false;
   let meetsCutoff = false;
@@ -160,10 +155,7 @@ function rankRelease(release: Release, options: RankingOptions): RankedRelease {
   };
 }
 
-export function rankReleases(
-  releases: readonly Release[],
-  options: RankingOptions,
-): RankedRelease[] {
+export function rankReleases(releases: readonly Release[], options: RankingOptions): RankedRelease[] {
   const ranked = releases.map((release) => rankRelease(release, options));
   return ranked.toSorted((left, right) => compareRanked(left, right, options));
 }

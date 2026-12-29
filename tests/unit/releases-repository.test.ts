@@ -49,12 +49,7 @@ describe("ReleasesRepository", () => {
     expect(byMedia.length).toBe(2);
     expect(repository.listQualityProfilesByMediaType("movies").length).toBe(1);
     const music = repository.listQualityProfilesByMediaType("music");
-    expect(music.map((profile) => profile.name)).toEqual([
-      "Hi-Res",
-      "Lossless",
-      "Lossless, MP3 meanwhile",
-      "MP3",
-    ]);
+    expect(music.map((profile) => profile.name)).toEqual(["Hi-Res", "Lossless", "Lossless, MP3 meanwhile", "MP3"]);
     expect(music[2]).toMatchObject(libraryFor("music").defaultQualityProfile);
 
     const found = repository.findQualityProfile(created.id);
@@ -164,9 +159,7 @@ describe("ReleasesRepository", () => {
     db.prepare("UPDATE blocklist SET created_at = ? WHERE release_title = ?").run(old, "Old.Title");
 
     expect(repository.pruneBlocklistOlderThan(30)).toBe(1);
-    expect(repository.listBlocklist().map((entry) => entry.release_title)).toEqual([
-      "Recent.Title",
-    ]);
+    expect(repository.listBlocklist().map((entry) => entry.release_title)).toEqual(["Recent.Title"]);
     // Idempotent: a second prune at the same threshold removes nothing.
     expect(repository.pruneBlocklistOlderThan(30)).toBe(0);
   });

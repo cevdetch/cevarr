@@ -195,9 +195,7 @@ export function createGestdownClient(options: GestdownClientOptions): SubtitlePr
     const candidates: SubtitleCandidate[] = [];
     for (const show of await showIds(tvdbId)) {
       for (const { language, name } of wanted) {
-        const where = [show, episode.season, episode.episode, name]
-          .map((part) => encodeURIComponent(part))
-          .join("/");
+        const where = [show, episode.season, episode.episode, name].map((part) => encodeURIComponent(part)).join("/");
         // eslint-disable-next-line eslint/no-await-in-loop -- requests to one source go one at a time
         const payload = await get(`/subtitles/get/${where}`);
         const records = payload === null ? [] : payload.matchingSubtitles;

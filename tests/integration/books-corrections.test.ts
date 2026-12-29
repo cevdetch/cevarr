@@ -164,9 +164,7 @@ describe("the language of a book", () => {
     app.settings.set(SETTING_KEYS.defaultLanguage, "es");
 
     const { html } = await app.get("/books/add/OL1W");
-    const places = ["English (original): ", "Spanish: ", "French: ", "German: "].map((label) =>
-      html.indexOf(label),
-    );
+    const places = ["English (original): ", "Spanish: ", "French: ", "German: "].map((label) => html.indexOf(label));
 
     expect(places).not.toContain(-1);
     expect(places).toEqual(places.toSorted((a, b) => a - b));
@@ -246,9 +244,7 @@ describe("the pages", () => {
 
     const { html } = await app.get("/books/add?query=hail");
 
-    expect(html.indexOf('href="/books/add/OL1W"')).toBeLessThan(
-      html.indexOf('href="/books/add/OL3W"'),
-    );
+    expect(html.indexOf('href="/books/add/OL1W"')).toBeLessThan(html.indexOf('href="/books/add/OL3W"'));
     expect(html).toContain('<td class="table__num table__actions" data-label="">');
     expect(html).not.toContain('button--primary" href="/books/add/OL');
   });

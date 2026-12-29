@@ -91,8 +91,8 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
           <h2 class="card__title visually-hidden">Undo history</h2>
         </div>
         <p class="text-muted">
-          Changes made in the last 15 minutes can be undone here until restart: deletions, queue
-          changes, monitoring, unblocks and file links.
+          Changes made in the last 15 minutes can be undone here until restart: deletions, queue changes, monitoring,
+          unblocks and file links.
         </p>
         <div class="table-wrap table-wrap--undo">
           <table class="table mt-4">

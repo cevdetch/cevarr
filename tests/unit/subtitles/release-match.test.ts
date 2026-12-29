@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  candidateKey,
-  chooseSubtitles,
-  matchLevel,
-  rejectReason,
-} from "../../../src/modules/subtitles/release-match";
+import { candidateKey, chooseSubtitles, matchLevel, rejectReason } from "../../../src/modules/subtitles/release-match";
 import type { ChoiceContext } from "../../../src/modules/subtitles/release-match";
 import type { SubtitleCandidate } from "../../../src/modules/subtitles/types";
 
@@ -150,15 +145,7 @@ describe("ranking", () => {
       candidate({ fileId: "source", releaseName: "Show.WEB-DL", hearingImpaired: true }),
       candidate({ fileId: "hash", hashMatch: true, hearingImpaired: true }),
     ];
-    expect(order(candidates)).toEqual([
-      "hash",
-      "group",
-      "sdh",
-      "source",
-      "resolution",
-      "downloads",
-      "plain",
-    ]);
+    expect(order(candidates)).toEqual(["hash", "group", "sdh", "source", "resolution", "downloads", "plain"]);
   });
 
   test("does not prefer plain over SDH for an sdh wish", () => {
@@ -166,17 +153,11 @@ describe("ranking", () => {
       candidate({ fileId: "plain" }),
       candidate({ fileId: "sdh", hearingImpaired: true, downloadCount: 1 }),
     ];
-    expect(order(candidates, { wish: { language: "en", variant: "sdh" } })).toEqual([
-      "sdh",
-      "plain",
-    ]);
+    expect(order(candidates, { wish: { language: "en", variant: "sdh" } })).toEqual(["sdh", "plain"]);
   });
 
   test("hides other languages and keeps other rejects with their reason", () => {
-    const choices = chooseSubtitles(
-      [candidate({ language: "de" }), candidate({ aiTranslated: true })],
-      context(),
-    );
+    const choices = chooseSubtitles([candidate({ language: "de" }), candidate({ aiTranslated: true })], context());
     expect(choices.map(({ reason, automatic }) => ({ reason, automatic }))).toEqual([
       { reason: "aiTranslated", automatic: false },
     ]);

@@ -99,11 +99,7 @@ function mapRow(row: IndexerDbRow): IndexerRow {
   };
 }
 
-export function createIndexerRegistry(
-  db: Database,
-  logger: Logger,
-  settings: SettingsService,
-): IndexerRegistry {
+export function createIndexerRegistry(db: Database, logger: Logger, settings: SettingsService): IndexerRegistry {
   const lastSearchAt = new Map<number, number>();
 
   async function waitForRateLimit(row: IndexerRow): Promise<void> {
@@ -162,9 +158,7 @@ export function createIndexerRegistry(
     },
 
     update(id: number, input: UpdateIndexerInput): IndexerRow | null {
-      const existing = db
-        .prepare<IndexerDbRow, [number]>("SELECT * FROM indexers WHERE id = ?")
-        .get(id);
+      const existing = db.prepare<IndexerDbRow, [number]>("SELECT * FROM indexers WHERE id = ?").get(id);
       if (existing === null || existing === undefined) {
         return null;
       }
@@ -199,17 +193,13 @@ export function createIndexerRegistry(
     },
 
     list(): readonly IndexerRow[] {
-      const rows = db
-        .prepare<IndexerDbRow, []>("SELECT * FROM indexers ORDER BY priority DESC, name ASC")
-        .all();
+      const rows = db.prepare<IndexerDbRow, []>("SELECT * FROM indexers ORDER BY priority DESC, name ASC").all();
       return rows.map((row) => mapRow(row));
     },
 
     enabled(): readonly IndexerRow[] {
       const rows = db
-        .prepare<IndexerDbRow, []>(
-          "SELECT * FROM indexers WHERE enabled = 1 ORDER BY priority DESC, name ASC",
-        )
+        .prepare<IndexerDbRow, []>("SELECT * FROM indexers WHERE enabled = 1 ORDER BY priority DESC, name ASC")
         .all();
       return rows.map((row) => mapRow(row));
     },
@@ -230,8 +220,7 @@ export function createIndexerRegistry(
       let categories: readonly IndexerCategory[] = [];
       let searchModes: readonly string[] = [];
       try {
-        const { categories: fetchedCategories, searchModes: fetchedSearchModes } =
-          await adapter.fetchCaps();
+        const { categories: fetchedCategories, searchModes: fetchedSearchModes } = await adapter.fetchCaps();
         categories = fetchedCategories;
         searchModes = fetchedSearchModes;
         ok = true;
@@ -245,9 +234,7 @@ export function createIndexerRegistry(
       const failures = ok ? 0 : current.consecutiveFailures + 1;
       this.setHealth(id, failures, ok);
       if (ok) {
-        db.prepare(
-          `UPDATE indexers SET categories = ?, search_modes = ?, updated_at = ? WHERE id = ?`,
-        ).run(
+        db.prepare(`UPDATE indexers SET categories = ?, search_modes = ?, updated_at = ? WHERE id = ?`).run(
           JSON.stringify(categories),
           JSON.stringify(searchModes),
           new Date().toISOString(),
@@ -281,9 +268,7 @@ export function createIndexerRegistry(
 
       const indexerIds = new Set(options.indexerIds);
       const filtered =
-        options.indexerIds === undefined
-          ? candidates
-          : candidates.filter((row) => indexerIds.has(row.id));
+        options.indexerIds === undefined ? candidates : candidates.filter((row) => indexerIds.has(row.id));
 
       const releases: Release[] = [];
       const seenKeys = new Set<string>();

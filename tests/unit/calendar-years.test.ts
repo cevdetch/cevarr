@@ -19,13 +19,10 @@ describe("the year of a calendar date", () => {
   test("is not moved by a time zone west of UTC", async () => {
     const { db } = createTestDatabase("cevarr-calendar-years-");
     runMigrations(db, loadCoreMigrations());
-    const settings = createSettingsService(db, [
-      { key: "metadata.tmdbApiKey", default: "key", secret: true },
-    ]);
-    const fake = Object.assign(
-      async () => Response.json({ results: [{ id: 1, release_date: "2026-01-01" }] }),
-      { preconnect: fetch.preconnect },
-    );
+    const settings = createSettingsService(db, [{ key: "metadata.tmdbApiKey", default: "key", secret: true }]);
+    const fake = Object.assign(async () => Response.json({ results: [{ id: 1, release_date: "2026-01-01" }] }), {
+      preconnect: fetch.preconnect,
+    });
     const metadata = createTmdbClient({
       db,
       settings,

@@ -12,9 +12,7 @@ export const AUDIOBOOK_QUALITIES = ladder("Audiobook", ["M4B", "MP3", "FLAC", "U
 
 /** A FLAC audiobook counts as one of an unstated format in a profile that does not list it. */
 export function asUnstated({ resolution, source }: Quality): Quality | null {
-  return resolution === "FLAC" && source === "Audiobook"
-    ? { resolution: "Unstated", source }
-    : null;
+  return resolution === "FLAC" && source === "Audiobook" ? { resolution: "Unstated", source } : null;
 }
 
 export function parseBookQuality(input: string): Quality | null {

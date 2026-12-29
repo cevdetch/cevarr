@@ -1,13 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import {
-  clientAddress,
-  clientNetwork,
-  parseTrustedProxies,
-} from "../../src/core/auth/client-address";
+import { clientAddress, clientNetwork, parseTrustedProxies } from "../../src/core/auth/client-address";
 
 function seen(peer: string, forwarded: string | null, trusted = ""): string {
-  const headers: Record<string, string> =
-    forwarded === null ? {} : { "x-forwarded-for": forwarded };
+  const headers: Record<string, string> = forwarded === null ? {} : { "x-forwarded-for": forwarded };
   return clientAddress(
     { requestIP: () => ({ address: peer }) },
     new Request("http://localhost/login", { headers }),

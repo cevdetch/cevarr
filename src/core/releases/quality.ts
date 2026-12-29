@@ -114,9 +114,7 @@ export function effectiveDelayMinutes(
   if (perRung > 0) {
     return perRung;
   }
-  return Number.isFinite(globalDelayMinutes) && globalDelayMinutes > 0
-    ? Math.trunc(globalDelayMinutes)
-    : 0;
+  return Number.isFinite(globalDelayMinutes) && globalDelayMinutes > 0 ? Math.trunc(globalDelayMinutes) : 0;
 }
 
 /** The quality profile a library module uses until one is configured. */

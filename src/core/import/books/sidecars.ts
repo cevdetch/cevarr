@@ -14,8 +14,7 @@ export const COVER_NAME = /^cover\.(?:jpe?g|png|gif|webp)$/iu;
 const MOST_OPF_BYTES = 1024 * 1024;
 export const MOST_COVER_BYTES = 5 * 1024 * 1024;
 const GENERATOR = /^ {4}<meta name="cevarr:generator" content="(?<digest>[\da-f]{64})"\/>\n/mu;
-const COVER =
-  /^ {4}<meta name="cevarr:cover" content="(?<name>cover\.\w+):(?<hash>[\da-f]{64})"\/>$/mu;
+const COVER = /^ {4}<meta name="cevarr:cover" content="(?<name>cover\.\w+):(?<hash>[\da-f]{64})"\/>$/mu;
 
 export interface CoverRecord {
   readonly name: string;
@@ -42,8 +41,7 @@ export function coverHash(file: string): string | null {
 
 /** The metadata document with the marks that make it and the cover known again. */
 export function markedOpf(document: string, cover: CoverRecord | null): string {
-  const line =
-    cover === null ? "" : `    <meta name="cevarr:cover" content="${cover.name}:${cover.hash}"/>\n`;
+  const line = cover === null ? "" : `    <meta name="cevarr:cover" content="${cover.name}:${cover.hash}"/>\n`;
   const body = document.replace("  </metadata>", () => `${line}  </metadata>`);
   const mark = `    <meta name="cevarr:generator" content="${digestOf(body)}"/>\n`;
   return body.replace("  </metadata>", () => `${mark}  </metadata>`);

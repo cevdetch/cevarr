@@ -95,10 +95,7 @@ test("files that may be another book are imported once that is confirmed", async
   expect(question).toContain(`href="/books/${String(bookId)}"`);
   expect(files.findMediaFilesByItem(itemId)).toEqual([]);
 
-  const done = await app.post(`/ebooks/${String(itemId)}/import`, [
-    ...answers,
-    ["confirmed", "on"],
-  ]);
+  const done = await app.post(`/ebooks/${String(itemId)}/import`, [...answers, ["confirmed", "on"]]);
   const book = await app.get(`/books/${String(bookId)}`);
 
   expect(done.status).toBe(303);

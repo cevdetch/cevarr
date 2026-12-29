@@ -51,9 +51,7 @@ function entry(download: ItemDownload, states: ClientStates): string {
       </p>
       {progressBar(download, lastKnown)}
       {lastKnown ? <p class="downloads__reason">{LAST_KNOWN}</p> : undefined}
-      {status === "failed" ? (
-        <p class="downloads__reason">{escapeHtml(failureWords(error))}</p>
-      ) : undefined}
+      {status === "failed" ? <p class="downloads__reason">{escapeHtml(failureWords(error))}</p> : undefined}
     </li>,
   );
 }
@@ -71,17 +69,13 @@ export function downloadsBlock(
   if (downloads.length === 0) {
     return "";
   }
-  const holding = silent.filter((client) =>
-    downloads.some((download) => download.downloadClientId === client.id),
-  );
+  const holding = silent.filter((client) => downloads.some((download) => download.downloadClientId === client.id));
   return asString(
     <>
       {silentClientNotice(holding, timezone)}
       <article class="card">
         {librarySectionHead("Downloads", countOf(downloads.length, "download"))}
-        <ul class="downloads">
-          {downloads.slice(0, limit).map((download) => entry(download, { clients, silent }))}
-        </ul>
+        <ul class="downloads">{downloads.slice(0, limit).map((download) => entry(download, { clients, silent }))}</ul>
         {downloads.length > limit ? (
           <a class="button button--small downloads__all" href="/queue">
             Show all in queue

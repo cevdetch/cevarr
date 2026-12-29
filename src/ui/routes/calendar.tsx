@@ -188,9 +188,7 @@ function entryLine(entry: CalendarEntry): string {
     <li class="calendar__episode">
       <a href={entry.href}>{escapeHtml(entry.title)}</a>
       {kindLabel(entry)}
-      {entry.detail === "" ? undefined : (
-        <span class="calendar__episode-code">{escapeHtml(entry.detail)}</span>
-      )}
+      {entry.detail === "" ? undefined : <span class="calendar__episode-code">{escapeHtml(entry.detail)}</span>}
       {state === undefined ? undefined : (
         <span class={`calendar__state calendar__state--${state.tone}`}>{state.label}</span>
       )}
@@ -213,9 +211,7 @@ function monthLine(entry: CalendarEntry): string {
         )}
         <span>{escapeHtml(entry.title)}</span>
         {kindLabel(entry)}
-        {entry.kind === "episode" ? (
-          <span class="calendar__episode-code">{escapeHtml(entry.detail)}</span>
-        ) : undefined}
+        {entry.kind === "episode" ? <span class="calendar__episode-code">{escapeHtml(entry.detail)}</span> : undefined}
       </a>
     </li>,
   );
@@ -246,10 +242,7 @@ function entriesByDay(
   const { db, settings } = context.deps;
   const releases = releasesBetween(db, { ...range, monitored: context.monitored });
   const itemIds = new Set(releases.map((release) => release.itemId));
-  const states = createWanted({ db, settings }).releaseStates(
-    [...itemIds],
-    todayIn(context.timezone),
-  );
+  const states = createWanted({ db, settings }).releaseStates([...itemIds], todayIn(context.timezone));
   const stateOf = ({ episode, itemId }: Release): StateText | undefined => {
     if (episode === undefined) {
       return itemStateText(states.items.get(itemId));
@@ -258,9 +251,7 @@ function entriesByDay(
     const watched = states.watched.has(episode.id);
     return episodeStateText(episodeState(state, watched, episode.airDate));
   };
-  const entries: CalendarEntry[] = releases.map((release) =>
-    Object.assign(release, { state: stateOf(release) }),
-  );
+  const entries: CalendarEntry[] = releases.map((release) => Object.assign(release, { state: stateOf(release) }));
   return Map.groupBy(entries, (entry) => entry.day);
 }
 
@@ -312,9 +303,7 @@ function earlierThisMonth(
           return asString(
             <li class="calendar__earlier-day">
               <span>{escapeHtml(`${formatWeekday(date)} ${dayLabel(date)}`)}</span>
-              <ul class="calendar__month-list">
-                {(byDay.get(day) ?? []).map((entry) => monthLine(entry)).join("")}
-              </ul>
+              <ul class="calendar__month-list">{(byDay.get(day) ?? []).map((entry) => monthLine(entry)).join("")}</ul>
             </li>,
           );
         })}
@@ -335,9 +324,7 @@ export function monthView(context: CalendarContext): string {
   const byDay = entriesByDay(context, { from, to });
   const today = todayIn(context.timezone);
 
-  const heads = dayNames
-    .map((day) => asString(<div class="calendar__month-head">{day}</div>))
-    .join("");
+  const heads = dayNames.map((day) => asString(<div class="calendar__month-head">{day}</div>)).join("");
 
   // The list a phone shows starts at today in the current month, else at the first.
   const firstDay = formatDate(monthStart);
@@ -361,9 +348,7 @@ export function monthView(context: CalendarContext): string {
       asString(
         <div class={classes}>
           <span class="calendar__month-number">{String(date.getUTCDate())}</span>
-          <span class="calendar__month-date">
-            {escapeHtml(`${formatWeekday(date)} ${dayLabel(date)}`)}
-          </span>
+          <span class="calendar__month-date">{escapeHtml(`${formatWeekday(date)} ${dayLabel(date)}`)}</span>
           {dateString === today ? <span class="calendar__month-today">Today</span> : undefined}
           {items.length === 0 ? undefined : (
             <ul class="calendar__month-list">
@@ -375,9 +360,7 @@ export function monthView(context: CalendarContext): string {
           )}
           {items.length <= MONTH_DAY_ENTRIES ? undefined : (
             <p class="calendar__more">
-              <a
-                href={`/calendar?view=week&date=${dateString}${context.monitored ? "&monitored=true" : ""}`}
-              >
+              <a href={`/calendar?view=week&date=${dateString}${context.monitored ? "&monitored=true" : ""}`}>
                 +{String(items.length - MONTH_DAY_ENTRIES)} more
               </a>
             </p>
@@ -410,8 +393,7 @@ export function calendarControls(options: {
 }): string {
   const step = options.view === "week" ? 7 : 0;
   const base = pageStartDate(options.referenceDate);
-  const previous =
-    options.view === "week" ? addDays(base, -step) : addMonths(addMonths(base, -1), 0);
+  const previous = options.view === "week" ? addDays(base, -step) : addMonths(addMonths(base, -1), 0);
   const next = options.view === "week" ? addDays(base, step) : addMonths(base, 1);
   const today = new Date(`${options.today}T00:00:00Z`);
   const params = (date: Date): string =>
@@ -445,12 +427,7 @@ export function calendarControls(options: {
         <input type="hidden" name="view" value={options.view} />
         <input type="hidden" name="date" value={formatDate(base)} />
         <label class="checkbox">
-          <input
-            type="checkbox"
-            name="monitored"
-            value="true"
-            checked={options.monitored ? true : undefined}
-          />
+          <input type="checkbox" name="monitored" value="true" checked={options.monitored ? true : undefined} />
           Monitored only
         </label>
         <button type="submit" class="button button--small">
@@ -459,12 +436,7 @@ export function calendarControls(options: {
       </form>
       <div class="toolbar__actions">
         <span class="section-head__meta">{range}</span>
-        <a
-          class="icon-button"
-          href={params(previous)}
-          aria-label={`Previous ${options.view}`}
-          title="Previous"
-        >
+        <a class="icon-button" href={params(previous)} aria-label={`Previous ${options.view}`} title="Previous">
           {icon("left")}
         </a>
         <a class="button button--small" href={params(today)}>

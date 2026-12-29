@@ -332,9 +332,7 @@ describe("DownloadService.poll missing torrent", () => {
       size: 1000,
     });
     // Backdate past the 90s grace period for freshly grabbed torrents.
-    db.prepare("UPDATE downloads SET grabbed_at = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(
-      download.id,
-    );
+    db.prepare("UPDATE downloads SET grabbed_at = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(download.id);
 
     await service.poll();
 

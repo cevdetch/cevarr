@@ -23,8 +23,6 @@ export function findSwitch(
   target: SwitchTarget,
   id: number,
 ): { readonly name: string; readonly url: string; readonly enabled: boolean } | null {
-  const row = db
-    .query<{ name: string; url: string; enabled: number }, [number]>(SWITCH_TARGETS[target].select)
-    .get(id);
+  const row = db.query<{ name: string; url: string; enabled: number }, [number]>(SWITCH_TARGETS[target].select).get(id);
   return row === null ? null : { name: row.name, url: row.url, enabled: row.enabled !== 0 };
 }

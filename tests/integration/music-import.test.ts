@@ -33,10 +33,7 @@ afterEach(() => {
 });
 
 const seconds = { lengthMs: 60_000 };
-const standard = edition("standard", [
-  track(1, "World in My Eyes", seconds),
-  track(2, "Halo", seconds),
-]);
+const standard = edition("standard", [track(1, "World in My Eyes", seconds), track(2, "Halo", seconds)]);
 const deluxe = edition("deluxe", [...standard.tracks, track(3, "Dangerous", seconds)], {
   date: "2006",
   disambiguation: "deluxe",
@@ -222,8 +219,7 @@ describe("importing an album", () => {
     const [first, second] = standard.tracks;
     app.put("1.flac", tagged(first ?? track(1, "")));
     const download = app.download("Violator FLAC");
-    const attempt = async (): Promise<unknown> =>
-      app.pipeline.importDownload(download, { sourcePath: app.folder });
+    const attempt = async (): Promise<unknown> => app.pipeline.importDownload(download, { sourcePath: app.folder });
     await expect(attempt()).rejects.toThrow("Track 2 is missing.");
     const asked = app.musicbrainz.requests.length;
     await expect(attempt()).rejects.toBeInstanceOf(ImportWaitsError);
@@ -240,9 +236,9 @@ describe("importing an album", () => {
     app.put("a.flac", flac({ seconds: 60 }));
     app.put("b.flac", flac({ seconds: 200 }));
     const download = app.download("Violator FLAC");
-    await expect(
-      app.pipeline.importDownload(download, { sourcePath: app.folder }),
-    ).rejects.toBeInstanceOf(ImportWaitsError);
+    await expect(app.pipeline.importDownload(download, { sourcePath: app.folder })).rejects.toBeInstanceOf(
+      ImportWaitsError,
+    );
     const same = new Map([
       ["a.flac", "1-1"],
       ["b.flac", "1-1"],

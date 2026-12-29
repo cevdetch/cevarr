@@ -83,10 +83,7 @@ export function besideKeptFiles(
       return placement;
     }
     let copy = 2;
-    while (
-      used.has(numbered(destinationPath, copy)) ||
-      rule.isTaken(numbered(destinationPath, copy), sourcePath)
-    ) {
+    while (used.has(numbered(destinationPath, copy)) || rule.isTaken(numbered(destinationPath, copy), sourcePath)) {
       copy += 1;
     }
     used.add(numbered(destinationPath, copy));

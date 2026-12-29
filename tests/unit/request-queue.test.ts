@@ -23,10 +23,7 @@ describe("request queue", () => {
       log.push(`end ${name}`);
       return name;
     }
-    const results = await Promise.all([
-      queue.run(async () => task("a")),
-      queue.run(async () => task("b")),
-    ]);
+    const results = await Promise.all([queue.run(async () => task("a")), queue.run(async () => task("b"))]);
     expect(results).toEqual(["a", "b"]);
     expect(log).toEqual(["start a 0", "end a", "start b 1100", "end b"]);
   });

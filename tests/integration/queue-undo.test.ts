@@ -335,9 +335,7 @@ describe("a download client that is disabled", () => {
     const reason = `client-reason-${String(queue.id)}`;
 
     expect(html).toContain(`/queue/${String(queue.id)}/${action}`);
-    expect(html).toMatch(
-      new RegExp(`<button(?=[^>]*\\sdisabled)(?=[^>]*aria-describedby="[^"]*${reason})[^>]*>`, "u"),
-    );
+    expect(html).toMatch(new RegExp(`<button(?=[^>]*\\sdisabled)(?=[^>]*aria-describedby="[^"]*${reason})[^>]*>`, "u"));
     expect(html).toContain("its download client is disabled.");
     expect(html).toContain("so the torrent stays in the client");
     expect(html).not.toContain("The torrent is removed from your download client.");
@@ -400,9 +398,7 @@ describe("a download client that is disabled", () => {
 
     const message = await queue.undo();
 
-    expect(message).toContain(
-      `stays ${after === "paused" ? "paused" : "resumed"}: its download client is disabled.`,
-    );
+    expect(message).toContain(`stays ${after === "paused" ? "paused" : "resumed"}: its download client is disabled.`);
     expect(queue.downloads.findDownload(queue.id)?.status).toBe(after);
   });
 

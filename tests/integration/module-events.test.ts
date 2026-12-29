@@ -18,12 +18,7 @@ import {
 import type { AppEvents, PublishEvent } from "../../src/core";
 import { connectModuleEvents, createEventBus } from "../../src/core/events";
 import { removeItem } from "../../src/core/library/removal";
-import type {
-  EventSubscription,
-  ModuleContext,
-  ModuleManifest,
-  TvDeps,
-} from "../../src/core/modules";
+import type { EventSubscription, ModuleContext, ModuleManifest, TvDeps } from "../../src/core/modules";
 import { createTestDatabase } from "../fixtures/database";
 import type { TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
@@ -246,10 +241,7 @@ describe("published events", () => {
   test("import.finished lists the library file the import replaced", async () => {
     const harness = boot();
     const itemId = harness.addItem("movies");
-    const releases = [
-      "Sample.2020.720p.WEB-DL.x264-GRP.mkv",
-      "Sample.2020.1080p.WEB-DL.x264-GRP.mp4",
-    ];
+    const releases = ["Sample.2020.720p.WEB-DL.x264-GRP.mkv", "Sample.2020.1080p.WEB-DL.x264-GRP.mp4"];
     const before: string[][] = [];
     for (const file of releases) {
       const downloadId = harness.addDownload(itemId, path.parse(file).name);
@@ -260,10 +252,7 @@ describe("published events", () => {
       before.push(harness.mediaPaths());
     }
 
-    expect(harness.published.map((entry) => entry.event)).toEqual([
-      "import.finished",
-      "import.finished",
-    ]);
+    expect(harness.published.map((entry) => entry.event)).toEqual(["import.finished", "import.finished"]);
     expect(harness.published[1]?.payload).toMatchObject({
       itemId,
       removedPaths: before[0],
@@ -278,18 +267,13 @@ describe("published events", () => {
     const file = "Sample.2020.1080p.WEB-DL.x264-GRP.mkv";
     const sourcePath = harness.source(file);
 
-    await harness.deps.importPipeline.importDownload(
-      harness.addDownload(itemId, path.parse(file).name),
-      {
-        sourcePath,
-      },
-    );
+    await harness.deps.importPipeline.importDownload(harness.addDownload(itemId, path.parse(file).name), {
+      sourcePath,
+    });
 
     const payload = harness.published[0]?.payload as AppEvents["import.finished"];
     expect(payload.sourcePath).toBe(sourcePath);
-    expect(payload.sources).toEqual([
-      { mediaFileId: payload.mediaFileIds[0] ?? 0, path: path.join(sourcePath, file) },
-    ]);
+    expect(payload.sources).toEqual([{ mediaFileId: payload.mediaFileIds[0] ?? 0, path: path.join(sourcePath, file) }]);
   });
 
   test("nothing is published when the import fails", async () => {
@@ -298,9 +282,7 @@ describe("published events", () => {
     const downloadId = harness.addDownload(itemId, "Sample.2020.1080p.WEB-DL.x264-GRP");
 
     const sourcePath = path.join(tmpdir(), "cevarr-module-events-missing");
-    await expect(
-      harness.deps.importPipeline.importDownload(downloadId, { sourcePath }),
-    ).rejects.toThrow();
+    await expect(harness.deps.importPipeline.importDownload(downloadId, { sourcePath })).rejects.toThrow();
     expect(harness.published).toEqual([]);
   });
 

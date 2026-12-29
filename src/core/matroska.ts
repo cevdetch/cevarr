@@ -151,10 +151,7 @@ function toSubtitle(fields: Fields): EmbeddedSubtitle {
   let variant: SubtitleVariant = "normal";
   if (readUint(fields.get(ID.flagForced), 0) !== 0 || /\bforced\b/iu.test(name ?? "")) {
     variant = "forced";
-  } else if (
-    readUint(fields.get(ID.flagHearingImpaired), 0) !== 0 ||
-    /\b(?:sdh|cc)\b/iu.test(name ?? "")
-  ) {
+  } else if (readUint(fields.get(ID.flagHearingImpaired), 0) !== 0 || /\b(?:sdh|cc)\b/iu.test(name ?? "")) {
     variant = "sdh";
   }
   return {
@@ -167,8 +164,7 @@ function toSubtitle(fields: Fields): EmbeddedSubtitle {
 
 function isCommentary(fields: Fields): boolean {
   return (
-    readUint(fields.get(ID.flagCommentary), 0) !== 0 ||
-    /\bcommentary\b/iu.test(readString(fields.get(ID.name)) ?? "")
+    readUint(fields.get(ID.flagCommentary), 0) !== 0 || /\bcommentary\b/iu.test(readString(fields.get(ID.name)) ?? "")
   );
 }
 
@@ -245,9 +241,7 @@ function seekTargets(seekHead: Uint8Array): number[] {
       const fields = new Map(children(seek.data).map((element) => [element.id, element.data]));
       const id = readUint(fields.get(ID.seekId), 0);
       const position = fields.get(ID.seekPosition);
-      return (id === ID.tracks || id === ID.seekHead) && position !== undefined
-        ? [readUint(position, 0)]
-        : [];
+      return (id === ID.tracks || id === ID.seekHead) && position !== undefined ? [readUint(position, 0)] : [];
     });
 }
 
@@ -257,9 +251,7 @@ async function findTracks(read: Read, size: number): Promise<Uint8Array> {
   const visited = new Set<number>();
 
   /** The track list at this offset, or null after noting what a seek head points to. */
-  async function inspect(
-    offset: number,
-  ): Promise<{ tracks: Uint8Array | null; next: number | null }> {
+  async function inspect(offset: number): Promise<{ tracks: Uint8Array | null; next: number | null }> {
     visited.add(offset);
     const element = await headerAt(read, { offset, size: segment.end });
     const next = element.size === null ? null : element.start + element.size;
@@ -311,19 +303,14 @@ async function findTracks(read: Read, size: number): Promise<Uint8Array> {
  * The fields of the enabled tracks of one type, or null when the content is not
  * readable as Matroska. Errors from the reader itself are passed on.
  */
-async function readTracks(
-  reader: RandomAccessReader,
-  type: number,
-): Promise<readonly Fields[] | null> {
+async function readTracks(reader: RandomAccessReader, type: number): Promise<readonly Fields[] | null> {
   try {
     const tracks = await findTracks(limitedRead(reader), reader.size);
     return children(tracks)
       .filter((element) => element.id === ID.trackEntry)
       .map((entry) => new Map(children(entry.data).map(({ id, data }) => [id, data])))
       .filter(
-        (fields) =>
-          readUint(fields.get(ID.trackType), 0) === type &&
-          readUint(fields.get(ID.flagEnabled), 1) !== 0,
+        (fields) => readUint(fields.get(ID.trackType), 0) === type && readUint(fields.get(ID.flagEnabled), 1) !== 0,
       );
   } catch (error) {
     if (error instanceof UnreadableError) {
@@ -334,9 +321,7 @@ async function readTracks(
 }
 
 /** The enabled subtitle tracks; null when the content is not readable as Matroska. */
-export async function readSubtitleTracks(
-  reader: RandomAccessReader,
-): Promise<EmbeddedSubtitle[] | null> {
+export async function readSubtitleTracks(reader: RandomAccessReader): Promise<EmbeddedSubtitle[] | null> {
   const tracks = await readTracks(reader, SUBTITLE_TRACK);
   return tracks?.map((fields) => toSubtitle(fields)) ?? null;
 }
@@ -345,18 +330,13 @@ export async function readSubtitleTracks(
  * The languages of the enabled audio tracks, commentary left out; null stands
  * for a track of unknown language, or for content not readable as Matroska.
  */
-export async function readAudioLanguages(
-  reader: RandomAccessReader,
-): Promise<readonly (string | null)[] | null> {
+export async function readAudioLanguages(reader: RandomAccessReader): Promise<readonly (string | null)[] | null> {
   const tracks = await readTracks(reader, AUDIO_TRACK);
   return tracks === null ? null : audioLanguages(tracks);
 }
 
 /** Opens a file for positioned reads and closes it after `use`. */
-export async function withFileReader<T>(
-  path: string,
-  use: (reader: RandomAccessReader) => Promise<T>,
-): Promise<T> {
+export async function withFileReader<T>(path: string, use: (reader: RandomAccessReader) => Promise<T>): Promise<T> {
   const handle = await open(path, "r");
   try {
     const { size } = await handle.stat();

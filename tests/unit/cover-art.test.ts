@@ -54,9 +54,7 @@ describe("cover art", () => {
   });
 
   test("falls back to the release group and remembers a 404 for a day", async () => {
-    const { covers, urls, clock } = setup((url) =>
-      url.includes("release-group") ? image("image/png") : notFound(),
-    );
+    const { covers, urls, clock } = setup((url) => (url.includes("release-group") ? image("image/png") : notFound()));
     const file = path.join(directory, `release-group-${releaseGroupId}.png`);
     expect(await covers.coverFor(ids)).toBe(file);
     expect(await covers.coverFor(ids)).toBe(file);

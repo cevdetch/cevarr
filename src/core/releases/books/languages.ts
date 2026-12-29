@@ -34,9 +34,7 @@ const HINTS: Readonly<Record<string, string>> = {
   ca: "epubcat",
 };
 
-const HINT_OF = new Map(
-  Object.entries(HINTS).flatMap(([code, words]) => words.split(" ").map((word) => [word, code])),
-);
+const HINT_OF = new Map(Object.entries(HINTS).flatMap(([code, words]) => words.split(" ").map((word) => [word, code])));
 
 export interface Languages {
   /** Codes of the languages named. */
@@ -48,11 +46,7 @@ export interface Languages {
 }
 
 /** Reads the languages among the words at the given positions. */
-export function readLanguages(
-  text: string,
-  words: readonly Word[],
-  positions: readonly number[],
-): Languages {
+export function readLanguages(text: string, words: readonly Word[], positions: readonly number[]): Languages {
   // Two-letter codes are words of titles too, so they count in capitals only.
   const capitals = new Set(text.match(/(?<![\p{L}\p{N}])\p{Lu}{2}(?![\p{L}\p{N}])/gu));
   const named = new Set<string>();
@@ -118,9 +112,7 @@ function isTrackerTag(inside: string): boolean {
 /** Languages that the way a name is written suggests, whatever its words say. */
 export function namingHints(title: string, text: string): string[] {
   const hints: string[] = [];
-  if (
-    [...text.matchAll(/\[(?<inside>[^[\]]*)\]/gu)].some((m) => isTrackerTag(m.groups?.inside ?? ""))
-  ) {
+  if ([...text.matchAll(/\[(?<inside>[^[\]]*)\]/gu)].some((m) => isTrackerTag(m.groups?.inside ?? ""))) {
     hints.push("ru");
   }
   // A dotted capital I or a dotless i in a format word is a Turkish keyboard.

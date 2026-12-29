@@ -247,17 +247,11 @@ export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAda
         ...categoryParams(searchOptions.mediaType),
       ];
       if (mode === "tvsearch") {
-        params.push(
-          ["season", String(searchOptions.seasonNumber)],
-          ["ep", String(searchOptions.episodeNumber)],
-        );
+        params.push(["season", String(searchOptions.seasonNumber)], ["ep", String(searchOptions.episodeNumber)]);
       }
       return readReleases(await getXml(params), adapterName);
     },
-    rssFeed: async (params?: {
-      readonly query?: string;
-      readonly mediaType?: LibraryModule;
-    }): Promise<Release[]> => {
+    rssFeed: async (params?: { readonly query?: string; readonly mediaType?: LibraryModule }): Promise<Release[]> => {
       // Torznab has no separate feed function: a search without a query
       // returns the newest releases.
       const feedParams: [string, string][] = [["t", "search"]];

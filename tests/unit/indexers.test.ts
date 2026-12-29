@@ -32,9 +32,7 @@ describe("parseXml", () => {
   });
 
   test("handles nested elements", () => {
-    const root = requireNode(
-      parseXml("<channel><item><title>The Matrix</title><guid>abc123</guid></item></channel>"),
-    );
+    const root = requireNode(parseXml("<channel><item><title>The Matrix</title><guid>abc123</guid></item></channel>"));
     const items = findChildren(root, "item");
     const [first] = items;
     if (first === undefined) {
@@ -62,9 +60,7 @@ describe("parseXml", () => {
 
   test("strips namespace prefixes from element names", () => {
     const root = requireNode(
-      parseXml(
-        '<rss><channel><item><torznab:attr name="seeders" value="42"/></item></channel></rss>',
-      ),
+      parseXml('<rss><channel><item><torznab:attr name="seeders" value="42"/></item></channel></rss>'),
     );
     const channel = findChild(root, "channel");
     const [item] = channel === undefined ? [] : findChildren(channel, "item");
@@ -238,8 +234,7 @@ describe("createTorznabAdapter", () => {
       mediaScope: "both",
       logger: testLogger(),
       settings: testSettings(),
-      fetch: (async (): Promise<Response> =>
-        new Response(body, { status: 200 })) as unknown as typeof globalThis.fetch,
+      fetch: (async (): Promise<Response> => new Response(body, { status: 200 })) as unknown as typeof globalThis.fetch,
     });
 
     const [several, none] = await adapter.search({ query: "x", mediaType: "music" });

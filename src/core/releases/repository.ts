@@ -85,16 +85,11 @@ function parseQualities(value: string): readonly Quality[] {
 }
 
 /** Normalize delays to one entry per quality rung (truncated, >= 0, padded). */
-function normalizeDelays(
-  delays: readonly number[] | undefined,
-  qualityCount: number,
-): readonly number[] {
+function normalizeDelays(delays: readonly number[] | undefined, qualityCount: number): readonly number[] {
   const normalized: number[] = [];
   for (let index = 0; index < qualityCount; index += 1) {
     const value = delays?.[index];
-    normalized.push(
-      value !== undefined && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0,
-    );
+    normalized.push(value !== undefined && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0);
   }
   return normalized;
 }
@@ -136,10 +131,7 @@ function libraryOf(row: QualityProfileDbRow): LibraryModule {
   return row.media_type;
 }
 
-function mapRow(
-  row: QualityProfileDbRow,
-  formatScores: readonly QualityProfileFormatScore[] = [],
-): QualityProfile {
+function mapRow(row: QualityProfileDbRow, formatScores: readonly QualityProfileFormatScore[] = []): QualityProfile {
   const qualities = parseQualities(row.qualities);
   return {
     id: row.id,
@@ -170,10 +162,7 @@ export interface ReleasesRepository {
   readonly listQualityProfiles: () => readonly QualityProfile[];
   readonly listQualityProfilesByMediaType: (mediaType: LibraryModule) => readonly QualityProfile[];
   readonly findQualityProfile: (id: number) => QualityProfile | null;
-  readonly updateQualityProfile: (
-    id: number,
-    input: UpdateQualityProfileInput,
-  ) => QualityProfile | null;
+  readonly updateQualityProfile: (id: number, input: UpdateQualityProfileInput) => QualityProfile | null;
   /** Items that used the profile fall back to the default one. */
   readonly deleteQualityProfile: (id: number) => RemovedRows | null;
   readonly addToBlocklist: (input: {
@@ -193,10 +182,7 @@ export interface ReleasesRepository {
   readonly createCustomFormat: (input: CreateCustomFormatInput) => CustomFormat;
   readonly listCustomFormats: () => readonly CustomFormat[];
   readonly findCustomFormat: (id: number) => CustomFormat | null;
-  readonly updateCustomFormat: (
-    id: number,
-    input: Partial<CreateCustomFormatInput>,
-  ) => CustomFormat | null;
+  readonly updateCustomFormat: (id: number, input: Partial<CreateCustomFormatInput>) => CustomFormat | null;
   readonly deleteCustomFormat: (id: number) => boolean;
   /** Replace a profile's format scores (score 0 entries are dropped). */
   readonly setProfileFormatScores: (
@@ -205,10 +191,7 @@ export interface ReleasesRepository {
   ) => void;
 }
 
-function loadProfileFormatScores(
-  db: Database,
-  profileId: number,
-): readonly QualityProfileFormatScore[] {
+function loadProfileFormatScores(db: Database, profileId: number): readonly QualityProfileFormatScore[] {
   const rows = db
     .prepare<ProfileFormatDbRow, [number]>(
       `SELECT qpf.format_id, cf.name, cf.conditions, qpf.score
@@ -257,26 +240,20 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
 
     listQualityProfiles(): readonly QualityProfile[] {
       const rows = db
-        .prepare<QualityProfileDbRow, []>(
-          "SELECT * FROM quality_profiles ORDER BY media_type, name",
-        )
+        .prepare<QualityProfileDbRow, []>("SELECT * FROM quality_profiles ORDER BY media_type, name")
         .all();
       return rows.map((row) => mapRow(row, loadProfileFormatScores(db, row.id)));
     },
 
     listQualityProfilesByMediaType(mediaType: LibraryModule): readonly QualityProfile[] {
       const rows = db
-        .prepare<QualityProfileDbRow, [string]>(
-          "SELECT * FROM quality_profiles WHERE media_type = ? ORDER BY name",
-        )
+        .prepare<QualityProfileDbRow, [string]>("SELECT * FROM quality_profiles WHERE media_type = ? ORDER BY name")
         .all(mediaType);
       return rows.map((row) => mapRow(row, loadProfileFormatScores(db, row.id)));
     },
 
     findQualityProfile(id: number): QualityProfile | null {
-      const row = db
-        .prepare<QualityProfileDbRow, [number]>("SELECT * FROM quality_profiles WHERE id = ?")
-        .get(id);
+      const row = db.prepare<QualityProfileDbRow, [number]>("SELECT * FROM quality_profiles WHERE id = ?").get(id);
       if (row === null || row === undefined) {
         return null;
       }
@@ -326,10 +303,7 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
         return existing;
       }
 
-      db.prepare(`UPDATE quality_profiles SET ${fields.join(", ")} WHERE id = ?`).run(
-        ...values,
-        id,
-      );
+      db.prepare(`UPDATE quality_profiles SET ${fields.join(", ")} WHERE id = ?`).run(...values, id);
       return this.findQualityProfile(id);
     },
 
@@ -351,13 +325,7 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
           `INSERT INTO blocklist (item_id, release_title, indexer_id, reason, created_at)
            VALUES (?, ?, (SELECT id FROM indexers WHERE id = ?), ?, ?)`,
         )
-        .run(
-          input.itemId ?? null,
-          input.releaseTitle,
-          input.indexerId ?? null,
-          input.reason,
-          createdAt,
-        );
+        .run(input.itemId ?? null, input.releaseTitle, input.indexerId ?? null, input.reason, createdAt);
       return Number(result.lastInsertRowid);
     },
 
@@ -374,25 +342,18 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
 
     isBlocklisted(releaseTitle: string): boolean {
       const row = db
-        .prepare<{ id: number }, [string]>(
-          "SELECT id FROM blocklist WHERE release_title = ? LIMIT 1",
-        )
+        .prepare<{ id: number }, [string]>("SELECT id FROM blocklist WHERE release_title = ? LIMIT 1")
         .get(releaseTitle);
       return row !== null && row !== undefined;
     },
 
     listBlocklist(): readonly BlocklistDbRow[] {
-      const rows = db
-        .prepare<BlocklistDbRow, []>("SELECT * FROM blocklist ORDER BY created_at DESC, id DESC")
-        .all();
+      const rows = db.prepare<BlocklistDbRow, []>("SELECT * FROM blocklist ORDER BY created_at DESC, id DESC").all();
       return rows;
     },
 
     setItemQualityProfile(itemId: number, profileId: number | null): void {
-      db.prepare("UPDATE items SET quality_profile_id = ? WHERE id = ?").run(
-        profileId ?? null,
-        itemId,
-      );
+      db.prepare("UPDATE items SET quality_profile_id = ? WHERE id = ?").run(profileId ?? null, itemId);
     },
 
     findItemQualityProfile(itemId: number): QualityProfile | null {
@@ -424,16 +385,12 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
     },
 
     listCustomFormats(): readonly CustomFormat[] {
-      const rows = db
-        .prepare<CustomFormatDbRow, []>("SELECT * FROM custom_formats ORDER BY name")
-        .all();
+      const rows = db.prepare<CustomFormatDbRow, []>("SELECT * FROM custom_formats ORDER BY name").all();
       return rows.map((row) => mapCustomFormatRow(row));
     },
 
     findCustomFormat(id: number): CustomFormat | null {
-      const row = db
-        .prepare<CustomFormatDbRow, [number]>("SELECT * FROM custom_formats WHERE id = ?")
-        .get(id);
+      const row = db.prepare<CustomFormatDbRow, [number]>("SELECT * FROM custom_formats WHERE id = ?").get(id);
       if (row === null || row === undefined) {
         return null;
       }
@@ -456,10 +413,7 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
         values.push(JSON.stringify(input.conditions));
       }
       if (fields.length > 0) {
-        db.prepare(`UPDATE custom_formats SET ${fields.join(", ")} WHERE id = ?`).run(
-          ...values,
-          id,
-        );
+        db.prepare(`UPDATE custom_formats SET ${fields.join(", ")} WHERE id = ?`).run(...values, id);
       }
       return this.findCustomFormat(id);
     },

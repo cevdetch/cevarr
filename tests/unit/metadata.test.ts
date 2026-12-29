@@ -418,9 +418,7 @@ describe("TMDB client", () => {
   });
 
   test("external ids maps a missing thetvdb id to null", async () => {
-    const { client } = freshClient(
-      new Response(JSON.stringify({ id: 1399, thetvdb_id: null }), { status: 200 }),
-    );
+    const { client } = freshClient(new Response(JSON.stringify({ id: 1399, thetvdb_id: null }), { status: 200 }));
     expect(await client.getSeriesExternalIds("1399")).toEqual({ tvdbId: null, imdbId: null });
   });
 

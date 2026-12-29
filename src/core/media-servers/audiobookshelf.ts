@@ -21,10 +21,7 @@ function toLibrary(value: unknown): MediaServerLibrary[] {
 
 function toItem(value: unknown): MediaServerItem[] {
   const { id, path, relPath, isMissing } = fields(value);
-  return typeof id === "string" &&
-    typeof path === "string" &&
-    typeof relPath === "string" &&
-    isMissing !== true
+  return typeof id === "string" && typeof path === "string" && typeof relPath === "string" && isMissing !== true
     ? [{ id, path, relPath }]
     : [];
 }
@@ -74,10 +71,7 @@ export const audiobookshelf: MediaServerAdapter = {
         return type === "root" || type === "admin";
       },
       async scan(libraryId): Promise<boolean> {
-        const response = await http.request(
-          "POST",
-          `/api/libraries/${encodeURIComponent(libraryId)}/scan`,
-        );
+        const response = await http.request("POST", `/api/libraries/${encodeURIComponent(libraryId)}/scan`);
         await response.body?.cancel();
         if (response.status === 403) {
           return false;
@@ -92,9 +86,7 @@ export const audiobookshelf: MediaServerAdapter = {
           const found = await libraries();
           const perLibrary = await Promise.all(
             found.map(async ({ id }) => {
-              const body = await http.json(
-                `/api/libraries/${encodeURIComponent(id)}/items?minified=1&limit=0`,
-              );
+              const body = await http.json(`/api/libraries/${encodeURIComponent(id)}/items?minified=1&limit=0`);
               return list(fields(body).results);
             }),
           );

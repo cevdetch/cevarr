@@ -13,9 +13,7 @@ function enableVerb(clients: readonly unknown[]): string {
 export const NO_CLIENT = "No download client is enabled, so nothing new can be downloaded.";
 
 /** Why nothing at all can be grabbed because of the download clients, else null. */
-export function noClientReason(
-  clients: readonly Pick<DownloadClientRow, "enabled">[],
-): string | null {
+export function noClientReason(clients: readonly Pick<DownloadClientRow, "enabled">[]): string | null {
   return clients.some((client) => client.enabled)
     ? null
     : `${NO_CLIENT} ${enableVerb(clients)} one in Settings → Download clients.`;
@@ -138,20 +136,14 @@ export interface DownloadRepository {
   readonly listDownloadClients: () => readonly DownloadClientRow[];
   readonly findDownloadClient: (id: number) => DownloadClientRow | null;
   readonly createDownloadClient: (input: CreateDownloadClientInput) => DownloadClientRow;
-  readonly updateDownloadClient: (
-    id: number,
-    input: UpdateDownloadClientInput,
-  ) => DownloadClientRow | null;
+  readonly updateDownloadClient: (id: number, input: UpdateDownloadClientInput) => DownloadClientRow | null;
   /** Whether a download, also a finished one, belongs to the client; it cannot be deleted then. */
   readonly hasDownloads: (clientId: number) => boolean;
   readonly deleteDownloadClient: (id: number) => boolean;
   readonly createDownload: (input: CreateDownloadInput) => DownloadRow;
   readonly findDownload: (id: number) => DownloadRow | null;
   readonly findDownloadByClientId: (clientId: string) => DownloadRow | null;
-  readonly listDownloads: (options?: {
-    readonly status?: string;
-    readonly itemId?: number;
-  }) => readonly DownloadRow[];
+  readonly listDownloads: (options?: { readonly status?: string; readonly itemId?: number }) => readonly DownloadRow[];
   readonly listDownloadsByItem: (itemId: number) => readonly DownloadRow[];
   readonly updateDownload: (
     id: number,

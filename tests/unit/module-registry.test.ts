@@ -72,10 +72,7 @@ describe("createModuleRegistry", () => {
       activeIds: ["movies"],
     });
 
-    expect(registry.settings.map((definition) => definition.key)).toEqual([
-      "tv.sample",
-      "movies.sample",
-    ]);
+    expect(registry.settings.map((definition) => definition.key)).toEqual(["tv.sample", "movies.sample"]);
   });
 
   test("rejects a setting key declared by two modules", () => {
@@ -92,9 +89,7 @@ describe("createModuleRegistry", () => {
   test("rejects a module setting key the app already defines", () => {
     expect(() =>
       createModuleRegistry({
-        manifests: [
-          manifest("tv", { settings: { definitions: [{ key: "app.name", default: "" }] } }),
-        ],
+        manifests: [manifest("tv", { settings: { definitions: [{ key: "app.name", default: "" }] } })],
         activeIds: [],
         appSettings: [{ key: "app.name", default: "Cevarr" }],
       }),
@@ -132,10 +127,7 @@ describe("createModuleRegistry", () => {
   test("rejects a dependency cycle", () => {
     expect(() =>
       createModuleRegistry({
-        manifests: [
-          manifest("tv", { requires: ["movies"] }),
-          manifest("movies", { requires: ["tv"] }),
-        ],
+        manifests: [manifest("tv", { requires: ["movies"] }), manifest("movies", { requires: ["tv"] })],
         activeIds: [],
       }),
     ).toThrow(/dependency cycle/iu);
@@ -151,9 +143,9 @@ describe("createModuleRegistry", () => {
   });
 
   test("rejects an unknown activated module id", () => {
-    expect(() =>
-      createModuleRegistry({ manifests: [manifest("tv")], activeIds: ["nope"] }),
-    ).toThrow(/unknown module id "nope"/iu);
+    expect(() => createModuleRegistry({ manifests: [manifest("tv")], activeIds: ["nope"] })).toThrow(
+      /unknown module id "nope"/iu,
+    );
   });
 
   test("rejects duplicate navigation paths across modules", () => {
@@ -185,9 +177,9 @@ describe("createModuleRegistry", () => {
   });
 
   test("reports registry failures with a dedicated error type", () => {
-    expect(() =>
-      createModuleRegistry({ manifests: [manifest("tv"), manifest("tv")], activeIds: [] }),
-    ).toThrow(ModuleRegistryError);
+    expect(() => createModuleRegistry({ manifests: [manifest("tv"), manifest("tv")], activeIds: [] })).toThrow(
+      ModuleRegistryError,
+    );
   });
 });
 

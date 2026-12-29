@@ -55,26 +55,16 @@ export function existingSubtitles(options: {
     names: options.names,
   }).map(({ language, variant, name }) => ({ language, variant, name, embedded: false }));
   const tracks = options.useEmbedded ? (options.probe.tracks ?? []) : [];
-  return [
-    ...sidecars,
-    ...tracks.map(({ language, variant, name }) => ({ language, variant, name, embedded: true })),
-  ];
+  return [...sidecars, ...tracks.map(({ language, variant, name }) => ({ language, variant, name, embedded: true }))];
 }
 
 /** The cached probe, read again when the video has changed. */
-async function probeVideo(
-  repository: SubtitleRepository,
-  video: VideoFile,
-  stamp: FileStamp,
-): Promise<Probe> {
+async function probeVideo(repository: SubtitleRepository, video: VideoFile, stamp: FileStamp): Promise<Probe> {
   const cached = repository.findProbe(video.mediaFileId);
   if (cached !== null && cached.size === stamp.size && cached.mtimeMs === stamp.mtimeMs) {
     return cached;
   }
-  const [tracks, moviehash] = await Promise.all([
-    readSubtitleTracksFromFile(video.path),
-    movieHashOfFile(video.path),
-  ]);
+  const [tracks, moviehash] = await Promise.all([readSubtitleTracksFromFile(video.path), movieHashOfFile(video.path)]);
   const probe = { ...stamp, tracks, moviehash };
   // What was not found for the earlier file says nothing about this one.
   if (cached !== null) {

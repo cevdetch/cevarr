@@ -138,9 +138,7 @@ function searchQuery(request: SubtitleSearchRequest, page: number): string {
     );
   }
   const params = new URLSearchParams(
-    entries
-      .filter(([, value]) => value !== "")
-      .toSorted(([left], [right]) => left.localeCompare(right)),
+    entries.filter(([, value]) => value !== "").toSorted(([left], [right]) => left.localeCompare(right)),
   );
   return params.toString().replaceAll("%2C", ",");
 }
@@ -174,9 +172,7 @@ function isConfigured(account: Account): boolean {
   return account.username !== "" && account.password !== "";
 }
 
-export function createOpenSubtitlesClient(
-  options: OpenSubtitlesClientOptions,
-): OpenSubtitlesClient {
+export function createOpenSubtitlesClient(options: OpenSubtitlesClientOptions): OpenSubtitlesClient {
   const { logger } = options;
   const now = options.now ?? Date.now;
   const baseUrl = options.baseUrl ?? BASE_URL;
@@ -222,11 +218,7 @@ export function createOpenSubtitlesClient(
     if (quota !== null && quota.until !== null && quota.until <= now()) {
       quota = null;
     }
-    return (
-      (retryRejected ? null : rejected) ??
-      http.requestPark() ??
-      (downloads ? (quota ?? http.linkPark()) : null)
-    );
+    return (retryRejected ? null : rejected) ?? http.requestPark() ?? (downloads ? (quota ?? http.linkPark()) : null);
   }
 
   function assertOpen(downloads = false, retryRejected = false): void {
@@ -236,11 +228,7 @@ export function createOpenSubtitlesClient(
     }
   }
 
-  function apiFailure(
-    response: Response,
-    payload: unknown,
-    account: Account,
-  ): SubtitleProviderError {
+  function apiFailure(response: Response, payload: unknown, account: Account): SubtitleProviderError {
     const { status } = response;
     if (status === 401 || status === 403) {
       const reason = `OpenSubtitles rejected the account or Cevarr's key (${status})`;
@@ -371,10 +359,7 @@ export function createOpenSubtitlesClient(
     fileId: number,
     sending: (() => void) | undefined,
   ): Promise<Record<string, unknown>> {
-    const request = async (
-      active: Session,
-      expiredTokenAllowed: boolean,
-    ): Promise<Record<string, unknown> | null> => {
+    const request = async (active: Session, expiredTokenAllowed: boolean): Promise<Record<string, unknown> | null> => {
       const answer = await callApi({
         account,
         url: `${active.base}/download`,
@@ -467,9 +452,7 @@ export function createOpenSubtitlesClient(
       return { status: "notConfigured", remaining };
     }
     const park = activePark(true);
-    return park === null
-      ? { status: "ready", remaining }
-      : { status: "parked", ...park, remaining };
+    return park === null ? { status: "ready", remaining } : { status: "parked", ...park, remaining };
   }
 
   return {

@@ -10,25 +10,13 @@ import { createWanted } from "../../core/releases/wanted";
 import { lastSearches } from "../../core/search-outcomes";
 import { hasModulePage, htmlPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
-import {
-  downloadClientNames,
-  importPages,
-  itemNotFound,
-  itemPages,
-  searchAndGrabPages,
-} from "../../ui/item-pages";
+import { downloadClientNames, importPages, itemNotFound, itemPages, searchAndGrabPages } from "../../ui/item-pages";
 import { asString, countOf, escapeHtml } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
 import { Elysia } from "elysia";
 import type { AnyElysia } from "elysia";
 import { createMovieService } from "./service";
-import {
-  addErrorPage,
-  movieAddPage,
-  movieConfigurePage,
-  movieDetailPage,
-  movieListPage,
-} from "./views";
+import { addErrorPage, movieAddPage, movieConfigurePage, movieDetailPage, movieListPage } from "./views";
 
 const ADD_TRAIL = [{ href: libraryFor("movies").basePath, label: libraryFor("movies").longLabel }];
 const CONFIGURE_TRAIL = [...ADD_TRAIL, { href: "/movies/add", label: "Add movie" }];
@@ -138,10 +126,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
               </td>
               <td>{result.year === null ? "—" : String(result.year)}</td>
               <td class="table__num table__actions">
-                <a
-                  href={`/movies/add/${result.id}/configure`}
-                  class="button button--small button--primary"
-                >
+                <a href={`/movies/add/${result.id}/configure`} class="button button--small button--primary">
                   Configure
                 </a>
               </td>
@@ -159,8 +144,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
             <div class="empty">
               <h3 class="empty__title">Nothing found</h3>
               <p class="empty__text">
-                TMDB returned no movies for &quot;{escapeHtml(query)}&quot;. Try the original title
-                or a shorter query.
+                TMDB returned no movies for &quot;{escapeHtml(query)}&quot;. Try the original title or a shorter query.
               </p>
               <a class="button button--primary" href="/movies/add">
                 New search
@@ -291,12 +275,9 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
 
       const year = yearRaw === "" || yearRaw === null ? null : Number(yearRaw);
       const monitor = monitorRaw === "true";
-      const rootFolderId =
-        rootFolderIdRaw === "" || rootFolderIdRaw === null ? null : Number(rootFolderIdRaw);
+      const rootFolderId = rootFolderIdRaw === "" || rootFolderIdRaw === null ? null : Number(rootFolderIdRaw);
       const qualityProfileId =
-        qualityProfileIdRaw === "" || qualityProfileIdRaw === null
-          ? null
-          : Number(qualityProfileIdRaw);
+        qualityProfileIdRaw === "" || qualityProfileIdRaw === null ? null : Number(qualityProfileIdRaw);
 
       let movie;
       try {
@@ -335,10 +316,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         });
         itemId = created.id;
       } else {
-        repository.updateItemRootFolder(
-          existing.id,
-          Number.isNaN(rootFolderId) ? null : rootFolderId,
-        );
+        repository.updateItemRootFolder(existing.id, Number.isNaN(rootFolderId) ? null : rootFolderId);
         repository.updateItemMonitor(existing.id, monitor);
         itemId = existing.id;
       }
@@ -394,10 +372,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           type: "error",
           message: `Added "${title}", but no release was grabbed. ${remediation}`,
           action: {
-            href:
-              configuredIndexers === 0
-                ? "/settings?section=indexers"
-                : "/settings?section=download-clients",
+            href: configuredIndexers === 0 ? "/settings?section=indexers" : "/settings?section=download-clients",
             label: "Open settings",
           },
         });
@@ -422,18 +397,12 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         timezone: timezoneOf(context.settings),
         lastSearch: lastSearches(context.db, itemId).item,
         blocked: blockedImports(context.downloads, itemId),
-        downloads:
-          createWanted({ db: context.db, settings: context.settings })
-            .downloads([itemId])
-            .get(itemId) ?? [],
+        downloads: createWanted({ db: context.db, settings: context.settings }).downloads([itemId]).get(itemId) ?? [],
         clients: context.downloads.listDownloadClients(),
         silent: context.downloadsService.silentClients(),
       });
       return htmlPage(body, {
-        title:
-          detail.item.year === null
-            ? detail.item.title
-            : `${detail.item.title} (${String(detail.item.year)})`,
+        title: detail.item.year === null ? detail.item.title : `${detail.item.title} (${String(detail.item.year)})`,
         active: "/movies",
         crumb: { href: libraryFor("movies").basePath, label: libraryFor("movies").longLabel },
         settings: context.settings,

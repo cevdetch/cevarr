@@ -40,24 +40,16 @@ export interface RemovedRows {
  * "taken": something in its place meanwhile. "orphaned": a row it cannot be
  * without, such as the artist of an album, was removed as well.
  */
-export type RestoreRowsResult =
-  | { readonly id: number }
-  | { readonly refused: "taken" | "orphaned" };
+export type RestoreRowsResult = { readonly id: number } | { readonly refused: "taken" | "orphaned" };
 
 /**
  * Rows that go with their parent although the column may be empty. Any other
  * row with an optional reference stays and only loses the reference.
  */
-const OWNED: ReadonlySet<string> = new Set([
-  "downloads.item_id",
-  "history.item_id",
-  "blocklist.item_id",
-]);
+const OWNED: ReadonlySet<string> = new Set(["downloads.item_id", "history.item_id", "blocklist.item_id"]);
 
 function readTables(db: Database): ReadonlyMap<string, Table> {
-  const names = db
-    .query<{ name: string }, []>("SELECT name FROM sqlite_schema WHERE type = 'table'")
-    .all();
+  const names = db.query<{ name: string }, []>("SELECT name FROM sqlite_schema WHERE type = 'table'").all();
   const tables = new Map<string, Table>();
   for (const { name } of names) {
     const columns = db
@@ -108,9 +100,7 @@ function keyValues(table: Table, row: Row): Value[] {
 
 /** One row by one column. */
 function findRow(db: Database, key: ForeignKey, value: Value): Row | null {
-  return db
-    .query<Row, [Value]>(`SELECT * FROM "${key.parent}" WHERE "${key.parentColumn}" = ?`)
-    .get(value);
+  return db.query<Row, [Value]>(`SELECT * FROM "${key.parent}" WHERE "${key.parentColumn}" = ?`).get(value);
 }
 
 function reference(key: ForeignKey, value: Value): string {
@@ -192,15 +182,13 @@ export function removeRows(db: Database, name: string, id: number): RemovedRows 
     db.run("PRAGMA defer_foreign_keys = ON");
     for (const { table, row, foreignKey } of links) {
       const definition = tables.get(table) ?? root;
-      db.query(
-        `UPDATE "${table}" SET "${foreignKey.column}" = NULL WHERE ${whereKey(definition)}`,
-      ).run(...keyValues(definition, row));
+      db.query(`UPDATE "${table}" SET "${foreignKey.column}" = NULL WHERE ${whereKey(definition)}`).run(
+        ...keyValues(definition, row),
+      );
     }
     for (const { table, row } of rows) {
       const definition = tables.get(table) ?? root;
-      db.query(`DELETE FROM "${table}" WHERE ${whereKey(definition)}`).run(
-        ...keyValues(definition, row),
-      );
+      db.query(`DELETE FROM "${table}" WHERE ${whereKey(definition)}`).run(...keyValues(definition, row));
     }
     return { table: name, id, rows, links, outside };
   })();
@@ -239,9 +227,7 @@ export function restoreRows(db: Database, removed: RemovedRows): RestoreRowsResu
   /** Whether the row referred to is still the same one, not a newer one under its id. */
   function isStillThere(key: ForeignKey, value: Value): boolean {
     const parent = findRow(db, key, value);
-    return (
-      parent !== null && (parent.created_at ?? null) === removed.outside.get(reference(key, value))
-    );
+    return parent !== null && (parent.created_at ?? null) === removed.outside.get(reference(key, value));
   }
 
   /** The rows that can come back; null when the root cannot. */
@@ -314,13 +300,10 @@ export function restoreRows(db: Database, removed: RemovedRows): RestoreRowsResu
         return { refused: "orphaned" };
       }
       const ids = newIds(rows);
-      const moved = (table: string, value: Value): Value =>
-        ids.get(JSON.stringify([table, value])) ?? value;
+      const moved = (table: string, value: Value): Value => ids.get(JSON.stringify([table, value])) ?? value;
       /** Follows a key that is itself a reference, as series.item_id is one to items.id. */
       const movedThrough = (key: ForeignKey, value: Value): Value => {
-        const next = tables
-          .get(key.parent)
-          ?.foreignKeys.find((entry) => entry.column === key.parentColumn);
+        const next = tables.get(key.parent)?.foreignKeys.find((entry) => entry.column === key.parentColumn);
         return next === undefined ? moved(key.parent, value) : movedThrough(next, value);
       };
 

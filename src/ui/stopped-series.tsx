@@ -13,10 +13,7 @@ function linkingPlace({ itemId, files }: StoppedSeries): {
 }
 
 function stoppedWords({ title, files }: StoppedSeries): string {
-  const held =
-    files.length === 1
-      ? "a file is not linked to its episodes"
-      : "files are not linked to their episodes";
+  const held = files.length === 1 ? "a file is not linked to its episodes" : "files are not linked to their episodes";
   return `${title}: ${held}, so Cevarr does not search for this series on its own.`;
 }
 

@@ -29,9 +29,7 @@ async function setup(): Promise<Setup> {
   const itemId = library.addMovie("Arrival");
   await library.importVideo(itemId);
   const clock = { now: Date.now() };
-  const video = createSubtitleRepository(library.db, () => clock.now).findVideo(
-    videoOf(library.db, itemId).id,
-  );
+  const video = createSubtitleRepository(library.db, () => clock.now).findVideo(videoOf(library.db, itemId).id);
   if (video === null) {
     throw new Error("expected a video");
   }
@@ -42,9 +40,7 @@ async function setup(): Promise<Setup> {
     fails: false,
   };
   // eslint-disable-next-line eslint/require-await -- the provider is asynchronous
-  const external = async (
-    kind: string,
-  ): Promise<{ imdbId: string | null; tvdbId: number | null }> => {
+  const external = async (kind: string): Promise<{ imdbId: string | null; tvdbId: number | null }> => {
     asked.push(kind);
     if (answer.fails) {
       throw new Error("TMDB is down");

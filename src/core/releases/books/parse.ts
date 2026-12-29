@@ -3,14 +3,7 @@ import { isYear } from "../music-tokens";
 import type { Quality } from "../types";
 import { readLanguages } from "./languages";
 import { AUDIOBOOK_QUALITIES, EBOOK_QUALITIES } from "./quality";
-import {
-  AUDIO_WORDS,
-  EBOOK_WORDS,
-  positionsOf,
-  readNarrator,
-  readPack,
-  readVolumes,
-} from "./signs";
+import { AUDIO_WORDS, EBOOK_WORDS, positionsOf, readNarrator, readPack, readVolumes } from "./signs";
 import type { BookKind, ParsedBookRelease } from "./types";
 import { readTitle, span } from "./words";
 import type { Reading } from "./words";
@@ -23,11 +16,7 @@ export interface KindReading {
   readonly stated: boolean;
 }
 
-function readKind(
-  { words, rated }: Reading,
-  size: number,
-  categories: readonly number[],
-): KindReading {
+function readKind({ words, rated }: Reading, size: number, categories: readonly number[]): KindReading {
   const all = span(0, words.length);
   const ebook = positionsOf(words, all, EBOOK_WORDS).length > 0;
   const audio = rated || positionsOf(words, all, AUDIO_WORDS).length > 0;
@@ -51,14 +40,9 @@ const NOT_TAKEN = ["fb2", "rtf", "txt", "djvu"];
 function readQuality({ words }: Reading, { kind, stated }: KindReading): Quality | null {
   const named = new Set(words.map((word) => word.text));
   // A bare "azw" is the same Kindle file as far as the ladder goes.
-  const has = (format: string): boolean =>
-    named.has(format.toLowerCase()) || (format === "AZW3" && named.has("azw"));
+  const has = (format: string): boolean => named.has(format.toLowerCase()) || (format === "AZW3" && named.has("azw"));
   if (kind === "audiobook") {
-    return (
-      AUDIOBOOK_QUALITIES.find(({ resolution }) => has(resolution)) ??
-      AUDIOBOOK_QUALITIES.at(-1) ??
-      null
-    );
+    return AUDIOBOOK_QUALITIES.find(({ resolution }) => has(resolution)) ?? AUDIOBOOK_QUALITIES.at(-1) ?? null;
   }
   if (kind !== "ebook" || !stated) {
     return null;
@@ -75,12 +59,9 @@ function readYear({ words }: Reading): number | null {
 
 // A scene name ends in "-GROUP" straight behind its format.
 function releaseGroup(text: string): string | null {
-  const group =
-    /(?:epub|mobi|azw3|pdf|ebook|retail|m4b|mp3|audiobook)-(?<group>[a-z\d]{2,})\s*$/iu.exec(text)
-      ?.groups?.group;
-  return group === undefined || /^(?:epub|mobi|azw3|pdf|m4b|mp3|retail)$/iu.test(group)
-    ? null
-    : group;
+  const group = /(?:epub|mobi|azw3|pdf|ebook|retail|m4b|mp3|audiobook)-(?<group>[a-z\d]{2,})\s*$/iu.exec(text)?.groups
+    ?.group;
+  return group === undefined || /^(?:epub|mobi|azw3|pdf|m4b|mp3|retail)$/iu.test(group) ? null : group;
 }
 
 export interface BookReading {
@@ -89,11 +70,7 @@ export interface BookReading {
   readonly parsed: ParsedBookRelease;
 }
 
-export function readBookRelease(
-  title: string,
-  size: number,
-  categories: readonly number[],
-): BookReading {
+export function readBookRelease(title: string, size: number, categories: readonly number[]): BookReading {
   const reading = readTitle(title);
   const { words, text } = reading;
   const all = span(0, words.length);

@@ -82,12 +82,7 @@ const FILMS: readonly Row[] = [
     ["Blade.Runner.The.Final.Cut.1982.2160p", "Blade.Runner.Theatrical.Cut.1982"],
     ["Blade.Runner.Black.Lotus.1080p"],
   ],
-  [
-    "Blade Runner 2049",
-    2017,
-    ["Blade.Runner.2049.1080p.BluRay", "Blade.Runner.2049.2017.1080p"],
-    [],
-  ],
+  ["Blade Runner 2049", 2017, ["Blade.Runner.2049.1080p.BluRay", "Blade.Runner.2049.2017.1080p"], []],
   [
     "Up",
     2009,
@@ -95,12 +90,7 @@ const FILMS: readonly Row[] = [
     ["Upgrade.1080p.BluRay", "Up.in.the.Air.1080p"],
   ],
   ["Her", 2013, ["Her.720p.WEBRip", "Her.MULTi.1080p"], ["Hereditary.1080p", "Her.Smell.1080p"]],
-  [
-    "Alien",
-    1979,
-    ["Alien.DC.1979.1080p", "Alien.Remastered.BluRay"],
-    ["Alien.Romulus.1080p.WEB-DL", "Alien.3.1080p"],
-  ],
+  ["Alien", 1979, ["Alien.DC.1979.1080p", "Alien.Remastered.BluRay"], ["Alien.Romulus.1080p.WEB-DL", "Alien.3.1080p"]],
   ["It", 2017, ["It.2017.1080p", "It.HDRip.XviD"], ["It.Follows.1080p", "It.Chapter.Two.1080p"]],
   [
     "Cars",
@@ -119,12 +109,7 @@ const FILMS: readonly Row[] = [
     ["Cars.2.1080p.BluRay", "Cars.3"],
   ],
   ["Frozen", 2013, ["Frozen.German.DL.1080p"], ["Frozen.II.1080p", "Frozen.II.2019.1080p"]],
-  [
-    "Frozen II",
-    2019,
-    ["Frozen.2.2019.1080p", "Frozen.II.1080p"],
-    ["Frozen.2013.1080p", "Frozen.III.1080p"],
-  ],
+  ["Frozen II", 2019, ["Frozen.2.2019.1080p", "Frozen.II.1080p"], ["Frozen.2013.1080p", "Frozen.III.1080p"]],
   [
     "Dune: Part Two",
     2024,
@@ -138,18 +123,8 @@ const FILMS: readonly Row[] = [
   ["Œdipus Rex", 1967, ["Oedipus.Rex.1967"], []],
   ["Død snø", 2009, ["Dod.Sno.2009.1080p"], []],
   ["Die große Stille", 2005, ["Die.grosse.Stille.2005"], []],
-  [
-    "Ocean's Eleven",
-    2001,
-    ["Oceans.Eleven.2001.1080p", "Oceans.11.2001.1080p"],
-    ["Oceans.Twelve.2004"],
-  ],
-  [
-    "Spider-Man",
-    2002,
-    ["Spider-Man.1080p.BluRay", "Spiderman.2002"],
-    ["Spider-Man.No.Way.Home.1080p"],
-  ],
+  ["Ocean's Eleven", 2001, ["Oceans.Eleven.2001.1080p", "Oceans.11.2001.1080p"], ["Oceans.Twelve.2004"]],
+  ["Spider-Man", 2002, ["Spider-Man.1080p.BluRay", "Spiderman.2002"], ["Spider-Man.No.Way.Home.1080p"]],
   ["The Final Cut", 2004, ["The.Final.Cut.2004.1080p", "The.Final.Cut.1080p"], []],
   ["Step Up", 2006, ["Step.Up.3D.2006.1080p"], ["Step.Up.3D.2010.1080p"]],
   ["Saw", 2004, ["Saw.2004.1080p"], ["Saw.3D.2010.1080p"]],
@@ -164,12 +139,7 @@ const SERIES: readonly Row[] = [
     ["Dexter.S01E01.1080p", "Dexter.Complete.Series.1080p", "Dexter.1080p.WEB-DL"],
     ["Dexter.Original.Sin.1080p", "Dexter.Original.Sin.S01E01"],
   ],
-  [
-    "NCIS",
-    2003,
-    ["NCIS.S01.720p", "NCIS.720p.HDTV"],
-    ["NCIS.Los.Angeles.720p", "NCIS.Los.Angeles.S01E01"],
-  ],
+  ["NCIS", 2003, ["NCIS.S01.720p", "NCIS.720p.HDTV"], ["NCIS.Los.Angeles.720p", "NCIS.Los.Angeles.S01E01"]],
   [
     "House",
     2004,
@@ -187,12 +157,7 @@ const SERIES: readonly Row[] = [
     ["Game of Silence - The Complete First Season"],
   ],
   ["The Office", 2005, ["The.Office.US.S01E01", "Office.2005.S01E01"], ["Office.2019.S01E01"]],
-  [
-    "One Piece",
-    1999,
-    ["[SubsPlease] One Piece - 1071 (1080p) [ABCD1234]"],
-    ["One Piece Film Red 1080p"],
-  ],
+  ["One Piece", 1999, ["[SubsPlease] One Piece - 1071 (1080p) [ABCD1234]"], ["One Piece Film Red 1080p"]],
   [
     "The Daily Show",
     1996,
@@ -280,14 +245,10 @@ describe("the title of a release in a manual search", () => {
 describe("folded letters", () => {
   test("compare equal to their plain spelling, also for an automatic match", () => {
     expect(normalizeTitle("Kış Æ Œ Ø ß ẞ")).toBe("kisaeoeossss");
-    expect(matchMovie(item("Kış Uykusu", 2014, "movies"), release("Kis.Uykusu.2014.1080p"))).toBe(
-      true,
-    );
+    expect(matchMovie(item("Kış Uykusu", 2014, "movies"), release("Kis.Uykusu.2014.1080p"))).toBe(true);
   });
 
   test("numerals are not folded for an automatic match", () => {
-    expect(matchMovie(item("Frozen II", 2019, "movies"), release("Frozen.2.2019.1080p"))).toBe(
-      false,
-    );
+    expect(matchMovie(item("Frozen II", 2019, "movies"), release("Frozen.2.2019.1080p"))).toBe(false);
   });
 });

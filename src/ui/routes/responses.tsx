@@ -61,9 +61,7 @@ function activeForHref(href: string): string {
   if (pathname === "/recently-deleted") {
     return "/history";
   }
-  const match = ACTIVE_PREFIXES.find(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
+  const match = ACTIVE_PREFIXES.find((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
   return match ?? "/";
 }
 
@@ -102,10 +100,7 @@ export function errorPage(
   );
 }
 
-export function formValue(
-  form: { readonly get: (name: string) => unknown },
-  name: string,
-): string | null {
+export function formValue(form: { readonly get: (name: string) => unknown }, name: string): string | null {
   const value = form.get(name);
   return typeof value === "string" ? value : null;
 }

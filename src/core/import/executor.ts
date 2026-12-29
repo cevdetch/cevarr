@@ -27,10 +27,7 @@ export interface ImportFs {
   readonly link: (sourcePath: string, destinationPath: string) => void;
   readonly rename: (oldPath: string, newPath: string) => void;
   readonly unlink: (path: string) => void;
-  readonly rm: (
-    path: string,
-    options?: { readonly recursive?: boolean; readonly force?: boolean },
-  ) => void;
+  readonly rm: (path: string, options?: { readonly recursive?: boolean; readonly force?: boolean }) => void;
   readonly mkdir: (path: string, options?: { readonly recursive?: boolean }) => void;
 }
 
@@ -132,10 +129,7 @@ async function stageFile(
 }
 
 /** Write a sidecar beside its destination under a temporary name. */
-async function stageSidecar(
-  fs: ImportFs,
-  { destinationPath, write }: Sidecar,
-): Promise<StagedFile> {
+async function stageSidecar(fs: ImportFs, { destinationPath, write }: Sidecar): Promise<StagedFile> {
   ensureDirectory(fs, destinationPath.slice(0, destinationPath.lastIndexOf("/")));
   const tempPath = `${destinationPath}.cevarr-tmp-${crypto.randomUUID()}`;
   try {
@@ -243,9 +237,7 @@ function placePlan(
   noteStaged(
     journal,
     owner,
-    placing.flatMap(({ tempPath, destinationPath }) =>
-      tempPath === null ? [] : [{ tempPath, destinationPath }],
-    ),
+    placing.flatMap(({ tempPath, destinationPath }) => (tempPath === null ? [] : [{ tempPath, destinationPath }])),
   );
   try {
     placeAll(fs, placing);
@@ -330,12 +322,8 @@ function assertStillWanted(options: ExecutePlanOptions): void {
  * Everything slow happens on temporary names first. From the last check to
  * the committed rows nothing else runs, so the library never shows half an import.
  */
-export async function executePlan(
-  plan: PlacementPlan,
-  options: ExecutePlanOptions,
-): Promise<ExecutePlanResult> {
-  const { fs, db, downloads, library, item, module, mode, downloadId, releaseTitle, episodeId } =
-    options;
+export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptions): Promise<ExecutePlanResult> {
+  const { fs, db, downloads, library, item, module, mode, downloadId, releaseTitle, episodeId } = options;
   const mediaFiles = createMediaFilesRepository(db);
   const rule = replaceRule({
     itemId: item.id,
@@ -379,8 +367,7 @@ export async function executePlan(
    */
   const isSuperseded = (file: MediaFileRow): boolean =>
     libraryFor(module).wantedAs === "item" ||
-    (rule.mayReplace(file) &&
-      (placedPaths.has(file.path) || mediaFiles.findEpisodeIds(file.id).length > 0));
+    (rule.mayReplace(file) && (placedPaths.has(file.path) || mediaFiles.findEpisodeIds(file.id).length > 0));
 
   const correctedCount = plan.placements.filter((file) => file.correct !== undefined).length;
 

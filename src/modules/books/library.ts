@@ -19,17 +19,10 @@ export interface FormatChoice {
   readonly rootFolderId?: number | null;
 }
 
-function profileFor(
-  { releases }: BooksDeps,
-  module: LibraryModule,
-  asked: number | null | undefined,
-): number | null {
+function profileFor({ releases }: BooksDeps, module: LibraryModule, asked: number | null | undefined): number | null {
   const profiles = releases.listQualityProfilesByMediaType(module);
   const usual = libraryFor(module).defaultQualityProfile.name;
-  const profile =
-    profiles.find(({ id }) => id === asked) ??
-    profiles.find(({ name }) => name === usual) ??
-    profiles[0];
+  const profile = profiles.find(({ id }) => id === asked) ?? profiles.find(({ name }) => name === usual) ?? profiles[0];
   return profile?.id ?? null;
 }
 

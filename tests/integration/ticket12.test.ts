@@ -153,10 +153,7 @@ describe("ticket 12: RSS sync and backlog", () => {
     runMigrations(database.db, loadCoreMigrations());
     const { context } = buildContext(database.db);
 
-    const rootFolder = context.library.addRootFolder(
-      "tv",
-      nodePath.join(tmpdir(), "cevarr-t12-library"),
-    );
+    const rootFolder = context.library.addRootFolder("tv", nodePath.join(tmpdir(), "cevarr-t12-library"));
     const series = context.library.upsertItem({
       module: "tv",
       type: "series",
@@ -451,10 +448,7 @@ function bootAppWithJobs(): { app: ReturnType<typeof createApp>; db: TestDatabas
       nav: registry.nav,
       modules: registry.modules,
       jobs: {
-        list: () =>
-          scheduler
-            .list()
-            .map((job) => ({ name: job.name, label: job.label, intervalMs: job.intervalMs })),
+        list: () => scheduler.list().map((job) => ({ name: job.name, label: job.label, intervalMs: job.intervalMs })),
         isRunning: scheduler.isRunning,
         run: async (jobName: string) => scheduler.run(jobName, moduleContext),
         listRuns: scheduler.listRuns,
@@ -505,9 +499,9 @@ describe("ticket 12: Jobs UI", () => {
     const html = await response.text();
     expect(html).toContain("tv.backlog-search");
 
-    const runs = db
-      .prepare("SELECT id, job_name, status FROM job_runs ORDER BY id DESC LIMIT 1")
-      .get() as { id: number; job_name: string; status: string } | undefined;
+    const runs = db.prepare("SELECT id, job_name, status FROM job_runs ORDER BY id DESC LIMIT 1").get() as
+      | { id: number; job_name: string; status: string }
+      | undefined;
     expect(runs).toBeDefined();
     expect(runs?.job_name).toBe("tv.backlog-search");
     expect(runs?.status).toBe("success");
@@ -557,21 +551,13 @@ describe("jobs table wording", () => {
   } as unknown as Parameters<typeof jobsSettings>[0]);
 
   test("cadence is said in words", () => {
-    for (const words of [
-      "every 10 seconds",
-      "every 15 minutes",
-      "hourly",
-      "daily",
-      "every 90 seconds",
-    ]) {
+    for (const words of ["every 10 seconds", "every 15 minutes", "hourly", "daily", "every 90 seconds"]) {
       expect(html).toContain(`<td>${words}</td>`);
     }
   });
 
   test("a job reads in words, with its internal name beneath", () => {
-    expect(html).toMatch(
-      /Downloads: check progress\s*<span class="table__sub">downloads\.poll<\/span>/u,
-    );
+    expect(html).toMatch(/Downloads: check progress\s*<span class="table__sub">downloads\.poll<\/span>/u);
     expect(html).toContain('<td class="table__mono">a.daily</td>');
   });
 

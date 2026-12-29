@@ -31,11 +31,7 @@ export interface RemovedItem {
 }
 
 /** Removes the folders that only held these files of an album or a book. */
-function removeFolders(
-  media: LibraryDefinition["media"],
-  files: readonly string[],
-  root: string | null,
-): void {
+function removeFolders(media: LibraryDefinition["media"], files: readonly string[], root: string | null): void {
   for (const folder of new Set(files.map((file) => path.dirname(file)))) {
     if (media === "audio") {
       removeAlbumFolder(folder);
@@ -83,8 +79,6 @@ export async function removeItem(
   }
   return {
     title: item.title,
-    undoToken: deleteFiles
-      ? null
-      : registerSnapshot({ kind: "item", module, title: item.title, removed }),
+    undoToken: deleteFiles ? null : registerSnapshot({ kind: "item", module, title: item.title, removed }),
   };
 }

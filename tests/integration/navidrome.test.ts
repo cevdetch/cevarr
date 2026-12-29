@@ -136,9 +136,7 @@ test("a key of someone who is no admin may not scan", async () => {
 test("names Navidrome when it refuses the key", async () => {
   const { client } = startNavidrome();
 
-  await expect(client("wrong").libraries()).rejects.toThrow(
-    "Navidrome did not accept the API key.",
-  );
+  await expect(client("wrong").libraries()).rejects.toThrow("Navidrome did not accept the API key.");
 });
 
 test("does not take another Subsonic server for Navidrome", async () => {

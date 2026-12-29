@@ -3,12 +3,7 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createAuthService } from "../../src/core/auth/auth";
-import {
-  createBackups,
-  dailyBackupError,
-  dailyBackupJob,
-  migrateSafely,
-} from "../../src/core/backups";
+import { createBackups, dailyBackupError, dailyBackupJob, migrateSafely } from "../../src/core/backups";
 import type { Backups } from "../../src/core/backups";
 import { runMigrations } from "../../src/core/migrations";
 import type { ModuleContext } from "../../src/core/modules";
@@ -65,9 +60,7 @@ describe("a backup", () => {
     const copy = new Database(file, { readonly: true });
     expect(copy.query("SELECT username FROM users").all()).toEqual([{ username: "admin" }]);
     expect(copy.query("SELECT id FROM sessions").all()).toEqual([]);
-    expect(copy.query("SELECT config FROM cevarr_backup").all()).toEqual([
-      { config: '{ "modules": ["tv"] }' },
-    ]);
+    expect(copy.query("SELECT config FROM cevarr_backup").all()).toEqual([{ config: '{ "modules": ["tv"] }' }]);
     expect(copy.query("PRAGMA integrity_check").all()).toEqual([{ integrity_check: "ok" }]);
     copy.close();
     expect(readFileSync(file).includes(sessionId)).toBe(false);
@@ -210,9 +203,7 @@ describe("updating the database", () => {
     const { db, folder, backups } = fixture();
     blockFolder(folder);
 
-    expect(() => migrateSafely(db, [...loadCoreMigrations(), added], backups)).toThrow(
-      /the database was not updated/u,
-    );
+    expect(() => migrateSafely(db, [...loadCoreMigrations(), added], backups)).toThrow(/the database was not updated/u);
     expect(db.query("SELECT 1 FROM sqlite_master WHERE name = 'added'").all()).toEqual([]);
   });
 });

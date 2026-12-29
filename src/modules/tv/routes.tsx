@@ -9,13 +9,7 @@ import { blockedImports } from "../../core/downloads/blocked-import";
 import { lastSearches } from "../../core/search-outcomes";
 import { hasModulePage, htmlPage, timezoneOf } from "../../ui/layout";
 import { errorPage } from "../../ui/routes/responses";
-import {
-  downloadClientNames,
-  importPages,
-  itemNotFound,
-  itemPages,
-  searchAndGrabPages,
-} from "../../ui/item-pages";
+import { downloadClientNames, importPages, itemNotFound, itemPages, searchAndGrabPages } from "../../ui/item-pages";
 import { asString, countOf, escapeHtml, formatDate } from "../../ui/html";
 import { todayFor } from "../../core/day";
 import { redirectWithFlash } from "../../ui/flash";
@@ -58,10 +52,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
     service.getSeriesDetail(itemId, todayFor(context.settings)),
   );
 
-  function setSeasonMonitor(
-    params: { readonly id: string; readonly seasonId: string },
-    monitored: boolean,
-  ): Response {
+  function setSeasonMonitor(params: { readonly id: string; readonly seasonId: string }, monitored: boolean): Response {
     const itemId = Number(params.id);
     const seasonId = service.toggleSeasonMonitor(itemId, Number(params.seasonId), monitored);
     if (seasonId === null) {
@@ -195,10 +186,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
               </td>
               <td>{escapeHtml(formatDate(result.firstAirDate))}</td>
               <td class="table__num table__actions">
-                <a
-                  href={`/tv/add/${result.id}/configure`}
-                  class="button button--small button--primary"
-                >
+                <a href={`/tv/add/${result.id}/configure`} class="button button--small button--primary">
                   Configure
                 </a>
               </td>
@@ -216,8 +204,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
             <div class="empty">
               <h3 class="empty__title">Nothing found</h3>
               <p class="empty__text">
-                TMDB returned no series for &quot;{escapeHtml(query)}&quot;. Try the original title
-                or a shorter query.
+                TMDB returned no series for &quot;{escapeHtml(query)}&quot;. Try the original title or a shorter query.
               </p>
               <a class="button button--primary" href="/tv/add">
                 New search
@@ -389,24 +376,17 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         });
       }
 
-      const year =
-        series.firstAirDate === null ? null : new Date(series.firstAirDate).getUTCFullYear();
+      const year = series.firstAirDate === null ? null : new Date(series.firstAirDate).getUTCFullYear();
       const monitor = monitorRaw === "true";
-      const rootFolderId =
-        rootFolderIdRaw === "" || rootFolderIdRaw === null ? null : Number(rootFolderIdRaw);
+      const rootFolderId = rootFolderIdRaw === "" || rootFolderIdRaw === null ? null : Number(rootFolderIdRaw);
       const qualityProfileId =
-        qualityProfileIdRaw === "" || qualityProfileIdRaw === null
-          ? null
-          : Number(qualityProfileIdRaw);
+        qualityProfileIdRaw === "" || qualityProfileIdRaw === null ? null : Number(qualityProfileIdRaw);
 
       // Seasons/episodes (TVDB overlay applied) come from the service builder.
       let built;
       try {
         const seasonMonitored = new Map(
-          series.seasons.map(({ seasonNumber }) => [
-            seasonNumber,
-            form.has(seasonMonitoredField(seasonNumber)),
-          ]),
+          series.seasons.map(({ seasonNumber }) => [seasonNumber, form.has(seasonMonitoredField(seasonNumber))]),
         );
         built = await service.buildSeriesSeasons(providerId, seasonMonitored);
       } catch (error) {
@@ -467,9 +447,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       );
       const body = seriesDetailPage({
         lastSearch: searches.item,
-        episodeSearches: new Map(
-          [...searches.episodes].filter(([episodeId]) => wanted.has(episodeId)),
-        ),
+        episodeSearches: new Map([...searches.episodes].filter(([episodeId]) => wanted.has(episodeId))),
         blocked: blockedImports(context.downloads, itemId),
         downloads: releases.downloads([itemId]).get(itemId) ?? [],
         clients: context.downloads.listDownloadClients(),
@@ -483,10 +461,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         openSeasonId: Number(new URL(request.url).searchParams.get("season")),
       });
       return htmlPage(body, {
-        title:
-          detail.item.year === null
-            ? detail.item.title
-            : `${detail.item.title} (${String(detail.item.year)})`,
+        title: detail.item.year === null ? detail.item.title : `${detail.item.title} (${String(detail.item.year)})`,
         active: "/tv",
         crumb: { href: libraryFor("tv").basePath, label: libraryFor("tv").longLabel },
         settings: context.settings,
@@ -514,18 +489,10 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         message: "Metadata refreshed.",
       });
     })
-    .post("/tv/:id/seasons/:seasonId/monitor", ({ params }): Response =>
-      setSeasonMonitor(params, true),
-    )
-    .post("/tv/:id/seasons/:seasonId/unmonitor", ({ params }): Response =>
-      setSeasonMonitor(params, false),
-    )
-    .post("/tv/:id/episodes/:episodeId/monitor", ({ params }): Response =>
-      setEpisodeMonitor(params, true),
-    )
-    .post("/tv/:id/episodes/:episodeId/unmonitor", ({ params }): Response =>
-      setEpisodeMonitor(params, false),
-    )
+    .post("/tv/:id/seasons/:seasonId/monitor", ({ params }): Response => setSeasonMonitor(params, true))
+    .post("/tv/:id/seasons/:seasonId/unmonitor", ({ params }): Response => setSeasonMonitor(params, false))
+    .post("/tv/:id/episodes/:episodeId/monitor", ({ params }): Response => setEpisodeMonitor(params, true))
+    .post("/tv/:id/episodes/:episodeId/unmonitor", ({ params }): Response => setEpisodeMonitor(params, false))
     .use(searchAndGrabPages(context, "tv", { scope }))
     .use(itemPages(context, "tv", { grab: service.grabSeries, scope }))
     .use(importPages(context, "tv"))

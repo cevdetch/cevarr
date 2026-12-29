@@ -7,13 +7,7 @@ import { plex } from "./plex";
 import type { MediaServerAdapter, MediaServerConnection } from "./types";
 
 /** In the order the page shows them. */
-export const MEDIA_SERVERS: readonly MediaServerAdapter[] = [
-  jellyfin,
-  emby,
-  plex,
-  navidrome,
-  audiobookshelf,
-];
+export const MEDIA_SERVERS: readonly MediaServerAdapter[] = [jellyfin, emby, plex, navidrome, audiobookshelf];
 
 /** Media servers that were modules once; a config file may still name them. */
 export const FORMER_MODULE_IDS: readonly string[] = [jellyfin.id, audiobookshelf.id];
@@ -36,26 +30,21 @@ export function mediaServerKeys(serverId: string): MediaServerKeys {
   };
 }
 
-export const MEDIA_SERVER_SETTINGS: readonly SettingDefinition[] = MEDIA_SERVERS.flatMap(
-  ({ id, signIn }) => {
-    const { enabled, baseUrl, apiKey, clientId } = mediaServerKeys(id);
-    const definitions: SettingDefinition[] = [
-      { key: enabled, default: "" },
-      { key: baseUrl, default: "" },
-      { key: apiKey, default: "", secret: true },
-    ];
-    if (signIn !== undefined) {
-      definitions.push({ key: clientId, default: "" });
-    }
-    return definitions;
-  },
-);
+export const MEDIA_SERVER_SETTINGS: readonly SettingDefinition[] = MEDIA_SERVERS.flatMap(({ id, signIn }) => {
+  const { enabled, baseUrl, apiKey, clientId } = mediaServerKeys(id);
+  const definitions: SettingDefinition[] = [
+    { key: enabled, default: "" },
+    { key: baseUrl, default: "" },
+    { key: apiKey, default: "", secret: true },
+  ];
+  if (signIn !== undefined) {
+    definitions.push({ key: clientId, default: "" });
+  }
+  return definitions;
+});
 
 /** The saved connection, also of a server that is off; null until address and key are set. */
-export function savedConnection(
-  settings: SettingsService,
-  serverId: string,
-): MediaServerConnection | null {
+export function savedConnection(settings: SettingsService, serverId: string): MediaServerConnection | null {
   const keys = mediaServerKeys(serverId);
   const baseUrl = settings.get(keys.baseUrl) ?? "";
   const apiKey = settings.getSecret(keys.apiKey) ?? "";

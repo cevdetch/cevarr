@@ -63,8 +63,7 @@ function bootModule(
   const config = loadConfig({ cwd: database.directory, env: { CEVARR_DATA_DIR: "." } });
   const metadata = createTmdbClient({ db, settings, logger });
   const library = createLibraryRepository(db);
-  const indexers = (indexersStub ??
-    createIndexerRegistry(db, logger, settings)) as unknown as ReturnType<
+  const indexers = (indexersStub ?? createIndexerRegistry(db, logger, settings)) as unknown as ReturnType<
     typeof createIndexerRegistry
   >;
   const releases = createReleasesRepository(db);
@@ -292,9 +291,7 @@ describe("library table header/body alignment", () => {
     });
     const itemId = seedItem(db, module as "tv" | "movies");
 
-    const response = await app.handle(
-      new Request(`http://localhost${path}/${itemId}/search?query=test`),
-    );
+    const response = await app.handle(new Request(`http://localhost${path}/${itemId}/search?query=test`));
     expect(response.status).toBe(200);
     const html = await response.text();
 
@@ -310,32 +307,29 @@ describe("library table header/body alignment", () => {
 });
 
 describe("unmonitoring what is wanted", () => {
-  test.each(["movies", "tv"] as const)(
-    "is offered on the wanted list of %s only",
-    async (module) => {
-      const { app, db } = bootModule(module);
-      if (module === "tv") {
-        addSeries(createLibraryRepository(db), "Breaking Bad", ["2020-01-01"]);
-      } else {
-        seedItem(db, module);
-      }
-      const path = module === "tv" ? "/tv" : "/movies";
-      const page = async (address: string): Promise<string> => {
-        const response = await app.handle(new Request(`http://localhost${address}`));
-        return response.text();
-      };
+  test.each(["movies", "tv"] as const)("is offered on the wanted list of %s only", async (module) => {
+    const { app, db } = bootModule(module);
+    if (module === "tv") {
+      addSeries(createLibraryRepository(db), "Breaking Bad", ["2020-01-01"]);
+    } else {
+      seedItem(db, module);
+    }
+    const path = module === "tv" ? "/tv" : "/movies";
+    const page = async (address: string): Promise<string> => {
+      const response = await app.handle(new Request(`http://localhost${address}`));
+      return response.text();
+    };
 
-      const wanted = await page(`${path}?filter=wanted`);
+    const wanted = await page(`${path}?filter=wanted`);
 
-      expect(await page(path)).not.toContain("unmonitor-wanted");
-      expect(wanted).toContain('action="/settings/library/unmonitor-wanted"');
-      expect(wanted).toContain(`name="from" value="${module}" type="hidden"`);
-      expect(wanted).toContain(`<option value="${module}" selected data-confirm-name=`);
-      expect(wanted).toContain('data-confirm="Stop monitoring everything wanted in {module}?"');
-      expect(wanted).toContain(
-        'data-confirm-detail="They are no longer searched for or grabbed automatically.\nYou can undo this for up to 15 minutes, until Cevarr restarts."',
-      );
-      expect(wanted).toContain('data-confirm-name="all libraries"');
-    },
-  );
+    expect(await page(path)).not.toContain("unmonitor-wanted");
+    expect(wanted).toContain('action="/settings/library/unmonitor-wanted"');
+    expect(wanted).toContain(`name="from" value="${module}" type="hidden"`);
+    expect(wanted).toContain(`<option value="${module}" selected data-confirm-name=`);
+    expect(wanted).toContain('data-confirm="Stop monitoring everything wanted in {module}?"');
+    expect(wanted).toContain(
+      'data-confirm-detail="They are no longer searched for or grabbed automatically.\nYou can undo this for up to 15 minutes, until Cevarr restarts."',
+    );
+    expect(wanted).toContain('data-confirm-name="all libraries"');
+  });
 });

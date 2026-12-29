@@ -76,9 +76,7 @@ export function createCoverArt(options: CoverArtOptions): CoverArt {
   const running = new Map<string, Promise<string | null>>();
 
   async function stored(name: string): Promise<string | null> {
-    const files = [...COVER_EXTENSIONS.values()].map((extension) =>
-      path.join(directory, `${name}.${extension}`),
-    );
+    const files = [...COVER_EXTENSIONS.values()].map((extension) => path.join(directory, `${name}.${extension}`));
     const found = await Promise.all(
       files.map(async (file): Promise<boolean> => {
         const exists = await Bun.file(file).exists();

@@ -74,8 +74,7 @@ function sources(catalogue: Catalogue): BookSources {
         coverId: null,
       }),
       findWork: async (id) => find(id),
-      listEditions: async (id) =>
-        id === "OL1W" ? [edition(TITLE, "tr"), edition("Madonna in a Fur Coat", "en")] : [],
+      listEditions: async (id) => (id === "OL1W" ? [edition(TITLE, "tr"), edition("Madonna in a Fur Coat", "en")] : []),
       listAuthorWorks: async () => ({ works: [...catalogue.works], total: catalogue.works.length }),
     },
     inventaire: {
@@ -275,12 +274,8 @@ describe("releases of a wanted book", () => {
     const text = decision.plan("ebooks", [M4B, EPUB]);
     const speech = decision.plan("audiobooks", [EPUB, M4B]);
 
-    expect(text.grabs.map((grab) => [grab.target.itemId, grab.release.title])).toEqual([
-      [ebook, EPUB.title],
-    ]);
-    expect(speech.grabs.map((grab) => [grab.target.itemId, grab.release.title])).toEqual([
-      [audiobook, M4B.title],
-    ]);
+    expect(text.grabs.map((grab) => [grab.target.itemId, grab.release.title])).toEqual([[ebook, EPUB.title]]);
+    expect(speech.grabs.map((grab) => [grab.target.itemId, grab.release.title])).toEqual([[audiobook, M4B.title]]);
   });
 
   test("are held for a manual search when the title is unsure", async () => {
@@ -341,11 +336,7 @@ describe("following an author", () => {
     const authorId = followed.ok ? followed.authorId : 0;
 
     expect(books.listBooks()).toEqual([]);
-    catalogue.works = [
-      ...catalogue.works,
-      hit("OL2W", "Yeni Roman", year),
-      hit("OL3W", "Eski Roman", 1950),
-    ];
+    catalogue.works = [...catalogue.works, hit("OL2W", "Yeni Roman", year), hit("OL3W", "Eski Roman", 1950)];
     await service.refreshAuthor(authorId, false);
     await service.settled();
 

@@ -78,9 +78,7 @@ describe("parseMusicRelease", () => {
     ["The Ape - Opus 101 (1989)", null],
   ])("%s", (title, expected) => {
     const parsed = parseMusicRelease(title);
-    expect(parsed.resolution === null ? null : `${parsed.resolution} ${parsed.source}`).toBe(
-      expected,
-    );
+    expect(parsed.resolution === null ? null : `${parsed.resolution} ${parsed.source}`).toBe(expected);
   });
 
   test("reads year, codec, group and flags", () => {
@@ -122,10 +120,7 @@ describe("matchMusicRelease", () => {
     ["Kendrick Lamar - GNX (2024) Mp3 320kbps [PMEDIA] ⭐️", gnx],
     ["Metallica - Metallica (Black Album) (1991) [FLAC] 88", metallica],
     ["Metallica - Metallica (The Black Album) (FLAC) [tntvillage]", metallica],
-    [
-      "Metallica - Metallica [The Black Album] [1991] [Japanese Edition] [FLAC]-Sc4r3cr0w",
-      metallica,
-    ],
+    ["Metallica - Metallica [The Black Album] [1991] [Japanese Edition] [FLAC]-Sc4r3cr0w", metallica],
     ["Metallica-Metallica (The Black Album) 1991 ..320kbps (stPaddy)", metallica],
     ["Metallica - Metallica Black Album [320-Bubanee]", metallica],
     ["Metallica (1991) [FLAC]", metallica],
@@ -135,10 +130,7 @@ describe("matchMusicRelease", () => {
     ["Pink - Funhouse (2008) FLAC", facts("P!nk", "Funhouse")],
     ["Sigur Ros - Takk... (2005) [FLAC]", facts("Sigur Rós", "Takk…")],
     ["Jay-Z - 4:44 (Deluxe Edition) (2017) 320", facts("Jay-Z", "4:44")],
-    [
-      "Metallica - ...And Justice for All (1988) FLAC",
-      facts("Metallica", "...And Justice for All"),
-    ],
+    ["Metallica - ...And Justice for All (1988) FLAC", facts("Metallica", "...And Justice for All")],
     ["ADELE 25 CD FLAC 2015 PERFECT-GRP", facts("Adele", "25")],
     ["Taylor Swift - 1989 (2014) [FLAC]", facts("Taylor Swift", "1989")],
     ["Ed Sheeran - + (2011) FLAC", facts("Ed Sheeran", "+")],
@@ -149,23 +141,11 @@ describe("matchMusicRelease", () => {
     ],
     ["Green_Day-Father_Of_All-24-44-WEB-FLAC-2020-OBZEN", facts("Green Day", "Father of All")],
     ["Kid_Cudi-Entergalactic-24BIT-WEBFLAC-2022-NACHOS", facts("Kid Cudi", "Entergalactic")],
-    [
-      "Jake Shears - Jake Shears (Album) [2012] {MP3 256 kbps}",
-      facts("Jake Shears", "Jake Shears"),
-    ],
-    [
-      "PJ Harvey - Let England Shake [mp3-256-2011][trfkad]",
-      facts("PJ Harvey", "Let England Shake"),
-    ],
-    [
-      "Sia - This Is Acting (Standard Edition) [2016-Web-MP3-V0(VBR)]",
-      facts("Sia", "This Is Acting"),
-    ],
+    ["Jake Shears - Jake Shears (Album) [2012] {MP3 256 kbps}", facts("Jake Shears", "Jake Shears")],
+    ["PJ Harvey - Let England Shake [mp3-256-2011][trfkad]", facts("PJ Harvey", "Let England Shake")],
+    ["Sia - This Is Acting (Standard Edition) [2016-Web-MP3-V0(VBR)]", facts("Sia", "This Is Acting")],
     ["John Coltrane - Kulu Se Mama (1965) [EAC-FLAC]", facts("John Coltrane", "Kulu Sé Mama")],
-    [
-      "Gorillaz - Humanz (Deluxe) - lossless FLAC Tracks - 2017 - CDrip",
-      facts("Gorillaz", "Humanz"),
-    ],
+    ["Gorillaz - Humanz (Deluxe) - lossless FLAC Tracks - 2017 - CDrip", facts("Gorillaz", "Humanz")],
     ["Barış Manço - Ben Bilirim [1993/FLAC/Lossless/Log]", facts("Barış Manço", "Ben Bilirim")],
     [
       "(Eclectic Progressive Rock) [CD] Peter Hammill - From The Trees - 2017, FLAC (tracks + .cue), lossless",
@@ -185,11 +165,7 @@ describe("matchMusicRelease", () => {
   const twelve = { ...violator, otherTitles: ["Violator The 12 Singles"] };
 
   test.each<[string, AlbumFacts, string]>([
-    [
-      "Depeche Mode - Violator  The 12 Singles (2020 Synth  pop) [Flac 16-44]",
-      twelve,
-      "longer title",
-    ],
+    ["Depeche Mode - Violator  The 12 Singles (2020 Synth  pop) [Flac 16-44]", twelve, "longer title"],
     ["Depeche Mode - Violator  The 12 Singles (2020 Synth  pop) [Flac 16-44]", violator, "single"],
     ["Radiohead - OK Computer (Instrumentals) (1997) [FLAC 16-44]", computer, "instrumental"],
     ["Radiohead - OK Computer OKNOTOK (2017) FLAC", computer, "do not belong"],
@@ -200,44 +176,24 @@ describe("matchMusicRelease", () => {
     ["Radiohead - OK Computer (Demos) FLAC", computer, "demo"],
     ["Radiohead - OK Computer (Remixes) FLAC", computer, "remix"],
     ["Metallica - Discography 1983-2023 (FLAC) 88", metallica, "discography"],
-    [
-      "System Of A Down - Discography [FLAC Songs] [PMEDIA] ⭐️",
-      facts("System Of A Down", "Toxicity"),
-      "discography",
-    ],
+    ["System Of A Down - Discography [FLAC Songs] [PMEDIA] ⭐️", facts("System Of A Down", "Toxicity"), "discography"],
     [
       "Led Zeppelin - Studio Discography 1969-1982 (10 albums)(flac)",
       facts("Led Zeppelin", "Led Zeppelin"),
       "discography",
     ],
-    [
-      "Captain-Discography_1998_-_2001-CD-FLAC-2007-UTP",
-      facts("Captain", "Captain"),
-      "discography",
-    ],
+    ["Captain-Discography_1998_-_2001-CD-FLAC-2007-UTP", facts("Captain", "Captain"), "discography"],
     ["Metallica - Load (1996) FLAC", metallica, "do not belong"],
     ["Metallica FLAC", metallica, "twice"],
-    [
-      "Led Zeppelin - Led Zeppelin II (1969) FLAC",
-      facts("Led Zeppelin", "Led Zeppelin"),
-      "do not belong",
-    ],
+    ["Led Zeppelin - Led Zeppelin II (1969) FLAC", facts("Led Zeppelin", "Led Zeppelin"), "do not belong"],
     ["Guru - Jazzmatazz 2 FLAC", facts("Guru", "Jazzmatazz"), "do not belong"],
     ["Depeche Mode - Violator 2 FLAC", violator, "do not belong"],
-    [
-      "Genesis Owusu - Genesis (2001) FLAC",
-      facts("Genesis", "Genesis", { year: 1969 }),
-      "do not belong",
-    ],
+    ["Genesis Owusu - Genesis (2001) FLAC", facts("Genesis", "Genesis", { year: 1969 }), "do not belong"],
     ["Prince Royce - Purple Rain FLAC", facts("Prince", "Purple Rain"), "do not belong"],
     ["The Mode - Violator FLAC", violator, "artist"],
     ["Depeche Mode - Music for the Masses (Violator) FLAC", violator, "do not belong"],
     ["Depeche Mode - Some Other Record FLAC", violator, "album is not"],
-    [
-      "Weezer - Weezer (Blue Album) FLAC",
-      facts("Weezer", "Weezer", { year: 2001, otherTitles: ["Weezer"] }),
-      "year",
-    ],
+    ["Weezer - Weezer (Blue Album) FLAC", facts("Weezer", "Weezer", { year: 2001, otherTitles: ["Weezer"] }), "year"],
     ["Ed Sheeran - x (tracks + .cue) FLAC", facts("Ed Sheeran", "+"), "album is not"],
   ])("refuses %s", (title, album, reason) => {
     const result = matchMusicRelease(title, album);
@@ -247,9 +203,7 @@ describe("matchMusicRelease", () => {
 
   test("lets the album type name the kind", () => {
     const live = facts("Nirvana", "MTV Unplugged in New York", { secondaryTypes: ["Live"] });
-    expect(matchMusicRelease("Nirvana - MTV Unplugged in New York (Live) FLAC", live).matches).toBe(
-      true,
-    );
+    expect(matchMusicRelease("Nirvana - MTV Unplugged in New York (Live) FLAC", live).matches).toBe(true);
   });
 
   test("marks a year no edition has without refusing", () => {
@@ -291,9 +245,7 @@ describe("titles as indexers send them", () => {
   });
 
   test.each(["2CD", "3CD"])("keeps %s", (discs) => {
-    expect(
-      matchMusicRelease(`Metallica - Metallica (1991) [${discs}] FLAC`, metallica).matches,
-    ).toBe(true);
+    expect(matchMusicRelease(`Metallica - Metallica (1991) [${discs}] FLAC`, metallica).matches).toBe(true);
   });
 
   test("lets the album title name a box", () => {
@@ -350,13 +302,12 @@ describe("titles as indexers send them", () => {
     });
   });
 
-  test.each([
-    "Artist - Album 16bit 44.1kHz",
-    "Artist - Album 128kbps 44.1kHz",
-    "Artist - Album 48kHz",
-  ])("gives %s no lossless quality", (title) => {
-    expect(parseMusicRelease(title).resolution).toBeNull();
-  });
+  test.each(["Artist - Album 16bit 44.1kHz", "Artist - Album 128kbps 44.1kHz", "Artist - Album 48kHz"])(
+    "gives %s no lossless quality",
+    (title) => {
+      expect(parseMusicRelease(title).resolution).toBeNull();
+    },
+  );
 });
 
 describe("qualities", () => {

@@ -23,34 +23,14 @@ export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia 
   const routes = app as Elysia;
   return routes
     .get("/scan", (): Response =>
-      page(
-        deps,
-        scanPage(deps),
-        "Library scan",
-        "/scan",
-        200,
-        "Match files against TMDB",
-        undefined,
-        "importing",
-      ),
+      page(deps, scanPage(deps), "Library scan", "/scan", 200, "Match files against TMDB", undefined, "importing"),
     )
     .post("/scan/start", async ({ request }): Promise<Response> => {
       const form = await request.formData();
       const moduleRaw = formValue(form, "module");
       const rootFolderIdRaw = formValue(form, "rootFolderId");
-      if (
-        !isLibraryModule(moduleRaw) ||
-        rootFolderIdRaw === null ||
-        rootFolderIdRaw.trim() === ""
-      ) {
-        return errorPage(
-          deps,
-          "Scan not started",
-          "Choose a module and a root folder.",
-          400,
-          undefined,
-          "/scan",
-        );
+      if (!isLibraryModule(moduleRaw) || rootFolderIdRaw === null || rootFolderIdRaw.trim() === "") {
+        return errorPage(deps, "Scan not started", "Choose a module and a root folder.", 400, undefined, "/scan");
       }
       const module = moduleRaw;
       const rootFolderId = Number(rootFolderIdRaw);
@@ -131,14 +111,7 @@ export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia 
       const results = service.listResults(sessionId);
       const result = results.find((candidate) => candidate.id === resultId);
       if (result === undefined) {
-        return errorPage(
-          deps,
-          "Scan result not found",
-          "That result no longer exists.",
-          404,
-          undefined,
-          "/scan",
-        );
+        return errorPage(deps, "Scan result not found", "That result no longer exists.", 404, undefined, "/scan");
       }
       service.confirmResult({
         resultId,

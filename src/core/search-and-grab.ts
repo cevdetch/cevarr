@@ -53,19 +53,14 @@ function episodeQueries(
   item: ItemRow,
   targets: readonly GrabTarget[],
 ): readonly { readonly episodeId: number; readonly queries: readonly string[] }[] {
-  const seasonNumbers = new Map(
-    library.findSeasonsBySeries(item.id).map((row) => [row.id, row.seasonNumber]),
-  );
+  const seasonNumbers = new Map(library.findSeasonsBySeries(item.id).map((row) => [row.id, row.seasonNumber]));
   const wanted = new Set(targets.map((target) => target.episodeId));
   return library
     .findEpisodesBySeries(item.id)
     .filter((episode) => wanted.has(episode.id))
     .map((episode) => ({
       episodeId: episode.id,
-      queries: grabDecision.queries(
-        item,
-        episodeWords(episode, seasonNumbers.get(episode.seasonId) ?? 0),
-      ),
+      queries: grabDecision.queries(item, episodeWords(episode, seasonNumbers.get(episode.seasonId) ?? 0)),
     }));
 }
 /** The searches that look for what is wanted of an item. */
@@ -137,23 +132,13 @@ export function handOverFailure(title: string, error: unknown): string {
   if (kind === "unreachable") {
     return `Cevarr could not hand "${title}" to your download client. Check that the client is reachable in Settings → Download clients, then try the grab again.`;
   }
-  const next =
-    kind === "noLink"
-      ? "Choose another release with Manual search on the item page."
-      : checkQueueFirst();
+  const next = kind === "noLink" ? "Choose another release with Manual search on the item page." : checkQueueFirst();
   return `${happened.charAt(0).toUpperCase()}${happened.slice(1)}. ${next}`;
 }
 
 export type SearchAndGrabDeps = Pick<
   ModuleContext,
-  | "db"
-  | "logger"
-  | "settings"
-  | "library"
-  | "indexers"
-  | "downloads"
-  | "downloadsService"
-  | "grabDecision"
+  "db" | "logger" | "settings" | "library" | "indexers" | "downloads" | "downloadsService" | "grabDecision"
 > &
   SeenContext;
 
@@ -194,10 +179,7 @@ function because(reason: string): PressResult {
 }
 
 /** Why the wanted rule names nothing in the scope of a press. */
-function nothingWanted(
-  context: SearchAndGrabDeps,
-  { module, item, episodeIds }: Press,
-): PressResult {
+function nothingWanted(context: SearchAndGrabDeps, { module, item, episodeIds }: Press): PressResult {
   const { noun, wantedAs } = libraryFor(module);
   const wanted = createWanted({ db: context.db, settings: context.settings });
   const [unplaced] = wantedAs === "episodes" ? wanted.seriesFiles(item.id).unplaced : [];
@@ -220,9 +202,7 @@ function nothingWanted(
   const inScope: readonly (ReleaseState | undefined)[] =
     wantedAs === "item"
       ? [states.items.get(item.id)]
-      : [...states.episodes]
-          .filter(([id]) => episodeIds?.has(id) !== false)
-          .map(([, state]) => state);
+      : [...states.episodes].filter(([id]) => episodeIds?.has(id) !== false).map(([, state]) => state);
   // A missing one that is not a target is one nobody watches.
   const reasons: readonly (readonly [ReleaseState, string, string])[] = [
     ["have", "on disk", "already on disk"],
@@ -244,9 +224,7 @@ function nothingWanted(
     return because("no episodes are recorded");
   }
   return because(
-    tallies.length === 1
-      ? first.alone
-      : tallies.map(({ count, short }) => `${String(count)} ${short}`).join(", "),
+    tallies.length === 1 ? first.alone : tallies.map(({ count, short }) => `${String(count)} ${short}`).join(", "),
   );
 }
 
@@ -281,10 +259,7 @@ async function search(
 }
 
 /** Names the indexers that did not answer. `place` is where to look, plain or as a link. */
-export function indexerFailureSentence(
-  names: Iterable<string>,
-  place = "Settings → Indexers",
-): string {
+export function indexerFailureSentence(names: Iterable<string>, place = "Settings → Indexers"): string {
   return `Search failed on ${[...names].join(", ")}. Check ${place}.`;
 }
 
@@ -313,11 +288,7 @@ function nothingFound(context: SearchAndGrabDeps, module: LibraryModule, run: Se
 }
 
 /** Why none of the releases found is planned or held. */
-function turnedDownSentence(
-  context: SearchAndGrabDeps,
-  itemId: number,
-  found: readonly Release[],
-): string {
+function turnedDownSentence(context: SearchAndGrabDeps, itemId: number, found: readonly Release[]): string {
   const ranked = context.grabDecision.rank(itemId, found);
   if (ranked.some((entry) => entry.accepted)) {
     return "None can be grabbed automatically for what is wanted here. Manual search lists them.";
@@ -393,9 +364,7 @@ function grabProblem(context: SearchAndGrabDeps, error: unknown, title: string):
     };
   }
   const message = handOverFailure(title, error);
-  return handOverProblem(error, title).kind === "unreachable"
-    ? { message, action: CLIENT_SETTINGS }
-    : { message };
+  return handOverProblem(error, title).kind === "unreachable" ? { message, action: CLIENT_SETTINGS } : { message };
 }
 
 async function grabAll(
@@ -448,9 +417,7 @@ function seasonQueries(
   }
   const wanted = new Set(targets.map((target) => target.episodeId));
   const episodes = library.findEpisodesBySeries(item.id);
-  const seasonIds = new Set(
-    episodes.filter((episode) => wanted.has(episode.id)).map((episode) => episode.seasonId),
-  );
+  const seasonIds = new Set(episodes.filter((episode) => wanted.has(episode.id)).map((episode) => episode.seasonId));
   const season = library.findSeasonsBySeries(item.id).find((row) => seasonIds.has(row.id));
   if (seasonIds.size !== 1 || season === undefined) {
     return [];
@@ -539,10 +506,7 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
     };
   }
 
-  const queries = [
-    ...seasonQueries(context, item, targets),
-    ...wantedQueries(context, item, targets),
-  ];
+  const queries = [...seasonQueries(context, item, targets), ...wantedQueries(context, item, targets)];
   const asked = queries.slice(0, Math.min(PRESS_QUERY_LIMIT, budget.queries));
   budget.queries -= asked.length;
   const short = asked.length < Math.min(queries.length, PRESS_QUERY_LIMIT);
@@ -554,11 +518,7 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
   }
   const partly = unsearched === null && queries.length > asked.length;
   /** Kept after the grabs, so that it never delays or stops one. */
-  const record = (
-    grabbed: Grabs["grabbed"],
-    held: GrabPlan["held"],
-    notTaken: Grabs["notTaken"] = [],
-  ): void => {
+  const record = (grabbed: Grabs["grabbed"], held: GrabPlan["held"], notTaken: Grabs["notTaken"] = []): void => {
     recordSearch(context, {
       itemId: item.id,
       module,
@@ -605,18 +565,14 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
     grabbedSentence(titles),
     held,
     problem?.message ?? null,
-    plan.grabs.length === 0 && held === null
-      ? turnedDownSentence(context, item.id, searched.found)
-      : null,
+    plan.grabs.length === 0 && held === null ? turnedDownSentence(context, item.id, searched.found) : null,
     plan.grabs.length > 0 && titles.length === 0 && problem === null
       ? "Nothing was grabbed: it is no longer wanted or another grab is in progress."
       : null,
     waiting > 0
       ? `${String(waiting)} more ${waiting === 1 ? "is" : "are"} ready. Search and grab again to take them.`
       : null,
-    queries.length > PRESS_QUERY_LIMIT
-      ? "Not every title was searched; Manual search can look further."
-      : null,
+    queries.length > PRESS_QUERY_LIMIT ? "Not every title was searched; Manual search can look further." : null,
     failureSentence(searched),
   ];
   const [releaseTitle = null] = titles;
@@ -669,10 +625,7 @@ async function markedPress(context: SearchAndGrabDeps, press: Press, budget: Bud
  * Searches for what one item, or part of a series, wants and grabs what the one
  * grab decision allows. A second press for the item waits its turn.
  */
-export async function searchAndGrab(
-  context: SearchAndGrabDeps,
-  press: Press,
-): Promise<PressResult> {
+export async function searchAndGrab(context: SearchAndGrabDeps, press: Press): Promise<PressResult> {
   if (itemsBeingSearched(context.db).has(press.item.id)) {
     const { noun } = libraryFor(press.module);
     return nothing("info", `A search for this ${noun} is already running. Wait for it to finish.`);
@@ -730,9 +683,7 @@ function unwantedReason({ press, run }: Tally["runs"][number]): string {
   if (!press.item.monitor) {
     return "not monitored";
   }
-  return run.result.message === because("already on disk").message
-    ? "already on disk"
-    : "nothing wanted now";
+  return run.result.message === because("already on disk").message ? "already on disk" : "nothing wanted now";
 }
 
 function stillSelected(kept: boolean, subject: string): string {
@@ -743,8 +694,7 @@ function stillSelected(kept: boolean, subject: string): string {
 function unwantedSentences(runs: Tally["runs"]): readonly string[] {
   const unwanted = runs.filter(({ run }) => run.searched === null && run.problem === null);
   return [...Map.groupBy(unwanted, unwantedReason)].map(
-    ([reason, group]) =>
-      `${String(selectedCount(group.map(({ press }) => press)))} not searched: ${reason}.`,
+    ([reason, group]) => `${String(selectedCount(group.map(({ press }) => press)))} not searched: ${reason}.`,
   );
 }
 
@@ -771,22 +721,16 @@ function selectionResult(presses: readonly Press[], tally: Tally, kept: boolean)
     heldSentence(runs.flatMap(({ run }) => run.held)),
     problem?.message ?? null,
     ...unwantedSentences(runs),
-    skipped.length > 0
-      ? `${String(selectedCount(skipped))} skipped: already being searched.`
-      : null,
+    skipped.length > 0 ? `${String(selectedCount(skipped))} skipped: already being searched.` : null,
     libraries.length > 0
       ? `No indexer is enabled for ${libraries.join(" and ")}. Add or enable one in Settings → Indexers.`
       : null,
     unreached.length > 0
       ? `${String(selectedCount(unreached))} not reached because of the limit of ${String(PRESS_QUERY_LIMIT)} searches and ${String(PRESS_GRAB_LIMIT)} grabs for one press.${stillSelected(kept, selectedCount(unreached) === 1 ? " It is" : " They are")}`
       : null,
-    runs.some(({ run }) => run.partly)
-      ? "Not every title was searched; Manual search can look further."
-      : null,
+    runs.some(({ run }) => run.partly) ? "Not every title was searched; Manual search can look further." : null,
     // Nothing remembers which of all that match were reached.
-    !kept && unreached.length > 0
-      ? "Searching all that match again starts from the top of the list."
-      : null,
+    !kept && unreached.length > 0 ? "Searching all that match again starts from the top of the list." : null,
     abandoned.length > 0
       ? `${String(selectedCount(abandoned))} not searched after that${kept ? " and still selected" : ""}.`
       : null,

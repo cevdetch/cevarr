@@ -35,10 +35,7 @@ function firstRecord(descriptor: number): Buffer | null {
 }
 
 /** The extra records after the header, by their type. */
-function extraRecords(
-  record: Readonly<Buffer>,
-  start: number,
-): ReadonlyMap<number, readonly Buffer[]> {
+function extraRecords(record: Readonly<Buffer>, start: number): ReadonlyMap<number, readonly Buffer[]> {
   const found = new Map<number, Buffer[]>();
   if (record.toString("latin1", start, start + 4) !== "EXTH") {
     return found;

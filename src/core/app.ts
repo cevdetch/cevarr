@@ -4,12 +4,7 @@ import type { AnyElysia } from "elysia";
 import type { Logger } from "./logging";
 import { errorToStatus, redirectTo } from "./errors";
 import { errorPage } from "../ui/error";
-import {
-  clearCsrfCookie,
-  clearSessionCookie,
-  parseSessionId,
-  requestUsesHttps,
-} from "./auth/sessions";
+import { clearCsrfCookie, clearSessionCookie, parseSessionId, requestUsesHttps } from "./auth/sessions";
 import { csrfFieldName, csrfHeaderName, injectCsrfFields, validateCsrfToken } from "./auth/csrf";
 import { clearFlashCookie, injectFlash, readFlash } from "../ui/flash";
 import { staticFileResponse } from "./static";
@@ -74,9 +69,7 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const CSRF_EXEMPT_PATHS = new Set(["/setup", "/login", "/health"]);
 
 function isPublicPath(pathname: string): boolean {
-  return (
-    PUBLIC_PATHS.has(pathname) || PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix))
-  );
+  return PUBLIC_PATHS.has(pathname) || PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 }
 
 function statusCode(status: unknown): number {
@@ -235,20 +228,12 @@ export function withAuth(app: AnyElysia, deps: AuthAppDependencies): AnyElysia {
 
       if (!validateCsrfToken(session.csrfToken, actual)) {
         deps.logger.warn("csrf validation failed", { path: url.pathname });
-        return htmlResponse(
-          403,
-          "Forbidden",
-          "This form could not be verified. Reload the page and try again.",
-        );
+        return htmlResponse(403, "Forbidden", "This form could not be verified. Reload the page and try again.");
       }
       return undefined;
     })
     .onAfterHandle(async ({ request, responseValue }): Promise<Response | undefined> => {
-      if (
-        !(responseValue instanceof Response) ||
-        responseValue.status === 204 ||
-        responseValue.status === 304
-      ) {
+      if (!(responseValue instanceof Response) || responseValue.status === 204 || responseValue.status === 304) {
         return undefined;
       }
       const contentType = responseValue.headers.get("content-type") ?? "";

@@ -80,18 +80,12 @@ const RETRY_GONE: Readonly<Record<RetryMiss, RetryResult>> = {
 /** Whether a release is already in the queue or imported, by its torrent or its name. */
 export function isAlreadyGrabbed(
   downloads: Pick<DownloadRepository, "findDownloadByClientId" | "listDownloadsByItem">,
-  {
-    itemId,
-    releaseTitle,
-    link,
-  }: { readonly itemId: number; readonly releaseTitle: string; readonly link: string },
+  { itemId, releaseTitle, link }: { readonly itemId: number; readonly releaseTitle: string; readonly link: string },
 ): boolean {
   const hash = infoHashFromLink(link);
   return (
     (hash !== null && isTaken(downloads.findDownloadByClientId(hash))) ||
-    downloads
-      .listDownloadsByItem(itemId)
-      .some((row) => row.releaseTitle === releaseTitle && isTaken(row))
+    downloads.listDownloadsByItem(itemId).some((row) => row.releaseTitle === releaseTitle && isTaken(row))
   );
 }
 
@@ -149,14 +143,7 @@ export interface DownloadChange {
  * change, so nothing was undone. "changed": the download was imported or
  * removed meanwhile. "gone": Cevarr no longer has the download.
  */
-export type RestoreResult =
-  | "restored"
-  | "taken"
-  | "missing"
-  | "failed"
-  | "changed"
-  | "disabled"
-  | "gone";
+export type RestoreResult = "restored" | "taken" | "missing" | "failed" | "changed" | "disabled" | "gone";
 
 export interface TorrentPeers {
   readonly numSeeders: number;
@@ -268,10 +255,7 @@ function mapRemotePath(mappings: DownloadClientRow["pathMapping"], remotePath: s
  * has no file or folder of its own (its files sit loose in the save path):
  * importing from there would pick up other downloads.
  */
-function torrentSourcePath(
-  pathMapping: DownloadClientRow["pathMapping"],
-  torrent: TorrentInfo,
-): string | null {
+function torrentSourcePath(pathMapping: DownloadClientRow["pathMapping"], torrent: TorrentInfo): string | null {
   const root = torrent.savePath.replace(/\/+$/u, "");
   const reported = torrent.contentPath.replace(/\/+$/u, "");
   if (reported !== "") {
@@ -282,14 +266,8 @@ function torrentSourcePath(
 }
 
 /** The path offered for a manual import: the torrent's own files, else its save path. */
-function displayedSavePath(
-  pathMapping: DownloadClientRow["pathMapping"],
-  torrent: TorrentInfo,
-): string {
-  return (
-    torrentSourcePath(pathMapping, torrent) ??
-    mapRemotePath(pathMapping, torrent.savePath).replace(/\/+$/u, "")
-  );
+function displayedSavePath(pathMapping: DownloadClientRow["pathMapping"], torrent: TorrentInfo): string {
+  return torrentSourcePath(pathMapping, torrent) ?? mapRemotePath(pathMapping, torrent.savePath).replace(/\/+$/u, "");
 }
 
 function pruneEmptyParents(filePath: string, client: DownloadClientRow): void {
@@ -323,8 +301,7 @@ function categoryFor(client: DownloadClientRow, module: string): string {
 }
 
 export function createDownloadService(options: DownloadServiceOptions): DownloadService {
-  const { downloads, library, releases, indexers, grabDecision, settings, logger, importPipeline } =
-    options;
+  const { downloads, library, releases, indexers, grabDecision, settings, logger, importPipeline } = options;
   const importFailures = new Map<number, string>();
   const health = createClientHealth((id) => clientRevision(options.db, id));
   /** Last observed progress of each running download, and when it last moved. */
@@ -357,9 +334,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     }
     const first = downloads.listDownloadClients().find((client) => client.enabled);
     if (first === undefined) {
-      throw new Error(
-        "No download client configured. Add qBittorrent in Settings → Download clients.",
-      );
+      throw new Error("No download client configured. Add qBittorrent in Settings → Download clients.");
     }
     return first;
   }
@@ -452,9 +427,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   const reserved = new Set<{ readonly itemId: number; readonly episodeId: number | null }>();
 
   function isReserved(itemId: number, episodeId: number | null): boolean {
-    return [...reserved].some(
-      (held) => held.itemId === itemId && sharesTarget(held.episodeId, episodeId),
-    );
+    return [...reserved].some((held) => held.itemId === itemId && sharesTarget(held.episodeId, episodeId));
   }
 
   async function grab(input: Parameters<DownloadService["grab"]>[0]): Promise<void> {
@@ -482,8 +455,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       if (downloads.findDownload(downloadId)?.status !== download.status) {
         return failedRetry("changed", "it was changed while the search was running.");
       }
-      return (download.itemId !== null &&
-        isReserved(download.itemId, download.episodeId ?? null)) ||
+      return (download.itemId !== null && isReserved(download.itemId, download.episodeId ?? null)) ||
         hasOtherDownloadInFlight({ library, downloads }, download)
         ? { grabbed: false, releaseTitle: null, reason: RETRY_REFUSED_REASON }
         : null;
@@ -493,10 +465,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       return refused;
     }
 
-    const noClient = missingClientReason(
-      downloads.listDownloadClients(),
-      download.downloadClientId,
-    );
+    const noClient = missingClientReason(downloads.listDownloadClients(), download.downloadClientId);
     if (noClient !== null) {
       return failedRetry("noClient", noClient);
     }
@@ -546,9 +515,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     const activeTitles = new Set(
       downloads
         .listDownloads({ itemId })
-        .filter(
-          (row) => row.id !== downloadId && row.status !== "deleted" && row.status !== "failed",
-        )
+        .filter((row) => row.id !== downloadId && row.status !== "deleted" && row.status !== "failed")
         .map((row) => row.releaseTitle),
     );
 
@@ -606,10 +573,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         return failedRetry("unreachable", RETRY_UNREACHABLE);
       }
       return kind === "noLink"
-        ? failedRetry(
-            "rejected",
-            `${happened}. Choose another release with Manual search on the item page.`,
-          )
+        ? failedRetry("rejected", `${happened}. Choose another release with Manual search on the item page.`)
         : failedRetry("unconfirmed", `${happened}. ${checkQueueFirst()}`);
     }
 
@@ -843,9 +807,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         return "disabled";
       }
       const outcome = await command(download, resumes ? "resume" : "pause", async (adapter) => {
-        await (resumes
-          ? adapter.resumeTorrent(download.clientId)
-          : adapter.pauseTorrent(download.clientId));
+        await (resumes ? adapter.resumeTorrent(download.clientId) : adapter.pauseTorrent(download.clientId));
       });
       if (outcome === "unreachable") {
         return "failed";
@@ -985,14 +947,9 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       // the admin, so nothing is blocked yet.
       const asks =
         input.askFirst === true &&
-        (error instanceof ConfirmableImportError ||
-          (error instanceof BetterFilesError && error.leftOut < error.total));
+        (error instanceof ConfirmableImportError || (error instanceof BetterFilesError && error.leftOut < error.total));
       if (!asks) {
-        recordBlockedImport(
-          { downloads, logger },
-          download,
-          error instanceof Error ? error.message : String(error),
-        );
+        recordBlockedImport({ downloads, logger }, download, error instanceof Error ? error.message : String(error));
       }
       throw error;
     }
@@ -1013,11 +970,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     return result;
   }
 
-  async function autoImport(
-    download: DownloadRow,
-    torrent: TorrentInfo,
-    client: DownloadClientRow,
-  ): Promise<void> {
+  async function autoImport(download: DownloadRow, torrent: TorrentInfo, client: DownloadClientRow): Promise<void> {
     if (importPipeline === undefined || !readCoreSettings(settings).autoImport) {
       return;
     }

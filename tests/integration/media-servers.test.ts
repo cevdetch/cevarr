@@ -2,11 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createSettingsService } from "../../src/core";
 import { createEventBus } from "../../src/core/events";
 import { createMediaServers } from "../../src/core/media-servers/servers";
-import {
-  adoptFormerModules,
-  MEDIA_SERVER_SETTINGS,
-  mediaServerKeys,
-} from "../../src/core/media-servers/settings";
+import { adoptFormerModules, MEDIA_SERVER_SETTINGS, mediaServerKeys } from "../../src/core/media-servers/settings";
 import type { SettingsService } from "../../src/core/settings";
 import { mediaServerRoutes } from "../../src/ui/routes/media-server-routes";
 import { createSubtitleLibrary } from "../fixtures/subtitles";
@@ -180,17 +176,14 @@ describe("the servers on the page", () => {
 });
 
 describe("addresses", () => {
-  test.each(["jellyfin", "audiobookshelf"])(
-    "the old page of %s leads to the new one",
-    async (id) => {
-      const { send } = boot();
+  test.each(["jellyfin", "audiobookshelf"])("the old page of %s leads to the new one", async (id) => {
+    const { send } = boot();
 
-      const response = await send(`/${id}`);
+    const response = await send(`/${id}`);
 
-      expect(response.status).toBe(303);
-      expect(response.headers.get("location")).toBe(`/media-servers#${id}`);
-    },
-  );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(`/media-servers#${id}`);
+  });
 
   test("an unknown server is not found", async () => {
     const { send } = boot();

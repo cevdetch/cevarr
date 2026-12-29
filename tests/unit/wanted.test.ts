@@ -127,18 +127,15 @@ describe("a movie", () => {
     expect(wantedFor(db).missing()).toEqual([]);
   });
 
-  test.each(["grabbed", "downloading", "paused", "completed"])(
-    "with a %s download is downloading",
-    (status) => {
-      const { db, addMovie, addDownload, statusOf } = boot();
-      const id = addMovie("Film");
-      addDownload(id, status);
+  test.each(["grabbed", "downloading", "paused", "completed"])("with a %s download is downloading", (status) => {
+    const { db, addMovie, addDownload, statusOf } = boot();
+    const id = addMovie("Film");
+    addDownload(id, status);
 
-      expect(statusOf(id)).toBe("downloading");
-      expect(wantedFor(db).missing()).toEqual([]);
-      expect(wantedFor(db).targets(id)).toEqual([]);
-    },
-  );
+    expect(statusOf(id)).toBe("downloading");
+    expect(wantedFor(db).missing()).toEqual([]);
+    expect(wantedFor(db).targets(id)).toEqual([]);
+  });
 
   test.each(["failed", "deleted"])("with a %s download is still wanted", (status) => {
     const { addMovie, addDownload, statusOf } = boot();
@@ -269,11 +266,7 @@ function compared(quality: string | null, relativePath = "Film.mkv", language = 
   return { quality, relativePath, language, releaseTitle: null };
 }
 
-function worse(
-  next: ComparedFile,
-  current: ComparedFile,
-  languages: readonly string[] = [],
-): boolean {
+function worse(next: ComparedFile, current: ComparedFile, languages: readonly string[] = []): boolean {
   const profile = { ...defaultProfileFor("movies"), languages };
   return isWorse([next], [current], { profile, original: "en" });
 }
@@ -400,11 +393,7 @@ describe("the downloads that matter", () => {
     const harness = boot();
     const { id, episodeIds } = addSeries(harness.library, "Show", [AIRED, FUTURE]);
     const [first = 0] = episodeIds;
-    const failed = newDownload(
-      harness,
-      { itemId: id, status: "failed" },
-      { title: "Show.S01.1080p.WEB-DL" },
-    );
+    const failed = newDownload(harness, { itemId: id, status: "failed" }, { title: "Show.S01.1080p.WEB-DL" });
 
     expect(shown(harness, id)).toEqual([failed]);
     harness.addFile(id, "Show.S01E01.mkv", first);

@@ -67,9 +67,7 @@ function boot(): Booted {
       return recentlyDeletedPage({ db, settings, timezone: () => "UTC" }).body;
     },
     async undo(snapshot: UndoSnapshot): Promise<void> {
-      await app.handle(
-        new Request(`http://localhost/undo/${registerSnapshot(snapshot)}`, { method: "POST" }),
-      );
+      await app.handle(new Request(`http://localhost/undo/${registerSnapshot(snapshot)}`, { method: "POST" }));
     },
     rows(): Row[] {
       return downloads.listHistory().map((row) => ({
@@ -140,9 +138,7 @@ describe("history of undone changes", () => {
       ]),
     });
 
-    expect(app.rows()).toEqual([
-      { itemId: null, type: "undone", details: "Undid a monitoring change for 2 items" },
-    ]);
+    expect(app.rows()).toEqual([{ itemId: null, type: "undone", details: "Undid a monitoring change for 2 items" }]);
   });
 
   test("a restored root folder is named and can be filtered", async () => {

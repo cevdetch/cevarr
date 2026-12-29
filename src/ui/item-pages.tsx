@@ -18,12 +18,7 @@ import { handOverProblem } from "../core/downloads/hand-over";
 import { audioFilter } from "../core/releases/audio-filter";
 import { releaseAudioLabel } from "../core/releases/release-audio";
 import type { RankedRelease } from "../core/releases/types";
-import {
-  CLIENT_SETTINGS,
-  handOverFailure,
-  searchAndGrab,
-  searchSelected,
-} from "../core/search-and-grab";
+import { CLIENT_SETTINGS, handOverFailure, searchAndGrab, searchSelected } from "../core/search-and-grab";
 import type { SearchAndGrabDeps } from "../core/search-and-grab";
 import { noClientReason } from "../core/downloads/types";
 import { registerSnapshot } from "../core/undo";
@@ -94,9 +89,7 @@ function rememberedSize(
   const ids = new Map(indexers.enabled().map((row) => [row.name, row.id]));
   const known = search?.found.find(
     (release) =>
-      release.title === releaseTitle &&
-      release.link === link &&
-      (ids.get(release.indexer) ?? null) === indexerId,
+      release.title === releaseTitle && release.link === link && (ids.get(release.indexer) ?? null) === indexerId,
   );
   if (known === undefined) {
     return null;
@@ -165,10 +158,7 @@ function itemPath(module: LibraryModule, itemId: number): string {
 }
 
 /** An item as a breadcrumb names it: title and year. */
-export function itemCrumb(
-  module: LibraryModule,
-  item: Pick<ItemRow, "id" | "title" | "year">,
-): Crumb {
+export function itemCrumb(module: LibraryModule, item: Pick<ItemRow, "id" | "title" | "year">): Crumb {
   const { id, title, year } = item;
   return {
     href: itemPath(module, id),
@@ -183,10 +173,7 @@ function itemTrail(module: LibraryModule, item: ItemRow, scope?: SearchScope): C
   return scope?.season === undefined ? above : [...above, scope.season];
 }
 
-export function itemNotFound(
-  deps: Pick<ItemPagesDeps, "settings">,
-  module: LibraryModule,
-): Response {
+export function itemNotFound(deps: Pick<ItemPagesDeps, "settings">, module: LibraryModule): Response {
   const { noun, longLabel, basePath } = libraryFor(module);
   return errorPage(
     deps,
@@ -199,10 +186,7 @@ export function itemNotFound(
 }
 
 /** The names of the clients that hold downloads of an item, by torrent hash. */
-export function downloadClientNames(
-  downloads: ItemPagesDeps["downloads"],
-  itemId: number,
-): Record<string, string> {
+export function downloadClientNames(downloads: ItemPagesDeps["downloads"], itemId: number): Record<string, string> {
   const names: Record<string, string> = {};
   for (const download of downloads.listDownloads({ itemId })) {
     const client = downloads.findDownloadClient(download.downloadClientId);
@@ -295,8 +279,7 @@ function deletePage(module: LibraryModule, item: ItemRow): string {
     <article class="card">
       {librarySectionHead(item.title, undefined, { repeatsPageTitle: true })}
       <p class="text-muted">
-        {DELETE_NOTES[module]} Files on disk are kept unless you tick the box below. Deleted files
-        cannot be restored.
+        {DELETE_NOTES[module]} Files on disk are kept unless you tick the box below. Deleted files cannot be restored.
       </p>
       <form method="post" action={`${back}/delete`} class="form mt-4">
         <label class="checkbox">
@@ -332,9 +315,7 @@ function onDiskSentence(db: ItemPagesDeps["db"], { id, module }: ItemRow): strin
     const qualities = [...new Set(files.map((entry) => entry.quality ?? "quality unknown"))];
     return `On disk: ${String(files.length)} ${files.length === 1 ? "file" : "files"}, ${qualities.join(" and ")}, ${formatBytes(total)}.`;
   }
-  const described = files.map(
-    (entry) => `${entry.quality ?? "Quality unknown"}, ${formatBytes(entry.size)}`,
-  );
+  const described = files.map((entry) => `${entry.quality ?? "Quality unknown"}, ${formatBytes(entry.size)}`);
   return `On disk: ${described.join("; ")}.`;
 }
 
@@ -347,19 +328,13 @@ function canOverride(refusal: RankedRelease["refusal"] | undefined): boolean {
 function overrideOf(
   { downloads }: Pick<ItemPagesDeps, "downloads">,
   itemId: number,
-  {
-    release,
-    refusal,
-    worse,
-  }: Pick<RankedRelease, "release" | "refusal"> & { readonly worse: boolean },
+  { release, refusal, worse }: Pick<RankedRelease, "release" | "refusal"> & { readonly worse: boolean },
 ): "offer" | "queued" | null {
   const link = release.link ?? "";
   if ((!canOverride(refusal) && !worse) || link === "") {
     return null;
   }
-  return isAlreadyGrabbed(downloads, { itemId, releaseTitle: release.title, link })
-    ? "queued"
-    : "offer";
+  return isAlreadyGrabbed(downloads, { itemId, releaseTitle: release.title, link }) ? "queued" : "offer";
 }
 
 /** Why a release the profile accepts still has to be confirmed, or null. */
@@ -453,13 +428,10 @@ function verdictOn(
  * this was shown may replace a better file.
  */
 const REPLACE_NOTES: Readonly<Record<LibraryModule, string>> = {
-  movies:
-    "Importing it replaces the file on disk, even if that file is better. The old file is deleted.",
+  movies: "Importing it replaces the file on disk, even if that file is better. The old file is deleted.",
   tv: "Importing it replaces and deletes an episode file only when this release brings all of that file's episodes, even if the file on disk is better. Other files are kept.",
-  music:
-    "Importing it replaces the album's files on disk, even if they are better. The old files are deleted.",
-  ebooks:
-    "Importing it replaces the book's file on disk, even if that file is better. The old file is deleted.",
+  music: "Importing it replaces the album's files on disk, even if they are better. The old files are deleted.",
+  ebooks: "Importing it replaces the book's file on disk, even if that file is better. The old file is deleted.",
   audiobooks:
     "Importing it replaces the audiobook's files on disk, even if they are better. The old files are deleted.",
 };
@@ -693,10 +665,7 @@ async function readGrabForm(
     remembered,
     resultsHref: hrefWith(query === "" ? part : [...part, ["query", query]]),
     wordsHref: hrefWith(query === "" ? part : [...part, ["words", query]]),
-    backHref: hrefWith([
-      ...part,
-      ["query", query || suggestedQuery(deps, item, { module, scope })],
-    ]),
+    backHref: hrefWith([...part, ["query", query || suggestedQuery(deps, item, { module, scope })]]),
   };
 }
 
@@ -749,8 +718,7 @@ function grabFailed(
   }
   return redirectWithFlash(remembered ?? searchHref, {
     type: "error",
-    message:
-      remembered === null ? `${message} Press Search indexers to see the results again.` : message,
+    message: remembered === null ? `${message} Press Search indexers to see the results again.` : message,
     action,
   });
 }
@@ -759,12 +727,7 @@ function grabFailed(
 export function itemPages(
   context: ItemPagesDeps,
   module: LibraryModule,
-  {
-    grab = context.downloadsService.grab,
-    scope: scopeOf,
-    deletedHref,
-    trail,
-  }: ItemPageOptions = {},
+  { grab = context.downloadsService.grab, scope: scopeOf, deletedHref, trail }: ItemPageOptions = {},
 ): AnyElysia {
   const { settings, logger, library, releases } = context;
   const { basePath, noun, pluralNoun } = libraryFor(module);
@@ -773,12 +736,8 @@ export function itemPages(
   const show = (body: string, title: string, crumb: Crumb[]): Response =>
     page({ settings }, body, title, basePath, 200, undefined, crumb);
   const notFound = (): Response => itemNotFound(context, module);
-  const trailOf = (item: ItemRow, scope?: SearchScope): Crumb[] =>
-    trail?.(item) ?? itemTrail(module, item, scope);
-  const askBeforeGrab = (
-    form: GrabForm,
-    { reason, rejected }: Pick<Confirmation, "reason" | "rejected">,
-  ): Response => {
+  const trailOf = (item: ItemRow, scope?: SearchScope): Crumb[] => trail?.(item) ?? itemTrail(module, item, scope);
+  const askBeforeGrab = (form: GrabForm, { reason, rejected }: Pick<Confirmation, "reason" | "rejected">): Response => {
     const { item, scope, release, query, resultsHref, facts, wantedBack } = form;
     const backHref = form.remembered() ?? resultsHref;
     const body = grabAnywayPage({
@@ -801,10 +760,7 @@ export function itemPages(
         onDisk: scope?.onDisk ?? onDiskSentence(context.db, item),
       }),
     });
-    return show(body, "Grab anyway", [
-      ...trailOf(item, scope),
-      { href: backHref, label: "Manual search" },
-    ]);
+    return show(body, "Grab anyway", [...trailOf(item, scope), { href: backHref, label: "Manual search" }]);
   };
 
   return new Elysia()
@@ -847,9 +803,7 @@ export function itemPages(
       const all = form.get("match") === "all";
       const items = all
         ? matchedItems(context, module, form)
-        : [...new Set(form.getAll("ids"))].flatMap(
-            (id) => (typeof id === "string" ? find(id) : null) ?? [],
-          );
+        : [...new Set(form.getAll("ids"))].flatMap((id) => (typeof id === "string" ? find(id) : null) ?? []);
       if (items === null) {
         return redirectWithFlash(basePath, { type: "error", message: STALE_SELECTION });
       }
@@ -906,9 +860,7 @@ export function itemPages(
     })
     .get(`${basePath}/:id/delete`, ({ params }): Response => {
       const item = find(params.id);
-      return item === null
-        ? notFound()
-        : show(deletePage(module, item), `Delete ${noun}`, trailOf(item));
+      return item === null ? notFound() : show(deletePage(module, item), `Delete ${noun}`, trailOf(item));
     })
     .post(`${basePath}/:id/delete`, async ({ request, params }): Promise<Response> => {
       const form = await request.formData();
@@ -980,8 +932,7 @@ export function itemPages(
         itemTitle: title,
         query: query === "" ? null : query,
         // Filled in so that one press is enough.
-        suggestion:
-          searchParams.get("words") ?? (shown || suggestedQuery(context, item, { module, scope })),
+        suggestion: searchParams.get("words") ?? (shown || suggestedQuery(context, item, { module, scope })),
         ...ranked,
         searchedAt: kept?.searchedAt,
         failed: kept?.failed ?? null,
@@ -991,8 +942,7 @@ export function itemPages(
         // A search that threw got no answer from any of them.
         unanswered:
           error !== null ||
-          (failedIndexers.length > 0 &&
-            failedIndexers.length >= context.indexers.select(module).length),
+          (failedIndexers.length > 0 && failedIndexers.length >= context.indexers.select(module).length),
         onDisk: scope?.onDisk ?? onDiskSentence(context.db, item),
         scope,
         profile: releases.findItemQualityProfile(id),
@@ -1087,38 +1037,35 @@ export function searchAndGrabPages(
   const { basePath } = libraryFor(module);
   const find = finder(context, module);
 
-  return new Elysia().post(
-    `${basePath}/:id/auto-search`,
-    async ({ request, params, server }): Promise<Response> => {
-      // A press without a scope has no body.
-      const form = request.headers.has("content-type") ? await request.formData() : new FormData();
-      const item = find(params.id);
-      const scope = item === null ? null : scopeOf?.(item, (name) => formValue(form, name));
-      if (item === null || scope === null) {
-        return itemNotFound(context, module);
-      }
-      // Several searches can take longer than the server keeps a silent request open.
-      server?.timeout(request, 0);
-      const { type, message, action, grabbed } = await searchAndGrab(context, {
+  return new Elysia().post(`${basePath}/:id/auto-search`, async ({ request, params, server }): Promise<Response> => {
+    // A press without a scope has no body.
+    const form = request.headers.has("content-type") ? await request.formData() : new FormData();
+    const item = find(params.id);
+    const scope = item === null ? null : scopeOf?.(item, (name) => formValue(form, name));
+    if (item === null || scope === null) {
+      return itemNotFound(context, module);
+    }
+    // Several searches can take longer than the server keeps a silent request open.
+    server?.timeout(request, 0);
+    const { type, message, action, grabbed } = await searchAndGrab(context, {
+      module,
+      item,
+      episodeIds: scope === undefined ? undefined : scopedEpisodes(context, item.id, scope),
+    });
+    if (!grabbed) {
+      context.logger.info("search and grab grabbed nothing", {
         module,
-        item,
-        episodeIds: scope === undefined ? undefined : scopedEpisodes(context, item.id, scope),
+        itemId: item.id,
+        reason: message,
       });
-      if (!grabbed) {
-        context.logger.info("search and grab grabbed nothing", {
-          module,
-          itemId: item.id,
-          reason: message,
-        });
-      }
-      const back = wantedReturn(formValue(form, "return"));
-      return redirectWithFlash(back ?? scope?.backHref ?? itemPath(module, item.id), {
-        type,
-        message,
-        action,
-      });
-    },
-  );
+    }
+    const back = wantedReturn(formValue(form, "return"));
+    return redirectWithFlash(back ?? scope?.backHref ?? itemPath(module, item.id), {
+      type,
+      message,
+      action,
+    });
+  });
 }
 
 interface ImportAnswers {

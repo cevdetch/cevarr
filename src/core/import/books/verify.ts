@@ -86,11 +86,7 @@ function namesAuthor(value: string, facts: BookFacts): boolean {
 }
 
 /** Judged as a release of the wanted format. */
-function released(
-  name: string,
-  facts: BookFacts,
-  size: number,
-): ReturnType<typeof matchBookRelease> {
+function released(name: string, facts: BookFacts, size: number): ReturnType<typeof matchBookRelease> {
   const { tag, category } = RELEASED[facts.format];
   return matchBookRelease({ title: `${name} [${tag}]`, size, categories: [category] }, facts);
 }
@@ -114,9 +110,7 @@ export function fitsByName(
 ): boolean {
   // A download's name need not state the format; the file has one.
   const { verdict, reason } = released(release, facts, size);
-  return (
-    namesBook(file, facts, size) || verdict === "match" || reason === "The language is not stated"
-  );
+  return namesBook(file, facts, size) || verdict === "match" || reason === "The language is not stated";
 }
 
 function otherLanguage(language: string | null, facts: BookFacts): string | null {
@@ -132,9 +126,7 @@ function otherLanguage(language: string | null, facts: BookFacts): string | null
 }
 
 function otherAuthor(authors: readonly string[], facts: BookFacts): string | null {
-  const named = comparable(authors, authorNames(facts)).filter(
-    (author) => !NOBODY.test(author.trim()),
-  );
+  const named = comparable(authors, authorNames(facts)).filter((author) => !NOBODY.test(author.trim()));
   const isForeign = named.length > 0 && named.every((name) => !namesAuthor(name, facts));
   return isForeign ? `The file names another author: ${named.join(", ")}.` : null;
 }
@@ -147,11 +139,7 @@ export function statesTitle(title: string | null): title is string {
 type Words = ReturnType<typeof readTitle>["words"];
 
 /** Claims each place the words of a name stand unclaimed, the longest name first; says where the last ends. */
-function claim(
-  words: Words,
-  claimed: Set<number>,
-  names: readonly (readonly string[])[],
-): number | null {
+function claim(words: Words, claimed: Set<number>, names: readonly (readonly string[])[]): number | null {
   let end: number | null = null;
   for (const name of names.toSorted((left, right) => right.length - left.length)) {
     for (const start of runsOf(words, name)) {
@@ -171,9 +159,7 @@ function claim(
 function claimTags(words: Words, claimed: Set<number>): void {
   const open = span(0, words.length).filter((place) => !claimed.has(place));
   const tags = [
-    ...[AUDIO_WORDS, EBOOK_WORDS, RELEASE_WORDS].flatMap((listed) =>
-      positionsOf(words, open, listed),
-    ),
+    ...[AUDIO_WORDS, EBOOK_WORDS, RELEASE_WORDS].flatMap((listed) => positionsOf(words, open, listed)),
     ...readNarrator(words).positions,
     ...readEdition(words).positions,
   ];
@@ -189,9 +175,7 @@ function isExplained(text: string): boolean {
 /** Whether the words left are a subtitle: behind the title, after a colon or dash. */
 function isSubtitle(words: Words, left: readonly number[], titleEnd: number): boolean {
   const first = left[0] ?? 0;
-  const parted = span(titleEnd + 1, first - titleEnd).some((place) =>
-    /:|\s[-–—]\s/u.test(words[place]?.gap ?? ""),
-  );
+  const parted = span(titleEnd + 1, first - titleEnd).some((place) => /:|\s[-–—]\s/u.test(words[place]?.gap ?? ""));
   return first > titleEnd && parted;
 }
 
@@ -223,9 +207,7 @@ function isOtherVersion(name: string, facts: BookFacts): boolean {
 function holdsOtherTitle(words: Words, left: readonly number[], facts: BookFacts): boolean {
   return facts.otherTitles.some((title) => {
     const wanted = titleWords(title);
-    return runsOf(words, wanted).some((start) =>
-      span(start, wanted.length).some((place) => left.includes(place)),
-    );
+    return runsOf(words, wanted).some((start) => span(start, wanted.length).some((place) => left.includes(place)));
   });
 }
 
@@ -245,8 +227,7 @@ function outside(name: string, facts: BookFacts): readonly number[] {
 function namesAnotherOf(title: string, facts: BookFacts): boolean {
   return (
     holdsTitle(title, facts) &&
-    (isOtherVersion(title, facts) ||
-      holdsOtherTitle(readTitle(title).words, outside(title, facts), facts))
+    (isOtherVersion(title, facts) || holdsOtherTitle(readTitle(title).words, outside(title, facts), facts))
   );
 }
 
@@ -285,12 +266,9 @@ function namesSomethingElse(name: string, facts: BookFacts, isStated = false): b
     );
   }
   claimTags(words, claimed);
-  const left = span(0, words.length).filter(
-    (place) => !claimed.has(place) && !isExplained(words[place]?.text ?? ""),
-  );
+  const left = span(0, words.length).filter((place) => !claimed.has(place) && !isExplained(words[place]?.text ?? ""));
   return (
-    left.length > 0 &&
-    (holdsOtherTitle(words, left, facts) || titleEnd === null || !isSubtitle(words, left, titleEnd))
+    left.length > 0 && (holdsOtherTitle(words, left, facts) || titleEnd === null || !isSubtitle(words, left, titleEnd))
   );
 }
 
@@ -300,9 +278,7 @@ function otherTitle(title: string | null, facts: BookFacts, size: number): strin
   }
   const isOwn =
     comparable([title], ownTitles(facts)).length === 0 ||
-    (holdsTitle(title, facts) &&
-      judged(title, facts, size).verdict !== "no" &&
-      !namesSomethingElse(title, facts));
+    (holdsTitle(title, facts) && judged(title, facts, size).verdict !== "no" && !namesSomethingElse(title, facts));
   return isOwn ? null : `The file looks like another book: "${title}".`;
 }
 
@@ -317,22 +293,16 @@ export interface TagNames {
  * Why audio tags name another book: their album, or else their one title, names
  * something else, or neither the author nor the title is this book's.
  */
-export function tagContradiction(
-  { people, albums, titles }: TagNames,
-  facts: BookFacts,
-): string | null {
+export function tagContradiction({ people, albums, titles }: TagNames, facts: BookFacts): string | null {
   const who = comparable(people, authorNames(facts));
   const what = comparable(titles, ownTitles(facts));
   // Several titles without an album are the names of chapters.
   const named = albums.length > 0 || titles.length > 1 ? albums : titles;
   // A tag that states the title lets the album name the series alone.
-  const isStated = titles.some(
-    (title) => holdsTitle(title, facts) && !namesSomethingElse(title, facts),
-  );
+  const isStated = titles.some((title) => holdsTitle(title, facts) && !namesSomethingElse(title, facts));
   const other =
-    comparable(named, ownTitles(facts)).find((album) =>
-      namesSomethingElse(album, facts, isStated),
-    ) ?? what.find((title) => namesAnotherOf(title, facts));
+    comparable(named, ownTitles(facts)).find((album) => namesSomethingElse(album, facts, isStated)) ??
+    what.find((title) => namesAnotherOf(title, facts));
   if (other !== undefined) {
     const by = who.length === 0 ? "" : ` by ${who.join(", ")}`;
     return `The tags name another book: "${other}"${by}.`;
@@ -349,11 +319,7 @@ export function tagContradiction(
 }
 
 /** Why the file is clearly not this book, or null. Missing metadata says nothing. */
-export function contradiction(
-  metadata: BookMetadata,
-  facts: BookFacts,
-  size: number,
-): string | null {
+export function contradiction(metadata: BookMetadata, facts: BookFacts, size: number): string | null {
   return (
     otherLanguage(metadata.language, facts) ??
     otherAuthor(metadata.authors, facts) ??

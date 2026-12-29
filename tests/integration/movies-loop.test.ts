@@ -287,8 +287,7 @@ describe("failed TMDB search", () => {
 
 describe("movies full loop", () => {
   test("add → search → grab → complete → import → available", async () => {
-    const { app, db, library, logger, settings, releases, downloads, downloadsService } =
-      bootMovies();
+    const { app, db, library, logger, settings, releases, downloads, downloadsService } = bootMovies();
 
     // 1. Add movie: search results → configure → add.
     const addPage = await getHtml(app, "/movies/add?query=Matrix");
@@ -375,10 +374,7 @@ describe("movies full loop", () => {
     createDownloadRepository(db).updateDownload(downloadId, { status: "completed" });
 
     // 5. Import: need a root folder and a source file on disk.
-    const rootFolder = library.addRootFolder(
-      "movies",
-      nodePath.join(tmpdir(), "cevarr-test-library"),
-    );
+    const rootFolder = library.addRootFolder("movies", nodePath.join(tmpdir(), "cevarr-test-library"));
     library.updateItemRootFolder(itemId, rootFolder.id);
 
     const fs = await import("node:fs");
@@ -411,10 +407,7 @@ describe("movies full loop", () => {
     const { settings, app, db, library } = bootMovies();
 
     // Add a movie with a root folder.
-    const rootFolder = library.addRootFolder(
-      "movies",
-      nodePath.join(tmpdir(), "cevarr-test-library"),
-    );
+    const rootFolder = library.addRootFolder("movies", nodePath.join(tmpdir(), "cevarr-test-library"));
     const item = library.upsertItem({
       module: "movies",
       type: "movie",

@@ -54,10 +54,7 @@ export function suggestedEpisodes(input: SuggestionInput): readonly number[] {
   const titled = episodes
     .map((episode) => ({ id: episode.id, title: words(episode.title) }))
     .filter(
-      ({ title }) =>
-        title.length >= SHORTEST_TITLE &&
-        !PLACEHOLDER_TITLE.test(title) &&
-        name.includes(` ${title} `),
+      ({ title }) => title.length >= SHORTEST_TITLE && !PLACEHOLDER_TITLE.test(title) && name.includes(` ${title} `),
     );
   const longest = Math.max(0, ...titled.map(({ title }) => title.length));
   if (longest > 0) {
@@ -66,7 +63,5 @@ export function suggestedEpisodes(input: SuggestionInput): readonly number[] {
 
   const dashed = ABSOLUTE_NUMBER.exec(stem)?.groups?.number;
   const absolute = dashed === undefined ? (named?.episodes ?? []) : [Number(dashed)];
-  return ids(
-    (episode) => episode.absoluteNumber !== null && absolute.includes(episode.absoluteNumber),
-  );
+  return ids((episode) => episode.absoluteNumber !== null && absolute.includes(episode.absoluteNumber));
 }

@@ -21,17 +21,13 @@ function pragmaValue(db: Database, name: string): unknown {
 
 function tableExists(db: Database, name: string): boolean {
   const row = db
-    .query<{ name: string }, [string]>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
-    )
+    .query<{ name: string }, [string]>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
     .get(name);
   return row !== null;
 }
 
 function migrationCount(db: Database): number {
-  const row = db
-    .query<{ count: number }, []>("SELECT COUNT(*) AS count FROM schema_migrations")
-    .get();
+  const row = db.query<{ count: number }, []>("SELECT COUNT(*) AS count FROM schema_migrations").get();
   return row?.count ?? -1;
 }
 
@@ -58,9 +54,7 @@ describe("runMigrations", () => {
     const { db } = tempDatabase();
     const migrations = loadCoreMigrations();
 
-    expect(
-      migrations.map((migration) => `${migration.scope}:${migration.version}:${migration.name}`),
-    ).toEqual([
+    expect(migrations.map((migration) => `${migration.scope}:${migration.version}:${migration.name}`)).toEqual([
       "core:1:init",
       "core:2:users",
       "core:3:metadata_library",
@@ -138,9 +132,7 @@ describe("runMigrations", () => {
 
     runMigrations(db, migrations);
 
-    expect(db.query("SELECT key FROM settings").all()).toEqual([
-      { key: "subtitles.openSubtitles.username" },
-    ]);
+    expect(db.query("SELECT key FROM settings").all()).toEqual([{ key: "subtitles.openSubtitles.username" }]);
   });
 
   test("keeps profiles, their scores and the items that use them for other libraries", () => {
@@ -150,9 +142,7 @@ describe("runMigrations", () => {
       db,
       migrations.filter((migration) => migration.version < 17),
     );
-    db.run(
-      "INSERT OR REPLACE INTO quality_profile_formats (profile_id, format_id, score) VALUES (1, 1, 55)",
-    );
+    db.run("INSERT OR REPLACE INTO quality_profile_formats (profile_id, format_id, score) VALUES (1, 1, 55)");
     db.run(
       "INSERT INTO items (id, module, type, title, provider, provider_id, quality_profile_id, created_at, updated_at) VALUES (9, 'movies', 'movie', 'A', 'tmdb', '1', 1, '', '')",
     );
@@ -223,9 +213,7 @@ describe("runMigrations", () => {
       sql: "CREATE TABLE one (id INTEGER)",
     };
 
-    expect(() => runMigrations(db, [migration, { ...migration, name: "again" }])).toThrow(
-      /duplicate/iu,
-    );
+    expect(() => runMigrations(db, [migration, { ...migration, name: "again" }])).toThrow(/duplicate/iu);
     expect(migrationCount(db)).toBe(0);
   });
 });

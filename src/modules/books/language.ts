@@ -32,7 +32,5 @@ export function titleIn(
     return { title: known.title, titles };
   }
   const title = typed.trim();
-  return title === ""
-    ? { title: fallback, titles }
-    : { title, titles: [{ title, language }, ...titles] };
+  return title === "" ? { title: fallback, titles } : { title, titles: [{ title, language }, ...titles] };
 }

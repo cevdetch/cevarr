@@ -104,10 +104,7 @@ const SECTIONS: readonly Section[] = [
       ["Failed", "The download did not finish. See the queue for the reason."],
       ["Blocked", "A release that is not grabbed again."],
       ["Available, on disk", "The file is in the library."],
-      [
-        "Unknown",
-        "A file Cevarr could not match to an episode may be this one. Link the file to settle it.",
-      ],
+      ["Unknown", "A file Cevarr could not match to an episode may be this one. Link the file to settle it."],
     ]),
   },
   {

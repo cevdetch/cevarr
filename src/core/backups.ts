@@ -107,9 +107,7 @@ export function createBackups(options: {
     return readdirSync(directory)
       .flatMap((name) => {
         const known = readName(name);
-        return known === null
-          ? []
-          : [{ ...known, size: statSync(path.join(directory, name)).size }];
+        return known === null ? [] : [{ ...known, size: statSync(path.join(directory, name)).size }];
       })
       .toSorted((left, right) => right.name.localeCompare(left.name));
   }
