@@ -107,6 +107,43 @@ describe("quality ranking", () => {
     expect(ranked[0]?.reason).toBe(REASON_NO_QUALITY);
   });
 
+  test("says which quality the profile leaves out", () => {
+    const reasons = (["Film.2024.1080p.HDCAM.x264-GRP", "Film.2024.1080p.x264-GRP"] as const).map(
+      (title) => rankReleases([release(title)], options(defaultMovieProfile()))[0]?.reason,
+    );
+    expect(reasons).toEqual([
+      "Pre-release CAM is not in the profile",
+      "1080p Unstated is not in the profile",
+    ]);
+  });
+
+  test("a plain WEB release counts as WEB-DL unless the profile lists WEB", () => {
+    const web = { resolution: "1080p", source: "WEB" };
+    const profile = defaultTvProfile();
+    expect(findQuality(profile, web)).toBe(1);
+    expect(findQuality({ ...profile, qualities: [...profile.qualities, web] }, web)).toBe(4);
+    const onlyWeb = { ...profile, qualities: [web] };
+    expect(findQuality(onlyWeb, { resolution: "1080p", source: "WEB-DL" })).toBe(-1);
+  });
+
+  test("SDTV and standard definition HDTV are one quality", () => {
+    const profile = defaultTvProfile();
+    const listing = (source: string): typeof profile => ({
+      ...profile,
+      qualities: [{ resolution: "480p", source }],
+    });
+    expect(findQuality(listing("HDTV"), { resolution: "480p", source: "SDTV" })).toBe(0);
+    expect(findQuality(listing("SDTV"), { resolution: "480p", source: "HDTV" })).toBe(0);
+    expect(findQuality(listing("SDTV"), { resolution: "1080p", source: "HDTV" })).toBe(-1);
+  });
+
+  test("no default profile takes a pre-release, a disc or an unstated source", () => {
+    const sources = [defaultMovieProfile(), defaultTvProfile()].flatMap(({ qualities }) =>
+      qualities.map(({ source }) => source),
+    );
+    expect(new Set(sources)).toEqual(new Set(["BluRay", "WEB-DL"]));
+  });
+
   test("rejects blocklisted releases", () => {
     const ranked = rankReleases([release("Movie.2023.1080p.WEB-DL-GROUP")], {
       ...options(defaultTvProfile()),

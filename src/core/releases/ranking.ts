@@ -1,21 +1,15 @@
-import type { ParsedRelease, RankedRelease, RankingOptions } from "./types";
+import type { RankedRelease, RankingOptions } from "./types";
 import type { Release } from "../indexers/types";
 import { audioStanding } from "./audio-standing";
 import { findQuality } from "./quality";
-import { parseReleaseFor } from "./rules";
+import { qualityName } from "./known-qualities";
+import { parseReleaseFor, rulesFor } from "./rules";
 import { scoreCustomFormats } from "./formats";
 
 const REASON_BLOCKLISTED = "Blocked";
 const REASON_BELOW_CUTOFF = "Below quality cutoff";
 const REASON_LANGUAGE = "Language not allowed";
 const REASON_NO_QUALITY = "No recognizable quality";
-
-function qualityOfParsed(parsed: ParsedRelease): { resolution: string; source: string } | null {
-  if (parsed.resolution === null || parsed.source === null) {
-    return null;
-  }
-  return { resolution: parsed.resolution, source: parsed.source };
-}
 
 function compareRanked(left: RankedRelease, right: RankedRelease, options: RankingOptions): number {
   // Accepted releases sort before rejected ones.
@@ -79,7 +73,7 @@ function compareRanked(left: RankedRelease, right: RankedRelease, options: Ranki
 function rankRelease(release: Release, options: RankingOptions): RankedRelease {
   const { profile, originalLanguage, blocklistedTitles } = options;
   const parsed = parseReleaseFor(profile.mediaType, release.title, release);
-  const quality = qualityOfParsed(parsed);
+  const quality = rulesFor(profile.mediaType).releaseQuality(parsed);
   const audio = audioStanding(
     { languages: profile.languages, original: originalLanguage },
     parsed.audio,
@@ -100,7 +94,7 @@ function rankRelease(release: Release, options: RankingOptions): RankedRelease {
     accepted = qualityIndex !== -1 && meetsCutoff && audio !== null;
     if (!accepted) {
       if (qualityIndex === -1) {
-        reason = "Quality not in profile";
+        reason = `${qualityName(quality)} is not in the profile`;
       } else if (!meetsCutoff) {
         reason = REASON_BELOW_CUTOFF;
       } else if (audio === null) {

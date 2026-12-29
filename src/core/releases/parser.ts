@@ -2,6 +2,7 @@ import { languageName } from "../languages";
 import { readReleaseAudio } from "./release-audio";
 import type { ReleaseAudio } from "./release-audio";
 import type { ParsedRelease, Quality } from "./types";
+import { impliedResolution, PRE_RELEASE_SOURCES, videoSourceOf } from "./video-source";
 
 /** Surest first: "UHD.BluRay.1080p" is the smaller copy of a UHD disc. */
 const RESOLUTION_PATTERNS: readonly (readonly [RegExp, string | null])[] = [
@@ -17,20 +18,6 @@ const RESOLUTION_PATTERNS: readonly (readonly [RegExp, string | null])[] = [
   [/\b720\b/u, "720p"],
   [/\b576\b/u, "576p"],
   [/\b480\b/u, "480p"],
-];
-
-const SOURCE_PATTERNS: [RegExp, string][] = [
-  [/\bremux\b/iu, "REMUX"],
-  [/\bbluray\b|\bblu.?ray\b|\bbdremux\b|\bbrrip\b|\bbdrip\b/iu, "BluRay"],
-  [/\bweb-?dl\b/iu, "WEB-DL"],
-  [/\bweb-?rip\b/iu, "WEB-Rip"],
-  [/\bwebrip\b/iu, "WEB-Rip"],
-  [/\bweb\b/iu, "WEB"],
-  [/\bhdtv\b/iu, "HDTV"],
-  [/\bdvdr?ip\b/iu, "DVDRip"],
-  [/\bdvdrip\b/iu, "DVDRip"],
-  [/\bdvd\b/iu, "DVD"],
-  [/\bhdtvrip\b/iu, "HDTV-Rip"],
 ];
 
 const CODEC_PATTERNS: [RegExp, string][] = [
@@ -70,18 +57,6 @@ function firstMatch(patterns: [RegExp, string][], input: string): string | null 
     }
   }
   return null;
-}
-
-function normalizeSource(source: string): string {
-  const normalized = source
-    .replaceAll("-", "")
-    .replaceAll("_", "")
-    .replaceAll(" ", "")
-    .toLowerCase();
-  if (normalized === "webdl") {
-    return "WEB-DL";
-  }
-  return source;
 }
 
 function languageLabel(title: string, { languages, multi }: ReleaseAudio): string | null {
@@ -124,8 +99,7 @@ function releaseGroupOf(title: string): string | null {
 export function parseRelease(title: string): ParsedRelease {
   const resolution = resolutionOf(title);
 
-  const sourceMatch = firstMatch(SOURCE_PATTERNS, title);
-  const source = sourceMatch === null ? null : normalizeSource(sourceMatch);
+  const source = videoSourceOf(title);
 
   const codec = firstMatch(CODEC_PATTERNS, title);
 
@@ -236,11 +210,49 @@ export function namedEpisodes(name: string): NamedEpisodes | null {
   return seasons.size > 1 || season === undefined ? null : { season, episodes: [...episodes] };
 }
 
-export function qualityOf(parsed: ParsedRelease): { resolution: string; source: string } | null {
-  if (parsed.resolution === null || parsed.source === null) {
+/** Stands in for the resolution of what was copied before the film was for sale. */
+export const PRE_RELEASE = "Pre-release";
+/** The source of a video whose name gives only a resolution. */
+export const UNSTATED = "Unstated";
+
+/** The quality a name gives; null when it leaves out a part that cannot be told from the rest. */
+export function qualityOf({ title, resolution, source }: ParsedRelease): Quality | null {
+  if (source === null) {
     return null;
   }
-  return { resolution: parsed.resolution, source: parsed.source };
+  if (PRE_RELEASE_SOURCES.includes(source)) {
+    return { resolution: PRE_RELEASE, source };
+  }
+  const stated = resolution ?? impliedResolution(title, source);
+  if (stated === null) {
+    return null;
+  }
+  const lines = stated === "1080i" ? "1080p" : stated;
+  return {
+    resolution: lines,
+    // Digital television in high definition goes by one name.
+    source: source === "SDTV" && /^(?:720|1080|2160)p$/u.test(lines) ? "HDTV" : source,
+  };
+}
+
+/**
+ * The quality to judge a video release by. Television and web copies without a
+ * resolution are of standard definition by custom, and a missing source is
+ * called that.
+ */
+export function videoReleaseQuality(parsed: ParsedRelease): Quality | null {
+  const known = qualityOf(parsed);
+  if (known !== null) {
+    return known;
+  }
+  const { resolution, source } = parsed;
+  if (resolution !== null) {
+    return { resolution, source: UNSTATED };
+  }
+  if (source === "HDTV") {
+    return { resolution: "480p", source: "SDTV" };
+  }
+  return source?.startsWith("WEB") === true ? { resolution: "480p", source } : null;
 }
 
 export function qualityKey(quality: {
@@ -251,7 +263,7 @@ export function qualityKey(quality: {
 }
 
 export function parseQuality(input: string): Quality | null {
-  const match = /^(?<resolution>\d{3,4}p)\s+(?<source>.+)$/u.exec(input);
+  const match = /^(?<resolution>\d{3,4}p|Pre-release)\s+(?<source>.+)$/u.exec(input);
   if (match?.groups === undefined) {
     return null;
   }

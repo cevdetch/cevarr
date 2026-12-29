@@ -1,7 +1,8 @@
 import type { EpisodeRow, ItemRow } from "../library/repository";
 import type { ParsedRelease } from "../releases/types";
 import { translateEpisode } from "../metadata/mapping";
-import { namedEpisodes } from "../releases/parser";
+import { qualityName } from "../releases/known-qualities";
+import { namedEpisodes, qualityOf } from "../releases/parser";
 import { buildDestinationPath, renderName, sanitizeComponent } from "./naming";
 import type { ImportMode } from "./types";
 import type { LibraryModule } from "../libraries";
@@ -78,10 +79,8 @@ function largestOf(candidates: readonly PlacementCandidate[]): PlacementCandidat
 }
 
 function qualityText(parsed: ParsedRelease): string | null {
-  if (parsed.resolution === null || parsed.source === null) {
-    return null;
-  }
-  return `${parsed.resolution} ${parsed.source}`;
+  const quality = qualityOf(parsed);
+  return quality === null ? null : qualityName(quality);
 }
 
 function extensionOf(name: string): string {
