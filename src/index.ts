@@ -12,6 +12,7 @@ import {
 } from "./core";
 import type { LogFields, Logger } from "./core";
 import { createBackups, migrateSafely } from "./core/backups";
+import { fillFileQualities } from "./core/import/file-qualities";
 import { applyRestore } from "./core/restore";
 import { createCevarrApp } from "./create-app";
 import { ALL_MODULES } from "./modules";
@@ -45,6 +46,13 @@ type ShutdownSignal = "SIGINT" | "SIGTERM";
 function fatal(logger: Logger, message: string, fields: LogFields): void {
   logger.error(message, fields);
   process.exitCode = 1;
+}
+
+function fillStoredFiles(db: Database, logger: Logger): void {
+  const files = fillFileQualities(db);
+  if (files > 0) {
+    logger.info("file qualities taken from their releases", { files });
+  }
 }
 
 function run(): void {
@@ -89,8 +97,11 @@ function run(): void {
   }
 
   try {
-    const migrations = loadMigrations("core", CORE_MIGRATIONS_DIR);
-    const { applied, backup } = migrateSafely(db, migrations, createBackups({ db, config }));
+    const { applied, backup } = migrateSafely(
+      db,
+      loadMigrations("core", CORE_MIGRATIONS_DIR),
+      createBackups({ db, config }),
+    );
     if (backup !== null) {
       logger.info("backup made before updating the database", { name: backup.name });
     }
@@ -99,6 +110,7 @@ function run(): void {
         migrations: applied.map((migration) => migrationKey(migration)),
       });
     }
+    fillStoredFiles(db, logger);
   } catch (error) {
     db.close();
     fatal(logger, "failed to run migrations", { error });

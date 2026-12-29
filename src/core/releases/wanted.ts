@@ -13,6 +13,7 @@ import type { SettingsService } from "../settings";
 import { filesStanding } from "./audio-standing";
 import { translateEpisode } from "./matcher";
 import { namedEpisodes, qualityOf } from "./parser";
+import { isUnstated } from "./video-file";
 import { absoluteRank, defaultProfileFor, findQuality, resolutionRank } from "./quality";
 import { createReleasesRepository } from "./repository";
 import { parseQualityFor, parseReleaseFor, rulesFor } from "./rules";
@@ -100,7 +101,10 @@ function qualitiesSaid(
   const { mediaType } = profile;
   const named = parseReleaseFor(mediaType, path.basename(relativePath));
   const release = releaseTitle === null ? null : parseReleaseFor(mediaType, releaseTitle);
-  const own = quality === null ? qualityOf(named) : parseQualityFor(mediaType, quality);
+  const stored = quality === null ? qualityOf(named) : parseQualityFor(mediaType, quality);
+  // Only a profile that lists a resolution without a source can judge a file by it.
+  const own =
+    stored !== null && isUnstated(stored) && findQuality(profile, stored) === -1 ? null : stored;
   const released = release === null ? null : qualityOf(release);
   if (own !== null || released !== null) {
     return { own, released };

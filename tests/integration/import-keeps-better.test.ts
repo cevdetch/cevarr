@@ -14,6 +14,7 @@ import {
   createSettingsService,
   runMigrations,
 } from "../../src/core";
+import { fillFileQualities } from "../../src/core/import/file-qualities";
 import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { defaultProfileFor } from "../../src/core/releases/quality";
 import { historyDetails } from "../../src/ui/history-details";
@@ -313,6 +314,56 @@ describe("an import does not replace a better file with a worse one", () => {
     const ticked = await app.post(itemId, { ...fields, asked: "1", replaceBetter: "on" });
     expect(ticked.status).toBe(303);
     expect(app.onDisk()).toEqual(["Film.2020.x264-GRP.mkv"]);
+  });
+});
+
+function storedFile(app: ReturnType<typeof boot>): unknown {
+  return app.db.query("SELECT quality, relative_path AS relativePath FROM media_files").get();
+}
+
+describe("the quality of an imported file", () => {
+  test("comes from the release when the file does not say it", async () => {
+    const app = boot();
+    const { id, folder } = app.finished(app.add("movies", "Film"), GOOD, { files: ["film.mkv"] });
+
+    await app.downloadsService.importDownload(id, { sourcePath: folder });
+
+    expect(storedFile(app)).toEqual({
+      quality: "1080p BluRay",
+      relativePath: "Film (2020)/Film (2020) - 1080p BluRay.mkv",
+    });
+  });
+
+  test("is filled in for a file stored without one, which keeps its name", async () => {
+    const { app } = await filmWithGoodFile();
+    const relativePath = "Film (2020)/Film (2020) - unknown.mkv";
+    app.db.run("UPDATE media_files SET quality = NULL, relative_path = ?", [relativePath]);
+
+    expect(fillFileQualities(app.db)).toBe(1);
+    expect(storedFile(app)).toEqual({ quality: "1080p BluRay", relativePath });
+    expect(fillFileQualities(app.db)).toBe(0);
+  });
+
+  test("stays open for music and for a file without a release", async () => {
+    const { app } = await filmWithGoodFile();
+    app.db.run("UPDATE media_files SET quality = NULL, source_download_id = NULL");
+    expect(fillFileQualities(app.db)).toBe(0);
+
+    app.db.run("UPDATE media_files SET source_download_id = (SELECT id FROM downloads)");
+    app.db.run("UPDATE items SET module = 'music'");
+    expect(fillFileQualities(app.db)).toBe(0);
+  });
+
+  test("without a source still loses to a known one", async () => {
+    const app = boot();
+    const itemId = app.add("movies", "Film");
+    const held = app.finished(itemId, "Film.2020.720p.BluRay.x264-GRP");
+    await app.downloadsService.importDownload(held.id, { sourcePath: held.folder });
+    const open = app.finished(itemId, "Film.2020.1080p.x264-GRP");
+
+    await expect(
+      app.downloadsService.importDownload(open.id, { sourcePath: open.folder }),
+    ).rejects.toThrow("The quality of this download could not be read");
   });
 });
 
