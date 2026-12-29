@@ -219,6 +219,9 @@ counts only right behind a title of the series, so a sequel with a name of its o
 the first season. The absolute numbers come from TheTVDB when it is set up; without it Cevarr counts
 the regular episodes in order.
 
+Anime is also searched for by its original title in Latin letters, such as "Sousou no Frieren", where
+TMDB has one. Existing series get it with their next metadata refresh.
+
 #### Prowlarr
 
 With `prowlarr` in `COMPOSE_PROFILES`, open http://localhost:9696 and add your indexers. Then add each

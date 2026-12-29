@@ -96,6 +96,26 @@ describe("searching for anime", () => {
     expect(queriesOf(await boot(), 1)).toEqual(["Frieren S02E02", "Frieren 04"]);
   });
 
+  test("asks for the original title in Latin letters as well", async () => {
+    const fixture = await boot();
+    fixture.app.insert("item_titles", { item_id: fixture.id, language: "ja", title: "葬送のフリーレン" });
+    fixture.app.db.run("UPDATE items SET original_language = 'ja'");
+
+    expect(queriesOf(fixture, 1)).toEqual([
+      "Frieren S02E02",
+      "Frieren 04",
+      "Sousou no Frieren S02E02",
+      "Sousou no Frieren 04",
+    ]);
+  });
+
+  test("TV keeps to its own title without a language in the profile", async () => {
+    const fixture = await boot("tv");
+    fixture.app.db.run("UPDATE items SET original_language = 'ja'");
+
+    expect(queriesOf(fixture, 1)).toEqual(["Frieren S02E02"]);
+  });
+
   test("TV asks for the season and episode only", async () => {
     expect(queriesOf(await boot("tv"), 1)).toEqual(["Frieren S02E02"]);
   });
@@ -133,6 +153,15 @@ describe("matching by absolute number", () => {
     const { decision } = await boot("tv");
 
     expect(decision.plan("tv", [release("[Group] Frieren - 03 [1080p] WEB-DL")]).grabs).toEqual([]);
+  });
+
+  test("a release under the original title is grabbed by its season and episode", async () => {
+    const { app, decision, episodes } = await boot();
+    app.db.run("UPDATE items SET original_language = 'ja'");
+
+    const plan = decision.plan("anime", [release("Sousou.no.Frieren.S02E01.1080p.WEB-DL-GRP")]);
+
+    expect(plan.grabs.map(({ target }) => target.episodeId)).toEqual([episodes[2] ?? 0]);
   });
 
   test("two series of one title are left to a person", async () => {

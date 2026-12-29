@@ -215,6 +215,41 @@ describe("original language and titles", () => {
     ]);
   });
 
+  test("the original title in Latin letters comes before the one in its own script", async () => {
+    const alternatives = [
+      { iso_3166_1: "TH", title: "Khamsap", type: "romanization" },
+      { iso_3166_1: "JP", title: "Frieren Mini Anime", type: "special" },
+      { iso_3166_1: "JP", title: "Sousou no Frieren", type: "Romaji" },
+      { iso_3166_1: "JP", title: "Sōsō no Furīren", type: "Hepburn Romanization" },
+    ];
+    const page = { id: 1, origin_country: ["JP"], original_language: "ja" };
+    const series = freshClient(
+      Response.json({
+        ...page,
+        name: "Frieren",
+        original_name: "葬送のフリーレン",
+        alternative_titles: { results: alternatives },
+      }),
+    );
+    const film = freshClient(
+      Response.json({
+        ...page,
+        title: "Frieren",
+        original_title: "葬送のフリーレン",
+        alternative_titles: { titles: alternatives },
+      }),
+    );
+    const expected = [
+      { language: "ja", title: "Sousou no Frieren" },
+      { language: "ja", title: "葬送のフリーレン" },
+      { language: "en", title: "Frieren" },
+    ];
+
+    expect(await series.client.getSeries("1")).toMatchObject({ titles: expected });
+    expect(await film.client.getMovie("1")).toMatchObject({ titles: expected });
+    expect([...series.requests, ...film.requests].every((url) => url.includes("alternative_titles"))).toBe(true);
+  });
+
   test.each([
     ["cn", "zh"],
     ["xx", null],

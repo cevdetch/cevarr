@@ -2,23 +2,21 @@ import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../core-settings";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
-import { toLanguageCode } from "../languages";
 import { TmdbError } from "./types";
 import type {
   EpisodeDetails,
   FindResult,
-  ItemTitle,
   MetadataProvider,
   MovieDetails,
   MovieExternalIds,
   MovieSearchResult,
-  OriginalAndTitles,
   SeasonDetails,
   SeriesDetails,
   SeriesExternalIds,
   SeriesSearchResult,
 } from "./types";
 import { TITLE_LANGUAGE } from "./languages";
+import { mapTitles } from "./tmdb-titles";
 
 const BASE_URL = "https://api.themoviedb.org/3";
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -175,32 +173,6 @@ function findResultFromPayload(payload: unknown, kind: "movie" | "series"): Find
     type: kind,
     posterPath: optionalString(item.poster_path),
   };
-}
-
-/** TMDB has "cn" for Cantonese, and "xx" for no language at all. */
-function languageCode(value: unknown): string | null {
-  const code = optionalString(value) ?? "";
-  return toLanguageCode(code === "cn" ? "zh" : code)?.split("-")[0] ?? null;
-}
-
-function mapTitles(item: Record<string, unknown>): OriginalAndTitles {
-  const originalLanguage = languageCode(item.original_language);
-  const titles = new Map<string, ItemTitle>();
-  const add = (language: string | null, value: unknown): void => {
-    const title = optionalString(value)?.trim() ?? "";
-    if (language !== null && title !== "") {
-      titles.set(JSON.stringify([language, title]), { language, title });
-    }
-  };
-  add(originalLanguage, item.original_title ?? item.original_name);
-  add("en", item.title ?? item.name);
-  const { translations } = isObject(item.translations) ? item.translations : {};
-  for (const entry of Array.isArray(translations) ? translations : []) {
-    if (isObject(entry) && isObject(entry.data)) {
-      add(languageCode(entry.iso_639_1), entry.data.title ?? entry.data.name);
-    }
-  }
-  return { originalLanguage, titles: [...titles.values()] };
 }
 
 function mapMovieDetails(payload: unknown): MovieDetails {
@@ -403,7 +375,7 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
 
     getMovie: async (id: string): Promise<MovieDetails> => {
       const { english, translated } = await tmdbGetBoth(`/movie/${id}`, [
-        ["append_to_response", "credits,translations"],
+        ["append_to_response", "credits,translations,alternative_titles"],
       ]);
       const movie = mapMovieDetails(english);
       if (translated === null) {
@@ -425,7 +397,7 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
 
     getSeries: async (id: string): Promise<SeriesDetails> => {
       const { english, translated } = await tmdbGetBoth(`/tv/${id}`, [
-        ["append_to_response", "aggregate_credits,translations"],
+        ["append_to_response", "aggregate_credits,translations,alternative_titles"],
       ]);
       const series = mapSeriesDetails(english);
       if (translated === null) {
