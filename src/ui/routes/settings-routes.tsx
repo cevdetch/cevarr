@@ -7,7 +7,7 @@ import type { AnyElysia, Elysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { Backups } from "../../core/backups";
 import type { Restore } from "../../core/restore";
-import { readCoreSettings } from "../../core/core-settings";
+import { readCoreSettings, REMOVE_TORRENT } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
 import { isMetadataLanguage } from "../../core/metadata/languages";
 import type { ModuleManifest } from "../../core/modules";
@@ -680,8 +680,11 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const form = await request.formData();
       const enabled = form.get("autoImport") === "on";
       deps.settings.set("downloads.autoImport", enabled ? "true" : "false");
-      const removeTorrent = form.get("removeTorrentAfterImport") === "on";
-      deps.settings.set("imports.removeTorrentAfterImport", removeTorrent ? "true" : "false");
+      const removeTorrent = form.get("removeTorrentAfterImport");
+      deps.settings.set(
+        "imports.removeTorrentAfterImport",
+        typeof removeTorrent === "string" && REMOVE_TORRENT.has(removeTorrent) ? removeTorrent : "false",
+      );
       const delayRaw = form.get("delayMinutes");
       const delayMinutes = typeof delayRaw === "string" ? Math.trunc(Number(delayRaw)) : 0;
       deps.settings.set(

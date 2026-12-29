@@ -1,7 +1,6 @@
 /* eslint-disable import/max-dependencies -- download service composes client, import and retry */
 import type { Database } from "bun:sqlite";
 import { rmdirSync, unlinkSync } from "node:fs";
-import path from "node:path";
 import { readCoreSettings } from "../core-settings";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
@@ -16,6 +15,7 @@ import { hasOtherDownloadInFlight } from "../releases/wanted";
 import { createClientHealth } from "./client-health";
 import type { SilentClient } from "./client-health";
 import { createStallClock, stalledReason } from "./stall-clock";
+import { areWithin, importedFiles, libraryUses, rememberImportedFiles } from "./imported-files";
 import { clientRevision } from "./repository";
 import { createQbittorrentAdapter, infoHashFromLink, TorrentRejectedError } from "./qbittorrent";
 import type { QbittorrentClient, RemovedTorrent, TorrentInfo } from "./qbittorrent";
@@ -233,6 +233,11 @@ const COMPLETE_TORRENT_STATES = new Set([
 
 const TRANSITIONAL_TORRENT_STATES = new Set(["moving", "checkingUP", "checkingResumeData"]);
 const PAUSED_TORRENT_STATES = new Set(["pausedDL", "stoppedDL"]);
+
+/** Another torrent may still need the same files. */
+function sharesFiles({ contentPath }: TorrentInfo, torrents: readonly TorrentInfo[]): boolean {
+  return contentPath !== "" && torrents.filter((one) => one.contentPath === contentPath).length > 1;
+}
 
 interface StalledTorrent {
   readonly downloadId: number;
@@ -801,7 +806,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   }
 
   /** Takes a stalled torrent and its partial files out of the client, and blocks its release. */
-  async function removeStalled({ downloadId, idleMs }: StalledTorrent, sharesFiles: boolean): Promise<boolean> {
+  async function removeStalled({ downloadId, idleMs }: StalledTorrent, keepFiles: boolean): Promise<boolean> {
     const running = (): DownloadRow | null => {
       const row = downloads.findDownload(downloadId);
       return row?.status === "downloading" ? row : null;
@@ -813,7 +818,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     removing.add(downloadId);
     try {
       const outcome = await command(download, "delete", async (adapter) => {
-        await adapter.deleteTorrent(download.clientId, !sharesFiles);
+        await adapter.deleteTorrent(download.clientId, !keepFiles);
       });
       // Not removed: the next poll tries again.
       if (outcome !== "done" || running() === null) {
@@ -977,11 +982,12 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   }
 
   function removesImportedTorrents(): boolean {
-    return readCoreSettings(settings).removeTorrentAfterImport;
+    return readCoreSettings(settings).removeTorrent === "atOnce";
   }
 
   /** The import went through, so the download no longer waits for one. */
-  function settleImport(download: DownloadRow): void {
+  function settleImport(download: DownloadRow, { sourceFiles }: ImportResult): void {
+    rememberImportedFiles(options.db, download.id, sourceFiles);
     importFailures.delete(download.id);
     if (download.error.startsWith(IMPORT_WAITS) || keptFilesOnDisk(download.error)) {
       downloads.updateDownload(download.id, { error: "" });
@@ -1005,11 +1011,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     if (torrent === undefined || source === null || torrent.progress < 1) {
       return false;
     }
-    const root = path.resolve(source);
-    return result.sourceFiles.every((sourceFile) => {
-      const sourcePath = path.resolve(sourceFile);
-      return sourcePath === root || sourcePath.startsWith(`${root}/`);
-    });
+    return areWithin(result.sourceFiles, source);
   }
 
   async function importDownload(
@@ -1033,7 +1035,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       }
       throw error;
     }
-    settleImport(download);
+    settleImport(download, result);
     const client = downloads.findDownloadClient(download.downloadClientId);
     if (client !== null && removesImportedTorrents()) {
       try {
@@ -1062,7 +1064,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       }
       const result = await importPipeline.importDownload(download.id, { sourcePath });
       imported = true;
-      settleImport(download);
+      settleImport(download, result);
       if (removesImportedTorrents()) {
         await cleanupImportedTorrent(download, client, result);
       }
@@ -1092,15 +1094,43 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   ): Promise<readonly number[]> {
     const removed: number[] = [];
     for (const entry of stalled) {
-      const { contentPath } = entry.torrent;
-      // Another torrent may still need the same files.
-      const sharesFiles = contentPath !== "" && torrents.filter((one) => one.contentPath === contentPath).length > 1;
       // eslint-disable-next-line eslint/no-await-in-loop -- one request at a time to the client
-      if (await removeStalled(entry, sharesFiles)) {
+      if (await removeStalled(entry, sharesFiles(entry.torrent, torrents))) {
         removed.push(entry.downloadId);
       }
     }
     return removed;
+  }
+
+  /**
+   * Removes the torrents that the client has seeded to its own limits, once their
+   * files are in the library. Files the library or another torrent uses stay.
+   */
+  async function removeSeeded(client: DownloadClientRow, torrents: readonly TorrentInfo[]): Promise<void> {
+    if (!client.enabled || readCoreSettings(settings).removeTorrent !== "seeded") {
+      return;
+    }
+    for (const torrent of torrents.filter((one) => one.finishedSeeding)) {
+      const download = downloads.findDownloadByClientId(torrent.hash);
+      const source = torrentSourcePath(client.pathMapping, torrent);
+      if (download?.status !== "imported" || download.itemId === null || source === null) {
+        continue;
+      }
+      const { id, itemId, clientId, releaseTitle } = download;
+      const files = importedFiles(options.db, id);
+      // With its files gone from the library, the torrent is what they can be imported from again.
+      if (files.length === 0 || !areWithin(files, source) || downloads.lostImports(itemId).has(id)) {
+        continue;
+      }
+      const deleteFiles = !sharesFiles(torrent, torrents) && !libraryUses(options.db, { itemId, source, files });
+      // eslint-disable-next-line eslint/no-await-in-loop -- one request at a time to the client
+      const outcome = await command(download, "delete", async (adapter) => {
+        await adapter.deleteTorrent(clientId, deleteFiles);
+      });
+      if (outcome === "done") {
+        logger.info("removed a torrent that finished seeding", { downloadId: id, releaseTitle, deleteFiles });
+      }
+    }
   }
 
   async function listWatched(
@@ -1196,6 +1226,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         failDownload(download.id, "Torrent no longer present in download client");
       }
       removed.push(...(await removeAllStalled(stalled, torrents)));
+      await removeSeeded(client, torrents);
       // Last, because a copy can take minutes: the torrent list above is out of
       // date by then, and a release grabbed meanwhile would look missing.
       for (const { downloadId, torrent } of completed) {

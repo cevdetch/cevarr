@@ -87,14 +87,15 @@ describe("runMigrations", () => {
       "core:30:large_scans",
       "core:31:scan_match_credit",
       "core:32:stalled_downloads",
+      "core:33:imported_from",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(32);
+    expect(firstRun).toHaveLength(33);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(32);
+    expect(migrationCount(db)).toBe(33);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);

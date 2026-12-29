@@ -3,6 +3,16 @@ import { isMetadataLanguage } from "./metadata/languages";
 import { APP_SETTINGS } from "./settings";
 import type { SettingsService } from "./settings";
 
+/** When the torrent of an imported download is removed: when seeded enough, or as soon as it is imported. */
+export type RemoveTorrent = "never" | "seeded" | "atOnce";
+
+/** As stored. The first two are from when it was a switch. */
+export const REMOVE_TORRENT: ReadonlyMap<string, RemoveTorrent> = new Map([
+  ["false", "never"],
+  ["true", "atOnce"],
+  ["seeded", "seeded"],
+]);
+
 /** The settings of the application itself, ready to use. Secrets are read with `getSecret`. */
 export interface CoreSettings {
   readonly appName: string;
@@ -15,7 +25,7 @@ export interface CoreSettings {
   /** Null for the built-in naming. */
   readonly importTemplate: string | null;
   readonly autoImport: boolean;
-  readonly removeTorrentAfterImport: boolean;
+  readonly removeTorrent: RemoveTorrent;
   /** Null when none is chosen; the client may have been deleted since. */
   readonly defaultClientId: number | null;
   /** How long a release below the cutoff waits; 0 is no wait. */
@@ -61,7 +71,7 @@ export function readCoreSettings(settings: SettingsService): CoreSettings {
     importMode: IMPORT_MODES.find((mode) => mode === importMode) ?? "hardlink",
     importTemplate: text("imports.template") || null,
     autoImport: isOn("downloads.autoImport"),
-    removeTorrentAfterImport: isOn("imports.removeTorrentAfterImport"),
+    removeTorrent: REMOVE_TORRENT.get(settings.get("imports.removeTorrentAfterImport") ?? "") ?? "never",
     defaultClientId: count("downloads.defaultClient") || null,
     delayMinutes: count("downloads.delayMinutes"),
     stalledHours: Number(text("downloads.stalledHours", (value) => value === "0" || isPositiveInteger(value))),

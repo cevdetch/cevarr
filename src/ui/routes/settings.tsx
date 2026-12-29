@@ -592,8 +592,7 @@ function downloadClientsSettings(
   const repository = createDownloadRepository(db);
   const { timezone } = readCoreSettings(settings);
   const clients = repository.listDownloadClients();
-  const { autoImport, defaultClientId, delayMinutes, removeTorrentAfterImport, stalledHours } =
-    readCoreSettings(settings);
+  const { autoImport, defaultClientId, delayMinutes, removeTorrent, stalledHours } = readCoreSettings(settings);
   const rows = clients
     .map((client) => {
       const isDefault = defaultClientId === client.id;
@@ -800,18 +799,24 @@ function downloadClientsSettings(
           </p>
         </div>
         <div class="form__field">
-          <label class="checkbox" for="download-client-remove-torrent">
-            <input
-              id="download-client-remove-torrent"
-              name="removeTorrentAfterImport"
-              type="checkbox"
-              checked={removeTorrentAfterImport ? true : undefined}
-            />
-            <span>Remove torrent after import</span>
+          <label class="form__label" for="download-client-remove-torrent">
+            Remove torrent after import
           </label>
+          <select id="download-client-remove-torrent" name="removeTorrentAfterImport" class="form__control">
+            <option value="false" selected={removeTorrent === "never" ? true : undefined}>
+              Never
+            </option>
+            <option value="seeded" selected={removeTorrent === "seeded" ? true : undefined}>
+              When it has finished seeding
+            </option>
+            <option value="true" selected={removeTorrent === "atOnce" ? true : undefined}>
+              At once, without seeding
+            </option>
+          </select>
           <p class="form__hint">
-            Off by default. After a successful import the torrent's files are unlinked and the torrent is removed from
-            qBittorrent, which stops seeding.
+            Both remove the torrent and its files from qBittorrent; the library keeps its own. Seeding has finished when
+            qBittorrent stops the torrent at a ratio or time limit of its own, so set one there under Options →
+            BitTorrent → Seeding Limits, with the action to stop the torrent.
           </p>
         </div>
         <div class="form__field">
