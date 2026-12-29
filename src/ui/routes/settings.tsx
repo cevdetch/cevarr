@@ -23,6 +23,7 @@ import { activeLibraries, categoryField, isLibraryModule, LIBRARY_MODULES, libra
 import type { LibraryModule } from "../../core/libraries";
 import { metadataLanguageForm } from "./metadata-language";
 import { accountSettings } from "./account-settings";
+import { createJellyfinUsers } from "../../core/media-servers/jellyfin-users";
 import { memberSettings } from "./member-settings";
 import { notificationSettings } from "./notification-settings";
 import type { NotificationRoutesDeps } from "./notification-routes";
@@ -1859,6 +1860,7 @@ function settingsSection(options: {
       return memberSettings({
         db: options.db,
         core: readCoreSettings(options.settings),
+        jellyfinOn: createJellyfinUsers(options.settings).isOn(),
         attempt: options.attempt,
       });
     }

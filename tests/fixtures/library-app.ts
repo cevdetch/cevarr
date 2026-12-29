@@ -17,6 +17,9 @@ import {
 import type { Database } from "bun:sqlite";
 import { createAuthService } from "../../src/core/auth/auth";
 import { withAuthRoutes } from "../../src/core/auth/routes";
+import { signIn } from "../../src/core/auth/sign-in";
+import { createJellyfinUsers } from "../../src/core/media-servers/jellyfin-users";
+import { MEDIA_SERVER_SETTINGS } from "../../src/core/media-servers/settings";
 import { createItemRefresh } from "../../src/core/library/refresh-item";
 import { createScanners } from "../../src/core/library/scan/scanner";
 import { createRequests } from "../../src/core/requests/requests";
@@ -38,6 +41,7 @@ import type { BookCovers } from "../../src/core/books/covers";
 import { createBooksRepository } from "../../src/core/books/repository";
 import { createBookImporter } from "../../src/core/import/books/importer";
 import { APP_SETTINGS } from "../../src/core/settings";
+import type { SettingsService } from "../../src/core/settings";
 import { ALL_MODULES } from "../../src/modules";
 import { withShellRoutes } from "../../src/ui/routes";
 import type { JobsBridge } from "../../src/ui/routes/settings";
@@ -119,7 +123,9 @@ async function requireSignIn({
   db,
   databasePath,
   logger,
+  settings,
 }: {
+  readonly settings: SettingsService;
   readonly app: ReturnType<typeof createApp>;
   readonly db: Database;
   readonly databasePath: string;
@@ -131,7 +137,7 @@ async function requireSignIn({
     return session;
   }
   async function authenticate(username: string, password: string): ReturnType<typeof auth.authenticate> {
-    const session = await auth.authenticate(db, username, password);
+    const session = await signIn({ db, logger, jellyfin: createJellyfinUsers(settings) }, username, password);
     return session;
   }
   await createAdmin("admin", "correct-horse");
@@ -180,7 +186,12 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
     manifests: ALL_MODULES,
     activeIds: options.modules ?? ["tv", "movies", "music"],
   });
-  const settings = createSettingsService(db, [...APP_SETTINGS, ...NOTIFICATION_SETTINGS, ...registry.settings]);
+  const settings = createSettingsService(db, [
+    ...APP_SETTINGS,
+    ...MEDIA_SERVER_SETTINGS,
+    ...NOTIFICATION_SETTINGS,
+    ...registry.settings,
+  ]);
   const bus = createEventBus();
   const { publish } = bus;
   const notifier = createNotifier({ settings, logger, gatherMs: 0, retryAfterMs: [] });
@@ -231,7 +242,7 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
   connectMemberNotifications({ db, settings, logger, bus, requests, notifier });
   const app = createApp({ db, logger, version: "0.1.0" });
   if (options.auth === true) {
-    await requireSignIn({ app, db, databasePath, logger });
+    await requireSignIn({ app, db, databasePath, logger, settings });
   }
   app.use(
     withShellRoutes(app, {

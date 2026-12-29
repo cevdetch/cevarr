@@ -16,6 +16,7 @@ import { registerModuleNavigation } from "./layout";
 import { errorPage, page } from "./routes/responses";
 import { withAccountRoutes } from "./routes/account-routes";
 import { withBackupRoutes } from "./routes/backup-routes";
+import { withJellyfinMemberRoutes } from "./routes/jellyfin-member-routes";
 import { withMemberRoutes } from "./routes/member-routes";
 import { withMemberNotificationRoutes } from "./routes/member-notification-routes";
 import { withNotificationRoutes } from "./routes/notification-routes";
@@ -160,7 +161,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
 
   const withSearch = withSearchRoutes(shell, deps);
   const withSettings = withSettingsRoutes(withSearch, deps);
-  const withAccounts = withMemberRoutes(withAccountRoutes(withSettings, deps), deps);
+  const withAccounts = withJellyfinMemberRoutes(withMemberRoutes(withAccountRoutes(withSettings, deps), deps), deps);
   const withPhone = withMemberNotificationRoutes(withNotificationRoutes(withAccounts, deps), deps);
   const withRequests = withRequestRoutes(withPhone, deps);
   const withUndo = withUndoRoutes(withBackupRoutes(withRequests, deps), deps);

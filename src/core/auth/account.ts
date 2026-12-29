@@ -56,7 +56,7 @@ export async function resetPassword(
   }
   const hash = await hashPassword(password);
   db.transaction((): void => {
-    db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hash, account.id);
+    db.prepare("UPDATE users SET password_hash = ?, jellyfin_id = NULL WHERE id = ?").run(hash, account.id);
     endSessions(db, account.id);
   })();
   return { username: account.username };

@@ -25,6 +25,8 @@ import {
 import type { AppConfig, ImportPipeline, Logger } from "./core";
 import { createAuthService } from "./core/auth/auth";
 import { withAuthRoutes } from "./core/auth/routes";
+import { signIn } from "./core/auth/sign-in";
+import { createJellyfinUsers } from "./core/media-servers/jellyfin-users";
 import { createMediaServers } from "./core/media-servers/servers";
 import type { MediaServers } from "./core/media-servers/servers";
 import { adoptFormerModules, FORMER_MODULE_IDS, MEDIA_SERVER_SETTINGS } from "./core/media-servers/settings";
@@ -361,7 +363,8 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       // eslint-disable-next-line eslint/require-await -- returns a promise; Elysia awaits it
       createAdmin: async (username, password) => auth.createAdmin(db, username, password),
       // eslint-disable-next-line eslint/require-await -- returns a promise; Elysia awaits it
-      authenticate: async (username, password) => auth.authenticate(db, username, password),
+      authenticate: async (username, password) =>
+        signIn({ db, logger, jellyfin: createJellyfinUsers(settings) }, username, password),
       createSession: (userId) => auth.createSession(db, userId),
       destroySession: (sessionId) => {
         auth.destroySession(db, sessionId);
