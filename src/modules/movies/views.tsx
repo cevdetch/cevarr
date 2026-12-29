@@ -218,7 +218,7 @@ export interface MovieDetailPage {
     readonly posterPath: string;
     readonly monitor: boolean;
     readonly rootFolderId: number | null;
-    readonly folderPath: string;
+    readonly rootFolder: string | null;
     readonly status: string;
     readonly provider: string;
     readonly providerId: string;
@@ -364,7 +364,7 @@ export function movieDetailPage(options: {
             <span class="facts__label">Quality profile</span>
             <span class="facts__value">{escapeHtml(qualityProfile?.name ?? "None")}</span>
             <span class="facts__label">Root folder</span>
-            <span class="facts__value mono">{escapeHtml(item.folderPath === "" ? "—" : item.folderPath)}</span>
+            <span class="facts__value mono">{escapeHtml(item.rootFolder ?? "—")}</span>
             <span class="facts__label">Provider</span>
             <span class="facts__value mono">
               {escapeHtml(item.provider.toUpperCase())} {escapeHtml(item.providerId)}

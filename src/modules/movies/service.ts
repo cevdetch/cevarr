@@ -12,7 +12,8 @@ export interface MovieDetail {
     readonly posterPath: string;
     readonly monitor: boolean;
     readonly rootFolderId: number | null;
-    readonly folderPath: string;
+    /** Where new files go; null when the item has no root folder. */
+    readonly rootFolder: string | null;
     readonly status: string;
     readonly provider: string;
     readonly providerId: string;
@@ -115,7 +116,7 @@ export function createMovieService(context: MoviesDeps): MovieService {
         posterPath: item.posterPath,
         monitor: item.monitor,
         rootFolderId: item.rootFolderId,
-        folderPath: item.folderPath,
+        rootFolder: library.findRootFolders(item.module).find(({ id }) => id === item.rootFolderId)?.path ?? null,
         status: createWanted({ db, settings: context.settings }).statuses([itemId]).get(itemId) ?? "missing",
         provider: item.provider,
         providerId: item.providerId,
