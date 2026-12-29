@@ -304,42 +304,13 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
       if (refused !== null) {
         return refused;
       }
-      const repository = context.library;
-      const existing = repository.findItemByProvider("tmdb", providerId);
-      let itemId: number;
-      if (existing === null) {
-        const created = repository.upsertItem({
-          module: "movies",
-          type: "movie",
-          title,
-          sortTitle: title,
-          year: Number.isNaN(year) ? null : year,
-          overview: movie.overview,
-          posterPath: movie.posterPath ?? "",
-          provider: "tmdb",
-          providerId: movie.id,
-          monitor,
-          rootFolderId: Number.isNaN(rootFolderId) ? null : rootFolderId,
-          folderPath: "",
-          originalLanguage: movie.originalLanguage,
-          titles: movie.titles,
-        });
-        itemId = created.id;
-      } else {
-        repository.updateItemRootFolder(existing.id, Number.isNaN(rootFolderId) ? null : rootFolderId);
-        repository.updateItemMonitor(existing.id, monitor);
-        itemId = existing.id;
-      }
-      repository.upsertMovie(itemId, {
-        itemId,
-        runtime: movie.runtime,
-        releaseDate: movie.releaseDate,
-        studio: movie.studio,
-        certification: movie.certification,
+      const itemId = service.addMovie(movie, {
+        title,
+        year: Number.isNaN(year) ? null : year,
+        monitor,
+        rootFolderId: Number.isNaN(rootFolderId) ? null : rootFolderId,
+        qualityProfileId: Number.isNaN(qualityProfileId) ? null : qualityProfileId,
       });
-      if (!Number.isNaN(qualityProfileId)) {
-        context.releases.setItemQualityProfile(itemId, qualityProfileId);
-      }
 
       if (monitor) {
         const states = createWanted({ db: context.db, settings: context.settings }).releaseStates(

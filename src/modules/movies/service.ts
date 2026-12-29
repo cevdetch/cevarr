@@ -1,3 +1,4 @@
+import type { MovieDetails } from "../../core/metadata/types";
 import type { MoviesDeps } from "../../core/modules";
 import { createWanted } from "../../core/releases/wanted";
 import { createMediaFilesRepository } from "../../core/import/repository";
@@ -53,8 +54,19 @@ export interface AutoSearchResult {
   readonly reason: string | null;
 }
 
+export interface AddMovieOptions {
+  readonly title: string;
+  readonly year: number | null;
+  readonly monitor: boolean;
+  readonly rootFolderId: number | null;
+  /** Left as it is when null. */
+  readonly qualityProfileId: number | null;
+}
+
 export interface MovieService {
   readonly moduleId: "movies";
+  /** Adds the movie, or updates the one with its number, and returns the item. */
+  readonly addMovie: (movie: MovieDetails, options: AddMovieOptions) => number;
   readonly getMovieDetail: (itemId: number) => MovieDetail | null;
   readonly updateMovie: (options: {
     readonly itemId: number;
@@ -224,8 +236,47 @@ export function createMovieService(context: MoviesDeps): MovieService {
     return { grabbed, releaseTitle, reason: grabbed ? null : message };
   }
 
+  function addMovie(movie: MovieDetails, options: AddMovieOptions): number {
+    const { title, year, monitor, rootFolderId, qualityProfileId } = options;
+    const existing = library.findItemByProvider("tmdb", movie.id);
+    if (existing !== null) {
+      library.updateItemRootFolder(existing.id, rootFolderId);
+      library.updateItemMonitor(existing.id, monitor);
+    }
+    const { id: itemId } =
+      existing ??
+      library.upsertItem({
+        module: "movies",
+        type: "movie",
+        title,
+        sortTitle: title,
+        year,
+        overview: movie.overview,
+        posterPath: movie.posterPath ?? "",
+        provider: "tmdb",
+        providerId: movie.id,
+        monitor,
+        rootFolderId,
+        folderPath: "",
+        originalLanguage: movie.originalLanguage,
+        titles: movie.titles,
+      });
+    library.upsertMovie(itemId, {
+      itemId,
+      runtime: movie.runtime,
+      releaseDate: movie.releaseDate,
+      studio: movie.studio,
+      certification: movie.certification,
+    });
+    if (qualityProfileId !== null) {
+      releases.setItemQualityProfile(itemId, qualityProfileId);
+    }
+    return itemId;
+  }
+
   return {
     moduleId: "movies",
+    addMovie,
     getMovieDetail,
     updateMovie,
     refreshMovieMetadata,

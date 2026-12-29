@@ -6,6 +6,8 @@ const PATHS: Record<string, string> = {
   calendar:
     '<rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01" />',
   queue: '<path d="M4 6h16M4 12h16M4 18h10" /><circle cx="19" cy="18" r="2.5" />',
+  requests:
+    '<path d="M4 13V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7" /><path d="M4 13h5l1.5 3h3L15 13h5v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />',
   history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" />',
   undo: '<path d="M9 14 4 9l5-5" /><path d="M4 9h9a7 7 0 0 1 0 14h-3" />',
   tv: '<rect x="2.5" y="4" width="19" height="13" rx="2" /><path d="M8 21h8M12 17v4" />',

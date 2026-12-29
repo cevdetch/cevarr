@@ -1,7 +1,9 @@
 import type { MusicBrainzClient, ReleaseGroup, ReleaseGroupDetails } from "../../core/metadata/musicbrainz";
 import { MUSIC_PROVIDER } from "../../core/music/repository";
 import type { MusicDeps } from "../../core/modules";
-import type { RequestHit, RequestSource, RequestTitle } from "../../core/requests/types";
+import { createLaterSearch, monitorAgain } from "../../core/requests/adding";
+import type { AddOutcome, RequestHit, RequestSource, RequestTitle } from "../../core/requests/types";
+import { createMusicService } from "./service";
 
 const URGENT = { urgent: true };
 const GROUP_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u;
@@ -29,7 +31,39 @@ function byKindAndDate(a: ReleaseGroup, b: ReleaseGroup): number {
   return rankOf(a) - rankOf(b) || (b.firstReleaseDate ?? "").localeCompare(a.firstReleaseDate ?? "");
 }
 
-export function albumRequests({ library, musicbrainz }: Pick<MusicDeps, "library" | "musicbrainz">): RequestSource {
+/** Adds an album with the artist it is by. */
+function addAlbum(context: MusicDeps, client: () => MusicBrainzClient): RequestSource["add"] {
+  const { library } = context;
+  const service = createMusicService(context);
+  const searchLater = createLaterSearch(context);
+  return async (providerId, choice): Promise<AddOutcome> => {
+    const known = library.findItemByProvider(MUSIC_PROVIDER, providerId);
+    if (known !== null) {
+      monitorAgain(library, known.id, choice);
+      searchLater(known.id);
+      return { ok: true };
+    }
+    const group = await client().getReleaseGroup(providerId, URGENT);
+    const [first] = group.artists;
+    if (first === undefined) {
+      return { ok: false, reason: "MusicBrainz names no artist of this album." };
+    }
+    const artist =
+      service.music.findArtistByProvider(first.id) ??
+      (await service.artistFor({ providerId: first.id, ...choice, follow: "none" }));
+    // Not in the catalogue yet when the artist is new, and never when it is a single.
+    service.music.addToCatalogue(artist.id, group);
+    service.wantAlbums(artist.id, [providerId]);
+    const isAsChosen =
+      artist.rootFolderId === choice.rootFolderId && artist.qualityProfileId === choice.qualityProfileId;
+    return isAsChosen
+      ? { ok: true }
+      : { ok: true, note: `It has the folder and the quality profile that ${artist.name} has in the library.` };
+  };
+}
+
+export function albumRequests(context: MusicDeps): RequestSource {
+  const { library, musicbrainz } = context;
   const client = (): MusicBrainzClient => {
     if (musicbrainz === undefined) {
       throw new Error("MusicBrainz is not available");
@@ -56,5 +90,6 @@ export function albumRequests({ library, musicbrainz }: Pick<MusicDeps, "library
       return { providerId, title, year, detail };
     },
     itemId: (providerId) => library.findItemByProvider(MUSIC_PROVIDER, providerId)?.id ?? null,
+    add: addAlbum(context, client),
   };
 }

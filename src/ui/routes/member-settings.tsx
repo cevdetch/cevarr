@@ -37,12 +37,19 @@ function passwordField(id: string): string {
   );
 }
 
-function memberActions({ id, username, enabled }: Member): string {
+function memberActions({ id, username, enabled, autoApprove }: Member): string {
   const base = `/settings/members/${id}`;
   const name = escapeHtml(username);
   const change = enabled ? "Disable" : "Enable";
+  const approval = autoApprove ? "Ask me first" : "Approve all";
   return asString(
     <div class="flex gap-2 flex-wrap">
+      <form method="post" action={`${base}/auto-approve`}>
+        <input type="hidden" name="autoApprove" value={String(!autoApprove)} />
+        <button type="submit" class="button button--small" aria-label={`${approval}: requests of ${name}`}>
+          {approval}
+        </button>
+      </form>
       <form method="post" action={`${base}/enabled`}>
         <input type="hidden" name="enabled" value={String(!enabled)} />
         <button type="submit" class="button button--small" aria-label={`${change} ${name}`}>
@@ -64,13 +71,14 @@ function memberActions({ id, username, enabled }: Member): string {
 }
 
 function memberRow(member: Member, timezone: string): string {
-  const { username, createdAt, enabled } = member;
+  const { username, createdAt, enabled, autoApprove } = member;
   return asString(
     <tr>
       <td class="table__break">
         <strong>{escapeHtml(username)}</strong>
       </td>
       <td>{badge(enabled ? "available" : "skipped", enabled ? "enabled" : "disabled")}</td>
+      <td>{autoApprove ? "approved at once" : "wait for you"}</td>
       <td>{escapeHtml(formatDate(createdAt, timezone))}</td>
       <td class="table__actions">{memberActions(member)}</td>
     </tr>,
@@ -88,6 +96,7 @@ function memberTable(members: readonly Member[], timezone: string): string {
           <tr>
             <th>Name</th>
             <th>State</th>
+            <th>Requests</th>
             <th>Added</th>
             <th>
               <span class="visually-hidden">Actions</span>
@@ -207,7 +216,8 @@ export function memberSettings({ db, core, attempt }: MemberSettingsOptions): st
         </div>
         <p class="text-muted">
           A member signs in with an own name and password, asks for titles and sees how those are doing. The library,
-          the downloads and the settings stay with the admin.
+          the downloads and the settings stay with the admin. Requests wait for you under Requests; "Approve all" adds
+          what a member asks for at once, with the first folder and the usual quality profile, and without a limit.
         </p>
         {memberTable(members, core.timezone)}
         {addForm(attempt, members.length === 0 || attempt !== undefined)}

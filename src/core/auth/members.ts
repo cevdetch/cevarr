@@ -7,6 +7,8 @@ export interface Member {
   readonly username: string;
   readonly createdAt: string;
   readonly enabled: boolean;
+  /** What the member asks for is added without waiting for the admin. */
+  readonly autoApprove: boolean;
 }
 
 interface MemberRow {
@@ -14,19 +16,26 @@ interface MemberRow {
   readonly username: string;
   readonly created_at: string;
   readonly disabled_at: string | null;
+  readonly auto_approve: number;
 }
 
 /** Accounts of members only: what is here never reaches an admin, so one always remains. */
 const MEMBER_BY_ID = "id = ? AND role = 'member'";
 
 function toMember(row: MemberRow): Member {
-  return { id: row.id, username: row.username, createdAt: row.created_at, enabled: row.disabled_at === null };
+  return {
+    id: row.id,
+    username: row.username,
+    createdAt: row.created_at,
+    enabled: row.disabled_at === null,
+    autoApprove: row.auto_approve === 1,
+  };
 }
 
 export function listMembers(db: Readonly<Database>): readonly Member[] {
   return db
     .query<MemberRow, []>(
-      `SELECT id, username, created_at, disabled_at FROM users
+      `SELECT id, username, created_at, disabled_at, auto_approve FROM users
        WHERE role = 'member' ORDER BY username COLLATE NOCASE`,
     )
     .all()
@@ -35,7 +44,9 @@ export function listMembers(db: Readonly<Database>): readonly Member[] {
 
 export function findMember(db: Readonly<Database>, id: string): Member | null {
   const row = db
-    .query<MemberRow, [string]>(`SELECT id, username, created_at, disabled_at FROM users WHERE ${MEMBER_BY_ID}`)
+    .query<MemberRow, [string]>(
+      `SELECT id, username, created_at, disabled_at, auto_approve FROM users WHERE ${MEMBER_BY_ID}`,
+    )
     .get(id);
   return row === null ? null : toMember(row);
 }
@@ -63,6 +74,10 @@ export function setMemberEnabled(db: Database, id: string, enabled: boolean): vo
       endSessions(db, id);
     }
   })();
+}
+
+export function setAutoApprove(db: Readonly<Database>, id: string, autoApprove: boolean): void {
+  db.prepare(`UPDATE users SET auto_approve = ? WHERE ${MEMBER_BY_ID}`).run(autoApprove ? 1 : 0, id);
 }
 
 /** Sets a password without the old one and ends the sessions. False when the member is gone. */

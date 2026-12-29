@@ -1,19 +1,25 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { AnyElysia, Elysia } from "elysia";
 import type { Database } from "bun:sqlite";
+import { findMember, listMembers } from "../../core/auth/members";
+import type { Member } from "../../core/auth/members";
 import { requestSession } from "../../core/auth/request-session";
 import { readCoreSettings } from "../../core/core-settings";
 import { redirectTo } from "../../core/errors";
 import { isLibraryModule } from "../../core/libraries";
 import type { LibraryModule } from "../../core/libraries";
 import type { Logger } from "../../core/logging";
+import { createApproval } from "../../core/requests/approval";
+import type { Approval, Picked } from "../../core/requests/approval";
 import { createRequests } from "../../core/requests/requests";
-import type { AskResult } from "../../core/requests/requests";
+import type { AskResult, OpenRequest, Requests } from "../../core/requests/requests";
 import type { RequestSource, RequestSources } from "../../core/requests/types";
 import type { SettingsService } from "../../core/settings";
 import { redirectWithFlash } from "../flash";
 import type { FlashType } from "../flash";
+import { htmlPage, registerRequestCount } from "../layout";
 import { memberPage } from "../member-layout";
+import { MAX_REASON_LENGTH, openRequestsPage } from "./open-request-views";
 import { MAX_QUERY_LENGTH, requestsCard, resultsCard, searchCard, searchFailedCard } from "./request-views";
 import { formValue } from "./responses";
 
@@ -43,6 +49,34 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+interface RequestTools {
+  readonly sources: RequestSources;
+  readonly requests: Requests;
+  readonly approval: Approval;
+}
+
+function toolsFor({ db, logger, settings, requestSources }: RequestRoutesDeps): RequestTools {
+  const sources: RequestSources = requestSources ?? new Map<LibraryModule, RequestSource>();
+  const requests = createRequests({ db, settings, sources });
+  return { sources, requests, approval: createApproval({ db, logger, sources, requests }) };
+}
+
+/** For a member who needs no approval. When adding fails, the request waits for the admin after all. */
+async function approveAtOnce(
+  { requests, approval }: RequestTools,
+  member: Member | null,
+  asked: Pick<OpenRequest, "library" | "providerId">,
+): Promise<boolean> {
+  const request = requests
+    .waiting()
+    .find(({ library, providerId }) => library === asked.library && providerId === asked.providerId);
+  if (request === undefined || member?.autoApprove !== true) {
+    return false;
+  }
+  const { ok } = await approval.approve(request);
+  return ok;
+}
+
 interface MemberActions {
   readonly list: (userId: string) => Response;
   readonly search: (userId: string, request: Request) => Promise<Response>;
@@ -50,9 +84,8 @@ interface MemberActions {
   readonly withdraw: (userId: string, request: Request) => Promise<Response>;
 }
 
-function memberActions({ db, logger, settings, requestSources }: RequestRoutesDeps): MemberActions {
-  const sources: RequestSources = requestSources ?? new Map<LibraryModule, RequestSource>();
-  const requests = createRequests({ db, settings, sources });
+function memberActions({ db, logger, settings }: RequestRoutesDeps, tools: RequestTools): MemberActions {
+  const { sources, requests } = tools;
   const show = (body: string): Response => memberPage(body, { title: "Requests", active: "/requests", settings });
   const chosen = (value: string | null): readonly [LibraryModule, RequestSource] | null => {
     const source = isLibraryModule(value) ? sources.get(value) : undefined;
@@ -100,7 +133,14 @@ function memberActions({ db, logger, settings, requestSources }: RequestRoutesDe
     const result = requests.ask(userId, library, title);
     if (result === "added") {
       logger.info("title requested", { library, title: title.title });
-      return back("success", `You asked for ${title.title}.`);
+      const approved = await approveAtOnce(tools, findMember(db, userId), {
+        library,
+        providerId: title.providerId,
+      });
+      return back(
+        "success",
+        approved ? `You asked for ${title.title}, and it is approved.` : `You asked for ${title.title}.`,
+      );
     }
     if (result === "limit") {
       const most = String(readCoreSettings(settings).openRequests);
@@ -120,28 +160,101 @@ function memberActions({ db, logger, settings, requestSources }: RequestRoutesDe
     withdraw: async (userId, request): Promise<Response> => {
       const form = await request.formData();
       return requests.withdraw(userId, Number(formValue(form, "id")))
-        ? back("success", "The request is withdrawn.")
+        ? back("success", "The request is off your list.")
         : back("error", "That request can no longer be withdrawn.");
     },
   };
 }
 
+function gone(): Response {
+  return back("error", "That request is no longer waiting.");
+}
+
+interface AdminActions {
+  readonly list: () => Response;
+  readonly approve: (id: number, picked: Picked) => Promise<Response>;
+  readonly refuse: (id: number, reason: string) => Response;
+}
+
+function adminActions({ settings, logger }: RequestRoutesDeps, { requests, approval }: RequestTools): AdminActions {
+  const find = (id: number): OpenRequest | undefined => requests.waiting().find((entry) => entry.id === id);
+  return {
+    list: () =>
+      htmlPage(
+        openRequestsPage({
+          requests: requests.waiting(),
+          timezone: readCoreSettings(settings).timezone,
+          choicesFor: approval.choicesFor,
+        }),
+        { title: "Requests", active: "/requests", settings, subtitle: "What members ask for" },
+      ),
+    approve: async (id, picked): Promise<Response> => {
+      const request = find(id);
+      if (request === undefined) {
+        return gone();
+      }
+      const outcome = await approval.approve(request, picked);
+      return outcome.ok
+        ? back("success", [`${request.title} is approved.`, outcome.note ?? ""].join(" ").trim())
+        : back("error", `${request.title} was not added. ${outcome.reason}`);
+    },
+    refuse: (id, reason): Response => {
+      const request = find(id);
+      if (request === undefined) {
+        return gone();
+      }
+      requests.decide(id, reason.trim().slice(0, MAX_REASON_LENGTH));
+      logger.info("request refused", { library: request.library, title: request.title });
+      return back("success", `${request.title} is refused. ${request.member} sees it on the own list.`);
+    },
+  };
+}
+
 export function withRequestRoutes(app: AnyElysia, deps: RequestRoutesDeps): AnyElysia {
-  const actions = memberActions(deps);
-  /** The admin adds titles directly, so these pages are for members only. */
+  const tools = toolsFor(deps);
+  const actions = memberActions(deps, tools);
+  const admin = adminActions(deps, tools);
+  const inUse = (): boolean => tools.sources.size > 0 && listMembers(deps.db).length > 0;
+  registerRequestCount(deps.settings, () => (inUse() ? tools.requests.waiting().length : null));
+  /** The admin adds titles directly, so asking is for members only. */
   const forMember =
-    (act: (userId: string, request: Request) => Response | Promise<Response>) =>
+    (
+      act: (userId: string, request: Request) => Response | Promise<Response>,
+      others = (): Response => redirectTo("/"),
+    ) =>
     async ({ request }: { readonly request: Request }): Promise<Response> => {
       const session = requestSession(deps.db, request);
       if (session?.role !== "member") {
-        return redirectTo("/");
+        return others();
       }
       const response = await act(session.userId, request);
       return response;
     };
+  const askFor = forMember(actions.ask);
   return (app as Elysia)
-    .get("/requests", forMember(actions.list))
+    .get(
+      "/requests",
+      forMember(actions.list, () => (inUse() ? admin.list() : redirectTo("/"))),
+    )
     .get("/requests/search", forMember(actions.search))
-    .post("/requests", forMember(actions.ask))
-    .post("/requests/withdraw", forMember(actions.withdraw));
+    .post("/requests", async ({ request, server }): Promise<Response> => {
+      // Reading the details can take longer than the server keeps a silent request open.
+      server?.timeout(request, 0);
+      const response = await askFor({ request });
+      return response;
+    })
+    .post("/requests/withdraw", forMember(actions.withdraw))
+    .post("/requests/:id/approve", async ({ params, request, server }): Promise<Response> => {
+      server?.timeout(request, 0);
+      const form = await request.formData();
+      const response = await admin.approve(Number(params.id), {
+        rootFolderId: Number(formValue(form, "rootFolderId")),
+        qualityProfileId: Number(formValue(form, "qualityProfileId")),
+      });
+      return response;
+    })
+    .post("/requests/:id/refuse", async ({ params, request }): Promise<Response> => {
+      const form = await request.formData();
+      return admin.refuse(Number(params.id), formValue(form, "reason") ?? "");
+    });
 }

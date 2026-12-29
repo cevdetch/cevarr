@@ -1,14 +1,12 @@
-/* eslint-disable eslint/require-await -- the stubbed source answers at once */
 import { afterEach, describe, expect, test } from "bun:test";
-import { createAuthService } from "../../src/core/auth/auth";
-import { addMember, listMembers, removeMember } from "../../src/core/auth/members";
-import type { MetadataProvider, MovieSearchResult } from "../../src/core/metadata/types";
+import { removeMember } from "../../src/core/auth/members";
 import { bookSources, TITLE } from "../fixtures/book-sources";
-import { bootLibraryApp, flashOf } from "../fixtures/library-app";
+import { flashOf } from "../fixtures/library-app";
 import type { AppOptions, LibraryApp } from "../fixtures/library-app";
 import { ARTIST_ID, fakeMusicBrainz, releaseGroup } from "../fixtures/music";
+import { bootRequests, countOfRequests, setNumber, tmdb } from "../fixtures/requests";
+import type { RequestsApp } from "../fixtures/requests";
 
-const auth = createAuthService();
 const apps: LibraryApp[] = [];
 
 afterEach(() => {
@@ -17,98 +15,10 @@ afterEach(() => {
   }
 });
 
-const MOVIES = new Map([
-  ["11", "Alien <1>"],
-  ["12", "Alien Two"],
-  ["13", "Alien Three"],
-]);
-
-function unasked(): never {
-  throw new Error("not asked");
-}
-
-function movie(id: string): MovieSearchResult {
-  return { id, title: MOVIES.get(id) ?? unasked(), year: 1979, overview: "In space <no one> hears", posterPath: null };
-}
-
-/** TMDB with three movies, and a series that has the number of the first. */
-function tmdb(isDown = (): boolean => false): MetadataProvider {
-  const show = { id: "11", name: "Alien Show", firstAirDate: "2025-08-12", overview: "", posterPath: null };
-  return {
-    searchMovies: async () => (isDown() ? unasked() : [...MOVIES.keys()].map((id) => movie(id))),
-    getMovie: async (id) => ({
-      ...movie(id),
-      runtime: 100,
-      releaseDate: null,
-      studio: "",
-      certification: "",
-      originalLanguage: "en",
-      titles: [],
-    }),
-    searchSeries: async () => [show],
-    getSeries: async () => ({ ...show, originalLanguage: "en", titles: [], seasons: [] }),
-    getSeasonEpisodes: async () => unasked(),
-    getMovieExternalIds: async () => unasked(),
-    getSeriesExternalIds: async () => unasked(),
-    findById: async () => unasked(),
-  };
-}
-
-interface Visitor {
-  readonly id: string;
-  readonly read: (path: string) => Promise<string>;
-  /** Asks for a title and returns the message that follows. */
-  readonly ask: (library: string, providerId: string) => Promise<string>;
-  readonly withdraw: (id: number) => Promise<string>;
-}
-
-/** The app with two members, Sam and Kim. */
-async function boot(options: AppOptions = {}): Promise<{ app: LibraryApp; sam: Visitor; kim: Visitor }> {
-  const app = await bootLibraryApp({ metadata: tmdb(), ...options });
-  apps.push(app);
-  await auth.createAdmin(app.db, "admin", "correct-horse");
-  await addMember(app.db, "kim", "first-secret");
-  await addMember(app.db, "sam", "first-secret");
-  const visitors = listMembers(app.db).map(({ id }): Visitor => {
-    const headers = { cookie: `cevarr_session=${auth.createSession(app.db, id).sessionId}` };
-    const send = async (path: string, form: readonly (readonly [string, string])[]): Promise<string> => {
-      const response = await app.post(path, form, headers);
-      expect(response.headers.get("location")).toBe("/requests");
-      return flashOf(response);
-    };
-    return {
-      id,
-      read: async (path) => {
-        const { status, html } = await app.get(path, headers);
-        expect(status).toBe(200);
-        return html;
-      },
-      ask: async (library, providerId) => {
-        const message = await send("/requests", [
-          ["library", library],
-          ["providerId", providerId],
-        ]);
-        return message;
-      },
-      withdraw: async (requestId) => {
-        const message = await send("/requests/withdraw", [["id", String(requestId)]]);
-        return message;
-      },
-    };
-  });
-  const [kim, sam] = visitors;
-  if (kim === undefined || sam === undefined) {
-    throw new Error("no members");
-  }
-  return { app, sam, kim };
-}
-
-function countOfRequests(app: LibraryApp): number {
-  return app.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM requests").get()?.n ?? -1;
-}
-
-function setNumber(app: LibraryApp, itemId: number, providerId: string): void {
-  app.db.run("UPDATE items SET provider_id = ? WHERE id = ?", [providerId, itemId]);
+async function boot(options: AppOptions = {}): Promise<RequestsApp> {
+  const started = await bootRequests(options);
+  apps.push(started.app);
+  return started;
 }
 
 const SEARCH = "/requests/search?library=movies&query=alien";
@@ -247,7 +157,7 @@ describe("withdrawing", () => {
 
     expect(await kim.withdraw(id)).toContain("can no longer be withdrawn");
     expect(countOfRequests(app)).toBe(1);
-    expect(await sam.withdraw(id)).toContain("The request is withdrawn.");
+    expect(await sam.withdraw(id)).toContain("The request is off your list.");
     expect(countOfRequests(app)).toBe(0);
   });
 
@@ -318,10 +228,4 @@ describe("libraries that are off", () => {
     });
     expect(await sam.read("/requests")).not.toContain("Old Show");
   });
-});
-
-test("the admin has no requests page", async () => {
-  const { app } = await boot();
-  const response = await app.get("/requests");
-  expect(response.response.headers.get("location")).toBe("/");
 });

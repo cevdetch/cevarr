@@ -596,6 +596,37 @@
     color: var(--color-accent-text);
   }
 
+  .request-decision,
+  .request-decision__reason {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    align-items: end;
+  }
+
+  /* Its fields and button stand in one row with the refusal. */
+  .request-decision__approve {
+    display: contents;
+  }
+
+  .request-decision__refuse[open] {
+    flex-basis: 100%;
+  }
+
+  .nav__count {
+    min-width: 1.5rem;
+    margin-left: auto;
+    padding: 0 var(--space-2);
+    font-size: var(--text-2xs);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5rem;
+    color: var(--color-accent-text);
+    text-align: center;
+    background: var(--color-raised);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+  }
+
   .sidebar__foot {
     display: flex;
     flex-direction: column;

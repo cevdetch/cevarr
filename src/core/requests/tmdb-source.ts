@@ -1,9 +1,20 @@
 import { libraryFor } from "../libraries";
 import type { LibraryModule } from "../libraries";
+import { elsewhereReason, itemElsewhere } from "../library/elsewhere";
 import type { ModuleContext } from "../modules";
-import type { RequestHit, RequestSource, RequestTitle } from "./types";
+import type { SearchAndGrabDeps } from "../search-and-grab";
+import { createLaterSearch, monitorAgain } from "./adding";
+import type { AddChoice, AddOutcome, RequestHit, RequestSource, RequestTitle } from "./types";
 
-type TmdbContext = Pick<ModuleContext, "library" | "metadata">;
+type TmdbContext = Pick<ModuleContext, "library" | "metadata"> & SearchAndGrabDeps;
+
+/** Reads the details of a title; what it returns puts the title in the library. */
+export type PrepareAdd = (providerId: string, choice: AddChoice) => Promise<() => number>;
+
+interface TmdbLibrary {
+  readonly module: LibraryModule;
+  readonly prepare: PrepareAdd;
+}
 
 const TMDB_NUMBER = /^[1-9]\d{0,9}$/u;
 
@@ -15,11 +26,43 @@ function itemIdOf({ library }: TmdbContext, module: LibraryModule): RequestSourc
   };
 }
 
-function yearOf(date: string | null): number | null {
+function addTo(context: TmdbContext, { module, prepare }: TmdbLibrary): RequestSource["add"] {
+  const { library } = context;
+  const itemId = itemIdOf(context, module);
+  const searchLater = createLaterSearch(context);
+  const monitorKnown = (id: number, choice: AddChoice): AddOutcome => {
+    monitorAgain(library, id, choice);
+    searchLater(id);
+    return { ok: true };
+  };
+  return async (providerId, choice): Promise<AddOutcome> => {
+    const known = itemId(providerId);
+    if (known !== null) {
+      return monitorKnown(known, choice);
+    }
+    const add = await prepare(providerId, choice);
+    // Asked again, as someone can have added it in the meantime.
+    const addedSince = itemId(providerId);
+    if (addedSince !== null) {
+      return monitorKnown(addedSince, choice);
+    }
+    const elsewhere = itemElsewhere(library, module, providerId);
+    if (elsewhere !== null) {
+      return {
+        ok: false,
+        reason: elsewhereReason(elsewhere, libraryFor(module).itemType === "movie" ? "movie" : "series"),
+      };
+    }
+    searchLater(add());
+    return { ok: true };
+  };
+}
+
+export function yearOf(date: string | null): number | null {
   return Number(date?.slice(0, 4) ?? "") || null;
 }
 
-export function movieRequests(context: TmdbContext, module: LibraryModule): RequestSource {
+export function movieRequests(context: TmdbContext, target: TmdbLibrary): RequestSource {
   return {
     hint: "The name of a movie.",
     search: async (query): Promise<readonly RequestHit[]> => {
@@ -33,11 +76,12 @@ export function movieRequests(context: TmdbContext, module: LibraryModule): Requ
       const { title, year } = await context.metadata.getMovie(providerId);
       return { providerId, title, year, detail: "" };
     },
-    itemId: itemIdOf(context, module),
+    itemId: itemIdOf(context, target.module),
+    add: addTo(context, target),
   };
 }
 
-export function seriesRequests(context: TmdbContext, module: LibraryModule): RequestSource {
+export function seriesRequests(context: TmdbContext, target: TmdbLibrary): RequestSource {
   return {
     hint: "The name of a series.",
     search: async (query): Promise<readonly RequestHit[]> => {
@@ -57,6 +101,7 @@ export function seriesRequests(context: TmdbContext, module: LibraryModule): Req
       const { name, firstAirDate } = await context.metadata.getSeries(providerId);
       return { providerId, title: name, year: yearOf(firstAirDate), detail: "" };
     },
-    itemId: itemIdOf(context, module),
+    itemId: itemIdOf(context, target.module),
+    add: addTo(context, target),
   };
 }

@@ -13,7 +13,18 @@ export interface RequestHit extends RequestTitle {
   readonly overview: string;
 }
 
-/** How titles for one library are found, before they are in it. */
+/** Where an approved title goes and what is taken for it. */
+export interface AddChoice {
+  readonly rootFolderId: number;
+  readonly qualityProfileId: number | null;
+}
+
+/** The note says what went another way than chosen. */
+export type AddOutcome =
+  | { readonly ok: true; readonly note?: string }
+  | { readonly ok: false; readonly reason: string };
+
+/** How titles for one library are found and added, before they are in it. */
 export interface RequestSource {
   /** What to type into the search. */
   readonly hint: string;
@@ -22,6 +33,8 @@ export interface RequestSource {
   readonly lookup: (providerId: string) => Promise<RequestTitle | null>;
   /** The library item of the title, once there is one. */
   readonly itemId: (providerId: string) => number | null;
+  /** Puts the title in the library, or monitors it there again, and searches in the background. */
+  readonly add: (providerId: string, choice: AddChoice) => Promise<AddOutcome>;
 }
 
 /** The sources of the libraries in use, in navigation order. */
