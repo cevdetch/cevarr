@@ -176,6 +176,7 @@ function boot(feed: readonly Release[] = []): Harness {
   const search = { broken: false };
   const indexers = {
     enabled: () => [row],
+    findById: () => row,
     adapterFor: () => ({
       supports: (): boolean => true,
       rssFeed: async (): Promise<readonly Release[]> => feed,

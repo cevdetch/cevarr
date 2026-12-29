@@ -43,6 +43,7 @@ function bootModule(
   module: "tv" | "movies",
   indexersStub?: {
     enabled: () => readonly { readonly id: number; readonly name: string }[];
+    list: () => readonly { readonly id: number; readonly name: string }[];
     search: () => Promise<readonly Release[]>;
   },
 ): { app: ReturnType<typeof createApp>; db: Database } {
@@ -259,6 +260,7 @@ describe("library table header/body alignment", () => {
     const named = module === "tv" ? "Breaking Bad.S01E01" : "The.Matrix.2008";
     const { app, db } = bootModule(module as "tv" | "movies", {
       enabled: () => [{ id: 1, name: "Fake Indexer" }],
+      list: () => [{ id: 1, name: "Fake Indexer" }],
       search: async () =>
         [
           {
