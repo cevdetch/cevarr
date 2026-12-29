@@ -103,7 +103,7 @@ describe("sessions", () => {
     expect(session.csrfToken).toMatch(/^[0-9a-f]{64}$/u);
 
     const found = auth.getSession(db, session.sessionId);
-    expect(found).toEqual({ userId: "user-1", csrfToken: session.csrfToken });
+    expect(found).toEqual({ userId: "user-1", role: "member", csrfToken: session.csrfToken });
 
     const rotated = auth.rotateSession(db, session.sessionId, "user-1");
     expect(rotated.sessionId).toMatch(/^[0-9a-f-]{36}$/u);

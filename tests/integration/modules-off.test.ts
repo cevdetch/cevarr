@@ -104,7 +104,7 @@ function boot(env: Readonly<Record<string, string>>): Booted {
     await cevarr.scheduler.stop();
   });
 
-  db.run("INSERT INTO users (id, username, password_hash, created_at) VALUES ('u', 'sam', '', '')");
+  db.run("INSERT INTO users (id, username, password_hash, role, created_at) VALUES ('u', 'sam', '', 'admin', '')");
   const { sessionId, csrfToken } = createAuthService().createSession(db, "u");
   return {
     cevarr,

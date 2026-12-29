@@ -65,7 +65,7 @@ async function readPassword(): Promise<string> {
   }
 }
 
-async function reset(): Promise<string> {
+async function reset(username: string | undefined): Promise<string> {
   const { databasePath } = loadConfig();
   if (!existsSync(databasePath)) {
     throw new Error(`No database at ${databasePath}. Set CEVARR_DATA_DIR to the data folder.`);
@@ -76,20 +76,24 @@ async function reset(): Promise<string> {
   }
   const db: Database = openDatabase(databasePath);
   try {
-    const admin = await resetPassword(db, password);
-    if (admin === null) {
-      throw new Error("There is no admin yet. Open /setup in the browser to create one.");
+    const account = await resetPassword(db, password, username);
+    if (account === null) {
+      throw new Error(
+        username === undefined
+          ? "There is no admin yet. Open /setup in the browser to create one."
+          : `There is no account named ${username}. No password was changed.`,
+      );
     }
-    return `New password set for ${admin.username}. Every device is logged out.`;
+    return `New password set for ${account.username}. Every device is logged out.`;
   } finally {
     db.close();
   }
 }
 
-/** The `reset-password` command: works while Cevarr runs, and without it. */
-export async function runResetPassword(): Promise<void> {
+/** The `reset-password [username]` command: works while Cevarr runs, and without it. */
+export async function runResetPassword(username: string | undefined): Promise<void> {
   try {
-    process.stdout.write(`${await reset()}\n`);
+    process.stdout.write(`${await reset(username)}\n`);
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;

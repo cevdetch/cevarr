@@ -1819,10 +1819,11 @@ globalThis.addEventListener("pageshow", () => {
   });
 
   document.addEventListener("keydown", (event) => {
-    if (!shortcutsActive) {
+    // Pages without the list, such as those of members, have none of the shortcuts.
+    if (!shortcutsActive || !(shortcutsDialog instanceof HTMLElement)) {
       return;
     }
-    if (shortcutsDialog instanceof HTMLElement && shortcutsDialog.hasAttribute("open")) {
+    if (shortcutsDialog.hasAttribute("open")) {
       return;
     }
     if (

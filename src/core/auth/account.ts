@@ -35,18 +35,29 @@ export async function changePassword(
   })();
 }
 
-/** Sets the admin's password without the old one and ends every session. Null without an admin. */
-export async function resetPassword(db: Database, password: string): Promise<{ readonly username: string } | null> {
-  const admin = db
-    .query<{ id: string; username: string }, []>("SELECT id, username FROM users ORDER BY created_at LIMIT 1")
-    .get();
-  if (admin === null) {
+/**
+ * Sets a password without the old one and ends every session of that account:
+ * the named one, else the first admin. Null when there is no such account.
+ */
+export async function resetPassword(
+  db: Database,
+  password: string,
+  username?: string,
+): Promise<{ readonly username: string } | null> {
+  const account = db
+    .query<{ id: string; username: string }, [string | null]>(
+      `SELECT id, username FROM users
+       WHERE CASE WHEN ?1 IS NULL THEN role = 'admin' ELSE username = ?1 END
+       ORDER BY created_at, rowid LIMIT 1`,
+    )
+    .get(username ?? null);
+  if (account === null) {
     return null;
   }
   const hash = await hashPassword(password);
   db.transaction((): void => {
-    db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hash, admin.id);
-    endSessions(db, admin.id);
+    db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hash, account.id);
+    endSessions(db, account.id);
   })();
-  return { username: admin.username };
+  return { username: account.username };
 }

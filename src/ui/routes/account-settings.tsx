@@ -38,7 +38,7 @@ export function accountSettings(error?: string): string {
       <div class="section-head">
         <h2 class="card__title">Account</h2>
       </div>
-      <form method="post" action="/settings/account/password" class="form">
+      <form method="post" action="/account/password" class="form">
         {error === undefined ? undefined : (
           <p class="form__error" role="alert">
             {escapeHtml(error)}
@@ -68,7 +68,7 @@ export function accountSettings(error?: string): string {
       </form>
       <h3 class="card__title mt-4">Log out everywhere</h3>
       <p class="text-muted">Ends every session, this one included.</p>
-      <form method="post" action="/settings/account/logout" class="form mt-4">
+      <form method="post" action="/account/logout" class="form mt-4">
         <div class="form__actions">
           <button type="submit" class="button">
             Log out everywhere

@@ -12,7 +12,7 @@ export function errorPage(title: string, message: string, status: number): strin
         <p class="error-message">{escapeHtml(message)}</p>
         <div class="form__actions">
           <a href="/" class="button button--primary">
-            Back to dashboard
+            {status === 403 ? "Back to the start page" : "Back to dashboard"}
           </a>
         </div>
         <p class="error-code">Error {String(status)}</p>
