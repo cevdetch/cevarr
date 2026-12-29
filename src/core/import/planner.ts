@@ -2,7 +2,8 @@ import type { EpisodeRow, ItemRow } from "../library/repository";
 import type { ParsedRelease } from "../releases/types";
 import { translateEpisode } from "../metadata/mapping";
 import { qualityName } from "../releases/known-qualities";
-import { namedEpisodes, qualityOf } from "../releases/parser";
+import { namedEpisodes } from "../releases/parser";
+import { videoFileQuality } from "../releases/video-file";
 import { buildDestinationPath, renderName, sanitizeComponent } from "./naming";
 import type { ImportMode } from "./types";
 import type { LibraryModule } from "../libraries";
@@ -78,8 +79,8 @@ function largestOf(candidates: readonly PlacementCandidate[]): PlacementCandidat
   return best;
 }
 
-function qualityText(parsed: ParsedRelease): string | null {
-  const quality = qualityOf(parsed);
+function qualityText(parsed: ParsedRelease, releaseTitle: string): string | null {
+  const quality = videoFileQuality(parsed, releaseTitle);
   return quality === null ? null : qualityName(quality);
 }
 
@@ -96,7 +97,7 @@ function planMovie(options: PlanOptions): Placement[] {
     return [];
   }
 
-  const quality = qualityText(best.parsed);
+  const quality = qualityText(best.parsed, options.releaseTitle);
   const relative = renderName({
     item,
     module: "movies",
@@ -157,7 +158,7 @@ function episodePlacement(
         episode.seasonId === first.seasonId &&
         episode.episodeNumber === first.episodeNumber + index,
     );
-  const quality = qualityText(candidate.parsed);
+  const quality = qualityText(candidate.parsed, options.releaseTitle);
   const relative = renderName({
     item,
     module: "tv",
@@ -207,7 +208,7 @@ function unplacedPlacement(
     destinationPath: destination,
     relativePath: relative,
     mode,
-    quality: qualityText(candidate.parsed),
+    quality: qualityText(candidate.parsed, options.releaseTitle),
     episodeIds: [],
   };
 }
