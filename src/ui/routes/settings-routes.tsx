@@ -81,12 +81,17 @@ function isSecret(key: string): boolean {
   return APP_SETTINGS.some((setting) => setting.key === key && setting.secret === true);
 }
 
-function categoryMapFromForm(form: {
-  readonly get: (name: string) => unknown;
-}): { readonly module: string; readonly category: string }[] {
+/** The categories typed in; a library the form does not name keeps the one it has. */
+function categoryMapFromForm(
+  form: { readonly get: (name: string) => unknown },
+  current: readonly { readonly module: string; readonly category: string }[] = [],
+): { readonly module: string; readonly category: string }[] {
   const entries = LIBRARY_MODULES.map((module) => ({
     module,
-    category: formValue(form, categoryField(module))?.trim() ?? "",
+    category:
+      formValue(form, categoryField(module))?.trim() ??
+      current.find((entry) => entry.module === module)?.category ??
+      "",
   }));
   return entries.filter((entry) => entry.category !== "");
 }
@@ -135,7 +140,7 @@ function rejectedAdd(
   const body = settingsPage({
     section,
     settings: deps.settings,
-    modules: deps.modules ?? [],
+    modules: deps.modules,
     db: deps.db,
     jobs: deps.jobs,
     logger: deps.logger,
@@ -304,7 +309,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const body = settingsPage({
         section: isSectionId(section) ? section : "general",
         settings: deps.settings,
-        modules: deps.modules ?? [],
+        modules: deps.modules,
         modulesSetBy: deps.modulesSetBy,
         suggestedProfiles: deps.suggestedProfiles,
         db: deps.db,
@@ -451,7 +456,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       }
       return page(
         deps,
-        indexerEditPage({ indexer, error: null }),
+        indexerEditPage({ indexer, error: null, modules: deps.modules }),
         "Edit indexer",
         "/settings",
         200,
@@ -486,6 +491,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           indexerEditPage({
             indexer: { ...existing, name, url, mediaScope: mediaScopeRaw },
             error: "Name and URL are required.",
+            modules: deps.modules,
           }),
           "Edit indexer",
           "/settings",
@@ -613,7 +619,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       }
       return page(
         deps,
-        downloadClientEditPage({ client, error: null }),
+        downloadClientEditPage({ client, error: null, modules: deps.modules }),
         "Edit download client",
         "/settings",
         200,
@@ -645,6 +651,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           downloadClientEditPage({
             client: existing,
             error: "Name and base URL are required.",
+            modules: deps.modules,
           }),
           "Edit download client",
           "/settings",
@@ -659,7 +666,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         baseUrl,
         username: formValue(form, "username") ?? "",
         password: password === "" ? existing.password : password,
-        categoryMap: categoryMapFromForm(form),
+        categoryMap: categoryMapFromForm(form, existing.categoryMap),
         pathMapping: pathMappingFromForm(form),
         enabled: form.get("enabled") === "on",
       });

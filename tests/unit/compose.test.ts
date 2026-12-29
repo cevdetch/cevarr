@@ -66,6 +66,7 @@ describe("profilesFor", () => {
   test.each([
     ["music", "", "music,jackett,navidrome"],
     ["books", "", "books,jackett"],
+    ["anime", "", "anime,jackett,jellyfin"],
     ["movies,tv,subtitles", "", "movies,tv,subtitles,jackett,jellyfin"],
     // One player for both is enough, and a choice is kept.
     ["movies,music", "", "movies,music,jackett,jellyfin"],

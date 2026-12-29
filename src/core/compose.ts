@@ -5,15 +5,15 @@
 
 /** Services that come with a module, as nothing else in the Compose file does their work. */
 const COMES_WITH: ReadonlyMap<string, readonly string[]> = new Map([
-  ["qbittorrent", ["movies", "tv", "music", "books"]],
+  ["qbittorrent", ["movies", "tv", "anime", "music", "books"]],
   ["audiobookshelf", ["books"]],
 ]);
 
 /** What each media server shows of Cevarr's modules. */
 const SHOWS: ReadonlyMap<string, readonly string[]> = new Map([
-  ["jellyfin", ["movies", "tv", "music"]],
-  ["emby", ["movies", "tv", "music"]],
-  ["plex", ["movies", "tv", "music"]],
+  ["jellyfin", ["movies", "tv", "anime", "music"]],
+  ["emby", ["movies", "tv", "anime", "music"]],
+  ["plex", ["movies", "tv", "anime", "music"]],
   ["navidrome", ["music"]],
   ["audiobookshelf", ["books"]],
 ]);
@@ -66,7 +66,7 @@ export function profilesFor(modules: readonly string[], named: readonly string[]
   }
   const lacksServer = (module: string): boolean =>
     modules.includes(module) && !services.some((name) => showsModule(name, module));
-  if (lacksServer("movies") || lacksServer("tv")) {
+  if (["movies", "tv", "anime"].some((module) => lacksServer(module))) {
     services.push("jellyfin");
   }
   if (lacksServer("music")) {

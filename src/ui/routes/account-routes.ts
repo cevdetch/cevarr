@@ -16,7 +16,7 @@ function rejected(deps: SettingsRoutesDeps, status: 400 | 429, error: string): R
   const body = settingsPage({
     section: "account",
     settings: deps.settings,
-    modules: deps.modules ?? [],
+    modules: deps.modules,
     db: deps.db,
     logger: deps.logger,
     silent: deps.downloadsService.silentClients(),

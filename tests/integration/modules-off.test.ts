@@ -21,6 +21,7 @@ const MODULE_IDS = ALL_MODULES.map(({ id }) => id);
 const PAGE_OWNERS: ReadonlyMap<string, string> = new Map([
   ["movies", "movies"],
   ["tv", "tv"],
+  ["anime", "anime"],
   ["music", "music"],
   ["books", "books"],
   ["ebooks", "books"],
@@ -31,6 +32,7 @@ const PAGE_OWNERS: ReadonlyMap<string, string> = new Map([
 const MEDIA_SERVERS_OF: Readonly<Record<string, readonly string[]>> = {
   movies: ["jellyfin", "emby", "plex"],
   tv: ["jellyfin", "emby", "plex"],
+  anime: ["jellyfin", "emby", "plex"],
   music: ["jellyfin", "emby", "plex", "navidrome"],
   books: ["audiobookshelf"],
   subtitles: [],

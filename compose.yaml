@@ -2,7 +2,7 @@ name: cevarr
 
 # COMPOSE_PROFILES in .env says in one line what the stack is for:
 #   COMPOSE_PROFILES=movies,tv,subtitles,jackett,jellyfin
-# movies, tv, music, books and subtitles choose Cevarr's modules, and bring the service
+# movies, tv, anime, music, books and subtitles choose Cevarr's modules, and bring the service
 # that nothing else here can replace. Every other service starts when it is named.
 # src/core/compose.ts has the same rules; the README has ready combinations.
 
@@ -36,6 +36,7 @@ services:
       CEVARR_DOWNLOAD_CLIENT_PASSWORD: "${QBT_PASSWORD:-}"
       CEVARR_DOWNLOAD_CLIENT_CATEGORY_MOVIES: "movies"
       CEVARR_DOWNLOAD_CLIENT_CATEGORY_TV: "tv"
+      CEVARR_DOWNLOAD_CLIENT_CATEGORY_ANIME: "anime"
       CEVARR_DOWNLOAD_CLIENT_CATEGORY_MUSIC: "music"
       CEVARR_DOWNLOAD_CLIENT_CATEGORY_EBOOKS: "books-ebooks"
       CEVARR_DOWNLOAD_CLIENT_CATEGORY_AUDIOBOOKS: "books-audio"
@@ -47,6 +48,7 @@ services:
       # even on the same disk. Library roots are the qBittorrent category folders:
       #   ~/cevarr/downloads/movies  (/downloads/movies there, /media/movies here)
       #   ~/cevarr/downloads/tv      (/downloads/tv there, /media/tv here)
+      #   ~/cevarr/downloads/anime   (/downloads/anime there, /media/anime here)
       # Music has a folder of its own, ~/cevarr/downloads/albums (/media/albums here):
       # beside the downloads in /media/music, a player would list every album twice.
       # Symlink ~/cevarr/movies -> downloads/movies and ~/cevarr/tv -> downloads/tv
@@ -65,6 +67,7 @@ services:
       - qbittorrent
       - movies
       - tv
+      - anime
       - music
       - books
     ports:
@@ -144,8 +147,8 @@ services:
     memswap_limit: 2g
     pids_limit: 1024
 
-  # Optional: Jellyfin media server. Point it at /media/movies, /media/tv and
-  # /media/albums so it can play what Cevarr imports. Add the libraries at http://localhost:8096.
+  # Optional: Jellyfin media server. Point it at /media/movies, /media/tv,
+  # /media/anime and /media/albums so it can play what Cevarr imports. Add the libraries at http://localhost:8096.
   jellyfin:
     image: lscr.io/linuxserver/jellyfin:latest
     container_name: jellyfin
@@ -162,6 +165,7 @@ services:
       - ${CEVARR_ROOT:-~/cevarr}/jellyfin:/config
       - ${CEVARR_ROOT:-~/cevarr}/downloads/movies:/media/movies:ro
       - ${CEVARR_ROOT:-~/cevarr}/downloads/tv:/media/tv:ro
+      - ${CEVARR_ROOT:-~/cevarr}/downloads/anime:/media/anime:ro
       - ${CEVARR_ROOT:-~/cevarr}/downloads/albums:/media/albums:ro
 
   # Optional: Emby media server at http://localhost:8097, since Jellyfin has 8096.
@@ -182,6 +186,7 @@ services:
       - ${CEVARR_ROOT:-~/cevarr}/emby:/config
       - ${CEVARR_ROOT:-~/cevarr}/downloads/movies:/media/movies:ro
       - ${CEVARR_ROOT:-~/cevarr}/downloads/tv:/media/tv:ro
+      - ${CEVARR_ROOT:-~/cevarr}/downloads/anime:/media/anime:ro
       - ${CEVARR_ROOT:-~/cevarr}/downloads/albums:/media/albums:ro
 
   # Optional: Plex media server at http://localhost:32400/web. The first start needs
@@ -204,6 +209,7 @@ services:
       - ${CEVARR_ROOT:-~/cevarr}/plex:/config
       - ${CEVARR_ROOT:-~/cevarr}/downloads/movies:/media/movies:ro
       - ${CEVARR_ROOT:-~/cevarr}/downloads/tv:/media/tv:ro
+      - ${CEVARR_ROOT:-~/cevarr}/downloads/anime:/media/anime:ro
       - ${CEVARR_ROOT:-~/cevarr}/downloads/albums:/media/albums:ro
 
   # Optional: Navidrome music server at http://localhost:4533. It watches the folder and

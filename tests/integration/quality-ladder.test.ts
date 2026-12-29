@@ -156,7 +156,7 @@ describe("saving a quality profile without a change", () => {
   test("keeps every default profile as stored", async () => {
     const app = boot();
     const profiles = app.repository.listQualityProfiles();
-    expect(new Set(profiles.map((profile) => profile.mediaType)).size).toBe(5);
+    expect(new Set(profiles.map((profile) => profile.mediaType)).size).toBe(6);
     const before = profiles.map(({ id }) => app.stored(id));
     const saves = await Promise.all(profiles.map(async ({ id }) => app.save(id, formFields(await app.open(id)))));
     expect(saves.map((saved) => saved.status)).toEqual(profiles.map(() => 303));

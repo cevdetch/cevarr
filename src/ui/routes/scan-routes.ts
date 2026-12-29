@@ -4,8 +4,10 @@ import type { AnyElysia, Elysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../../core/logging";
 import type { MetadataProvider } from "../../core/metadata/types";
+import type { ModuleManifest } from "../../core/modules";
 import type { SettingsService } from "../../core/settings";
 import { createLibraryRepository } from "../../core/library/repository";
+import { ScanMatchElsewhereError } from "../../core/library/scan";
 import { redirectWithFlash } from "../flash";
 import { timezoneOf } from "../layout";
 import { errorPage, formValue, page } from "./responses";
@@ -17,6 +19,7 @@ export interface ScanRoutesDeps {
   readonly logger: Logger;
   readonly settings: SettingsService;
   readonly metadata: MetadataProvider;
+  readonly modules?: readonly ModuleManifest[];
 }
 
 export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia {
@@ -113,13 +116,20 @@ export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia 
       if (result === undefined) {
         return errorPage(deps, "Scan result not found", "That result no longer exists.", 404, undefined, "/scan");
       }
-      service.confirmResult({
-        resultId,
-        matchedProviderId: result.matchedProviderId,
-        matchedTitle: result.matchedTitle,
-        matchedYear: result.matchedYear,
-        matchedType: result.matchedType === "movie" ? "movie" : "series",
-      });
+      try {
+        service.confirmResult({
+          resultId,
+          matchedProviderId: result.matchedProviderId,
+          matchedTitle: result.matchedTitle,
+          matchedYear: result.matchedYear,
+          matchedType: result.matchedType === "movie" ? "movie" : "series",
+        });
+      } catch (error) {
+        if (error instanceof ScanMatchElsewhereError) {
+          return redirectWithFlash(`/scan/${String(sessionId)}`, { type: "error", message: error.message });
+        }
+        throw error;
+      }
       deps.logger.info("scan result confirmed", { resultId });
       return redirectWithFlash(`/scan/${String(sessionId)}`, {
         type: "success",

@@ -21,10 +21,10 @@ import type { ShellRoutesDeps } from "../routes";
 import { unmonitorTargets } from "../unmonitor-wanted";
 import { wantedReturn } from "../wanted-return";
 import { formValue, page } from "./responses";
-import { entryKey, entryName, wantedList, WANTED_PAGE_SIZE } from "./wanted-views";
+import { entryKey, entryName, WANTED_PAGE_SIZE, wantedList } from "./wanted-views";
 import type { WantedView } from "./wanted-views";
 
-const PAGE_ORDER: readonly LibraryModule[] = ["movies", "tv", "music", "ebooks", "audiobooks"];
+const PAGE_ORDER: readonly LibraryModule[] = ["movies", "tv", "anime", "music", "ebooks", "audiobooks"];
 
 function enabledModules({ modules }: ShellRoutesDeps): readonly LibraryModule[] {
   const active = new Set(activeLibraries(modules ?? []));

@@ -4,12 +4,15 @@ import type { MetadataProvider } from "../../core/metadata/types";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createScanService } from "../../core/library/scan";
 import { asString, badge, emptyState, escapeHtml, formatDateTime } from "../html";
-import { isLibraryModule, libraryFor, VIDEO_MODULES } from "../../core/libraries";
+import { activeLibraries, isLibraryModule, libraryFor, VIDEO_MODULES } from "../../core/libraries";
+import type { ModuleManifest } from "../../core/modules";
 
 export interface ScanPageOptions {
   readonly db: Database;
   readonly logger: Logger;
   readonly metadata: MetadataProvider;
+  /** The active modules; every video library is offered when they are not known. */
+  readonly modules?: readonly ModuleManifest[];
 }
 
 export function scanService(deps: ScanPageOptions): ReturnType<typeof createScanService> {
@@ -23,7 +26,9 @@ export function scanService(deps: ScanPageOptions): ReturnType<typeof createScan
 
 export function scanPage(deps: ScanPageOptions): string {
   const library = createLibraryRepository(deps.db);
-  const folders = VIDEO_MODULES.flatMap((module) =>
+  const active = activeLibraries(deps.modules);
+  const modules = VIDEO_MODULES.filter((module) => active.includes(module));
+  const folders = modules.flatMap((module) =>
     // eslint-disable-next-line eslint/prefer-object-spread -- Object.assign needed to satisfy oxc/no-map-spread
     library.findRootFolders(module).map((folder) => Object.assign({}, folder, { module })),
   );
@@ -42,9 +47,7 @@ export function scanPage(deps: ScanPageOptions): string {
                 Module
               </label>
               <select id="scan-module" name="module" class="form__control" required>
-                {VIDEO_MODULES.map((module) =>
-                  asString(<option value={module}>{libraryFor(module).longLabel}</option>),
-                )}
+                {modules.map((module) => asString(<option value={module}>{libraryFor(module).longLabel}</option>))}
               </select>
               <p class="form__hint">The chosen root folder must belong to this module.</p>
             </div>

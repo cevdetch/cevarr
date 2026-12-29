@@ -150,11 +150,12 @@ function mediaServersFor(
 export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   const { config, logger, db, version, publicDir } = deps;
 
-  // A fresh install has no config file yet. Mount every module so the setup
-  // flow works without a restart; the selected ids are written by /setup.
+  // A fresh install has no config file yet. Mount every module that setup
+  // selects by default, so that it works without a restart; the selected ids are
+  // written by /setup.
   const activeIds =
     config.modules.length === 0 && !existsSync(config.configPath)
-      ? ALL_MODULES.map((manifest) => manifest.id)
+      ? ALL_MODULES.filter((manifest) => manifest.offByDefault !== true).map((manifest) => manifest.id)
       : config.modules.filter((id) => config.modulesSetBy !== null || !FORMER_MODULE_IDS.includes(id));
   const appSettings = [...APP_SETTINGS, ...MEDIA_SERVER_SETTINGS];
   const registry = createModuleRegistry({
@@ -280,10 +281,15 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       availableModules: ALL_MODULES.map((manifest) => ({
         id: manifest.id,
         name: manifest.name,
+        offByDefault: manifest.offByDefault,
       })),
       currentModules: () => config.modules,
       modulesSetBy: config.modulesSetBy,
       suggestedProfiles: () => suggestedProfiles(config),
+      waitingModules: () => {
+        const chosen = config.modulesSetBy === null ? readModules(config.configPath) : [];
+        return ALL_MODULES.filter(({ id }) => chosen.includes(id) && !activeIds.includes(id)).map(({ name }) => name);
+      },
       writeModules: (modules) => {
         writeModules(config.configPath, modules);
       },

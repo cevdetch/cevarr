@@ -82,14 +82,15 @@ describe("runMigrations", () => {
       "core:25:book_work_titles",
       "core:26:drop_opensubtitles_key",
       "core:27:size_limits",
+      "core:28:anime_quality_profile",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(27);
+    expect(firstRun).toHaveLength(28);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(27);
+    expect(migrationCount(db)).toBe(28);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);
