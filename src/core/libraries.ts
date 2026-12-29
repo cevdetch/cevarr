@@ -253,6 +253,12 @@ export function libraryFor(module: LibraryModule): LibraryDefinition {
   return LIBRARIES[module];
 }
 
+/** The id of the module that owns the library; books have two. */
+export function owningModule(library: LibraryModule): string {
+  const { media } = LIBRARIES[library];
+  return media === "text" || media === "speech" ? "books" : library;
+}
+
 /** The form field that holds a library's download category. */
 export function categoryField(module: LibraryModule): string {
   return `category${module.charAt(0).toUpperCase()}${module.slice(1)}`;

@@ -2,7 +2,7 @@
 
 Self-hosted media automation that replaces the arr stack (Sonarr/Radarr/Lidarr) for a single admin.
 
-One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series, movies, music albums and books, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. It keeps Jellyfin, Emby, Plex and Audiobookshelf up to date, and an optional module downloads subtitles.
+One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series, movies, music albums and books, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. It keeps Jellyfin, Emby, Plex, Navidrome and Audiobookshelf up to date, and an optional module downloads subtitles.
 
 ## Stack
 
@@ -88,14 +88,14 @@ The line names two things:
 | `jellyfin`       | Movies, series and music    | http://localhost:8096      | `http://jellyfin:8096`    |
 | `emby`           | Movies, series and music    | http://localhost:8097      | `http://emby:8096`        |
 | `plex`           | Movies, series and music    | http://localhost:32400/web | `http://plex:32400`       |
-| `navidrome`      | Music                       | http://localhost:4533      | not connected yet         |
+| `navidrome`      | Music                       | http://localhost:4533      | `http://navidrome:4533`   |
 | `audiobookshelf` | Ebooks and audiobooks       | http://localhost:13378     | `http://audiobookshelf`   |
 
 - Without a module in the line you choose the modules in setup, which then shows the line that fits them. Settings → Modules shows it too.
 - Changing the modules in the line changes what Cevarr runs. A module left out disappears from Cevarr, and its data stays for when it comes back.
 - To run Cevarr with modules but without the services they bring, such as a qBittorrent you have already, name only services in `COMPOSE_PROFILES` and put the modules in `CEVARR_MODULES`. Subtitles for videos you already have, like Bazarr: `COMPOSE_PROFILES=jellyfin` and `CEVARR_MODULES=movies,tv,subtitles`. Subtitles need the movie or TV module, and a library scan takes in the videos.
 - Add the libraries `/media/movies`, `/media/tv` and `/media/albums` in Jellyfin, Emby or Plex.
-- Navidrome has its folder already and watches it. Cevarr does not tell it about new files yet.
+- Navidrome has its folder already, so there is no library to add.
 - Plex needs a token from https://plex.tv/claim on its first start. It lasts four minutes: add `PLEX_CLAIM=` with the token to `.env` right before starting, and remove it afterwards.
 - A service taken off the list keeps running until you stop it, for example with `docker compose stop jackett`.
 - Use `.env` and not `--profile`: Cevarr reads the line too.
@@ -370,7 +370,7 @@ A search sends the title, the year, the season of an episode, and the wanted lan
 
 ## Media servers
 
-Media servers lists the servers that show one of the active modules: Jellyfin, Emby and Plex for movies, series and music, Audiobookshelf for books. Each server has its own address, key and switch. Entering an address and a key, or signing in to Plex, switches it on; no restart is needed. A server that is switched off or not set up gets no requests, and its connection stays saved.
+Media servers lists the servers that show one of the active modules: Jellyfin, Emby and Plex for movies, series and music, Navidrome for music, Audiobookshelf for books. Each server has its own address, key and switch. Entering an address and a key, or signing in to Plex, switches it on; no restart is needed. A server that is switched off or not set up gets no requests, and its connection stays saved.
 
 Changes within five seconds share one scan. When a server does not answer, Cevarr tries again after a minute, then less often, up to once an hour; what is waiting is lost when Cevarr restarts.
 
@@ -393,6 +393,13 @@ Cevarr has Plex scan the folder of a video, track or subtitle as soon as it adds
 Signing in is the only time Cevarr contacts plex.tv. The token it gets has no end date and is valid for the whole account; Cevarr sends it only to the address you entered. To end its access, remove Cevarr in Plex under Settings → Authorized Devices.
 
 A file under a path that no Plex library has makes Plex scan all libraries.
+
+### Navidrome
+
+1. Sign in to Navidrome as an admin, open Players & API keys in the user menu and generate an API key for a player. Only the key of an admin may ask for a scan.
+2. In Cevarr, enter the address and the key under Media servers.
+
+Navidrome reads only what changed, in all its libraries at once. It ignores a request that comes during a scan, so Cevarr waits for the running one first. The API keys need a version of Navidrome that has them.
 
 ### Audiobookshelf
 

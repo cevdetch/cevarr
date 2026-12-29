@@ -2,11 +2,18 @@ import type { SettingDefinition, SettingsService } from "../settings";
 import { audiobookshelf } from "./audiobookshelf";
 import { emby } from "./emby";
 import { jellyfin } from "./jellyfin";
+import { navidrome } from "./navidrome";
 import { plex } from "./plex";
 import type { MediaServerAdapter, MediaServerConnection } from "./types";
 
 /** In the order the page shows them. */
-export const MEDIA_SERVERS: readonly MediaServerAdapter[] = [jellyfin, emby, plex, audiobookshelf];
+export const MEDIA_SERVERS: readonly MediaServerAdapter[] = [
+  jellyfin,
+  emby,
+  plex,
+  navidrome,
+  audiobookshelf,
+];
 
 /** Media servers that were modules once; a config file may still name them. */
 export const FORMER_MODULE_IDS: readonly string[] = [jellyfin.id, audiobookshelf.id];
