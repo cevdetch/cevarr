@@ -59,23 +59,31 @@ function optionalNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function mapEpisode(episode: unknown): TvdbEpisode | null {
+/** What TheTVDB calls the fields that have another name here. */
+const API_FIELDS = { episodeNumber: "number", title: "name", airDate: "aired" } as const;
+/** The cache holds episodes as they are named here. */
+const CACHE_FIELDS = { episodeNumber: "episodeNumber", title: "title", airDate: "airDate" } as const;
+
+function mapEpisode(episode: unknown, fields: typeof API_FIELDS | typeof CACHE_FIELDS): TvdbEpisode | null {
   if (!isObject(episode)) {
     return null;
   }
   const id = optionalNumber(episode.id);
   const seasonNumber = optionalNumber(episode.seasonNumber);
-  const episodeNumber = optionalNumber(episode.number);
+  const episodeNumber = optionalNumber(episode[fields.episodeNumber]);
   if (id === null || seasonNumber === null || episodeNumber === null) {
     return null;
   }
+  const absoluteNumber = optionalNumber(episode.absoluteNumber);
+  const title = episode[fields.title];
   return {
     id,
     seasonNumber,
     episodeNumber,
-    absoluteNumber: optionalNumber(episode.absoluteNumber),
-    title: typeof episode.name === "string" ? episode.name : "",
-    airDate: optionalString(episode.aired),
+    // Absolute numbers start at 1; anything lower says there is none.
+    absoluteNumber: absoluteNumber !== null && absoluteNumber > 0 ? absoluteNumber : null,
+    title: typeof title === "string" ? title : "",
+    airDate: optionalString(episode[fields.airDate]),
   };
 }
 
@@ -210,7 +218,7 @@ export function createTvdbClient(options: TvdbClientOptions): TvdbClient {
       }
       const episodes: TvdbEpisode[] = [];
       for (const entry of parsed) {
-        const episode = mapEpisode(entry);
+        const episode = mapEpisode(entry, CACHE_FIELDS);
         if (episode !== null) {
           episodes.push(episode);
         }
@@ -244,7 +252,7 @@ export function createTvdbClient(options: TvdbClientOptions): TvdbClient {
       const data = isObject(root.data) ? root.data : {};
       const rows = Array.isArray(data.episodes) ? data.episodes : [];
       for (const row of rows) {
-        const episode = mapEpisode(row);
+        const episode = mapEpisode(row, API_FIELDS);
         if (episode !== null) {
           episodes.push(episode);
         }

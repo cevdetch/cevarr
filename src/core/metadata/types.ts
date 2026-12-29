@@ -24,7 +24,6 @@ export interface SeasonDetails {
 export interface EpisodeDetails {
   readonly seasonNumber: number;
   readonly episodeNumber: number;
-  readonly absoluteNumber: number | null;
   readonly title: string;
   readonly airDate: string | null;
   /** In minutes, null when unknown. */

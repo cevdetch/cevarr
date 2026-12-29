@@ -200,6 +200,19 @@ describe("the link page", () => {
     expect(html.split(`name="episode" value="${String(app[expected])}"`)).toHaveLength(2);
   });
 
+  test("reads S01E12 as an absolute number, but not S02E12", async () => {
+    const app = await boot();
+    app.db.query("UPDATE episodes SET absolute_number = 12 WHERE id = ?").run(app.second);
+    const suggestedFor = async (name: string): Promise<unknown> => {
+      const file = app.addFile(app.show, name);
+      const { html } = await app.get(`/tv/${String(app.show)}/files/${String(file)}/episodes`);
+      return suggested(html);
+    };
+
+    expect(await suggestedFor("Harbour.S01E12.mkv")).toEqual([app.second]);
+    expect(await suggestedFor("Harbour.S02E12.mkv")).toEqual([]);
+  });
+
   test("answers 404 for another series' file, a movie and a missing id", async () => {
     const app = await boot();
     const other = app.addSeries("Other");

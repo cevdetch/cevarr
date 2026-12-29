@@ -198,6 +198,31 @@ function boot(options: { readonly tvdb?: TvdbClient; readonly downloadsService?:
   return { db: database.db, library, service, settings, metadata, downloads, releases };
 }
 
+type Library = ReturnType<typeof createLibraryRepository>;
+
+function addThrones(library: Library): number {
+  return library.upsertItem({
+    module: "tv",
+    type: "series",
+    title: "Game of Thrones",
+    sortTitle: "Game of Thrones",
+    year: 2011,
+    overview: "",
+    posterPath: "",
+    provider: "tmdb",
+    providerId: "1399",
+    monitor: true,
+    rootFolderId: null,
+    folderPath: "/data/media/tv/1399",
+  }).id;
+}
+
+function absoluteByTitle(library: Library, itemId: number): Record<string, number | null> {
+  return Object.fromEntries(
+    library.findEpisodesBySeries(itemId).map((episode) => [episode.title, episode.absoluteNumber]),
+  );
+}
+
 describe("tv episodes from TMDB", () => {
   test("refreshSeriesMetadata populates episodes, skipping specials", async () => {
     const { library, service } = boot();
@@ -257,6 +282,36 @@ describe("tv episodes from TMDB", () => {
     expect(byTitle.get("The Kingsroad")?.tvdbEpisodeId).toBe(203);
     expect(byTitle.get("The Kingsroad")?.tvdbEpisodeNumber).toBe(3);
     expect(byTitle.get("Two Dragons")?.tvdbEpisodeId).toBe(204);
+  });
+
+  test("a refresh fills in the absolute numbers of a stored series", async () => {
+    const counted = boot();
+    const itemId = addThrones(counted.library);
+    await counted.service.refreshSeriesMetadata(itemId);
+    expect(absoluteByTitle(counted.library, itemId)).toEqual({
+      "Winter Is Coming": 1,
+      "The Kingsroad": 2,
+      "Two Dragons": 3,
+    });
+  });
+
+  test("TheTVDB's absolute numbers win, and stay while it does not answer", async () => {
+    let answers = true;
+    const { library, service } = boot({
+      tvdb: {
+        configured: true,
+        getSeriesEpisodes: async (id) => (answers ? fakeTvdb.getSeriesEpisodes(id) : []),
+      },
+    });
+    const itemId = addThrones(library);
+    const fromTvdb = { "Winter Is Coming": 1, "The Kingsroad": 3, "Two Dragons": 4 };
+
+    await service.refreshSeriesMetadata(itemId);
+    expect(absoluteByTitle(library, itemId)).toEqual(fromTvdb);
+
+    answers = false;
+    await service.refreshSeriesMetadata(itemId);
+    expect(absoluteByTitle(library, itemId)).toEqual(fromTvdb);
   });
 
   test("manual grab translates the release to the mapped episode", async () => {
