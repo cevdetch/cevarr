@@ -10,6 +10,8 @@ export const MOST_OPEN_REQUESTS = 100;
 interface MemberSettingsOptions {
   readonly db: Database;
   readonly core: Pick<CoreSettings, "timezone" | "openRequests">;
+  /** Whether Jellyfin is connected; its users can become members then. */
+  readonly jellyfinOn: boolean;
   /** What was wrong with the last try to add a member, and the name typed there. */
   readonly attempt?: { readonly error: string; readonly values: Readonly<Record<string, string>> };
 }
@@ -71,11 +73,14 @@ function memberActions({ id, username, enabled, autoApprove }: Member): string {
 }
 
 function memberRow(member: Member, timezone: string): string {
-  const { username, createdAt, enabled, autoApprove } = member;
+  const { username, createdAt, enabled, autoApprove, jellyfinId } = member;
   return asString(
     <tr>
       <td class="table__break">
-        <strong>{escapeHtml(username)}</strong>
+        <div>
+          <strong>{escapeHtml(username)}</strong>
+          {jellyfinId === null ? undefined : <div class="text-muted">signs in with Jellyfin</div>}
+        </div>
       </td>
       <td>{badge(enabled ? "available" : "skipped", enabled ? "enabled" : "disabled")}</td>
       <td>{autoApprove ? "approved at once" : "wait for you"}</td>
@@ -143,13 +148,39 @@ function addForm(attempt: MemberSettingsOptions["attempt"], open: boolean): stri
   );
 }
 
+/** Nothing while Jellyfin has no part in signing in. */
+function jellyfinPart(members: readonly Member[], jellyfinOn: boolean): string {
+  if (jellyfinOn) {
+    return asString(
+      <p class="mt-4">
+        <a class="button" href="/settings/members/jellyfin">
+          Add from Jellyfin
+        </a>
+      </p>,
+    );
+  }
+  return members.some(({ jellyfinId }) => jellyfinId !== null)
+    ? asString(
+        <p class="form__error mt-4" role="alert">
+          Jellyfin is off or not set up, so members who sign in with it cannot. Connect it under Media servers, or give
+          them a password below.
+        </p>,
+      )
+    : "";
+}
+
 function newPasswordCard(members: readonly Member[]): string {
   return asString(
     <article class="card">
       <div class="section-head">
         <h2 class="card__title">New password for a member</h2>
       </div>
-      <p class="text-muted">For someone who lost theirs. It logs the member out on every device.</p>
+      <p class="text-muted">
+        For someone who lost theirs. It logs the member out on every device.
+        {members.some(({ jellyfinId }) => jellyfinId !== null)
+          ? " Who signed in with Jellyfin uses this password instead from then on."
+          : undefined}
+      </p>
       <form method="post" action="/settings/members/password" class="form mt-4">
         <div class="form__field">
           <label class="form__label" for="member-choice">
@@ -206,7 +237,7 @@ function requestLimitCard(openRequests: number): string {
   );
 }
 
-export function memberSettings({ db, core, attempt }: MemberSettingsOptions): string {
+export function memberSettings({ db, core, jellyfinOn, attempt }: MemberSettingsOptions): string {
   const members = listMembers(db);
   return asString(
     <>
@@ -220,6 +251,7 @@ export function memberSettings({ db, core, attempt }: MemberSettingsOptions): st
           what a member asks for at once, with the first folder and the usual quality profile, and without a limit.
         </p>
         {memberTable(members, core.timezone)}
+        {jellyfinPart(members, jellyfinOn)}
         {addForm(attempt, members.length === 0 || attempt !== undefined)}
       </article>
       {members.length === 0 ? undefined : requestLimitCard(core.openRequests)}

@@ -11,6 +11,8 @@ export interface MediaServerHttp {
   readonly json: (path: string, method?: "GET" | "POST") => Promise<unknown>;
   /** Posts the fields as a form, for a server that takes the key as one of them. */
   readonly submit: (path: string, form: Readonly<Record<string, string>>) => Promise<unknown>;
+  /** Posts JSON; resolves with any answer, also a refusal. */
+  readonly post: (path: string, body: Readonly<Record<string, string>>) => Promise<Response>;
   /** The error for an answer that another program must have given. */
   readonly foreign: () => MediaServerError;
   readonly refusal: (response: Response) => MediaServerError;
@@ -42,19 +44,19 @@ export function createMediaServerHttp(options: {
     return new MediaServerError(`${name} answered with HTTP ${String(status)}.`);
   }
 
-  async function request(
-    method: "GET" | "POST",
-    path: string,
-    form?: Readonly<Record<string, string>>,
-  ): Promise<Response> {
+  async function request(method: "GET" | "POST", path: string, body?: URLSearchParams | string): Promise<Response> {
     try {
       return await fetch(`${baseUrl}${path}`, {
         method,
-        headers: { ...authorization, Accept: "application/json" },
+        headers: {
+          ...authorization,
+          Accept: "application/json",
+          ...(typeof body === "string" ? { "Content-Type": "application/json" } : {}),
+        },
         // The key must not follow a redirect to another host.
         redirect: "manual",
         signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
-        ...(form === undefined ? {} : { body: new URLSearchParams(form) }),
+        ...(body === undefined ? {} : { body }),
       });
     } catch {
       throw new MediaServerError(`${name} could not be reached at that address.`);
@@ -66,7 +68,7 @@ export function createMediaServerHttp(options: {
     path: string,
     form?: Readonly<Record<string, string>>,
   ): Promise<Response> {
-    const response = await request(method, path, form);
+    const response = await request(method, path, form === undefined ? undefined : new URLSearchParams(form));
     if (!response.ok) {
       await response.body?.cancel();
       throw refusal(response);
@@ -84,6 +86,10 @@ export function createMediaServerHttp(options: {
 
   return {
     request,
+    async post(path, body): Promise<Response> {
+      const response = await request("POST", path, JSON.stringify(body));
+      return response;
+    },
     send,
     refusal,
     foreign,

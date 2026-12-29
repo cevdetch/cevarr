@@ -3,6 +3,7 @@ import type { AnyElysia, Elysia } from "elysia";
 import { changePassword, endSessions } from "../../core/auth/account";
 import type { Session } from "../../core/auth/auth";
 import { clientAddress } from "../../core/auth/client-address";
+import { findMember } from "../../core/auth/members";
 import { MIN_PASSWORD_LENGTH } from "../../core/auth/passwords";
 import { loginRateLimiter } from "../../core/auth/rate-limiter";
 import { requestSession } from "../../core/auth/request-session";
@@ -20,7 +21,8 @@ const ADMIN_ACCOUNT = "/settings?section=account";
 const MEMBER_ACCOUNT = { title: "Your account", active: "/account" } as const;
 
 function memberAccount(deps: SettingsRoutesDeps, { userId }: Session, rejection?: Rejection): Response {
-  const body = `${accountSettings(rejection?.error)}${phoneMessages(deps, userId)}`;
+  const signsInWithJellyfin = (findMember(deps.db, userId)?.jellyfinId ?? null) !== null;
+  const body = `${accountSettings(rejection?.error, signsInWithJellyfin)}${phoneMessages(deps, userId)}`;
   return memberPage(body, { ...MEMBER_ACCOUNT, settings: deps.settings, status: rejection?.status });
 }
 

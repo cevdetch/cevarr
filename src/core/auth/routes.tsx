@@ -8,6 +8,7 @@ import type { TrustedProxies } from "./client-address";
 import { MIN_PASSWORD_LENGTH } from "./passwords";
 import { loginRateLimiter } from "./rate-limiter";
 import { parseSessionId, setSessionCookies } from "./sessions";
+import { SignInUnavailableError } from "./sign-in";
 import { composeLineNote } from "../../ui/compose-line";
 import { authPage } from "../../ui/layout";
 import { asString, escapeHtml } from "../../ui/html";
@@ -36,6 +37,7 @@ export interface AuthRoutesDeps {
     username: string,
     password: string,
   ) => Promise<{ readonly sessionId: string; readonly csrfToken: string }>;
+  /** Rejects with a SignInUnavailableError when the password could not be checked. */
   readonly authenticate: (username: string, password: string) => Promise<string | null>;
   readonly createSession: (userId: string) => {
     readonly sessionId: string;
@@ -184,6 +186,41 @@ function credentialsForm(options: {
       </div>
     </form>,
   );
+}
+
+/** The account that signed in, or the page that says why there is none. */
+async function checkLogin(
+  deps: AuthRoutesDeps,
+  { username, password, address }: { readonly username: string; readonly password: string; readonly address: string },
+): Promise<{ readonly userId: string } | Response> {
+  function refuse(status: 401 | 503, error: string): Response {
+    return authPage({
+      title: "Log in",
+      kicker: "",
+      appName: deps.appName,
+      status,
+      body: credentialsForm({
+        action: "/login",
+        submitLabel: "Log in",
+        username,
+        autocomplete: "current-password",
+        error,
+      }),
+    });
+  }
+  try {
+    const userId = await deps.authenticate(username, password);
+    if (userId !== null) {
+      return { userId };
+    }
+  } catch (error) {
+    if (error instanceof SignInUnavailableError) {
+      return refuse(503, error.message);
+    }
+    throw error;
+  }
+  deps.logger.warn("login failed", { address });
+  return refuse(401, "Invalid username or password.");
 }
 
 export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
@@ -379,25 +416,12 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
           }),
         });
       }
-      const userId = await deps.authenticate(username, password);
-      if (userId === null) {
-        deps.logger.warn("login failed", { address });
-        return authPage({
-          title: "Log in",
-          kicker: "",
-          appName: deps.appName,
-          status: 401,
-          body: credentialsForm({
-            action: "/login",
-            submitLabel: "Log in",
-            username,
-            autocomplete: "current-password",
-            error: "Invalid username or password.",
-          }),
-        });
+      const checked = await checkLogin(deps, { username, password, address });
+      if (checked instanceof Response) {
+        return checked;
       }
       loginRateLimiter.clear(address);
-      return setSessionCookies(redirectTo("/"), request, deps.createSession(userId));
+      return setSessionCookies(redirectTo("/"), request, deps.createSession(checked.userId));
     })
     .post("/logout", ({ request }): Response => {
       const sessionId = parseSessionId(request.headers.get("cookie"));
