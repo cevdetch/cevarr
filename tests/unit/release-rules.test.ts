@@ -17,6 +17,8 @@ function placed(module: ProfileModule, name: string, extra: readonly string[] = 
     qualities: [...standard.qualities, ...added],
     createdAt: "",
     sizeLimits: [],
+    preferredGroups: [],
+    preferDualAudio: false,
     formatScores: [],
   };
   const quality = parseQualityFor(module, name);

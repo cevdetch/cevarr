@@ -1,10 +1,11 @@
-import type { RankedRelease, RankingOptions } from "./types";
+import type { ParsedRelease, RankedRelease, RankingOptions } from "./types";
 import type { Release } from "../indexers/types";
 import { audioStanding } from "./audio-standing";
 import { findQuality } from "./quality";
 import { qualityName } from "./known-qualities";
 import { parseReleaseFor, rulesFor } from "./rules";
 import { scoreCustomFormats } from "./formats";
+import { hasSeveralLanguages } from "./release-audio";
 import { NO_SIZE_LIMIT, sizeRefusal } from "./size-limits";
 
 const REASON_BLOCKLISTED = "Blocked";
@@ -26,21 +27,37 @@ function hdrStanding(preference: readonly string[], hdr: string | null): number 
   return standing(preference, hdr ?? "SDR");
 }
 
-/** Compares by the profile's HDR formats, then its codecs. */
+/** The name of a group can hold a hyphen, of which the parser reads only the end. */
+function groupStanding(preference: readonly string[], { releaseGroup, title }: ParsedRelease): number {
+  const own = releaseGroup?.toLowerCase();
+  const name = title.toLowerCase();
+  const index = preference.findIndex((group) => {
+    const wanted = group.toLowerCase();
+    return wanted === own || name.endsWith(`-${wanted}`);
+  });
+  return index === -1 ? preference.length : index;
+}
+
+/** Compares by dual audio, then by the profile's groups, its HDR formats and its codecs. */
 function comparePreferences(
   left: RankedRelease,
   right: RankedRelease,
-  { hdrPreference, codecPreference }: RankingOptions["profile"],
+  { preferDualAudio, preferredGroups, hdrPreference, codecPreference }: RankingOptions["profile"],
 ): number {
-  if (hdrPreference.length === 0 && codecPreference.length === 0) {
+  if (!preferDualAudio && [preferredGroups, hdrPreference, codecPreference].every((list) => list.length === 0)) {
     return 0;
   }
-  // A release that nobody seeds is not worth waiting for because of its codec.
+  // A release that nobody seeds is not worth waiting for because of its group or codec.
   const leftDead = left.release.seeders <= 0;
   if (leftDead !== right.release.seeders <= 0) {
     return leftDead ? 1 : -1;
   }
+  const dualAudio = preferDualAudio
+    ? Number(hasSeveralLanguages(right.parsed.audio)) - Number(hasSeveralLanguages(left.parsed.audio))
+    : 0;
   return (
+    dualAudio ||
+    groupStanding(preferredGroups, left.parsed) - groupStanding(preferredGroups, right.parsed) ||
     hdrStanding(hdrPreference, left.parsed.hdr) - hdrStanding(hdrPreference, right.parsed.hdr) ||
     standing(codecPreference, left.parsed.codec) - standing(codecPreference, right.parsed.codec)
   );

@@ -73,7 +73,9 @@ const SHORT_FORMS: Readonly<Record<string, string>> = {
   ZH: "zh",
 };
 
-const MULTI = /^(?:multi\d?|dual)$/iu;
+const MULTI = /^(?:multi\d?|dual|(?:dual|multi)audio)$/iu;
+/** Says the same wherever it stands, also in a name without a season or a year. */
+const DUAL_AUDIO = /(?<![\p{L}\d])(?:dual|multi)[ ._-]?audio(?![\p{L}\d])/iu;
 const DUBBED = /^(?:dub|dubbed|dublaj|dublajli)$/iu;
 const SUBTITLES = /^(?:e?subs?|subbed|subtitles?|softsubs?|hardsubs?|altyazi|altyazili)$/iu;
 /** Words that describe a release, next to which a language is a language and not part of a title. */
@@ -151,12 +153,17 @@ export function isShortLanguageForm(word: string): boolean {
   return Object.hasOwn(SHORT_FORMS, word);
 }
 
+/** "Multi-Subs" says nothing about the audio. */
+function saysMulti(word: string, next = ""): boolean {
+  return MULTI.test(word) && !SUBTITLES.test(next);
+}
+
 /** Reads the audio languages a release title names. */
 export function readReleaseAudio(title: string): ReleaseAudio {
   const words = withoutAccents(behindTitle(title) ?? "").match(/[\p{L}\p{N}]+/gu) ?? [];
   const subtitles = subtitleLanguages(words);
   const languages = new Set<string>();
-  let multi = false;
+  let multi = DUAL_AUDIO.test(title);
   let dubbed = false;
   for (const [index, word] of words.entries()) {
     const next = words[index + 1];
@@ -170,10 +177,15 @@ export function readReleaseAudio(title: string): ReleaseAudio {
       // "German.DL" is German and the original; "WEB-DL" is something else.
       multi ||= /^(?:dl|ml)$/iu.test(next ?? "");
     }
-    multi ||= MULTI.test(word);
+    multi ||= saysMulti(word, next);
     dubbed ||= DUBBED.test(word);
   }
   return { languages: [...languages], multi, dubbed: dubbed && languages.size === 0 && !multi };
+}
+
+/** Whether there is more to hear than one language. */
+export function hasSeveralLanguages({ languages, multi }: ReleaseAudio): boolean {
+  return multi || languages.length > 1;
 }
 
 /** The languages for a page, such as "French, English, Multi"; null when none is named. */

@@ -125,6 +125,8 @@ export function defaultProfileFor(module: LibraryModule): QualityProfile {
     ...LIBRARIES[module].defaultQualityProfile,
     createdAt: new Date().toISOString(),
     sizeLimits: [],
+    preferredGroups: [],
+    preferDualAudio: false,
     formatScores: [],
   };
 }

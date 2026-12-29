@@ -35,6 +35,10 @@ export interface QualityProfile {
   readonly qualities: readonly Quality[];
   readonly codecPreference: readonly string[];
   readonly hdrPreference: readonly string[];
+  /** Release groups, best first. */
+  readonly preferredGroups: readonly string[];
+  /** Whether more than one audio language is better than one. */
+  readonly preferDualAudio: boolean;
   /** Audio languages, best first; ones that are not listed are not taken. Empty takes any. */
   readonly languages: readonly string[];
   // Index into qualities at which the cutoff sits.
@@ -93,6 +97,8 @@ export interface CreateQualityProfileInput {
   readonly qualities: readonly Quality[];
   readonly codecPreference: readonly string[];
   readonly hdrPreference: readonly string[];
+  readonly preferredGroups?: readonly string[];
+  readonly preferDualAudio?: boolean;
   readonly languages: readonly string[];
   readonly cutoff: number;
   readonly qualityDelays?: readonly number[];
@@ -104,6 +110,8 @@ export interface UpdateQualityProfileInput {
   readonly qualities?: readonly Quality[];
   readonly codecPreference?: readonly string[];
   readonly hdrPreference?: readonly string[];
+  readonly preferredGroups?: readonly string[];
+  readonly preferDualAudio?: boolean;
   readonly languages?: readonly string[];
   readonly cutoff?: number;
   readonly qualityDelays?: readonly number[];

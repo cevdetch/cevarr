@@ -312,6 +312,39 @@ function onlyHdr(format: string): ReturnType<typeof defaultMovieProfile> {
   return { ...defaultMovieProfile(), codecPreference: [], hdrPreference: [format] };
 }
 
+describe("group and dual audio preferences", () => {
+  const anime = defaultProfileFor("anime");
+  const first = "[Alpha] Show - 12 (1080p) [x264]";
+  const second = "[Beta-Subs] Show - 12 (1080p) [HEVC]";
+  const dual = "[Gamma] Show - 12 (1080p) [x264] [Dual Audio]";
+
+  test("groups decide in order, whatever their capitals, before the codec", () => {
+    const found = [release(second, { seeders: 90 }), release(dual, { seeders: 50 }), release(first)];
+    expect(order({ ...anime, preferredGroups: ["ALPHA", "beta-subs"] }, ...found)).toEqual([first, second, dual]);
+    expect(order(anime, ...found)).toEqual([second, dual, first]);
+  });
+
+  test("dual audio comes before the groups, and only when asked for", () => {
+    const profile = { ...anime, preferredGroups: ["Alpha"] };
+    expect(order(profile, release(dual), release(first))).toEqual([first, dual]);
+    expect(order({ ...profile, preferDualAudio: true }, release(first), release(dual))).toEqual([dual, first]);
+  });
+
+  test("a group with a hyphen in its name is found at the end", () => {
+    const other = "Movie.2023.2160p.WEB-DL.x265-Z0N3";
+    const wanted = "Movie.2023.2160p.WEB-DL.x265-D-Z0N3";
+    const profile = { ...defaultMovieProfile(), preferredGroups: ["D-Z0N3"] };
+    expect(order(profile, release(other, { seeders: 90 }), release(wanted))).toEqual([wanted, other]);
+  });
+
+  test("never outrank a better quality, and do not lift a release that nobody seeds", () => {
+    const profile = { ...anime, preferredGroups: ["Alpha"], preferDualAudio: true };
+    const disc = "[Delta] Show - 12 (BD 1080p)";
+    expect(order(profile, release(first), release(dual), release(disc))).toEqual([disc, dual, first]);
+    expect(order(profile, release(dual, { seeders: 0 }), release(second))).toEqual([second, dual]);
+  });
+});
+
 describe("HDR and codec preferences", () => {
   const plain = "Movie.2023.2160p.WEB-DL.x264-A";
   const hevc = "Movie.2023.2160p.WEB-DL.x265-B";
