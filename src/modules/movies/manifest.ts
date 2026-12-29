@@ -1,6 +1,7 @@
 import type { ModuleManifest } from "../../core/modules";
 import { createJobHandlers, refreshLibrary } from "../../core/job-handlers";
 import { LIBRARIES } from "../../core/libraries";
+import { movieRequests } from "../../core/requests/tmdb-source";
 import { radarr } from "./radarr";
 import { moviesRoutes } from "./routes";
 import { createMovieService } from "./service";
@@ -15,6 +16,7 @@ export const moviesModule: ModuleManifest = {
   refreshItem: async (context, itemId): Promise<void> => {
     await createMovieService(context).refreshMovieMetadata(itemId);
   },
+  requests: movieRequests,
   oldApp: radarr,
   nav: [{ href: "/movies", label: "Movies" }],
   jobs: [

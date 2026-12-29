@@ -92,14 +92,15 @@ describe("runMigrations", () => {
       "core:35:download_client_types",
       "core:36:user_roles",
       "core:37:disabled_accounts",
+      "core:38:requests",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(37);
+    expect(firstRun).toHaveLength(38);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(37);
+    expect(migrationCount(db)).toBe(38);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);

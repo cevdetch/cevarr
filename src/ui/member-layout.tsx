@@ -3,15 +3,22 @@ import type { SettingsService } from "../core/settings";
 import { asString, escapeHtml } from "./html";
 import { documentPage, logoutButton, themeToggle } from "./layout";
 
+const MEMBER_NAV = [
+  { href: "/requests", label: "Requests" },
+  { href: "/account", label: "Account" },
+] as const;
+
 export interface MemberPageOptions {
   readonly title: string;
+  /** The entry of the navigation the page belongs to. */
+  readonly active: (typeof MEMBER_NAV)[number]["href"];
   readonly settings: SettingsService;
   readonly status?: number;
 }
 
 /** A page for members: no library navigation, search or settings, which they cannot open. */
 export function memberPage(body: string, options: MemberPageOptions): Response {
-  const { title, settings, status } = options;
+  const { title, active, settings, status } = options;
   const { appName } = readCoreSettings(settings);
   const bodyHtml = asString(
     <div class="member-shell">
@@ -20,6 +27,15 @@ export function memberPage(body: string, options: MemberPageOptions): Response {
           <span class="brand__mark" aria-hidden="true"></span>
           <span class="brand__name">{escapeHtml(appName)}</span>
         </a>
+        <nav class="member-nav" aria-label="Main">
+          {MEMBER_NAV.map(({ href, label }) =>
+            asString(
+              <a class="member-nav__link" href={href} aria-current={href === active ? "page" : undefined}>
+                {label}
+              </a>,
+            ),
+          ).join("")}
+        </nav>
         <div class="topbar__actions">
           {themeToggle()}
           {logoutButton()}

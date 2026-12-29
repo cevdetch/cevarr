@@ -141,6 +141,16 @@ describe("musicbrainz client", () => {
     expect(urls[1]).toContain("release-group-status=website-default&limit=100&offset=1");
   });
 
+  test("searches albums by title, by artist and by both in one request", async () => {
+    const { client, urls } = setup([json({ "release-groups": [{ ...group("g1"), "artist-credit": credit }] })]);
+    const albums = await client.searchAlbums("Live OR (Dead)");
+    expect(albums.map(({ id, artistCredit }) => [id, artistCredit])).toEqual([["g1", "One & Two"]]);
+    expect(new URL(urls[0] ?? "").searchParams.get("query")).toBe(
+      String.raw`primarytype:(album OR ep) AND ((artist:"live or \(dead\)" AND NOT secondarytype:*)^4 OR ` +
+        String.raw`releasegroup:"live or \(dead\)" OR (releasegroup:(live or \(dead\)) AND artist:(live or \(dead\))))`,
+    );
+  });
+
   test("joins the artist credit of a release group", async () => {
     const { client } = setup([json({ ...group("g1"), "artist-credit": credit })]);
     const result = await client.getReleaseGroup("g1");

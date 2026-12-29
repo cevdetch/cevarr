@@ -426,6 +426,36 @@
     margin-left: auto;
   }
 
+  .member-nav {
+    display: flex;
+    gap: var(--space-1);
+  }
+
+  .member-nav__link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 var(--space-3);
+    color: var(--color-text-muted);
+    text-decoration: none;
+    border-radius: var(--radius-sm);
+  }
+
+  .member-nav__link:hover,
+  .member-nav__link[aria-current="page"] {
+    color: var(--color-text);
+    background: var(--color-raised);
+  }
+
+  /* Enough of a description to tell two titles apart. */
+  .member-overview {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+
   .topbar {
     grid-area: topbar;
     position: sticky;

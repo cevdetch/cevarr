@@ -1,13 +1,12 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { AnyElysia, Elysia } from "elysia";
 import { changePassword, endSessions } from "../../core/auth/account";
-import { createAuthService } from "../../core/auth/auth";
 import type { Session } from "../../core/auth/auth";
 import { clientAddress } from "../../core/auth/client-address";
-import { MEMBER_HOME } from "../../core/auth/member-access";
 import { MIN_PASSWORD_LENGTH } from "../../core/auth/passwords";
 import { loginRateLimiter } from "../../core/auth/rate-limiter";
-import { parseSessionId, setSessionCookies } from "../../core/auth/sessions";
+import { requestSession } from "../../core/auth/request-session";
+import { setSessionCookies } from "../../core/auth/sessions";
 import { redirectTo } from "../../core/errors";
 import { redirectWithFlash } from "../flash";
 import { memberPage } from "../member-layout";
@@ -17,6 +16,7 @@ import { settingsPage } from "./settings";
 import type { SettingsRoutesDeps } from "./settings-routes";
 
 const ADMIN_ACCOUNT = "/settings?section=account";
+const MEMBER_ACCOUNT = { title: "Your account", active: "/account" } as const;
 
 interface Rejection {
   readonly status: 400 | 429;
@@ -25,7 +25,7 @@ interface Rejection {
 
 function rejected(deps: SettingsRoutesDeps, session: Session, { status, error }: Rejection): Response {
   if (session.role !== "admin") {
-    return memberPage(accountSettings(error), { title: "Your account", settings: deps.settings, status });
+    return memberPage(accountSettings(error), { ...MEMBER_ACCOUNT, settings: deps.settings, status });
   }
   const body = settingsPage({
     section: "account",
@@ -40,15 +40,11 @@ function rejected(deps: SettingsRoutesDeps, session: Session, { status, error }:
 }
 
 export function withAccountRoutes(app: AnyElysia, deps: SettingsRoutesDeps): AnyElysia {
-  const auth = createAuthService();
-  const sessionOf = (request: Request): Session | null => {
-    const sessionId = parseSessionId(request.headers.get("cookie"));
-    return sessionId === undefined ? null : auth.getSession(deps.db, sessionId);
-  };
+  const sessionOf = (request: Request): Session | null => requestSession(deps.db, request);
   return (app as Elysia)
     .get("/account", ({ request }): Response =>
       sessionOf(request)?.role === "member"
-        ? memberPage(accountSettings(), { title: "Your account", settings: deps.settings })
+        ? memberPage(accountSettings(), { ...MEMBER_ACCOUNT, settings: deps.settings })
         : redirectTo(ADMIN_ACCOUNT),
     )
     .post("/account/password", async ({ request, server }): Promise<Response> => {
@@ -78,7 +74,7 @@ export function withAccountRoutes(app: AnyElysia, deps: SettingsRoutesDeps): Any
       }
       loginRateLimiter.clear(address);
       deps.logger.info("password changed", {});
-      const response = redirectWithFlash(session.role === "admin" ? ADMIN_ACCOUNT : MEMBER_HOME, {
+      const response = redirectWithFlash(session.role === "admin" ? ADMIN_ACCOUNT : "/account", {
         type: "success",
         message: "Password changed. Every other device is logged out.",
       });

@@ -50,6 +50,7 @@ import type { JobDefinition } from "./core/modules";
 import { goneFilesJob } from "./core/library/gone-files";
 import { createItemRefresh } from "./core/library/refresh-item";
 import { createScanners } from "./core/library/scan/scanner";
+import { createRequestSources } from "./core/requests/sources";
 import { createRestore } from "./core/restore";
 import { ALL_MODULES } from "./modules";
 import { mediaServerRoutes } from "./ui/routes/media-server-routes";
@@ -391,6 +392,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       search: moduleContext,
       refreshItem: createItemRefresh(registry.modules, moduleContext),
       scanners: createScanners(registry.modules, moduleContext),
+      requestSources: createRequestSources(registry.modules, moduleContext),
       publish: eventBus.publish,
       backups: createBackups({ db, config }),
       restore: createRestore({ db, config, moduleIds }),

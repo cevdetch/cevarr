@@ -5,6 +5,7 @@ import type { Member } from "../../core/auth/members";
 import { MIN_PASSWORD_LENGTH } from "../../core/auth/passwords";
 import { redirectWithFlash } from "../flash";
 import type { FlashType } from "../flash";
+import { MOST_OPEN_REQUESTS } from "./member-settings";
 import { formValue } from "./responses";
 import { rejectedAdd } from "./settings-routes";
 import type { SettingsRoutesDeps } from "./settings-routes";
@@ -51,6 +52,15 @@ export function withMemberRoutes(app: AnyElysia, deps: SettingsRoutesDeps): AnyE
       }
       logger.info("member added", { username });
       return back("success", `${username} can sign in now.`);
+    })
+    .post("/settings/members/requests", async ({ request }): Promise<Response> => {
+      const form = await request.formData();
+      const limit = Number(formValue(form, "openRequests"));
+      if (!Number.isInteger(limit) || limit < 1 || limit > MOST_OPEN_REQUESTS) {
+        return back("error", `Enter a number from 1 to ${String(MOST_OPEN_REQUESTS)}. The limit is unchanged.`);
+      }
+      deps.settings.set("requests.openLimit", String(limit));
+      return back("success", `A member can have ${String(limit)} open requests.`);
     })
     .post("/settings/members/password", async ({ request }): Promise<Response> => {
       const form = await request.formData();

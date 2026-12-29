@@ -1849,7 +1849,7 @@ function settingsSection(options: {
     case "members": {
       return memberSettings({
         db: options.db,
-        timezone: readCoreSettings(options.settings).timezone,
+        core: readCoreSettings(options.settings),
         attempt: options.attempt,
       });
     }
