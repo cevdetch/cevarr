@@ -59,16 +59,7 @@
         "allowForKnownSafeCalls": [
           {
             "from": "package",
-            "name": [
-              "test",
-              "it",
-              "describe",
-              "suite",
-              "before",
-              "after",
-              "beforeEach",
-              "afterEach"
-            ],
+            "name": ["test", "it", "describe", "suite", "before", "after", "beforeEach", "afterEach"],
             "package": "node:test"
           }
         ]

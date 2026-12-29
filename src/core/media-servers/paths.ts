@@ -42,11 +42,7 @@ export function changedFolders(
 }
 
 /** The item whose path, named by `key`, is `path` or holds it; the longest one first. */
-function holding(
-  items: readonly MediaServerItem[],
-  path: string,
-  key: "path" | "relPath",
-): readonly MediaServerItem[] {
+function holding(items: readonly MediaServerItem[], path: string, key: "path" | "relPath"): readonly MediaServerItem[] {
   const found = items.filter((item) => item[key] === path || isBelow(item[key], path));
   const longest = Math.max(...found.map((item) => item[key].length));
   return found.filter((item) => item[key].length === longest);

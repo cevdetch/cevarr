@@ -83,9 +83,7 @@ export function linkRoutes(context: TvDeps): AnyElysia {
         message: `${file.relativePath} does not need to be linked.`,
       });
     }
-    const filled = new Set(
-      files.filter((row) => row.id !== file.id).flatMap((row) => episodesOf(row)),
-    );
+    const filled = new Set(files.filter((row) => row.id !== file.id).flatMap((row) => episodesOf(row)));
     return { itemId: item.id, title: item.title, item, file, links, current, filled };
   }
 
@@ -126,12 +124,10 @@ export function linkRoutes(context: TvDeps): AnyElysia {
       }),
     );
     const others = all.filter((episode) => !likely.has(episode.id));
-    const seasons = [...new Set(others.map((episode) => episode.seasonNumber))].map(
-      (seasonNumber) => ({
-        seasonNumber,
-        episodes: others.filter((episode) => episode.seasonNumber === seasonNumber),
-      }),
-    );
+    const seasons = [...new Set(others.map((episode) => episode.seasonNumber))].map((seasonNumber) => ({
+      seasonNumber,
+      episodes: others.filter((episode) => episode.seasonNumber === seasonNumber),
+    }));
     const body = linkEpisodesPage({
       itemId: found.itemId,
       file: found.file,
@@ -145,10 +141,7 @@ export function linkRoutes(context: TvDeps): AnyElysia {
       shellPage(body, {
         title: hasChoice(found) ? "Change episodes" : "Link to episodes",
         active: "/tv",
-        crumb: [
-          { href: libraryFor("tv").basePath, label: libraryFor("tv").longLabel },
-          itemCrumb("tv", found.item),
-        ],
+        crumb: [{ href: libraryFor("tv").basePath, label: libraryFor("tv").longLabel }, itemCrumb("tv", found.item)],
         settings: context.settings,
       }),
       {
@@ -216,15 +209,11 @@ export function linkRoutes(context: TvDeps): AnyElysia {
     const seasonId = first === undefined ? null : library.findSeasonOfEpisode(itemId, first);
     const done = previous === undefined ? "Linked" : "Changed";
     return redirectWithFlash(
-      first === undefined || seasonId === null
-        ? `/tv/${String(itemId)}`
-        : episodeHref(itemId, seasonId, first),
+      first === undefined || seasonId === null ? `/tv/${String(itemId)}` : episodeHref(itemId, seasonId, first),
       {
         type: "success",
         message:
-          first === undefined
-            ? `${file.relativePath} holds no episode.`
-            : `${done} ${file.relativePath} to ${codes}.`,
+          first === undefined ? `${file.relativePath} holds no episode.` : `${done} ${file.relativePath} to ${codes}.`,
         ...undoAction(token),
       },
     );

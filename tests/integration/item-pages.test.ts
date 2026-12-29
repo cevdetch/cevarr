@@ -208,10 +208,7 @@ describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) =
     const question = await get(address);
     const asked = await question.text();
     expect(asked).toMatch(/<h2 class="card__title visually-hidden">\s*One\s*<\/h2>/u);
-    expect(breadcrumbs(asked).map(([href]) => href)).toEqual([
-      basePath,
-      `${basePath}/${String(id)}`,
-    ]);
+    expect(breadcrumbs(asked).map(([href]) => href)).toEqual([basePath, `${basePath}/${String(id)}`]);
     expect(asked).toContain(REMOVES[module]);
     expect(asked).not.toContain("database");
     expect(context.library.findItemById(id)).not.toBeNull();
@@ -265,9 +262,7 @@ describe.each(["movies", "tv", "music"] as const)("item pages of %s", (module) =
 
     const told = [withoutClient, unreachable, twice];
     expect(told.map(({ status }) => status)).toEqual([303, 303, 303]);
-    const flashes = told.map((response) =>
-      decodeURIComponent(response.headers.get("set-cookie") ?? ""),
-    );
+    const flashes = told.map((response) => decodeURIComponent(response.headers.get("set-cookie") ?? ""));
     expect(flashes[0]).toContain('"label":"Open download clients"');
     expect(flashes[1]).toContain('"label":"Open download clients"');
     expect(flashes[2]).toContain("is already in the queue. Nothing was sent twice.");
@@ -391,14 +386,10 @@ async function searchPage(
   const html = await answer.text();
   return {
     html,
-    chips: [
-      ...html.matchAll(
-        /data-language="(?<key>[^"]*)"[^>]*>(?<label>[^<]*)<span[^>]*>(?<count>\d+)/gu,
-      ),
-    ].map(({ groups }) => `${groups?.key}: ${groups?.label?.trim()} ${groups?.count}`),
-    rows: [...html.matchAll(/<tr data-languages="(?<keys>[^"]*)"/gu)].map(
-      ({ groups }) => groups?.keys ?? "",
+    chips: [...html.matchAll(/data-language="(?<key>[^"]*)"[^>]*>(?<label>[^<]*)<span[^>]*>(?<count>\d+)/gu)].map(
+      ({ groups }) => `${groups?.key}: ${groups?.label?.trim()} ${groups?.count}`,
     ),
+    rows: [...html.matchAll(/<tr data-languages="(?<keys>[^"]*)"/gu)].map(({ groups }) => groups?.keys ?? ""),
   };
 }
 
@@ -457,12 +448,7 @@ describe("language filter of the manual search", () => {
   test("offers the languages of the profile in its order", async () => {
     const { chips, rows, html } = await searchPage("movies", "?query=film");
 
-    expect(chips).toEqual([
-      ": All 4",
-      "tr: Turkish 2",
-      "original: Original (English) 2",
-      "other: Other languages 1",
-    ]);
+    expect(chips).toEqual([": All 4", "tr: Turkish 2", "original: Original (English) 2", "other: Other languages 1"]);
     expect(rows.toSorted()).toEqual(["original", "other", "tr", "tr original"]);
     expect(html).toContain("Multi · may include Turkish");
   });
@@ -506,21 +492,12 @@ describe("manual search with a failing or slow indexer", () => {
   async function searched(
     failed: readonly string[],
     found: readonly (typeof release)[],
-    {
-      pending = [],
-      again = false,
-    }: { readonly pending?: readonly string[]; readonly again?: boolean } = {},
+    { pending = [], again = false }: { readonly pending?: readonly string[]; readonly again?: boolean } = {},
   ): Promise<string> {
     const { context, add, get } = boot("movies");
     Object.assign(context.indexers, {
       select: () => [{ name: "<One>" }, { name: "Two" }],
-      search: async ({
-        onFailure,
-        onPending,
-      }: {
-        readonly onFailure?: Report;
-        readonly onPending?: Report;
-      }) => {
+      search: async ({ onFailure, onPending }: { readonly onFailure?: Report; readonly onPending?: Report }) => {
         for (const name of failed) {
           onFailure?.({ name });
         }

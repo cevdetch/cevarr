@@ -30,9 +30,7 @@ function byline(hit: BookHit): string {
   const more = hit.authors.length - MOST_NAMES;
   const listed = hit.authors.slice(0, MOST_NAMES).map(({ name }) => name);
   const names = [...listed, ...(more > 0 ? [`${String(more)} more`] : [])].join(", ");
-  return [names, hit.year === null ? "" : String(hit.year)]
-    .filter((part) => part !== "")
-    .join(" · ");
+  return [names, hit.year === null ? "" : String(hit.year)].filter((part) => part !== "").join(" · ");
 }
 
 function hitRow({ hit, bookId }: SearchHit): string {
@@ -114,14 +112,7 @@ export function bookSearchPage(options: {
           <label class="form__label" for="query">
             Title or author
           </label>
-          <input
-            id="query"
-            name="query"
-            type="search"
-            class="form__control"
-            value={escapeHtml(query)}
-            required
-          />
+          <input id="query" name="query" type="search" class="form__control" value={escapeHtml(query)} required />
         </div>
         <div class="form__actions">
           <button type="submit" class="button button--primary">
@@ -160,9 +151,7 @@ export function chosenBookPage(
   book: ChosenBook,
   { language, ...state }: FormState & { readonly language: LanguageFields },
 ): string {
-  const facts = [book.author, book.year === null ? "" : String(book.year), book.series].filter(
-    (part) => part !== "",
-  );
+  const facts = [book.author, book.year === null ? "" : String(book.year), book.series].filter((part) => part !== "");
   return asString(
     <article class="card">
       {cover(book.coverId, "cover")}
@@ -211,9 +200,7 @@ export function manualBookPage(fields: ManualFields, state: FormState): string {
           choices: languageOptions("Choose a language"),
           selected: fields.language,
           hint:
-            fields.language === ""
-              ? "Choose one."
-              : `Releases in ${languageLabel(fields.language)} are looked for.`,
+            fields.language === "" ? "Choose one." : `Releases in ${languageLabel(fields.language)} are looked for.`,
         })}
         {textField({ name: "series", label: "Series (optional)", value: fields.series })}
         {textField({ name: "position", label: "Number in the series", value: fields.position })}

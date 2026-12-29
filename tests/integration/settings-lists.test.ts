@@ -153,9 +153,7 @@ describe("settings lists with an add form", () => {
 
     const page = await html(app, "/settings?section=download-clients");
 
-    expect(page.indexOf("Add a download client")).toBeLessThan(
-      page.indexOf("/settings/download-clients/auto-import"),
-    );
+    expect(page.indexOf("Add a download client")).toBeLessThan(page.indexOf("/settings/download-clients/auto-import"));
   });
 
   test.each([
@@ -189,28 +187,23 @@ describe("settings lists with an add form", () => {
       label: "Add a root folder",
       message: "Choose a module and enter an absolute path.",
     },
-  ])(
-    "shows $action again with the form open and filled",
-    async ({ action, fields, label, message }) => {
-      const { app } = shellApp();
+  ])("shows $action again with the form open and filled", async ({ action, fields, label, message }) => {
+    const { app } = shellApp();
 
-      const response = await postForm(app, action, fields);
-      const page = await response.text();
+    const response = await postForm(app, action, fields);
+    const page = await response.text();
 
-      expect(response.status).toBe(400);
-      expect(page).toContain(addOpen(label));
-      expect(page).toContain(message);
-      expect(page).toContain('value="&quot;&gt;&lt;b&gt;x"');
-      expect(page).not.toContain('"><b>x');
-    },
-  );
+    expect(response.status).toBe(400);
+    expect(page).toContain(addOpen(label));
+    expect(page).toContain(message);
+    expect(page).toContain('value="&quot;&gt;&lt;b&gt;x"');
+    expect(page).not.toContain('"><b>x');
+  });
 
   test("shows when an indexer was last tested", async () => {
     const { app, db } = shellApp();
     await postForm(app, "/settings/indexers", INDEXER);
-    db.prepare("UPDATE indexers SET last_test_ok = 1, last_tested_at = ?").run(
-      "2026-03-04T05:06:00.000Z",
-    );
+    db.prepare("UPDATE indexers SET last_test_ok = 1, last_tested_at = ?").run("2026-03-04T05:06:00.000Z");
 
     const page = await html(app, "/settings?section=indexers");
 
@@ -256,9 +249,7 @@ describe("enable and disable from the list", () => {
 
     expect(undone.status).toBe(303);
     expect(enabled()).toBe(true);
-    expect(decodeURIComponent(undone.headers.get("set-cookie") ?? "").toLowerCase()).toContain(
-      noun,
-    );
+    expect(decodeURIComponent(undone.headers.get("set-cookie") ?? "").toLowerCase()).toContain(noun);
   });
 
   test("keeps the API key of an indexer through disabling and undo", async () => {
@@ -336,8 +327,7 @@ describe("the trail above a page below settings", () => {
     const profile = db.query<{ id: number }, []>("SELECT id FROM quality_profiles LIMIT 1").get();
     const format = db.query<{ id: number }, []>("SELECT id FROM custom_formats LIMIT 1").get();
 
-    const trail = async (path: string): Promise<[string, string][]> =>
-      breadcrumbs(await html(app, path));
+    const trail = async (path: string): Promise<[string, string][]> => breadcrumbs(await html(app, path));
 
     expect(await trail("/settings/indexers/1/edit")).toEqual(settingsTrail("indexers", "Indexers"));
     expect(await trail("/settings/download-clients/1/edit")).toEqual(

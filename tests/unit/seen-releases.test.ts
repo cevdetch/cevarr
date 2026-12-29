@@ -24,36 +24,12 @@ describe("seen releases", () => {
       .prepare(
         `INSERT INTO indexers (id, name, url, api_key, enabled, priority, media_scope, rate_limit_ms, consecutive_failures, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(
-        1,
-        "Indexer 1",
-        "http://1",
-        null,
-        1,
-        1,
-        "tv",
-        0,
-        0,
-        new Date().toISOString(),
-        new Date().toISOString(),
-      );
+      .run(1, "Indexer 1", "http://1", null, 1, 1, "tv", 0, 0, new Date().toISOString(), new Date().toISOString());
     database.db
       .prepare(
         `INSERT INTO indexers (id, name, url, api_key, enabled, priority, media_scope, rate_limit_ms, consecutive_failures, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(
-        2,
-        "Indexer 2",
-        "http://2",
-        null,
-        1,
-        1,
-        "tv",
-        0,
-        0,
-        new Date().toISOString(),
-        new Date().toISOString(),
-      );
+      .run(2, "Indexer 2", "http://2", null, 1, 1, "tv", 0, 0, new Date().toISOString(), new Date().toISOString());
 
     expect(seen.has(1, "guid-a")).toBe(false);
     seen.mark(1, "guid-a");
@@ -78,19 +54,7 @@ describe("seen releases", () => {
       .prepare(
         `INSERT INTO indexers (id, name, url, api_key, enabled, priority, media_scope, rate_limit_ms, consecutive_failures, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(
-        1,
-        "Indexer 1",
-        "http://1",
-        null,
-        1,
-        1,
-        "tv",
-        0,
-        0,
-        new Date().toISOString(),
-        new Date().toISOString(),
-      );
+      .run(1, "Indexer 1", "http://1", null, 1, 1, "tv", 0, 0, new Date().toISOString(), new Date().toISOString());
 
     const old = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString();
     const now = new Date().toISOString();

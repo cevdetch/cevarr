@@ -154,9 +154,7 @@ function episodePlacement(
   const isRun =
     linked.length > 1 &&
     linked.every(
-      (episode, index) =>
-        episode.seasonId === first.seasonId &&
-        episode.episodeNumber === first.episodeNumber + index,
+      (episode, index) => episode.seasonId === first.seasonId && episode.episodeNumber === first.episodeNumber + index,
     );
   const quality = qualityText(candidate.parsed, options.releaseTitle);
   const relative = renderName({
@@ -186,11 +184,7 @@ function episodePlacement(
  * A file no episode could be told for keeps its own name in the series folder,
  * numbered when that name is in use.
  */
-function unplacedPlacement(
-  candidate: PlacementCandidate,
-  taken: ReadonlySet<string>,
-  options: PlanOptions,
-): Placement {
+function unplacedPlacement(candidate: PlacementCandidate, taken: ReadonlySet<string>, options: PlanOptions): Placement {
   const { item, rootFolder, mode, exists } = options;
   const folder = sanitizeComponent(item.title);
   const name = sanitizeComponent(candidate.name);
@@ -251,10 +245,7 @@ function planEpisode(options: PlanOptions, episodeId: number): Placement[] {
 
 /** A season pack or unassigned TV download: each file by its own name. */
 function planPack(options: PlanOptions): Placement[] {
-  const byEpisodes = new Map<
-    string,
-    { linked: [EpisodeRow, ...EpisodeRow[]]; copies: PlacementCandidate[] }
-  >();
+  const byEpisodes = new Map<string, { linked: [EpisodeRow, ...EpisodeRow[]]; copies: PlacementCandidate[] }>();
   const unplaced: PlacementCandidate[] = [];
   for (const candidate of options.candidates) {
     const [first, ...rest] = mappedEpisodes(candidate.name, options);

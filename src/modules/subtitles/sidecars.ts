@@ -7,18 +7,7 @@ export interface Sidecar extends ExistingSubtitle {
 }
 
 const SUBTITLE_EXTENSIONS = new Set(["srt", "ass", "ssa", "vtt", "sub"]);
-const VIDEO_EXTENSIONS = new Set([
-  "mkv",
-  "mp4",
-  "avi",
-  "mov",
-  "wmv",
-  "m4v",
-  "ts",
-  "mpg",
-  "mpeg",
-  "webm",
-]);
+const VIDEO_EXTENSIONS = new Set(["mkv", "mp4", "avi", "mov", "wmv", "m4v", "ts", "mpg", "mpeg", "webm"]);
 
 function splitName(name: string): { stem: string; extension: string } {
   const dot = name.lastIndexOf(".");
@@ -98,11 +87,7 @@ export function findSidecars({
 }
 
 /** The name a downloaded subtitle is written under, beside its video. */
-export function sidecarName({
-  videoName,
-  language,
-  variant,
-}: SubtitleWish & { readonly videoName: string }): string {
+export function sidecarName({ videoName, language, variant }: SubtitleWish & { readonly videoName: string }): string {
   const mark = variant === "normal" ? "" : `.${variant}`;
   return `${splitName(videoName).stem}.${language}${mark}.srt`;
 }

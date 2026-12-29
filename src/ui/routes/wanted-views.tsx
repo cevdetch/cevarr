@@ -2,13 +2,7 @@ import { libraryFor } from "../../core/libraries";
 import type { LibraryModule } from "../../core/libraries";
 import type { LastSearches } from "../../core/search-outcomes";
 import type { WantedEntry } from "../../core/wanted-list";
-import {
-  librarySectionHead,
-  listTools,
-  searchLimitNote,
-  selectionButtons,
-  selectMatching,
-} from "../library-views";
+import { librarySectionHead, listTools, searchLimitNote, selectionButtons, selectMatching } from "../library-views";
 import { withoutClient } from "../client-notice";
 import {
   asString,
@@ -72,9 +66,7 @@ function wantedHref({ kind, query, sort, offset }: WantedView): string {
 }
 
 export function entryName({ title, episode }: WantedEntry): string {
-  return episode === null
-    ? title
-    : `${title} ${episodeCode(episode.seasonNumber, episode.episodeNumber)}`;
+  return episode === null ? title : `${title} ${episodeCode(episode.seasonNumber, episode.episodeNumber)}`;
 }
 
 /** The episode under the name of its series, which screen readers still hear. */
@@ -90,9 +82,7 @@ function shortName({ title, episode }: WantedEntry): string {
 }
 
 function rowId({ itemId, episode }: WantedEntry): string {
-  return episode === null
-    ? `wanted-${String(itemId)}`
-    : `wanted-${String(itemId)}-${String(episode.id)}`;
+  return episode === null ? `wanted-${String(itemId)}` : `wanted-${String(itemId)}-${String(episode.id)}`;
 }
 
 export function entryKey({ itemId, episode }: WantedEntry): string {
@@ -109,9 +99,7 @@ function searchCell(
     return lastSearchText(found?.item ?? null, timeZone);
   }
   const search = found?.episodes.get(episode.id);
-  return search === undefined
-    ? lastSearchText(null, timeZone)
-    : episodeSearchText(search, timeZone);
+  return search === undefined ? lastSearchText(null, timeZone) : episodeSearchText(search, timeZone);
 }
 
 interface RowOptions {
@@ -132,11 +120,7 @@ function row(entry: WantedEntry, anchor: string, options: RowOptions): string {
   const { itemId, module, episode } = entry;
   const itemPath = `${libraryFor(module).basePath}/${String(itemId)}`;
   const href = episode === null ? itemPath : episodeHref(itemId, episode.seasonId, episode.id);
-  const search = manualSearchHref(
-    itemPath,
-    entry.query,
-    episode === null ? undefined : ["episode", episode.id],
-  );
+  const search = manualSearchHref(itemPath, entry.query, episode === null ? undefined : ["episode", episode.id]);
   const manual = `${search}&${new URLSearchParams({ return: `${here}#${anchor}` }).toString()}`;
   const name = entryName(entry);
   return asString(
@@ -169,9 +153,7 @@ function row(entry: WantedEntry, anchor: string, options: RowOptions): string {
       </td>
       <td class="table__actions" role="cell">
         <form method="post" action={`${itemPath}/auto-search`}>
-          {episode === null ? undefined : (
-            <input type="hidden" name="episode" value={String(episode.id)} />
-          )}
+          {episode === null ? undefined : <input type="hidden" name="episode" value={String(episode.id)} />}
           <input type="hidden" name="return" value={escapeHtml(`${here}#${anchor}`)} />
           <button
             type="submit"
@@ -342,8 +324,7 @@ function pagination(view: WantedView, total: number): string {
   return asString(
     <div class="pagination">
       <span class="pagination__status">
-        Showing {String(offset + 1)}–{String(last)} of {String(total)} · page {String(current)} of{" "}
-        {String(pages)}
+        Showing {String(offset + 1)}–{String(last)} of {String(total)} · page {String(current)} of {String(pages)}
       </span>
       <span class="pagination__links">
         {current > 1 ? link(Math.max(0, offset - WANTED_PAGE_SIZE), "Previous") : undefined}
@@ -436,10 +417,7 @@ function table(options: WantedListOptions): string {
 /** The chips, the filter and the rows, when anything at all is wanted. */
 export function wantedList(options: WantedListOptions): string {
   const { view, counts, total } = options;
-  const active = [
-    ...(view.query === "" ? [] : [`"${view.query}"`]),
-    ...(view.sort === "title" ? ["by title"] : []),
-  ];
+  const active = [...(view.query === "" ? [] : [`"${view.query}"`]), ...(view.sort === "title" ? ["by title"] : [])];
   return asString(
     <article class="card bulk-list" id="wanted-list">
       {librarySectionHead("Wanted items", countOf(total, "item", "items"), {

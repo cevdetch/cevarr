@@ -14,11 +14,7 @@ function randomPort(): number {
   return 30_000 + Math.floor(Math.random() * 20_000);
 }
 
-function startServer(
-  dataDir: string,
-  port: number,
-  env: Readonly<Record<string, string>> = {},
-): ServerProcess {
+function startServer(dataDir: string, port: number, env: Readonly<Record<string, string>> = {}): ServerProcess {
   return Bun.spawn(["bun", "run", "start"], {
     cwd: repoRoot,
     env: {

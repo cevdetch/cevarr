@@ -110,8 +110,7 @@ export function zipEntries(source: ZipSource, maxEntries: number): readonly ZipE
       size,
       offset,
     });
-    at +=
-      CENTRAL_BYTES + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+    at += CENTRAL_BYTES + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
   }
   return entries;
 }
@@ -141,8 +140,7 @@ export function unzipEntry(
   }
   const data = source.read(start, packed);
   // The limit stops a file that unpacks to more than it declares.
-  const unpacked =
-    method === STORED ? data : inflateRawSync(data, { maxOutputLength: Math.max(size, 1) });
+  const unpacked = method === STORED ? data : inflateRawSync(data, { maxOutputLength: Math.max(size, 1) });
   if (unpacked.byteLength !== size) {
     throw new BadZipError("The zip file declares a wrong size");
   }

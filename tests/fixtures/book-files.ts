@@ -35,8 +35,7 @@ export function epub(options: EpubOptions = {}): Uint8Array {
   ];
   if (encryption !== undefined) {
     const data = encryption.map(
-      (algorithm) =>
-        `<enc:EncryptedData><enc:EncryptionMethod Algorithm="${algorithm}"/></enc:EncryptedData>`,
+      (algorithm) => `<enc:EncryptedData><enc:EncryptionMethod Algorithm="${algorithm}"/></enc:EncryptedData>`,
     );
     entries.push({
       name: "META-INF/encryption.xml",

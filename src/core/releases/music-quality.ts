@@ -40,9 +40,7 @@ export const MUSIC_QUALITIES: readonly Quality[] = NAMES.map((name) => {
 
 export function parseMusicQuality(input: string): Quality | null {
   const wanted = input.trim().toLowerCase();
-  const found = MUSIC_QUALITIES.find(
-    (quality) => `${quality.resolution} ${quality.source}`.toLowerCase() === wanted,
-  );
+  const found = MUSIC_QUALITIES.find((quality) => `${quality.resolution} ${quality.source}`.toLowerCase() === wanted);
   return found ?? null;
 }
 
@@ -76,9 +74,7 @@ export function musicQualityOf(file: MeasuredAudio): Quality | null {
   if (codec === "MP3" && file.variable && rate >= 170 && rate < 280) {
     return parseMusicQuality(rate >= 220 ? "MP3 V0" : "MP3 V2");
   }
-  const steps = MUSIC_QUALITIES.filter(
-    (quality) => quality.resolution === codec && /^\d+$/u.test(quality.source),
-  );
+  const steps = MUSIC_QUALITIES.filter((quality) => quality.resolution === codec && /^\d+$/u.test(quality.source));
   const [nearest] = steps.toSorted(
     (left, right) => Math.abs(Number(left.source) - rate) - Math.abs(Number(right.source) - rate),
   );

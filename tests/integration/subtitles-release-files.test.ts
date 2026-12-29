@@ -50,10 +50,7 @@ function boot(): App {
     provider: account,
   });
   cleanups.push(service.stop);
-  const routes = subtitlesRoutes(
-    { db: library.db, settings: library.settings } as unknown as ModuleContext,
-    service,
-  );
+  const routes = subtitlesRoutes({ db: library.db, settings: library.settings } as unknown as ModuleContext, service);
   async function page(url: string): Promise<string> {
     const response = await routes.handle(new Request(`http://localhost${url}`));
     return response.text();

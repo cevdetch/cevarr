@@ -51,10 +51,7 @@ export interface MediaServerClient {
 /** Getting a key from the account of the admin instead of having it typed in. */
 export interface MediaServerSignIn {
   /** Begins a sign-in: its id, and the page to send the browser to, which leads back to `returnTo`. */
-  readonly start: (
-    clientId: string,
-    returnTo: string,
-  ) => Promise<{ readonly id: string; readonly page: string }>;
+  readonly start: (clientId: string, returnTo: string) => Promise<{ readonly id: string; readonly page: string }>;
   /** The key; null while the admin has not agreed. */
   readonly finish: (clientId: string, id: string) => Promise<string | null>;
 }

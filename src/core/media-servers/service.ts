@@ -119,8 +119,7 @@ export function createMediaServerService(options: MediaServerServiceOptions): Me
     if (libraries.length === 0 && adapter.unknownFiles === "all") {
       throw new MediaServerError(`${name} has no ${adapter.libraryWord} yet.`);
     }
-    const chosen =
-      paths === "all" ? libraries : librariesOf(libraries, paths, adapter.unknownFiles);
+    const chosen = paths === "all" ? libraries : librariesOf(libraries, paths, adapter.unknownFiles);
     for (const library of chosen) {
       const folders = paths === "all" ? [] : changedFolders(library, libraries, paths);
       // eslint-disable-next-line eslint/no-await-in-loop -- the first refusal ends the round
@@ -223,9 +222,7 @@ export function createMediaServerService(options: MediaServerServiceOptions): Me
       }
       const server = version === null ? name : `${name} ${version}`;
       const found =
-        libraries.length === 0
-          ? `It has no ${adapter.libraryWord} yet.`
-          : `Libraries: ${names(libraries)}.`;
+        libraries.length === 0 ? `It has no ${adapter.libraryWord} yet.` : `Libraries: ${names(libraries)}.`;
       return { ok: true, message: `Connected to ${server}. ${found}` };
     } catch (error) {
       if (!(error instanceof MediaServerError)) {

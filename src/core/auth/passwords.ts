@@ -22,7 +22,6 @@ export const UNKNOWN_USER_HASH =
 
 export function isHashCurrent(hashValue: string): boolean {
   return (
-    hashValue.startsWith("$argon2id$") &&
-    hashValue.includes(`m=${String(MEMORY_COST_KIB)},t=${String(TIME_COST)},`)
+    hashValue.startsWith("$argon2id$") && hashValue.includes(`m=${String(MEMORY_COST_KIB)},t=${String(TIME_COST)},`)
   );
 }

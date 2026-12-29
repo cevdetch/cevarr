@@ -15,10 +15,7 @@ const AUTHORS_PER_RUN = 5;
 const BOOKS_PER_RUN = 10;
 
 /** Runs one job for both libraries in turn and adds up what they counted. */
-async function forBoth(
-  job: "rssSync" | "backlogSearch",
-  context: ModuleContext,
-): Promise<Record<string, unknown>> {
+async function forBoth(job: "rssSync" | "backlogSearch", context: ModuleContext): Promise<Record<string, unknown>> {
   const total: Record<string, number> = {};
   for (const handler of handlers) {
     // eslint-disable-next-line no-await-in-loop -- one library at a time keeps within the indexers' rate limits
@@ -34,10 +31,8 @@ async function forBoth(
 async function refreshDetails(context: ModuleContext): Promise<Record<string, unknown>> {
   const service = createBooksService(context);
   const before = new Date(Date.now() - REFRESH_AFTER_MS).toISOString();
-  const isStale = (row: {
-    readonly provider: string;
-    readonly refreshedAt: string | null;
-  }): boolean => row.provider === BOOK_SOURCE && (row.refreshedAt ?? "") < before;
+  const isStale = (row: { readonly provider: string; readonly refreshedAt: string | null }): boolean =>
+    row.provider === BOOK_SOURCE && (row.refreshedAt ?? "") < before;
   const read = async (name: string, refresh: () => Promise<void>): Promise<number> => {
     try {
       await refresh();

@@ -125,8 +125,7 @@ export function leftovers(db: Readonly<Database>, folder: string, item: number):
 /** Notes the staged files before they get their names. */
 export function noteStaged(folder: string, owner: Owner, staged: readonly Staged[]): void {
   const added = staged.flatMap(
-    ({ tempPath, destinationPath }) =>
-      entryOf(path.basename(destinationPath), tempPath, owner) ?? [],
+    ({ tempPath, destinationPath }) => entryOf(path.basename(destinationPath), tempPath, owner) ?? [],
   );
   store(folder, [...standing(folder), ...added]);
 }

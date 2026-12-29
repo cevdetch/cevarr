@@ -196,9 +196,7 @@ describe("session handling", () => {
   test("a valid session reaches the shell and injects CSRF fields", async () => {
     const { app } = await bootApp();
     const cookies = await login(app);
-    const response = await app.handle(
-      new Request("http://localhost/settings", { headers: { cookie: cookies } }),
-    );
+    const response = await app.handle(new Request("http://localhost/settings", { headers: { cookie: cookies } }));
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain("csrf_token");
@@ -208,9 +206,7 @@ describe("session handling", () => {
   test("logging out ends the session on the server", async () => {
     const { app } = await bootApp();
     const cookies = await login(app);
-    const page = await app.handle(
-      new Request("http://localhost/settings", { headers: { cookie: cookies } }),
-    );
+    const page = await app.handle(new Request("http://localhost/settings", { headers: { cookie: cookies } }));
 
     const token = csrfFrom(await page.text());
 
@@ -221,9 +217,7 @@ describe("session handling", () => {
       }),
     );
 
-    const reused = await app.handle(
-      new Request("http://localhost/settings", { headers: { cookie: cookies } }),
-    );
+    const reused = await app.handle(new Request("http://localhost/settings", { headers: { cookie: cookies } }));
     expect(reused.headers.get("location")).toBe("/login");
   });
 
@@ -359,9 +353,7 @@ async function submitPassword(
 }
 
 async function landing(app: ReturnType<typeof createApp>, cookies: string): Promise<string | null> {
-  const response = await app.handle(
-    new Request("http://localhost/settings", { headers: { cookie: cookies } }),
-  );
+  const response = await app.handle(new Request("http://localhost/settings", { headers: { cookie: cookies } }));
   return response.headers.get("location");
 }
 
@@ -569,9 +561,7 @@ describe("csrf protection", () => {
   test("accepts form submissions carrying the injected token", async () => {
     const { app, settings } = await bootApp();
     const cookies = await login(app);
-    const page = await app.handle(
-      new Request("http://localhost/settings", { headers: { cookie: cookies } }),
-    );
+    const page = await app.handle(new Request("http://localhost/settings", { headers: { cookie: cookies } }));
     const token = csrfFrom(await page.text());
     const response = await app.handle(
       new Request("http://localhost/settings", {
@@ -700,9 +690,7 @@ describe("library APIs", () => {
       size: 1024,
     });
 
-    const response = await app.handle(
-      new Request("http://localhost/api/queue", { headers: { cookie: cookies } }),
-    );
+    const response = await app.handle(new Request("http://localhost/api/queue", { headers: { cookie: cookies } }));
     expect(response.status).toBe(200);
     const payload = (await response.json()) as {
       downloads: readonly { status: string; progress: number }[];
@@ -766,9 +754,7 @@ describe("flash messages", () => {
   test("renders a queued flash once and clears the cookie", async () => {
     const { app } = await bootApp();
     const cookies = await login(app);
-    const flash = encodeURIComponent(
-      JSON.stringify({ type: "success", message: "Saved from <test>." }),
-    );
+    const flash = encodeURIComponent(JSON.stringify({ type: "success", message: "Saved from <test>." }));
     const response = await app.handle(
       new Request("http://localhost/", {
         headers: { cookie: `${cookies}; cevarr_flash=${flash}` },
@@ -781,9 +767,7 @@ describe("flash messages", () => {
     expect(html).toMatch(/<div[^>]*autofocus[^>]*data-flash/u);
     expect(setCookies(response).join("; ")).toContain("cevarr_flash=;");
 
-    const plain = await app.handle(
-      new Request("http://localhost/", { headers: { cookie: cookies } }),
-    );
+    const plain = await app.handle(new Request("http://localhost/", { headers: { cookie: cookies } }));
     expect(await plain.text()).not.toContain("data-flash");
   });
 

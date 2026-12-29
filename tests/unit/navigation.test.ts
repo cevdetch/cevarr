@@ -36,10 +36,7 @@ describe("navigation groups", () => {
     const html = shellPage("", { title: "Page", active: "/", nav: allNav });
 
     expect(Object.entries(groups(html))).toEqual([
-      [
-        "Library",
-        ["Dashboard", "Movies", "TV", "Music", "Books", "Wanted", "Calendar", "Subtitles"],
-      ],
+      ["Library", ["Dashboard", "Movies", "TV", "Music", "Books", "Wanted", "Calendar", "Subtitles"]],
       ["Activity", ["Queue", "History"]],
       ["System", ["Scan", "Media servers", "Settings"]],
     ]);
@@ -120,9 +117,7 @@ describe("page head", () => {
   test("has no code above the title", () => {
     const html = shellPage("", { title: "History", active: "/history", nav: allNav });
 
-    expect(html).toMatch(
-      /<header class="page-head">\s*<h1 class="page-head__title">History<\/h1>/u,
-    );
+    expect(html).toMatch(/<header class="page-head">\s*<h1 class="page-head__title">History<\/h1>/u);
     expect(html).not.toContain("page-head__code");
     expect(html).not.toContain("CEV / 01");
     expect(html).toContain("Contact desk");

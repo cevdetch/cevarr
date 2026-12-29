@@ -113,10 +113,7 @@ describe("what a file of an import is taken to be", () => {
             releaseTitle: `Film.2020.${current.replace(" ", ".")}`,
           };
           const qualityIndex = findQuality(profile, qualityOf(parseRelease(release)) ?? never());
-          const upgradeFrom = findQuality(
-            profile,
-            qualityOf(parseRelease(onDisk.releaseTitle)) ?? never(),
-          );
+          const upgradeFrom = findQuality(profile, qualityOf(parseRelease(onDisk.releaseTitle)) ?? never());
           const target = { itemId: 1, episodeId: null, upgradeFrom, languageFrom: null };
           if (!improves({ qualityIndex, audio: null }, target, profile)) {
             continue;
@@ -129,10 +126,9 @@ describe("what a file of an import is taken to be", () => {
             ...["WEB", "WEBRip", "HDTV"].map((other) => `Film.${resolution}.${other}.mkv`),
           ];
           for (const name of inside) {
-            expect(
-              loses([arriving(release, name)], [onDisk], profile),
-              `${release} (${name}) over ${current}`,
-            ).toBe(false);
+            expect(loses([arriving(release, name)], [onDisk], profile), `${release} (${name}) over ${current}`).toBe(
+              false,
+            );
           }
         }
       }
@@ -178,9 +174,7 @@ describe("files of unknown quality", () => {
     expect(lossOf([nameless], [compared(null)], { profile, original: "en" })).toBeNull();
     const heard = { ...profile, languages: ["tr"] };
     const unheard = { ...nameless, language: null };
-    expect(lossOf([unheard], [compared("480p DVD")], { profile: heard, original: "en" })).toBe(
-      "unread",
-    );
+    expect(lossOf([unheard], [compared("480p DVD")], { profile: heard, original: "en" })).toBe("unread");
   });
 });
 

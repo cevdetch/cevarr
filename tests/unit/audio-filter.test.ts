@@ -5,10 +5,7 @@ import { readReleaseAudio } from "../../src/core/releases/release-audio";
 
 const dubFirst = { languages: ["tr", "original"], original: "en" };
 
-function filter(
-  marks: readonly string[],
-  choice: Parameters<typeof audioFilter>[0] = dubFirst,
-): AudioFilter {
+function filter(marks: readonly string[], choice: Parameters<typeof audioFilter>[0] = dubFirst): AudioFilter {
   return audioFilter(
     choice,
     marks.map((mark) => readReleaseAudio(`Film.2020.${mark}1080p.WEB.x264-GRP`)),

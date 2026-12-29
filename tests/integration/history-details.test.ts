@@ -147,10 +147,7 @@ function seedClientWithDownload(
   });
 }
 
-function createTvItem(
-  db: TestDatabase["db"],
-  downloads: ReturnType<typeof createDownloadRepository>,
-): number {
+function createTvItem(db: TestDatabase["db"], downloads: ReturnType<typeof createDownloadRepository>): number {
   const library = createLibraryRepository(db);
   const rootFolder = library.addRootFolder("tv", "/data/media/tv");
   const item = library.upsertItem({
@@ -177,10 +174,7 @@ function createTvItem(
   return item.id;
 }
 
-function createMovieItem(
-  db: TestDatabase["db"],
-  downloads: ReturnType<typeof createDownloadRepository>,
-): number {
+function createMovieItem(db: TestDatabase["db"], downloads: ReturnType<typeof createDownloadRepository>): number {
   const library = createLibraryRepository(db);
   const rootFolder = library.addRootFolder("movies", "/data/media/movies");
   const item = library.upsertItem({
@@ -268,10 +262,7 @@ describe("history details cell", () => {
   });
 });
 
-function bootFailureItem(
-  db: TestDatabase["db"],
-  downloads: ReturnType<typeof createDownloadRepository>,
-): number {
+function bootFailureItem(db: TestDatabase["db"], downloads: ReturnType<typeof createDownloadRepository>): number {
   const library = createLibraryRepository(db);
   const rootFolder = library.addRootFolder("tv", "/data/media/tv");
   const item = library.upsertItem({
@@ -445,9 +436,7 @@ function seedEpisodeHistory(db: TestDatabase["db"], title = "Severance"): number
     .query("INSERT INTO seasons (series_id, season_number, title) VALUES (?, 1, 'Season 1')")
     .run(item.id).lastInsertRowid;
   const episode = db
-    .query(
-      "INSERT INTO episodes (series_id, season_id, episode_number, title) VALUES (?, ?, 4, 'Four')",
-    )
+    .query("INSERT INTO episodes (series_id, season_id, episode_number, title) VALUES (?, ?, 4, 'Four')")
     .run(item.id, season).lastInsertRowid;
   downloads.createHistory({
     itemId: item.id,

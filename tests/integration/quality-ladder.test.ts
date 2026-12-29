@@ -1,12 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { Elysia } from "elysia";
-import {
-  createLogger,
-  createReleasesRepository,
-  createSettingsService,
-  runMigrations,
-} from "../../src/core";
+import { createLogger, createReleasesRepository, createSettingsService, runMigrations } from "../../src/core";
 import type { QualityProfile } from "../../src/core";
 import { qualityName } from "../../src/core/releases/known-qualities";
 import { withSettingsRoutes } from "../../src/ui/routes/settings-routes";
@@ -51,9 +46,7 @@ function attribute(tag: string, name: string): string {
 function formFields(html: string): [string, string][] {
   const form = /<form[^>]*data-order-form[\s\S]*?<\/form>/u.exec(html)?.[0] ?? "";
   const controls = form.match(/<input\b[^>]*>|<select\b[\s\S]*?<\/select>/gu) ?? [];
-  const sent = controls.filter(
-    (control) => !control.includes('type="radio"') || / checked\b/u.test(control),
-  );
+  const sent = controls.filter((control) => !control.includes('type="radio"') || / checked\b/u.test(control));
   return sent.map((control) => {
     const tag = /<[^>]*>/u.exec(control)?.[0] ?? "";
     if (!tag.startsWith("<select")) {
@@ -150,9 +143,7 @@ function boot(): App {
     },
     stored: (id: number): unknown => ({
       profile: db.query("SELECT * FROM quality_profiles WHERE id = ?").all(id),
-      scores: db
-        .query("SELECT * FROM quality_profile_formats WHERE profile_id = ? ORDER BY format_id")
-        .all(id),
+      scores: db.query("SELECT * FROM quality_profile_formats WHERE profile_id = ? ORDER BY format_id").all(id),
     }),
   };
 }
@@ -167,9 +158,7 @@ describe("saving a quality profile without a change", () => {
     const profiles = app.repository.listQualityProfiles();
     expect(new Set(profiles.map((profile) => profile.mediaType)).size).toBe(5);
     const before = profiles.map(({ id }) => app.stored(id));
-    const saves = await Promise.all(
-      profiles.map(async ({ id }) => app.save(id, formFields(await app.open(id)))),
-    );
+    const saves = await Promise.all(profiles.map(async ({ id }) => app.save(id, formFields(await app.open(id)))));
     expect(saves.map((saved) => saved.status)).toEqual(profiles.map(() => 303));
     expect(profiles.map(({ id }) => app.stored(id))).toEqual(before);
   });
@@ -249,9 +238,7 @@ describe("the list buttons of a quality profile", () => {
     const at = formFields(text).findIndex(([, value]) => value === second);
     expect(formFields(text)[at + 1]).toEqual(["qualityDelay", "90"]);
     expect(text).toContain(`${second} is now number 1 of ${String(names(profile).length)}.`);
-    expect(text).toMatch(
-      new RegExp(`<button[^>]*value="up:${second}"[^>]* autofocus[^>]*aria-disabled="true"`, "u"),
-    );
+    expect(text).toMatch(new RegExp(`<button[^>]*value="up:${second}"[^>]* autofocus[^>]*aria-disabled="true"`, "u"));
     expect(app.stored(profile.id)).toEqual(before);
 
     const down = await app.save(profile.id, [...formFields(text), ["move", `down:${second}`]]);
@@ -296,11 +283,7 @@ describe("the list buttons of a quality profile", () => {
   test("removing another quality keeps the cutoff on the same one", async () => {
     const app = boot();
     const { id } = app.profile("Lossless");
-    await app.save(id, [
-      ["name", "Lossless"],
-      ...ladder("MP3 320", "FLAC 16bit", "AAC 256"),
-      ["cutoff", "FLAC 16bit"],
-    ]);
+    await app.save(id, [["name", "Lossless"], ...ladder("MP3 320", "FLAC 16bit", "AAC 256"), ["cutoff", "FLAC 16bit"]]);
     const { text } = await press(app, id, "remove:MP3 320");
     expect(chosenCutoff(text)).toBe("FLAC 16bit");
     const saved = await app.save(id, formFields(text));
@@ -337,11 +320,7 @@ describe("saving an edited quality profile", () => {
     const app = boot();
     const { id } = app.profile("Lossless");
     const before = app.stored(id);
-    const { status, text } = await app.save(id, [
-      ["name", "Typed"],
-      ...qualities,
-      ["cutoff", "MP3 320"],
-    ]);
+    const { status, text } = await app.save(id, [["name", "Typed"], ...qualities, ["cutoff", "MP3 320"]]);
     expect(status).toBe(400);
     expect(text).toContain(message);
     expect(text).not.toContain("<Betamax>");
@@ -360,11 +339,7 @@ describe("saving an edited quality profile", () => {
   test("keeps the order and what was typed when the name is missing", async () => {
     const app = boot();
     const { id } = app.profile("Lossless");
-    const { status, text } = await app.save(id, [
-      ["name", ""],
-      ...ladder("AAC 256", "MP3 320"),
-      ["cutoff", "MP3 320"],
-    ]);
+    const { status, text } = await app.save(id, [["name", ""], ...ladder("AAC 256", "MP3 320"), ["cutoff", "MP3 320"]]);
     expect(status).toBe(400);
     expect(listed(text)).toEqual(["AAC 256", "MP3 320"]);
     expect(chosenCutoff(text)).toBe("MP3 320");
@@ -376,9 +351,7 @@ describe("saving an edited quality profile", () => {
 /** What each row of the list says, and whether the cutoff line is under it. */
 function rows(html: string): { readonly note: string; readonly line: boolean }[] {
   return (html.match(/<li class="order__row">[\s\S]*?<\/li>/gu) ?? []).map((row) => ({
-    note:
-      /<span class="order__note" data-below(?![^>]* hidden)[^>]*>(?<text>[^<]*)</u.exec(row)?.groups
-        ?.text ?? "",
+    note: /<span class="order__note" data-below(?![^>]* hidden)[^>]*>(?<text>[^<]*)</u.exec(row)?.groups?.text ?? "",
     line: /<span class="order__line" data-line(?![^>]* hidden)[^>]*>\s*Quality cutoff/u.test(row),
   }));
 }
@@ -482,9 +455,7 @@ describe("choosing the cutoff on the list", () => {
     const { status, text } = await app.save(id, fields);
     expect(status).toBe(400);
     expect(text).toMatch(/id="cutoff-error"[^>]*>\s*Choose where to stop upgrading\./u);
-    expect(text).toMatch(
-      /type="radio"[^>]*aria-describedby="cutoff-error cutoff-hint"[^>]*aria-invalid="true"/u,
-    );
+    expect(text).toMatch(/type="radio"[^>]*aria-describedby="cutoff-error cutoff-hint"[^>]*aria-invalid="true"/u);
   });
 });
 
@@ -506,10 +477,7 @@ describe("the qualities that are not in the list", () => {
     const count = groups.reduce((sum, [, added]) => sum + added.length, 0);
     expect(count).toBeGreaterThan(0);
     expect(html).toMatch(
-      new RegExp(
-        `<details class="order__more">\\s*<summary>\\s*Not in the list \\(${String(count)}\\)`,
-        "u",
-      ),
+      new RegExp(`<details class="order__more">\\s*<summary>\\s*Not in the list \\(${String(count)}\\)`, "u"),
     );
     expect(new Set(groups.map(([resolution]) => resolution)).size).toBe(groups.length);
     for (const [resolution, added] of groups) {
@@ -530,9 +498,7 @@ describe("saving from anywhere in the editor", () => {
   test("keeps the buttons in a bar that stays in reach", async () => {
     const app = boot();
     const html = await app.open(app.profile("MP3").id);
-    expect(html).toMatch(
-      /<div class="form__actions form__actions--sticky">\s*<button[^>]*>\s*Save profile/u,
-    );
+    expect(html).toMatch(/<div class="form__actions form__actions--sticky">\s*<button[^>]*>\s*Save profile/u);
   });
 });
 
@@ -563,9 +529,7 @@ describe("a new quality profile", () => {
       ["name", "Fresh"],
       ["mediaType", "tv"],
     ]);
-    expect(response.headers.get("location")).toContain(
-      `/settings/quality-profiles/${String(app.profile("Fresh").id)}`,
-    );
+    expect(response.headers.get("location")).toContain(`/settings/quality-profiles/${String(app.profile("Fresh").id)}`);
   });
 });
 
@@ -573,9 +537,7 @@ describe("editing the audio languages of a quality profile", () => {
   test("are kept in order, once each and only when known", async () => {
     const app = boot();
     const { id, name } = app.profile("Movie Standard");
-    const base = formFields(await app.open(id)).filter(
-      ([key]) => !key.startsWith("audioLanguage_"),
-    );
+    const base = formFields(await app.open(id)).filter(([key]) => !key.startsWith("audioLanguage_"));
     await app.save(id, [
       ...base,
       ["audioLanguage_0", "fr"],

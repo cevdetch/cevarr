@@ -31,17 +31,13 @@ export function videoFileQuality(named: ParsedRelease, releaseTitle: string): Qu
   const resolution = agreed(named.resolution, release.resolution);
   const source = agreed(named.source, release.source);
   const contradicts = resolution === undefined || source === undefined;
-  const together = contradicts
-    ? named
-    : { ...release, title: `${named.title} ${releaseTitle}`, resolution, source };
+  const together = contradicts ? named : { ...release, title: `${named.title} ${releaseTitle}`, resolution, source };
   const known = contradicts ? own : qualityOf(together);
   if (known !== null) {
     return known;
   }
   // Without a resolution there is only a custom to go by, which is no fact to store.
-  return together.resolution === null || together.source !== null
-    ? null
-    : videoReleaseQuality(together);
+  return together.resolution === null || together.source !== null ? null : videoReleaseQuality(together);
 }
 
 /** Whether a video quality leaves its source open. */

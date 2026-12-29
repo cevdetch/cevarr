@@ -92,7 +92,5 @@ export function createMediaServerHttp(options: {
 
 /** The fields of an answer; none when it is not an object. */
 export function fields(value: unknown): Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null
-    ? Object.fromEntries(Object.entries(value))
-    : {};
+  return typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value)) : {};
 }

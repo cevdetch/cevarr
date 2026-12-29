@@ -96,8 +96,7 @@ const reorderRows = (body, ordered) => {
 };
 
 // Where a row's button or link goes, to find it again after a swap.
-const actionTarget = (control) =>
-  control.closest("form")?.getAttribute("action") ?? control.getAttribute("href");
+const actionTarget = (control) => control.closest("form")?.getAttribute("action") ?? control.getAttribute("href");
 
 // Swap a row's actions for newer ones, keeping focus on the matching control.
 const replaceActions = (cell, fresh) => {
@@ -122,9 +121,7 @@ const labelTables = (scope) => {
     if (!headerRow) {
       continue;
     }
-    const headers = Array.from(headerRow.cells, (cell) =>
-      (cell.textContent || "").replaceAll(/[↑↓↕]/gu, "").trim(),
-    );
+    const headers = Array.from(headerRow.cells, (cell) => (cell.textContent || "").replaceAll(/[↑↓↕]/gu, "").trim());
     for (const body of table.tBodies) {
       for (const row of body.rows) {
         if (row.querySelector("th")) {
@@ -155,9 +152,7 @@ const isTypingTarget = (target) => {
 // A form with fields to read stays on the page; what a row offers as an extra choice does not count.
 const hasVisibleFields = (form) =>
   [...form.elements].some(
-    (field) =>
-      field.matches("input:not([type=hidden]), select, textarea") &&
-      !field.closest(".confirm-option"),
+    (field) => field.matches("input:not([type=hidden]), select, textarea") && !field.closest(".confirm-option"),
   );
 
 // `{name}` in a question is what the field of that name holds.
@@ -250,16 +245,11 @@ for (const form of document.querySelectorAll('form[action$="/monitor"], form[dat
     if (matchLine) {
       matchLine.hidden = matchOffer.hidden;
     }
-    for (const button of form.querySelectorAll(
-      'button[name="monitor"], button[data-bulk-action]',
-    )) {
+    for (const button of form.querySelectorAll('button[name="monitor"], button[data-bulk-action]')) {
       button.disabled = checked === 0;
     }
     for (const button of selectAll) {
-      button.toggleAttribute(
-        "aria-pressed",
-        String(checkboxes.length === checked && checkboxes.length > 0),
-      );
+      button.toggleAttribute("aria-pressed", String(checkboxes.length === checked && checkboxes.length > 0));
     }
     for (const button of selectNone) {
       button.toggleAttribute("aria-pressed", String(checked === 0));
@@ -399,8 +389,7 @@ for (const form of document.querySelectorAll('form[action="/queue/bulk"]')) {
   const selectAll = document.querySelector('input[name="select-all"][form="queue-bulk"]');
   const boxes = document.querySelectorAll('input[name="ids"][form="queue-bulk"]');
   const action = form.querySelector('select[name="action"]');
-  const submit =
-    form.querySelector('button[type="submit"]') || form.querySelector('input[type="submit"]');
+  const submit = form.querySelector('button[type="submit"]') || form.querySelector('input[type="submit"]');
 
   const refreshBulk = () => {
     let checked = 0;
@@ -514,8 +503,7 @@ for (const element of document.querySelectorAll(".table-wrap, .table-wrap > tabl
 
 /* Busy state for POST forms -------------------------------------------- */
 
-const formSubmitButtons = (form) =>
-  form.querySelectorAll('button[type="submit"], input[type="submit"]');
+const formSubmitButtons = (form) => form.querySelectorAll('button[type="submit"], input[type="submit"]');
 
 const clearBusy = (form) => {
   delete form.dataset.busy;
@@ -621,9 +609,7 @@ document.addEventListener("submit", (event) => {
       const note = row.querySelector("[data-below]");
       note.hidden = at === -1 || index <= at;
       note.textContent =
-        minutes > 0
-          ? list.dataset.belowWait.replace("{n}", () => String(minutes))
-          : list.dataset.belowNow;
+        minutes > 0 ? list.dataset.belowWait.replace("{n}", () => String(minutes)) : list.dataset.belowNow;
       row.querySelector("[data-line]").hidden = index !== at;
     }
   };
@@ -758,9 +744,7 @@ globalThis.addEventListener("pageshow", () => {
     const navBackdrop = document.querySelector("[data-nav-backdrop]");
     const desktop = globalThis.matchMedia("(min-width: 900px)");
     const drawer = document.querySelector("#site-nav");
-    const behindDrawer = document.querySelectorAll(
-      ".skip-link, #content, .topbar > :not([data-nav-toggle])",
-    );
+    const behindDrawer = document.querySelectorAll(".skip-link, #content, .topbar > :not([data-nav-toggle])");
     const navOpen = () => shell.dataset.navOpen === "true";
     const drawerControls = () =>
       [...(drawer?.querySelectorAll("a[href], button:not(:disabled)") ?? [])].filter((control) =>
@@ -1052,9 +1036,7 @@ globalThis.addEventListener("pageshow", () => {
         const { cellIndex } = button.closest("th");
         const rawValue = (row) => {
           const cell = row.cells.item(cellIndex);
-          const tagged = cell?.matches("[data-sort-value]")
-            ? cell
-            : cell?.querySelector("[data-sort-value]");
+          const tagged = cell?.matches("[data-sort-value]") ? cell : cell?.querySelector("[data-sort-value]");
           return (tagged ? tagged.dataset.sortValue : cell?.textContent) || "";
         };
         const options = { descending, text: button.dataset.sortType === "text" };
@@ -1362,18 +1344,14 @@ globalThis.addEventListener("pageshow", () => {
       const peers = row.querySelector('[data-field="numPeers"]');
       if (peers) {
         peers.textContent =
-          download.numPeers === null || download.numPeers === undefined
-            ? "—"
-            : String(download.numPeers);
+          download.numPeers === null || download.numPeers === undefined ? "—" : String(download.numPeers);
         peers.dataset.sortValue = download.numPeers ?? "";
       }
       const seeders = row.querySelector('[data-field="numSeeders"]');
       if (seeders) {
         seeders.dataset.sortValue = download.numSeeders ?? "";
         seeders.textContent =
-          download.numSeeders === null || download.numSeeders === undefined
-            ? "—"
-            : String(download.numSeeders);
+          download.numSeeders === null || download.numSeeders === undefined ? "—" : String(download.numSeeders);
       }
     };
 
@@ -1466,8 +1444,7 @@ globalThis.addEventListener("pageshow", () => {
             expectedIds.add(String(download.id));
           }
         }
-        const rowSetChanged =
-          expectedIds.size !== before.size || [...expectedIds].some((id) => !before.has(id));
+        const rowSetChanged = expectedIds.size !== before.size || [...expectedIds].some((id) => !before.has(id));
         if (rowSetChanged && !rowSetReloaded) {
           rowSetReloaded = true;
           // Record arrivals/departures so the next page load can announce
@@ -1480,16 +1457,11 @@ globalThis.addEventListener("pageshow", () => {
           // Preserve an in-progress bulk selection across the reload;
           // restored on the next load before the bulk Apply guard runs.
           // Selection is the harm here; scroll is restored separately below.
-          const checkedIds = [...queue.querySelectorAll('input[name="ids"]:checked')].map(
-            (el) => el.value,
-          );
+          const checkedIds = [...queue.querySelectorAll('input[name="ids"]:checked')].map((el) => el.value);
           if (checkedIds.length > 0) {
             sessionStorage.setItem("cevarr:queue:selection", JSON.stringify(checkedIds));
           }
-          sessionStorage.setItem(
-            "cevarr:queue:scroll",
-            JSON.stringify({ x: window.scrollX, y: window.scrollY }),
-          );
+          sessionStorage.setItem("cevarr:queue:scroll", JSON.stringify({ x: window.scrollX, y: window.scrollY }));
           location.reload();
           return;
         }
@@ -1527,10 +1499,7 @@ globalThis.addEventListener("pageshow", () => {
         }
         const totalNode = document.querySelector("[data-queue-total]");
         if (totalNode) {
-          totalNode.textContent = totalNode.textContent.replace(
-            /\d+(?= in the queue)/u,
-            String(payload.total),
-          );
+          totalNode.textContent = totalNode.textContent.replace(/\d+(?= in the queue)/u, String(payload.total));
         }
         if (updatedNode) {
           const timeZone = updatedNode.dataset.timezone || "UTC";
@@ -1608,9 +1577,7 @@ globalThis.addEventListener("pageshow", () => {
   const confirmSlot = confirmDialog?.querySelector("[data-confirm-slot]");
   const confirmBody = confirmDialog?.querySelector("[data-confirm-body]");
   const confirmCancel =
-    confirmDialog instanceof HTMLDialogElement
-      ? confirmDialog.querySelector("[data-confirm-cancel]")
-      : null;
+    confirmDialog instanceof HTMLDialogElement ? confirmDialog.querySelector("[data-confirm-cancel]") : null;
 
   if (confirmDialog instanceof HTMLDialogElement && confirmText && confirmSlot) {
     let armedForm = null;
@@ -1650,9 +1617,7 @@ globalThis.addEventListener("pageshow", () => {
         delete armed.form.dataset.confirmArmed;
         closeDialogIfOpen();
         armed.proxy?.remove();
-        armed.form.requestSubmit(
-          armed.submitter instanceof HTMLElement ? armed.submitter : undefined,
-        );
+        armed.form.requestSubmit(armed.submitter instanceof HTMLElement ? armed.submitter : undefined);
         // A page brought back by the Back button asks again.
         delete armed.form.dataset.confirmed;
         return;
@@ -1708,9 +1673,7 @@ globalThis.addEventListener("pageshow", () => {
             );
         const rest = chosen.length - 5;
         const parts = [
-          ...(form.dataset.confirmSubject
-            ? [[form.dataset.confirmSubject, "confirm__subject"]]
-            : []),
+          ...(form.dataset.confirmSubject ? [[form.dataset.confirmSubject, "confirm__subject"]] : []),
           ...(form.id ? chosen.slice(0, 5).map((name) => [name, "confirm__subject"]) : []),
           ...(form.id && rest > 0 ? [[`and ${String(rest)} more`, "confirm__line"]] : []),
           ...(release ? [[release, "release-name"]] : []),
@@ -1740,8 +1703,7 @@ globalThis.addEventListener("pageshow", () => {
         type: "button",
         className: submitter.className,
         textContent:
-          submitter.dataset.confirmLabel ??
-          (choice?.value ? choice.selectedOptions[0] : submitter).textContent.trim(),
+          submitter.dataset.confirmLabel ?? (choice?.value ? choice.selectedOptions[0] : submitter).textContent.trim(),
       });
       proxy.addEventListener("click", () => {
         closeConfirm(true);
@@ -1764,9 +1726,7 @@ globalThis.addEventListener("pageshow", () => {
         return;
       }
       const submitter =
-        event.submitter instanceof HTMLElement
-          ? event.submitter
-          : form.querySelector('[type="submit"]');
+        event.submitter instanceof HTMLElement ? event.submitter : form.querySelector('[type="submit"]');
       if (!(submitter instanceof HTMLElement)) {
         return;
       }
@@ -1866,8 +1826,7 @@ globalThis.addEventListener("pageshow", () => {
       return;
     }
     if (
-      (confirmDialog instanceof HTMLDialogElement &&
-        (confirmDialog.open || confirmDialog.hasAttribute("open"))) ||
+      (confirmDialog instanceof HTMLDialogElement && (confirmDialog.open || confirmDialog.hasAttribute("open"))) ||
       document.querySelector("[data-confirm-armed]")
     ) {
       return;

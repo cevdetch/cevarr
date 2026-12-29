@@ -1,14 +1,6 @@
 /* eslint-disable import/max-dependencies -- the pages show what every part of the module knows */
 import path from "node:path";
-import {
-  asString,
-  countOf,
-  cx,
-  emptyState,
-  escapeHtml,
-  formatDateTime,
-  moduleHref,
-} from "../../ui/html";
+import { asString, countOf, cx, emptyState, escapeHtml, formatDateTime, moduleHref } from "../../ui/html";
 import { openSubtitlesCredit } from "../../ui/credits";
 import { languageName } from "../../core/languages";
 import { SUBTITLE_LANGUAGES } from "./languages";
@@ -67,10 +59,7 @@ function wishLabel({ language, variant }: SubtitleWish): string {
 
 function episodeLabel(episodes: MissingRow["episodes"]): string {
   return episodes
-    .map(
-      ({ season, episode }) =>
-        `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`,
-    )
+    .map(({ season, episode }) => `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`)
     .join(" ");
 }
 
@@ -127,13 +116,11 @@ function pagination(basePath: string, { limit, offset }: PageRequest, total: num
   const current = Math.min(pages, Math.floor(offset / limit) + 1);
   const first = total === 0 ? 0 : Math.min(offset, total - 1) + 1;
   const last = Math.min(offset + limit, total);
-  const href = (next: number): string =>
-    escapeHtml(`${basePath}?limit=${String(limit)}&offset=${String(next)}`);
+  const href = (next: number): string => escapeHtml(`${basePath}?limit=${String(limit)}&offset=${String(next)}`);
   return asString(
     <div class="pagination">
       <span class="pagination__status">
-        Showing {String(first)}–{String(last)} of {String(total)} · page {String(current)} of{" "}
-        {String(pages)}
+        Showing {String(first)}–{String(last)} of {String(total)} · page {String(current)} of {String(pages)}
       </span>
       <span class="pagination__links">
         {offset > 0 ? (
@@ -155,9 +142,7 @@ function postButton(action: string, label: string, fields: Record<string, string
   return asString(
     <form method="post" action={escapeHtml(action)} class="inline-form">
       {Object.entries(fields)
-        .map(([name, value]) =>
-          asString(<input type="hidden" name={name} value={escapeHtml(value)} />),
-        )
+        .map(([name, value]) => asString(<input type="hidden" name={name} value={escapeHtml(value)} />))
         .join("")}
       <button type="submit" class="button button--small">
         {escapeHtml(label)}
@@ -200,9 +185,7 @@ function stateDetails({ enabled, state }: SourceStatus): string {
     return "Switched off in the subtitle settings.";
   }
   if (state.status === "parked") {
-    return state.until === null
-      ? `${state.reason}. Paused until the account settings change.`
-      : `${state.reason}.`;
+    return state.until === null ? `${state.reason}. Paused until the account settings change.` : `${state.reason}.`;
   }
   return state.remaining === null ? "" : `${countOf(state.remaining, "download")} left today.`;
 }
@@ -229,8 +212,7 @@ export function overviewPage(options: {
   const { settings, sources, missing, request, timezone } = options;
   // Files in the download are only read during an import, so a run cannot search them.
   const usable = sources.some(
-    (source) =>
-      source.id !== RELEASE_SOURCE_ID && source.enabled && source.state.status === "ready",
+    (source) => source.id !== RELEASE_SOURCE_ID && source.enabled && source.state.status === "ready",
   );
   const noAccount = sources.some((source) => source.state.status === "notConfigured");
   const overview = card(
@@ -245,9 +227,7 @@ export function overviewPage(options: {
         )}
         {sourceCredit(sources)}
         <div class="form__actions mt-3">
-          {usable && settings.languages.length > 0
-            ? postButton("/subtitles/search", "Search now")
-            : undefined}
+          {usable && settings.languages.length > 0 ? postButton("/subtitles/search", "Search now") : undefined}
           {noAccount ? (
             <a class="button button--small" href="/subtitles/settings">
               Set up account
@@ -274,17 +254,14 @@ export function overviewPage(options: {
     );
   }
   const rank = (wish: SubtitleWish): number =>
-    settings.languages.findIndex(
-      (entry) => entry.language === wish.language && entry.variant === wish.variant,
-    );
+    settings.languages.findIndex((entry) => entry.language === wish.language && entry.variant === wish.variant);
   const rows = missing.rows.map((row) => {
     const href = moduleHref(row.module, row.itemId);
     const episodes = episodeLabel(row.episodes);
     return asString(
       <tr>
         <td>
-          {href === null ? escapeHtml(row.title) : <a href={href}>{escapeHtml(row.title)}</a>}{" "}
-          {episodes}
+          {href === null ? escapeHtml(row.title) : <a href={href}>{escapeHtml(row.title)}</a>} {episodes}
         </td>
         <td class="table__mono">
           <div class="table__long">{escapeHtml(row.relativePath)}</div>
@@ -318,11 +295,7 @@ export function overviewPage(options: {
       asString(
         <>
           <p class="form__hint">Files are checked after each import and every six hours.</p>
-          {table(
-            ["Title", "File", "Missing", "Last searched", "Actions"],
-            rows,
-            "Nothing missing.",
-          )}
+          {table(["Title", "File", "Missing", "Last searched", "Actions"], rows, "Nothing missing.")}
           {pagination("/subtitles", request, missing.total)}
         </>,
       ),
@@ -333,11 +306,8 @@ export function overviewPage(options: {
 function existingRows(view: VideoView, sources: readonly SourceStatus[]): string[] {
   const action = filePath(view.video.mediaFileId);
   return view.existing.map((found) => {
-    const own = found.embedded
-      ? undefined
-      : view.own.find((row) => path.basename(row.path) === found.name);
-    const language =
-      found.language === null ? "Unknown" : (languageName(found.language) ?? found.language);
+    const own = found.embedded ? undefined : view.own.find((row) => path.basename(row.path) === found.name);
+    const language = found.language === null ? "Unknown" : (languageName(found.language) ?? found.language);
     return asString(
       <tr>
         <td>{escapeHtml(language)}</td>
@@ -348,9 +318,7 @@ function existingRows(view: VideoView, sources: readonly SourceStatus[]): string
         </td>
         <td>{own === undefined ? "—" : escapeHtml(sourceName(sources, own.provider))}</td>
         <td class="table__actions">
-          {own === undefined
-            ? undefined
-            : postButton(`${action}/remove`, "Remove and block", { id: String(own.id) })}
+          {own === undefined ? undefined : postButton(`${action}/remove`, "Remove and block", { id: String(own.id) })}
         </td>
       </tr>,
     );
@@ -384,9 +352,7 @@ function resultRow(
   { rank, best }: { readonly rank: number; readonly best: boolean },
 ): string {
   const { candidate } = choice;
-  const saved = view.own.some(
-    (row) => row.provider === candidate.provider && row.providerFileId === candidate.fileId,
-  );
+  const saved = view.own.some((row) => row.provider === candidate.provider && row.providerFileId === candidate.fileId);
   const { language } = wish;
   const variant = variantOf(choice);
   // One file per language and variant, so another result takes the place of that one.
@@ -421,8 +387,7 @@ function resultRow(
       <td class="nowrap">{escapeHtml(source)}</td>
       <td class="nowrap">
         <span data-sort-value={String(rank)}>
-          {LEVEL_LABELS[choice.level]}{" "}
-          {best ? <span class="badge badge--success">Best match</span> : undefined}
+          {LEVEL_LABELS[choice.level]} {best ? <span class="badge badge--success">Best match</span> : undefined}
         </span>
       </td>
       <td>{escapeHtml(flags.join(", "))}</td>
@@ -448,12 +413,7 @@ function sortHeading(
 ): string {
   return asString(
     <th aria-sort={sorted ? "descending" : "none"}>
-      <button
-        type="button"
-        class="sort-button"
-        data-sort-key={key}
-        data-sort-type={text ? "text" : undefined}
-      >
+      <button type="button" class="sort-button" data-sort-key={key} data-sort-type={text ? "text" : undefined}>
         {label}{" "}
         <span class="sort-arrow" aria-hidden="true">
           {sorted ? "↓" : "↕"}
@@ -504,9 +464,7 @@ function languageChips(
     asString(
       <a
         class={value === shown ? "chip chip--current" : "chip"}
-        href={escapeHtml(
-          `${filePath(view.video.mediaFileId)}?language=${encodeURIComponent(value)}#results`,
-        )}
+        href={escapeHtml(`${filePath(view.video.mediaFileId)}?language=${encodeURIComponent(value)}#results`)}
         aria-current={value === shown ? "page" : undefined}
       >
         {escapeHtml(label)} <span class="chip__count">{String(count)}</span>
@@ -516,11 +474,7 @@ function languageChips(
     <nav id="results" class="chips mt-4" aria-label="Result languages">
       {languages
         .map((language) =>
-          chip(
-            language,
-            languageLabel(language),
-            results.filter(({ wish }) => wish.language === language).length,
-          ),
+          chip(language, languageLabel(language), results.filter(({ wish }) => wish.language === language).length),
         )
         .join("")}
       {languages.length > 1 ? chip(ALL_LANGUAGES, "All", results.length) : undefined}
@@ -534,11 +488,8 @@ function resultsCard(
   results: readonly SearchResult[],
   { sources, requested }: { sources: readonly SourceStatus[]; requested: string | null },
 ): string {
-  const languages = [
-    ...new Set([...view.missing, ...results.map(({ wish }) => wish)].map((wish) => wish.language)),
-  ];
-  const known =
-    requested !== null && (requested === ALL_LANGUAGES || languages.includes(requested));
+  const languages = [...new Set([...view.missing, ...results.map(({ wish }) => wish)].map((wish) => wish.language))];
+  const known = requested !== null && (requested === ALL_LANGUAGES || languages.includes(requested));
   const shown = known ? requested : (view.missing[0]?.language ?? ALL_LANGUAGES);
   const list: ResultList = { view, sources, shown };
   const listed = results.filter(({ wish }) => shown === ALL_LANGUAGES || wish.language === shown);
@@ -562,9 +513,7 @@ function resultsCard(
         )}
         {unsuitable.length === 0 ? undefined : (
           <details class="mt-4" open={suitable.length === 0}>
-            <summary>
-              Other results, such as forced or machine translated ({String(unsuitable.length)})
-            </summary>
+            <summary>Other results, such as forced or machine translated ({String(unsuitable.length)})</summary>
             {resultTable(list, unsuitable)}
           </details>
         )}
@@ -578,8 +527,8 @@ function exclusionForm(view: VideoView): string {
     <form method="post" action={`${filePath(view.video.mediaFileId)}/exclude`} class="form mt-4">
       <div class="form__field">
         <label class="form__label">
-          <input type="checkbox" name="excluded" value="true" checked={view.video.excluded} /> No
-          subtitles for this title
+          <input type="checkbox" name="excluded" value="true" checked={view.video.excluded} /> No subtitles for this
+          title
         </label>
         <p class="form__hint">Cevarr then searches nothing for any file of this title.</p>
       </div>
@@ -631,11 +580,7 @@ export function videoPage(options: {
   const existing = card(
     "Subtitles present",
     String(view.existing.length),
-    table(
-      ["Language", "Variant", "Where", "Name", "Source", "Actions"],
-      existingRows(view, sources),
-      "None.",
-    ),
+    table(["Language", "Variant", "Where", "Name", "Source", "Actions"], existingRows(view, sources), "None."),
   );
   const missing = card(
     "Missing",
@@ -653,14 +598,11 @@ export function videoPage(options: {
         {view.waitUntil === null ? undefined : (
           <p class="text-muted">
             A download gave no subtitle, so automatic searches skip this file until{" "}
-            {escapeHtml(formatDateTime(view.waitUntil, timezone))}. A search or download here ends
-            the wait.
+            {escapeHtml(formatDateTime(view.waitUntil, timezone))}. A search or download here ends the wait.
           </p>
         )}
         {view.searchBlocked === null ? (
-          <div class="form__actions mt-3">
-            {postButton(`${filePath(video.mediaFileId)}/search`, "Search")}
-          </div>
+          <div class="form__actions mt-3">{postButton(`${filePath(video.mediaFileId)}/search`, "Search")}</div>
         ) : (
           <p class="text-muted">{view.searchBlocked}</p>
         )}
@@ -669,16 +611,10 @@ export function videoPage(options: {
     ),
   );
   const stale = view.staleResults
-    ? card(
-        "Search results",
-        null,
-        asString(<p>The file has changed since the last search. Search again.</p>),
-      )
+    ? card("Search results", null, asString(<p>The file has changed since the last search. Search again.</p>))
     : "";
   const results =
-    view.results === null
-      ? stale
-      : resultsCard(view, view.results, { sources, requested: options.requested });
+    view.results === null ? stale : resultsCard(view, view.results, { sources, requested: options.requested });
   return header + existing + missing + results;
 }
 
@@ -697,9 +633,7 @@ export function historyView(options: {
         <td>
           <span class="badge">{row.event}</span>
         </td>
-        <td>
-          {href === null ? escapeHtml(row.title) : <a href={href}>{escapeHtml(row.title)}</a>}
-        </td>
+        <td>{href === null ? escapeHtml(row.title) : <a href={href}>{escapeHtml(row.title)}</a>}</td>
         <td>{escapeHtml(wishLabel(row))}</td>
         <td class="table__mono">
           <div class="table__long">{escapeHtml(row.releaseName)}</div>
@@ -759,11 +693,7 @@ function wishRow(wish: SubtitleWish | null, index: number): string {
         <label class="form__label" for={`subtitle-language-${position}`}>
           Language {position}
         </label>
-        <select
-          id={`subtitle-language-${position}`}
-          name={`language_${position}`}
-          class="form__control"
-        >
+        <select id={`subtitle-language-${position}`} name={`language_${position}`} class="form__control">
           {selectOptions(languages, wish?.language ?? "")}
         </select>
       </div>
@@ -771,11 +701,7 @@ function wishRow(wish: SubtitleWish | null, index: number): string {
         <label class="form__label" for={`subtitle-variant-${position}`}>
           Variant {position}
         </label>
-        <select
-          id={`subtitle-variant-${position}`}
-          name={`variant_${position}`}
-          class="form__control"
-        >
+        <select id={`subtitle-variant-${position}`} name={`variant_${position}`} class="form__control">
           {selectOptions(
             VARIANTS.map((variant) => [variant, VARIANT_LABELS[variant]]),
             wish?.variant ?? "normal",
@@ -795,8 +721,7 @@ function checkbox(options: {
   return asString(
     <div class="form__field">
       <label class="form__label">
-        <input type="checkbox" name={options.name} value="true" checked={options.checked} />{" "}
-        {escapeHtml(options.label)}
+        <input type="checkbox" name={options.name} value="true" checked={options.checked} /> {escapeHtml(options.label)}
       </label>
       <p class="form__hint">{escapeHtml(options.hint)}</p>
     </div>,
@@ -823,13 +748,7 @@ function secretField(name: string, label: string, masked: string | null): string
         <label class="form__label" for={`subtitle-${name}`}>
           New {label}
         </label>
-        <input
-          id={`subtitle-${name}`}
-          name={name}
-          class="form__control"
-          type="password"
-          autocomplete="off"
-        />
+        <input id={`subtitle-${name}`} name={name} class="form__control" type="password" autocomplete="off" />
         <p class="form__hint">Leave blank to keep the current one.</p>
       </div>
     </>,
@@ -845,8 +764,8 @@ export function settingsView(options: {
   readonly release: boolean;
 }): string {
   const { settings, username, maskedPassword, gestdown, subf2m, release } = options;
-  const rows = [...settings.languages, ...Array.from<null>({ length: SPARE_ROWS }).fill(null)].map(
-    (wish, index) => wishRow(wish, index),
+  const rows = [...settings.languages, ...Array.from<null>({ length: SPARE_ROWS }).fill(null)].map((wish, index) =>
+    wishRow(wish, index),
   );
   const form = asString(
     <form method="post" action="/subtitles/settings" class="form">
@@ -854,8 +773,8 @@ export function settingsView(options: {
         <legend class="form__label">Languages, most preferred first</legend>
         {rows.join("")}
         <p class="form__hint">
-          SDH is for the deaf and hard of hearing and describes sounds too. Forced covers only the
-          parts in another language. Save to get more empty rows.
+          SDH is for the deaf and hard of hearing and describes sounds too. Forced covers only the parts in another
+          language. Save to get more empty rows.
         </p>
       </fieldset>
       {checkbox({
@@ -933,9 +852,7 @@ export function settingsView(options: {
   const test = asString(
     <>
       <p class="form__hint">Uses the saved account. Save changes first.</p>
-      <div class="form__actions mt-3">
-        {postButton("/subtitles/settings/test", "Test connection")}
-      </div>
+      <div class="form__actions mt-3">{postButton("/subtitles/settings/test", "Test connection")}</div>
     </>,
   );
   return card("Subtitle settings", null, form) + card("Account check", null, test);

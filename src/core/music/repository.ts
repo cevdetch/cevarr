@@ -55,10 +55,7 @@ export interface AlbumRow {
   readonly editionYears: readonly number[];
 }
 
-export type AlbumInput = Omit<
-  AlbumRow,
-  "itemId" | "editionId" | "editionLabel" | "editionPinned" | "editionYears"
->;
+export type AlbumInput = Omit<AlbumRow, "itemId" | "editionId" | "editionLabel" | "editionPinned" | "editionYears">;
 
 export interface TrackRow extends Omit<Track, "trackId"> {
   readonly id: number;
@@ -195,9 +192,7 @@ export function createMusicRepository(db: Database): MusicRepository {
 
   function findArtistByProvider(providerId: string): ArtistRow | null {
     const row = db
-      .query<ArtistDbRow, [string, string]>(
-        "SELECT * FROM artists WHERE provider = ? AND provider_id = ?",
-      )
+      .query<ArtistDbRow, [string, string]>("SELECT * FROM artists WHERE provider = ? AND provider_id = ?")
       .get(MUSIC_PROVIDER, providerId);
     return row === null ? null : toArtist(row);
   }
@@ -250,9 +245,7 @@ export function createMusicRepository(db: Database): MusicRepository {
   function saveCatalogue(artistId: number, groups: readonly ReleaseGroup[]): readonly string[] {
     const known = new Set(
       db
-        .query<{ provider_id: string }, [number]>(
-          "SELECT provider_id FROM artist_releases WHERE artist_id = ?",
-        )
+        .query<{ provider_id: string }, [number]>("SELECT provider_id FROM artist_releases WHERE artist_id = ?")
         .all(artistId)
         .map((row) => row.provider_id),
     );
@@ -273,10 +266,7 @@ export function createMusicRepository(db: Database): MusicRepository {
           group.firstReleaseDate,
         );
       }
-      db.query("UPDATE artists SET refreshed_at = ? WHERE id = ?").run(
-        new Date().toISOString(),
-        artistId,
-      );
+      db.query("UPDATE artists SET refreshed_at = ? WHERE id = ?").run(new Date().toISOString(), artistId);
     })();
     return groups.map((group) => group.id).filter((id) => !known.has(id));
   }
@@ -313,9 +303,7 @@ export function createMusicRepository(db: Database): MusicRepository {
   }
 
   function findAlbum(itemId: number): AlbumRow | null {
-    const row = db
-      .query<AlbumDbRow, [number]>("SELECT * FROM albums WHERE item_id = ?")
-      .get(itemId);
+    const row = db.query<AlbumDbRow, [number]>("SELECT * FROM albums WHERE item_id = ?").get(itemId);
     return row === null ? null : toAlbum(row);
   }
 
@@ -336,9 +324,12 @@ export function createMusicRepository(db: Database): MusicRepository {
     choice: { readonly label: string; readonly pinned: boolean },
   ): void {
     db.transaction((): void => {
-      db.query(
-        "UPDATE albums SET edition_id = ?, edition_label = ?, edition_pinned = ? WHERE item_id = ?",
-      ).run(edition.id, choice.label, choice.pinned ? 1 : 0, itemId);
+      db.query("UPDATE albums SET edition_id = ?, edition_label = ?, edition_pinned = ? WHERE item_id = ?").run(
+        edition.id,
+        choice.label,
+        choice.pinned ? 1 : 0,
+        itemId,
+      );
       // A recording that stays in its place keeps its row, and with it the file it has.
       const kept = new Set(edition.tracks.map((track) => place(track)));
       for (const old of listTracks(itemId)) {
@@ -372,9 +363,7 @@ export function createMusicRepository(db: Database): MusicRepository {
   function albumFacts(itemId: number): AlbumFacts | null {
     const album = findAlbum(itemId);
     const artist = album === null ? null : findArtist(album.artistId);
-    const title = db
-      .query<{ title: string }, [number]>("SELECT title FROM items WHERE id = ?")
-      .get(itemId)?.title;
+    const title = db.query<{ title: string }, [number]>("SELECT title FROM items WHERE id = ?").get(itemId)?.title;
     if (album === null || artist === null || title === undefined) {
       return null;
     }
@@ -426,11 +415,8 @@ export function createMusicRepository(db: Database): MusicRepository {
         .map((row) => toArtist(row)),
 
     deleteArtist: (id: number): boolean =>
-      db
-        .query(
-          "DELETE FROM artists WHERE id = ? AND NOT EXISTS (SELECT 1 FROM albums WHERE artist_id = ?)",
-        )
-        .run(id, id).changes > 0,
+      db.query("DELETE FROM artists WHERE id = ? AND NOT EXISTS (SELECT 1 FROM albums WHERE artist_id = ?)").run(id, id)
+        .changes > 0,
 
     saveAlbum: (itemId: number, album: AlbumInput): void => {
       db.query(
@@ -481,10 +467,7 @@ export function createMusicRepository(db: Database): MusicRepository {
         .all(from, to, monitored ? 1 : 0),
 
     linkTrack: (mediaFileId: number, trackId: number): void => {
-      db.query("INSERT OR IGNORE INTO track_files (media_file_id, track_id) VALUES (?, ?)").run(
-        mediaFileId,
-        trackId,
-      );
+      db.query("INSERT OR IGNORE INTO track_files (media_file_id, track_id) VALUES (?, ?)").run(mediaFileId, trackId);
     },
   };
 }

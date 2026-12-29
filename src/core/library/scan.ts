@@ -43,10 +43,7 @@ interface ScanResult {
 }
 
 interface ScanService {
-  readonly startScan: (options: {
-    readonly rootFolderId: number;
-    readonly module: LibraryModule;
-  }) => number;
+  readonly startScan: (options: { readonly rootFolderId: number; readonly module: LibraryModule }) => number;
   readonly getSession: (sessionId: number) => ScanSessionRow | null;
   readonly listResults: (sessionId: number) => ScanResult[];
   readonly confirmResult: (options: {
@@ -118,10 +115,7 @@ function cleanSearchQuery(name: string): string {
   }
   query = query
     .replaceAll(/\b(?:1080p|720p|2160p|4k|uhd|1080i|576p|480p)\b/giu, " ")
-    .replaceAll(
-      /\b(?:bluray|blu.?ray|bdremux|brrip|bdrip|web-?dl|web-?rip|webrip|hdtv|dvdrip|dvd)\b/giu,
-      " ",
-    )
+    .replaceAll(/\b(?:bluray|blu.?ray|bdremux|brrip|bdrip|web-?dl|web-?rip|webrip|hdtv|dvdrip|dvd)\b/giu, " ")
     .replaceAll(/\b(?:av1|hevc|h.?265|x265|h.?264|x264|xvid|divx)\b/giu, " ")
     .replaceAll(/\b(?:dolby.?vision|hdr10\+?|hdr|sdr)\b/giu, " ")
     .replaceAll(
@@ -163,9 +157,7 @@ export function createScanService(options: {
 
   function findRootFolderId(path: string, module: string): number | null {
     const row = db
-      .prepare<{ id: number }, [string, string]>(
-        "SELECT id FROM root_folders WHERE path = ? AND module = ? LIMIT 1",
-      )
+      .prepare<{ id: number }, [string, string]>("SELECT id FROM root_folders WHERE path = ? AND module = ? LIMIT 1")
       .get(path, module);
     if (row === null || row === undefined) {
       return null;
@@ -173,9 +165,7 @@ export function createScanService(options: {
     return row.id;
   }
 
-  function findMediaFileByPath(
-    path: string,
-  ): { readonly id: number; readonly byHand: number } | null {
+  function findMediaFileByPath(path: string): { readonly id: number; readonly byHand: number } | null {
     const row = db
       .prepare<{ id: number; byHand: number }, [string]>(
         "SELECT id, episodes_by_hand AS byHand FROM media_files WHERE path = ? LIMIT 1",
@@ -290,17 +280,12 @@ export function createScanService(options: {
     return created.id;
   }
 
-  function startScan(scanOptions: {
-    readonly rootFolderId: number;
-    readonly module: LibraryModule;
-  }): number {
+  function startScan(scanOptions: { readonly rootFolderId: number; readonly module: LibraryModule }): number {
     const rootFolder = library
       .findRootFolders(scanOptions.module)
       .find((folder) => folder.id === scanOptions.rootFolderId);
     if (rootFolder === undefined) {
-      throw new Error(
-        `Root folder ${scanOptions.rootFolderId} not found for module ${scanOptions.module}`,
-      );
+      throw new Error(`Root folder ${scanOptions.rootFolderId} not found for module ${scanOptions.module}`);
     }
 
     const now = new Date().toISOString();
@@ -378,9 +363,7 @@ export function createScanService(options: {
     readonly matchedType: "movie" | "series";
   }): void {
     const result = db
-      .prepare<{ id: number; session_id: number }, [number]>(
-        `SELECT id, session_id FROM scan_results WHERE id = ?`,
-      )
+      .prepare<{ id: number; session_id: number }, [number]>(`SELECT id, session_id FROM scan_results WHERE id = ?`)
       .get(confirmOptions.resultId);
     if (result === null || result === undefined) {
       throw new Error(`Scan result ${confirmOptions.resultId} not found`);
@@ -396,16 +379,12 @@ export function createScanService(options: {
         ? findRootFolderId(session.rootFolder, session.module)
         : null;
 
-    const itemId = upsertScanItem(
-      moduleForItemType(confirmOptions.matchedType),
-      confirmOptions.matchedType,
-      {
-        providerId: confirmOptions.matchedProviderId,
-        title: confirmOptions.matchedTitle,
-        year: confirmOptions.matchedYear,
-        rootFolderId,
-      },
-    );
+    const itemId = upsertScanItem(moduleForItemType(confirmOptions.matchedType), confirmOptions.matchedType, {
+      providerId: confirmOptions.matchedProviderId,
+      title: confirmOptions.matchedTitle,
+      year: confirmOptions.matchedYear,
+      rootFolderId,
+    });
 
     if (confirmOptions.matchedType === "movie") {
       // Movies get one media file per matched file.
@@ -483,8 +462,7 @@ export function createScanService(options: {
       library.upsertSeries(itemId, {
         itemId,
         network: "",
-        firstAirDate:
-          confirmOptions.matchedYear === null ? null : `${confirmOptions.matchedYear}-01-01`,
+        firstAirDate: confirmOptions.matchedYear === null ? null : `${confirmOptions.matchedYear}-01-01`,
         status: "",
         tvdbId: null,
         seasons,
@@ -502,29 +480,24 @@ export function createScanService(options: {
           relativePath: file.relativePath,
           size: file.size,
         });
-      const episodeId = episodeIds.get(
-        `${String(file.seasonNumber ?? 1)}:${String(file.episodeNumber)}`,
-      );
+      const episodeId = episodeIds.get(`${String(file.seasonNumber ?? 1)}:${String(file.episodeNumber)}`);
       // A file that has links, or was set by hand, keeps exactly those.
       const linked =
         known?.byHand === 1 ||
         db.prepare("SELECT 1 FROM episode_files WHERE media_file_id = ?").get(mediaFileId) !== null;
       if (confirmOptions.matchedType === "series" && episodeId !== undefined && !linked) {
-        db.prepare(
-          "INSERT OR IGNORE INTO episode_files (media_file_id, episode_id) VALUES (?, ?)",
-        ).run(mediaFileId, episodeId);
+        db.prepare("INSERT OR IGNORE INTO episode_files (media_file_id, episode_id) VALUES (?, ?)").run(
+          mediaFileId,
+          episodeId,
+        );
       }
     }
 
-    db.prepare("UPDATE scan_results SET status = 'confirmed' WHERE id = ?").run(
-      confirmOptions.resultId,
-    );
+    db.prepare("UPDATE scan_results SET status = 'confirmed' WHERE id = ?").run(confirmOptions.resultId);
   }
 
   function skipResult(resultId: number): void {
-    const existing = db
-      .prepare<{ id: number }, [number]>("SELECT id FROM scan_results WHERE id = ?")
-      .get(resultId);
+    const existing = db.prepare<{ id: number }, [number]>("SELECT id FROM scan_results WHERE id = ?").get(resultId);
     if (existing === null || existing === undefined) {
       throw new Error(`Scan result ${resultId} not found`);
     }
@@ -539,9 +512,7 @@ export function createScanService(options: {
   }): Promise<void> {
     const { sessionId, filePath, rootFolder, now } = input;
     const name = fileName(filePath);
-    const relative = filePath.slice(
-      rootFolder.endsWith("/") ? rootFolder.length : rootFolder.length + 1,
-    );
+    const relative = filePath.slice(rootFolder.endsWith("/") ? rootFolder.length : rootFolder.length + 1);
     const size = fileSize(filePath);
     const parsed = parseRelease(name);
 
@@ -570,26 +541,13 @@ export function createScanService(options: {
     }
 
     const resultRow = db
-      .prepare<
-        { id: number },
-        [number, string, string, number, string, number | null, string, number, string]
-      >(
+      .prepare<{ id: number }, [number, string, string, number, string, number | null, string, number, string]>(
         `INSERT INTO scan_results (session_id, file_path, relative_path, size, item_id, matched_title,
                   matched_year, matched_type, matched_provider_id, confidence, status, created_at)
          VALUES (?, ?, ?, ?, NULL, ?, ?, 'movie', ?, ?, 'pending', ?)
          RETURNING id`,
       )
-      .get(
-        sessionId,
-        filePath,
-        relative,
-        size,
-        matchedTitle,
-        matchedYear ?? null,
-        matchedProviderId,
-        confidence,
-        now,
-      );
+      .get(sessionId, filePath, relative, size, matchedTitle, matchedYear ?? null, matchedProviderId, confidence, now);
     if (resultRow?.id !== undefined) {
       db.prepare(
         `INSERT INTO scan_result_files (result_id, file_path, relative_path, size, season_number,
@@ -614,9 +572,7 @@ export function createScanService(options: {
     if (firstFile === undefined) {
       return;
     }
-    const relative = firstFile.slice(
-      rootFolder.endsWith("/") ? rootFolder.length : rootFolder.length + 1,
-    );
+    const relative = firstFile.slice(rootFolder.endsWith("/") ? rootFolder.length : rootFolder.length + 1);
     const parts = relative.split("/");
     const seriesFolder = parts.length > 1 ? (parts[0] ?? "") : fileName(directoryOf(firstFile));
     const query = cleanSearchQuery(seriesFolder);
@@ -632,8 +588,7 @@ export function createScanService(options: {
         const [best] = search;
         if (best !== undefined) {
           matchedTitle = best.name;
-          matchedYear =
-            best.firstAirDate === null ? null : new Date(best.firstAirDate).getUTCFullYear();
+          matchedYear = best.firstAirDate === null ? null : new Date(best.firstAirDate).getUTCFullYear();
           matchedProviderId = best.id;
           confidence = SCAN_CONFIDENCE_HIGH;
         }
@@ -647,17 +602,12 @@ export function createScanService(options: {
 
     for (const file of seriesFiles) {
       const name = fileName(file);
-      const fileRelative = file.slice(
-        rootFolder.endsWith("/") ? rootFolder.length : rootFolder.length + 1,
-      );
+      const fileRelative = file.slice(rootFolder.endsWith("/") ? rootFolder.length : rootFolder.length + 1);
       const size = fileSize(file);
       const parsed = parseRelease(name);
 
       const resultRow = db
-        .prepare<
-          { id: number },
-          [number, string, string, number, string, number | null, string, number, string]
-        >(
+        .prepare<{ id: number }, [number, string, string, number, string, number | null, string, number, string]>(
           `INSERT INTO scan_results (session_id, file_path, relative_path, size, item_id, matched_title,
                     matched_year, matched_type, matched_provider_id, confidence, status, created_at)
            VALUES (?, ?, ?, ?, NULL, ?, ?, 'series', ?, ?, 'pending', ?)
@@ -724,9 +674,7 @@ export function createScanService(options: {
     } else {
       const seriesGroups = new Map<string, string[]>();
       for (const file of videoFiles) {
-        const relative = file.slice(
-          rootFolder.endsWith("/") ? rootFolder.length : rootFolder.length + 1,
-        );
+        const relative = file.slice(rootFolder.endsWith("/") ? rootFolder.length : rootFolder.length + 1);
         const parts = relative.split("/");
         const seriesFolder = parts.length > 1 ? (parts[0] ?? "") : "";
         const groupKey = seriesKey(seriesFolder);
@@ -745,10 +693,7 @@ export function createScanService(options: {
       );
     }
 
-    db.prepare("UPDATE scan_sessions SET status = 'completed', completed_at = ? WHERE id = ?").run(
-      now,
-      sessionId,
-    );
+    db.prepare("UPDATE scan_sessions SET status = 'completed', completed_at = ? WHERE id = ?").run(now, sessionId);
   }
 
   return {

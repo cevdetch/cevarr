@@ -224,9 +224,7 @@ describe("undo of a removal", () => {
     );
     expect(library.findItemById(id)).toBeNull();
     const token = undoTokenFromCookie(deleted.headers.get("set-cookie") ?? "");
-    const undone = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-    );
+    const undone = await app.handle(new Request(`http://localhost/undo/${token}`, { method: "POST" }));
 
     expect(undone.headers.get("location")).toBe(`/movies/${String(id)}`);
     expect(files.findMediaFilesByItem(id)).toHaveLength(1);
@@ -246,9 +244,7 @@ describe("undo persistent safety net", () => {
     expect(setSnapshotCreatedAtForTests(token, Date.now() - 20 * 60_000)).toBe(true);
     expect(takeSnapshot(token)).toBeUndefined();
 
-    const response = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-    );
+    const response = await app.handle(new Request(`http://localhost/undo/${token}`, { method: "POST" }));
     expect(response.status).toBe(410);
   });
 
@@ -268,10 +264,9 @@ describe("undo persistent safety net", () => {
 
     const token = undoTokenFromCookie(response.headers.get("set-cookie") ?? "");
 
-    const undo = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-      { headers: { cookie: response.headers.get("set-cookie") ?? "" } },
-    );
+    const undo = await app.handle(new Request(`http://localhost/undo/${token}`, { method: "POST" }), {
+      headers: { cookie: response.headers.get("set-cookie") ?? "" },
+    });
     expect(undo.status).toBe(303);
     expect(releases.isBlocklisted(releaseTitle)).toBe(true);
   });
@@ -291,9 +286,7 @@ describe("undo persistent safety net", () => {
 
     const token = undoTokenFromCookie(pause.headers.get("set-cookie") ?? "");
 
-    const undo: Response = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-    );
+    const undo: Response = await app.handle(new Request(`http://localhost/undo/${token}`, { method: "POST" }));
     expect(undo.status).toBe(303);
     expect(downloads.findDownload(id)?.status).toBe("grabbed");
     expect(fakeClient.resumed).toContain("hash-undo");
@@ -315,9 +308,7 @@ describe("undo persistent safety net", () => {
 
     const token = undoTokenFromCookie(resume.headers.get("set-cookie") ?? "");
 
-    const undo: Response = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-    );
+    const undo: Response = await app.handle(new Request(`http://localhost/undo/${token}`, { method: "POST" }));
     expect(undo.status).toBe(303);
     expect(downloads.findDownload(id)?.status).toBe("paused");
     expect(fakeClient.paused).toContain("hash-undo");
@@ -336,9 +327,7 @@ describe("undo persistent safety net", () => {
     const setCookie = pause.headers.get("set-cookie") ?? "";
     const token = undoTokenFromCookie(setCookie);
 
-    const withFlash = await app.handle(
-      new Request("http://localhost/queue", { headers: { cookie: setCookie } }),
-    );
+    const withFlash = await app.handle(new Request("http://localhost/queue", { headers: { cookie: setCookie } }));
     expect(withFlash.status).toBe(200);
     const withFlashHtml = await withFlash.text();
 
@@ -353,9 +342,7 @@ describe("undo persistent safety net", () => {
     expect(withoutFlashHtml).toContain("expires in 15 minutes");
     expect(withoutFlashHtml).toContain(`/undo/${token}`);
 
-    const undo: Response = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-    );
+    const undo: Response = await app.handle(new Request(`http://localhost/undo/${token}`, { method: "POST" }));
     expect(undo.status).toBe(303);
     const downloads = createDownloadRepository(db);
     expect(downloads.findDownload(id)?.status).toBe("grabbed");
@@ -382,9 +369,7 @@ describe("undo persistent safety net", () => {
     const { app } = bootAll();
     registerSnapshot({
       kind: "blocklist",
-      entries: [
-        { itemId: null, releaseTitle: "Recently Deleted Entry", indexerId: null, reason: "Test" },
-      ],
+      entries: [{ itemId: null, releaseTitle: "Recently Deleted Entry", indexerId: null, reason: "Test" }],
     });
 
     const response = await app.handle(new Request("http://localhost/recently-deleted"));
@@ -418,9 +403,7 @@ describe("undo persistent safety net", () => {
     expect(laterHtml).toContain("removed");
     expect(laterHtml).toContain(`/undo/${token}`);
 
-    const undo: Response = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-    );
+    const undo: Response = await app.handle(new Request(`http://localhost/undo/${token}`, { method: "POST" }));
     expect(undo.status).toBe(303);
     expect(downloads.findDownload(id)?.status).toBe("grabbed");
   });
@@ -430,18 +413,14 @@ describe("undo persistent safety net", () => {
     const { id } = seedDownload(db);
     const downloads = createDownloadRepository(db);
 
-    const pause = await app.handle(
-      new Request(`http://localhost/queue/${String(id)}/pause`, { method: "POST" }),
-    );
+    const pause = await app.handle(new Request(`http://localhost/queue/${String(id)}/pause`, { method: "POST" }));
     expect(pause.status).toBe(303);
     const pauseToken = undoTokenFromCookie(pause.headers.get("set-cookie") ?? "");
 
     const paused = await app.handle(new Request("http://localhost/queue"));
     expect(await paused.text()).toContain(`/undo/${pauseToken}`);
 
-    const resume = await app.handle(
-      new Request(`http://localhost/queue/${String(id)}/resume`, { method: "POST" }),
-    );
+    const resume = await app.handle(new Request(`http://localhost/queue/${String(id)}/resume`, { method: "POST" }));
     expect(resume.status).toBe(303);
     expect(downloads.findDownload(id)?.status).toBe("downloading");
 
@@ -452,9 +431,7 @@ describe("undo persistent safety net", () => {
     expect(resumedHtml).toContain("resumed");
 
     downloads.updateDownload(id, { status: "failed" });
-    const retry = await app.handle(
-      new Request(`http://localhost/queue/${String(id)}/retry`, { method: "POST" }),
-    );
+    const retry = await app.handle(new Request(`http://localhost/queue/${String(id)}/retry`, { method: "POST" }));
     expect(retry.status).toBe(303);
 
     const band = await app.handle(new Request("http://localhost/queue"));
@@ -479,9 +456,7 @@ describe("undo persistent safety net", () => {
     expect(pause.status).toBe(303);
 
     const token = undoTokenFromCookie(pause.headers.get("set-cookie") ?? "");
-    const undo: Response = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-    );
+    const undo: Response = await app.handle(new Request(`http://localhost/undo/${token}`, { method: "POST" }));
     expect(undo.status).toBe(303);
     expect(fakeClient.resumed).toContain("hash-undo");
     const flash = flashMessageFromCookie(undo.headers.get("set-cookie") ?? "");
@@ -502,9 +477,7 @@ describe("undo persistent safety net", () => {
     expect(downloads.findDownload(id)?.status).toBe("downloading");
 
     const token = undoTokenFromCookie(resume.headers.get("set-cookie") ?? "");
-    const undo: Response = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-    );
+    const undo: Response = await app.handle(new Request(`http://localhost/undo/${token}`, { method: "POST" }));
     expect(undo.status).toBe(303);
     expect(fakeClient.paused).toContain("hash-undo");
     const flash = flashMessageFromCookie(undo.headers.get("set-cookie") ?? "");
@@ -559,9 +532,7 @@ describe("undo persistent safety net", () => {
     expect(retry.status).toBe(303);
 
     const token = undoTokenFromCookie(retry.headers.get("set-cookie") ?? "");
-    const undo: Response = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-    );
+    const undo: Response = await app.handle(new Request(`http://localhost/undo/${token}`, { method: "POST" }));
     expect(undo.status).toBe(303);
     expect(downloads.findDownload(id)?.status).toBe("failed");
     expect(fakeClient.paused).toHaveLength(0);
@@ -588,9 +559,7 @@ describe("undo persistent safety net", () => {
       replacedBy: "The Replacement Release",
     });
 
-    const undo: Response = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-    );
+    const undo: Response = await app.handle(new Request(`http://localhost/undo/${token}`, { method: "POST" }));
     expect(undo.status).toBe(303);
     const restored = downloads.findDownload(id);
     expect(restored?.status).toBe("failed");
@@ -617,9 +586,7 @@ describe("undo persistent safety net", () => {
       action: "retried",
     });
 
-    const undo: Response = await app.handle(
-      new Request(`http://localhost/undo/${token}`, { method: "POST" }),
-    );
+    const undo: Response = await app.handle(new Request(`http://localhost/undo/${token}`, { method: "POST" }));
     expect(undo.status).toBe(303);
     expect(downloads.findDownload(id)?.status).toBe("failed");
     const flash = flashMessageFromCookie(undo.headers.get("set-cookie") ?? "");

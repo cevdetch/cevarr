@@ -110,9 +110,7 @@ function markedFolder(parts: readonly Part[]): readonly Part[] {
  * tracks start over, the mark is the disc.
  */
 export function withMarkedDiscs(parts: readonly Part[]): readonly Part[] {
-  return [...Map.groupBy(parts, ({ folder }) => folder).values()].flatMap((group) =>
-    markedFolder(group),
-  );
+  return [...Map.groupBy(parts, ({ folder }) => folder).values()].flatMap((group) => markedFolder(group));
 }
 
 interface Ordered {
@@ -132,8 +130,7 @@ function tagOrNameOrder(parts: readonly Part[]): Ordered {
   }
   const sorted = parts.toSorted(
     (left, right) =>
-      naturalOrder.compare(nameOf(left), nameOf(right)) ||
-      naturalOrder.compare(left.file.name, right.file.name),
+      naturalOrder.compare(nameOf(left), nameOf(right)) || naturalOrder.compare(left.file.name, right.file.name),
   );
   const names = sorted.map((part) => nameOf(part));
   if (parts.length < 2 || isNumbered(names)) {
@@ -174,8 +171,7 @@ function folderOrder(parts: readonly Part[]): Ordered {
   const named = parts.filter((part) => isNamed(part));
   const chapters = parts.filter((part) => !isNamed(part));
   const middle = tagOrNameOrder(chapters);
-  const isUnplaced =
-    chapters.some((part) => !isPlaceable(part)) && parts.some((part) => isPlaceable(part));
+  const isUnplaced = chapters.some((part) => !isPlaceable(part)) && parts.some((part) => isPlaceable(part));
   return {
     parts: [...credits(named, -1), ...middle.parts, ...credits(named, 1)],
     doubts: [
@@ -230,9 +226,7 @@ function discsOrder(parts: readonly Part[]): Ordered {
       group.push(part);
     }
   }
-  const discs = [...byDisc]
-    .toSorted(([left], [right]) => left - right)
-    .map(([, group]) => discOrder(group));
+  const discs = [...byDisc].toSorted(([left], [right]) => left - right).map(([, group]) => discOrder(group));
   return {
     parts: discs.flatMap((disc) => disc.parts),
     doubts: discs.flatMap((disc) => disc.doubts),
@@ -243,27 +237,21 @@ function discsOrder(parts: readonly Part[]): Ordered {
 function runsBackwards(parts: readonly Part[]): boolean {
   const isTagged = parts.some(({ audio }) => audio.tags.disc !== null && !audio.fromName.disc);
   const tracks = parts.map((part) => trackOf(part) ?? 0);
-  return (
-    !isTagged && isTracked(parts) && tracks.some((track, at) => track < (tracks[at - 1] ?? track))
-  );
+  return !isTagged && isTracked(parts) && tracks.some((track, at) => track < (tracks[at - 1] ?? track));
 }
 
 /** Loose files beside disc folders: only openers and closers have a place there. */
 export function inOrder(parts: readonly Part[]): Ordered {
   const isLoose = (part: Part): boolean =>
     !inDiscFolder(part) && (part.audio.tags.disc === null || part.audio.fromName.disc);
-  const loose = parts.some((part) => inDiscFolder(part))
-    ? parts.filter((part) => isLoose(part))
-    : [];
+  const loose = parts.some((part) => inDiscFolder(part)) ? parts.filter((part) => isLoose(part)) : [];
   const onDiscs = discsOrder(parts.filter((part) => !loose.includes(part)));
   const before = credits(loose, -1);
   const after = credits(loose, 1);
   const rest = loose.filter((part) => creditOf(nameOf(part)) === 0);
   const doubts = [
     ...onDiscs.doubts,
-    ...(runsBackwards(onDiscs.parts)
-      ? ["The track tags and the disc folders give different orders."]
-      : []),
+    ...(runsBackwards(onDiscs.parts) ? ["The track tags and the disc folders give different orders."] : []),
     ...(rest.length > 0 ? ["Files beside the disc folders have no known place."] : []),
     ...(repeatsTrack(parts) ? ["Two files in one folder have the same track number."] : []),
   ];

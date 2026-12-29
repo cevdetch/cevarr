@@ -27,11 +27,7 @@ import { createAuthService } from "./core/auth/auth";
 import { withAuthRoutes } from "./core/auth/routes";
 import { createMediaServers } from "./core/media-servers/servers";
 import type { MediaServers } from "./core/media-servers/servers";
-import {
-  adoptFormerModules,
-  FORMER_MODULE_IDS,
-  MEDIA_SERVER_SETTINGS,
-} from "./core/media-servers/settings";
+import { adoptFormerModules, FORMER_MODULE_IDS, MEDIA_SERVER_SETTINGS } from "./core/media-servers/settings";
 import { APP_SETTINGS, createSettingsService } from "./core/settings";
 import { createBackups, dailyBackupJob } from "./core/backups";
 import { createScheduler } from "./core/scheduler";
@@ -159,9 +155,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   const activeIds =
     config.modules.length === 0 && !existsSync(config.configPath)
       ? ALL_MODULES.map((manifest) => manifest.id)
-      : config.modules.filter(
-          (id) => config.modulesSetBy !== null || !FORMER_MODULE_IDS.includes(id),
-        );
+      : config.modules.filter((id) => config.modulesSetBy !== null || !FORMER_MODULE_IDS.includes(id));
   const appSettings = [...APP_SETTINGS, ...MEDIA_SERVER_SETTINGS];
   const registry = createModuleRegistry({
     manifests: ALL_MODULES,
@@ -350,10 +344,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   if (existsSync(config.configPath)) {
     adoptFormerModules(settings, config.savedModules);
   }
-  const mediaServers = mediaServersFor(
-    { db, settings, logger, bus: eventBus, modules: activeIds },
-    config,
-  );
+  const mediaServers = mediaServersFor({ db, settings, logger, bus: eventBus, modules: activeIds }, config);
 
   const scheduler = createScheduler({ db, logger });
   for (const job of [...registry.jobs, ...CORE_JOBS]) {
@@ -391,9 +382,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     }),
   );
 
-  app.use(
-    mediaServerRoutes({ settings, composeProfiles: config.composeProfiles }, mediaServers.list),
-  );
+  app.use(mediaServerRoutes({ settings, composeProfiles: config.composeProfiles }, mediaServers.list));
 
   for (const manifest of registry.modules) {
     app.use(manifest.routes(moduleContext));

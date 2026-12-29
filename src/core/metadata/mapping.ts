@@ -20,15 +20,8 @@ function coordinateKey(season: number, episode: number): string {
   return `${season}:${episode}`;
 }
 
-function coordinateDistance(
-  episode: TvdbEpisode,
-  seasonNumber: number,
-  episodeNumber: number,
-): number {
-  return (
-    Math.abs(episode.seasonNumber - seasonNumber) * 1000 +
-    Math.abs(episode.episodeNumber - episodeNumber)
-  );
+function coordinateDistance(episode: TvdbEpisode, seasonNumber: number, episodeNumber: number): number {
+  return Math.abs(episode.seasonNumber - seasonNumber) * 1000 + Math.abs(episode.episodeNumber - episodeNumber);
 }
 
 /**
@@ -75,9 +68,7 @@ export function matchTvdbEpisodes(
     //    episodes sharing a premiere date.
     let match: TvdbEpisode | null = null;
     if (tmdb.airDate !== null) {
-      const bucket = (byAirDate.get(tmdb.airDate) ?? []).filter(
-        (episode) => !claimed.has(episode.id),
-      );
+      const bucket = (byAirDate.get(tmdb.airDate) ?? []).filter((episode) => !claimed.has(episode.id));
       bucket.sort(
         (a, b) =>
           coordinateDistance(a, tmdb.seasonNumber, tmdb.episodeNumber) -

@@ -44,9 +44,7 @@ export function historyPage(options: HistoryPageOptions): {
   const { db, logger, timezone, searchParams } = options;
   const itemIdRaw = searchParams.get("itemId");
   const itemId =
-    itemIdRaw === null || itemIdRaw.trim() === "" || Number.isNaN(Number(itemIdRaw))
-      ? undefined
-      : Number(itemIdRaw);
+    itemIdRaw === null || itemIdRaw.trim() === "" || Number.isNaN(Number(itemIdRaw)) ? undefined : Number(itemIdRaw);
   const titleQuery = (searchParams.get("title") ?? "").trim();
   const eventRaw = searchParams.get("event") ?? "";
   const eventType = Object.hasOwn(EVENT_LABELS, eventRaw) ? eventRaw : undefined;
@@ -87,13 +85,9 @@ export function historyPage(options: HistoryPageOptions): {
       const shown = name ?? title;
       return asString(
         <tr>
-          <td class="nowrap history__when">
-            {escapeHtml(formatDateTime(event.createdAt, timezone()))}
-          </td>
+          <td class="nowrap history__when">{escapeHtml(formatDateTime(event.createdAt, timezone()))}</td>
           <td class="history__event">{badge(event.eventType, eventLabel(event.eventType))}</td>
-          <td class="table__item">
-            {href === null ? escapeHtml(shown) : <a href={href}>{escapeHtml(shown)}</a>}
-          </td>
+          <td class="table__item">{href === null ? escapeHtml(shown) : <a href={href}>{escapeHtml(shown)}</a>}</td>
           <td class="table__mono history__detail">{detailCell(details)}</td>
         </tr>,
       );
@@ -166,9 +160,7 @@ export function historyPage(options: HistoryPageOptions): {
             </select>
           </div>
         </div>
-        {itemId === undefined ? undefined : (
-          <input type="hidden" name="itemId" value={String(itemId)} />
-        )}
+        {itemId === undefined ? undefined : <input type="hidden" name="itemId" value={String(itemId)} />}
         <div class="toolbar__actions">
           <button type="submit" class="button">
             Filter
@@ -215,8 +207,7 @@ export function historyPage(options: HistoryPageOptions): {
       </div>
       <div class="pagination">
         <span class="pagination__status">
-          Showing {String(first)}–{String(last)} of {String(total)} · page {String(currentPage)} of{" "}
-          {String(pages)}
+          Showing {String(first)}–{String(last)} of {String(total)} · page {String(currentPage)} of {String(pages)}
         </span>
         <span class="pagination__links">
           {offset > 0 ? (

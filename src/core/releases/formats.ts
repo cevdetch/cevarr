@@ -18,13 +18,7 @@ const FIELD_SET: ReadonlySet<string> = new Set([
   "title",
 ]);
 
-const OPERATOR_SET: ReadonlySet<string> = new Set([
-  "is",
-  "isNot",
-  "contains",
-  "notContains",
-  "matches",
-]);
+const OPERATOR_SET: ReadonlySet<string> = new Set(["is", "isNot", "contains", "notContains", "matches"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -44,9 +38,7 @@ export function isCustomFormatCondition(value: unknown): value is CustomFormatCo
 }
 
 /** Parse stored conditions; returns null when the payload is not a valid condition list. */
-export function parseCustomFormatConditions(
-  value: unknown,
-): readonly CustomFormatCondition[] | null {
+export function parseCustomFormatConditions(value: unknown): readonly CustomFormatCondition[] | null {
   if (!Array.isArray(value)) {
     return null;
   }
@@ -95,11 +87,7 @@ function fieldValue(parsed: ParsedRelease, field: CustomFormatCondition["field"]
   }
 }
 
-function matchesValue(
-  actual: string | null,
-  operator: CustomFormatOperator,
-  expected: string,
-): boolean {
+function matchesValue(actual: string | null, operator: CustomFormatOperator, expected: string): boolean {
   const want = expected.trim();
   if (operator === "matches") {
     if (want === "") {
@@ -142,10 +130,7 @@ export function conditionMatches(parsed: ParsedRelease, condition: CustomFormatC
 }
 
 /** A format matches when every condition holds; a format with no conditions never matches. */
-export function formatMatches(
-  parsed: ParsedRelease,
-  format: Pick<CustomFormat, "conditions">,
-): boolean {
+export function formatMatches(parsed: ParsedRelease, format: Pick<CustomFormat, "conditions">): boolean {
   if (format.conditions.length === 0) {
     return false;
   }

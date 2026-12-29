@@ -65,8 +65,7 @@ export function matchMovie(item: ItemRow, release: Release): boolean {
   }
   return years.some(
     (match) =>
-      (item.year === null || Number(match[0]) === item.year) &&
-      namesTitle(name.slice(0, match.index), item.title),
+      (item.year === null || Number(match[0]) === item.year) && namesTitle(name.slice(0, match.index), item.title),
   );
 }
 
@@ -85,8 +84,7 @@ const BEFORE_SEASON =
 const EDITION_TAIL =
   /[^\p{L}\p{N}]+(?:director['’]?s[ ._]+cut|(?:the[ ._]+)?(?:final|ultimate)[ ._]+(?:cut|edition)|(?:extended|theatrical)(?:[ ._]+(?:cut|edition))?|(?:\d+(?:st|[n]d|rd|th)[ ._]+)?anniversary(?:[ ._]+edition)?|(?:special|collector['’]?s)[ ._]+edition|criterion(?:[ ._]+collection)?|open[ ._]+matte|remastered|restored|redux|unrated|uncut|imax|proper|repack|rerip|internal|limited|hybrid|dc|3d|uhd|4k)[^\p{L}\p{N}]*$/iu;
 /** Edition words that are also the sign of a sequel or part of a title. */
-const DOUBTFUL_TAIL =
-  /[^\p{L}\p{N}]+(?:dc|3d|(?<!\d(?:st|[n]d|rd|th)[ ._]+)anniversary)[^\p{L}\p{N}]*$/iu;
+const DOUBTFUL_TAIL = /[^\p{L}\p{N}]+(?:dc|3d|(?<!\d(?:st|[n]d|rd|th)[ ._]+)anniversary)[^\p{L}\p{N}]*$/iu;
 /** After one of these, a release name holds technical details only. */
 const SOURCE_OR_RESOLUTION =
   /^(?:2160p|(?:3840|1920|1280)x\d{3,4}|1080[pi]|720p|576p|480p|4k|uhd|blu|bluray|bdrip|bd|brrip|bdremux|remux|web|webdl|webrip|hdtv|pdtv|sdtv|tvrip|dvdrip|dvd|dvdr|dvd[59]|hddvd|hdrip|hdcam|camrip|cam|hdts|telesync|hdtc|telecine|screener|dvdscr|workprint|rawhd|brdisk|bd(?:25|50|66|100)) /u;
@@ -233,10 +231,7 @@ export type TitleMatch = "named" | "maybe" | "other";
 function startsAsTitle(text: string, title: string, module: LibraryModule): TitleMatch {
   const wanted = normalizeTitle(spelled(title));
   // Anime numbers its episodes after a dash.
-  const marked =
-    module === "tv"
-      ? text.replace(/\s-\s(?<episode>\d{1,4})(?:v\d)?(?!\d)/u, " E$<episode> ")
-      : text;
+  const marked = module === "tv" ? text.replace(/\s-\s(?<episode>\d{1,4})(?:v\d)?(?!\d)/u, " E$<episode> ") : text;
   const found = words(marked);
   const grouped = /-[\p{L}\p{N}]+\s*$/u.test(text);
   let match: TitleMatch = "other";
@@ -293,9 +288,7 @@ export function judgeTitle(
   // A film such as "Blade Runner 2049" posted without its release year.
   if (
     module === "movies" &&
-    wanted.some(
-      (title) => /(?:19|20)\d{2}/u.test(title) && startsAsTitle(name, title, module) === "named",
-    )
+    wanted.some((title) => /(?:19|20)\d{2}/u.test(title) && startsAsTitle(name, title, module) === "named")
   ) {
     return "named";
   }
@@ -312,22 +305,17 @@ export function judgeTitle(
         ),
     );
   }
-  const parts = marked
-    .flatMap((part) => part.split(OTHER_NAMES))
-    .flatMap((part) => withoutEditions(part));
+  const parts = marked.flatMap((part) => part.split(OTHER_NAMES)).flatMap((part) => withoutEditions(part));
   const dated =
     module === "movies"
       ? [...name.matchAll(YEAR_TOKEN)].findLast((found) => found.index > 0)
       : [...(marked[0] ?? "").matchAll(YEAR_TOKEN)].at(-1);
-  const near =
-    dated === undefined || item.year === null || Math.abs(Number(dated[0]) - item.year) <= 1;
+  const near = dated === undefined || item.year === null || Math.abs(Number(dated[0]) - item.year) <= 1;
   const named = parts.some(
     ({ text, doubtful }) =>
       (near || !doubtful) &&
       wanted.some(
-        (title) =>
-          namesSpelled(text, title) ||
-          (near && namesSpelled(withoutArticle(text), withoutArticle(title))),
+        (title) => namesSpelled(text, title) || (near && namesSpelled(withoutArticle(text), withoutArticle(title))),
       ),
   );
   return named ? "named" : "other";
@@ -337,11 +325,7 @@ const EPISODE_COORDINATES = /(?:^|[^\d])S\d{1,3}E\d{1,3}(?:[^\d]|$)/iu;
 const SEASON_COORDINATES = /(?:^|[^\p{L}\p{N}])(?:S|Season[ ._-]*)\d{1,3}(?![\p{L}\p{N}])/iu;
 
 /** The series named by the text before the coordinates, optionally with its year. */
-function seriesBefore(
-  release: Release,
-  items: readonly ItemRow[],
-  pattern: RegExp,
-): ItemRow | null {
+function seriesBefore(release: Release, items: readonly ItemRow[], pattern: RegExp): ItemRow | null {
   const name = withoutLeadingTags(release.title);
   const coordinates = pattern.exec(name);
   if (coordinates === null) {
@@ -376,11 +360,7 @@ export function matchSeasonPack(release: Release, items: readonly ItemRow[]): It
 
 /** Match a release against candidate items for a module. Dispatches to movie
  *  or TV matching based on module. */
-export function matchRelease(
-  release: Release,
-  candidates: readonly ItemRow[],
-  module: LibraryModule,
-): ItemRow | null {
+export function matchRelease(release: Release, candidates: readonly ItemRow[], module: LibraryModule): ItemRow | null {
   if (module === "tv") {
     return matchTvRelease(release, candidates);
   }
@@ -426,10 +406,7 @@ export function matchReplacement(item: ItemRow, currentTitle: string, release: R
  * season number (the library repository's `findSeasonsBySeries` shape).
  */
 export function translateEpisode<
-  Episode extends Pick<
-    EpisodeRow,
-    "seasonId" | "episodeNumber" | "tvdbSeasonNumber" | "tvdbEpisodeNumber"
-  >,
+  Episode extends Pick<EpisodeRow, "seasonId" | "episodeNumber" | "tvdbSeasonNumber" | "tvdbEpisodeNumber">,
 >(options: {
   readonly episodes: readonly Episode[];
   readonly seasonNumbers: ReadonlyMap<number, number>;
@@ -438,17 +415,14 @@ export function translateEpisode<
 }): Episode | null {
   const { episodes, seasonNumbers, releaseSeason, releaseEpisode } = options;
   const byTvdb = episodes.find(
-    (episode) =>
-      episode.tvdbSeasonNumber === releaseSeason && episode.tvdbEpisodeNumber === releaseEpisode,
+    (episode) => episode.tvdbSeasonNumber === releaseSeason && episode.tvdbEpisodeNumber === releaseEpisode,
   );
   if (byTvdb !== undefined) {
     return byTvdb;
   }
   return (
     episodes.find(
-      (episode) =>
-        seasonNumbers.get(episode.seasonId) === releaseSeason &&
-        episode.episodeNumber === releaseEpisode,
+      (episode) => seasonNumbers.get(episode.seasonId) === releaseSeason && episode.episodeNumber === releaseEpisode,
     ) ?? null
   );
 }

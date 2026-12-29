@@ -197,11 +197,8 @@ describe("names of something else", () => {
   );
 });
 
-test.each(OTHER_VERSIONS.map((row) => [told(row), row] as const))(
-  "takes %s when told",
-  async (_name, row) => {
-    const { t, run } = await importing(row, [], { confirmed: true });
-    await run();
-    expect(t.onDisk().length).toBeGreaterThan(0);
-  },
-);
+test.each(OTHER_VERSIONS.map((row) => [told(row), row] as const))("takes %s when told", async (_name, row) => {
+  const { t, run } = await importing(row, [], { confirmed: true });
+  await run();
+  expect(t.onDisk().length).toBeGreaterThan(0);
+});

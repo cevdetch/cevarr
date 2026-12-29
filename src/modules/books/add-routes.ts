@@ -13,15 +13,7 @@ import type { SearchHit } from "./add-views";
 import { resolveLanguage } from "./language";
 import type { BookPreview } from "./lookup";
 import { defaultLanguage, ORIGINAL_LANGUAGE } from "./settings";
-import {
-  added,
-  allFormatFields,
-  BOOKS_CRUMB,
-  chosenFormats,
-  formatChoice,
-  show,
-  sourceFailed,
-} from "./shared";
+import { added, allFormatFields, BOOKS_CRUMB, chosenFormats, formatChoice, show, sourceFailed } from "./shared";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { BookRoutesDeps, SubmittedForm } from "./shared";
 import { FORMATS, OTHER_LANGUAGE, preselectedLanguage, readLanguage } from "./views";
@@ -71,11 +63,7 @@ interface Submitted {
   readonly error: string | null;
 }
 
-function chosenResponse(
-  { context }: BookRoutesDeps,
-  found: BookPreview,
-  { answer, form, error }: Submitted,
-): Response {
+function chosenResponse({ context }: BookRoutesDeps, found: BookPreview, { answer, form, error }: Submitted): Response {
   const { languages, originalLanguage, title: fallbackTitle } = found;
   const preset = preselectedLanguage(defaultLanguage(context.settings), {
     titles: languages,
@@ -113,11 +101,7 @@ function chosenResponse(
   });
 }
 
-async function addFound(
-  deps: BookRoutesDeps,
-  providerId: string,
-  form: SubmittedForm,
-): Promise<Response> {
+async function addFound(deps: BookRoutesDeps, providerId: string, form: SubmittedForm): Promise<Response> {
   const { context, service } = deps;
   const found = await service.previewBook(providerId);
   const answer = readLanguage(form);
@@ -151,8 +135,7 @@ function manualResponse(
   const value = (name: string): string => (form === undefined ? "" : (formValue(form, name) ?? ""));
   const wanted = defaultLanguage(context.settings);
   const preset = wanted === ORIGINAL_LANGUAGE ? "" : wanted;
-  const chosen: ReadonlySet<BookFormat> =
-    form === undefined ? new Set(FORMATS) : chosenFormats(form);
+  const chosen: ReadonlySet<BookFormat> = form === undefined ? new Set(FORMATS) : chosenFormats(form);
   const body = manualBookPage(
     {
       title: value("title"),

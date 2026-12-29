@@ -13,17 +13,10 @@ export interface Choices {
 }
 
 /** The quality profiles and root folders an item of a library can have. */
-export function libraryChoices(
-  context: Pick<ModuleContext, "library" | "releases">,
-  module: LibraryModule,
-): Choices {
+export function libraryChoices(context: Pick<ModuleContext, "library" | "releases">, module: LibraryModule): Choices {
   return {
-    profiles: context.releases
-      .listQualityProfilesByMediaType(module)
-      .map(({ id, name }) => ({ id, name })),
-    folders: context.library
-      .findRootFolders(module)
-      .map((folder) => ({ id: folder.id, name: folder.path })),
+    profiles: context.releases.listQualityProfilesByMediaType(module).map(({ id, name }) => ({ id, name })),
+    folders: context.library.findRootFolders(module).map((folder) => ({ id: folder.id, name: folder.path })),
   };
 }
 

@@ -4,14 +4,7 @@ import { noClientReason } from "../../core/downloads/types";
 import type { DownloadClientRow, HistoryRow } from "../../core/downloads/types";
 import type { ArtistHit, Edition } from "../../core/metadata/musicbrainz";
 import { editionLabel } from "../../core/music/editions";
-import type {
-  AlbumRow,
-  ArtistRow,
-  ArtistSummary,
-  CatalogueRow,
-  Follow,
-  TrackRow,
-} from "../../core/music/repository";
+import type { AlbumRow, ArtistRow, ArtistSummary, CatalogueRow, Follow, TrackRow } from "../../core/music/repository";
 import type { ItemRow } from "../../core/library/repository";
 import { eventLabel, historyDetails } from "../../ui/history-details";
 import {
@@ -351,12 +344,7 @@ function catalogueGroup(title: string, entries: readonly CatalogueRow[], open: b
         <td class="table__num">
           {entry.itemId === null ? (
             <label class="table__check">
-              <input
-                name="albums"
-                value={entry.providerId}
-                type="checkbox"
-                aria-label={`Want ${entry.title}`}
-              />
+              <input name="albums" value={entry.providerId} type="checkbox" aria-label={`Want ${entry.title}`} />
             </label>
           ) : undefined}
         </td>
@@ -366,9 +354,7 @@ function catalogueGroup(title: string, entries: readonly CatalogueRow[], open: b
           ) : (
             <a href={`/music/${String(entry.itemId)}`}>{escapeHtml(entry.title)}</a>
           )}
-          {kinds.length === 0 ? undefined : (
-            <span class="table__sub">{escapeHtml(kinds.join(", "))}</span>
-          )}
+          {kinds.length === 0 ? undefined : <span class="table__sub">{escapeHtml(kinds.join(", "))}</span>}
         </td>
         <td class="table__mono">{timeElement(entry.releaseDate)}</td>
         <td>{entry.itemId === null ? undefined : badge("available", "In library")}</td>
@@ -450,10 +436,7 @@ export function artistPage(options: {
         </div>
       </article>
       <article class="card">
-        {librarySectionHead(
-          "Catalogue",
-          `${String(inLibrary)} of ${String(catalogue.length)} in library`,
-        )}
+        {librarySectionHead("Catalogue", `${String(inLibrary)} of ${String(catalogue.length)} in library`)}
         {sections.length === 0
           ? emptyState({
               title: "No releases",
@@ -487,11 +470,7 @@ export function duration(lengthMs: number | null): string {
   return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function trackTable(
-  album: AlbumRow,
-  tracks: readonly TrackRow[],
-  files: readonly AlbumFile[],
-): string {
+function trackTable(album: AlbumRow, tracks: readonly TrackRow[], files: readonly AlbumFile[]): string {
   const discs = new Set(tracks.map((track) => track.disc)).size;
   const byId = new Map(files.map((file) => [file.id, file]));
   const rows = tracks.map((track) => {
@@ -572,9 +551,7 @@ export function albumPage(options: AlbumPageOptions): string {
         <td>{escapeHtml(formatDateTime(event.createdAt, options.timezone))}</td>
         <td>{badge(event.eventType, eventLabel(event.eventType))}</td>
         <td class="table__mono">
-          <div class="table__long">
-            {escapeHtml(historyDetails(event, item.title, clientNames))}
-          </div>
+          <div class="table__long">{escapeHtml(historyDetails(event, item.title, clientNames))}</div>
         </td>
       </tr>,
     ),
@@ -628,8 +605,7 @@ export function albumPage(options: AlbumPageOptions): string {
             <span class="facts__label">Edition</span>
             <span class="facts__value">
               {escapeHtml(album.editionLabel === "" ? "Not read yet" : album.editionLabel)}
-              {album.editionPinned ? " (chosen by you)" : ""}{" "}
-              <a href={`${base}/editions`}>Change</a>
+              {album.editionPinned ? " (chosen by you)" : ""} <a href={`${base}/editions`}>Change</a>
             </span>
             <span class="facts__label">Quality profile</span>
             <span class="facts__value">{escapeHtml(options.profileName ?? "None")}</span>
@@ -637,10 +613,7 @@ export function albumPage(options: AlbumPageOptions): string {
             <span class="facts__value mono">{escapeHtml(options.folder ?? "—")}</span>
             <span class="facts__label">MusicBrainz</span>
             <span class="facts__value">
-              <a
-                href={`https://musicbrainz.org/release-group/${item.providerId}`}
-                rel="noreferrer noopener"
-              >
+              <a href={`https://musicbrainz.org/release-group/${item.providerId}`} rel="noreferrer noopener">
                 Open
               </a>
             </span>
@@ -649,15 +622,11 @@ export function albumPage(options: AlbumPageOptions): string {
       </article>
       {waitingImports(options.waiting, options.blocked, `${base}/import`)}
       <article class="card">
-        {librarySectionHead(
-          "Tracks",
-          `${countOf(files.length, "file")} for ${countOf(tracks.length, "track")}`,
-        )}
+        {librarySectionHead("Tracks", `${countOf(files.length, "file")} for ${countOf(tracks.length, "track")}`)}
         {tracks.length === 0
           ? emptyState({
               title: "Track list not read yet",
-              description:
-                "MusicBrainz answers one request a second, so new albums fill in one after the other.",
+              description: "MusicBrainz answers one request a second, so new albums fill in one after the other.",
             })
           : trackTable(album, tracks, files)}
       </article>
@@ -698,9 +667,7 @@ export function editionsPage(options: {
         <tr>
           <td>
             {escapeHtml(editionLabel(edition))}
-            {edition.title === item.title ? undefined : (
-              <span class="table__sub">{escapeHtml(edition.title)}</span>
-            )}
+            {edition.title === item.title ? undefined : <span class="table__sub">{escapeHtml(edition.title)}</span>}
           </td>
           <td>{escapeHtml(edition.status ?? "—")}</td>
           <td class="table__num table__actions">
@@ -722,8 +689,8 @@ export function editionsPage(options: {
     <article class="card">
       {librarySectionHead(`Editions — ${item.title}`, countOf(editions.length, "edition"))}
       <p class="text-muted">
-        Downloads are checked against the track list of one edition. Cevarr picks the usual one, and
-        takes another when the files fit it exactly. An edition you choose here is kept.
+        Downloads are checked against the track list of one edition. Cevarr picks the usual one, and takes another when
+        the files fit it exactly. An edition you choose here is kept.
       </p>
       {album.editionPinned ? (
         <form method="post" action={`${base}/editions`} class="mt-4">

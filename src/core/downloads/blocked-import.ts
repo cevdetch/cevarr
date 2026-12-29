@@ -50,10 +50,7 @@ export function recordBlockedImport(
 }
 
 /** The finished downloads of an item whose import was refused, with the latest reason. */
-export function blockedImports(
-  downloads: DownloadRepository,
-  itemId: number,
-): readonly BlockedImport[] {
+export function blockedImports(downloads: DownloadRepository, itemId: number): readonly BlockedImport[] {
   const waiting = downloads.listDownloads({ itemId, status: "completed" });
   if (waiting.length === 0) {
     return [];
@@ -62,8 +59,6 @@ export function blockedImports(
   const events = downloads.listHistory({ itemId, eventType: BLOCKED });
   return waiting.flatMap((download) => {
     const reason = events.find(({ data }) => data.downloadId === download.id)?.data.reason;
-    return typeof reason === "string"
-      ? [{ downloadId: download.id, releaseTitle: download.releaseTitle, reason }]
-      : [];
+    return typeof reason === "string" ? [{ downloadId: download.id, releaseTitle: download.releaseTitle, reason }] : [];
   });
 }

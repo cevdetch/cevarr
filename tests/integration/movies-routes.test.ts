@@ -166,9 +166,7 @@ describe("movies routes", () => {
     expect(detailHtml).toContain("The Matrix");
     expect(detailHtml).toContain("1999");
     expect(detailHtml).toContain("Warner Bros.");
-    expect(detailHtml).toMatch(
-      /aria-label="Breadcrumb">\s*<a class="back-link" href="\/movies">\s*Movies\s*<\/a>/u,
-    );
+    expect(detailHtml).toMatch(/aria-label="Breadcrumb">\s*<a class="back-link" href="\/movies">\s*Movies\s*<\/a>/u);
     expect(detailHtml).not.toContain("/ ID ");
 
     // Edit

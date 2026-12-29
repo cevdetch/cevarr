@@ -177,9 +177,6 @@ describe("LibraryRepository.findItems", () => {
       offset: 0,
     });
     expect(result.total).toBe(2);
-    expect(result.items.map((item) => item.title).toSorted()).toEqual([
-      "The Matrix",
-      "The Matrix Reloaded",
-    ]);
+    expect(result.items.map((item) => item.title).toSorted()).toEqual(["The Matrix", "The Matrix Reloaded"]);
   });
 });

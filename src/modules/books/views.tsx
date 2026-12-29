@@ -59,9 +59,7 @@ export function cover(coverId: number | null, className: "cover" | "thumb"): str
 }
 
 /** How one format of a book stands, in words. */
-export function formatBadge(
-  state: { readonly status: ItemStatus; readonly failed: boolean } | null,
-): string {
+export function formatBadge(state: { readonly status: ItemStatus; readonly failed: boolean } | null): string {
   if (state === null) {
     return badge("missing", "Not wanted");
   }
@@ -113,10 +111,7 @@ export function selectField(options: {
       <select id={name} name={name} class="form__control">
         {choices.map((choice) =>
           asString(
-            <option
-              value={escapeHtml(choice.value)}
-              selected={choice.value === selected ? true : undefined}
-            >
+            <option value={escapeHtml(choice.value)} selected={choice.value === selected ? true : undefined}>
               {escapeHtml(choice.label)}
             </option>,
           ),
@@ -194,27 +189,17 @@ export function preselectedLanguage(
     return { selected: originalLanguage, otherLanguage: "" };
   }
   const offered = wanted === originalLanguage || titles.some(({ language }) => language === wanted);
-  return offered
-    ? { selected: wanted, otherLanguage: "" }
-    : { selected: OTHER_LANGUAGE, otherLanguage: wanted };
+  return offered ? { selected: wanted, otherLanguage: "" } : { selected: OTHER_LANGUAGE, otherLanguage: wanted };
 }
 
 export function languageOptions(first: string): { value: string; label: string }[] {
-  return [
-    { value: "", label: first },
-    ...LANGUAGES.map(({ code, name }) => ({ value: code, label: name })),
-  ];
+  return [{ value: "", label: first }, ...LANGUAGES.map(({ code, name }) => ({ value: code, label: name }))];
 }
 
 function radio(value: string, label: string, selected: string | null): string {
   return asString(
     <label class="checkbox">
-      <input
-        type="radio"
-        name="language"
-        value={escapeHtml(value)}
-        checked={value === selected ? true : undefined}
-      />
+      <input type="radio" name="language" value={escapeHtml(value)} checked={value === selected ? true : undefined} />
       <span>{escapeHtml(label)}</span>
     </label>,
   );
@@ -243,14 +228,10 @@ export function languageChoice(fields: LanguageFields): string {
               `${languageLabel(originalLanguage)} (original): ${original?.title ?? fallbackTitle}`,
               selected,
             )}
-        {rest.map(({ language, title }) =>
-          radio(language, `${languageLabel(language)}: ${title}`, selected),
-        )}
+        {rest.map(({ language, title }) => radio(language, `${languageLabel(language)}: ${title}`, selected))}
         {radio(OTHER_LANGUAGE, "Another language", selected)}
         {selected === null && originalLanguage === null ? (
-          <p class="form__hint">
-            The original language of this book is not known. Choose a language.
-          </p>
+          <p class="form__hint">The original language of this book is not known. Choose a language.</p>
         ) : undefined}
       </fieldset>
       {/* Shown by the style sheet while "Another language" is chosen. */}

@@ -108,9 +108,7 @@ describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain('data-confirm="Unblock releases blocked more than {days} ago?"');
-    expect(html).toContain(
-      'data-confirm-detail="They can be grabbed again. This cannot be undone."',
-    );
+    expect(html).toContain('data-confirm-detail="They can be grabbed again. This cannot be undone."');
     expect(html).toContain('data-confirm-unit="day"');
     expect(html).toContain("Unblock old releases");
     expect(html).not.toContain("Prune");
@@ -130,11 +128,7 @@ describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
       }),
     );
 
-    expect(locations).toEqual([
-      "/tv?filter=wanted",
-      "/music?filter=wanted",
-      "/movies?filter=wanted",
-    ]);
+    expect(locations).toEqual(["/tv?filter=wanted", "/music?filter=wanted", "/movies?filter=wanted"]);
   });
 
   test("POST /settings/blocklist/prune removes entries older than the given days", async () => {
@@ -153,17 +147,12 @@ describe("settings housekeeping (blocklist prune / unmonitor wanted)", () => {
       reason: "Failed",
     });
     const old = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString();
-    db.prepare("UPDATE blocklist SET created_at = ? WHERE release_title = ?").run(
-      old,
-      "Old.Release",
-    );
+    db.prepare("UPDATE blocklist SET created_at = ? WHERE release_title = ?").run(old, "Old.Release");
 
     const response = await postForm(app, "/settings/blocklist/prune", { days: "30" });
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toContain("/settings?section=blocklist");
-    expect(releases.listBlocklist().map((entry) => entry.release_title)).toEqual([
-      "Recent.Release",
-    ]);
+    expect(releases.listBlocklist().map((entry) => entry.release_title)).toEqual(["Recent.Release"]);
   });
 
   test("POST /settings/blocklist/prune with invalid days removes nothing", async () => {

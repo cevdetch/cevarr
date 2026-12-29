@@ -37,8 +37,7 @@ export function createBookSources(options: {
   readonly version: string;
 }): BookSources {
   const { settings, version } = options;
-  const userAgent = (): string =>
-    bookSourceUserAgent(version, readCoreSettings(settings).openLibraryContact);
+  const userAgent = (): string => bookSourceUserAgent(version, readCoreSettings(settings).openLibraryContact);
   return {
     openLibrary: createOpenLibraryClient({ userAgent, queue: createQueue() }),
     inventaire: createInventaireClient({ userAgent, queue: createQueue() }),

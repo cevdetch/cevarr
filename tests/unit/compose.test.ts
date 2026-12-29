@@ -1,12 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
-import {
-  composeStarts,
-  idleServers,
-  profilesFor,
-  readProfiles,
-  showsModules,
-} from "../../src/core/compose";
+import { composeStarts, idleServers, profilesFor, readProfiles, showsModules } from "../../src/core/compose";
 import { MEDIA_SERVERS } from "../../src/core/media-servers/settings";
 import { ALL_MODULES } from "../../src/modules";
 
@@ -31,11 +25,7 @@ describe("the rules and compose.yaml", () => {
     for (const [service, profiles] of services) {
       expect(profiles).toContain(service);
       for (const id of MODULE_IDS) {
-        expect([service, id, composeStarts([id], service)]).toEqual([
-          service,
-          id,
-          profiles.includes(id),
-        ]);
+        expect([service, id, composeStarts([id], service)]).toEqual([service, id, profiles.includes(id)]);
       }
     }
   });
@@ -90,8 +80,6 @@ describe("profilesFor", () => {
 });
 
 test("idleServers names media servers without a module", () => {
-  expect(idleServers(["music"], ["jackett", "jellyfin", "audiobookshelf"])).toEqual([
-    "audiobookshelf",
-  ]);
+  expect(idleServers(["music"], ["jackett", "jellyfin", "audiobookshelf"])).toEqual(["audiobookshelf"]);
   expect(idleServers(["books"], ["books", "audiobookshelf"])).toEqual([]);
 });

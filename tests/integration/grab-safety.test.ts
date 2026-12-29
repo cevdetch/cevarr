@@ -303,9 +303,7 @@ describe("automatic grabs", () => {
   });
 
   test("a run over 200 seen releases looks up a series' episodes once", async () => {
-    const feed = Array.from({ length: 200 }, (_value, index) =>
-      release(`The.Show.S01E01.720p.HDTV-${String(index)}`),
-    );
+    const feed = Array.from({ length: 200 }, (_value, index) => release(`The.Show.S01E01.720p.HDTV-${String(index)}`));
     const harness = boot(feed);
     const itemId = addSeries(harness, 1);
     const handlers = createJobHandlers("tv");

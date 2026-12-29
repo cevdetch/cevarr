@@ -25,10 +25,7 @@ import { indexerFailureSentence, PRESS_QUERY_LIMIT } from "../core/search-and-gr
 import { TmdbError } from "../core/metadata/types";
 
 /** Words of the shared pages that differ between libraries. */
-const WORDS: Record<
-  LibraryModule,
-  { readonly back: string; readonly search: string; readonly path: string }
-> = {
+const WORDS: Record<LibraryModule, { readonly back: string; readonly search: string; readonly path: string }> = {
   movies: {
     back: "movies",
     search: "The Matrix 1080p",
@@ -79,10 +76,7 @@ function libraryFilterUrl(options: {
 }
 
 /** The cell that leads from a media file to its subtitles. */
-export function subtitlesCell(file: {
-  readonly id: number;
-  readonly relativePath: string;
-}): string {
+export function subtitlesCell(file: { readonly id: number; readonly relativePath: string }): string {
   return asString(
     <td class="table__actions">
       <a
@@ -103,9 +97,7 @@ export function librarySectionHead(
   options: { readonly repeatsPageTitle?: boolean } = {},
 ): string {
   const hidden = options.repeatsPageTitle === true;
-  const heading = asString(
-    <h2 class={cx("card__title", hidden && "visually-hidden")}>{escapeHtml(title)}</h2>,
-  );
+  const heading = asString(<h2 class={cx("card__title", hidden && "visually-hidden")}>{escapeHtml(title)}</h2>);
   // A hidden title with nothing beside it needs no row.
   if (meta === undefined && hidden) {
     return heading;
@@ -150,18 +142,12 @@ function libraryPagination(options: {
   const first = total === 0 ? 0 : offset + 1;
   const last = Math.min(offset + limit, total);
   const previous =
-    currentPage > 1
-      ? libraryFilterUrl({ module, filter, query, offset: Math.max(0, offset - limit) })
-      : null;
-  const next =
-    currentPage < pages
-      ? libraryFilterUrl({ module, filter, query, offset: offset + limit })
-      : null;
+    currentPage > 1 ? libraryFilterUrl({ module, filter, query, offset: Math.max(0, offset - limit) }) : null;
+  const next = currentPage < pages ? libraryFilterUrl({ module, filter, query, offset: offset + limit }) : null;
   return asString(
     <div class="pagination">
       <span class="pagination__status">
-        Showing {String(first)}–{String(last)} of {String(total)} · page {String(currentPage)} of{" "}
-        {String(pages)}
+        Showing {String(first)}–{String(last)} of {String(total)} · page {String(currentPage)} of {String(pages)}
       </span>
       <span class="pagination__links">
         {previous === null ? undefined : (
@@ -258,13 +244,7 @@ export function searchLimitNote(): string {
  * matches, worked out when the form is sent. It shows only once the page script
  * has something to offer.
  */
-export function selectMatching({
-  total,
-  pageSize,
-}: {
-  readonly total: number;
-  readonly pageSize: number;
-}): string {
+export function selectMatching({ total, pageSize }: { readonly total: number; readonly pageSize: number }): string {
   if (total <= pageSize) {
     return "";
   }
@@ -543,12 +523,8 @@ export function libraryListPage(options: LibraryListPageOptions): string {
               data-confirm-detail={UNDO_NOTE}
             >
               <input type="hidden" name="filter" value={escapeHtml(filter)} />
-              {query === null ? undefined : (
-                <input type="hidden" name="query" value={escapeHtml(query)} />
-              )}
-              {offset === 0 ? undefined : (
-                <input type="hidden" name="offset" value={String(offset)} />
-              )}
+              {query === null ? undefined : <input type="hidden" name="query" value={escapeHtml(query)} />}
+              {offset === 0 ? undefined : <input type="hidden" name="offset" value={String(offset)} />}
               <div class="toolbar__actions bulk-bar">
                 <span class="selection-count">0 selected</span>
                 {selectionButtons("bulk-bar__select")}
@@ -600,18 +576,12 @@ export function libraryListPage(options: LibraryListPageOptions): string {
               </div>
             </form>,
           )}
-      {rows === "" && offset > 0
-        ? undefined
-        : libraryPagination({ module, filter, query, offset, limit, total })}
+      {rows === "" && offset > 0 ? undefined : libraryPagination({ module, filter, query, offset, limit, total })}
     </article>,
   );
 }
 
-export function libraryAddPage(
-  module: LibraryModule,
-  tmdbApiKeyMasked: string,
-  query: string | null = null,
-): string {
+export function libraryAddPage(module: LibraryModule, tmdbApiKeyMasked: string, query: string | null = null): string {
   const itemLabel = module === "tv" ? "series" : "movie";
   const itemLabelTitle = itemLabel.charAt(0).toUpperCase() + itemLabel.slice(1);
   return asString(
@@ -621,10 +591,8 @@ export function libraryAddPage(
       })}
       <p class="text-muted">
         Search TMDB for a {itemLabel}. You choose the{" "}
-        {module === "tv"
-          ? "root folder, quality profile and seasons"
-          : "root folder and quality profile"}{" "}
-        on the next step before anything is written to disk.
+        {module === "tv" ? "root folder, quality profile and seasons" : "root folder and quality profile"} on the next
+        step before anything is written to disk.
       </p>
       <form method="get" action={`/${module}/add`} class="form form--wide mt-4" role="search">
         <div class="form__field">
@@ -642,9 +610,7 @@ export function libraryAddPage(
             placeholder={`e.g. ${module === "tv" ? "Breaking Bad" : "The Matrix"}`}
             value={query ?? ""}
           />
-          <p class="form__hint">
-            Search is sent to TMDB only. Cevarr stores matches after you add them.
-          </p>
+          <p class="form__hint">Search is sent to TMDB only. Cevarr stores matches after you add them.</p>
         </div>
         <div class="form__actions">
           <button type="submit" class="button button--primary">
@@ -653,10 +619,7 @@ export function libraryAddPage(
         </div>
       </form>
       <p class="form__hint mt-4">
-        TMDB key:{" "}
-        <span class="mono">
-          {escapeHtml(tmdbApiKeyMasked === "" ? "not configured" : tmdbApiKeyMasked)}
-        </span>{" "}
+        TMDB key: <span class="mono">{escapeHtml(tmdbApiKeyMasked === "" ? "not configured" : tmdbApiKeyMasked)}</span>{" "}
         · <a href="/settings?section=metadata">Configure metadata</a>
       </p>
     </article>,
@@ -673,11 +636,7 @@ export function tmdbSearchFailure(error: unknown): string {
     : "TMDB could not complete the search. Try again later.";
 }
 
-export function libraryAddErrorPage(
-  module: LibraryModule,
-  message: string,
-  query: string | null = null,
-): string {
+export function libraryAddErrorPage(module: LibraryModule, message: string, query: string | null = null): string {
   const itemLabel = module === "tv" ? "series" : "movie";
   return asString(
     <article class="card">
@@ -787,8 +746,8 @@ export function libraryImportFormPage(options: LibraryImportFormPageOptions): st
           })
         : asString(
             <p class="text-muted">
-              These downloads are complete. Cevarr places the files in the root folder of the {noun}{" "}
-              and records their quality.
+              These downloads are complete. Cevarr places the files in the root folder of the {noun} and records their
+              quality.
             </p>,
           )}
       {forms}
@@ -921,26 +880,19 @@ function languageChips({
 }
 
 /** The profile in one sentence, with the ranked table behind a disclosure. */
-function profileSummary(
-  module: LibraryModule,
-  profile: LibraryManualSearchPageOptions["profile"],
-): string {
+function profileSummary(module: LibraryModule, profile: LibraryManualSearchPageOptions["profile"]): string {
   if (profile === null) {
     return asString(
-      <p class="text-muted mt-4">
-        No quality profile assigned to this item. Add one in settings to rank releases.
-      </p>,
+      <p class="text-muted mt-4">No quality profile assigned to this item. Add one in settings to rank releases.</p>,
     );
   }
-  const names = profile.qualities.map(({ resolution, source }) =>
-    escapeHtml(`${resolution} ${source}`),
-  );
+  const names = profile.qualities.map(({ resolution, source }) => escapeHtml(`${resolution} ${source}`));
   const cutoff = names[profile.cutoff] ?? `rank ${String(profile.cutoff + 1)}`;
   return asString(
     <div class="profile-summary mt-4">
       <p>
-        Quality profile: <strong>{escapeHtml(profile.name)}</strong>. Allowed, in order:{" "}
-        {names.join(", ")}. Quality cutoff: {cutoff}.
+        Quality profile: <strong>{escapeHtml(profile.name)}</strong>. Allowed, in order: {names.join(", ")}. Quality
+        cutoff: {cutoff}.
       </p>
       <details>
         <summary>Profile details</summary>
@@ -967,9 +919,8 @@ function profileSummary(
           </table>
         </div>
         <p class="form__hint">
-          A release below the quality cutoff is grabbed on its own only when there is no file, after
-          its delay if it has one. A file below it is replaced once a release at or above it
-          appears.
+          A release below the quality cutoff is grabbed on its own only when there is no file, after its delay if it has
+          one. A file below it is replaced once a release at or above it appears.
         </p>
       </details>
     </div>,
@@ -977,9 +928,7 @@ function profileSummary(
 }
 
 /** Works in the browser, as another request would ask the indexers again. */
-function releaseFilters(
-  options: Pick<LibraryManualSearchPageOptions, "languages" | "results">,
-): string | undefined {
+function releaseFilters(options: Pick<LibraryManualSearchPageOptions, "languages" | "results">): string | undefined {
   if (options.results.length === 0) {
     return undefined;
   }
@@ -991,13 +940,7 @@ function releaseFilters(
           <label class="form__label" for="release-text">
             Filter titles
           </label>
-          <input
-            id="release-text"
-            class="form__control"
-            type="search"
-            autocomplete="off"
-            data-release-text
-          />
+          <input id="release-text" class="form__control" type="search" autocomplete="off" data-release-text />
         </div>
         <div class="form__field">
           <label class="form__label" for="release-sort">
@@ -1137,9 +1080,7 @@ function publishedCell(publishDate: string | null, timezone: string): string {
   return asString(
     <td class="table__num" data-sort-value={known ? String(time) : ""}>
       {known ? timeElement(publishDate, timezone) : "—"}
-      {known
-        ? asString(<span class="table__sub">{sinceLabel(publishDate, Date.now())}</span>)
-        : undefined}
+      {known ? asString(<span class="table__sub">{sinceLabel(publishDate, Date.now())}</span>) : undefined}
     </td>,
   );
 }
@@ -1149,9 +1090,7 @@ function languageLine(language: string | null, maybe: readonly string[]): string
     ...(language === null ? [] : [language]),
     ...(maybe.length === 0 ? [] : [`may include ${maybe.join(" or ")}`]),
   ];
-  return parts.length === 0
-    ? undefined
-    : asString(<span class="table__sub">{escapeHtml(parts.join(" · "))}</span>);
+  return parts.length === 0 ? undefined : asString(<span class="table__sub">{escapeHtml(parts.join(" · "))}</span>);
 }
 
 /** What a release form carries back to the server, every value escaped. */
@@ -1171,9 +1110,7 @@ export function releaseFields(release: {
     ["indexerId", indexerId === undefined || indexerId === null ? "" : String(indexerId)],
   ];
   return fields
-    .map(([name = "", value = ""]) =>
-      asString(<input name={name} value={escapeHtml(value)} type="hidden" />),
-    )
+    .map(([name = "", value = ""]) => asString(<input name={name} value={escapeHtml(value)} type="hidden" />))
     .join("");
 }
 
@@ -1223,9 +1160,7 @@ function releaseAction(
 export function libraryManualSearchPage(options: LibraryManualSearchPageOptions): string {
   const { module, itemId, itemTitle, query, suggestion, results, error, scope } = options;
   const { searchedAt, failed } = options;
-  const failedAt = results.findIndex(
-    ({ title, link }) => failed?.title === title && failed.link === (link ?? ""),
-  );
+  const failedAt = results.findIndex(({ title, link }) => failed?.title === title && failed.link === (link ?? ""));
 
   const rows = results
     .map((release, index) =>
@@ -1239,19 +1174,14 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             <div class="table__long">
               {escapeHtml(release.title)}
               {languageLine(release.language, release.maybeLanguages)}
-              {index === failedAt ? (
-                <span class="table__sub">{badge("failed", "Grab failed")}</span>
-              ) : undefined}
+              {index === failedAt ? <span class="table__sub">{badge("failed", "Grab failed")}</span> : undefined}
             </div>
           </td>
           <td data-sort-value={escapeHtml(release.resolution ?? "")}>
             {escapeHtml(release.resolution ?? "—")}
             <span class="table__sub">{escapeHtml(release.source ?? "—")}</span>
           </td>
-          <td
-            class="table__num table__mono"
-            data-sort-value={release.size > 0 ? String(release.size) : ""}
-          >
+          <td class="table__num table__mono" data-sort-value={release.size > 0 ? String(release.size) : ""}>
             {release.size > 0 ? formatBytes(release.size) : "—"}
           </td>
           {publishedCell(release.publishDate, options.timezone)}
@@ -1263,19 +1193,14 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
             <span data-rejected={release.accepted ? undefined : ""}>
               {release.accepted ? badge("available", "Accepted") : badge("failed", "Rejected")}
             </span>
-            {release.reason === null ? undefined : (
-              <span class="table__sub">{escapeHtml(release.reason)}</span>
-            )}
+            {release.reason === null ? undefined : <span class="table__sub">{escapeHtml(release.reason)}</span>}
             {release.reason === REASON_BLOCKLISTED ? (
               <a class="table__sub" href="/settings?section=blocklist">
                 Blocked releases
               </a>
             ) : undefined}
           </td>
-          <td
-            class="table__num table__mono table__detail"
-            data-sort-value={String(release.customFormatScore)}
-          >
+          <td class="table__num table__mono table__detail" data-sort-value={String(release.customFormatScore)}>
             {String(release.customFormatScore)}
             {release.matchedFormats.length === 0 ? undefined : (
               <span class="table__sub">{escapeHtml(release.matchedFormats.join(", "))}</span>
@@ -1286,9 +1211,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
           </td>
           <td class="table__mono table__detail">
             {escapeHtml(release.codec ?? "—")}
-            {release.hdr === null ? undefined : (
-              <span class="table__sub">{escapeHtml(release.hdr)}</span>
-            )}
+            {release.hdr === null ? undefined : <span class="table__sub">{escapeHtml(release.hdr)}</span>}
           </td>
           <td class="table__detail">{escapeHtml(release.releaseGroup ?? "—")}</td>
           <td class="table__actions">{releaseAction(options, release)}</td>
@@ -1318,9 +1241,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
         class="form form--wide release-search mt-4"
         role="search"
       >
-        {scope === undefined ? undefined : (
-          <input name={scope.field} value={String(scope.id)} type="hidden" />
-        )}
+        {scope === undefined ? undefined : <input name={scope.field} value={String(scope.id)} type="hidden" />}
         {returnField(options.wantedBack)}
         <div class="form__field">
           <label class="form__label" for="query">

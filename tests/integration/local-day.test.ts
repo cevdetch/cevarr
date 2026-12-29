@@ -48,11 +48,7 @@ interface Harness {
   readonly shell: ReturnType<typeof createApp>;
   readonly tv: ReturnType<typeof tvRoutes>;
   readonly html: (app: AnyElysia, path: string) => Promise<string>;
-  readonly post: (
-    app: AnyElysia,
-    path: string,
-    form: Readonly<Record<string, string>>,
-  ) => Promise<string>;
+  readonly post: (app: AnyElysia, path: string, form: Readonly<Record<string, string>>) => Promise<string>;
 }
 
 function boot(zone: string): Harness {
@@ -111,11 +107,7 @@ function boot(zone: string): Harness {
     return response.text();
   }
 
-  async function post(
-    app: typeof shell,
-    path: string,
-    form: Readonly<Record<string, string>>,
-  ): Promise<string> {
+  async function post(app: typeof shell, path: string, form: Readonly<Record<string, string>>): Promise<string> {
     const response = await app.handle(
       new Request(`http://localhost${path}`, { method: "POST", body: new URLSearchParams(form) }),
     );
@@ -141,12 +133,8 @@ function upcomingIds(html: string): number[] {
 
 /** The words the calendar says for each episode, by episode id. */
 function calendarStates(html: string): Record<string, string | undefined> {
-  const entries = html.matchAll(
-    /#episode-(?<id>\d+)"[\s\S]*?class="calendar__state [^"]*">\s*(?<state>[^<]*?)\s*</gu,
-  );
-  return Object.fromEntries(
-    [...entries].map((match) => [match.groups?.id ?? "", match.groups?.state] as const),
-  );
+  const entries = html.matchAll(/#episode-(?<id>\d+)"[\s\S]*?class="calendar__state [^"]*">\s*(?<state>[^<]*?)\s*</gu);
+  return Object.fromEntries([...entries].map((match) => [match.groups?.id ?? "", match.groups?.state] as const));
 }
 
 /** The state word of one episode row of the series page. */
@@ -154,9 +142,7 @@ function rowState(html: string, episodeId: number): string {
   const start = html.indexOf(`id="episode-${String(episodeId)}"`);
   const row = html.slice(start, html.indexOf("</tr>", start));
   const cell = row.slice(row.indexOf("episodes__state"), row.indexOf("episodes__files"));
-  return (
-    /On disk|Downloading|Missing|Not yet aired|No air date|Not monitored/u.exec(cell)?.[0] ?? ""
-  );
+  return /On disk|Downloading|Missing|Not yet aired|No air date|Not monitored/u.exec(cell)?.[0] ?? "";
 }
 
 // Both are a few hours from midnight, on a day that is not the UTC one.
@@ -175,9 +161,7 @@ describe.each(CLOCKS)("the day in $zone", ({ zone, now, day }) => {
 
     expect(wanted.missing("tv")).toEqual([{ itemId: show.id, episodeId: aired }]);
     expect(wanted.targets(show.id).map((target) => target.episodeId)).toEqual([aired]);
-    expect(app.grabDecision.wantedTargets(show.id).map((target) => target.episodeId)).toEqual([
-      aired,
-    ]);
+    expect(app.grabDecision.wantedTargets(show.id).map((target) => target.episodeId)).toEqual([aired]);
 
     const dashboard = await app.html(app.shell, "/");
     expect(upcomingIds(dashboard)).toEqual([aired, coming]);
@@ -275,9 +259,7 @@ describe("calendar and series page words", () => {
     const ids = [...off.episodeIds, ...season.episodeIds, ...episode.episodeIds];
 
     const week = await app.html(app.shell, "/calendar");
-    expect(calendarStates(week)).toEqual(
-      Object.fromEntries(ids.map((id) => [id, "Not monitored"])),
-    );
+    expect(calendarStates(week)).toEqual(Object.fromEntries(ids.map((id) => [id, "Not monitored"])));
     expect(week).toContain("&lt;Off&gt; Series");
     expect(week).not.toContain("<Off>");
 

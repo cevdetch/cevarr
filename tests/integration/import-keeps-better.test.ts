@@ -295,9 +295,9 @@ describe("an import does not replace a better file with a worse one", () => {
     const { app, itemId } = await filmWithGoodFile();
     const camera = app.finished(itemId, "Film.2020.x264-GRP");
 
-    await expect(
-      app.downloadsService.importDownload(camera.id, { sourcePath: camera.folder }),
-    ).rejects.toThrow("The quality of this download could not be read, so nothing was replaced");
+    await expect(app.downloadsService.importDownload(camera.id, { sourcePath: camera.folder })).rejects.toThrow(
+      "The quality of this download could not be read, so nothing was replaced",
+    );
 
     expect(app.onDisk()).toEqual([`${GOOD}.mkv`]);
     expect(app.history("blocked")).toHaveLength(1);
@@ -361,9 +361,9 @@ describe("the quality of an imported file", () => {
     await app.downloadsService.importDownload(held.id, { sourcePath: held.folder });
     const open = app.finished(itemId, "Film.2020.1080p.x264-GRP");
 
-    await expect(
-      app.downloadsService.importDownload(open.id, { sourcePath: open.folder }),
-    ).rejects.toThrow("The quality of this download could not be read");
+    await expect(app.downloadsService.importDownload(open.id, { sourcePath: open.folder })).rejects.toThrow(
+      "The quality of this download could not be read",
+    );
   });
 });
 

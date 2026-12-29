@@ -19,11 +19,7 @@ export function fileLinkRefusal(db: Database, snapshot: UndoFileLinkPayload): st
   const mediaFiles = createMediaFilesRepository(db);
   const { itemId, mediaFileId, before, after } = snapshot;
   const file = mediaFiles.findMediaFilesByItem(itemId).find((row) => row.id === mediaFileId);
-  if (
-    file?.path !== snapshot.path ||
-    file.size !== snapshot.size ||
-    file.importedAt !== snapshot.importedAt
-  ) {
+  if (file?.path !== snapshot.path || file.size !== snapshot.size || file.importedAt !== snapshot.importedAt) {
     return "This is no longer the file that was linked. Nothing was changed.";
   }
   const episodes = new Set(
@@ -35,11 +31,7 @@ export function fileLinkRefusal(db: Database, snapshot: UndoFileLinkPayload): st
     return "An episode of this file is no longer in the series. Nothing was changed.";
   }
   const links = mediaFiles.findEpisodeIds(mediaFileId);
-  if (
-    !file.episodesByHand ||
-    links.length !== after.length ||
-    !after.every((episodeId) => links.includes(episodeId))
-  ) {
+  if (!file.episodesByHand || links.length !== after.length || !after.every((episodeId) => links.includes(episodeId))) {
     return "The episodes of this file were changed after that save. Nothing was changed.";
   }
   return null;
@@ -51,15 +43,10 @@ export function enabledRefusal(db: Database, snapshot: UndoEnabledPayload): stri
   if (row === null || row.name !== snapshot.name || row.url !== snapshot.url) {
     return `${snapshot.name} was removed or changed after that. Nothing was changed.`;
   }
-  return row.enabled === snapshot.before
-    ? `${snapshot.name} is already as it was. Nothing was changed.`
-    : null;
+  return row.enabled === snapshot.before ? `${snapshot.name} is already as it was. Nothing was changed.` : null;
 }
 
-export function downloadOvertaken(
-  downloads: DownloadRepository,
-  snapshot: UndoDownloadPayload,
-): boolean {
+export function downloadOvertaken(downloads: DownloadRepository, snapshot: UndoDownloadPayload): boolean {
   return undoRefusal(downloads, snapshot) !== null;
 }
 
@@ -73,9 +60,7 @@ function monitorRestored(db: Database, snapshot: UndoMonitorPayload): boolean {
     .get(JSON.stringify(snapshot.episodes ?? []));
   return (
     unmonitored?.total === 0 &&
-    [...snapshot.previous].every(
-      ([itemId, monitored]) => library.findItemById(itemId)?.monitor === monitored,
-    )
+    [...snapshot.previous].every(([itemId, monitored]) => library.findItemById(itemId)?.monitor === monitored)
   );
 }
 

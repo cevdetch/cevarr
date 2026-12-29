@@ -77,11 +77,7 @@ export function movieConfigurePage(options: MovieConfigurePageOptions): string {
         <span class="facts__label">Year</span>
         <span class="facts__value">{year === null ? "—" : String(year)}</span>
       </div>
-      <form
-        method="post"
-        action={`/movies/add/${providerId}/configure`}
-        class="form form--wide mt-4"
-      >
+      <form method="post" action={`/movies/add/${providerId}/configure`} class="form form--wide mt-4">
         <input name="providerId" value={providerId} type="hidden" />
         <div class="form__field">
           <label class="form__label" for="title">
@@ -97,9 +93,7 @@ export function movieConfigurePage(options: MovieConfigurePageOptions): string {
             aria-invalid={error === null ? undefined : "true"}
             aria-describedby={error === null ? undefined : "movie-title-error"}
           />
-          <p class="form__hint">
-            Stored locally. Change it if TMDB's title does not match your library.
-          </p>
+          <p class="form__hint">Stored locally. Change it if TMDB's title does not match your library.</p>
         </div>
         <div class="form__field">
           <label class="form__label" for="year">
@@ -136,10 +130,7 @@ export function movieConfigurePage(options: MovieConfigurePageOptions): string {
             <option value="">None</option>
             {rootFolders.map((folder) =>
               asString(
-                <option
-                  value={String(folder.id)}
-                  selected={folder.id === selectedRootFolderId ? true : undefined}
-                >
+                <option value={String(folder.id)} selected={folder.id === selectedRootFolderId ? true : undefined}>
                   {escapeHtml(folder.path)}
                 </option>,
               ),
@@ -155,10 +146,7 @@ export function movieConfigurePage(options: MovieConfigurePageOptions): string {
             <option value="">None</option>
             {qualityProfiles.map((profile) =>
               asString(
-                <option
-                  value={String(profile.id)}
-                  selected={profile.id === selectedProfileId ? true : undefined}
-                >
+                <option value={String(profile.id)} selected={profile.id === selectedProfileId ? true : undefined}>
                   {escapeHtml(profile.name)}
                 </option>,
               ),
@@ -327,9 +315,7 @@ export function movieDetailPage(options: {
               {escapeHtml(error)}
             </p>
           )}
-          <p class="detail__overview">
-            {escapeHtml(item.overview === "" ? "No overview recorded." : item.overview)}
-          </p>
+          <p class="detail__overview">{escapeHtml(item.overview === "" ? "No overview recorded." : item.overview)}</p>
           <div class="detail__actions">
             <form method="post" action={`/movies/${String(item.id)}/auto-search`}>
               <button type="submit" class="button button--primary" {...withoutClient(noClient)}>
@@ -337,10 +323,7 @@ export function movieDetailPage(options: {
               </button>
             </form>
             <a
-              href={manualSearchHref(
-                `/movies/${String(item.id)}`,
-                videoQuery(item.title, String(item.year ?? "")),
-              )}
+              href={manualSearchHref(`/movies/${String(item.id)}`, videoQuery(item.title, String(item.year ?? "")))}
               class="button"
             >
               Manual search
@@ -364,9 +347,7 @@ export function movieDetailPage(options: {
           <div class="facts">
             <span class="facts__label">Status</span>
             <span class="facts__value">{badge(item.status)}</span>
-            {item.status === "wanted"
-              ? lastSearchFact(options.lastSearch, timezone, downloads.length > 0)
-              : undefined}
+            {item.status === "wanted" ? lastSearchFact(options.lastSearch, timezone, downloads.length > 0) : undefined}
             {blockedImportFacts(options.blocked, `/movies/${String(item.id)}/import`)}
             <span class="facts__label">Monitoring</span>
             <span class="facts__value">{item.monitor ? "Monitored" : "Unmonitored"}</span>
@@ -383,9 +364,7 @@ export function movieDetailPage(options: {
             <span class="facts__label">Quality profile</span>
             <span class="facts__value">{escapeHtml(qualityProfile?.name ?? "None")}</span>
             <span class="facts__label">Root folder</span>
-            <span class="facts__value mono">
-              {escapeHtml(item.folderPath === "" ? "—" : item.folderPath)}
-            </span>
+            <span class="facts__value mono">{escapeHtml(item.folderPath === "" ? "—" : item.folderPath)}</span>
             <span class="facts__label">Provider</span>
             <span class="facts__value mono">
               {escapeHtml(item.provider.toUpperCase())} {escapeHtml(item.providerId)}

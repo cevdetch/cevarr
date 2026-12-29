@@ -49,9 +49,7 @@ describe("GET /health", () => {
     const response = await app.handle(new Request("http://localhost/health"));
     await Bun.sleep(0);
 
-    const requestLine = lines
-      .map((line) => parseLogLine(line))
-      .find((line) => line.msg === "request");
+    const requestLine = lines.map((line) => parseLogLine(line)).find((line) => line.msg === "request");
     expect(requestLine).toMatchObject({ method: "GET", path: "/health", status: 200 });
     expect(requestLine?.requestId).toBe(response.headers.get("x-request-id"));
   });

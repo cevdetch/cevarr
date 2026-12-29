@@ -47,8 +47,7 @@ export function readCoreSettings(settings: SettingsService): CoreSettings {
     return stored !== "" && isUsable(stored) ? stored : (DEFAULTS.get(key) ?? "");
   }
   const count = (key: string): number => Number(text(key, isPositiveInteger));
-  const isOn = (key: string): boolean =>
-    text(key, (value) => value === "true" || value === "false") === "true";
+  const isOn = (key: string): boolean => text(key, (value) => value === "true" || value === "false") === "true";
 
   const importMode = settings.get("imports.mode");
   return {

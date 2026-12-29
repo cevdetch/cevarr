@@ -73,15 +73,10 @@ export interface BookImporterDeps {
 }
 
 /** The files a book can be made of, or the reason there are none to take. */
-function bookFiles(
-  files: readonly DownloadFile[],
-  extensions: ReadonlySet<string>,
-): readonly DownloadFile[] {
+function bookFiles(files: readonly DownloadFile[], extensions: ReadonlySet<string>): readonly DownloadFile[] {
   const program = files.find((file) => PROGRAMS.has(file.extension));
   if (program !== undefined) {
-    throw new ImportWaitsError([
-      `The download is refused: it holds a program or script, "${program.relativePath}".`,
-    ]);
+    throw new ImportWaitsError([`The download is refused: it holds a program or script, "${program.relativePath}".`]);
   }
   const visible = files.filter((file) => !file.hidden);
   const usable = visible.filter((file) => extensions.has(file.extension));
@@ -94,9 +89,7 @@ function bookFiles(
   if (visible.some((file) => ARCHIVE.test(file.extension))) {
     throw new ImportWaitsError(["The download is packed in an archive, which is not unpacked."]);
   }
-  throw new ImportWaitsError([
-    `The download holds no ${extensions === EBOOK_EXTENSIONS ? "ebook" : "audio"} files.`,
-  ]);
+  throw new ImportWaitsError([`The download holds no ${extensions === EBOOK_EXTENSIONS ? "ebook" : "audio"} files.`]);
 }
 
 /** Takes away the folders this import made, when nothing stayed in them. */
@@ -133,8 +126,7 @@ async function chosenFiles(
   files: readonly DownloadFile[],
 ): Promise<readonly ChosenFile[]> {
   const facts = factsOf(books, item.id);
-  const profile =
-    createReleasesRepository(db).findItemQualityProfile(item.id) ?? defaultProfileFor(module);
+  const profile = createReleasesRepository(db).findItemQualityProfile(item.id) ?? defaultProfileFor(module);
   if (libraryFor(module).media === "speech") {
     const parts = await chooseAudiobook(bookFiles(files, AUDIOBOOK_EXTENSIONS), {
       facts,
@@ -168,9 +160,7 @@ async function coverFor(
       return null;
     }
     const bytes = readAtMost(found.path, MOST_COVER_BYTES);
-    return bytes === null
-      ? null
-      : { name: `cover.${found.extension}`, hash: digestOf(bytes), bytes };
+    return bytes === null ? null : { name: `cover.${found.extension}`, hash: digestOf(bytes), bytes };
   } catch (error) {
     logger?.warn("book cover not added", {
       itemId,
@@ -262,8 +252,7 @@ function removeLeftovers(
 function keptSidecars(folder: string, sidecars: readonly Sidecar[]): ReadonlySet<string> {
   const own = ownSidecars(folder);
   const opfPath = path.join(folder, OPF_NAME);
-  const isUsersOpf =
-    !own.names.includes(OPF_NAME) && lstatSync(opfPath, { throwIfNoEntry: false }) !== undefined;
+  const isUsersOpf = !own.names.includes(OPF_NAME) && lstatSync(opfPath, { throwIfNoEntry: false }) !== undefined;
   const isUsersCover = hasUsersCover(folder, own.cover);
   return new Set(
     sidecars

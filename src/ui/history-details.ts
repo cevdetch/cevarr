@@ -24,9 +24,7 @@ function copyNote(data: Record<string, unknown>): string[] {
   if (corrected > 0) {
     return [`(tags corrected in ${String(corrected)} ${corrected === 1 ? "copy" : "copies"})`];
   }
-  return data.requestedMode === "hardlink" && data.mode === "copy"
-    ? ["(copied, a hardlink was not possible)"]
-    : [];
+  return data.requestedMode === "hardlink" && data.mode === "copy" ? ["(copied, a hardlink was not possible)"] : [];
 }
 
 export const EVENT_LABELS: Readonly<Record<string, string>> = {
@@ -73,13 +71,8 @@ export function historyDetails(
     case "grab": {
       const clientHash = dataString(data, "clientId");
       const storedName = dataString(data, "clientName");
-      const client =
-        storedName ?? (clientHash === undefined ? undefined : clientNames?.[clientHash]);
-      summary.push(
-        client === undefined
-          ? "Grabbed by download client"
-          : `Grabbed by download client “${client}”`,
-      );
+      const client = storedName ?? (clientHash === undefined ? undefined : clientNames?.[clientHash]);
+      summary.push(client === undefined ? "Grabbed by download client" : `Grabbed by download client “${client}”`);
       const release = dataString(data, "title");
       if (release !== undefined) {
         summary.push(`“${release}”`);

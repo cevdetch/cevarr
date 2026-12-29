@@ -228,10 +228,7 @@ export function createTvdbClient(options: TvdbClientOptions): TvdbClient {
     ).run(key, JSON.stringify(episodes), new Date(now()).toISOString());
   }
 
-  async function fetchAllEpisodes(
-    tvdbSeriesId: number,
-    seasonType: string,
-  ): Promise<TvdbEpisode[]> {
+  async function fetchAllEpisodes(tvdbSeriesId: number, seasonType: string): Promise<TvdbEpisode[]> {
     const episodes: TvdbEpisode[] = [];
     // Follow the API's own `links.next` URLs (page arithmetic would break if
     // the page size ever changes); MAX_PAGES bounds a malformed chain.

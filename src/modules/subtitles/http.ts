@@ -232,9 +232,7 @@ export function createSourceHttp(options: SourceHttpOptions): SourceHttp {
   function refusal(response: Response, pageExpected = false): SubtitleProviderError | null {
     const challenged =
       response.headers.get("cf-mitigated") === "challenge" ||
-      (!pageExpected &&
-        response.ok &&
-        response.headers.get("content-type")?.startsWith("text/html") === true);
+      (!pageExpected && response.ok && response.headers.get("content-type")?.startsWith("text/html") === true);
     return response.status === 403 || challenged
       ? pause({
           kind: "blocked",
@@ -252,10 +250,7 @@ export function createSourceHttp(options: SourceHttpOptions): SourceHttp {
       return unavailable(`${name} is not available (${response.status})`);
     }
     logger.warn("subtitle provider request failed", { status: response.status });
-    return new SubtitleProviderError(
-      "badResponse",
-      `${name} refused the request (${response.status})`,
-    );
+    return new SubtitleProviderError("badResponse", `${name} refused the request (${response.status})`);
   }
 
   async function get(start: URL, how: GetOptions): Promise<Response | null> {
@@ -298,9 +293,7 @@ export function createSourceHttp(options: SourceHttpOptions): SourceHttp {
 
   function state(): ProviderState {
     const park = requestPark() ?? linkPark();
-    return park === null
-      ? { status: "ready", remaining: null }
-      : { status: "parked", ...park, remaining: null };
+    return park === null ? { status: "ready", remaining: null } : { status: "parked", ...park, remaining: null };
   }
 
   async function assertSafeLink(url: URL): Promise<void> {
@@ -325,9 +318,7 @@ export function createSourceHttp(options: SourceHttpOptions): SourceHttp {
       return;
     }
     const isPublic = addresses.every((address) =>
-      isIP(address) === 6
-        ? globalV6.check(address, "ipv6")
-        : isIP(address) === 4 && !reservedV4.check(address, "ipv4"),
+      isIP(address) === 6 ? globalV6.check(address, "ipv6") : isIP(address) === 4 && !reservedV4.check(address, "ipv4"),
     );
     if (url.protocol !== "https:" || !isPublic) {
       throw linkHost("The download link is not safe");
@@ -392,9 +383,7 @@ export function createSourceHttp(options: SourceHttpOptions): SourceHttp {
         throw new SubtitleProviderError("refused", reason);
       }
       // Any other refusal says something about the host, not about this file.
-      throw response.status >= 400
-        ? linkHost(reason)
-        : new SubtitleProviderError("badResponse", reason);
+      throw response.status >= 400 ? linkHost(reason) : new SubtitleProviderError("badResponse", reason);
     }
     throw linkHost("The download link redirects too often");
   }

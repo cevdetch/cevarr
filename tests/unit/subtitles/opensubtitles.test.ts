@@ -202,9 +202,7 @@ describe("search", () => {
   });
 
   test("asks for episodes by the series id and reads at most two pages", async () => {
-    respond(() =>
-      Response.json({ total_pages: 9, data: [subtitle(), subtitle({ files: [] }), 1] }),
-    );
+    respond(() => Response.json({ total_pages: 9, data: [subtitle(), subtitle({ files: [] }), 1] }));
     const found = await makeClient().search({
       tmdbId: 1399,
       episode: { season: 0, episode: 4 },
@@ -310,9 +308,7 @@ describe("account", () => {
   });
 
   test("parks on a second 401 until the settings change", async () => {
-    respond((call) =>
-      call.url.pathname === "/download" ? new Response(null, { status: 401 }) : null,
-    );
+    respond((call) => (call.url.pathname === "/download" ? new Response(null, { status: 401 }) : null));
     const client = makeClient();
     expect(await failure(client.download("77"))).toBe("credentials");
     expect(logins).toBe(2);
@@ -416,9 +412,7 @@ describe("parking", () => {
     { field: "username", status: "ready" },
     { field: "password", status: "parked" },
   ] as const)("after a changed $field the quota leaves it $status", async ({ field, status }) => {
-    respond((call) =>
-      call.url.pathname === "/download" ? new Response(null, { status: 406 }) : null,
-    );
+    respond((call) => (call.url.pathname === "/download" ? new Response(null, { status: 406 }) : null));
     const client = makeClient();
     expect(await failure(client.download("77"))).toBe("quota");
     credentials = { ...credentials, [field]: "changed-value" };
@@ -426,9 +420,7 @@ describe("parking", () => {
   });
 
   test("a quota answer without a reset time parks for six hours", async () => {
-    respond((call) =>
-      call.url.pathname === "/download" ? new Response(null, { status: 406 }) : null,
-    );
+    respond((call) => (call.url.pathname === "/download" ? new Response(null, { status: 406 }) : null));
     const client = makeClient();
     expect(await failure(client.download("77"))).toBe("quota");
     const state = client.state();
@@ -528,9 +520,7 @@ describe("download link", () => {
   test("keeps secrets and the link out of the logs", async () => {
     const client = makeClient();
     respond((call) =>
-      call.url.pathname === "/download"
-        ? Response.json({ link: "http://127.0.0.1:1/private-link" })
-        : null,
+      call.url.pathname === "/download" ? Response.json({ link: "http://127.0.0.1:1/private-link" }) : null,
     );
     expect(await failure(client.download("77"))).toBe("linkHost");
     clock += 600_000;

@@ -80,8 +80,7 @@ const GENERIC_TAIL =
 /** Words after the title that make it another work than the plain one. */
 const ADAPTATION = /\b(?:graphic|screenplay|playscript|sequel|prequel|colou?ring)\b/u;
 
-const EDITION_SUFFIX =
-  /\s+(?:\d+[a-z]{2} anniversary|illustrated|special|deluxe|collectors?) edition\b.*$/iu;
+const EDITION_SUFFIX = /\s+(?:\d+[a-z]{2} anniversary|illustrated|special|deluxe|collectors?) edition\b.*$/iu;
 
 const SEPARATOR = /\s*[:;]\s*|\s+[-–—/]\s+|\.\s+/u;
 
@@ -174,9 +173,7 @@ function earliestYear(records: readonly WorkRecord[], options: MergeOptions): nu
   const lowest = options.birthYear === null ? 1450 : options.birthYear + 10;
   const years = records.flatMap(({ firstPublished: year }) =>
     // 1900 stands in for an unknown year, and years far ahead are placeholders.
-    year !== null && year !== 1900 && year >= lowest && year <= options.currentYear + 1
-      ? [year]
-      : [],
+    year !== null && year !== 1900 && year >= lowest && year <= options.currentYear + 1 ? [year] : [],
   );
   return years.length === 0 ? null : Math.min(...years);
 }
@@ -210,10 +207,7 @@ function combine(entries: readonly Keyed[], options: MergeOptions): MergedWork |
 }
 
 /** One author's records, with those of the same work made one. Most editions first. */
-export function mergeWorks(
-  records: readonly WorkRecord[],
-  options: MergeOptions,
-): readonly MergedWork[] {
+export function mergeWorks(records: readonly WorkRecord[], options: MergeOptions): readonly MergedWork[] {
   const authors = new Set(options.authorNames.map((name) => titleKey(name)));
   const parsed = records
     .filter((record) => record.title !== "__None__" && titleKey(record.title) !== "")

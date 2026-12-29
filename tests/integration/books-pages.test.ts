@@ -26,10 +26,7 @@ function addRootFolders(app: LibraryApp): void {
   app.library.addRootFolder("audiobooks", "/media/audiobooks");
 }
 
-async function addBook(
-  app: LibraryApp,
-  wanted = "ebook",
-): Promise<{ bookId: number; itemId: number }> {
+async function addBook(app: LibraryApp, wanted = "ebook"): Promise<{ bookId: number; itemId: number }> {
   addRootFolders(app);
   const response = await app.post("/books/add/OL1W", [
     ["language", "en"],
@@ -125,9 +122,7 @@ describe("the list of books", () => {
     expect(all.html.split(`href="/books/${String(bookId)}"`)).toHaveLength(2);
     expect(found.html).toContain(TITLE);
     expect(none.html).not.toContain(TITLE);
-    expect(redirected.response.headers.get("location")).toBe(
-      "/books?filter=missing&format=audiobook",
-    );
+    expect(redirected.response.headers.get("location")).toBe("/books?filter=missing&format=audiobook");
   });
 
   test("leads to the authors, and an author's page lists the catalogue", async () => {
@@ -278,9 +273,7 @@ describe("grabbing a posted release", () => {
     const app = await boot();
     const { itemId } = await addBook(app, "audiobook");
     serveRelease(app);
-    const results = await app.get(
-      `/audiobooks/${String(itemId)}/search?query=${encodeURIComponent(QUERY)}`,
-    );
+    const results = await app.get(`/audiobooks/${String(itemId)}/search?query=${encodeURIComponent(QUERY)}`);
 
     const response = await app.post("/audiobooks/grab", grabForm(app, itemId));
 

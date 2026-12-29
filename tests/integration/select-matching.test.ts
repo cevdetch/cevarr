@@ -29,9 +29,7 @@ interface Shelf extends LibraryApp {
 async function boot(modules?: readonly string[]): Promise<Shelf> {
   const app = await bootLibraryApp({ modules });
   opened.push(app);
-  const films = Array.from({ length: 30 }, (_, index) =>
-    app.addMovie(`Arrival ${String(index + 1).padStart(2, "0")}`),
-  );
+  const films = Array.from({ length: 30 }, (_, index) => app.addMovie(`Arrival ${String(index + 1).padStart(2, "0")}`));
   const other = app.addMovie("Solaris");
   const album = app.addAlbum("Arrival Songs");
   const seriesId = app.addSeries("Arrival Show");
@@ -79,9 +77,7 @@ describe.each([
 
     const { html } = await app.get(path);
 
-    expect(html).toMatch(
-      /<span class="form__hint" data-search-limit="3">\s*At most 10 searches per press\./u,
-    );
+    expect(html).toMatch(/<span class="form__hint" data-search-limit="3">\s*At most 10 searches per press\./u);
   });
 
   test("is not made when one page holds everything", async () => {

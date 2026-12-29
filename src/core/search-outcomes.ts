@@ -64,11 +64,7 @@ interface Tally {
   readonly delayMinutes: number | null;
 }
 
-function tally(
-  ranked: readonly RankedRelease[],
-  held: GrabPlan["held"],
-  releases: readonly Release[],
-): Tally {
+function tally(ranked: readonly RankedRelease[], held: GrabPlan["held"], releases: readonly Release[]): Tally {
   const among = new Set(releases);
   const rejected = ranked.filter((entry) => !entry.accepted && among.has(entry.release));
   const reasons = new Map<string, number>();
@@ -78,9 +74,7 @@ function tally(
     }
   }
   const [common] = [...reasons].toSorted(([, left], [, right]) => right - left);
-  const delays = held
-    .filter((entry) => among.has(entry.release))
-    .map((entry) => entry.delayMinutes);
+  const delays = held.filter((entry) => among.has(entry.release)).map((entry) => entry.delayMinutes);
   return {
     found: releases.length,
     rejected: rejected.length,
@@ -94,21 +88,13 @@ function save(context: RecordContext, run: SearchRun): void {
   const failedIndexers = [...run.failedIndexers];
   // Without an indexer to ask, nothing was searched.
   const searched =
-    run.found.length > 0 ||
-    run.failed ||
-    failedIndexers.length > 0 ||
-    context.indexers.select(run.module).length > 0;
+    run.found.length > 0 || run.failed || failedIndexers.length > 0 || context.indexers.select(run.module).length > 0;
   if (!searched) {
     return;
   }
   // Several searches for one item find the same release more than once.
   const unique = [
-    ...new Map(
-      run.found.map((release) => [
-        JSON.stringify([release.indexer, releaseGuid(release)]),
-        release,
-      ]),
-    ).values(),
+    ...new Map(run.found.map((release) => [JSON.stringify([release.indexer, releaseGuid(release)]), release])).values(),
   ];
   const insert = db.query(
     `INSERT INTO search_outcomes (item_id, episode_id, searched_at, source, found, rejected,
@@ -214,24 +200,17 @@ function searchesOf(rows: readonly Row[]): LastSearches {
 }
 
 /** The latest searches of these items and their episodes, in one query. */
-export function lastSearchesFor(
-  db: Database,
-  itemIds: readonly number[],
-): ReadonlyMap<number, LastSearches> {
+export function lastSearchesFor(db: Database, itemIds: readonly number[]): ReadonlyMap<number, LastSearches> {
   const rows = db
     .query<Row & { readonly item_id: number }, [string]>(
       "SELECT * FROM search_outcomes WHERE item_id IN (SELECT value FROM json_each(?))",
     )
     .all(JSON.stringify(itemIds));
-  return new Map(
-    itemIds.map((itemId) => [itemId, searchesOf(rows.filter((row) => row.item_id === itemId))]),
-  );
+  return new Map(itemIds.map((itemId) => [itemId, searchesOf(rows.filter((row) => row.item_id === itemId))]));
 }
 
 /** The latest searches of an item and of its episodes. */
 export function lastSearches(db: Database, itemId: number): LastSearches {
-  const rows = db
-    .query<Row, [number]>("SELECT * FROM search_outcomes WHERE item_id = ?")
-    .all(itemId);
+  const rows = db.query<Row, [number]>("SELECT * FROM search_outcomes WHERE item_id = ?").all(itemId);
   return searchesOf(rows);
 }

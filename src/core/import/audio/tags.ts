@@ -81,17 +81,11 @@ function patchOf(wanted: WantedTags, { common }: IAudioMetadata): Record<string,
     albumArtists: common.albumArtists === undefined ? null : [wanted.albumArtist],
   };
   return Object.fromEntries(
-    Object.entries(values).filter(
-      (entry): entry is [string, Value] => entry[1] !== null && String(entry[1]) !== "",
-    ),
+    Object.entries(values).filter((entry): entry is [string, Value] => entry[1] !== null && String(entry[1]) !== ""),
   );
 }
 
-async function save(
-  path: string,
-  before: IAudioMetadata,
-  patch: Record<string, Value>,
-): Promise<void> {
+async function save(path: string, before: IAudioMetadata, patch: Record<string, Value>): Promise<void> {
   const { tagTypes } = before.format;
   if (tagTypes.includes("ID3v2.2")) {
     // Version 2.2 can only be replaced; a loaded file keeps what it held.

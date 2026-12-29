@@ -80,8 +80,7 @@ const SUBTITLES = /^(?:e?subs?|subbed|subtitles?|softsubs?|hardsubs?|altyazi|alt
 const TECHNICAL =
   /^(?:\d{3,4}[ip]|4k|uhd|web|webrip|webdl|dl|rip|bluray|blu|ray|brrip|bdrip|bdremux|bd|br|remux|hdtv|hdtvrip|hdrip|dvd|dvdrip|dvd[59r]|vhsrip|av1|hevc|avc|[hx]?26[45]|[hx]|xvid|divx|hdr|hdr10|sdr|dv|dovi|vision|\d{1,2}bit|aac\d?|ac3d?|e?ac3|ddp?\d?|dts|hd|truehd|atmos|flac|opus|mp3|audio|proper|repack|rerip|internal|limited|extended|unrated|uncut|remastered|theatrical|imax|complete|amzn|nf|dsnp|hmax|max|atvp|hulu|pcok|cr|vo|ov|vost|vostfr|subfrench)$/iu;
 
-const EPISODES =
-  /(?<![\p{L}\d])(?:S\d{1,3}(?:[ ._-]?E\d{1,3})*|\d{1,2}x\d{2,3}|Season[ ._]?\d{1,3})(?![\p{L}\d])/iu;
+const EPISODES = /(?<![\p{L}\d])(?:S\d{1,3}(?:[ ._-]?E\d{1,3})*|\d{1,2}x\d{2,3}|Season[ ._]?\d{1,3})(?![\p{L}\d])/iu;
 const YEAR = /(?<![\p{L}\d])(?:19|20)\d{2}(?![\p{L}\d])/gu;
 const RESOLUTION = /(?<![\p{L}\d])(?:\d{3,4}[ip]|4k|uhd)(?![\p{L}\d])/iu;
 
@@ -111,9 +110,7 @@ function withoutAccents(text: string): string {
 
 /** The code of the language a word names; short codes count only as written in capitals. */
 export function languageOf(word: string | undefined): string | null {
-  return word === undefined
-    ? null
-    : (LANGUAGE_OF.get(word.toLowerCase()) ?? SHORT_FORMS[word] ?? null);
+  return word === undefined ? null : (LANGUAGE_OF.get(word.toLowerCase()) ?? SHORT_FORMS[word] ?? null);
 }
 
 /** Positions of the languages that a word such as "SUBS" makes a subtitle. */
@@ -139,17 +136,14 @@ function subtitleLanguages(words: readonly string[]): ReadonlySet<number> {
 function isMark(word: string | undefined): boolean {
   return (
     word !== undefined &&
-    (languageOf(word) !== null ||
-      [MULTI, DUBBED, SUBTITLES, TECHNICAL].some((pattern) => pattern.test(word)))
+    (languageOf(word) !== null || [MULTI, DUBBED, SUBTITLES, TECHNICAL].some((pattern) => pattern.test(word)))
   );
 }
 
 /** Whether a word of a release name is about its languages or its subtitles. */
 export function isLanguageWord(word: string): boolean {
   const plain = withoutAccents(word);
-  return (
-    languageOf(plain) !== null || [MULTI, DUBBED, SUBTITLES].some((pattern) => pattern.test(plain))
-  );
+  return languageOf(plain) !== null || [MULTI, DUBBED, SUBTITLES].some((pattern) => pattern.test(plain));
 }
 
 /** A language read only in capitals, which lower case would lose. */

@@ -5,11 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createLibraryRepository, createLogger, loadConfig, runMigrations } from "../../src/core";
 import { createAuthService } from "../../src/core/auth/auth";
-import {
-  MEDIA_SERVER_SETTINGS,
-  MEDIA_SERVERS,
-  mediaServerKeys,
-} from "../../src/core/media-servers/settings";
+import { MEDIA_SERVER_SETTINGS, MEDIA_SERVERS, mediaServerKeys } from "../../src/core/media-servers/settings";
 import { createSettingsService } from "../../src/core/settings";
 import { createCevarrApp } from "../../src/create-app";
 import type { CevarrApp } from "../../src/create-app";
@@ -42,9 +38,9 @@ const MEDIA_SERVERS_OF: Readonly<Record<string, readonly string[]>> = {
 
 const README = readFileSync(path.join(import.meta.dir, "../../README.md"), "utf8");
 /** The ready lines of the README's first table. */
-const README_LINES = [
-  ...README.matchAll(/^\| [^|]+ \| `(?<line>[a-z]+(?:,[a-z]+)+)` +\|$/gmu),
-].flatMap(({ groups }) => groups?.line ?? []);
+const README_LINES = [...README.matchAll(/^\| [^|]+ \| `(?<line>[a-z]+(?:,[a-z]+)+)` +\|$/gmu)].flatMap(
+  ({ groups }) => groups?.line ?? [],
+);
 
 const cleanups: (() => Promise<void> | void)[] = [];
 
@@ -147,10 +143,7 @@ const COMBINATIONS: readonly (readonly [string, Readonly<Record<string, string>>
   ["nothing", {}],
   ...MODULE_IDS.map((id) => [id, { CEVARR_MODULES: id }] as const),
   ...README_LINES.map((line) => [line, { COMPOSE_PROFILES: line }] as const),
-  [
-    "subtitles for videos that are there",
-    { COMPOSE_PROFILES: "jellyfin", CEVARR_MODULES: "movies,tv,subtitles" },
-  ],
+  ["subtitles for videos that are there", { COMPOSE_PROFILES: "jellyfin", CEVARR_MODULES: "movies,tv,subtitles" }],
 ];
 
 const CORE_PAGES = ["/", "/wanted", "/calendar", "/queue", "/history", "/scan", "/media-servers"];
@@ -184,9 +177,7 @@ describe.each(COMBINATIONS)("with %s", (_, env) => {
         .toSorted(),
     ).toEqual(moduleJobs.toSorted());
     const servers = new Set(active.flatMap((id) => MEDIA_SERVERS_OF[id] ?? []));
-    expect(cevarr.mediaServers.list.map(({ adapter }) => adapter.id).toSorted()).toEqual(
-      [...servers].toSorted(),
-    );
+    expect(cevarr.mediaServers.list.map(({ adapter }) => adapter.id).toSorted()).toEqual([...servers].toSorted());
   });
 
   test("no page leads to a module that is off, and nothing is asked of the network", async () => {

@@ -7,8 +7,7 @@ const BACKOFF_MS = 1000;
 const MAX_WAIT_MS = 60_000;
 const PAGE_SIZE = 100;
 const RETRY_STATUSES = new Set([429, 503, 504]);
-const VIDEO_FORMAT =
-  /^(?:dvd$|dvd-video|blu-ray|hd-dvd|s?vcd|vhs|betamax|laserdisc|umd)|dvd[- ](?:video )?side/iu;
+const VIDEO_FORMAT = /^(?:dvd$|dvd-video|blu-ray|hd-dvd|s?vcd|vhs|betamax|laserdisc|umd)|dvd[- ](?:video )?side/iu;
 
 export class MusicBrainzError extends Error {
   public readonly status: number;
@@ -253,10 +252,7 @@ function isRepeatedLayer(medium: Medium, media: readonly Medium[]): boolean {
       return false;
     }
     const otherFormat = other.format ?? "";
-    return (
-      otherFormat.includes("CD layer") ||
-      (format.includes("multichannel") && otherFormat.includes("2 channels"))
-    );
+    return otherFormat.includes("CD layer") || (format.includes("multichannel") && otherFormat.includes("2 channels"));
   });
 }
 
@@ -337,8 +333,7 @@ function toCandidate(edition: Edition): Candidate {
     formatRank = 1;
   }
   // A missing month or day sorts after a known one, an unknown date after all.
-  const date =
-    edition.date === null ? "9999" : `${edition.date}${"-99-99".slice(edition.date.length - 4)}`;
+  const date = edition.date === null ? "9999" : `${edition.date}${"-99-99".slice(edition.date.length - 4)}`;
   return { edition, trackCount, formatRank, date };
 }
 
@@ -357,9 +352,7 @@ export function chooseEdition(editions: readonly Edition[]): Edition | null {
     frequency.set(trackCount, (frequency.get(trackCount) ?? 0) + 1);
   }
   // Between equally common counts the shorter one wins.
-  const [common] = [...frequency].toSorted(
-    ([countA, timesA], [countB, timesB]) => timesB - timesA || countA - countB,
-  );
+  const [common] = [...frequency].toSorted(([countA, timesA], [countB, timesB]) => timesB - timesA || countA - countB);
   const [best] = candidates
     .filter((candidate) => candidate.trackCount === common?.[0])
     .toSorted(
@@ -489,10 +482,7 @@ export function createMusicBrainzClient(options: MusicBrainzClientOptions): Musi
       return readArtist(payload);
     },
 
-    listReleaseGroups: async (
-      artistId: string,
-      runOptions?: RunOptions,
-    ): Promise<ReleaseGroup[]> => {
+    listReleaseGroups: async (artistId: string, runOptions?: RunOptions): Promise<ReleaseGroup[]> => {
       const groups = await getAll(
         `/release-group?artist=${encodeURIComponent(artistId)}&release-group-status=website-default`,
         { items: "release-groups", count: "release-group-count" },

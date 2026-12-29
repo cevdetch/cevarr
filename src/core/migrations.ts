@@ -123,16 +123,12 @@ export function pendingMigrations(
 
   const applied = new Set<string>();
 
-  const rows = db
-    .query<{ scope: string; version: number }, []>("SELECT scope, version FROM schema_migrations")
-    .all();
+  const rows = db.query<{ scope: string; version: number }, []>("SELECT scope, version FROM schema_migrations").all();
   for (const row of rows) {
     applied.add(migrationKey(row));
   }
   return {
-    pending: orderMigrations(migrations).filter(
-      (migration) => !applied.has(migrationKey(migration)),
-    ),
+    pending: orderMigrations(migrations).filter((migration) => !applied.has(migrationKey(migration))),
     inUse: applied.size > 0,
   };
 }

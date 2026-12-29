@@ -4,13 +4,7 @@ import { chmodSync, existsSync } from "node:fs";
 import path from "node:path";
 import { createOpenSubtitlesClient } from "../../src/modules/subtitles/opensubtitles";
 import { createSubtitleService } from "../../src/modules/subtitles/service";
-import {
-  createSubtitleLibrary,
-  providerIdFor,
-  RELEASE,
-  sidecar,
-  subtitleBody,
-} from "../fixtures/subtitles";
+import { createSubtitleLibrary, providerIdFor, RELEASE, sidecar, subtitleBody } from "../fixtures/subtitles";
 
 const HOUR_MS = 60 * 60 * 1000;
 const WEEK_MS = 7 * 24 * HOUR_MS;

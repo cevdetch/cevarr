@@ -84,9 +84,7 @@ describe("resetting the password", () => {
 
 test("ending sessions leaves those of other users", async () => {
   await withAdmin(async (db, userId) => {
-    db.run(
-      "INSERT INTO users (id, username, password_hash, created_at) VALUES ('other', 'other', '', '')",
-    );
+    db.run("INSERT INTO users (id, username, password_hash, created_at) VALUES ('other', 'other', '', '')");
     const other = auth.createSession(db, "other");
 
     endSessions(db, userId);
@@ -97,9 +95,7 @@ test("ending sessions leaves those of other users", async () => {
   });
 });
 
-async function* chunksOf(
-  chunks: readonly (string | Uint8Array)[],
-): AsyncGenerator<Uint8Array, undefined> {
+async function* chunksOf(chunks: readonly (string | Uint8Array)[]): AsyncGenerator<Uint8Array, undefined> {
   const encoder = new TextEncoder();
   yield* chunks.map((chunk) => (typeof chunk === "string" ? encoder.encode(chunk) : chunk));
   await Promise.resolve();

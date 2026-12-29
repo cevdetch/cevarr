@@ -210,11 +210,7 @@ export interface SubtitleRepository {
   /** Replaces the record of a file that was at this path before. */
   readonly addSubtitleFile: (input: NewSubtitleFile) => void;
   readonly deleteSubtitleFile: (id: number) => void;
-  readonly block: (entry: {
-    readonly provider: string;
-    readonly fileId: string;
-    readonly releaseName: string;
-  }) => void;
+  readonly block: (entry: { readonly provider: string; readonly fileId: string; readonly releaseName: string }) => void;
   readonly unblock: (entry: { readonly provider: string; readonly fileId: string }) => void;
   /** Keys as `candidateKey` builds them. */
   readonly blocklisted: () => Set<string>;
@@ -230,17 +226,13 @@ export function createSubtitleRepository(db: Database, now: () => number): Subti
 
   function findEpisodes(mediaFileId: number): EpisodeDbRow[] {
     return db
-      .prepare<EpisodeDbRow, [number]>(
-        `${EPISODE_SELECT} WHERE ef.media_file_id = ? ORDER BY season, episode`,
-      )
+      .prepare<EpisodeDbRow, [number]>(`${EPISODE_SELECT} WHERE ef.media_file_id = ? ORDER BY season, episode`)
       .all(mediaFileId);
   }
 
   return {
     findVideo(mediaFileId: number): VideoFile | null {
-      const row = db
-        .prepare<VideoDbRow, [number]>(`${VIDEO_SELECT} WHERE mf.id = ?`)
-        .get(mediaFileId);
+      const row = db.prepare<VideoDbRow, [number]>(`${VIDEO_SELECT} WHERE mf.id = ?`).get(mediaFileId);
       return row === null ? null : toVideo(row, findEpisodes(mediaFileId));
     },
 
@@ -289,9 +281,7 @@ export function createSubtitleRepository(db: Database, now: () => number): Subti
       const keep = new Set(missing.map((wish) => `${wish.language}:${wish.variant}`));
       db.transaction(() => {
         const rows = db
-          .prepare<SubtitleWish, [number]>(
-            "SELECT language, variant FROM subtitle_searches WHERE media_file_id = ?",
-          )
+          .prepare<SubtitleWish, [number]>("SELECT language, variant FROM subtitle_searches WHERE media_file_id = ?")
           .all(mediaFileId);
         for (const row of rows) {
           if (!keep.has(`${row.language}:${row.variant}`)) {
@@ -354,9 +344,7 @@ export function createSubtitleRepository(db: Database, now: () => number): Subti
     },
 
     clearWait(mediaFileId: number): void {
-      db.prepare("UPDATE subtitle_attempts SET wait_until = NULL WHERE media_file_id = ?").run(
-        mediaFileId,
-      );
+      db.prepare("UPDATE subtitle_attempts SET wait_until = NULL WHERE media_file_id = ?").run(mediaFileId);
     },
 
     waitUntil(mediaFileId: number): string | null {
@@ -379,19 +367,13 @@ export function createSubtitleRepository(db: Database, now: () => number): Subti
     },
 
     countMissing(): number {
-      return (
-        db.prepare<{ total: number }, []>(`SELECT COUNT(*) AS total ${MISSING_FROM}`).get()
-          ?.total ?? 0
-      );
+      return db.prepare<{ total: number }, []>(`SELECT COUNT(*) AS total ${MISSING_FROM}`).get()?.total ?? 0;
     },
 
     listMissing({ limit, offset }: PageRequest): Page<MissingRow> {
       const total =
-        db
-          .prepare<{ total: number }, []>(
-            `SELECT COUNT(DISTINCT ss.media_file_id) AS total ${MISSING_FROM}`,
-          )
-          .get()?.total ?? 0;
+        db.prepare<{ total: number }, []>(`SELECT COUNT(DISTINCT ss.media_file_id) AS total ${MISSING_FROM}`).get()
+          ?.total ?? 0;
       const rows = db
         .prepare<MissingDbRow, [number, number]>(
           `SELECT mf.id AS mediaFileId, i.id AS itemId, i.module, i.title,
@@ -470,11 +452,7 @@ export function createSubtitleRepository(db: Database, now: () => number): Subti
       db.prepare("DELETE FROM subtitle_files WHERE id = ?").run(id);
     },
 
-    block(entry: {
-      readonly provider: string;
-      readonly fileId: string;
-      readonly releaseName: string;
-    }): void {
+    block(entry: { readonly provider: string; readonly fileId: string; readonly releaseName: string }): void {
       db.prepare(
         `INSERT OR IGNORE INTO subtitle_blocklist (provider, provider_file_id, release_name, created_at)
          VALUES (?, ?, ?, ?)`,
@@ -526,8 +504,7 @@ export function createSubtitleRepository(db: Database, now: () => number): Subti
 
     listHistory({ limit, offset }: PageRequest): Page<HistoryRow> {
       const total =
-        db.prepare<{ total: number }, []>("SELECT COUNT(*) AS total FROM subtitle_history").get()
-          ?.total ?? 0;
+        db.prepare<{ total: number }, []>("SELECT COUNT(*) AS total FROM subtitle_history").get()?.total ?? 0;
       const rows = db
         .prepare<HistoryRow, [number, number]>(
           `SELECT h.id, h.item_id AS itemId, h.media_file_id AS mediaFileId, h.event, h.language,

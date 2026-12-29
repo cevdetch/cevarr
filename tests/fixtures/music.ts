@@ -14,11 +14,7 @@ import type {
 
 export const ARTIST_ID = "8538e728-ca0b-4321-b7e5-cff6565dd4c0";
 
-export function releaseGroup(
-  id: string,
-  title: string,
-  extra: Partial<ReleaseGroup> = {},
-): ReleaseGroup {
+export function releaseGroup(id: string, title: string, extra: Partial<ReleaseGroup> = {}): ReleaseGroup {
   return {
     id,
     title,
@@ -43,11 +39,7 @@ export function track(position: number, title: string, extra: Partial<Track> = {
   };
 }
 
-export function edition(
-  id: string,
-  tracks: readonly Track[],
-  extra: Partial<EditionDetails> = {},
-): EditionDetails {
+export function edition(id: string, tracks: readonly Track[], extra: Partial<EditionDetails> = {}): EditionDetails {
   return {
     id,
     title: "Violator",
@@ -95,9 +87,7 @@ export function fakeMusicBrainz(data: {
   return {
     requests,
     searchArtists: async (query) =>
-      answer(`search ${query}`, [
-        { ...artist, area: "Basildon", activeFrom: "1980", activeTo: null, score: 100 },
-      ]),
+      answer(`search ${query}`, [{ ...artist, area: "Basildon", activeFrom: "1980", activeTo: null, score: 100 }]),
     getArtist: async (id) => answer(`artist ${id}`, id === artist.id ? artist : undefined),
     listReleaseGroups: async (id) => answer(`groups ${id}`, [...data.groups()]),
     getReleaseGroup: async (id): Promise<ReleaseGroupDetails> => {

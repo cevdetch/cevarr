@@ -54,9 +54,7 @@ function clientWith(
     fetch: ((input: Request | URL | string, init?: RequestInit): Response => {
       const url = input instanceof Request ? input.url : String(input);
       const method = init?.method ?? (input instanceof Request ? input.method : "GET");
-      const headers = new Headers(
-        init?.headers ?? (input instanceof Request ? input.headers : undefined),
-      );
+      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
       requests.push({ url, method, auth: headers.get("authorization") });
       return handler(url, init);
     }) as unknown as typeof globalThis.fetch,

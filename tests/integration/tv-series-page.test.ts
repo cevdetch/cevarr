@@ -133,9 +133,7 @@ function boot(): Harness {
   }
 
   let series = 0;
-  function addSeries(
-    options: { readonly monitor?: boolean; readonly title?: string } = {},
-  ): number {
+  function addSeries(options: { readonly monitor?: boolean; readonly title?: string } = {}): number {
     series += 1;
     const id = insert("items", {
       module: "tv",
@@ -230,9 +228,7 @@ function boot(): Harness {
 
   function states(itemId: number): Record<number, string> {
     return Object.fromEntries(
-      detail(itemId).seasons.flatMap((season) =>
-        season.episodes.map((episode) => [episode.id, episode.state]),
-      ),
+      detail(itemId).seasons.flatMap((season) => season.episodes.map((episode) => [episode.id, episode.state])),
     );
   }
 
@@ -296,35 +292,14 @@ describe("episode states", () => {
     const tv = boot();
     const show = tv.addSeries();
     const season = tv.addSeason(show, 1);
-    const onDisk = tv.addEpisode(
-      { seriesId: show, seasonId: season, number: 1 },
-      { monitored: false },
-    );
-    const downloading = tv.addEpisode(
-      { seriesId: show, seasonId: season, number: 2 },
-      { monitored: false },
-    );
-    const off = tv.addEpisode(
-      { seriesId: show, seasonId: season, number: 3 },
-      { monitored: false, airDate: null },
-    );
-    const undated = tv.addEpisode(
-      { seriesId: show, seasonId: season, number: 4 },
-      { airDate: null },
-    );
-    const later = tv.addEpisode(
-      { seriesId: show, seasonId: season, number: 5 },
-      { airDate: FUTURE },
-    );
+    const onDisk = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 }, { monitored: false });
+    const downloading = tv.addEpisode({ seriesId: show, seasonId: season, number: 2 }, { monitored: false });
+    const off = tv.addEpisode({ seriesId: show, seasonId: season, number: 3 }, { monitored: false, airDate: null });
+    const undated = tv.addEpisode({ seriesId: show, seasonId: season, number: 4 }, { airDate: null });
+    const later = tv.addEpisode({ seriesId: show, seasonId: season, number: 5 }, { airDate: FUTURE });
     const missing = tv.addEpisode({ seriesId: show, seasonId: season, number: 6 });
-    const today = tv.addEpisode(
-      { seriesId: show, seasonId: season, number: 7 },
-      { airDate: TODAY },
-    );
-    const tomorrow = tv.addEpisode(
-      { seriesId: show, seasonId: season, number: 8 },
-      { airDate: "2026-06-16" },
-    );
+    const today = tv.addEpisode({ seriesId: show, seasonId: season, number: 7 }, { airDate: TODAY });
+    const tomorrow = tv.addEpisode({ seriesId: show, seasonId: season, number: 8 }, { airDate: "2026-06-16" });
     tv.addFile(show, "Show.S01E01.mkv", [onDisk]);
     tv.addDownload(show, downloading);
 
@@ -345,10 +320,7 @@ describe("episode states", () => {
     const show = tv.addSeries();
     const season = tv.addSeason(show, 1, false);
     const episode = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 });
-    const off = tv.addEpisode(
-      { seriesId: show, seasonId: season, number: 2 },
-      { monitored: false },
-    );
+    const off = tv.addEpisode({ seriesId: show, seasonId: season, number: 2 }, { monitored: false });
     expect(tv.states(show)).toEqual({ [episode]: "notMonitored", [off]: "notMonitored" });
     const { html } = await tv.page(`/tv/${String(show)}?season=${String(season)}`);
     expect(episodeRow(html, episode)).toContain("Season is not monitored");
@@ -400,10 +372,7 @@ describe("episode states", () => {
     const season = tv.addSeason(show, 1);
     const held = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 });
     const unknown = tv.addEpisode({ seriesId: show, seasonId: season, number: 2 });
-    const later = tv.addEpisode(
-      { seriesId: show, seasonId: season, number: 3 },
-      { airDate: FUTURE },
-    );
+    const later = tv.addEpisode({ seriesId: show, seasonId: season, number: 3 }, { airDate: FUTURE });
     tv.addFile(show, "Show.S01E01.mkv", [held]);
     tv.addFile(show, "<b>extras</b>.mkv");
 
@@ -481,9 +450,7 @@ describe("seasons", () => {
     const done = tv.addSeason(show, 3);
     tv.addEpisode({ seriesId: show, seasonId: gap, number: 1 });
     tv.addDownload(show, tv.addEpisode({ seriesId: show, seasonId: busy, number: 1 }));
-    tv.addFile(show, "Show.S03E01.mkv", [
-      tv.addEpisode({ seriesId: show, seasonId: done, number: 1 }),
-    ]);
+    tv.addFile(show, "Show.S03E01.mkv", [tv.addEpisode({ seriesId: show, seasonId: done, number: 1 })]);
 
     expect(tv.detail(show).seasons.map((season) => season.open)).toEqual([true, true, false]);
     const { html } = await tv.page(`/tv/${String(show)}`);
@@ -501,31 +468,18 @@ describe("seasons", () => {
     const first = tv.addSeason(show, 1);
     const second = tv.addSeason(show, 2);
     const third = tv.addSeason(show, 3);
-    tv.addFile(show, "Show.S00E01.mkv", [
-      tv.addEpisode({ seriesId: show, seasonId: specials, number: 1 }),
-    ]);
-    tv.addFile(show, "Show.S01E01.mkv", [
-      tv.addEpisode({ seriesId: show, seasonId: first, number: 1 }),
-    ]);
-    tv.addFile(show, "Show.S02E01.mkv", [
-      tv.addEpisode({ seriesId: show, seasonId: second, number: 1 }),
-    ]);
+    tv.addFile(show, "Show.S00E01.mkv", [tv.addEpisode({ seriesId: show, seasonId: specials, number: 1 })]);
+    tv.addFile(show, "Show.S01E01.mkv", [tv.addEpisode({ seriesId: show, seasonId: first, number: 1 })]);
+    tv.addFile(show, "Show.S02E01.mkv", [tv.addEpisode({ seriesId: show, seasonId: second, number: 1 })]);
     tv.addEpisode({ seriesId: show, seasonId: third, number: 1 }, { airDate: FUTURE });
 
-    expect(tv.detail(show).seasons.map((season) => season.open)).toEqual([
-      false,
-      true,
-      false,
-      false,
-    ]);
+    expect(tv.detail(show).seasons.map((season) => season.open)).toEqual([false, true, false, false]);
   });
 });
 
 /** The season ids in the order the season cards are listed. */
 function seasonOrder(html: string): number[] {
-  return [...html.matchAll(/class="season" id="season-(?<id>\d+)"/gu)].map((match) =>
-    Number(match.groups?.id),
-  );
+  return [...html.matchAll(/class="season" id="season-(?<id>\d+)"/gu)].map((match) => Number(match.groups?.id));
 }
 
 /** A show with one aired episode in each season, specials first. */
@@ -555,9 +509,7 @@ describe("finding your way in a long series", () => {
     const specials = tv.addSeason(show, 0);
     tv.addEpisode({ seriesId: show, seasonId: specials, number: 1 });
     const first = tv.addSeason(show, 1);
-    tv.addFile(show, "Show.S01E01.mkv", [
-      tv.addEpisode({ seriesId: show, seasonId: first, number: 1 }),
-    ]);
+    tv.addFile(show, "Show.S01E01.mkv", [tv.addEpisode({ seriesId: show, seasonId: first, number: 1 })]);
     const gap = tv.addEpisode({ seriesId: show, seasonId: first, number: 2 });
     tv.addEpisode({ seriesId: show, seasonId: tv.addSeason(show, 2), number: 1 });
 
@@ -588,18 +540,9 @@ describe("finding your way in a long series", () => {
 
     const { html } = await tv.page(`/tv/${String(show)}`);
     const nav = /<nav class="season-jumps"[^>]*>(?<links>.*?)<\/nav>/su.exec(html)?.groups?.links;
-    const links = [
-      ...(nav ?? "").matchAll(/href="#season-(?<id>\d+)"[^>]*>\s*(?<name>[^<]*?)\s*</gu),
-    ];
+    const links = [...(nav ?? "").matchAll(/href="#season-(?<id>\d+)"[^>]*>\s*(?<name>[^<]*?)\s*</gu)];
 
-    expect(links.map((link) => link.groups?.name)).toEqual([
-      "S05",
-      "S04",
-      "S03",
-      "S02",
-      "S01",
-      "Specials",
-    ]);
+    expect(links.map((link) => link.groups?.name)).toEqual(["S05", "S04", "S03", "S02", "S01", "Specials"]);
     expect(links.map((link) => Number(link.groups?.id))).toEqual(seasons.toReversed().map(Number));
 
     const other = boot();
@@ -633,10 +576,7 @@ describe("series page", () => {
     const tv = boot();
     const show = tv.addSeries();
     const season = tv.addSeason(show, 2);
-    const episode = tv.addEpisode(
-      { seriesId: show, seasonId: season, number: 4 },
-      { title: '<i>"Pilot"</i>' },
-    );
+    const episode = tv.addEpisode({ seriesId: show, seasonId: season, number: 4 }, { title: '<i>"Pilot"</i>' });
     tv.addDownload(show, tv.addEpisode({ seriesId: show, seasonId: season, number: 5 }));
 
     const { html } = await tv.page(`/tv/${String(show)}`);
@@ -725,9 +665,7 @@ async function checkEpisodeSearch(tvdb?: readonly [number, number]): Promise<voi
   expect(html).toContain("No search yet");
   expect(html).toContain("Episode S02E04, Pilot");
   expect(html).toContain("Nothing on disk yet.");
-  expect(html).toContain(
-    `href="/tv/${String(show)}?season=${String(season)}#episode-${String(episode)}"`,
-  );
+  expect(html).toContain(`href="/tv/${String(show)}?season=${String(season)}#episode-${String(episode)}"`);
 }
 
 describe("search from an episode or a season", () => {
@@ -761,9 +699,7 @@ describe("search from an episode or a season", () => {
     const { html } = await tv.page(`/tv/${String(show)}/search?season=${String(mapped)}`);
     expect(html).toContain("Season 2");
     expect(html).toContain("0 of 2 on disk, 2 missing.");
-    expect(html).toContain(
-      `href="/tv/${String(show)}?season=${String(mapped)}#season-${String(mapped)}"`,
-    );
+    expect(html).toContain(`href="/tv/${String(show)}?season=${String(mapped)}#season-${String(mapped)}"`);
   });
 
   test("credits TheTVDB only where its episode numbers are used", async () => {
@@ -785,10 +721,7 @@ describe("search from an episode or a season", () => {
     const tv = boot();
     const show = tv.addSeries({ title: 'Law & "Order"' });
     const season = tv.addSeason(show, 2);
-    const episode = tv.addEpisode(
-      { seriesId: show, seasonId: season, number: 4 },
-      { tvdb: [3, 7] },
-    );
+    const episode = tv.addEpisode({ seriesId: show, seasonId: season, number: 4 }, { tvdb: [3, 7] });
 
     const { html } = await tv.page(`/tv/${String(show)}?season=${String(season)}`);
     const links = [...html.matchAll(/href="(?<href>\/tv\/\d+\/search\?[^"]*)"/gu)].map(
@@ -803,9 +736,7 @@ describe("search from an episode or a season", () => {
     ]);
     const arrived = await Promise.all(links.map(async (href) => tv.page(href)));
     expect(arrived.map(({ status }) => status)).toEqual([200, 200, 200]);
-    expect(links).toContain(
-      `/tv/${String(show)}/search?episode=${String(episode)}&query=Law+%26+%22Order%22+S03E07`,
-    );
+    expect(links).toContain(`/tv/${String(show)}/search?episode=${String(episode)}&query=Law+%26+%22Order%22+S03E07`);
   });
 
   test("says what is on disk for the episode and escapes its title", async () => {
@@ -882,9 +813,7 @@ describe("search from an episode or a season", () => {
     const season = tv.addSeason(show, 1);
     const episode = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 });
 
-    const searched = await tv.page(
-      `/tv/${String(show)}/search?query=other+words&episode=${String(episode)}`,
-    );
+    const searched = await tv.page(`/tv/${String(show)}/search?query=other+words&episode=${String(episode)}`);
     expect(searchWords(searched.html)).toBe("other words");
     expect(searched.html).toContain(`name="episode" value="${String(episode)}"`);
 
@@ -896,9 +825,7 @@ describe("search from an episode or a season", () => {
         [field]: String(id),
       });
       expect(grabbed.status).toBe(303);
-      expect(grabbed.headers.get("location")).toBe(
-        `/tv/${String(show)}/search?${field}=${String(id)}`,
-      );
+      expect(grabbed.headers.get("location")).toBe(`/tv/${String(show)}/search?${field}=${String(id)}`);
     };
     await grabScoped("episode", episode);
     await grabScoped("season", season);
@@ -908,9 +835,7 @@ describe("search from an episode or a season", () => {
       link: "",
       episode: String(episode),
     });
-    expect(unlinked.headers.get("location")).toBe(
-      `/tv/${String(show)}/search?episode=${String(episode)}`,
-    );
+    expect(unlinked.headers.get("location")).toBe(`/tv/${String(show)}/search?episode=${String(episode)}`);
     expect(tv.grabbed).toEqual(["Show.S01E01.1080p.WEB-DL", "Show.S01E01.1080p.WEB-DL"]);
   });
 
@@ -947,13 +872,9 @@ describe("search from an episode or a season", () => {
     );
     expect(html).toContain(`href="/tv/${String(show)}/search?query=Show"`);
     expect(episodeRow(html, episode)).toContain('aria-label="Manual search S02E04"');
-    expect(html).toContain(
-      `href="/tv/${String(show)}/search?season=${String(season)}&query=Show+S02"`,
-    );
+    expect(html).toContain(`href="/tv/${String(show)}/search?season=${String(season)}&query=Show+S02"`);
     expect(html).toContain('aria-label="Manual search season 2"');
-    expect(html).toContain(
-      `href="/tv/${String(show)}/search?season=${String(specials)}&query=Show+S00"`,
-    );
+    expect(html).toContain(`href="/tv/${String(show)}/search?season=${String(specials)}&query=Show+S00"`);
     expect(html).toContain('aria-label="Manual search specials"');
   });
 

@@ -6,13 +6,7 @@ import type { JobHandlerDeps } from "./modules";
 import type { Release } from "./indexers/types";
 import { findMonitoredItems } from "./library/repository";
 import { releaseGuid } from "./releases/grab-decision";
-import {
-  grabPlanned,
-  markSeen,
-  searchAll,
-  searchedByTitle,
-  wantedQueries,
-} from "./search-and-grab";
+import { grabPlanned, markSeen, searchAll, searchedByTitle, wantedQueries } from "./search-and-grab";
 import { recordSearch } from "./search-outcomes";
 
 export interface JobHandlers {
@@ -20,10 +14,7 @@ export interface JobHandlers {
   readonly backlogSearch: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
 }
 
-async function rssSync(
-  context: JobHandlerDeps,
-  module: LibraryModule,
-): Promise<Record<string, unknown>> {
+async function rssSync(context: JobHandlerDeps, module: LibraryModule): Promise<Record<string, unknown>> {
   const { indexers, seenReleases, logger, grabDecision } = context;
   let releasesSeen = 0;
 
@@ -50,9 +41,7 @@ async function rssSync(
     }
 
     releasesSeen += feed.length;
-    seenBefore.push(
-      ...feed.filter((release) => seenReleases.has(indexer.id, releaseGuid(release))),
-    );
+    seenBefore.push(...feed.filter((release) => seenReleases.has(indexer.id, releaseGuid(release))));
     // Marked before planning so the delay clock is running.
     seenReleases.markMany(
       indexer.id,
@@ -77,8 +66,7 @@ async function rssSync(
     newReleases: grabs.length,
     grabbed: grabbed.size,
     delayed: held.length,
-    skippedSeen: seenBefore.filter((release) => !grabbed.has(release) && !waiting.has(release))
-      .length,
+    skippedSeen: seenBefore.filter((release) => !grabbed.has(release) && !waiting.has(release)).length,
   };
 }
 
@@ -284,9 +272,7 @@ function daysAgo(days: number): string {
  * unbounded: everything after 30 days, and a success after one day when its job
  * has succeeded since. The last run of each job stays. Runs daily (spec §11).
  */
-export function jobsCleanup(
-  context: Pick<JobHandlerDeps, "db" | "logger">,
-): Record<string, unknown> {
+export function jobsCleanup(context: Pick<JobHandlerDeps, "db" | "logger">): Record<string, unknown> {
   const { db, logger } = context;
   // Ids rise with the start of a run, so the highest one of a job is its last.
   const result = db

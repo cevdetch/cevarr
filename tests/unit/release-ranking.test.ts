@@ -87,10 +87,7 @@ describe("quality ranking", () => {
   test("accepts highest allowed quality and rejects below cutoff with reason", () => {
     const profile = defaultTvProfile();
     const ranked = rankReleases(
-      [
-        release("Movie.2023.720p.WEB-DL-GROUP", { seeders: 100 }),
-        release("Movie.2023.1080p.WEB-DL-GROUP"),
-      ],
+      [release("Movie.2023.720p.WEB-DL-GROUP", { seeders: 100 }), release("Movie.2023.1080p.WEB-DL-GROUP")],
       options(profile),
     );
 
@@ -111,10 +108,7 @@ describe("quality ranking", () => {
     const reasons = (["Film.2024.1080p.HDCAM.x264-GRP", "Film.2024.1080p.x264-GRP"] as const).map(
       (title) => rankReleases([release(title)], options(defaultMovieProfile()))[0]?.reason,
     );
-    expect(reasons).toEqual([
-      "Pre-release CAM is not in the profile",
-      "1080p Unstated is not in the profile",
-    ]);
+    expect(reasons).toEqual(["Pre-release CAM is not in the profile", "1080p Unstated is not in the profile"]);
   });
 
   test("a plain WEB release counts as WEB-DL unless the profile lists WEB", () => {
@@ -158,10 +152,7 @@ describe("quality ranking", () => {
       ...defaultTvProfile(),
       languages: ["en"],
     };
-    const ranked = rankReleases(
-      [release("Movie.2023.1080p.WEB-DL.Japanese-GROUP")],
-      options(profile),
-    );
+    const ranked = rankReleases([release("Movie.2023.1080p.WEB-DL.Japanese-GROUP")], options(profile));
     expect(ranked[0]?.accepted).toBe(false);
     expect(ranked[0]?.reason).toBe(REASON_LANGUAGE);
   });
@@ -204,10 +195,7 @@ describe("quality ranking", () => {
   test("tie-breaks by seeders descending when priority equal", () => {
     const profile = defaultTvProfile();
     const ranked = rankReleases(
-      [
-        release("Movie.2023.1080p.WEB-DL.A", { seeders: 5 }),
-        release("Movie.2023.1080p.WEB-DL.B", { seeders: 50 }),
-      ],
+      [release("Movie.2023.1080p.WEB-DL.A", { seeders: 5 }), release("Movie.2023.1080p.WEB-DL.B", { seeders: 50 })],
       options(profile),
     );
     expect(ranked[0]?.release.title).toContain(".B");
@@ -288,10 +276,7 @@ describe("quality ranking", () => {
       ],
     };
     const ranked = rankReleases(
-      [
-        release("Movie.2023.1080p.BluRay.x265.Dolby.Vision-GROUP"),
-        release("Movie.2023.2160p.BluRay.x265-GROUP"),
-      ],
+      [release("Movie.2023.1080p.BluRay.x265.Dolby.Vision-GROUP"), release("Movie.2023.2160p.BluRay.x265-GROUP")],
       options(profile),
     );
     expect(ranked[0]?.release.title).toContain("2160p");
@@ -311,10 +296,7 @@ describe("quality ranking", () => {
       ],
     };
     const ranked = rankReleases(
-      [
-        release("Movie.2023.720p.BluRay.x265.Dolby.Vision-GROUP"),
-        release("Movie.2023.1080p.BluRay.x265-GROUP"),
-      ],
+      [release("Movie.2023.720p.BluRay.x265.Dolby.Vision-GROUP"), release("Movie.2023.1080p.BluRay.x265-GROUP")],
       options(profile),
     );
     expect(ranked[0]?.accepted).toBe(true);
@@ -370,17 +352,15 @@ describe("HDR and codec preferences", () => {
   });
 
   test("do not lift a release that nobody seeds", () => {
-    expect(
-      order(defaultMovieProfile(), release(hdr, { seeders: 0 }), release(plain, { seeders: 3 })),
-    ).toEqual([plain, hdr]);
+    expect(order(defaultMovieProfile(), release(hdr, { seeders: 0 }), release(plain, { seeders: 3 }))).toEqual([
+      plain,
+      hdr,
+    ]);
   });
 
   test("SDR stands for no HDR format, and HDR10+ for HDR10 when only that is listed", () => {
     expect(order(onlyHdr("SDR"), release(hdr), release(plain))).toEqual([plain, hdr]);
-    expect(order(onlyHdr("HDR10"), release(plain, { seeders: 90 }), release(plus))).toEqual([
-      plus,
-      plain,
-    ]);
+    expect(order(onlyHdr("HDR10"), release(plain, { seeders: 90 }), release(plus))).toEqual([plus, plain]);
   });
 
   test("without any, seeders decide as before", () => {

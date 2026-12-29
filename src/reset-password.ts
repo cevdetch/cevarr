@@ -9,9 +9,7 @@ const BACKSPACE = String.fromCodePoint(8);
 const DELETE = String.fromCodePoint(127);
 
 /** The lines typed or piped in. In raw mode the terminal edits nothing, so erasing happens here. */
-export async function* typedLines(
-  input: AsyncIterable<Uint8Array>,
-): AsyncGenerator<string, undefined> {
+export async function* typedLines(input: AsyncIterable<Uint8Array>): AsyncGenerator<string, undefined> {
   const decoder = new TextDecoder();
   let line: string[] = [];
   let previous = "";

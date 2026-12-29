@@ -15,10 +15,7 @@ export type RemovalOutcome = "removed" | "missing" | "changed";
  * Removes a file Cevarr wrote if it is still as written, and forgets it in
  * every case.
  */
-export async function removeOwnFile(
-  dependencies: OwnFileDependencies,
-  row: SubtitleFileRow,
-): Promise<RemovalOutcome> {
+export async function removeOwnFile(dependencies: OwnFileDependencies, row: SubtitleFileRow): Promise<RemovalOutcome> {
   const hash = await fileHash(row.path);
   let outcome: RemovalOutcome = "missing";
   if (hash === row.sha256) {

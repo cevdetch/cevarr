@@ -35,11 +35,7 @@ export function readProfiles(value: string | undefined): readonly string[] | nul
 
 /** Whether a stack with these profiles has the service. */
 export function composeStarts(profiles: readonly string[], service: string): boolean {
-  return (
-    profiles.includes("*") ||
-    profiles.includes(service) ||
-    overlaps(COMES_WITH.get(service) ?? [], profiles)
-  );
+  return profiles.includes("*") || profiles.includes(service) || overlaps(COMES_WITH.get(service) ?? [], profiles);
 }
 
 /** Whether a media server shows anything of these modules. */
@@ -52,10 +48,7 @@ function showsModule(service: string, module: string): boolean {
 }
 
 /** The media servers in the profiles that show nothing of the modules. */
-export function idleServers(
-  modules: readonly string[],
-  profiles: readonly string[],
-): readonly string[] {
+export function idleServers(modules: readonly string[], profiles: readonly string[]): readonly string[] {
   return profiles.filter((name) => SHOWS.has(name) && !showsModules(name, modules));
 }
 
@@ -63,10 +56,7 @@ export function idleServers(
  * The profiles for these modules: what is named already and still of use, and a
  * service where one is needed and none is named.
  */
-export function profilesFor(
-  modules: readonly string[],
-  named: readonly string[],
-): readonly string[] {
+export function profilesFor(modules: readonly string[], named: readonly string[]): readonly string[] {
   const idle = idleServers(modules, named);
   const services = named.filter(
     (name) => !modules.includes(name) && !idle.includes(name) && !composeStarts(modules, name),

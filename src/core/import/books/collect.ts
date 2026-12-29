@@ -55,7 +55,5 @@ export async function collectFiles(sourcePath: string): Promise<readonly Downloa
       }
     }
   }
-  return files.toSorted((left, right) =>
-    naturalOrder.compare(left.relativePath, right.relativePath),
-  );
+  return files.toSorted((left, right) => naturalOrder.compare(left.relativePath, right.relativePath));
 }

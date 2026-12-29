@@ -71,9 +71,7 @@ async function boot(options: AppOptions = {}): Promise<Booted> {
       .map((row) => row.id);
   const byHand = (fileId = file): boolean =>
     app.db
-      .query<{ flag: number }, [number]>(
-        "SELECT episodes_by_hand AS flag FROM media_files WHERE id = ?",
-      )
+      .query<{ flag: number }, [number]>("SELECT episodes_by_hand AS flag FROM media_files WHERE id = ?")
       .get(fileId)?.flag === 1;
   const holdsNone = async (to = link): Promise<Response> => {
     const response = await app.post(to, [["none", "1"]]);
@@ -104,9 +102,7 @@ async function boot(options: AppOptions = {}): Promise<Booted> {
 
 function suggested(html: string): number[] {
   const group = /<fieldset[^>]*data-suggested[^>]*>(?<body>[\s\S]*?)<\/fieldset>/u.exec(html);
-  return [...(group?.groups?.body ?? "").matchAll(/value="(?<id>\d+)"/gu)].map((found) =>
-    Number(found[1]),
-  );
+  return [...(group?.groups?.body ?? "").matchAll(/value="(?<id>\d+)"/gu)].map((found) => Number(found[1]));
 }
 
 describe("the trail above the link page", () => {
@@ -285,9 +281,7 @@ describe("changing the episodes of a file", () => {
     expect(status).toBe(200);
     expect(html).toContain("Change episodes");
     expect(ticked(html)).toEqual([app.pilot]);
-    expect(html).toContain(
-      "With none ticked, the file holds no episode, which is right for an extra or a trailer.",
-    );
+    expect(html).toContain("With none ticked, the file holds no episode, which is right for an extra or a trailer.");
     expect(html).toContain('name="none"');
     expect(html).toContain("This file holds no episode");
     expect(html).not.toContain("goes by the file name");
@@ -341,8 +335,7 @@ describe("changing the episodes of a file", () => {
     expect(wanted.missing("tv")).toHaveLength(2);
     const history = await app.get("/history");
     expect(history.html).toContain("Changed one.mkv from S01E01 to no episode");
-    const events = (): string[] =>
-      app.downloads.listHistory({ itemId: app.show }).map((row) => row.eventType);
+    const events = (): string[] => app.downloads.listHistory({ itemId: app.show }).map((row) => row.eventType);
     expect(events()).toEqual(["file_unlinked"]);
 
     await app.post(undoPath(response));
@@ -416,9 +409,7 @@ describe("changing the episodes of a file", () => {
     const undone = await app.post(undoPath(first));
 
     expect(undone.status).toBe(410);
-    expect(await undone.text()).toContain(
-      "The episodes of this file were changed after that save.",
-    );
+    expect(await undone.text()).toContain("The episodes of this file were changed after that save.");
     expect(app.linked(app.one)).toEqual([app.pilot, app.second]);
   });
 
@@ -738,9 +729,7 @@ describe("a link made by hand", () => {
 
     expect(app.byHand()).toBe(true);
 
-    expect(app.library.findEpisodesBySeries(app.show).some((e) => e.title === "Renamed 1")).toBe(
-      true,
-    );
+    expect(app.library.findEpisodesBySeries(app.show).some((e) => e.title === "Renamed 1")).toBe(true);
     expect(app.linked()).toEqual([app.pilot]);
   });
 
@@ -753,9 +742,7 @@ describe("a link made by hand", () => {
     writeFileSync(path.join(folder, "extras.mkv"), "video");
     writeFileSync(path.join(folder, "Harbour.S01E02.mkv"), "video");
     const rootFolder = app.library.addRootFolder("tv", root);
-    app.db
-      .query("UPDATE media_files SET path = ? WHERE id = ?")
-      .run(path.join(folder, "extras.mkv"), app.file);
+    app.db.query("UPDATE media_files SET path = ? WHERE id = ?").run(path.join(folder, "extras.mkv"), app.file);
     await app.save([app.pilot]);
 
     const scan = createScanService({
@@ -783,11 +770,7 @@ describe("a link made by hand", () => {
 });
 
 /** Scans a folder of these files as the series and confirms every result. */
-async function scanFolder(
-  app: Booted,
-  names: readonly string[],
-  rows: readonly number[] = [],
-): Promise<void> {
+async function scanFolder(app: Booted, names: readonly string[], rows: readonly number[] = []): Promise<void> {
   const root = mkdtempSync(path.join(tmpdir(), "cevarr-link-scan-"));
   roots.push(root);
   const folder = path.join(root, "Harbour (2020)");
@@ -832,9 +815,7 @@ describe("a scan", () => {
     );
     await scanFolder(app, names, ids);
 
-    expect(app.library.findSeasonsBySeries(app.show).map((season) => season.seasonNumber)).toEqual([
-      0, 1,
-    ]);
+    expect(app.library.findSeasonsBySeries(app.show).map((season) => season.seasonNumber)).toEqual([0, 1]);
     for (const id of ids) {
       expect(app.byHand(id)).toBe(true);
       expect(app.linked(id)).toEqual([]);

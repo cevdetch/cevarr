@@ -86,10 +86,7 @@ function mergeHits(hits: readonly WorkHit[]): readonly BookHit[] {
 }
 
 /** The words as a title and as an author's name; the hits of the two take turns. */
-async function searchBoth(
-  { openLibrary }: BookSources,
-  words: string,
-): Promise<readonly WorkHit[]> {
+async function searchBoth({ openLibrary }: BookSources, words: string): Promise<readonly WorkHit[]> {
   const [titled, written] = await Promise.all([
     openLibrary.searchBooks({ title: words }, URGENT),
     openLibrary.searchBooks({ author: words }, URGENT),
@@ -107,9 +104,7 @@ async function searchBoth(
 
 /** The most common title of each language. */
 function firstOfEach(titles: readonly BookTitle[]): readonly BookTitle[] {
-  return [...Map.groupBy(titles, ({ language }) => language).values()].flatMap((group) =>
-    group.slice(0, 1),
-  );
+  return [...Map.groupBy(titles, ({ language }) => language).values()].flatMap((group) => group.slice(0, 1));
 }
 
 /** The work with the source's other records of it, as the search shows it. */
@@ -168,8 +163,7 @@ async function preview(
     originalLanguage: facts.originalLanguage,
     languages: firstOfEach(titles),
     titles,
-    series:
-      facts.seriesName === null ? null : { name: facts.seriesName, position: facts.seriesPosition },
+    series: facts.seriesName === null ? null : { name: facts.seriesName, position: facts.seriesPosition },
     coverId: work.coverId,
     description: work.description,
     bookId: book?.id ?? null,

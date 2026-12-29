@@ -231,18 +231,12 @@ export function isLibraryModule(value: unknown): value is LibraryModule {
 }
 
 /** Every library module, movies first. */
-export const LIBRARY_MODULES: readonly LibraryModule[] = Object.keys(LIBRARIES).filter(
-  (key): key is LibraryModule => isLibraryModule(key),
+export const LIBRARY_MODULES: readonly LibraryModule[] = Object.keys(LIBRARIES).filter((key): key is LibraryModule =>
+  isLibraryModule(key),
 );
 
 /** Every library module in navigation order. */
-export const NAV_ORDER_MODULES: readonly LibraryModule[] = [
-  "tv",
-  "movies",
-  "music",
-  "ebooks",
-  "audiobooks",
-];
+export const NAV_ORDER_MODULES: readonly LibraryModule[] = ["tv", "movies", "music", "ebooks", "audiobooks"];
 
 /** The library modules whose files are videos, in navigation order. */
 export const VIDEO_MODULES: readonly LibraryModule[] = NAV_ORDER_MODULES.filter(
@@ -277,9 +271,7 @@ export function activeLibraries(
   manifests: readonly { readonly libraries?: readonly LibraryDefinition[] }[],
 ): readonly LibraryModule[] {
   const owned = new Set(
-    manifests.flatMap(({ libraries }) =>
-      (libraries ?? []).map((library) => moduleForItemType(library.itemType)),
-    ),
+    manifests.flatMap(({ libraries }) => (libraries ?? []).map((library) => moduleForItemType(library.itemType))),
   );
   return NAV_ORDER_MODULES.filter((module) => owned.has(module));
 }

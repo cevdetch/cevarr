@@ -2,13 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import {
-  ConfigError,
-  configFileExists,
-  ensureDataDir,
-  loadConfig,
-  writeModules,
-} from "../../src/core/config";
+import { ConfigError, configFileExists, ensureDataDir, loadConfig, writeModules } from "../../src/core/config";
 
 const tempDirs: string[] = [];
 
@@ -76,8 +70,7 @@ describe("loadConfig", () => {
   test("lets CEVARR_MODULES overrule the config file", () => {
     const cwd = tempDir();
     writeConfig(path.join(cwd, "data"), { modules: ["tv", "jellyfin"] });
-    const read = (value: string): ReturnType<typeof loadConfig> =>
-      loadConfig({ cwd, env: { CEVARR_MODULES: value } });
+    const read = (value: string): ReturnType<typeof loadConfig> => loadConfig({ cwd, env: { CEVARR_MODULES: value } });
 
     expect(read("music, books,")).toMatchObject({
       modules: ["music", "books"],
@@ -131,9 +124,7 @@ describe("loadConfig", () => {
   test("rejects an unknown log level", () => {
     const cwd = tempDir();
 
-    expect(() => loadConfig({ cwd, env: { CEVARR_LOG_LEVEL: "trace" } })).toThrow(
-      /CEVARR_LOG_LEVEL/u,
-    );
+    expect(() => loadConfig({ cwd, env: { CEVARR_LOG_LEVEL: "trace" } })).toThrow(/CEVARR_LOG_LEVEL/u);
   });
 
   test("rejects a malformed config file with its path in the message", () => {

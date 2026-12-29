@@ -18,9 +18,7 @@ type HandlerSets = {
 
 export interface EventBus {
   readonly publish: PublishEvent;
-  readonly subscribe: <Name extends AppEventName>(
-    subscription: BusSubscription<Name>,
-  ) => () => void;
+  readonly subscribe: <Name extends AppEventName>(subscription: BusSubscription<Name>) => () => void;
 }
 
 /**
@@ -73,10 +71,7 @@ export function connectModuleEvents(options: {
 }): void {
   const { bus, modules, context } = options;
 
-  function connect<Name extends AppEventName>(
-    moduleId: string,
-    subscription: EventSubscription<Name>,
-  ): void {
+  function connect<Name extends AppEventName>(moduleId: string, subscription: EventSubscription<Name>): void {
     const { event, handler } = subscription;
     bus.subscribe<Name>({
       event,

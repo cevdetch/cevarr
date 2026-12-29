@@ -43,9 +43,7 @@ function othersAround(
     .map((row) => path.dirname(row.path));
   return {
     here: folders.includes(folder),
-    nested: folders.some(
-      (other) => other.startsWith(`${folder}/`) || folder.startsWith(`${other}/`),
-    ),
+    nested: folders.some((other) => other.startsWith(`${folder}/`) || folder.startsWith(`${other}/`)),
   };
 }
 
@@ -62,8 +60,7 @@ export function placedApart(
   paths: readonly string[],
   { itemId, root, title, year }: FolderWanted,
 ): readonly string[] {
-  const folderOf = (names: readonly string[]): string =>
-    path.dirname(path.join(path.resolve(root), names[0] ?? ""));
+  const folderOf = (names: readonly string[]): string => path.dirname(path.join(path.resolve(root), names[0] ?? ""));
   const around = (names: readonly string[]): Others =>
     othersAround(db, itemId, { folder: folderOf(names), root: path.resolve(root) });
   const usual = around(paths);
@@ -99,15 +96,10 @@ function isSameFile(file: string, sources: readonly string[]): boolean {
 export function assertNoForeignBook(
   db: Readonly<Database>,
   { itemId, folder }: { readonly itemId: number; readonly folder: string },
-  {
-    extensions,
-    sources,
-  }: { readonly extensions: ReadonlySet<string>; readonly sources: readonly string[] },
+  { extensions, sources }: { readonly extensions: ReadonlySet<string>; readonly sources: readonly string[] },
 ): void {
   const own = itemsOfBook(db, itemId);
-  const rowOf = db.query<{ id: number }, [string]>(
-    "SELECT item_id AS id FROM media_files WHERE path = ?",
-  );
+  const rowOf = db.query<{ id: number }, [string]>("SELECT item_id AS id FROM media_files WHERE path = ?");
   const foreign = namesIn(folder).find((name) => {
     const file = path.join(folder, name);
     const row = rowOf.get(file);
@@ -121,8 +113,6 @@ export function assertNoForeignBook(
     );
   });
   if (foreign !== undefined) {
-    throw new ImportWaitsError([
-      `"${path.join(folder, foreign)}" is already there and was not imported by Cevarr.`,
-    ]);
+    throw new ImportWaitsError([`"${path.join(folder, foreign)}" is already there and was not imported by Cevarr.`]);
   }
 }

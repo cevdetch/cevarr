@@ -260,7 +260,5 @@ export function languageMeets(language: string, wanted: string): boolean {
   if (language === wanted) {
     return true;
   }
-  return wanted.includes("-")
-    ? language === wanted.split("-")[0]
-    : language.split("-")[0] === wanted;
+  return wanted.includes("-") ? language === wanted.split("-")[0] : language.split("-")[0] === wanted;
 }

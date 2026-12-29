@@ -106,17 +106,11 @@ async function requireSignIn({
   readonly logger: ReturnType<typeof createLogger>;
 }): Promise<void> {
   const auth = createAuthService();
-  async function createAdmin(
-    username: string,
-    password: string,
-  ): ReturnType<typeof auth.createAdmin> {
+  async function createAdmin(username: string, password: string): ReturnType<typeof auth.createAdmin> {
     const session = await auth.createAdmin(db, username, password);
     return session;
   }
-  async function authenticate(
-    username: string,
-    password: string,
-  ): ReturnType<typeof auth.authenticate> {
+  async function authenticate(username: string, password: string): ReturnType<typeof auth.authenticate> {
     const session = await auth.authenticate(db, username, password);
     return session;
   }

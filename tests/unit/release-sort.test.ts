@@ -27,9 +27,7 @@ describe("sorting release values", () => {
 
   test("sorts text the same way", async () => {
     const compare = await loadCompare();
-    const sorted = ["b10", "—", "b2"].toSorted((a, b) =>
-      compare(a, b, { text: true, descending: true }),
-    );
+    const sorted = ["b10", "—", "b2"].toSorted((a, b) => compare(a, b, { text: true, descending: true }));
     expect(sorted).toEqual(["b10", "b2", "—"]);
   });
 });

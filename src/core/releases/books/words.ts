@@ -45,9 +45,7 @@ export function readTitle(title: string): Reading {
   for (const word of tokenize(text)) {
     // "ve" is the Turkish "and".
     words.push(
-      word.text === "ve"
-        ? { text: "and", gap: word.gap, bracketed: word.bracketed, block: word.block }
-        : word,
+      word.text === "ve" ? { text: "and", gap: word.gap, bracketed: word.bracketed, block: word.block } : word,
     );
   }
   return {

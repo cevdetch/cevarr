@@ -56,9 +56,7 @@ function library(): Database {
 
 function contents(db: Database): Record<string, unknown[]> {
   const names = db
-    .query<{ name: string }, []>(
-      "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name",
-    )
+    .query<{ name: string }, []>("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
     .all();
   return Object.fromEntries(
     names.map(({ name }) => [
@@ -100,9 +98,7 @@ describe("removed rows", () => {
     expect(db.query("SELECT id FROM items").all()).toEqual([{ id: MOVIE }]);
     expect(db.query("SELECT id FROM downloads").all()).toEqual([{ id: 2 }]);
     expect(db.query("SELECT item_id FROM scan_results").all()).toEqual([{ item_id: null }]);
-    expect(db.query("SELECT media_file_id FROM subtitle_files").all()).toEqual([
-      { media_file_id: null },
-    ]);
+    expect(db.query("SELECT media_file_id FROM subtitle_files").all()).toEqual([{ media_file_id: null }]);
     expect(count(db, "episodes") + count(db, "subtitle_history")).toBe(0);
   });
 
@@ -154,9 +150,7 @@ describe("removed rows", () => {
     db.run("DELETE FROM root_folders; DELETE FROM download_clients");
     expect(restoreRows(db, removed)).toEqual({ id: SERIES });
     expect(db.query("SELECT root_folder_id FROM items").all()).toEqual([{ root_folder_id: null }]);
-    expect(db.query("SELECT source_download_id FROM media_files").all()).toEqual([
-      { source_download_id: null },
-    ]);
+    expect(db.query("SELECT source_download_id FROM media_files").all()).toEqual([{ source_download_id: null }]);
     expect(count(db, "downloads")).toBe(0);
     expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
   });
@@ -168,9 +162,7 @@ describe("removed rows", () => {
     db.run(`INSERT INTO quality_profiles (id, name, media_type, cutoff, created_at)
             VALUES (1, 'Other', 'tv', 0, 'later')`);
     expect(restoreRows(db, removed)).toEqual({ id: SERIES });
-    expect(db.query("SELECT quality_profile_id AS id FROM items WHERE id = 1").all()).toEqual([
-      { id: null },
-    ]);
+    expect(db.query("SELECT quality_profile_id AS id FROM items WHERE id = 1").all()).toEqual([{ id: null }]);
   });
 
   test("a quality profile comes back with its scores and items", () => {

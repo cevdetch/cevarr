@@ -30,8 +30,7 @@ function outcome(search: LastSearch): string {
   if (delayMinutes !== null) {
     return `${counted}. A release below the cutoff is taken after ${String(delayMinutes)} min without a better one.`;
   }
-  const reason =
-    search.reason === null ? "" : ` Most common reason: ${search.reason.replace(/\.$/u, "")}.`;
+  const reason = search.reason === null ? "" : ` Most common reason: ${search.reason.replace(/\.$/u, "")}.`;
   if (rejected === found) {
     return `${counted}, ${found === 1 ? "not" : "none"} accepted.${reason}`;
   }

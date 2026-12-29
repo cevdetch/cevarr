@@ -6,10 +6,8 @@ const RULES = /^[ \t]*(?<mark>[-*_])(?:[ \t]*\k<mark>){2,}[ \t]*$/gmu;
 const LINE_MARKS = /^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?)+/gmu;
 const LIST_MARKS = /^[ \t]*[-*+][ \t]+/gmu;
 /** Marks around words; those inside a name such as snake_case stay. */
-const STRONG =
-  /(?<![\p{L}\p{N}\\])(?<mark>\*\*|__)(?=\S)(?<words>.+?)(?<=[^\s\\])\k<mark>(?![\p{L}\p{N}])/gu;
-const EMPHASIS =
-  /(?<![\p{L}\p{N}\\*_])(?<mark>[*_])(?=[^\s*_])(?<words>.+?)(?<=[^\s\\*_])\k<mark>(?![\p{L}\p{N}*_])/gu;
+const STRONG = /(?<![\p{L}\p{N}\\])(?<mark>\*\*|__)(?=\S)(?<words>.+?)(?<=[^\s\\])\k<mark>(?![\p{L}\p{N}])/gu;
+const EMPHASIS = /(?<![\p{L}\p{N}\\*_])(?<mark>[*_])(?=[^\s*_])(?<words>.+?)(?<=[^\s\\*_])\k<mark>(?![\p{L}\p{N}*_])/gu;
 const ESCAPES = /\\(?<mark>[\\`*_{}[\]()#+\-.!>])/gu;
 
 /** A description of Open Library without its Markdown marks, paragraphs kept apart. */

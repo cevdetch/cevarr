@@ -16,11 +16,7 @@ function notFound(deps: SettingsRoutesDeps): Response {
   );
 }
 
-async function stageBackup(
-  deps: SettingsRoutesDeps,
-  backup: Blob,
-  name: string,
-): Promise<Response> {
+async function stageBackup(deps: SettingsRoutesDeps, backup: Blob, name: string): Promise<Response> {
   try {
     await deps.restore?.stage(backup);
     deps.logger.info("backup chosen to restore", { name });

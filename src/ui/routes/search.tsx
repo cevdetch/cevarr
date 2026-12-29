@@ -25,9 +25,7 @@ export function searchPage(options: SearchPageOptions): string {
           autofocus
           autocomplete="off"
         />
-        <p class="form__hint">
-          Enter at least two characters. Search matches titles in every library.
-        </p>
+        <p class="form__hint">Enter at least two characters. Search matches titles in every library.</p>
       </div>
       <div class="form__actions">
         <button class="button button--primary" type="submit">

@@ -14,8 +14,7 @@ describe("the bulk bar at the bottom of a phone", () => {
 describe("the row actions beside the extra columns", () => {
   test("stay at the right edge only while the table is a table", async () => {
     const styles = await Bun.file("public/css/app.css").text();
-    const blocks =
-      styles.match(/@container cards \(min-width: 850px\) \{[\s\S]*?\n {2}\}\n/gu) ?? [];
+    const blocks = styles.match(/@container cards \(min-width: 850px\) \{[\s\S]*?\n {2}\}\n/gu) ?? [];
     const wide = blocks.join("");
 
     expect(wide).toContain(`${PINNED} :is(th, td):last-child {\n      position: sticky;`);

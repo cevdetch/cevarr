@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { bookSourceUserAgent } from "../../src/core/books/client";
-import {
-  coverUrl,
-  createOpenLibraryClient,
-  OpenLibraryError,
-} from "../../src/core/metadata/open-library";
+import { coverUrl, createOpenLibraryClient, OpenLibraryError } from "../../src/core/metadata/open-library";
 import type { OpenLibraryClient } from "../../src/core/metadata/open-library";
 import type { RequestQueue } from "../../src/core/metadata/request-queue";
 
@@ -210,8 +206,6 @@ describe("Open Library client", () => {
 
   test("names the app, with a contact when one is set", () => {
     expect(bookSourceUserAgent("1.0.0", "")).toBe("Cevarr/1.0.0");
-    expect(bookSourceUserAgent("1.0.0", "me@example.org (x)")).toBe(
-      "Cevarr/1.0.0 ( me@example.org x )",
-    );
+    expect(bookSourceUserAgent("1.0.0", "me@example.org (x)")).toBe("Cevarr/1.0.0 ( me@example.org x )");
   });
 });

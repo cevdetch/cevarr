@@ -237,10 +237,7 @@ export interface LibraryRepository {
 }
 
 /** Every monitored movie or series of a module. */
-export function findMonitoredItems(
-  library: LibraryRepository,
-  module: LibraryModule,
-): readonly ItemRow[] {
+export function findMonitoredItems(library: LibraryRepository, module: LibraryModule): readonly ItemRow[] {
   const items: ItemRow[] = [];
   for (;;) {
     const page = library.findItems({
@@ -264,9 +261,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
     }
     db.transaction(() => {
       db.prepare("DELETE FROM item_titles WHERE item_id = ?").run(itemId);
-      const insert = db.prepare(
-        "INSERT OR IGNORE INTO item_titles (item_id, language, title) VALUES (?, ?, ?)",
-      );
+      const insert = db.prepare("INSERT OR IGNORE INTO item_titles (item_id, language, title) VALUES (?, ?, ?)");
       for (const { language, title } of titles) {
         insert.run(itemId, language, title);
       }
@@ -387,10 +382,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
     },
 
     touchItem(itemId: number): void {
-      db.prepare("UPDATE items SET updated_at = ? WHERE id = ?").run(
-        new Date().toISOString(),
-        itemId,
-      );
+      db.prepare("UPDATE items SET updated_at = ? WHERE id = ?").run(new Date().toISOString(), itemId);
     },
 
     upsertMovie(itemId: number, movie: MovieRow): void {
@@ -402,19 +394,10 @@ export function createLibraryRepository(db: Database): LibraryRepository {
            release_date = excluded.release_date,
            studio = excluded.studio,
            certification = excluded.certification`,
-      ).run(
-        itemId,
-        movie.runtime ?? null,
-        movie.releaseDate ?? null,
-        movie.studio,
-        movie.certification,
-      );
+      ).run(itemId, movie.runtime ?? null, movie.releaseDate ?? null, movie.studio, movie.certification);
     },
 
-    upsertSeries(
-      itemId: number,
-      series: SeriesRow & { readonly seasons: readonly SeriesSeasonInput[] },
-    ): void {
+    upsertSeries(itemId: number, series: SeriesRow & { readonly seasons: readonly SeriesSeasonInput[] }): void {
       db.prepare(
         `INSERT INTO series (item_id, network, first_air_date, status, tvdb_id)
          VALUES (?, ?, ?, ?, ?)
@@ -423,13 +406,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
            first_air_date = excluded.first_air_date,
            status = excluded.status,
            tvdb_id = COALESCE(excluded.tvdb_id, series.tvdb_id)`,
-      ).run(
-        itemId,
-        series.network,
-        series.firstAirDate ?? null,
-        series.status,
-        series.tvdbId ?? null,
-      );
+      ).run(itemId, series.network, series.firstAirDate ?? null, series.status, series.tvdbId ?? null);
 
       // Monitoring belongs to the admin: an update never changes it, and new
       // episodes of an unmonitored season start unmonitored.
@@ -441,23 +418,14 @@ export function createLibraryRepository(db: Database): LibraryRepository {
              title = excluded.title,
              overview = excluded.overview,
              poster_path = excluded.poster_path`,
-        ).run(
-          itemId,
-          season.seasonNumber,
-          season.title,
-          season.overview,
-          season.posterPath,
-          season.monitored ? 1 : 0,
-        );
+        ).run(itemId, season.seasonNumber, season.title, season.overview, season.posterPath, season.monitored ? 1 : 0);
         const seasonRow = db
           .query<{ id: number; monitored: number }, [number, number]>(
             "SELECT id, monitored FROM seasons WHERE series_id = ? AND season_number = ?",
           )
           .get(itemId, season.seasonNumber);
         if (seasonRow === undefined || seasonRow === null) {
-          throw new Error(
-            `Failed to insert season ${season.seasonNumber} for series item ${itemId}`,
-          );
+          throw new Error(`Failed to insert season ${season.seasonNumber} for series item ${itemId}`);
         }
         for (const episode of season.episodes) {
           db.prepare(
@@ -545,9 +513,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
       const where = conditions.join(" AND ");
 
       const countRow = db
-        .prepare<{ total: number }, typeof values>(
-          `SELECT COUNT(*) AS total FROM items i WHERE ${where}`,
-        )
+        .prepare<{ total: number }, typeof values>(`SELECT COUNT(*) AS total FROM items i WHERE ${where}`)
         .get(...values);
       const total = countRow === null || countRow === undefined ? 0 : countRow.total;
 
@@ -616,9 +582,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
       }));
     },
 
-    findDownloadSubjects(
-      rows: Parameters<typeof downloadScopes>[1],
-    ): ReadonlyMap<number, DownloadSubjectItem> {
+    findDownloadSubjects(rows: Parameters<typeof downloadScopes>[1]): ReadonlyMap<number, DownloadSubjectItem> {
       const itemIds = JSON.stringify(rows.map(({ itemId }) => itemId));
       const found = db
         .query<Omit<DownloadSubjectItem, "scope">, [string]>(
@@ -703,10 +667,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
     },
 
     updateEpisodeMonitor(episodeId: number, monitored: boolean): void {
-      db.prepare("UPDATE episodes SET monitored = ? WHERE id = ?").run(
-        monitored ? 1 : 0,
-        episodeId,
-      );
+      db.prepare("UPDATE episodes SET monitored = ? WHERE id = ?").run(monitored ? 1 : 0, episodeId);
     },
 
     moviesReleased({ from, to, monitored }): readonly ReleasedMovie[] {
@@ -725,9 +686,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
       readonly to: string;
       readonly monitored?: boolean;
     }): readonly UpcomingEpisode[] {
-      const conditions: string[] = [
-        "e.air_date IS NOT NULL AND e.air_date >= ? AND e.air_date <= ?",
-      ];
+      const conditions: string[] = ["e.air_date IS NOT NULL AND e.air_date >= ? AND e.air_date <= ?"];
       const values: (string | number | boolean)[] = [options.from, options.to];
 
       if (options.monitored === true) {

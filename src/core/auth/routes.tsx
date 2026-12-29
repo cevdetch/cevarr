@@ -49,9 +49,7 @@ function formValue(form: { readonly get: (name: string) => unknown }, name: stri
 function moduleSelection(deps: AuthRoutesDeps, selected: readonly string[]): string {
   const setBy = deps.modulesSetBy ?? null;
   if (setBy !== null) {
-    const names = deps.availableModules
-      .filter((module) => selected.includes(module.id))
-      .map((module) => module.name);
+    const names = deps.availableModules.filter((module) => selected.includes(module.id)).map((module) => module.name);
     return asString(
       <div class="form__field">
         <p class="form__label">Modules</p>
@@ -65,9 +63,7 @@ function moduleSelection(deps: AuthRoutesDeps, selected: readonly string[]): str
   return asString(
     <fieldset class="form__field">
       <legend class="form__label">Modules</legend>
-      <p class="form__hint">
-        Choose the media areas to mount. Queue, history and settings are always available.
-      </p>
+      <p class="form__hint">Choose the media areas to mount. Queue, history and settings are always available.</p>
       <div class="form__choices">
         {deps.availableModules.map((module) =>
           asString(
@@ -102,14 +98,14 @@ function recoveryNote(databasePath: string, lead: string): string {
         If you lose the password
       </p>
       <p class="auth__note__text">
-        Set a new one with this command where Cevarr runs. In Docker, put{" "}
-        <code>docker compose exec cevarr</code> before it.
+        Set a new one with this command where Cevarr runs. In Docker, put <code>docker compose exec cevarr</code> before
+        it.
       </p>
       <code class="auth__note__path">./cevarr reset-password</code>
       <p class="auth__note__text">
-        {escapeHtml(lead)} Stop Cevarr, copy the file somewhere safe, then start it again. Restoring
-        the copy brings back everything in it; changes saved after the copy are lost. The copy holds
-        saved credentials, so keep it private.
+        {escapeHtml(lead)} Stop Cevarr, copy the file somewhere safe, then start it again. Restoring the copy brings
+        back everything in it; changes saved after the copy are lost. The copy holds saved credentials, so keep it
+        private.
       </p>
       <p class="auth__note__label">Database file</p>
       <code class="auth__note__path">{escapeHtml(databasePath)}</code>
@@ -186,10 +182,7 @@ function credentialsForm(options: {
 
 export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
   const passwordHint = "Use at least eight characters.";
-  const setupRecovery = recoveryNote(
-    deps.databasePath,
-    "After you create the admin, back up this file.",
-  );
+  const setupRecovery = recoveryNote(deps.databasePath, "After you create the admin, back up this file.");
   return app
     .get("/setup", (): Response => {
       if (!deps.setupRequired()) {
@@ -203,8 +196,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
         body: asString(
           <>
             <p class="auth__footer" style="text-align:left;margin-bottom:1.25rem">
-              Create the single administrator account. It is stored locally; Cevarr does not call
-              home.
+              Create the single administrator account. It is stored locally; Cevarr does not call home.
             </p>
             {credentialsForm({
               action: "/setup",
@@ -316,9 +308,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
         appName: deps.appName,
         body: asString(
           <>
-            <p class="auth__intro">
-              The admin account is ready. One last thing before the dashboard:
-            </p>
+            <p class="auth__intro">The admin account is ready. One last thing before the dashboard:</p>
             {recoveryNote(deps.databasePath, "Back up this file now.")}
             {profiles === null ? undefined : (
               <div class="auth__note mt-4">

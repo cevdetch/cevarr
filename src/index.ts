@@ -2,14 +2,7 @@ import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import pkg from "../package.json";
-import {
-  createLogger,
-  ensureDataDir,
-  loadConfig,
-  loadMigrations,
-  migrationKey,
-  openDatabase,
-} from "./core";
+import { createLogger, ensureDataDir, loadConfig, loadMigrations, migrationKey, openDatabase } from "./core";
 import type { LogFields, Logger } from "./core";
 import { createBackups, migrateSafely } from "./core/backups";
 import { fillFileQualities } from "./core/import/file-qualities";

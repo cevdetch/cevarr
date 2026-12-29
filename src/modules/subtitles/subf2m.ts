@@ -19,8 +19,7 @@ const BASE_URL = "https://subf2m.co";
 const REQUEST_GAP_MS = 1000;
 const SLUG_LIFETIME_MS = 24 * 60 * 60 * 1000;
 const MAX_SLUGS = 500;
-const FILE_ID =
-  /^(?<path>[a-z0-9-]+\/[a-z_-]+\/\d+)(?:#s(?<season>\d{2,3})e(?<episode>\d{2,3}))?$/u;
+const FILE_ID = /^(?<path>[a-z0-9-]+\/[a-z_-]+\/\d+)(?:#s(?<season>\d{2,3})e(?<episode>\d{2,3}))?$/u;
 const COMPLETE_SERIES = /\bcomplete[ ._-]+series\b/iu;
 
 /** The language each of the site's language pages holds, by its name in the address. */
@@ -153,8 +152,7 @@ function slugsOf({ title, year, episode }: SubtitleSearchRequest): string[] {
   if (episode === null) {
     // The site often leaves out what follows a colon.
     const short = slugOf((title ?? "").split(":")[0] ?? "");
-    const shortDated =
-      dated !== null && short !== "" && short !== name ? [`${short}-${String(year)}`] : [];
+    const shortDated = dated !== null && short !== "" && short !== name ? [`${short}-${String(year)}`] : [];
     return dated === null ? [name] : [dated, name, ...shortDated];
   }
   const ordinal = ORDINALS[episode.season - 1];
@@ -180,8 +178,7 @@ function parsePage(html: string): Page {
   new HTMLRewriter()
     .on("a.imdb", {
       element(link): void {
-        imdbId ??=
-          /\/title\/(?<id>tt\d+)\/?$/u.exec(link.getAttribute("href") ?? "")?.groups?.id ?? null;
+        imdbId ??= /\/title\/(?<id>tt\d+)\/?$/u.exec(link.getAttribute("href") ?? "")?.groups?.id ?? null;
       },
     })
     .on("li.item", {
@@ -226,18 +223,14 @@ function covers(name: string, { season, episode }: NonNullable<Episode>): boolea
   if (named === null) {
     return COMPLETE_SERIES.test(name);
   }
-  return (
-    named.season === season && (named.episodes.length === 0 || named.episodes.includes(episode))
-  );
+  return named.season === season && (named.episodes.length === 0 || named.episodes.includes(episode));
 }
 
 function fileSuffix(episode: Episode): string {
   if (episode === null) {
     return "";
   }
-  const [season, number] = [episode.season, episode.episode].map((part) =>
-    String(part).padStart(2, "0"),
-  );
+  const [season, number] = [episode.season, episode.episode].map((part) => String(part).padStart(2, "0"));
   return `#s${season}e${number}`;
 }
 
@@ -384,8 +377,7 @@ export function createSubf2mClient(options: Subf2mClientOptions): SubtitleProvid
       sending,
       inspect: http.refusal,
     });
-    const wanted =
-      season === undefined ? null : { season: Number(season), episode: Number(episode) };
+    const wanted = season === undefined ? null : { season: Number(season), episode: Number(episode) };
     const subtitle = subtitleFromZip(archive, wanted);
     if (!subtitle.ok) {
       throw new SubtitleProviderError("refused", subtitle.reason);

@@ -5,28 +5,14 @@ import { libraryFor, NAV_ORDER_MODULES } from "../../core/modules";
 import type { DownloadsDeps } from "../../core/modules";
 import { missingClientReason, noClientReason } from "../../core/downloads/types";
 import type { DownloadClientRow, DownloadRow } from "../../core/downloads/types";
-import {
-  errorDetail,
-  failureWords,
-  isConnectionError,
-  queueErrorCategory,
-  sinceLabel,
-} from "./display";
+import { errorDetail, failureWords, isConnectionError, queueErrorCategory, sinceLabel } from "./display";
 import type { RetryMiss, RetryResult } from "../../core/downloads/service";
 import { listSnapshots } from "../../core/undo";
 import { downloadActionWords } from "../../ui/routes/recently-deleted";
 import { downloadOvertaken } from "../../ui/routes/undo-overtaken";
 import { Elysia } from "elysia";
 import type { AnyElysia } from "elysia";
-import {
-  asString,
-  badge,
-  cx,
-  emptyState,
-  escapeHtml,
-  formatDateTime,
-  UNDO_NOTE,
-} from "../../ui/html";
+import { asString, badge, cx, emptyState, escapeHtml, formatDateTime, UNDO_NOTE } from "../../ui/html";
 import { downloadSubjects } from "../../ui/download-subject";
 import type { DownloadSubject } from "../../ui/download-subject";
 import { shellPage, timezoneOf } from "../../ui/layout";
@@ -41,14 +27,7 @@ import {
 import type { SilentClient } from "../../core/downloads/client-health";
 import { readFlash, redirectWithFlash, undoAction } from "../../ui/flash";
 import { icon } from "../../ui/icons";
-import {
-  applyAction,
-  applyToAll,
-  CLIENT_SETTINGS,
-  ineligibleReason,
-  isQueueAction,
-  retryFix,
-} from "./actions";
+import { applyAction, applyToAll, CLIENT_SETTINGS, ineligibleReason, isQueueAction, retryFix } from "./actions";
 import type { AfterRemoval } from "./actions";
 import { blockAndSearch } from "./block-and-search";
 import type { BlockOutcome } from "./block-and-search";
@@ -147,8 +126,7 @@ function toQueueRow(
     id: download.id,
     releaseTitle: download.releaseTitle,
     clientId: download.clientId,
-    clientName:
-      options.clients.find((client) => client.id === download.downloadClientId)?.name ?? null,
+    clientName: options.clients.find((client) => client.id === download.downloadClientId)?.name ?? null,
     status: download.status,
     progress: download.progress,
     error: download.error,
@@ -177,8 +155,7 @@ function counts(downloads: readonly QueueRow[]): {
 } {
   return {
     active: downloads.filter((row) => ACTIVE_STATUSES.has(row.status)).length,
-    downloading: downloads.filter((row) => row.status === "grabbed" || row.status === "downloading")
-      .length,
+    downloading: downloads.filter((row) => row.status === "grabbed" || row.status === "downloading").length,
     paused: downloads.filter((row) => row.status === "paused").length,
     failed: downloads.filter((row) => row.status === "failed").length,
     completed: downloads.filter((row) => row.status === "completed").length,
@@ -188,9 +165,7 @@ function counts(downloads: readonly QueueRow[]): {
 function filterDownloads(downloads: readonly QueueRow[], filter: string): readonly QueueRow[] {
   const entry = STATUS_FILTERS.find((candidate) => candidate.value === filter);
   if (entry === undefined || entry.value === "all") {
-    return downloads.toSorted(
-      (a, b) => Number(b.status === "failed") - Number(a.status === "failed"),
-    );
+    return downloads.toSorted((a, b) => Number(b.status === "failed") - Number(a.status === "failed"));
   }
   const statuses = new Set(entry.statuses);
   return downloads.filter((row) => statuses.has(row.status));
@@ -292,14 +267,10 @@ function actionButtons(download: QueueRow, canBlock: boolean, noClient: boolean)
           </p>,
         );
   if (status === "grabbed" || status === "downloading") {
-    parts.push(
-      actionForm({ action: `${base}/pause`, label: "Pause", describedBy, reason: why("pause") }),
-    );
+    parts.push(actionForm({ action: `${base}/pause`, label: "Pause", describedBy, reason: why("pause") }));
   }
   if (status === "paused") {
-    parts.push(
-      actionForm({ action: `${base}/resume`, label: "Resume", describedBy, reason: why("resume") }),
-    );
+    parts.push(actionForm({ action: `${base}/resume`, label: "Resume", describedBy, reason: why("resume") }));
   }
   if (failed) {
     parts.push(
@@ -316,10 +287,7 @@ function actionButtons(download: QueueRow, canBlock: boolean, noClient: boolean)
     if (download.itemId !== null) {
       parts.push(
         asString(
-          <a
-            class="button button--small queue__action"
-            href={`/${module}/${String(download.itemId)}/import`}
-          >
+          <a class="button button--small queue__action" href={`/${module}/${String(download.itemId)}/import`}>
             Import
           </a>,
         ),
@@ -439,11 +407,7 @@ function progressCell(download: QueueRow): string {
       <span class="table__mono" data-field="progress-label">
         {String(percent)}%
       </span>
-      <span
-        class="table__sub"
-        data-field="last-known"
-        hidden={download.lastKnown ? undefined : true}
-      >
+      <span class="table__sub" data-field="last-known" hidden={download.lastKnown ? undefined : true}>
         {LAST_KNOWN}
       </span>
     </div>,
@@ -483,9 +447,7 @@ function grabbedCell(grabbedAt: string, timezone: string): string {
 
 /** The stored text, where the plain words in the row do not say all of it. */
 function shownDetail(download: Pick<QueueRow, "status" | "error">): string | null {
-  return download.status === "failed" || isConnectionError(download.error)
-    ? errorDetail(download.error)
-    : null;
+  return download.status === "failed" || isConnectionError(download.error) ? errorDetail(download.error) : null;
 }
 
 function errorDisclosure(download: QueueRow): string {
@@ -517,8 +479,7 @@ function queueTable(options: {
           <p class="visually-hidden" role="status" aria-live="polite" data-queue-announcer></p>
           {emptyState({
             title: `No downloads with status ${statusFilterLabel(filter)}.`,
-            description:
-              "The queue has downloads, but none match this status filter. Show everything instead.",
+            description: "The queue has downloads, but none match this status filter. Show everything instead.",
             action: { href: "/queue", label: "Show all downloads" },
           })}
         </div>,
@@ -537,12 +498,7 @@ function queueTable(options: {
   }
 
   return asString(
-    <div
-      class="card bulk-list"
-      data-queue-live
-      data-queue-url="/api/queue"
-      data-queue-filter={filter}
-    >
+    <div class="card bulk-list" data-queue-live data-queue-url="/api/queue" data-queue-filter={filter}>
       <div class="section-head">
         <h2 class="card__title">{queueHeading(filter)}</h2>
         <p class="queue__updated" data-queue-updated data-timezone={escapeHtml(timezone)}>
@@ -601,12 +557,7 @@ function queueTable(options: {
             <tr>
               <th>
                 <label class="queue__select">
-                  <input
-                    type="checkbox"
-                    name="select-all"
-                    form="queue-bulk"
-                    aria-label="Select all shown"
-                  />
+                  <input type="checkbox" name="select-all" form="queue-bulk" aria-label="Select all shown" />
                 </label>
               </th>
               <th>Download</th>
@@ -693,9 +644,7 @@ function queueTable(options: {
                   <td
                     class="table__num table__mono queue__extra"
                     data-field="numSeeders"
-                    data-sort-value={
-                      download.numSeeders === null ? "" : String(download.numSeeders)
-                    }
+                    data-sort-value={download.numSeeders === null ? "" : String(download.numSeeders)}
                   >
                     {download.numSeeders === null ? "—" : String(download.numSeeders)}
                   </td>
@@ -724,10 +673,7 @@ function queueTable(options: {
   );
 }
 
-function queueFilterChips(options: {
-  readonly downloads: readonly QueueRow[];
-  readonly filter: string;
-}): string {
+function queueFilterChips(options: { readonly downloads: readonly QueueRow[]; readonly filter: string }): string {
   const summary = counts(options.downloads);
   const countFor = (value: string): number => {
     switch (value) {
@@ -757,11 +703,7 @@ function queueFilterChips(options: {
         const isCurrent = entry.value === options.filter;
         const href = entry.value === "all" ? "/queue" : `/queue?status=${entry.value}`;
         return asString(
-          <a
-            class={cx("chip", isCurrent && "chip--current")}
-            href={href}
-            aria-current={isCurrent ? "page" : undefined}
-          >
+          <a class={cx("chip", isCurrent && "chip--current")} href={href} aria-current={isCurrent ? "page" : undefined}>
             {escapeHtml(entry.label)}{" "}
             <span class="chip__count" data-queue-count={entry.value}>
               {String(countFor(entry.value))}
@@ -775,9 +717,7 @@ function queueFilterChips(options: {
 
 /** What can still be undone, but for what the message above the page offers. */
 function queueUndoBand(downloads: DownloadsDeps["downloads"], offered?: string): string {
-  const entries = listSnapshots(
-    (snapshot) => snapshot.kind === "download" && downloadOvertaken(downloads, snapshot),
-  )
+  const entries = listSnapshots((snapshot) => snapshot.kind === "download" && downloadOvertaken(downloads, snapshot))
     .filter((entry) => entry.kind === "download")
     .filter((entry) => `/undo/${entry.token}` !== offered);
   if (entries.length === 0) {
@@ -789,9 +729,7 @@ function queueUndoBand(downloads: DownloadsDeps["downloads"], offered?: string):
       return asString(
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <span class="table__mono table__break">{escapeHtml(entry.title)}</span>
-          <span class="text-muted">
-            {escapeHtml(downloadActionWords(entry.action ?? "changed"))}
-          </span>
+          <span class="text-muted">{escapeHtml(downloadActionWords(entry.action ?? "changed"))}</span>
           <span class="text-muted">
             expires in {String(remainingMinutes)} minute{remainingMinutes === 1 ? "" : "s"}
           </span>
@@ -830,9 +768,7 @@ function queueHelp(canBlock: boolean): string {
     "Resume in the client: for a failed download whose cause is fixed. The same torrent starts again.",
     "Remove: takes the download off the queue and keeps downloaded files.",
     ...(canBlock
-      ? [
-          "Block and search again: for a bad release. It is not grabbed again, and a search follows if still wanted.",
-        ]
+      ? ["Block and search again: for a bad release. It is not grabbed again, and a search follows if still wanted."]
       : []),
     "Import: adds a completed download to the library.",
   ];
@@ -876,10 +812,7 @@ function queuePage(options: {
             ? `${String(options.downloads.length)} in the queue`
             : `${String(visible.length)} shown · ${String(options.downloads.length)} in the queue`}
         </span>
-        <a
-          class="button button--small button--ghost queue__action queue__blocked"
-          href="/settings?section=blocklist"
-        >
+        <a class="button button--small button--ghost queue__action queue__blocked" href="/settings?section=blocklist">
           Blocked releases
         </a>
         {queueHelp(options.context.search !== undefined)}
@@ -921,10 +854,7 @@ function apiPayload(downloads: readonly QueueRow[], notice: string): string {
     downloads: downloads.map((download) => ({
       id: download.id,
       status: download.status,
-      progress:
-        download.progress <= 1
-          ? Math.round(download.progress * 100)
-          : Math.round(download.progress),
+      progress: download.progress <= 1 ? Math.round(download.progress * 100) : Math.round(download.progress),
       error: errorWords(download),
       errorDetail: shownDetail(download),
       attempts: download.attempts,
@@ -1045,9 +975,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       const form = await request.formData();
       const rawFormStatus = form.get("status");
       const rawFilter =
-        typeof rawFormStatus === "string" && rawFormStatus !== ""
-          ? rawFormStatus
-          : url.searchParams.get("status");
+        typeof rawFormStatus === "string" && rawFormStatus !== "" ? rawFormStatus : url.searchParams.get("status");
       const normalizedFilter = rawFilter === null ? "all" : normalizeStatusFilter(rawFilter);
       const statusFilter = normalizedFilter === "all" ? null : normalizedFilter;
       const queuePath = statusFilter === null ? "/queue" : `/queue?status=${statusFilter}`;
@@ -1103,10 +1031,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
         : null;
       const search = form?.get("block") === "true" ? context.search : undefined;
       if (search !== undefined) {
-        const noClient = missingClientReason(
-          context.downloads.listDownloadClients(),
-          download.downloadClientId,
-        );
+        const noClient = missingClientReason(context.downloads.listDownloadClients(), download.downloadClientId);
         if (noClient !== null) {
           return redirectWithFlash("/queue", {
             type: "error",
@@ -1134,9 +1059,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       }
       const message = [`${download.releaseTitle} removed from the queue.`];
       if (client === "disabled") {
-        message.push(
-          "Its download client is disabled, so the torrent stays in the client. Remove it there.",
-        );
+        message.push("Its download client is disabled, so the torrent stays in the client. Remove it there.");
       } else if (client === "unreachable") {
         message.push(
           "The download client could not be reached, so the torrent is still there. Remove it in the client.",
@@ -1145,10 +1068,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       if (outcome !== undefined) {
         message.push(outcome.message);
         if (outcome.snapshot.blocked !== undefined) {
-          const kept =
-            typeof outcome.snapshot.replacedBy === "string"
-              ? "; it does not remove the new download"
-              : "";
+          const kept = typeof outcome.snapshot.replacedBy === "string" ? "; it does not remove the new download" : "";
           message.push(`Undo restores the download and unblocks the release${kept}.`);
         }
       }
@@ -1187,9 +1107,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
         const note = retry?.note === undefined ? "" : ` ${retry.note}`;
         return redirectWithFlash("/queue", {
           type: grabbed && note === "" ? "success" : "info",
-          message: grabbed
-            ? `Grabbed ${retry.releaseTitle ?? "a replacement release"}.${note}`
-            : retryMessage(retry),
+          message: grabbed ? `Grabbed ${retry.releaseTitle ?? "a replacement release"}.${note}` : retryMessage(retry),
           ...undoAction(undoToken),
         });
       } catch (error) {

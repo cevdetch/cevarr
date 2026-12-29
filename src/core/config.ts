@@ -82,9 +82,7 @@ function parseLogLevel(raw: string | undefined): LogLevel {
     return DEFAULT_LOG_LEVEL;
   }
   if (!isLogLevel(raw)) {
-    throw new ConfigError(
-      `Invalid CEVARR_LOG_LEVEL "${raw}": expected one of ${LOG_LEVELS.join(", ")}`,
-    );
+    throw new ConfigError(`Invalid CEVARR_LOG_LEVEL "${raw}": expected one of ${LOG_LEVELS.join(", ")}`);
   }
   return raw;
 }
@@ -114,17 +112,13 @@ export function parseModules(text: string, configPath: string): string[] {
 
   const { modules } = parsed as { modules?: unknown };
   if (!Array.isArray(modules)) {
-    throw new ConfigError(
-      `Invalid config file ${configPath}: "modules" must be an array of module ids`,
-    );
+    throw new ConfigError(`Invalid config file ${configPath}: "modules" must be an array of module ids`);
   }
 
   const ids: string[] = [];
   for (const value of modules) {
     if (typeof value !== "string" || value.trim() === "") {
-      throw new ConfigError(
-        `Invalid config file ${configPath}: every module id must be a non-empty string`,
-      );
+      throw new ConfigError(`Invalid config file ${configPath}: every module id must be a non-empty string`);
     }
     if (ids.includes(value)) {
       throw new ConfigError(`Invalid config file ${configPath}: duplicate module id "${value}"`);

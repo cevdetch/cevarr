@@ -32,10 +32,7 @@ function fill(app: LibraryApp): {
   const show = app.addSeries("Severance");
   const season = app.addSeason(show, 1);
   const place = { seriesId: show, seasonId: season };
-  const pilot = app.addEpisode(
-    { ...place, number: 4 },
-    { title: "The You You Are", airDate: "2022-03-04" },
-  );
+  const pilot = app.addEpisode({ ...place, number: 4 }, { title: "The You You Are", airDate: "2022-03-04" });
   const second = app.addEpisode({ ...place, number: 5 }, { airDate: "2022-03-11" });
   app.addEpisode({ ...place, number: 6 }, { airDate: FUTURE });
   const film = app.addMovie("Arrival", "2016-11-11");
@@ -68,16 +65,14 @@ async function queriesFor(app: LibraryApp): Promise<number> {
 
 /** The titles of the rows, in order. */
 function titles(html: string): string[] {
-  return [...html.matchAll(/<tr id="wanted-\d[^>]*>.*?<a[^>]*>(?<title>.*?)<\/a>/gsu)].map(
-    (match) => (match.groups?.title ?? "").replaceAll(/<[^>]*>/gu, ""),
+  return [...html.matchAll(/<tr id="wanted-\d[^>]*>.*?<a[^>]*>(?<title>.*?)<\/a>/gsu)].map((match) =>
+    (match.groups?.title ?? "").replaceAll(/<[^>]*>/gu, ""),
   );
 }
 
 /** The count on a filter chip. */
 function chip(html: string, label: string): number {
-  const found = new RegExp(`class="chip[^"]*"[^>]*>\\s*${label}\\s*<span[^>]*>(\\d+)<`, "u").exec(
-    html,
-  );
+  const found = new RegExp(`class="chip[^"]*"[^>]*>\\s*${label}\\s*<span[^>]*>(\\d+)<`, "u").exec(html);
   return Number(found?.[1] ?? Number.NaN);
 }
 
@@ -89,17 +84,9 @@ describe("the wanted page", () => {
     const { status, html } = await app.get("/wanted");
 
     expect(status).toBe(200);
-    expect(titles(html)).toEqual([
-      "Severance S01E05",
-      "Severance S01E04",
-      "Arrival",
-      "Sicario",
-      "Kid A",
-    ]);
+    expect(titles(html)).toEqual(["Severance S01E05", "Severance S01E04", "Arrival", "Sicario", "Kid A"]);
     expect(html).toContain("The You You Are");
-    expect(html).toContain(
-      `href="/tv/${String(show)}?season=${String(season)}#episode-${String(pilot)}"`,
-    );
+    expect(html).toContain(`href="/tv/${String(show)}?season=${String(season)}#episode-${String(pilot)}"`);
     expect(html).toContain(`href="/movies/${String(film)}"`);
     expect(html).toContain("4 Mar 2022");
     expect(html).toContain("No search recorded yet.");
@@ -111,13 +98,7 @@ describe("the wanted page", () => {
 
     const { html } = await app.get("/wanted?sort=title");
 
-    expect(titles(html)).toEqual([
-      "Arrival",
-      "Kid A",
-      "Severance S01E04",
-      "Severance S01E05",
-      "Sicario",
-    ]);
+    expect(titles(html)).toEqual(["Arrival", "Kid A", "Severance S01E04", "Severance S01E05", "Sicario"]);
   });
 
   test("leaves out what is in flight", async () => {
@@ -158,15 +139,11 @@ describe("the wanted page", () => {
       ["TV", "tv", "episodes"],
       ["Music", "music", "albums"],
     ] as const;
-    const pages = await Promise.all(
-      kinds.map(async ([, module]) => app.get(`/wanted?kind=${module}`)),
-    );
+    const pages = await Promise.all(kinds.map(async ([, module]) => app.get(`/wanted?kind=${module}`)));
     for (const [index, [label, module, noun]] of kinds.entries()) {
       const count = wanted.missing(module).length;
       expect(chip(all.html, label)).toBe(count);
-      expect(dashboard.html).toContain(
-        `Wanted ${noun}</span><span class="stat__value">${String(count)}</span>`,
-      );
+      expect(dashboard.html).toContain(`Wanted ${noun}</span><span class="stat__value">${String(count)}</span>`);
       expect(dashboard.html).toContain(`href="/wanted?kind=${module}"`);
       expect(titles(pages[index]?.html ?? "")).toHaveLength(count);
     }
@@ -301,9 +278,7 @@ describe("the wanted page", () => {
     expect(html).toMatch(/query=Arrival\+2020&return=%2Fwanted%23[\w\-]+"/v);
     expect(html).toContain(`action="/tv/${String(show)}/auto-search"`);
     expect(html).toContain(`name="episode" value="${String(pilot)}"`);
-    expect(html).toContain(
-      `href="/tv/${String(show)}/search?episode=${String(pilot)}&query=Severance+S01E04&return=`,
-    );
+    expect(html).toContain(`href="/tv/${String(show)}/search?episode=${String(pilot)}&query=Severance+S01E04&return=`);
     expect(html).toContain('name="return" value="/wanted#wanted-list"');
   });
 
@@ -313,19 +288,13 @@ describe("the wanted page", () => {
     const odd = app.addMovie('"Odd" & <Sons>', PAST);
     const show = app.addSeries("Mapped");
     const episode = app.addEpisode({ seriesId: show, seasonId: app.addSeason(show, 2), number: 1 });
-    app.db
-      .query("UPDATE episodes SET tvdb_season_number = 3, tvdb_episode_number = 7 WHERE id = ?")
-      .run(episode);
+    app.db.query("UPDATE episodes SET tvdb_season_number = 3, tvdb_episode_number = 7 WHERE id = ?").run(episode);
 
     const { html } = await app.get("/wanted");
 
     expect(html).toContain(`href="/music/${String(album)}/search?query=Artist+Kid+A&return=`);
-    expect(html).toContain(
-      `href="/movies/${String(odd)}/search?query=%22Odd%22+%26+%3CSons%3E+2020&return=`,
-    );
-    expect(html).toContain(
-      `href="/tv/${String(show)}/search?episode=${String(episode)}&query=Mapped+S03E07&return=`,
-    );
+    expect(html).toContain(`href="/movies/${String(odd)}/search?query=%22Odd%22+%26+%3CSons%3E+2020&return=`);
+    expect(html).toContain(`href="/tv/${String(show)}/search?episode=${String(episode)}&query=Mapped+S03E07&return=`);
   });
 
   test("answers quickly, with the same queries however large the library is", async () => {
@@ -416,9 +385,7 @@ test("keeps the table roles stated, for the card layout on phones", async () => 
 
   const { html } = await app.get("/wanted");
 
-  const table =
-    /<div class="table-wrap table-wrap--cards table-wrap--wanted.*?<\/table>/su.exec(html)?.[0] ??
-    "";
+  const table = /<div class="table-wrap table-wrap--cards table-wrap--wanted.*?<\/table>/su.exec(html)?.[0] ?? "";
   const tags = [...table.matchAll(/<(?<tag>table|thead|tbody|tr|th|td)\b(?<rest>[^>]*)>/gu)];
   const roles: Record<string, string> = {
     table: "table",
@@ -459,9 +426,7 @@ describe("returning from Search and grab", () => {
     const response = await app.post(`/music/${String(album)}/auto-search`, [
       ["return", "/wanted?kind=music#wanted-list"],
     ]);
-    const elsewhere = await app.post(`/music/${String(album)}/auto-search`, [
-      ["return", "https://example.com"],
-    ]);
+    const elsewhere = await app.post(`/music/${String(album)}/auto-search`, [["return", "https://example.com"]]);
 
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/wanted?kind=music#wanted-list");
@@ -481,9 +446,7 @@ describe("returning from Search and grab", () => {
       "/wanted?x=1\r\nSet-Cookie: a=b",
     ];
     const responses = await Promise.all(
-      addresses.map(async (address) =>
-        app.post(`/movies/${String(film)}/auto-search`, [["return", address]]),
-      ),
+      addresses.map(async (address) => app.post(`/movies/${String(film)}/auto-search`, [["return", address]])),
     );
 
     expect(responses.map((response) => response.headers.get("location"))).toEqual(

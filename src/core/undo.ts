@@ -243,9 +243,7 @@ function snapshotTitle(snapshot: UndoSnapshot): string {
 }
 
 /** The changes that can still be undone, leaving out those `isOvertaken` rejects. */
-export function listSnapshots(
-  isOvertaken: (snapshot: UndoSnapshot) => boolean = () => false,
-): UndoListingEntry[] {
+export function listSnapshots(isOvertaken: (snapshot: UndoSnapshot) => boolean = () => false): UndoListingEntry[] {
   purgeExpired();
   const now = Date.now();
   const current = [...store.entries()].filter(([, stored]) => !isOvertaken(stored.snapshot));

@@ -173,9 +173,7 @@ describe("IndexerRegistry", () => {
         if (new URL(request.url).pathname === "/silent") {
           await Bun.sleep(1000);
         }
-        return new Response(
-          "<rss><channel><item><title>Found</title><guid>found</guid></item></channel></rss>",
-        );
+        return new Response("<rss><channel><item><title>Found</title><guid>found</guid></item></channel></rss>");
       },
     });
     for (const name of ["silent", "answers"]) {
@@ -213,9 +211,7 @@ describe("IndexerRegistry", () => {
         served.push(name);
         return name === "slow"
           ? new Response("gone", { status: 500 })
-          : new Response(
-              "<rss><channel><item><title>Found</title><guid>found</guid></item></channel></rss>",
-            );
+          : new Response("<rss><channel><item><title>Found</title><guid>found</guid></item></channel></rss>");
       },
     });
     for (const name of ["slow", "fast"]) {
