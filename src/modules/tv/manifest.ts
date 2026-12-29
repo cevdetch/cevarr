@@ -4,6 +4,7 @@ import { LIBRARIES } from "../../core/libraries";
 import type { LibraryDefinition } from "../../core/libraries";
 import { tvRoutes } from "./routes";
 import { createTvService } from "./service";
+import { sonarr } from "./sonarr";
 
 /** The module of a library of series. */
 function seriesModule(library: LibraryDefinition): ModuleManifest {
@@ -17,6 +18,7 @@ function seriesModule(library: LibraryDefinition): ModuleManifest {
     refreshItem: async (context, itemId): Promise<void> => {
       await createTvService(context, id).refreshSeriesMetadata(itemId);
     },
+    oldApp: sonarr,
     nav: [{ href: basePath, label: longLabel }],
     jobs: [
       {

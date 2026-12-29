@@ -1,3 +1,4 @@
+import type { TvdbEpisode } from "../../metadata/tvdb";
 import type { LibraryModule } from "../../libraries";
 import type { Quality } from "../../releases/types";
 
@@ -7,12 +8,31 @@ export interface OldFile {
   /** The name of a quality of Cevarr. */
   readonly quality: string | null;
   readonly releaseGroup: string | null;
+  /** The ids of the episodes it holds, when the old app knows them. */
+  readonly episodes?: readonly number[];
+}
+
+/** An episode, with the numbers and the air date of TheTVDB. */
+export interface OldEpisode extends TvdbEpisode {
+  /** In the old app. */
+  readonly id: number;
+  readonly monitored: boolean;
+}
+
+/** What only a series has. */
+export interface OldSeries {
+  readonly episodes: readonly OldEpisode[];
+  /** By season number. */
+  readonly monitoredSeasons: ReadonlyMap<number, boolean>;
+  readonly monitorsNewSeasons: boolean;
 }
 
 export interface OldTitle {
   readonly library: LibraryModule;
   /** Null when the old app has no number for it. */
   readonly providerId: string | null;
+  /** The number at TheTVDB, to find the other one by. */
+  readonly tvdbId?: string | null;
   readonly title: string;
   readonly year: number | null;
   readonly monitored: boolean;
@@ -20,6 +40,9 @@ export interface OldTitle {
   readonly root: string;
   readonly profileId: number | null;
   readonly files: readonly OldFile[];
+  readonly series?: OldSeries;
+  /** Why it cannot come in, whatever is chosen. */
+  readonly leftOut?: string;
 }
 
 export interface OldProfile {
@@ -44,10 +67,9 @@ export interface OldApp {
   readonly id: string;
   readonly name: string;
   readonly exampleAddress: string;
-  /** Where the app shows its key. */
-  readonly keyHint: string;
-  /** The libraries its titles can go to. */
-  readonly libraries: readonly LibraryModule[];
-  /** Checks the address and the key, and returns what reads the library. */
-  readonly connect: (connection: OldAppConnection) => Promise<() => Promise<OldLibrary>>;
+  /** Checks the address and the key, and returns what reads the library, for the libraries that are on. */
+  readonly connect: (
+    connection: OldAppConnection,
+    active: ReadonlySet<LibraryModule>,
+  ) => Promise<() => Promise<OldLibrary>>;
 }

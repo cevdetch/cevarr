@@ -435,16 +435,23 @@ The two library folders are mounted read-only, so uploading and deleting files i
 6. Add a root folder and a quality profile.
 7. Add a movie or series via TMDB search, monitor it, and let search/grab/import run.
 
-## Coming from Radarr
+## Coming from Radarr or Sonarr
 
-With the Movies module on, Cevarr can take over the library of Radarr: every movie with its file, quality profile, and whether it is monitored. Radarr itself is only read, over its API.
+Cevarr can take over the library of Radarr when the Movies module is on, and that of Sonarr when TV or Anime is: every title with its files, quality profile and what is monitored. The old app itself is only read, over its API.
 
-1. Mount the movies into Cevarr and add their folder as a root folder for Movies. The path may differ from the one Radarr uses.
-2. Open Scan → Import its library, and enter the address of Radarr and its API key (Radarr shows it under Settings → General). The key is used for this import and not stored.
-3. The preview shows every movie and what happens to it. Choose which root folder and which quality profile stands for each old one, or leave a folder out.
+1. Mount the files into Cevarr and add their folders as root folders. The paths may differ from those the old app uses.
+2. Open Scan → Import its library, and enter the address of the old app and its API key (it shows the key under Settings → General). The key is used for this import and not stored.
+3. The preview shows every title and what happens to it. Choose which root folder and which quality profile stands for each old one, or leave a folder out.
 4. Import. The files stay where they are and keep their names. A report shows what was added and what was not, with the reason.
 
-Turn Radarr off before Cevarr takes over, or both look for the same movies. Cevarr looks for monitored movies without a file. A movie whose file is not found at the new place is left out, so it is not downloaded again by mistake; solve the reason and import again. History, tags and custom formats do not come along.
+Turn the old app off before Cevarr takes over, or both look for the same titles. Cevarr looks for what is monitored and has no file. A title with a file that is not found at the new place is left out, so it is not downloaded again by mistake; solve the reason and import again. History, tags and custom formats do not come along.
+
+From Sonarr:
+
+- Seasons and episodes are monitored as they are there. An episode that has aired and that Sonarr does not know is not monitored.
+- Series of the type Anime go to the Anime library while that module is on, and to TV otherwise.
+- Sonarr numbers episodes as TheTVDB does and Cevarr as TMDB does. They are matched by air date, then by number.
+- Cevarr has no specials. Their files are listed with the series and set to hold no episode.
 
 ## Health
 

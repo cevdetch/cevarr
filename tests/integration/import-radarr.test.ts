@@ -4,8 +4,10 @@ import path from "node:path";
 import type { MetadataProvider } from "../../src/core/metadata/types";
 import { bootLibraryApp } from "../fixtures/library-app";
 import type { LibraryApp } from "../fixtures/library-app";
-import { RADARR_KEY, startRadarr } from "../fixtures/radarr";
-import type { FakeRadarr, RadarrMovie } from "../fixtures/radarr";
+import { importInApp, OLD_APP_KEY } from "../fixtures/old-app";
+import type { FakeOldApp, ImportInApp } from "../fixtures/old-app";
+import { startRadarr } from "../fixtures/radarr";
+import type { RadarrMovie } from "../fixtures/radarr";
 import { scanInApp } from "../fixtures/scan";
 
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -32,72 +34,21 @@ const metadata = {
   },
 } as unknown as MetadataProvider;
 
-interface World {
+interface World extends ImportInApp {
   readonly app: LibraryApp;
-  readonly radarr: FakeRadarr;
+  readonly radarr: FakeOldApp;
   readonly root: string;
   readonly folderId: number;
-  readonly connect: (address?: string, apiKey?: string) => Promise<Response>;
-  /** The page once nothing runs any more. */
-  readonly settled: () => Promise<string>;
-  /** Connects and returns the preview. */
-  readonly preview: () => Promise<string>;
-  /** Imports with what the preview suggests, or with these choices, and returns the report. */
-  readonly run: (...choices: readonly (readonly [string, string])[]) => Promise<string>;
 }
 
 async function start(movies: readonly RadarrMovie[], files: readonly string[] = []): Promise<World> {
-  const app = await bootLibraryApp({ metadata, modules: ["movies", "tv"] });
+  const app = await bootLibraryApp({ metadata, modules: ["movies"] });
   const radarr = startRadarr(movies);
   const { root, folderId } = scanInApp(app, "movies", Object.fromEntries(files.map((name) => [name, "video"])));
   cleanups.push(app.close, radarr.stop, () => {
     rmSync(root, { recursive: true, force: true });
   });
-  const connect: World["connect"] = async (address = radarr.address, apiKey = RADARR_KEY) => {
-    const response = await app.post("/import/connect", [
-      ["app", "radarr"],
-      ["address", address],
-      ["apiKey", apiKey],
-    ]);
-    return response;
-  };
-  const settled = async (): Promise<string> => {
-    for (;;) {
-      // eslint-disable-next-line no-await-in-loop -- looks until the import rests
-      const { html } = await app.get("/import");
-      if (!html.includes("data-scan-running")) {
-        return html;
-      }
-      // eslint-disable-next-line no-await-in-loop -- as above
-      await Bun.sleep(2);
-    }
-  };
-  return {
-    app,
-    radarr,
-    root,
-    folderId,
-    connect,
-    settled,
-    preview: async (): Promise<string> => {
-      const response = await connect();
-      expect(response.status).toBe(303);
-      return settled();
-    },
-    run: async (...choices): Promise<string> => {
-      const { html } = await app.get("/import");
-      const chosen = [...html.matchAll(/<select[^>]* name="(?<name>[^"]+)"[^>]*>(?<options>.*?)<\/select>/gsu)].map(
-        ({ groups }): [string, string] => [
-          groups?.name ?? "",
-          /value="(?<value>\d*)" selected/u.exec(groups?.options ?? "")?.groups?.value ?? "",
-        ],
-      );
-      const given = new Map([...chosen, ...choices]);
-      const response = await app.post("/import/run", [...given]);
-      expect(response.status).toBe(303);
-      return settled();
-    },
-  };
+  return { app, radarr, root, folderId, ...importInApp(app, "radarr", radarr) };
 }
 
 interface Added {
@@ -131,7 +82,7 @@ describe("connecting to Radarr", () => {
   test("says what is wrong and keeps the address, not the key", async () => {
     const { app, radarr, connect } = await start([]);
     const cases = [
-      { address: "not an address", key: RADARR_KEY, says: "Enter the address like http://radarr:7878." },
+      { address: "not an address", key: OLD_APP_KEY, says: "Enter the address like http://radarr:7878." },
       { address: radarr.address, key: "", says: "Enter the API key as the app shows it." },
       { address: radarr.address, key: "wrong-key", says: "Radarr did not accept the API key." },
       { address: "http://127.0.0.1:1", key: "secret-key", says: "Radarr could not be reached at that address." },
@@ -171,8 +122,8 @@ describe("connecting to Radarr", () => {
     expect(await preview()).toContain("What Radarr has");
   });
 
-  test("is not offered without the Movies module", async () => {
-    const app = await bootLibraryApp({ modules: ["tv"] });
+  test("is not offered without a module that stands in for another app", async () => {
+    const app = await bootLibraryApp({ modules: ["music"] });
     cleanups.push(app.close);
     const { status } = await app.get("/import");
     const { html } = await app.get("/scan");
@@ -289,9 +240,9 @@ describe("importing from Radarr", () => {
 
   test("keeps no key, and forgets the preview when asked", async () => {
     const { app, preview, run, connect } = await start([HEAT], [HEAT_FILE]);
-    expect(await preview()).not.toContain(RADARR_KEY);
+    expect(await preview()).not.toContain(OLD_APP_KEY);
     await run();
-    expect(new TextDecoder("latin1").decode(app.db.serialize())).not.toContain(RADARR_KEY);
+    expect(new TextDecoder("latin1").decode(app.db.serialize())).not.toContain(OLD_APP_KEY);
     await connect();
     await app.post("/import/clear");
     await app.post("/import/clear");

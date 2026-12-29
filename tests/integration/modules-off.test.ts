@@ -27,9 +27,10 @@ const PAGE_OWNERS: ReadonlyMap<string, string> = new Map([
   ["ebooks", "books"],
   ["audiobooks", "books"],
   ["subtitles", "subtitles"],
-  // Radarr is what it imports from.
-  ["import", "movies"],
 ]);
+
+/** The modules that can import the library of another app. */
+const IMPORTERS: ReadonlySet<string> = new Set(["movies", "tv", "anime"]);
 
 const MEDIA_SERVERS_OF: Readonly<Record<string, readonly string[]>> = {
   movies: ["jellyfin", "emby", "plex"],
@@ -124,8 +125,12 @@ function boot(env: Readonly<Record<string, string>>): Booted {
   };
 }
 
+function partOf(route: string): string {
+  return route.split("/")[1] ?? "";
+}
+
 function ownerOf(route: string): string {
-  return PAGE_OWNERS.get(route.split("/")[1] ?? "") ?? "core";
+  return PAGE_OWNERS.get(partOf(route)) ?? "core";
 }
 
 function routesOf({ app }: CevarrApp): string[] {
@@ -165,10 +170,11 @@ describe.each(COMBINATIONS)("with %s", (_, env) => {
     const { cevarr } = boot(env);
     const all = boot({ CEVARR_MODULES: MODULE_IDS.join(",") }).cevarr;
     const expected = new Set(["core", ...active]);
+    const canImport = active.some((id) => IMPORTERS.has(id));
 
     expect(routesOf(cevarr).toSorted()).toEqual(
       routesOf(all)
-        .filter((route) => expected.has(ownerOf(route)))
+        .filter((route) => (partOf(route) === "import" ? canImport : expected.has(ownerOf(route))))
         .toSorted(),
     );
     const moduleJobs = ALL_MODULES.filter(({ id }) => active.includes(id)).flatMap(({ jobs }) =>

@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { libraryFor } from "../../core/libraries";
+import type { LibraryModule } from "../../core/libraries";
 import type { OldRoot, PlannedAs } from "../../core/library/migrate/plan";
 import type {
   ImportedTitle,
@@ -83,7 +84,7 @@ function connectCard({ apps, tried }: ImportPageOptions): string {
             type="url"
             required
             value={escapeHtml(tried?.address ?? "")}
-            placeholder={apps[0]?.exampleAddress ?? ""}
+            placeholder={apps.map(({ exampleAddress }) => exampleAddress).join(" or ")}
           />
           <p class="form__hint">As Cevarr can reach it. The app has to run while its library is read.</p>
         </div>
@@ -93,7 +94,7 @@ function connectCard({ apps, tried }: ImportPageOptions): string {
           </label>
           <input id="import-key" name="apiKey" class="form__control" type="password" autocomplete="off" required />
           <p class="form__hint">
-            {apps.map(({ keyHint }) => keyHint).join(" ")} Cevarr uses it for this import and does not store it.
+            The app shows it under Settings → General. Cevarr uses it for this import and does not store it.
           </p>
         </div>
         <div class="form__actions">
@@ -170,15 +171,21 @@ function workCard(state: Extract<ImportState, { readonly phase: "reading" | "che
 interface Choice {
   readonly index: number;
   readonly chosen: number | null;
+  /** Whether the old library goes to several of Cevarr, so each choice has to say for which it is. */
+  readonly split: boolean;
 }
 
-function rootField(db: Database, root: OldRoot, { index, chosen }: Choice): string {
+function choiceLabel(name: string, library: LibraryModule, split: boolean): string {
+  return escapeHtml(split ? `${name} (${libraryFor(library).longLabel})` : name);
+}
+
+function rootField(db: Database, root: OldRoot, { index, chosen, split }: Choice): string {
   const id = `import-root-${String(index)}`;
   const folders = createLibraryRepository(db).findRootFolders(root.library);
   return asString(
     <div class="form__field">
       <label class="form__label" for={id}>
-        {escapeHtml(root.path)}
+        {choiceLabel(root.path, root.library, split)}
       </label>
       <select id={id} name={`root${String(index)}`} class="form__control">
         {folders.map((folder) =>
@@ -202,14 +209,14 @@ function rootField(db: Database, root: OldRoot, { index, chosen }: Choice): stri
   );
 }
 
-function profileField(db: Database, used: UsedProfile, { index, chosen }: Choice): string {
+function profileField(db: Database, used: UsedProfile, { index, chosen, split }: Choice): string {
   const id = `import-profile-${String(index)}`;
   const profiles = createReleasesRepository(db).listQualityProfilesByMediaType(used.library);
   const qualities = used.old.qualities.map((quality) => qualityName(quality)).join(", ");
   return asString(
     <div class="form__field">
       <label class="form__label" for={id}>
-        {escapeHtml(used.old.name)}
+        {choiceLabel(used.old.name, used.library, split)}
       </label>
       <select id={id} name={`profile${String(index)}`} class="form__control">
         {profiles.map((profile) =>
@@ -251,7 +258,7 @@ function row(title: ImportedTitle, outcomes: typeof OUTCOMES): string {
   const href = moduleHref(old.library, itemId);
   const words = failure ?? reason;
   const { status, label } = outcomes[failure === null ? title.as : "out"];
-  const [file] = title.files;
+  const [file, ...more] = title.files;
   return asString(
     <tr>
       <td>
@@ -265,7 +272,9 @@ function row(title: ImportedTitle, outcomes: typeof OUTCOMES): string {
         {words === null ? undefined : <span class="table__sub">{escapeHtml(words)}</span>}
       </td>
       <td class="table__mono">
-        <div class="table__long">{file === undefined ? "—" : escapeHtml(file.relativePath)}</div>
+        <div class="table__long">
+          {more.length > 0 ? countOf(title.files.length, "file") : escapeHtml(file?.relativePath ?? "—")}
+        </div>
       </td>
     </tr>,
   );
@@ -285,7 +294,7 @@ function titleTable(titles: readonly ImportedTitle[], outcomes: typeof OUTCOMES)
             <tr>
               <th>Title</th>
               <th>Import</th>
-              <th>File</th>
+              <th>Files</th>
             </tr>
           </thead>
           <tbody>
@@ -350,16 +359,19 @@ function previewCards(db: Database, { app, roots, profiles, choices, titles }: I
   const planned = titles.map((title) => ({ ...title, failure: null }));
   const { add, fill, "add-empty": empty } = countsOf(planned);
   const total = add + fill + empty;
+  const split = new Set(profiles.map(({ library }) => library)).size > 1;
   return asString(
     <>
       <article class="card">
         <h2 class="card__title">What stands for what</h2>
         <form method="post" action="/import/run" class="form form--wide mt-4">
           <h3 class="form__label">Root folders</h3>
-          {roots.map((root, index) => rootField(db, root, { index, chosen: choices.roots[index] ?? null })).join("")}
+          {roots
+            .map((root, index) => rootField(db, root, { index, chosen: choices.roots[index] ?? null, split }))
+            .join("")}
           <h3 class="form__label">Quality profiles</h3>
           {profiles
-            .map((used, index) => profileField(db, used, { index, chosen: choices.profiles[index] ?? null }))
+            .map((used, index) => profileField(db, used, { index, chosen: choices.profiles[index] ?? null, split }))
             .join("")}
           <p class="form__hint">
             After a change, check again to see what it does. Titles that are in Cevarr already keep their settings.
