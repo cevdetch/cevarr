@@ -1,12 +1,12 @@
 import type { LibraryModule } from "../../core/libraries";
 import type { TvDeps } from "../../core/modules";
-import { absoluteNumbers, coordinateKey, matchTvdbEpisodes, translateEpisode } from "../../core/metadata/mapping";
-import { parseRelease } from "../../core/releases/parser";
+import { absoluteNumbers, coordinateKey, matchTvdbEpisodes } from "../../core/metadata/mapping";
+import { episodeIdFor } from "../../core/releases/numbered-episodes";
 import type { TvdbEpisode } from "../../core/metadata/tvdb";
 import type { EpisodeDetails, ItemTitle } from "../../core/metadata/types";
 import { episodeState } from "../../core/releases/episode-state";
 import type { EpisodeState } from "../../core/releases/episode-state";
-import { createWanted } from "../../core/releases/wanted";
+import { createWanted, loadSeries } from "../../core/releases/wanted";
 import type { Wanted } from "../../core/releases/wanted";
 import type { ItemRow } from "../../core/library/repository";
 import type { MediaFileRow } from "../../core/import/types";
@@ -694,21 +694,7 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
   }): Promise<void> {
     // Release titles use TVDB numbering; translate to the stored (TMDB)
     // episode before grabbing so the download links to the right episode.
-    const parsed = parseRelease(options.releaseTitle);
-    let episodeId: number | null = null;
-    if (parsed.season !== null && parsed.episode !== null) {
-      const episodes = library.findEpisodesBySeries(options.itemId);
-      const seasonNumbers = new Map(
-        library.findSeasonsBySeries(options.itemId).map((season) => [season.id, season.seasonNumber]),
-      );
-      episodeId =
-        translateEpisode({
-          episodes,
-          seasonNumbers,
-          releaseSeason: parsed.season,
-          releaseEpisode: parsed.episode,
-        })?.id ?? null;
-    }
+    const episodeId = episodeIdFor(loadSeries(library, options.itemId), options.releaseTitle);
     await context.downloadsService.grab({ ...options, episodeId });
   }
 

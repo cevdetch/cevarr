@@ -11,8 +11,9 @@ import type { EpisodeRow, ItemRow, LibraryRepository } from "../library/reposito
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
 import { filesStanding } from "./audio-standing";
-import { translateEpisode } from "./matcher";
-import { namedEpisodes, qualityOf } from "./parser";
+import { countedIn, countedSeries, findNumbered, numberedEpisodes } from "./numbered-episodes";
+import type { NumberedEpisode, NumberedSeries } from "./numbered-episodes";
+import { qualityOf } from "./parser";
 import { isUnstated } from "./video-file";
 import { absoluteRank, defaultProfileFor, findQuality, resolutionRank } from "./quality";
 import { createReleasesRepository } from "./repository";
@@ -344,15 +345,9 @@ export interface Wanted {
 
 const IN_FLIGHT_STATUSES = new Set(["grabbed", "downloading", "paused", "completed"]);
 
-type Episode = Pick<
-  EpisodeRow,
-  "id" | "seasonId" | "episodeNumber" | "airDate" | "runtime" | "monitored" | "tvdbSeasonNumber" | "tvdbEpisodeNumber"
->;
+type Episode = NumberedEpisode & Pick<EpisodeRow, "airDate" | "runtime" | "monitored">;
 
-export interface Series {
-  readonly episodes: readonly Episode[];
-  /** Season row id to season number. */
-  readonly seasonNumbers: ReadonlyMap<number, number>;
+export interface Series extends NumberedSeries<Episode> {
   readonly monitoredSeasons: ReadonlySet<number>;
 }
 
@@ -391,8 +386,11 @@ export function isByEpisode(item: ItemRow): boolean {
   return belongsToLibrary(item) && isLibraryModule(item.module) && libraryFor(item.module).wantedAs === "episodes";
 }
 
-/** Episodes a number names, read as library and as TVDB numbering. */
-function episodesNamed(series: Series, season: number, number: number): readonly Episode[] {
+/** Episodes a number names, read as library and as TVDB numbering, or as an absolute one without a season. */
+function episodesNamed(series: Series, season: number | null, number: number): readonly Episode[] {
+  if (season === null) {
+    return series.episodes.filter((episode) => episode.absoluteNumber === number);
+  }
   return series.episodes.filter(
     (episode) =>
       (series.seasonNumbers.get(episode.seasonId) === season && episode.episodeNumber === number) ||
@@ -402,7 +400,7 @@ function episodesNamed(series: Series, season: number, number: number): readonly
 
 /** Episodes an unlinked file covers; null when it cannot be placed. */
 function unlinkedEpisodes(file: Pick<NamedFile, "relativePath">, series: Series): readonly number[] | null {
-  const named = namedEpisodes(path.basename(file.relativePath));
+  const named = numberedEpisodes(path.basename(file.relativePath), series.counted);
   // S00E00 is no episode: the file could be any of them.
   if (named?.season === 0 && named.episodes.includes(0)) {
     return null;
@@ -427,7 +425,7 @@ function unlinkedEpisodes(file: Pick<NamedFile, "relativePath">, series: Series)
 
 /** Further episodes named by a linked file that holds more than one. */
 function extraEpisodes(file: NamedFile, series: Series): readonly number[] {
-  const named = namedEpisodes(path.basename(file.relativePath));
+  const named = numberedEpisodes(path.basename(file.relativePath), series.counted);
   if (named === null || named.episodes.length < 2) {
     return [];
   }
@@ -454,7 +452,9 @@ function holdsNothing({ episodesByHand, episodeIds }: LibraryFile): boolean {
 
 export function loadSeries(library: LibraryRepository, itemId: number): Series {
   const seasons = library.findSeasonsBySeries(itemId);
+  const item = library.findItemById(itemId);
   return {
+    counted: item === null ? null : countedIn(library, item),
     episodes: library.findEpisodesBySeries(itemId),
     seasonNumbers: new Map(seasons.map((season) => [season.id, season.seasonNumber])),
     monitoredSeasons: new Set(seasons.filter((season) => season.monitored).map((season) => season.id)),
@@ -466,7 +466,7 @@ function coveredEpisodes(rows: readonly InFlight[], series: Series): ReadonlySet
   const { episodes, seasonNumbers } = series;
   const covered = new Set<number>();
   for (const row of rows) {
-    const named = namedEpisodes(row.releaseTitle);
+    const named = numberedEpisodes(row.releaseTitle, series.counted);
     if (row.episodeId !== null) {
       covered.add(row.episodeId);
     } else if (named === null) {
@@ -479,12 +479,7 @@ function coveredEpisodes(rows: readonly InFlight[], series: Series): ReadonlySet
       }
     }
     for (const releaseEpisode of named?.episodes ?? []) {
-      const episode = translateEpisode({
-        episodes,
-        seasonNumbers,
-        releaseSeason: named?.season ?? 0,
-        releaseEpisode,
-      });
+      const episode = findNumbered(series, named?.season ?? null, releaseEpisode);
       if (episode !== null) {
         covered.add(episode.id);
       }
@@ -719,13 +714,15 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
         id: number;
         module: string;
         type: string;
+        title: string;
+        year: number | null;
         monitor: number;
         originalLanguage: string | null;
         releaseDate: string | null;
       },
       [string]
     >(
-      `SELECT i.id, i.module, i.type, i.monitor, i.original_language AS originalLanguage,
+      `SELECT i.id, i.module, i.type, i.title, i.year, i.monitor, i.original_language AS originalLanguage,
               COALESCE(a.release_date, m.release_date, CAST(b.first_published AS TEXT)) AS releaseDate
        FROM items i LEFT JOIN albums a ON a.item_id = i.id
        LEFT JOIN movies m ON m.item_id = i.id
@@ -796,7 +793,8 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
     db
       .query<Omit<Episode, "monitored"> & { seriesId: number; monitored: number }, [string]>(
         `SELECT e.id, e.series_id AS seriesId, e.season_id AS seasonId,
-                e.episode_number AS episodeNumber, e.air_date AS airDate, e.runtime, e.monitored,
+                e.episode_number AS episodeNumber, e.absolute_number AS absoluteNumber,
+                e.air_date AS airDate, e.runtime, e.monitored,
                 e.tvdb_season_number AS tvdbSeasonNumber, e.tvdb_episode_number AS tvdbEpisodeNumber
          FROM episodes e JOIN seasons s ON s.id = e.season_id
          WHERE e.series_id IN ${LISTED}
@@ -807,7 +805,18 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
     (row): Episode => ({ ...row, monitored: row.monitored !== 0 }),
   );
 
-  return items.flatMap(({ id, module, type, monitor, originalLanguage, releaseDate }) => {
+  const counted = items.filter((item) => countedSeries(item, []) !== null).map((item) => item.id);
+  const titles = groupBy(
+    db
+      .query<{ itemId: number; title: string }, [string]>(
+        `SELECT item_id AS itemId, title FROM item_titles WHERE item_id IN ${LISTED} ORDER BY rowid`,
+      )
+      .all(JSON.stringify(counted)),
+    (row) => row.itemId,
+    (row) => row.title,
+  );
+
+  return items.flatMap(({ id, module, type, title, year, monitor, originalLanguage, releaseDate }) => {
     if (!isLibraryModule(module) || libraryFor(module).itemType !== type) {
       return [];
     }
@@ -823,6 +832,7 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
         releaseDate: releaseDate ?? "",
         series: byEpisode
           ? {
+              counted: countedSeries({ module, title, year }, titles.get(id) ?? []),
               episodes: episodes.get(id) ?? [],
               seasonNumbers: new Map(ofSeries.map((season) => [season.id, season.number])),
               monitoredSeasons: new Set(ofSeries.filter((season) => season.monitored !== 0).map((season) => season.id)),
@@ -849,8 +859,8 @@ function scopeOf(row: InFlight, series: Series | null): DownloadScope {
   if (series === null) {
     return { kind: "item" };
   }
-  const named = row.episodeId === null ? namedEpisodes(row.releaseTitle) : null;
-  if (named?.episodes.length === 0) {
+  const named = row.episodeId === null ? numberedEpisodes(row.releaseTitle, series.counted) : null;
+  if (named !== null && named.season !== null && named.episodes.length === 0) {
     return { kind: "season", season: named.season };
   }
   const covered = coveredEpisodes([row], series);

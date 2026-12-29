@@ -3,6 +3,7 @@ import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../core-settings";
 import type { ItemRow, LibraryRepository } from "../library/repository";
 import type { ParsedRelease } from "../releases/types";
+import { countedIn } from "../releases/numbered-episodes";
 import { parseRelease } from "../releases/parser";
 import type { DownloadRepository, DownloadRow } from "../downloads/types";
 import type { ImportMode } from "./types";
@@ -316,6 +317,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       episodeId: download.episodeId ?? null,
       episodes,
       seasonNumbers,
+      counted: byEpisode ? countedIn(library, item) : null,
       rootFolder,
       mode,
       template,

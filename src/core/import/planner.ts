@@ -1,8 +1,8 @@
 import type { EpisodeRow, ItemRow } from "../library/repository";
 import type { ParsedRelease } from "../releases/types";
-import { translateEpisode } from "../metadata/mapping";
 import { qualityName } from "../releases/known-qualities";
-import { namedEpisodes } from "../releases/parser";
+import { findNumbered, numberedEpisodes } from "../releases/numbered-episodes";
+import type { CountedSeries } from "../releases/numbered-episodes";
 import { videoFileQuality } from "../releases/video-file";
 import { buildDestinationPath, renderName, sanitizeComponent } from "./naming";
 import type { ImportMode } from "./types";
@@ -60,6 +60,7 @@ interface PlanOptions {
   readonly episodeId: number | null;
   readonly episodes: readonly EpisodeRow[];
   readonly seasonNumbers: ReadonlyMap<number, number>;
+  readonly counted: CountedSeries | null;
   readonly rootFolder: string;
   readonly mode: ImportMode;
   readonly template: string | null;
@@ -120,18 +121,13 @@ function planMovie(options: PlanOptions): Placement[] {
 
 /** The library episodes a release or file name stands for, in order. */
 function mappedEpisodes(name: string, options: PlanOptions): EpisodeRow[] {
-  const { episodes, seasonNumbers } = options;
-  const named = namedEpisodes(name);
+  const { seasonNumbers } = options;
+  const named = numberedEpisodes(name, options.counted);
   const mapped = new Map<number, EpisodeRow>();
   // Release filenames use TVDB numbering; translate to the mapped TMDB episode
   // so the file is named and linked with library coordinates.
   for (const releaseEpisode of named?.episodes ?? []) {
-    const episode = translateEpisode({
-      episodes,
-      seasonNumbers,
-      releaseSeason: named?.season ?? 0,
-      releaseEpisode,
-    });
+    const episode = findNumbered(options, named?.season ?? null, releaseEpisode);
     if (episode !== null) {
       mapped.set(episode.id, episode);
     }
@@ -233,7 +229,7 @@ function planEpisode(options: PlanOptions, episodeId: number): Placement[] {
   if (candidate === null) {
     return [];
   }
-  const namedByFile = (namedEpisodes(candidate.name)?.episodes.length ?? 0) > 0;
+  const namedByFile = (numberedEpisodes(candidate.name, options.counted)?.episodes.length ?? 0) > 0;
   const mapped = mappedEpisodes(namedByFile ? candidate.name : releaseTitle, options);
   const [first, ...rest] = mapped.some((episode) => episode.id === episodeId)
     ? mapped

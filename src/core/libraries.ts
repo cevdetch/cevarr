@@ -38,6 +38,8 @@ export interface LibraryDefinition {
   /** "text" is read, "speech" is a read-aloud book; "audio" is music. */
   readonly media: "video" | "audio" | "text" | "speech";
   readonly wantedAs: WantedAs;
+  /** Releases may number episodes straight through, seasons aside. */
+  readonly absoluteNumbers: boolean;
   /**
    * Torznab categories a search asks for. Jackett leaves out the sites that have none
    * of them. All include 8000, "Other": many sites file part of their releases there.
@@ -64,6 +66,7 @@ const movies: LibraryDefinition = Object.freeze({
   qualityLabels: { resolution: "Resolution", source: "Source" },
   media: "video",
   wantedAs: "item",
+  absoluteNumbers: false,
   // 5070: animated films are often filed under anime, which is a kind of TV.
   searchCategories: ["2000", "5070", "8000"],
   basePath: "/movies",
@@ -104,6 +107,7 @@ const tv: LibraryDefinition = Object.freeze({
   qualityLabels: { resolution: "Resolution", source: "Source" },
   media: "video",
   wantedAs: "episodes",
+  absoluteNumbers: false,
   searchCategories: ["5000", "8000"],
   basePath: "/tv",
   downloadCategory: "tv",
@@ -139,6 +143,7 @@ const anime: LibraryDefinition = Object.freeze({
   qualityLabels: { resolution: "Resolution", source: "Source" },
   media: "video",
   wantedAs: "episodes",
+  absoluteNumbers: true,
   searchCategories: ["5070", "8000"],
   basePath: "/anime",
   downloadCategory: "anime",
@@ -177,6 +182,7 @@ const music: LibraryDefinition = Object.freeze({
   qualityLabels: { resolution: "Format", source: "Grade" },
   media: "audio",
   wantedAs: "item",
+  absoluteNumbers: false,
   searchCategories: ["3000", "8000"],
   basePath: "/music",
   downloadCategory: "music",
@@ -212,6 +218,7 @@ const ebooks: LibraryDefinition = Object.freeze({
   qualityLabels: { resolution: "Format", source: "Kind" },
   media: "text",
   wantedAs: "item",
+  absoluteNumbers: false,
   // Indexers file ebooks and audiobooks under one another's categories.
   searchCategories: ["3030", "7000", "7020", "8000"],
   basePath: "/ebooks",
@@ -249,6 +256,7 @@ const audiobooks: LibraryDefinition = Object.freeze({
   qualityLabels: { resolution: "Format", source: "Kind" },
   media: "speech",
   wantedAs: "item",
+  absoluteNumbers: false,
   // Indexers file ebooks and audiobooks under one another's categories.
   searchCategories: ["3030", "7000", "7020", "8000"],
   basePath: "/audiobooks",

@@ -20,6 +20,16 @@ export function episodeWords(episode: NumberedEpisode, seasonNumber: number): st
   return `S${twoDigits(season)}E${twoDigits(number)}`;
 }
 
+/** The words to search for an episode by: its season and number, then its absolute number where releases use one. */
+export function episodeSearches(
+  episode: NumberedEpisode & { readonly absoluteNumber: number | null },
+  seasonNumber: number,
+  { absoluteNumbers }: { readonly absoluteNumbers: boolean },
+): readonly string[] {
+  const words = episodeWords(episode, seasonNumber);
+  return absoluteNumbers && episode.absoluteNumber !== null ? [words, twoDigits(episode.absoluteNumber)] : [words];
+}
+
 /** The TVDB season is used only when every episode is in it; otherwise the stored number stands. */
 export function seasonWords(episodes: readonly NumberedEpisode[], seasonNumber: number): string {
   const numbers = new Set(
