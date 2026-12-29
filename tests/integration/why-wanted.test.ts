@@ -82,6 +82,8 @@ interface Outcome {
 type Harness = JobHandlerDeps &
   MoviesDeps & {
     readonly directory: string;
+    /** The names of the events since the start. */
+    readonly published: string[];
     readonly found: Search;
     readonly addItem: (module: "tv" | "movies", title: string) => number;
     readonly addShow: (count: number, title?: string) => { id: number; episodes: number[] };
@@ -141,7 +143,11 @@ function boot(releases: readonly Release[] = []): Harness {
   mkdirSync(path.join(directory, "library"));
   library.addRootFolder("movies", path.join(directory, "library"));
   const importPipeline = createImportPipeline({ db, downloads, library, settings });
+  const published: string[] = [];
   const downloadsService: DownloadService = createDownloadService({
+    publish: (event) => {
+      published.push(event);
+    },
     db,
     downloads,
     library,
@@ -256,7 +262,7 @@ function boot(releases: readonly Release[] = []): Harness {
     return stats;
   };
 
-  return { ...deps, directory, found, addItem, addShow, page, post, outcomes, backlog };
+  return { ...deps, directory, published, found, addItem, addShow, page, post, outcomes, backlog };
 }
 
 describe("last search outcome", () => {
@@ -500,6 +506,7 @@ describe("blocked import", () => {
       "No importable video files",
     );
     expect(h.events()).toHaveLength(1);
+    expect(h.published).toEqual(["import.blocked"]);
     expect(h.events()[0]?.data).toMatchObject({
       downloadId: h.downloadId,
       releaseTitle: FILM.title,

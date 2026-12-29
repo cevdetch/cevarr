@@ -42,4 +42,9 @@ export async function searchAfterRemoval(context: JobHandlerDeps, removed: reado
       }
     }
   }
+  for (const { id } of rows) {
+    if (downloads.findDownload(id)?.status === "failed") {
+      context.publish?.("download.failed", { downloadId: id });
+    }
+  }
 }

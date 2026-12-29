@@ -14,21 +14,21 @@ export interface BlockedImport {
 
 /**
  * Adds a refused import to the history, once per download and reason however
- * often it is tried. Never throws.
+ * often it is tried. True when it was not there yet. Never throws.
  */
 export function recordBlockedImport(
   context: { readonly downloads: DownloadRepository; readonly logger: Logger },
   download: DownloadRow,
   reason: string,
-): void {
+): boolean {
   const { downloads, logger } = context;
   if (NOT_BLOCKED.test(reason)) {
-    return;
+    return false;
   }
   try {
     // An import by hand can be tried before the torrent is complete.
     if (downloads.findDownload(download.id)?.status !== "completed") {
-      return;
+      return false;
     }
     const recorded = downloads
       .listHistory({ itemId: download.itemId ?? undefined, eventType: BLOCKED })
@@ -41,11 +41,13 @@ export function recordBlockedImport(
         data: { downloadId: download.id, releaseTitle: download.releaseTitle, reason },
       });
     }
+    return !recorded;
   } catch (error) {
     logger.error("blocked import not recorded", {
       downloadId: download.id,
       error: error instanceof Error ? error.message : String(error),
     });
+    return false;
   }
 }
 

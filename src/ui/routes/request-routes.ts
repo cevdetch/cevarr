@@ -14,6 +14,7 @@ import type { Approval, Picked } from "../../core/requests/approval";
 import { createRequests } from "../../core/requests/requests";
 import type { AskResult, OpenRequest, Requests } from "../../core/requests/requests";
 import type { RequestSource, RequestSources } from "../../core/requests/types";
+import type { PublishEvent } from "../../core/modules";
 import type { SettingsService } from "../../core/settings";
 import { redirectWithFlash } from "../flash";
 import type { FlashType } from "../flash";
@@ -28,6 +29,7 @@ export interface RequestRoutesDeps {
   readonly logger: Logger;
   readonly settings: SettingsService;
   readonly requestSources?: RequestSources;
+  readonly publish?: PublishEvent;
 }
 
 const MAX_RESULTS = 30;
@@ -84,7 +86,14 @@ interface MemberActions {
   readonly withdraw: (userId: string, request: Request) => Promise<Response>;
 }
 
-function memberActions({ db, logger, settings }: RequestRoutesDeps, tools: RequestTools): MemberActions {
+function tooMany(most: number): Response {
+  return back(
+    "error",
+    `No more than ${String(most)} of your requests can wait at once. Withdraw one, or wait for the admin.`,
+  );
+}
+
+function memberActions({ db, logger, settings, publish }: RequestRoutesDeps, tools: RequestTools): MemberActions {
   const { sources, requests } = tools;
   const show = (body: string): Response => memberPage(body, { title: "Requests", active: "/requests", settings });
   const chosen = (value: string | null): readonly [LibraryModule, RequestSource] | null => {
@@ -133,9 +142,14 @@ function memberActions({ db, logger, settings }: RequestRoutesDeps, tools: Reque
     const result = requests.ask(userId, library, title);
     if (result === "added") {
       logger.info("title requested", { library, title: title.title });
-      const approved = await approveAtOnce(tools, findMember(db, userId), {
+      const member = findMember(db, userId);
+      const approved = await approveAtOnce(tools, member, { library, providerId: title.providerId });
+      publish?.("request.made", {
         library,
-        providerId: title.providerId,
+        title: title.title,
+        year: title.year,
+        member: member?.username ?? "A member",
+        approved,
       });
       return back(
         "success",
@@ -143,11 +157,7 @@ function memberActions({ db, logger, settings }: RequestRoutesDeps, tools: Reque
       );
     }
     if (result === "limit") {
-      const most = String(readCoreSettings(settings).openRequests);
-      return back(
-        "error",
-        `No more than ${most} of your requests can wait at once. Withdraw one, or wait for the admin.`,
-      );
+      return tooMany(readCoreSettings(settings).openRequests);
     }
     return back("info", NOT_ADDED[result]);
   }

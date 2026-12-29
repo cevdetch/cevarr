@@ -56,6 +56,11 @@ import { ALL_MODULES } from "./modules";
 import { mediaServerRoutes } from "./ui/routes/media-server-routes";
 import { downloadsRoutes } from "./modules/downloads/routes";
 import { connectModuleEvents, createEventBus } from "./core/events";
+import { healthJob } from "./core/notifications/health";
+import { connectNotifications } from "./core/notifications/messages";
+import { createNotifier } from "./core/notifications/notifier";
+import type { Notifier } from "./core/notifications/notifier";
+import { NOTIFICATION_SETTINGS } from "./core/notifications/settings";
 import { withShellRoutes } from "./ui/routes";
 
 const moduleIds = [...ALL_MODULES.map((manifest) => manifest.id), ...FORMER_MODULE_IDS];
@@ -126,6 +131,7 @@ export interface CevarrApp {
   readonly scheduler: JobRegistry;
   readonly importPipeline: ImportPipeline;
   readonly mediaServers: MediaServers;
+  readonly notifier: Notifier;
 }
 
 /** "/downloads:/media": the path the download client reports, then Cevarr's own. */
@@ -167,6 +173,25 @@ function mediaServersFor(
   return createMediaServers(options);
 }
 
+function schedulerFor({
+  db,
+  logger,
+  registry,
+  notifier,
+}: {
+  readonly db: Database;
+  readonly logger: Logger;
+  readonly registry: ReturnType<typeof createModuleRegistry>;
+  readonly notifier: Notifier;
+}): JobRegistry {
+  const scheduler = createScheduler({ db, logger });
+  const libraries = activeLibraries(registry.modules);
+  for (const job of [...registry.jobs, ...CORE_JOBS, goneFilesJob(libraries), healthJob(notifier, libraries)]) {
+    scheduler.register(job);
+  }
+  return scheduler;
+}
+
 export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   const { config, logger, db, version, publicDir } = deps;
 
@@ -177,7 +202,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     config.modules.length === 0 && !existsSync(config.configPath)
       ? ALL_MODULES.filter((manifest) => manifest.offByDefault !== true).map((manifest) => manifest.id)
       : config.modules.filter((id) => config.modulesSetBy !== null || !FORMER_MODULE_IDS.includes(id));
-  const appSettings = [...APP_SETTINGS, ...MEDIA_SERVER_SETTINGS];
+  const appSettings = [...APP_SETTINGS, ...MEDIA_SERVER_SETTINGS, ...NOTIFICATION_SETTINGS];
   const registry = createModuleRegistry({
     manifests: ALL_MODULES,
     activeIds,
@@ -282,6 +307,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     settings,
     logger,
     importPipeline,
+    publish: eventBus.publish,
   });
 
   const app = createApp({
@@ -372,10 +398,9 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   }
   const mediaServers = mediaServersFor({ db, settings, logger, bus: eventBus, modules: activeIds }, config);
 
-  const scheduler = createScheduler({ db, logger });
-  for (const job of [...registry.jobs, ...CORE_JOBS, goneFilesJob(activeLibraries(registry.modules))]) {
-    scheduler.register(job);
-  }
+  const notifier = createNotifier({ settings, logger });
+  connectNotifications({ db, logger, bus: eventBus, notifier });
+  const scheduler = schedulerFor({ db, logger, registry, notifier });
 
   app.use(
     withShellRoutes(app, {
@@ -396,6 +421,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       publish: eventBus.publish,
       backups: createBackups({ db, config }),
       restore: createRestore({ db, config, moduleIds }),
+      notifier,
       jobs: {
         list: () =>
           scheduler.list().map((job) => ({
@@ -432,5 +458,5 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
 
   scheduler.start(moduleContext);
 
-  return { app, db, logger, scheduler, importPipeline, mediaServers };
+  return { app, db, logger, scheduler, importPipeline, mediaServers, notifier };
 }

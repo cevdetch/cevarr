@@ -1,0 +1,143 @@
+import type { Database } from "bun:sqlite";
+import type { EventBus } from "../events";
+import { libraryFor } from "../libraries";
+import type { Logger } from "../logging";
+import type { AppEvents } from "../modules";
+import type { Notifier } from "./notifier";
+import type { Notification } from "./types";
+
+const MOST_EPISODES = 10;
+
+function dated(title: string, year: number | null): string {
+  return year === null ? title : `${title} (${String(year)})`;
+}
+
+function twoDigits(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+interface Lookups {
+  readonly itemName: (itemId: number | null) => string | null;
+  readonly episodes: (mediaFileIds: readonly number[]) => string;
+  readonly qualities: (mediaFileIds: readonly number[]) => string;
+  readonly download: (id: number) => { readonly item_id: number | null; readonly release_title: string } | null;
+  readonly failure: (id: number) => string;
+}
+
+function lookups(db: Database): Lookups {
+  return {
+    itemName: (itemId) => {
+      const item = db
+        .query<{ title: string; year: number | null }, [number | null]>("SELECT title, year FROM items WHERE id = ?")
+        .get(itemId);
+      return item === null ? null : dated(item.title, item.year);
+    },
+    episodes: (mediaFileIds) => {
+      const rows = db
+        .query<{ season: number; episode: number }, [string]>(
+          `SELECT DISTINCT s.season_number AS season, e.episode_number AS episode
+           FROM episode_files f JOIN episodes e ON e.id = f.episode_id JOIN seasons s ON s.id = e.season_id
+           WHERE f.media_file_id IN (SELECT value FROM json_each(?)) ORDER BY season, episode`,
+        )
+        .all(JSON.stringify(mediaFileIds));
+      const words = rows.map(({ season, episode }) => `S${twoDigits(season)}E${twoDigits(episode)}`);
+      const others = words.length - MOST_EPISODES;
+      return [...words.slice(0, MOST_EPISODES), ...(others > 0 ? [`and ${String(others)} more`] : [])].join(", ");
+    },
+    qualities: (mediaFileIds) =>
+      db
+        .query<{ quality: string }, [string]>(
+          `SELECT DISTINCT quality FROM media_files
+           WHERE id IN (SELECT value FROM json_each(?)) AND quality IS NOT NULL AND quality <> '' ORDER BY quality`,
+        )
+        .all(JSON.stringify(mediaFileIds))
+        .map(({ quality }) => quality)
+        .join(", "),
+    download: (id) =>
+      db
+        .query<{ item_id: number | null; release_title: string }, [number]>(
+          "SELECT item_id, release_title FROM downloads WHERE id = ?",
+        )
+        .get(id),
+    failure: (id) =>
+      db.query<{ error: string | null }, [number]>("SELECT error FROM downloads WHERE id = ?").get(id)?.error ?? "",
+  };
+}
+
+function lines(...parts: readonly string[]): string {
+  return parts.filter((part) => part !== "").join("\n");
+}
+
+/** Turns what happens in the app into messages. */
+export function connectNotifications(options: {
+  readonly db: Database;
+  readonly logger: Logger;
+  readonly bus: Pick<EventBus, "subscribe">;
+  readonly notifier: Pick<Notifier, "tell" | "wants">;
+}): void {
+  const { db, logger, bus, notifier } = options;
+  const find = lookups(db);
+
+  /** Words the message only when a channel wants it. */
+  function tell(event: Notification["event"], words: () => Omit<Notification, "event"> | null): void {
+    try {
+      const message = notifier.wants(event) ? words() : null;
+      if (message !== null) {
+        notifier.tell({ event, ...message });
+      }
+    } catch (error) {
+      logger.error("wording a notification failed", { event, error });
+    }
+  }
+
+  function ofDownload(id: number, title: (name: string) => string, reason: string): Omit<Notification, "event"> | null {
+    const download = find.download(id);
+    return download === null
+      ? null
+      : {
+          title: title(find.itemName(download.item_id) ?? download.release_title),
+          message: lines(reason, `Release: ${download.release_title}`),
+        };
+  }
+
+  bus.subscribe({
+    event: "request.made",
+    handler: ({ library, title, year, member, approved }: AppEvents["request.made"]) => {
+      tell("request", () => ({
+        title: `${member} asks for ${dated(title, year)}`,
+        message: `${libraryFor(library).shortLabel}. ${approved ? "It is approved already." : "It waits for you under Requests."}`,
+      }));
+    },
+  });
+  bus.subscribe({
+    event: "import.finished",
+    handler: ({ itemId, mediaFileIds, removedPaths }) => {
+      tell("import", () => {
+        const name = find.itemName(itemId);
+        return name === null
+          ? null
+          : {
+              title: `${name} is in the library`,
+              message:
+                lines(
+                  find.episodes(mediaFileIds),
+                  find.qualities(mediaFileIds),
+                  removedPaths.length === 0 ? "" : "It takes the place of an older file.",
+                ) || "Imported.",
+            };
+      });
+    },
+  });
+  bus.subscribe({
+    event: "download.failed",
+    handler: ({ downloadId }) => {
+      tell("failure", () => ofDownload(downloadId, (name) => `Download failed: ${name}`, find.failure(downloadId)));
+    },
+  });
+  bus.subscribe({
+    event: "import.blocked",
+    handler: ({ downloadId, reason }) => {
+      tell("failure", () => ofDownload(downloadId, (name) => `Not imported: ${name}`, reason));
+    },
+  });
+}

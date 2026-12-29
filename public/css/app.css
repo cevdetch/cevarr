@@ -1620,6 +1620,16 @@
     min-width: 0;
   }
 
+  fieldset.form__field {
+    margin: 0;
+    padding: 0;
+    border: 0;
+
+    & > legend {
+      padding: 0;
+    }
+  }
+
   .form__pair {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

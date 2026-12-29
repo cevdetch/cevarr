@@ -43,6 +43,7 @@ import {
   settingsPage,
 } from "./settings";
 import type { JobsBridge, SectionId } from "./settings";
+import type { NotificationRoutesDeps } from "./notification-routes";
 import { readAudioLanguages } from "./audio-languages";
 import { readVideoPreferences } from "./video-preferences";
 import { profileEditor } from "./profile-editor";
@@ -76,6 +77,7 @@ export interface SettingsRoutesDeps {
   readonly jobs?: JobsBridge;
   readonly backups?: Backups;
   readonly restore?: Restore;
+  readonly notifier?: NotificationRoutesDeps["notifier"];
   readonly downloadsService: Pick<DownloadService, "silentClients">;
 }
 
@@ -322,6 +324,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         jobs: deps.jobs,
         backups: deps.backups,
         restore: deps.restore,
+        notifier: deps.notifier,
         logger: deps.logger,
         silent: deps.downloadsService.silentClients(),
         page: Number(url.searchParams.get("page") ?? "1"),

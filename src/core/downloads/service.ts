@@ -36,6 +36,7 @@ import { recordBlockedImport } from "./blocked-import";
 import { clearImportedJob, retriedJob } from "./usenet-jobs";
 import { findNextRelease } from "./retry";
 import { isLibraryModule } from "../libraries";
+import type { PublishEvent } from "../modules";
 
 /** Why a retry could not go ahead. The download is left as it was. */
 export type RetryFailure =
@@ -212,6 +213,7 @@ interface DownloadServiceOptions {
   readonly settings: SettingsService;
   readonly logger: Logger;
   readonly importPipeline?: ImportPipeline;
+  readonly publish?: PublishEvent;
   /** How long a client is waited for, in milliseconds; the defaults suit a real one. */
   readonly timeouts?: {
     readonly request?: number;
@@ -325,7 +327,7 @@ function categoryFor(client: DownloadClientRow, module: string): string {
 }
 
 export function createDownloadService(options: DownloadServiceOptions): DownloadService {
-  const { downloads, library, releases, indexers, grabDecision, settings, logger, importPipeline } = options;
+  const { downloads, library, releases, indexers, grabDecision, settings, logger, importPipeline, publish } = options;
   const importFailures = new Map<number, string>();
   const health = createClientHealth((id) => clientRevision(options.db, id));
   const stallClock = createStallClock(options.db);
@@ -699,6 +701,12 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     if (itemId !== null) {
       library.touchItem(itemId);
     }
+  }
+
+  /** For a failure after which nothing else is searched for. */
+  function failForGood(downloadId: number, reason: string): void {
+    failDownload(downloadId, reason);
+    publish?.("download.failed", { downloadId });
   }
 
   function requireDownload(downloadId: number): DownloadRow {
@@ -1110,8 +1118,8 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       // An error after the import, such as from the client, blocks nothing.
-      if (!imported) {
-        recordBlockedImport({ downloads, logger }, download, message);
+      if (!imported && recordBlockedImport({ downloads, logger }, download, message)) {
+        publish?.("import.blocked", { downloadId: download.id, reason: message });
       }
       if (importFailures.get(download.id) !== message) {
         importFailures.set(download.id, message);
@@ -1216,7 +1224,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       if (!Number.isNaN(grabbedAt) && Date.now() - grabbedAt < 90_000) {
         continue;
       }
-      failDownload(download.id, "Torrent no longer present in download client");
+      failForGood(download.id, "Torrent no longer present in download client");
     }
   }
 
@@ -1240,7 +1248,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
             const reason = badReleaseReason(torrent.error);
             hopeless.push({ downloadId: download.id, torrent, reason, while: ["grabbed", "downloading", "paused"] });
           } else if (download.status !== "failed") {
-            failDownload(download.id, torrent.error);
+            failForGood(download.id, torrent.error);
           }
           continue;
         }
