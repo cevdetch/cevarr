@@ -36,6 +36,10 @@ const HDR_PATTERNS: [RegExp, string][] = [
   [/\bsdr\b/iu, "SDR"],
 ];
 
+/** What a release name can say about its codec and its HDR format. */
+export const VIDEO_CODECS: readonly string[] = CODEC_PATTERNS.map(([, name]) => name);
+export const HDR_FORMATS: readonly string[] = HDR_PATTERNS.map(([, name]) => name);
+
 const SPOKEN_PATTERNS: [RegExp, string][] = [
   [/\bsubs?\b/iu, "Subbed"],
   [/\bdub\b/iu, "Dubbed"],

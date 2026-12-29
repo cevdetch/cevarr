@@ -321,3 +321,70 @@ describe("quality ranking", () => {
     expect(ranked[0]?.release.title).toContain("1080p");
   });
 });
+
+function order(profile: ReturnType<typeof defaultMovieProfile>, ...found: Release[]): string[] {
+  return rankReleases(found, options(profile)).map(({ release: { title } }) => title);
+}
+
+function onlyHdr(format: string): ReturnType<typeof defaultMovieProfile> {
+  return { ...defaultMovieProfile(), codecPreference: [], hdrPreference: [format] };
+}
+
+describe("HDR and codec preferences", () => {
+  const plain = "Movie.2023.2160p.WEB-DL.x264-A";
+  const hevc = "Movie.2023.2160p.WEB-DL.x265-B";
+  const hdr = "Movie.2023.2160p.WEB-DL.HDR10.x264-C";
+  const plus = "Movie.2023.2160p.WEB-DL.HDR10+.x264-D";
+
+  test("decide between equal qualities, HDR first, before seeders", () => {
+    expect(
+      order(
+        defaultMovieProfile(),
+        release(plain, { seeders: 500 }),
+        release(hevc, { seeders: 50 }),
+        release(hdr, { seeders: 5 }),
+      ),
+    ).toEqual([hdr, hevc, plain]);
+  });
+
+  test("never outrank a better quality or a format score", () => {
+    const disc = "Movie.2023.2160p.BluRay.x264-E";
+    expect(order(defaultMovieProfile(), release(hdr), release(disc))).toEqual([disc, hdr]);
+    const scored = {
+      ...defaultMovieProfile(),
+      formatScores: [
+        {
+          formatId: 1,
+          name: "H.264",
+          score: 1,
+          conditions: [{ field: "codec" as const, operator: "is" as const, value: "H.264" }],
+        },
+      ],
+    };
+    expect(order(scored, release(hevc), release(plain))).toEqual([plain, hevc]);
+  });
+
+  test("refuse nothing", () => {
+    const profile = { ...defaultMovieProfile(), codecPreference: ["AV1"], hdrPreference: ["SDR"] };
+    expect(rankReleases([release(hdr)], options(profile))[0]?.accepted).toBe(true);
+  });
+
+  test("do not lift a release that nobody seeds", () => {
+    expect(
+      order(defaultMovieProfile(), release(hdr, { seeders: 0 }), release(plain, { seeders: 3 })),
+    ).toEqual([plain, hdr]);
+  });
+
+  test("SDR stands for no HDR format, and HDR10+ for HDR10 when only that is listed", () => {
+    expect(order(onlyHdr("SDR"), release(hdr), release(plain))).toEqual([plain, hdr]);
+    expect(order(onlyHdr("HDR10"), release(plain, { seeders: 90 }), release(plus))).toEqual([
+      plus,
+      plain,
+    ]);
+  });
+
+  test("without any, seeders decide as before", () => {
+    const profile = { ...defaultMovieProfile(), codecPreference: [], hdrPreference: [] };
+    expect(order(profile, release(hdr), release(plain, { seeders: 90 }))).toEqual([plain, hdr]);
+  });
+});
