@@ -461,6 +461,12 @@ From Lidarr:
 - New albums of an artist are followed where Lidarr monitors new albums. An artist without any album to take comes in only then.
 - MusicBrainz answers one request a second, so an album takes about ten seconds. The import goes on when the page is closed.
 
+## Files deleted outside Cevarr
+
+Once an hour Cevarr looks whether the files of the library are still on disk. A title whose files are gone counts as missing again, with an entry in its history, and is searched for while it is monitored. Set it to unmonitored first when you delete files on purpose and do not want them back. Settings → Jobs runs the check at once.
+
+When a root folder is missing or empty, or when all files in it are gone and they belong to more than one title, its disk is probably not mounted. Then nothing changes, and the dashboard names the folder.
+
 ## Health
 
 `GET /health` returns `{ ok: true, db: true, version: "0.1.0" }` when the database is reachable. Use it for container healthchecks and load-balancer checks.

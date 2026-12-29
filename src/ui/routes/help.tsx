@@ -71,6 +71,7 @@ const SECTIONS: readonly Section[] = [
       "By default an import makes a hardlink, or a copy where a hardlink is not possible. A music file whose tags are corrected is always copied.",
       "An import does not replace a file with a worse one, unless you confirmed the release with Grab anyway or, importing by hand, tick Replace the better file. The better files are then deleted.",
       "A refused import is recorded in History with the reason.",
+      "Once an hour Cevarr looks whether the files of the library are still on disk. A title whose files were deleted counts as missing again, and is searched for while it is monitored. When a whole root folder seems to be gone, nothing changes and the dashboard says so.",
       "On a series page, Link to episodes assigns a file that Cevarr could not place, and Change edits a link. This only records which episodes the file holds. The file on disk is not changed.",
     ),
   },
