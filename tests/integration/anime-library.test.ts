@@ -171,7 +171,8 @@ test.each([
   ]);
   expect(ticked).toEqual(ALL_MODULES.map(({ id }) => [id, id !== "anime"]));
 
-  const form = new URLSearchParams({ username: "admin", password: "correct-horse" });
+  const passphrase = "correct-horse";
+  const form = new URLSearchParams({ username: "admin", password: passphrase });
   for (const id of modules) {
     form.append("modules", id);
   }
