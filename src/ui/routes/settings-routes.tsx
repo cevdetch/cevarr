@@ -128,7 +128,7 @@ function conditionsFromForm(form: { readonly get: (name: string) => unknown }): 
 
 /** The section again with the add form open, holding what was typed apart from secrets. */
 // eslint-disable-next-line eslint/max-params -- the route's dependencies, section, form and error
-function rejectedAdd(
+export function rejectedAdd(
   deps: SettingsRoutesDeps,
   section: SectionId,
   form: { readonly entries: () => Iterable<[string, unknown]> },

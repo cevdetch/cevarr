@@ -88,13 +88,13 @@ export function createAuthService(): AuthService {
 
     async authenticate(db: Readonly<Database>, username: string, password: string): Promise<string | null> {
       const row = db
-        .query<{ id: string; password_hash: string }, [string]>(
-          "SELECT id, password_hash FROM users WHERE username = ?",
+        .query<{ id: string; password_hash: string; disabled_at: string | null }, [string]>(
+          "SELECT id, password_hash, disabled_at FROM users WHERE username = ?",
         )
         .get(username);
       // Checked for an unknown name too, so that the time does not tell which names exist.
       const ok = await verifyPassword(password, row?.password_hash ?? UNKNOWN_USER_HASH);
-      if (row === null || !ok) {
+      if (row === null || !ok || row.disabled_at !== null) {
         return null;
       }
       if (!isHashCurrent(row.password_hash)) {
@@ -132,7 +132,8 @@ export function createAuthService(): AuthService {
       const row = db
         .query<{ user_id: string; role: UserRole; csrf_token: string; expires_at: string }, [string]>(
           `SELECT s.user_id, u.role, s.csrf_token, s.expires_at
-           FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`,
+           FROM sessions s JOIN users u ON u.id = s.user_id
+           WHERE s.id = ? AND u.disabled_at IS NULL`,
         )
         .get(sessionId);
       if (row === null) {

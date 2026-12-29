@@ -623,7 +623,8 @@ Behind a proxy, set `CEVARR_TRUSTED_PROXIES` to its address or range, for exampl
 
 - Data dir is created with mode `0700`; the DB file is `0600`.
 - Changing the password under Settings → Account logs out every other device; "Log out everywhere" there ends all sessions.
-- Lost password: run `docker compose exec cevarr ./cevarr reset-password`, or without Docker `bun run src/index.ts reset-password` with the same `CEVARR_DATA_DIR` as the server. It asks for a new password and ends all sessions of that account; Cevarr can keep running. It means the first admin, unless you add an account name after `reset-password`.
+- Settings → Members creates accounts for other people. A member reaches only an own account page; every other page is refused. Disabling an account logs it out at once.
+- Lost password: a member gets a new one from the admin, under Settings → Members. For the admin, run `docker compose exec cevarr ./cevarr reset-password`, or without Docker `bun run src/index.ts reset-password` with the same `CEVARR_DATA_DIR` as the server. It asks for a new password and ends all sessions of that account; Cevarr can keep running. It means the first admin, unless you add an account name after `reset-password`.
 - The session cookie is `HttpOnly`, `SameSite=Lax`, 30-day expiry.
 - Five wrong passwords from one address (IPv6: one /64) block further tries from there for 15 minutes. Behind a proxy, see above.
 - Secrets live in SQLite and are masked in the UI; never log cookie values or session IDs.

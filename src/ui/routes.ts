@@ -16,6 +16,7 @@ import { registerModuleNavigation } from "./layout";
 import { errorPage, page } from "./routes/responses";
 import { withAccountRoutes } from "./routes/account-routes";
 import { withBackupRoutes } from "./routes/backup-routes";
+import { withMemberRoutes } from "./routes/member-routes";
 import { calendarControls, monthView, weekRange, weekView } from "./routes/calendar";
 import type { CalendarContext } from "./routes/calendar";
 import { dashboardPage } from "./routes/dashboard";
@@ -151,6 +152,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
 
   const withSearch = withSearchRoutes(shell, deps);
   const withSettings = withSettingsRoutes(withSearch, deps);
-  const withUndo = withUndoRoutes(withBackupRoutes(withAccountRoutes(withSettings, deps), deps), deps);
+  const withAccounts = withMemberRoutes(withAccountRoutes(withSettings, deps), deps);
+  const withUndo = withUndoRoutes(withBackupRoutes(withAccounts, deps), deps);
   return withWantedRoutes(withImportRoutes(withScanRoutes(withUndo, deps), deps), deps);
 }

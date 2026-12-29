@@ -23,6 +23,7 @@ import { activeLibraries, categoryField, isLibraryModule, LIBRARY_MODULES, libra
 import type { LibraryModule } from "../../core/libraries";
 import { metadataLanguageForm } from "./metadata-language";
 import { accountSettings } from "./account-settings";
+import { memberSettings } from "./member-settings";
 import { backupSettings } from "./backup-settings";
 import { bookSettings } from "./book-settings";
 import { indexerSourceSettings, indexerState } from "./indexer-source-settings";
@@ -94,6 +95,7 @@ const SECTIONS = [
   { id: "download-clients", label: "Download clients", group: "Delivery" },
   { id: "general", label: "General", group: "System" },
   { id: "account", label: "Account", group: "System" },
+  { id: "members", label: "Members", group: "System" },
   { id: "backups", label: "Backups", group: "System" },
   { id: "metadata", label: "Metadata", group: "System" },
   { id: "jobs", label: "Jobs", group: "System" },
@@ -1811,6 +1813,13 @@ export function aboutSettings(settings: SettingsService): string {
   );
 }
 
+/** Sections that show the settings alone. */
+const SETTINGS_ONLY = { general: generalSettings, about: aboutSettings };
+
+function showsSettingsOnly(section: SectionId): section is keyof typeof SETTINGS_ONLY {
+  return Object.hasOwn(SETTINGS_ONLY, section);
+}
+
 function settingsSection(options: {
   readonly section: SectionId;
   readonly settings: SettingsService;
@@ -1829,12 +1838,20 @@ function settingsSection(options: {
   readonly page?: number;
   readonly attempt?: AddAttempt;
 }): string {
-  switch (options.section) {
-    case "general": {
-      return generalSettings(options.settings);
-    }
+  const { section } = options;
+  if (showsSettingsOnly(section)) {
+    return SETTINGS_ONLY[section](options.settings);
+  }
+  switch (section) {
     case "account": {
       return accountSettings(options.attempt?.error);
+    }
+    case "members": {
+      return memberSettings({
+        db: options.db,
+        timezone: readCoreSettings(options.settings).timezone,
+        attempt: options.attempt,
+      });
     }
     case "backups": {
       return backupSettings(options, readCoreSettings(options.settings).timezone);
@@ -1866,11 +1883,8 @@ function settingsSection(options: {
     case "modules": {
       return modulesSettings(options);
     }
-    case "about": {
-      return aboutSettings(options.settings);
-    }
     default: {
-      throw new Error(`Unknown settings section "${options.section as string}"`);
+      throw new Error(`Unknown settings section "${section as string}"`);
     }
   }
 }
