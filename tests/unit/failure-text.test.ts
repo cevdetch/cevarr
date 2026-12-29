@@ -94,7 +94,7 @@ describe("queueErrorCategory", () => {
 
   test("falls back when nothing readable is left", () => {
     expect(queueErrorCategory("http://t.example/a?passkey=abc123")).toBe(
-      "Download error. Check the torrent in your download client.",
+      "Download error. Check it in your download client.",
     );
   });
 

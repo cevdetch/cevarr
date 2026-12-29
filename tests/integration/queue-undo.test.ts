@@ -268,7 +268,7 @@ describe("a download client that does not answer", () => {
     const queue = boot();
     queue.client.reachable = false;
 
-    expect(await queue.press("delete")).toContain("the torrent is still there");
+    expect(await queue.press("delete")).toContain("it is still there");
     expect(queue.downloads.findDownload(queue.id)?.status).toBe("deleted");
   });
 
@@ -337,8 +337,8 @@ describe("a download client that is disabled", () => {
     expect(html).toContain(`/queue/${String(queue.id)}/${action}`);
     expect(html).toMatch(new RegExp(`<button(?=[^>]*\\sdisabled)(?=[^>]*aria-describedby="[^"]*${reason})[^>]*>`, "u"));
     expect(html).toContain("its download client is disabled.");
-    expect(html).toContain("so the torrent stays in the client");
-    expect(html).not.toContain("The torrent is removed from your download client.");
+    expect(html).toContain("so it stays in the client");
+    expect(html).not.toContain("It is removed from your download client.");
   });
 
   test("with no client enabled, the bulk actions that need one are disabled", async () => {
@@ -360,7 +360,7 @@ describe("a download client that is disabled", () => {
 
     const message = await queue.press("delete");
 
-    expect(message).toContain("is disabled, so the torrent stays in the client");
+    expect(message).toContain("is disabled, so it stays in the client");
     expect(message).not.toContain("could not be reached");
     expect(queue.client.torrents.size).toBe(1);
     expect(queue.downloads.findDownload(queue.id)?.status).toBe("deleted");
@@ -404,7 +404,7 @@ describe("a download client that is disabled", () => {
 
   test.each([
     { action: "pause", status: "downloading", said: "did not change" },
-    { action: "remove", status: "downloading", said: "kept the torrent in the client" },
+    { action: "remove", status: "downloading", said: "stayed in the client" },
   ] as const)("bulk $action says so", async ({ action, status, said }) => {
     const queue = boot(status);
     disable(queue);

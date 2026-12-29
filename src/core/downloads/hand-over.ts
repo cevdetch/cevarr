@@ -1,10 +1,11 @@
 import { ClientConnectionError } from "./client-connection-error";
+import { IndexerHandOutError } from "./indexer-hand-out-error";
 import { NoDownloadLinkError } from "./no-download-link-error";
 import { TorrentUnmatchedError } from "./torrent-unmatched-error";
 
 /** Why a release did not reach the download client, as far as Cevarr can tell. */
 export interface HandOverProblem {
-  /** Unconfirmed: the client may have the torrent all the same. */
+  /** No link: the release never got as far as the client. Unconfirmed: the client may have it all the same. */
   readonly kind: "unreachable" | "noLink" | "unconfirmed";
   /** A clause naming what happened, without capital or full stop. */
   readonly happened: string;
@@ -23,6 +24,9 @@ export function handOverProblem(error: unknown, title: string): HandOverProblem 
   }
   if (cause instanceof NoDownloadLinkError) {
     return { kind: "noLink", happened: `"${title}" has no download link` };
+  }
+  if (cause instanceof IndexerHandOutError) {
+    return { kind: "noLink", happened: `the indexer did not hand out "${title}" (${cause.reason})` };
   }
   if (cause instanceof TorrentUnmatchedError) {
     return {

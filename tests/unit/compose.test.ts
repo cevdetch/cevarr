@@ -68,6 +68,7 @@ describe("profilesFor", () => {
     ["books", "", "books,jackett"],
     ["anime", "", "anime,jackett,jellyfin"],
     ["movies,tv,subtitles", "", "movies,tv,subtitles,jackett,jellyfin"],
+    ["movies", "sabnzbd,prowlarr,plex", "movies,sabnzbd,prowlarr,plex"],
     // One player for both is enough, and a choice is kept.
     ["movies,music", "", "movies,music,jackett,jellyfin"],
     ["movies,tv", "prowlarr,plex", "movies,tv,prowlarr,plex"],

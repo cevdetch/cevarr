@@ -1,6 +1,6 @@
 /* eslint-disable import/max-dependencies -- download service composes client, import and retry */
 import type { Database } from "bun:sqlite";
-import { rmdirSync, unlinkSync } from "node:fs";
+import { rmdirSync, rmSync, unlinkSync } from "node:fs";
 import { readCoreSettings } from "../core-settings";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
@@ -16,7 +16,7 @@ import type { GrabDecision } from "../releases/grab-decision";
 import { hasOtherDownloadInFlight } from "../releases/wanted";
 import { createClientHealth } from "./client-health";
 import type { SilentClient } from "./client-health";
-import { createStallClock, stalledReason } from "./stall-clock";
+import { badReleaseReason, createStallClock, stalledReason } from "./stall-clock";
 import { areWithin, importedFiles, libraryUses, rememberImportedFiles } from "./imported-files";
 import { clientRevision } from "./repository";
 import type { ClientItem, DownloadClient, RemovedTorrent } from "./client";
@@ -33,6 +33,7 @@ import { isHeld, lostImportOf } from "./lost-import";
 import type { ReleaseOfItem } from "./lost-import";
 import { keptNote, NEEDS_TORRENT, undoRefusal } from "./undo-rule";
 import { recordBlockedImport } from "./blocked-import";
+import { clearImportedJob, retriedJob } from "./usenet-jobs";
 import { findNextRelease } from "./retry";
 import { isLibraryModule } from "../libraries";
 
@@ -72,16 +73,13 @@ const RETRY_UNREACHABLE =
 const RETRY_GONE: Readonly<Record<RetryMiss, RetryResult>> = {
   none: failedRetry(
     "none",
-    "no replacement release was found, and the torrent is no longer in the download client. Try Manual search on the item page, or try again later.",
+    "no replacement release was found, and the download is no longer in the client. Try Manual search on the item page, or try again later.",
   ),
   search: failedRetry(
     "search",
-    "the search failed, and the torrent is no longer in the download client. Check Settings → Indexers, then try again.",
+    "the search failed, and the download is no longer in the client. Check Settings → Indexers, then try again.",
   ),
-  unsearched: failedRetry(
-    "none",
-    "the torrent is no longer in the download client, and there is no item to search for.",
-  ),
+  unsearched: failedRetry("none", "the download is no longer in the client, and there is no item to search for."),
 };
 
 /**
@@ -130,6 +128,8 @@ export interface RemovedDownload {
   readonly stillInClient: boolean;
   /** It was not asked because it is disabled. */
   readonly disabled?: boolean;
+  /** The client cannot take it back, so there is no undo. */
+  readonly final?: boolean;
 }
 
 /** A change the admin made to a download, with what it takes to undo it. */
@@ -194,7 +194,7 @@ export interface DownloadService {
    * the item-delete flow calls this before unlinking library hardlinks.
    */
   readonly deleteForItem: (itemId: number, deleteFiles: boolean) => Promise<void>;
-  /** Returns the stalled downloads it removed, for which nothing was searched yet. */
+  /** Returns the downloads it removed on its own, for which nothing was searched yet. */
   readonly poll: () => Promise<readonly number[]>;
   /** Seeds and peers by lowercase torrent hash, from the clients that answer. */
   readonly peers: () => Promise<ReadonlyMap<string, TorrentPeers>>;
@@ -229,10 +229,28 @@ function sharesFiles({ contentPath }: ClientItem, torrents: readonly ClientItem[
   return contentPath !== "" && torrents.filter((one) => one.contentPath === contentPath).length > 1;
 }
 
-interface StalledTorrent {
+/** A download that will not finish, so another release has to take its place. */
+interface HopelessDownload {
   readonly downloadId: number;
-  readonly idleMs: number;
   readonly torrent: ClientItem;
+  readonly reason: string;
+  /** Only in one of these states is it still hopeless once the client has been asked. */
+  readonly while: readonly string[];
+}
+
+/** Starts the stored error of a download that waits for something in its client. */
+const CLIENT_WAITS = "Waiting: ";
+
+/** The error to store for a download that has not failed; undefined leaves what is there. */
+function waitingError(download: DownloadRow, { warning }: ClientItem): string | undefined {
+  if (warning !== undefined) {
+    return `${CLIENT_WAITS}${warning}`;
+  }
+  return download.error.startsWith(CLIENT_WAITS) ? "" : undefined;
+}
+
+function isUsenet(client: DownloadClientRow | null): boolean {
+  return client !== null && clientProtocol(client) === "usenet";
 }
 
 function mapRemotePath(mappings: DownloadClientRow["pathMapping"], remotePath: string): string {
@@ -268,7 +286,7 @@ function torrentSourcePath(pathMapping: DownloadClientRow["pathMapping"], torren
     return reported === root ? null : mapRemotePath(pathMapping, reported);
   }
   const name = torrent.name.trim();
-  return name === "" ? null : mapRemotePath(pathMapping, `${root}/${name}`);
+  return name === "" || root === "" ? null : mapRemotePath(pathMapping, `${root}/${name}`);
 }
 
 /** The path offered for a manual import: the torrent's own files, else its save path. */
@@ -743,9 +761,25 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     return outcome;
   }
 
+  /** Deletes what a usenet client unpacked, which it leaves in place when the job is removed. */
+  function deleteJobFiles({ itemId, downloadClientId }: DownloadRow, job: ClientItem): void {
+    const client = downloads.findDownloadClient(downloadClientId);
+    const source = client === null || job.contentPath === "" ? null : torrentSourcePath(client.pathMapping, job);
+    if (source !== null && !(itemId !== null && libraryUses(options.db, { itemId, source, files: [] }))) {
+      rmSync(source, { recursive: true, force: true });
+    }
+  }
+
   async function del(download: DownloadRow, deleteFiles: boolean): Promise<ClientOutcome> {
     const outcome = await command(download, "delete", async (adapter) => {
+      const usenet = isUsenet(downloads.findDownloadClient(download.downloadClientId));
+      const wanted = download.clientId.toLowerCase();
+      const jobs = usenet && deleteFiles ? await adapter.list() : [];
+      const job = jobs.find(({ id }) => id.toLowerCase() === wanted);
       await adapter.remove(download.clientId, deleteFiles);
+      if (job !== undefined) {
+        deleteJobFiles(download, job);
+      }
     });
     downloads.updateDownload(download.id, { status: "deleted" });
     return outcome;
@@ -781,7 +815,8 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       eventType: "removed",
       data: { releaseTitle: download.releaseTitle },
     });
-    return { torrent, stillInClient, ...(disabled ? { disabled } : {}) };
+    const final = !stillInClient && isUsenet(downloads.findDownloadClient(download.downloadClientId));
+    return { torrent, stillInClient, ...(disabled ? { disabled } : {}), ...(final ? { final } : {}) };
   }
 
   /** Downloads whose removal is under way. */
@@ -799,11 +834,12 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     }
   }
 
-  /** Takes a stalled torrent and its partial files out of the client, and blocks its release. */
-  async function removeStalled({ downloadId, idleMs }: StalledTorrent, keepFiles: boolean): Promise<boolean> {
+  /** Takes a hopeless download and its partial files out of the client, and blocks its release. */
+  async function removeHopeless(hopeless: HopelessDownload, keepFiles: boolean): Promise<boolean> {
+    const { downloadId, reason, torrent } = hopeless;
     const running = (): DownloadRow | null => {
       const row = downloads.findDownload(downloadId);
-      return row?.status === "downloading" ? row : null;
+      return row !== null && hopeless.while.includes(row.status) ? row : null;
     };
     const download = running();
     if (download === null || removing.has(downloadId)) {
@@ -813,12 +849,14 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     try {
       const outcome = await command(download, "delete", async (adapter) => {
         await adapter.remove(download.clientId, !keepFiles);
+        if (!keepFiles && isUsenet(downloads.findDownloadClient(download.downloadClientId))) {
+          deleteJobFiles(download, torrent);
+        }
       });
       // Not removed: the next poll tries again.
       if (outcome !== "done" || running() === null) {
         return false;
       }
-      const reason = stalledReason(idleMs);
       failDownload(downloadId, reason);
       const { itemId, releaseTitle, indexerId } = download;
       if (!releases.isBlocklisted(releaseTitle)) {
@@ -913,7 +951,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     const deadline = AbortSignal.timeout(options.timeouts?.peers ?? PEERS_TIMEOUT_MS);
     await Promise.all(
       clients
-        .filter((client) => client.enabled && !silent.has(client.id))
+        .filter((client) => client.enabled && !isUsenet(client) && !silent.has(client.id))
         .map(async (client) => {
           try {
             const adapter = clientAdapter(client.id, deadline);
@@ -942,7 +980,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
 
   async function cleanupImportedTorrent(
     download: DownloadRow,
-    client: DownloadClientRow,
+    { client, source }: { readonly client: DownloadClientRow; readonly source: string },
     result: ImportResult,
   ): Promise<void> {
     const placed = new Set(result.files.map((file) => file.path));
@@ -973,10 +1011,16 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     for (const sourceFile of sourceFiles) {
       pruneEmptyParents(sourceFile, client);
     }
+    const { id, itemId, releaseTitle } = download;
+    if (isUsenet(client) && itemId !== null) {
+      const left = clearImportedJob(options.db, { itemId, source, files: result.sourceFiles });
+      logger.info("removed an imported usenet download", { downloadId: id, releaseTitle, otherFiles: left });
+    }
   }
 
-  function removesImportedTorrents(): boolean {
-    return readCoreSettings(settings).removeTorrent === "atOnce";
+  /** Whether an import ends a download in its client. Nothing seeds a usenet download. */
+  function removesImported(client: DownloadClientRow): boolean {
+    return isUsenet(client) || readCoreSettings(settings).removeTorrent === "atOnce";
   }
 
   /** The import went through, so the download no longer waits for one. */
@@ -989,23 +1033,23 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   }
 
   /**
-   * Whether the imported files are those of the download's own torrent, and the
-   * torrent is complete. The admin can import from any folder, and files that
-   * are not the torrent's must not be removed with it.
+   * Where the download's own files are, if those were imported and the client has
+   * finished it. The admin can import from any folder, and files that are not the
+   * download's must not be removed with it.
    */
-  async function isFromTorrent(
+  async function ownSource(
     download: DownloadRow,
     client: DownloadClientRow,
     result: ImportResult,
-  ): Promise<boolean> {
+  ): Promise<string | null> {
     const torrents = await clientAdapter(client.id).list();
     const wanted = download.clientId.toLowerCase();
     const torrent = torrents.find((entry) => entry.id.toLowerCase() === wanted);
     const source = torrent === undefined ? null : torrentSourcePath(client.pathMapping, torrent);
     if (torrent === undefined || source === null || torrent.progress < 1) {
-      return false;
+      return null;
     }
-    return areWithin(result.sourceFiles, source);
+    return areWithin(result.sourceFiles, source) ? source : null;
   }
 
   async function importDownload(
@@ -1031,10 +1075,11 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     }
     settleImport(download, result);
     const client = downloads.findDownloadClient(download.downloadClientId);
-    if (client !== null && removesImportedTorrents()) {
+    if (client !== null && removesImported(client)) {
       try {
-        if (await isFromTorrent(download, client, result)) {
-          await cleanupImportedTorrent(download, client, result);
+        const source = await ownSource(download, client, result);
+        if (source !== null) {
+          await cleanupImportedTorrent(download, { client, source }, result);
         }
       } catch (error) {
         logger.warn("remove torrent after import failed", {
@@ -1054,13 +1099,13 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     let imported = false;
     try {
       if (sourcePath === null) {
-        throw new Error("The torrent has no folder of its own; import it manually");
+        throw new Error("The download has no folder of its own; import it manually");
       }
       const result = await importPipeline.importDownload(download.id, { sourcePath });
       imported = true;
       settleImport(download, result);
-      if (removesImportedTorrents()) {
-        await cleanupImportedTorrent(download, client, result);
+      if (removesImported(client)) {
+        await cleanupImportedTorrent(download, { client, source: sourcePath }, result);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -1082,14 +1127,14 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     }
   }
 
-  async function removeAllStalled(
-    stalled: readonly StalledTorrent[],
+  async function removeAllHopeless(
+    hopeless: readonly HopelessDownload[],
     torrents: readonly ClientItem[],
   ): Promise<readonly number[]> {
     const removed: number[] = [];
-    for (const entry of stalled) {
+    for (const entry of hopeless) {
       // eslint-disable-next-line eslint/no-await-in-loop -- one request at a time to the client
-      if (await removeStalled(entry, sharesFiles(entry.torrent, torrents))) {
+      if (await removeHopeless(entry, sharesFiles(entry.torrent, torrents))) {
         removed.push(entry.downloadId);
       }
     }
@@ -1143,13 +1188,44 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     }
   }
 
+  /**
+   * A download deleted outside Cevarr (e.g. removed in qBittorrent) is no longer
+   * in the client list. Fails it so the item stops showing as downloading
+   * instead of stuck forever.
+   */
+  function settleMissing(client: DownloadClientRow, torrents: readonly ClientItem[]): void {
+    const seenHashes = new Set(torrents.map((torrent) => torrent.id.toLowerCase()));
+    for (const download of downloads.listDownloads({})) {
+      if (download.downloadClientId !== client.id) {
+        continue;
+      }
+      if (!["grabbed", "downloading", "completed", "paused"].includes(download.status)) {
+        continue;
+      }
+      if (seenHashes.has(download.clientId.toLowerCase())) {
+        continue;
+      }
+      const retried = isUsenet(client) ? retriedJob(downloads, download, torrents) : undefined;
+      if (retried !== undefined) {
+        downloads.updateDownload(download.id, { clientId: retried.id });
+        continue;
+      }
+      // Allow a grace period for freshly grabbed torrents the client is
+      // still registering after the add call.
+      const grabbedAt = new Date(download.grabbedAt).getTime();
+      if (!Number.isNaN(grabbedAt) && Date.now() - grabbedAt < 90_000) {
+        continue;
+      }
+      failDownload(download.id, "Torrent no longer present in download client");
+    }
+  }
+
   async function pollClient(client: DownloadClientRow): Promise<readonly number[]> {
     const removed: number[] = [];
     try {
       const { torrents, watchedMs } = await listWatched(client);
       const { stalledHours } = readCoreSettings(settings);
-      const stalled: StalledTorrent[] = [];
-      const seenHashes = new Set(torrents.map((torrent) => torrent.id.toLowerCase()));
+      const hopeless: HopelessDownload[] = [];
       const completed: { readonly downloadId: number; readonly torrent: ClientItem }[] = [];
       for (const torrent of torrents) {
         const download = downloads.findDownloadByClientId(torrent.id);
@@ -1160,7 +1236,10 @@ export function createDownloadService(options: DownloadServiceOptions): Download
           continue;
         }
         if (torrent.state === "failed") {
-          if (download.status !== "failed") {
+          if (download.status !== "failed" && client.enabled && torrent.badRelease === true) {
+            const reason = badReleaseReason(torrent.error);
+            hopeless.push({ downloadId: download.id, torrent, reason, while: ["grabbed", "downloading", "paused"] });
+          } else if (download.status !== "failed") {
             failDownload(download.id, torrent.error);
           }
           continue;
@@ -1168,6 +1247,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         if (torrent.state === "completed") {
           const updated = downloads.updateDownload(download.id, {
             status: "completed",
+            error: waitingError(download, torrent),
             progress: 1,
             completedAt: new Date().toISOString(),
             savePath: displayedSavePath(client.pathMapping, torrent),
@@ -1185,38 +1265,20 @@ export function createDownloadService(options: DownloadServiceOptions): Download
 
         const idleMs = stallClock.observe(download.id, torrent, watchedMs);
         if (client.enabled && stalledHours > 0 && idleMs >= stalledHours * 60 * 60 * 1000) {
-          stalled.push({ downloadId: download.id, idleMs, torrent });
+          const reason = stalledReason(idleMs);
+          hopeless.push({ downloadId: download.id, torrent, reason, while: ["downloading"] });
         }
         if (torrent.state !== "busy") {
           downloads.updateDownload(download.id, {
             status: torrent.state === "paused" ? "paused" : "downloading",
+            error: waitingError(download, torrent),
             progress: Math.round(torrent.progress * 100) / 100,
             savePath: displayedSavePath(client.pathMapping, torrent),
           });
         }
       }
-      // Torrent deleted outside Cevarr (e.g. removed in qBittorrent): its hash
-      // no longer appears in the client list. Fail it so the item stops
-      // showing as downloading instead of stuck forever.
-      for (const download of downloads.listDownloads({})) {
-        if (download.downloadClientId !== client.id) {
-          continue;
-        }
-        if (!["grabbed", "downloading", "completed", "paused"].includes(download.status)) {
-          continue;
-        }
-        if (seenHashes.has(download.clientId.toLowerCase())) {
-          continue;
-        }
-        // Allow a grace period for freshly grabbed torrents the client is
-        // still registering after the add call.
-        const grabbedAt = new Date(download.grabbedAt).getTime();
-        if (!Number.isNaN(grabbedAt) && Date.now() - grabbedAt < 90_000) {
-          continue;
-        }
-        failDownload(download.id, "Torrent no longer present in download client");
-      }
-      removed.push(...(await removeAllStalled(stalled, torrents)));
+      settleMissing(client, torrents);
+      removed.push(...(await removeAllHopeless(hopeless, torrents)));
       await removeSeeded(client, torrents);
       // Last, because a copy can take minutes: the torrent list above is out of
       // date by then, and a release grabbed meanwhile would look missing.

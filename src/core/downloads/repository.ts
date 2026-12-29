@@ -426,6 +426,7 @@ export function createDownloadRepository(db: Database): DownloadRepository {
         readonly completedAt?: string | null;
         readonly importedAt?: string | null;
         readonly savePath?: string;
+        readonly clientId?: string;
       },
     ): DownloadRow | null {
       const existing = this.findDownload(id);
@@ -470,6 +471,10 @@ export function createDownloadRepository(db: Database): DownloadRepository {
       if (input.savePath !== undefined) {
         fields.push("save_path = ?");
         values.push(input.savePath);
+      }
+      if (input.clientId !== undefined) {
+        fields.push("client_id = ?");
+        values.push(input.clientId);
       }
 
       if (fields.length > 0) {

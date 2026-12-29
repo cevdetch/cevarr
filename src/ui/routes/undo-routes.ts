@@ -125,7 +125,7 @@ function undoRefusedFlash(
   if (result === "missing") {
     return {
       type: "error",
-      message: `${title} stays removed: its torrent is no longer in the download client. Search for the release to download it again.`,
+      message: `${title} stays removed: it is no longer in the download client. Search for the release to download it again.`,
     };
   }
   const cause =

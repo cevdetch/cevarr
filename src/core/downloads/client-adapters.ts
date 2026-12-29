@@ -1,5 +1,6 @@
 import type { DownloadClient } from "./client";
 import { createQbittorrentAdapter } from "./qbittorrent";
+import { createSabnzbdAdapter } from "./sabnzbd";
 import type { DownloadClientRow } from "./types";
 
 export interface AdapterOptions {
@@ -16,6 +17,7 @@ type Access = Pick<DownloadClientRow, "baseUrl" | "username" | "password"> & Ada
 /** One line for each client Cevarr can talk to, by the type stored with it. */
 const ADAPTERS: ReadonlyMap<string, (access: Access) => DownloadClient> = new Map([
   ["qbittorrent", createQbittorrentAdapter],
+  ["sabnzbd", createSabnzbdAdapter],
 ]);
 
 export function createClientAdapter(client: DownloadClientRow, options: AdapterOptions = {}): DownloadClient {

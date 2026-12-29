@@ -14,6 +14,7 @@ import type { ModuleManifest } from "../../core/modules";
 import { SETTING_KEYS } from "../../modules/books/settings";
 import { isBookLanguage } from "./book-settings";
 import { findSourceCard, saveSource, syncSource } from "./indexer-source-settings";
+import { clientTestFailure, postedClientType } from "./client-fields";
 import { postedProtocol } from "./protocol-fields";
 import { APP_SETTINGS } from "../../core/settings";
 import type { SettingsService } from "../../core/settings";
@@ -590,14 +591,18 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const baseUrl = formValue(form, "baseUrl")?.trim() ?? "";
       const username = formValue(form, "username") ?? "";
       const password = formValue(form, "password") ?? "";
+      const type = postedClientType(formValue(form, "type"));
       if (name === "" || baseUrl === "") {
         return rejectedAdd(deps, "download-clients", form, "Name and base URL are required.");
+      }
+      if (type === null) {
+        return rejectedAdd(deps, "download-clients", form, "Choose the type of the client.");
       }
       try {
         const repository = createDownloadRepository(deps.db);
         const created = repository.createDownloadClient({
           name,
-          type: "qbittorrent",
+          type,
           baseUrl,
           username,
           password,
@@ -756,16 +761,16 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       try {
         const adapter = createClientAdapter(client);
         await adapter.login();
-        const torrents = await adapter.list();
+        const visible = await adapter.list();
         return redirectWithFlash("/settings?section=download-clients", {
           type: "success",
-          message: `Connected to "${client.name}". ${String(torrents.length)} torrent(s) visible.`,
+          message: `Connected to "${client.name}". ${String(visible.length)} download(s) visible.`,
         });
       } catch (error) {
         deps.logger.error("download client test failed", { id, error });
         return redirectWithFlash("/settings?section=download-clients", {
           type: "error",
-          message: `Could not connect to "${client.name}". Check the URL and credentials.`,
+          message: clientTestFailure(client, error),
         });
       }
     })

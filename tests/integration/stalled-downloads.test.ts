@@ -1,7 +1,7 @@
 /* eslint-disable import/max-dependencies -- the test wires the poll to the search that follows it */
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { createDownloadService, createLogger, createSeenReleases, createTmdbClient } from "../../src/core";
-import { searchAfterStall } from "../../src/core/downloads/after-stall";
+import { searchAfterRemoval } from "../../src/core/downloads/after-removal";
 import type { DownloadRow } from "../../src/core/downloads/types";
 import type { IndexerRegistry } from "../../src/core/indexers/registry";
 import type { Release } from "../../src/core/indexers/types";
@@ -98,7 +98,7 @@ async function setup(releases: readonly Release[] = [release(NEXT, 1)]): Promise
 
   async function runJob(): Promise<void> {
     const removed = await service.poll();
-    await searchAfterStall(
+    await searchAfterRemoval(
       {
         ...deps,
         downloadsService: service,

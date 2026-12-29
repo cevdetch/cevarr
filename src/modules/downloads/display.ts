@@ -1,7 +1,7 @@
 import { IMPORT_WAITS, RETRY_REFUSED_REASON } from "../../core/downloads/types";
 import type { DownloadClientRow } from "../../core/downloads/types";
 
-const GENERIC_ERROR = "Download error. Check the torrent in your download client.";
+const GENERIC_ERROR = "Download error. Check it in your download client.";
 
 // Every pattern starts at a fixed word or at the edge of a run of characters, so
 // that long input stays fast.
@@ -106,6 +106,9 @@ export function queueErrorCategory(error: string | null): string {
   }
   if (error === RETRY_REFUSED_REASON) {
     return "Left as it is; another download for it is in progress";
+  }
+  if (error.startsWith("SABnzbd:") && error.endsWith(", removed")) {
+    return `${readableError(error.slice(0, -", removed".length))}. Removed from the download client`;
   }
   return connectionText(error) ?? readableError(error);
 }

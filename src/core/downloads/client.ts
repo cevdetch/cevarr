@@ -12,6 +12,10 @@ export interface ClientItem {
   readonly state: ClientItemState;
   /** Why it failed, naming the client; empty in any other state. */
   readonly error: string;
+  /** The release itself is why it failed, so another one can do better. */
+  readonly badRelease?: boolean;
+  /** Why it does not move on, with what to do about it; it has not failed. */
+  readonly warning?: string;
   /** From 0 to 1. */
   readonly progress: number;
   readonly numSeeders: number;

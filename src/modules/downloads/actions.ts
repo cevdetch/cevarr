@@ -78,7 +78,7 @@ export async function applyAction(
     if (removed === null) {
       return { client: "done", undoToken: null, retry: null, gone: true };
     }
-    const { torrent, stillInClient, disabled } = removed;
+    const { torrent, stillInClient, disabled, final } = removed;
     let client: ClientOutcome = stillInClient ? "unreachable" : "done";
     if (disabled === true) {
       client = "disabled";
@@ -87,7 +87,7 @@ export async function applyAction(
     const followed = await afterRemoval?.(client);
     return {
       client,
-      undoToken: registerSnapshot({ ...change, torrent, ...followed }),
+      undoToken: final === true ? null : registerSnapshot({ ...change, torrent, ...followed }),
       retry: null,
     };
   }
@@ -208,7 +208,7 @@ export async function applyToAll(
   if (disabled > 0) {
     parts.push(
       action === "remove"
-        ? `${counted(disabled)} kept the torrent in the client, because the client is disabled. Remove it there.`
+        ? `${counted(disabled)} stayed in the client, because the client is disabled. Remove it there.`
         : `${counted(disabled)} did not change, because the download client is disabled.`,
     );
   }

@@ -804,9 +804,9 @@ const NOTHING_TO_GRAB = [
       return id;
     },
     hash: hashOf("a"),
-    watched: "No better release was found, so the same torrent is being watched again.",
+    watched: "No better release was found, so the same download is being watched again.",
     failure: "none",
-    gone: "no replacement release was found, and the torrent is no longer in the download client. Try Manual search on the item page, or try again later.",
+    gone: "no replacement release was found, and the download is no longer in the client. Try Manual search on the item page, or try again later.",
   },
   {
     name: "the search fails",
@@ -816,9 +816,9 @@ const NOTHING_TO_GRAB = [
       return id;
     },
     hash: hashOf("a"),
-    watched: "The search failed, so the same torrent is being watched again.",
+    watched: "The search failed, so the same download is being watched again.",
     failure: "search",
-    gone: "the search failed, and the torrent is no longer in the download client. Check Settings → Indexers, then try again.",
+    gone: "the search failed, and the download is no longer in the client. Check Settings → Indexers, then try again.",
   },
   {
     name: "there is no item to search for",
@@ -828,9 +828,9 @@ const NOTHING_TO_GRAB = [
       return id;
     },
     hash: hashOf("d"),
-    watched: "The same torrent is being watched again.",
+    watched: "The same download is being watched again.",
     failure: "none",
-    gone: "the torrent is no longer in the download client, and there is no item to search for.",
+    gone: "the download is no longer in the client, and there is no item to search for.",
   },
 ] as const;
 
