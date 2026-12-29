@@ -27,6 +27,8 @@ export const APP_SETTINGS: readonly SettingDefinition[] = [
   { key: "indexers.searchTimeoutMs", default: "70000" },
   { key: "indexers.jackettUrl", default: "" },
   { key: "indexers.jackettApiKey", default: "", secret: true },
+  { key: "indexers.prowlarrUrl", default: "" },
+  { key: "indexers.prowlarrApiKey", default: "", secret: true },
 ];
 
 export interface SettingsService {

@@ -1,5 +1,8 @@
 import type { LibraryModule } from "../libraries";
 
+/** What the releases of an indexer are downloaded with. */
+export type IndexerProtocol = "torrent" | "usenet";
+
 export interface IndexerRow {
   readonly id: number;
   readonly name: string;
@@ -9,6 +12,7 @@ export interface IndexerRow {
   readonly priority: number;
   readonly mediaScope: LibraryModule | "both";
   readonly rateLimitMs: number;
+  readonly protocol: IndexerProtocol;
   readonly consecutiveFailures: number;
   readonly lastTestedAt: string | null;
   readonly lastTestOk: boolean | null;
@@ -31,6 +35,8 @@ export interface CreateIndexerInput {
   readonly priority: number;
   readonly mediaScope: LibraryModule | "both";
   readonly rateLimitMs: number;
+  /** Torrent when left out. */
+  readonly protocol?: IndexerProtocol;
 }
 
 export interface UpdateIndexerInput {
@@ -41,6 +47,7 @@ export interface UpdateIndexerInput {
   readonly priority?: number;
   readonly mediaScope?: LibraryModule | "both";
   readonly rateLimitMs?: number;
+  readonly protocol?: IndexerProtocol;
 }
 
 export interface IndexerCaps {

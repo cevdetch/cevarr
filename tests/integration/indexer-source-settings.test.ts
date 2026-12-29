@@ -51,7 +51,7 @@ function boot(): {
   readonly post: (path: string, fields: Readonly<Record<string, string>>) => Promise<string>;
   readonly page: () => Promise<string>;
 } {
-  const database = createTestDatabase("cevarr-jackett-page-");
+  const database = createTestDatabase("cevarr-source-page-");
   databases.push(database);
   const { db } = database;
   runMigrations(db, loadCoreMigrations());
@@ -89,12 +89,12 @@ function boot(): {
   };
 }
 
-describe("jackett settings", () => {
+describe("indexer source settings", () => {
   test("syncs with the connection as typed and lists the trackers", async () => {
     const { post, page, settings, indexers } = boot();
     const url = fakeJackett();
 
-    const message = await post("/settings/indexers/sync-jackett", { url: `${url}/`, apiKey: KEY });
+    const message = await post("/settings/indexers/sources/jackett/sync", { url: `${url}/`, apiKey: KEY });
 
     expect(message).toContain("Jackett sync: 1 added, 0 updated, 0 unchanged.");
     expect(settings.get("indexers.jackettUrl")).toBe(url);
@@ -104,7 +104,7 @@ describe("jackett settings", () => {
     expect(html).not.toContain(KEY);
 
     // The page sends the key back blank.
-    expect(await post("/settings/indexers/sync-jackett", { url, apiKey: "" })).toContain(
+    expect(await post("/settings/indexers/sources/jackett/sync", { url, apiKey: "" })).toContain(
       "0 added, 0 updated, 1 unchanged",
     );
     expect(indexers.list()).toHaveLength(1);
@@ -123,7 +123,7 @@ describe("jackett settings", () => {
       rateLimitMs: 0,
     });
 
-    const message = await post("/settings/indexers/sync-jackett", { url, apiKey: KEY });
+    const message = await post("/settings/indexers/sources/jackett/sync", { url, apiKey: KEY });
 
     expect(message).toContain("Everything");
     expect(message).toContain("still searches all trackers at once");
@@ -131,7 +131,7 @@ describe("jackett settings", () => {
 
   test("shows why a sync failed", async () => {
     const { post, indexers } = boot();
-    const message = await post("/settings/indexers/sync-jackett", {
+    const message = await post("/settings/indexers/sources/jackett/sync", {
       url: fakeJackett(),
       apiKey: "wrong",
     });
@@ -143,16 +143,47 @@ describe("jackett settings", () => {
     const { post, settings, indexers } = boot();
     const url = fakeJackett();
 
-    expect(await post("/settings/indexers/jackett", { url, apiKey: KEY })).toContain("Jackett settings saved.");
+    expect(await post("/settings/indexers/sources/jackett", { url, apiKey: KEY })).toContain("Jackett settings saved.");
     expect(indexers.list()).toEqual([]);
 
-    expect(await post("/settings/indexers/jackett", { url: "ftp://jackett", apiKey: "" })).toContain(
+    expect(await post("/settings/indexers/sources/jackett", { url: "ftp://jackett", apiKey: "" })).toContain(
       "Enter the Jackett URL like",
     );
     expect(settings.get("indexers.jackettUrl")).toBe(url);
 
-    await post("/settings/indexers/jackett", { url: "", apiKey: "" });
+    await post("/settings/indexers/sources/jackett", { url: "", apiKey: "" });
     expect(settings.get("indexers.jackettUrl")).toBe("");
     expect(settings.getSecret("indexers.jackettApiKey")).toBe(KEY);
+  });
+
+  test("syncs from Prowlarr and says what it left out", async () => {
+    const { post, page, settings, indexers } = boot();
+    const server = Bun.serve({
+      port: 0,
+      fetch: (request) =>
+        new URL(request.url).pathname === "/api/v1/indexer" && request.headers.get("x-api-key") === KEY
+          ? Response.json([
+              { id: 1, name: "Torrent site", enable: true, protocol: "torrent" },
+              { id: 2, name: "Usenet site", enable: true, protocol: "usenet" },
+            ])
+          : new Response("", { status: 401 }),
+    });
+    servers.push(server);
+    const url = `http://localhost:${String(server.port)}`;
+
+    expect(await post("/settings/indexers/sources/prowlarr/sync", { url, apiKey: "wrong" })).toContain(
+      "Prowlarr did not accept the API key.",
+    );
+    const message = await post("/settings/indexers/sources/prowlarr/sync", { url, apiKey: KEY });
+
+    expect(message).toContain("Prowlarr sync: 1 added, 0 updated, 0 unchanged. 1 for usenet left out");
+    expect(settings.get("indexers.prowlarrUrl")).toBe(url);
+    const html = await page();
+    expect(html).toContain("Prowlarr indexer");
+    expect(html).not.toContain(KEY);
+
+    const [row] = indexers.list();
+    indexers.update(row?.id ?? 0, { protocol: "usenet" });
+    expect(await page()).toContain("usenet, not searched");
   });
 });

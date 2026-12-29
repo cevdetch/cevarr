@@ -25,7 +25,7 @@ import { metadataLanguageForm } from "./metadata-language";
 import { accountSettings } from "./account-settings";
 import { backupSettings } from "./backup-settings";
 import { bookSettings } from "./book-settings";
-import { jackettSettings } from "./jackett-settings";
+import { indexerSourceSettings, indexerState } from "./indexer-source-settings";
 
 type Modules = readonly ModuleManifest[] | undefined;
 
@@ -430,7 +430,7 @@ function indexersSettings(options: {
             <span class="table__mono">{String(indexer.id)}</span> <strong>{escapeHtml(indexer.name)}</strong>
             <span class="table__sub table__mono table__break">{escapeHtml(indexer.url)}</span>
           </td>
-          <td>{badge(indexer.enabled ? "available" : "skipped", indexer.enabled ? "enabled" : "disabled")}</td>
+          <td>{indexerState(indexer)}</td>
           <td>{escapeHtml(scopeLabel(indexer.mediaScope))}</td>
           <td>{String(indexer.priority)}</td>
           <td>
@@ -579,7 +579,7 @@ function indexersSettings(options: {
       })}
     </article>,
   );
-  return list + jackettSettings(settings, indexers);
+  return list + indexerSourceSettings(settings, indexers);
 }
 
 function downloadClientsSettings(

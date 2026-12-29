@@ -33,7 +33,9 @@ import { createBackups, dailyBackupJob } from "./core/backups";
 import { createScheduler } from "./core/scheduler";
 import type { JobRegistry } from "./core/scheduler";
 import { indexersHealth, jobsCleanup, sessionsCleanup } from "./core/job-handlers";
-import { jackettSyncJob } from "./core/indexers/jackett-sync";
+import { JACKETT } from "./core/indexers/jackett";
+import { PROWLARR } from "./core/indexers/prowlarr";
+import { sourceSyncJob } from "./core/indexers/source-sync";
 import { searchAfterStall } from "./core/downloads/after-stall";
 import { activeLibraries, LIBRARY_MODULES, libraryFor } from "./core/libraries";
 import { createCoverArt } from "./core/metadata/cover-art";
@@ -79,7 +81,19 @@ const CORE_JOBS: readonly JobDefinition[] = [
     name: "indexers.jackett",
     label: "Indexers: sync from Jackett",
     intervalMs: 24 * 60 * 60 * 1000,
-    handler: jackettSyncJob,
+    handler: async (context) => {
+      const counts = await sourceSyncJob(JACKETT, context);
+      return counts;
+    },
+  },
+  {
+    name: "indexers.prowlarr",
+    label: "Indexers: sync from Prowlarr",
+    intervalMs: 24 * 60 * 60 * 1000,
+    handler: async (context) => {
+      const counts = await sourceSyncJob(PROWLARR, context);
+      return counts;
+    },
   },
   {
     name: "sessions.cleanup",
