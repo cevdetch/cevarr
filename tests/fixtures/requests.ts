@@ -76,6 +76,9 @@ export interface Visitor {
   /** Asks for a title and returns the message that follows. */
   readonly ask: (library: string, providerId: string) => Promise<string>;
   readonly withdraw: (id: number) => Promise<string>;
+  /** Enters where messages on the phone go to. */
+  readonly saveTopic: (topic: string) => Promise<string>;
+  readonly sendTest: () => Promise<string>;
 }
 
 export interface RequestsApp {
@@ -94,7 +97,7 @@ export async function bootRequests(options: AppOptions = {}): Promise<RequestsAp
     const headers = { cookie: `cevarr_session=${auth.createSession(app.db, id).sessionId}` };
     const send = async (path: string, form: readonly (readonly [string, string])[]): Promise<string> => {
       const response = await app.post(path, form, headers);
-      expect(response.headers.get("location")).toBe("/requests");
+      expect(response.headers.get("location")).toBe(path.startsWith("/account") ? "/account" : "/requests");
       return flashOf(response);
     };
     return {
@@ -113,6 +116,14 @@ export async function bootRequests(options: AppOptions = {}): Promise<RequestsAp
       },
       withdraw: async (requestId) => {
         const message = await send("/requests/withdraw", [["id", String(requestId)]]);
+        return message;
+      },
+      saveTopic: async (topic) => {
+        const message = await send("/account/notifications", [["topic", topic]]);
+        return message;
+      },
+      sendTest: async () => {
+        const message = await send("/account/notifications/test", []);
         return message;
       },
     };

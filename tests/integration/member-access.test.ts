@@ -24,6 +24,8 @@ const OPEN_TO_MEMBERS = [
   "GET /requests/search",
   "GET /setup",
   "POST /account/logout",
+  "POST /account/notifications",
+  "POST /account/notifications/test",
   "POST /account/password",
   "POST /login",
   "POST /logout",

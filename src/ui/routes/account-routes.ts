@@ -11,6 +11,7 @@ import { redirectTo } from "../../core/errors";
 import { redirectWithFlash } from "../flash";
 import { memberPage } from "../member-layout";
 import { accountSettings } from "./account-settings";
+import { phoneMessages } from "./member-notification-routes";
 import { formValue, page } from "./responses";
 import { settingsPage } from "./settings";
 import type { SettingsRoutesDeps } from "./settings-routes";
@@ -18,15 +19,21 @@ import type { SettingsRoutesDeps } from "./settings-routes";
 const ADMIN_ACCOUNT = "/settings?section=account";
 const MEMBER_ACCOUNT = { title: "Your account", active: "/account" } as const;
 
+function memberAccount(deps: SettingsRoutesDeps, { userId }: Session, rejection?: Rejection): Response {
+  const body = `${accountSettings(rejection?.error)}${phoneMessages(deps, userId)}`;
+  return memberPage(body, { ...MEMBER_ACCOUNT, settings: deps.settings, status: rejection?.status });
+}
+
 interface Rejection {
   readonly status: 400 | 429;
   readonly error: string;
 }
 
-function rejected(deps: SettingsRoutesDeps, session: Session, { status, error }: Rejection): Response {
+function rejected(deps: SettingsRoutesDeps, session: Session, rejection: Rejection): Response {
   if (session.role !== "admin") {
-    return memberPage(accountSettings(error), { ...MEMBER_ACCOUNT, settings: deps.settings, status });
+    return memberAccount(deps, session, rejection);
   }
+  const { status, error } = rejection;
   const body = settingsPage({
     section: "account",
     settings: deps.settings,
@@ -42,11 +49,10 @@ function rejected(deps: SettingsRoutesDeps, session: Session, { status, error }:
 export function withAccountRoutes(app: AnyElysia, deps: SettingsRoutesDeps): AnyElysia {
   const sessionOf = (request: Request): Session | null => requestSession(deps.db, request);
   return (app as Elysia)
-    .get("/account", ({ request }): Response =>
-      sessionOf(request)?.role === "member"
-        ? memberPage(accountSettings(), { ...MEMBER_ACCOUNT, settings: deps.settings })
-        : redirectTo(ADMIN_ACCOUNT),
-    )
+    .get("/account", ({ request }): Response => {
+      const session = sessionOf(request);
+      return session?.role === "member" ? memberAccount(deps, session) : redirectTo(ADMIN_ACCOUNT);
+    })
     .post("/account/password", async ({ request, server }): Promise<Response> => {
       const session = sessionOf(request);
       if (session === null) {

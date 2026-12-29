@@ -94,14 +94,15 @@ describe("runMigrations", () => {
       "core:37:disabled_accounts",
       "core:38:requests",
       "core:39:request_decisions",
+      "core:40:member_notifications",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(39);
+    expect(firstRun).toHaveLength(40);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(39);
+    expect(migrationCount(db)).toBe(40);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);

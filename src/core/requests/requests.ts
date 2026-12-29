@@ -25,6 +25,7 @@ export interface MemberRequest extends RequestTitle {
 
 /** A request the admin has to decide on. */
 export interface OpenRequest extends MemberRequest {
+  readonly userId: string;
   readonly member: string;
   /** The library item, when the title is there without being looked for. */
   readonly itemId: number | null;
@@ -46,6 +47,8 @@ export interface Requests {
   readonly waiting: () => readonly OpenRequest[];
   /** Records the decision; a refusal comes with its reason, which can be empty. */
   readonly decide: (id: number, refusal: string | null) => void;
+  /** The requests for this item that are complete for the first time. Each is given once. */
+  readonly arrived: (itemId: number) => readonly OpenRequest[];
 }
 
 interface RequestRow {
@@ -58,6 +61,7 @@ interface RequestRow {
   readonly created_at: string;
   readonly decided_at: string | null;
   readonly refusal: string | null;
+  readonly user_id: string;
   readonly username: string;
 }
 
@@ -71,7 +75,7 @@ const STATES: Readonly<Record<Exclude<ItemStatus, "missing">, LibraryState>> = {
 export const WITHDRAWABLE: ReadonlySet<RequestState> = new Set(["waiting", "refused", "dropped"]);
 
 const REQUEST_ROWS = `SELECT r.id, r.library, r.provider_id, r.title, r.year, r.detail, r.created_at, r.decided_at,
-    r.refusal, u.username
+    r.refusal, r.user_id, u.username
   FROM requests r JOIN users u ON u.id = r.user_id`;
 
 type StateOf = (itemId: number | null, statuses: ReadonlyMap<number, ItemStatus>) => LibraryState | null;
@@ -129,10 +133,25 @@ function createReader({ db, settings, sources }: RequestsDeps): ReadRows {
       createdAt: row.created_at,
       state: stateOf(itemId, statuses) ?? decisionOn(row),
       refusal: row.refusal ?? "",
+      userId: row.user_id,
       member: row.username,
       itemId,
     }));
   };
+}
+
+function arrivedNow(db: Readonly<Database>, read: ReadRows, itemId: number): readonly OpenRequest[] {
+  const rows = db
+    .query<RequestRow, [number]>(
+      `${REQUEST_ROWS} WHERE r.ready_at IS NULL AND r.type = (SELECT type FROM items WHERE id = ?) ORDER BY r.id`,
+    )
+    .all(itemId);
+  const ready = read(rows).filter((request) => request.itemId === itemId && request.state === "ready");
+  const now = new Date().toISOString();
+  for (const { id } of ready) {
+    db.prepare("UPDATE requests SET ready_at = ? WHERE id = ?").run(now, id);
+  }
+  return ready;
 }
 
 export function createRequests(options: RequestsDeps): Requests {
@@ -199,6 +218,7 @@ export function createRequests(options: RequestsDeps): Requests {
       read(db.query<RequestRow, []>(`${REQUEST_ROWS} WHERE r.decided_at IS NULL ORDER BY r.id`).all()).filter(
         ({ state }) => state === "waiting",
       ),
+    arrived: (itemId) => arrivedNow(db, read, itemId),
     decide: (id, refusal): void => {
       db.prepare("UPDATE requests SET decided_at = ?, refusal = ? WHERE id = ? AND decided_at IS NULL").run(
         new Date().toISOString(),
