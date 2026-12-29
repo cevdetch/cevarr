@@ -31,7 +31,11 @@ export interface ShellOptions {
 
 export type HelpSection = "setup" | "decides" | "queue" | "importing" | "books" | "undo" | "words" | "keyboard";
 
-type IconEntry = NavEntry & { readonly icon: string };
+type IconEntry = NavEntry & {
+  readonly icon: string;
+  /** Shown beside the label, unless nothing waits. */
+  readonly waiting?: number;
+};
 
 const DASHBOARD: IconEntry = { href: "/", label: "Dashboard", icon: "dashboard" };
 const WANTED: IconEntry = { href: "/wanted", label: "Wanted", icon: "wanted" };
@@ -64,6 +68,13 @@ const moduleNavigation = new WeakMap<SettingsService, readonly NavEntry[]>();
 
 export function registerModuleNavigation(settings: SettingsService, nav: readonly NavEntry[]): void {
   moduleNavigation.set(settings, nav);
+}
+
+const requestCounts = new WeakMap<SettingsService, () => number | null>();
+
+/** How many requests wait for the admin; null keeps the page out of the navigation. */
+export function registerRequestCount(settings: SettingsService, count: () => number | null): void {
+  requestCounts.set(settings, count);
 }
 
 /** Whether an active module has this page in the navigation. */
@@ -117,8 +128,9 @@ function isActive(active: string, href: string): boolean {
   return paths.some((path) => active === path || active.startsWith(`${path}/`) || active.startsWith(`${path}?`));
 }
 
-function renderLink(entry: NavEntry & { readonly icon: string }, active: string): string {
+function renderLink(entry: IconEntry, active: string): string {
   const selected = isActive(active, entry.href);
+  const { waiting = 0 } = entry;
   return asString(
     <li>
       <a
@@ -129,6 +141,12 @@ function renderLink(entry: NavEntry & { readonly icon: string }, active: string)
       >
         {icon(entry.icon, "nav__icon")}
         <span class="nav__text">{escapeHtml(entry.label)}</span>
+        {waiting === 0 ? undefined : (
+          <span class="nav__count">
+            {String(waiting)}
+            <span class="visually-hidden"> waiting</span>
+          </span>
+        )}
       </a>
     </li>,
   );
@@ -149,7 +167,7 @@ function renderGroup(active: string, group: NavGroup, entries: readonly IconEntr
 }
 
 /** Library pages keep their library order; other module entries follow the core ones. */
-function renderNav(active: string, nav: readonly NavEntry[]): string {
+function renderNav(active: string, nav: readonly NavEntry[], waiting: number | null): string {
   const modules = nav.map((entry) => ({ ...entry, icon: moduleIcon(entry) }));
   const inGroup = (group: NavGroup): readonly IconEntry[] =>
     modules.filter((entry) => (entry.group ?? "library") === group);
@@ -164,7 +182,11 @@ function renderNav(active: string, nav: readonly NavEntry[]): string {
       CALENDAR,
       ...others,
     ]),
-    renderGroup(active, "activity", [...ACTIVITY_NAV, ...inGroup("activity")]),
+    renderGroup(active, "activity", [
+      ...ACTIVITY_NAV,
+      ...(waiting === null ? [] : [{ href: "/requests", label: "Requests", icon: "requests", waiting }]),
+      ...inGroup("activity"),
+    ]),
     renderGroup(active, "system", [...SYSTEM_NAV, ...inGroup("system")]),
   ].join("");
 }
@@ -261,6 +283,7 @@ export function shellPage(body: string, options: ShellOptions): string {
   const { title, active, subtitle, crumb, flash, settings, help } = options;
   const appName = settings === undefined ? "Cevarr" : readCoreSettings(settings).appName;
   const navigation = navigationFor(options);
+  const waiting = settings === undefined ? null : (requestCounts.get(settings)?.() ?? null);
   const addHref = addTargetHref(navigation);
   const flashHtml = flash ? flashBanner(flash) : "";
 
@@ -329,7 +352,7 @@ export function shellPage(body: string, options: ShellOptions): string {
 
       <aside class="sidebar" id="site-nav">
         <nav class="nav" aria-label="Main navigation">
-          {renderNav(active, navigation)}
+          {renderNav(active, navigation, waiting)}
         </nav>
         <div class="sidebar__foot">
           <button

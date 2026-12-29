@@ -9,6 +9,7 @@ import { removeItem } from "../../core/library/removal";
 import type { RemovedItem } from "../../core/library/removal";
 import type { BooksDeps } from "../../core/modules";
 import { searchAndGrab } from "../../core/search-and-grab";
+import { createTaskQueue } from "../../core/task-queue";
 import { createAuthors, sortNameOf } from "./follow";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { Authors } from "./follow";
@@ -90,28 +91,6 @@ async function searchItem(deps: Pick<ServiceDeps, "context" | "books">, itemId: 
   };
 }
 
-interface Queue {
-  readonly add: (task: () => Promise<void>) => void;
-  readonly settled: () => Promise<void>;
-}
-
-/** Runs tasks one after the other, behind whatever asked for them. */
-function createQueue(): Queue {
-  let background: Promise<void> = Promise.resolve();
-  return {
-    add: (task) => {
-      const before = background;
-      background = (async (): Promise<void> => {
-        await before;
-        await task();
-      })();
-    },
-    settled: async () => {
-      await background;
-    },
-  };
-}
-
 async function searchInTurn(context: BooksDeps, books: BooksRepository, itemIds: readonly number[]): Promise<void> {
   for (const itemId of itemIds) {
     try {
@@ -128,7 +107,7 @@ async function searchInTurn(context: BooksDeps, books: BooksRepository, itemIds:
 
 /** Reads the list of an added book's author, when it was never read. */
 function createAuthorReader(context: BooksDeps, books: BooksRepository, authors: Authors): (result: AddResult) => void {
-  const queue = createQueue();
+  const queue = createTaskQueue();
   const unread = (authorId: number): boolean => {
     const author = books.findAuthor(authorId);
     return author?.provider === BOOK_SOURCE && author.refreshedAt === null;
@@ -336,7 +315,7 @@ export function createBooksService(context: BooksDeps): BooksService {
 
   const sources = (): BookSources => sourcesOf(context);
   const lookup = createLookup(sources, books);
-  const searches = createQueue();
+  const searches = createTaskQueue();
   const deps: ServiceDeps = {
     context,
     books,

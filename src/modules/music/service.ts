@@ -5,7 +5,7 @@ import { grabIfStillWanted } from "../../core/downloads/automatic-grab";
 import { indexerOf } from "../../core/indexers/release-protocol";
 import type { Release } from "../../core/indexers/types";
 import { libraryFor } from "../../core/libraries";
-import type { ArtistHit, Edition, MusicBrainzClient, ReleaseGroup } from "../../core/metadata/musicbrainz";
+import type { Artist, ArtistHit, Edition, MusicBrainzClient, ReleaseGroup } from "../../core/metadata/musicbrainz";
 import type { RunOptions } from "../../core/metadata/request-queue";
 import type { MusicDeps } from "../../core/modules";
 import { loadAlbum, pinEdition } from "../../core/music/editions";
@@ -25,17 +25,22 @@ export interface SearchOutcome {
   readonly reason: string;
 }
 
+interface NewArtist {
+  readonly providerId: string;
+  readonly qualityProfileId: number | null;
+  readonly rootFolderId: number | null;
+  readonly follow: Follow;
+}
+
 export interface MusicService {
   readonly music: MusicRepository;
   readonly searchArtists: (query: string) => Promise<readonly ArtistHit[]>;
   readonly lookUpArtist: (providerId: string) => Promise<{ name: string; about: string }>;
-  readonly addArtist: (input: {
-    readonly providerId: string;
-    readonly qualityProfileId: number | null;
-    readonly rootFolderId: number | null;
-    readonly follow: Follow;
-    readonly albums: FirstAlbums;
-  }) => Promise<{ readonly artist: ArtistRow; readonly wanted: number }>;
+  /** Adds the artist without the catalogue, which can take a minute; the next refresh reads it. */
+  readonly artistFor: (input: NewArtist) => Promise<ArtistRow>;
+  readonly addArtist: (
+    input: NewArtist & { readonly albums: FirstAlbums },
+  ) => Promise<{ readonly artist: ArtistRow; readonly wanted: number }>;
   /** Reads the artist again and, when it is followed, wants its new albums. */
   readonly refreshArtist: (artistId: number, urgent: boolean) => Promise<void>;
   /** Makes catalogue entries wanted. Their tracks and a first search follow in the background. */
@@ -235,11 +240,9 @@ export function createMusicService(context: MusicDeps): MusicService {
     return added;
   }
 
-  async function addArtist(input: Parameters<MusicService["addArtist"]>[0]): ReturnType<MusicService["addArtist"]> {
-    const urgent = { urgent: true };
-    const details = await musicbrainz().getArtist(input.providerId, urgent);
-    const groups = await groupsOf(details.id, urgent);
-    const artist =
+  /** The artist, added when the library does not have it. */
+  function saveArtist(details: Artist, input: NewArtist): ArtistRow {
+    return (
       music.findArtistByProvider(details.id) ??
       music.addArtist({
         providerId: details.id,
@@ -250,7 +253,20 @@ export function createMusicService(context: MusicDeps): MusicService {
         follow: input.follow,
         qualityProfileId: input.qualityProfileId,
         rootFolderId: input.rootFolderId,
-      });
+      })
+    );
+  }
+
+  async function artistFor(input: NewArtist): Promise<ArtistRow> {
+    const details = await musicbrainz().getArtist(input.providerId, { urgent: true });
+    return saveArtist(details, input);
+  }
+
+  async function addArtist(input: Parameters<MusicService["addArtist"]>[0]): ReturnType<MusicService["addArtist"]> {
+    const urgent = { urgent: true };
+    const details = await musicbrainz().getArtist(input.providerId, urgent);
+    const groups = await groupsOf(details.id, urgent);
+    const artist = saveArtist(details, input);
     music.saveCatalogue(artist.id, groups);
     const today = todayFor(context.settings);
     // The catalogue lists the newest first.
@@ -314,6 +330,7 @@ export function createMusicService(context: MusicDeps): MusicService {
     music,
     searchAlbum,
     wantAlbums,
+    artistFor,
     addArtist,
     refreshArtist,
 

@@ -1,5 +1,6 @@
 import { libraryFor } from "../../core/libraries";
 import type { LibraryModule } from "../../core/libraries";
+import { WITHDRAWABLE } from "../../core/requests/requests";
 import type { MemberRequest, RequestState, Taken } from "../../core/requests/requests";
 import type { RequestHit, RequestSources, RequestTitle } from "../../core/requests/types";
 import { asString, badge, emptyState, escapeHtml, formatDate } from "../html";
@@ -23,6 +24,8 @@ const STATE_BADGES: Readonly<Record<RequestState, readonly [status: string, word
   upcoming: ["upcoming", "not yet released"],
   downloading: ["downloading", "downloading"],
   ready: ["available", "ready"],
+  refused: ["skipped", "refused"],
+  dropped: ["skipped", "no longer looked for"],
 };
 
 /** What stands in place of the button when a title cannot be asked for. */
@@ -36,7 +39,7 @@ function takenBadge(taken: Taken): string {
   return taken === "ready" ? badge("available", "in the library") : badge(...STATE_BADGES[taken]);
 }
 
-function titleCell({ title, year, detail }: RequestTitle, more = ""): string {
+export function titleCell({ title, year, detail }: RequestTitle, more = ""): string {
   const facts = [detail, year === null ? "" : String(year)].filter((fact) => fact !== "").join(" · ");
   return asString(
     <td class="table__break">
@@ -180,26 +183,31 @@ export function searchFailedCard(library: LibraryModule): string {
   );
 }
 
-function withdrawForm({ id, title }: MemberRequest): string {
+/** A decided request is only a line on the list, which can go. */
+function withdrawForm({ id, title, state }: MemberRequest): string {
+  const verb = state === "waiting" ? "Withdraw" : "Remove";
   return asString(
     <form method="post" action="/requests/withdraw">
       <input type="hidden" name="id" value={String(id)} />
-      <button type="submit" class="button button--small" aria-label={`Withdraw ${escapeHtml(title)}`}>
-        Withdraw
+      <button type="submit" class="button button--small" aria-label={`${verb} ${escapeHtml(title)}`}>
+        {verb}
       </button>
     </form>,
   );
 }
 
 function requestRow(request: MemberRequest, timezone: string): string {
-  const { library, state, createdAt } = request;
+  const { library, state, refusal, createdAt } = request;
   return asString(
     <tr>
       {titleCell(request)}
       <td>{libraryFor(library).shortLabel}</td>
-      <td>{badge(...STATE_BADGES[state])}</td>
+      <td class="table__break">
+        {badge(...STATE_BADGES[state])}
+        {state === "refused" && refusal !== "" ? <span class="table__sub">{escapeHtml(refusal)}</span> : undefined}
+      </td>
       <td>{escapeHtml(formatDate(createdAt, timezone))}</td>
-      <td class="table__actions">{state === "waiting" ? withdrawForm(request) : ""}</td>
+      <td class="table__actions">{WITHDRAWABLE.has(state) ? withdrawForm(request) : ""}</td>
     </tr>,
   );
 }
