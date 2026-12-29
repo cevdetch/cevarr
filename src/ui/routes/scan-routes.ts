@@ -1,149 +1,142 @@
 /* eslint-disable import/max-dependencies -- scan routes compose the shared pages */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { AnyElysia, Elysia } from "elysia";
-import type { Database } from "bun:sqlite";
-import type { Logger } from "../../core/logging";
-import type { MetadataProvider } from "../../core/metadata/types";
-import type { ModuleManifest } from "../../core/modules";
 import type { SettingsService } from "../../core/settings";
 import { createLibraryRepository } from "../../core/library/repository";
-import { ScanMatchElsewhereError } from "../../core/library/scan";
+import { ScanMatchError } from "../../core/library/scan/add";
+import { createScanService } from "../../core/library/scan/service";
+import type { ScanDeps } from "../../core/library/scan/service";
+import type { ScanSession } from "../../core/library/scan/store";
 import { redirectWithFlash } from "../flash";
+import { countOf } from "../html";
 import { timezoneOf } from "../layout";
 import { errorPage, formValue, page } from "./responses";
-import { scanPage, scanService, scanSessionPage } from "./scan";
-import { isLibraryModule } from "../../core/libraries";
+import { scanLibraries, scanPage } from "./scan";
+import type { ScanPageOptions } from "./scan";
+import { SCAN_ROWS, scanSessionPage } from "./scan-session";
 
-export interface ScanRoutesDeps {
-  readonly db: Database;
-  readonly logger: Logger;
+export interface ScanRoutesDeps extends ScanPageOptions, Omit<ScanDeps, "library"> {
   readonly settings: SettingsService;
-  readonly metadata: MetadataProvider;
-  readonly modules?: readonly ModuleManifest[];
+}
+
+function sessionPath(sessionId: number): string {
+  return `/scan/${String(sessionId)}`;
 }
 
 export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia {
   const routes = app as Elysia;
+  const { db, logger, metadata, refreshItem } = deps;
+  const library = createLibraryRepository(db);
+  // One for the app, because it knows which scans are at work.
+  const scans = createScanService({ db, library, logger, metadata, refreshItem });
+
+  /** Lets the work go on after the answer; the session page follows it. */
+  function inBackground(sessionId: number, work: Promise<void>): void {
+    // eslint-disable-next-line typescript/no-floating-promises -- a failure is logged here
+    (async (): Promise<void> => {
+      try {
+        await work;
+        logger.info("scan step done", { sessionId });
+      } catch (error) {
+        logger.error("scan step failed", { sessionId, error });
+      }
+    })();
+  }
+
+  function scanError(title: string, message: string, status: number): Response {
+    return errorPage(deps, title, message, status, undefined, "/scan");
+  }
+
+  function withSession(id: string, answer: (session: ScanSession) => Response): Response {
+    const session = scans.getSession(Number(id));
+    return session === null
+      ? scanError("Scan session not found", "That scan session no longer exists.", 404)
+      : answer(session);
+  }
+
+  /** A result of that session, or null. */
+  function resultIn(sessionId: string, resultId: string): ReturnType<typeof scans.findResult> {
+    const result = scans.findResult(Number(resultId));
+    return result?.sessionId === Number(sessionId) ? result : null;
+  }
+
+  const noResult = (): Response => scanError("Scan result not found", "That result no longer exists.", 404);
+
   return routes
     .get("/scan", (): Response =>
       page(deps, scanPage(deps), "Library scan", "/scan", 200, "Match files against TMDB", undefined, "importing"),
     )
     .post("/scan/start", async ({ request }): Promise<Response> => {
       const form = await request.formData();
-      const moduleRaw = formValue(form, "module");
-      const rootFolderIdRaw = formValue(form, "rootFolderId");
-      if (!isLibraryModule(moduleRaw) || rootFolderIdRaw === null || rootFolderIdRaw.trim() === "") {
-        return errorPage(deps, "Scan not started", "Choose a module and a root folder.", 400, undefined, "/scan");
+      const asked = formValue(form, "module");
+      const module = scanLibraries(deps.modules).find((id) => id === asked);
+      const folderId = Number(formValue(form, "rootFolderId") ?? "");
+      if (module === undefined || folderId === 0) {
+        return scanError("Scan not started", "Choose a module and a root folder.", 400);
       }
-      const module = moduleRaw;
-      const rootFolderId = Number(rootFolderIdRaw);
-      const folders = createLibraryRepository(deps.db).findRootFolders(module);
-      if (!folders.some((folder) => folder.id === rootFolderId)) {
-        return errorPage(
-          deps,
-          "Scan not started",
-          "That root folder does not belong to the chosen module.",
-          400,
-          undefined,
-          "/scan",
-        );
+      if (!library.findRootFolders(module).some(({ id }) => id === folderId)) {
+        return scanError("Scan not started", "That root folder does not belong to the chosen module.", 400);
       }
-      try {
-        const sessionId = scanService(deps).startScan({ rootFolderId, module });
-        deps.logger.info("scan started", { sessionId, module });
-        return redirectWithFlash(`/scan/${String(sessionId)}`, {
-          type: "success",
-          message: "Scan session created. Execute it to list candidates.",
+      const monitor = formValue(form, "monitor") !== null;
+      const sessionId = scans.startScan({ rootFolderId: folderId, module, monitor });
+      logger.info("scan started", { sessionId, module });
+      inBackground(sessionId, scans.executeScan(sessionId));
+      return Response.redirect(sessionPath(sessionId), 303);
+    })
+    .get("/scan/:sessionId", ({ params }): Response =>
+      withSession(params.sessionId, (session) => {
+        const { id } = session;
+        const body = scanSessionPage({
+          session,
+          run: scans.running(id),
+          trouble: scans.trouble(id),
+          counts: scans.counts(id),
+          results: scans.listResults(id, SCAN_ROWS),
+          timezone: timezoneOf(deps.settings),
         });
-      } catch (error) {
-        deps.logger.error("scan start failed", { module, rootFolderId, error });
-        return errorPage(
-          deps,
-          "Scan not started",
-          "Scan could not start. Check the root folder and module, then try again.",
-          500,
-          undefined,
-          "/scan",
-        );
+        const crumb = { href: "/scan", label: "Library scan" };
+        return page(deps, body, "Scan session", "/scan", 200, undefined, crumb, "importing");
+      }),
+    )
+    .post("/scan/:sessionId/execute", ({ params }): Response =>
+      withSession(params.sessionId, ({ id }) => {
+        inBackground(id, scans.executeScan(id));
+        return Response.redirect(sessionPath(id), 303);
+      }),
+    )
+    .post("/scan/:sessionId/confirm-sure", ({ params }): Response =>
+      withSession(params.sessionId, ({ id }) => {
+        inBackground(id, scans.confirmSure(id));
+        return Response.redirect(sessionPath(id), 303);
+      }),
+    )
+    .post("/scan/:sessionId/results/:resultId/confirm", async ({ params }): Promise<Response> => {
+      const result = resultIn(params.sessionId, params.resultId);
+      if (result === null) {
+        return noResult();
       }
-    })
-    .get("/scan/:sessionId", ({ params }): Response => {
-      const sessionId = Number(params.sessionId);
-      const service = scanService(deps);
-      const session = service.getSession(sessionId);
-      if (session === null) {
-        return errorPage(
-          deps,
-          "Scan session not found",
-          "That scan session no longer exists.",
-          404,
-          undefined,
-          "/scan",
-        );
-      }
-      const results = service.listResults(sessionId);
-      const body = scanSessionPage(session, results, timezoneOf(deps.settings));
-      const crumb = { href: "/scan", label: "Library scan" };
-      return page(deps, body, "Scan session", "/scan", 200, undefined, crumb, "importing");
-    })
-    .post("/scan/:sessionId/execute", async ({ params }): Promise<Response> => {
-      const sessionId = Number(params.sessionId);
+      const back = sessionPath(result.sessionId);
       try {
-        await scanService(deps).executeScan(sessionId);
+        await scans.confirmResult(result.id);
       } catch (error) {
-        deps.logger.error("scan execution failed", { sessionId, error });
-        return errorPage(
-          deps,
-          "Scan failed",
-          "Scan could not run. Check the root folder and module, then try again.",
-          500,
-          undefined,
-          "/scan",
-        );
-      }
-      deps.logger.info("scan completed", { sessionId });
-      return redirectWithFlash(`/scan/${String(sessionId)}`, {
-        type: "success",
-        message: "Scan completed. Review the remaining matches.",
-      });
-    })
-    .post("/scan/:sessionId/results/:resultId/confirm", ({ params }): Response => {
-      const resultId = Number(params.resultId);
-      const sessionId = Number(params.sessionId);
-      const service = scanService(deps);
-      const results = service.listResults(sessionId);
-      const result = results.find((candidate) => candidate.id === resultId);
-      if (result === undefined) {
-        return errorPage(deps, "Scan result not found", "That result no longer exists.", 404, undefined, "/scan");
-      }
-      try {
-        service.confirmResult({
-          resultId,
-          matchedProviderId: result.matchedProviderId,
-          matchedTitle: result.matchedTitle,
-          matchedYear: result.matchedYear,
-          matchedType: result.matchedType === "movie" ? "movie" : "series",
-        });
-      } catch (error) {
-        if (error instanceof ScanMatchElsewhereError) {
-          return redirectWithFlash(`/scan/${String(sessionId)}`, { type: "error", message: error.message });
+        if (error instanceof ScanMatchError) {
+          return redirectWithFlash(back, { type: "error", message: error.message });
         }
         throw error;
       }
-      deps.logger.info("scan result confirmed", { resultId });
-      return redirectWithFlash(`/scan/${String(sessionId)}`, {
+      logger.info("scan result confirmed", { resultId: result.id });
+      return redirectWithFlash(back, {
         type: "success",
-        message: "Match confirmed.",
+        message: `"${result.matchedTitle}" added with ${countOf(result.fileCount, "file")}.`,
       });
     })
     .post("/scan/:sessionId/results/:resultId/skip", ({ params }): Response => {
-      const sessionId = Number(params.sessionId);
-      const resultId = Number(params.resultId);
-      scanService(deps).skipResult(resultId);
-      deps.logger.info("scan result skipped", { resultId });
-      return redirectWithFlash(`/scan/${String(sessionId)}`, {
-        type: "info",
-        message: "Match skipped.",
-      });
+      const result = resultIn(params.sessionId, params.resultId);
+      if (result === null) {
+        return noResult();
+      }
+      scans.skipResult(result.id);
+      logger.info("scan result skipped", { resultId: result.id });
+      return redirectWithFlash(sessionPath(result.sessionId), { type: "info", message: "Match skipped." });
     });
 }

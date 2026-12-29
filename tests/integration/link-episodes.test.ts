@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createScanService } from "../../src/core/library/scan";
+import { createScanService } from "../../src/core/library/scan/service";
 import { createLogger } from "../../src/core/logging";
 import type { MetadataProvider } from "../../src/core/metadata/types";
 import { createWanted } from "../../src/core/releases/wanted";
@@ -769,13 +769,8 @@ describe("a link made by hand", () => {
     const results = scan.listResults(session);
     expect(results.length).toBeGreaterThan(0);
     for (const result of results) {
-      scan.confirmResult({
-        resultId: result.id,
-        matchedProviderId: result.matchedProviderId,
-        matchedTitle: result.matchedTitle,
-        matchedYear: result.matchedYear,
-        matchedType: "series",
-      });
+      // eslint-disable-next-line no-await-in-loop -- one after another, as on the page
+      await scan.confirmResult(result.id);
     }
 
     expect(app.linked()).toContain(app.pilot);
@@ -806,13 +801,8 @@ async function scanFolder(app: Booted, names: readonly string[], rows: readonly 
   const session = scan.startScan({ rootFolderId: rootFolder.id, module: "tv" });
   await scan.executeScan(session);
   for (const result of scan.listResults(session)) {
-    scan.confirmResult({
-      resultId: result.id,
-      matchedProviderId: result.matchedProviderId,
-      matchedTitle: result.matchedTitle,
-      matchedYear: result.matchedYear,
-      matchedType: "series",
-    });
+    // eslint-disable-next-line no-await-in-loop -- one after another, as on the page
+    await scan.confirmResult(result.id);
   }
 }
 

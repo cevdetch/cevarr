@@ -332,18 +332,6 @@ export function itemPath(module: string, itemId: number): string {
   return `${basePath}/${String(itemId)}`;
 }
 
-/** The library an item found in one belongs to: that one, unless it holds another type of item. */
-export function libraryForFound(found: string, itemType: LibraryItemType): LibraryModule {
-  if (isLibraryModule(found) && LIBRARIES[found].itemType === itemType) {
-    return found;
-  }
-  const module = LIBRARY_MODULES.find((key) => LIBRARIES[key].itemType === itemType);
-  if (module === undefined) {
-    throw new Error(`No library holds ${itemType} items`);
-  }
-  return module;
-}
-
 /** The libraries these modules own, in navigation order; all of them when the modules are not known. */
 export function activeLibraries(
   manifests?: readonly { readonly libraries?: readonly LibraryDefinition[] }[],

@@ -14,6 +14,9 @@ function seriesModule(library: LibraryDefinition): ModuleManifest {
     name: longLabel,
     libraries: [library],
     routes: (context) => tvRoutes(context, id),
+    refreshItem: async (context, itemId): Promise<void> => {
+      await createTvService(context, id).refreshSeriesMetadata(itemId);
+    },
     nav: [{ href: basePath, label: longLabel }],
     jobs: [
       {

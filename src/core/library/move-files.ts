@@ -2,7 +2,7 @@ import { lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync, statSync } fr
 import path from "node:path";
 import { isTemporaryFile } from "../import/executor";
 import { isBelow } from "../media-servers/paths";
-import { isVideoFile } from "./scan";
+import { isVideoFile } from "./scan/files";
 
 /** Which files belong to a series on disk, and moving them by renaming. */
 

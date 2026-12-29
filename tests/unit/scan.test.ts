@@ -6,7 +6,7 @@ import { runMigrations } from "../../src/core/migrations";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { createTestDatabase } from "../fixtures/database";
 import { createLibraryRepository } from "../../src/core/library/repository";
-import { createScanService } from "../../src/core/library/scan";
+import { createScanService } from "../../src/core/library/scan/service";
 import type { MetadataProvider, MovieSearchResult, SeriesSearchResult } from "../../src/core/metadata/types";
 
 const databases: Database[] = [];
@@ -132,6 +132,21 @@ function countMediaFiles(db: Database, itemId: number): number {
   ).c;
 }
 
+function knownEpisode(
+  episodeNumber: number,
+  title: string,
+): {
+  readonly episodeNumber: number;
+  readonly absoluteNumber: null;
+  readonly title: string;
+  readonly airDate: null;
+  readonly overview: string;
+  readonly stillPath: string;
+  readonly monitored: boolean;
+} {
+  return { episodeNumber, absoluteNumber: null, title, airDate: null, overview: "", stillPath: "", monitored: true };
+}
+
 describe("scan service", () => {
   test("movies: matches movies + items + files", async () => {
     const db = freshDb();
@@ -156,7 +171,7 @@ describe("scan service", () => {
     expect(results).toHaveLength(2);
     for (const result of results) {
       expect(result.status).toBe("pending");
-      expect(result.files).toHaveLength(1);
+      expect(result.fileCount).toBe(1);
     }
 
     const matrix = results.find((r) => r.matchedTitle === "The Matrix");
@@ -165,15 +180,9 @@ describe("scan service", () => {
     }
     expect(matrix.matchedYear).toBe(1999);
     expect(matrix.matchedProviderId).toBe("278");
-    expect(matrix.confidence).toBeGreaterThanOrEqual(50);
+    expect(matrix.sure).toBe(true);
 
-    scanService.confirmResult({
-      resultId: matrix.id,
-      matchedProviderId: matrix.matchedProviderId,
-      matchedTitle: matrix.matchedTitle,
-      matchedYear: matrix.matchedYear,
-      matchedType: "movie",
-    });
+    await scanService.confirmResult(matrix.id);
 
     const confirmed = scanService.listResults(sessionId).find((r) => r.id === matrix.id);
     expect(confirmed?.status).toBe("confirmed");
@@ -207,31 +216,18 @@ describe("scan service", () => {
 
     await scanService.executeScan(sessionId);
     const results = scanService.listResults(sessionId);
-    expect(results).toHaveLength(3);
+    expect(results).toHaveLength(1);
     for (const result of results) {
       expect(result.status).toBe("pending");
       expect(result.matchedType).toBe("series");
       expect(result.matchedTitle).toBe("The Show");
       expect(result.matchedProviderId).toBe("1399");
-      expect(result.files).toHaveLength(1);
+      expect(result.fileCount).toBe(3);
     }
-
-    const [firstFile] = results;
-    if (firstFile === undefined) {
-      throw new Error("no results");
-    }
-    expect(firstFile.files[0]?.parsedTitle.includes("S01E01")).toBe(true);
-    expect(firstFile.files[0]?.seasonNumber).toBe(1);
-    expect(firstFile.files[0]?.episodeNumber).toBe(1);
 
     for (const result of results) {
-      scanService.confirmResult({
-        resultId: result.id,
-        matchedProviderId: result.matchedProviderId,
-        matchedTitle: result.matchedTitle,
-        matchedYear: result.matchedYear,
-        matchedType: "series",
-      });
+      // eslint-disable-next-line no-await-in-loop -- one after another
+      await scanService.confirmResult(result.id);
     }
 
     const item = library.findItemByProvider("tmdb", "1399");
@@ -292,17 +288,15 @@ describe("scan service", () => {
           overview: "",
           posterPath: "",
           monitored: true,
-          episodes: [
-            {
-              episodeNumber: 1,
-              absoluteNumber: null,
-              title: "Pilot",
-              airDate: null,
-              overview: "",
-              stillPath: "",
-              monitored: true,
-            },
-          ],
+          episodes: [knownEpisode(1, "Pilot"), knownEpisode(2, "Episode Two")],
+        },
+        {
+          seasonNumber: 2,
+          title: "Season Two",
+          overview: "",
+          posterPath: "",
+          monitored: true,
+          episodes: [knownEpisode(1, "Season Premiere")],
         },
       ],
     });
@@ -314,13 +308,8 @@ describe("scan service", () => {
     const sessionId = scanService.startScan({ rootFolderId: rootFolder.id, module: "tv" });
     await scanService.executeScan(sessionId);
     for (const result of scanService.listResults(sessionId)) {
-      scanService.confirmResult({
-        resultId: result.id,
-        matchedProviderId: result.matchedProviderId,
-        matchedTitle: result.matchedTitle,
-        matchedYear: result.matchedYear,
-        matchedType: "series",
-      });
+      // eslint-disable-next-line no-await-in-loop -- one after another
+      await scanService.confirmResult(result.id);
     }
 
     const item = library.findItemById(itemId);
@@ -349,13 +338,8 @@ describe("scan service", () => {
       const sessionId = scan.startScan({ rootFolderId: rootFolder.id, module: "tv" });
       await scan.executeScan(sessionId);
       for (const result of scan.listResults(sessionId)) {
-        scan.confirmResult({
-          resultId: result.id,
-          matchedProviderId: result.matchedProviderId,
-          matchedTitle: result.matchedTitle,
-          matchedYear: result.matchedYear,
-          matchedType: "series",
-        });
+        // eslint-disable-next-line no-await-in-loop -- one after another
+        await scan.confirmResult(result.id);
       }
     };
     const links = (): readonly unknown[] =>
@@ -413,13 +397,7 @@ describe("scan service", () => {
       throw new Error("no results");
     }
 
-    scanService.confirmResult({
-      resultId: matrix.id,
-      matchedProviderId: matrix.matchedProviderId,
-      matchedTitle: matrix.matchedTitle,
-      matchedYear: matrix.matchedYear,
-      matchedType: "movie",
-    });
+    await scanService.confirmResult(matrix.id);
 
     const sessionId2 = scanService.startScan({ rootFolderId: rootFolder.id, module: "movies" });
     await scanService.executeScan(sessionId2);
@@ -452,23 +430,16 @@ describe("scan service", () => {
         return { sessionId, results: scanService.listResults(sessionId) };
       }),
     );
-    const confirm = (result: ReturnType<typeof scanService.listResults>[number] | undefined): void => {
-      scanService.confirmResult({
-        resultId: result?.id ?? 0,
-        matchedProviderId: "1399",
-        matchedTitle: "The Show",
-        matchedYear: 2011,
-        matchedType: "series",
-      });
+    const confirm = async (result: ReturnType<typeof scanService.listResults>[number] | undefined): Promise<void> => {
+      await scanService.confirmResult(result?.id ?? 0);
     };
-    confirm(tv?.results[0]);
+    await confirm(tv?.results[0]);
     const item = library.findItemByProvider("tmdb", "1399");
     const files = countMediaFiles(db, item?.id ?? 0);
     expect(files).toBeGreaterThan(0);
 
-    expect(() => {
-      confirm(anime?.results[0]);
-    }).toThrow('"The Show" is already in TV');
+    expect(anime?.results[0]?.sure).toBe(true);
+    await expect(confirm(anime?.results[0])).rejects.toThrow('"The Show" is already in TV');
 
     expect(library.findItemByProvider("tmdb", "1399")).toEqual(item);
     expect(countMediaFiles(db, item?.id ?? 0)).toBe(files);
@@ -521,7 +492,7 @@ describe("scan service", () => {
     const [first] = scanService.listResults(sessionId);
     expect(first).toBeDefined();
     expect(first?.matchedTitle).toBe("");
-    expect(first?.confidence).toBe(50);
+    expect(first?.sure).toBe(false);
     expect(first?.status).toBe("pending");
 
     rmSync(root, { recursive: true, force: true });

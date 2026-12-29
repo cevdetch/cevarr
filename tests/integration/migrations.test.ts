@@ -84,14 +84,15 @@ describe("runMigrations", () => {
       "core:27:size_limits",
       "core:28:anime_quality_profile",
       "core:29:group_and_dual_audio_preferences",
+      "core:30:large_scans",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(29);
+    expect(firstRun).toHaveLength(30);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(29);
+    expect(migrationCount(db)).toBe(30);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);

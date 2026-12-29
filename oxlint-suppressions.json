@@ -134,17 +134,6 @@
       "count": 1
     }
   },
-  "src/core/library/scan.ts": {
-    "complexity": {
-      "count": 2
-    },
-    "max-lines": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 3
-    }
-  },
   "src/core/media-servers/service.ts": {
     "max-lines-per-function": {
       "count": 1
