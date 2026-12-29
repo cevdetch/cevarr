@@ -318,7 +318,13 @@ test("imports of both libraries reach Audiobookshelf", async () => {
     settings.set(keys.baseUrl, server.url);
     settings.set(keys.apiKey, "header.payload.signature");
     const logger = createLogger({ level: "error", sink: discardLogLine });
-    const servers = createMediaServers({ db: t.db, logger, settings, bus: events });
+    const servers = createMediaServers({
+      db: t.db,
+      logger,
+      settings,
+      bus: events,
+      modules: ["movies", "tv", "music", "books"],
+    });
     return servers;
   });
 

@@ -187,14 +187,13 @@ describe("bun run start", () => {
     expect(mapping).toEqual([['[{"remote":"/downloads","local":"/media"}]']]);
   }, 20_000);
 
-  test("runs only what the Compose file starts and CEVARR_MODULES names", async () => {
+  test("runs the modules COMPOSE_PROFILES names and warns of a server without one", async () => {
     const dataDir = path.join(tempDir(), "data");
     writeConfig(dataDir, { modules: ["movies"] });
     const port = randomPort();
     const proc = startServer(dataDir, port, {
       CEVARR_DOWNLOAD_CLIENT_BASE_URL: "http://127.0.0.1:1",
-      CEVARR_MODULES: "music",
-      COMPOSE_PROFILES: "jackett,navidrome",
+      COMPOSE_PROFILES: "music,jackett,audiobookshelf",
     });
 
     try {
@@ -215,6 +214,45 @@ describe("bun run start", () => {
       };
       expect(await open("/music")).toBe(200);
       expect(await open("/movies")).toBe(404);
+      const output = await stopServer(proc);
+      expect(output).toContain("no active module uses");
+    } finally {
+      if (proc.exitCode === null) {
+        proc.kill("SIGKILL");
+      }
+    }
+
+    const db = new Database(path.join(dataDir, "cevarr.db"));
+    const clients = db.query("SELECT name FROM download_clients").values();
+    db.close();
+    // The music profile starts qBittorrent too.
+    expect(clients).toEqual([["qBittorrent"]]);
+  }, 20_000);
+
+  test("suggests the Compose line for the modules chosen in setup", async () => {
+    const dataDir = path.join(tempDir(), "data");
+    const port = randomPort();
+    const proc = startServer(dataDir, port, {
+      CEVARR_DOWNLOAD_CLIENT_BASE_URL: "http://127.0.0.1:1",
+      COMPOSE_PROFILES: "jackett,audiobookshelf",
+    });
+
+    try {
+      await waitForHealth(port);
+      const passphrase = "correct-horse";
+      const setup = await fetch(`http://127.0.0.1:${port}/setup`, {
+        method: "POST",
+        redirect: "manual",
+        body: new URLSearchParams({ username: "admin", password: passphrase, modules: "music" }),
+      });
+      const cookie = setup.headers
+        .getSetCookie()
+        .map((value) => value.split(";", 1)[0])
+        .join("; ");
+      const done = await fetch(`http://127.0.0.1:${port}/setup/complete`, {
+        headers: { cookie },
+      });
+      expect(await done.text()).toContain("COMPOSE_PROFILES=music,jackett,navidrome<");
       await stopServer(proc);
     } finally {
       if (proc.exitCode === null) {

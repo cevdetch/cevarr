@@ -14,6 +14,7 @@ import type { LogFields, Logger } from "./core";
 import { createBackups, migrateSafely } from "./core/backups";
 import { applyRestore } from "./core/restore";
 import { createCevarrApp } from "./create-app";
+import { ALL_MODULES } from "./modules";
 import { stopSubtitles } from "./modules/subtitles";
 import { runResetPassword } from "./reset-password";
 
@@ -49,7 +50,7 @@ function fatal(logger: Logger, message: string, fields: LogFields): void {
 function run(): void {
   let config: ReturnType<typeof loadConfig>;
   try {
-    config = loadConfig();
+    config = loadConfig({ moduleIds: ALL_MODULES.map(({ id }) => id) });
   } catch (error) {
     fatal(createLogger({ level: "error" }), "invalid configuration", { error });
     return;
@@ -72,7 +73,7 @@ function run(): void {
     const restored = applyRestore(config);
     if (restored !== null) {
       logger.info("backup restored", { previous: restored.previous });
-      config = loadConfig();
+      config = loadConfig({ moduleIds: ALL_MODULES.map(({ id }) => id) });
     }
   } catch (error) {
     fatal(logger, "failed to restore the backup", { error });

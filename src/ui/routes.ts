@@ -39,8 +39,9 @@ export interface ShellRoutesDeps {
   readonly metadata: Parameters<typeof createScanService>[0]["metadata"];
   readonly nav?: readonly NavEntry[];
   readonly modules?: readonly ModuleManifest[];
-  /** CEVARR_MODULES chose the modules. */
-  readonly modulesFixed?: boolean;
+  /** The variable that chose the modules. */
+  readonly modulesSetBy?: string | null;
+  readonly suggestedProfiles?: () => readonly string[] | null;
   readonly jobs?: JobsBridge;
   readonly backups?: Backups;
   readonly restore?: Restore;

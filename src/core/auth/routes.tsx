@@ -8,6 +8,7 @@ import type { TrustedProxies } from "./client-address";
 import { MIN_PASSWORD_LENGTH } from "./passwords";
 import { loginRateLimiter } from "./rate-limiter";
 import { parseSessionId, setSessionCookies } from "./sessions";
+import { composeLineNote } from "../../ui/compose-line";
 import { authPage } from "../../ui/layout";
 import { asString, escapeHtml } from "../../ui/html";
 
@@ -19,8 +20,10 @@ export interface AuthRoutesDeps {
   readonly trustedProxies?: TrustedProxies;
   readonly availableModules: readonly { readonly id: string; readonly name: string }[];
   readonly currentModules: () => readonly string[];
-  /** The environment chose the modules, so setup only shows them. */
-  readonly modulesFixed?: boolean;
+  /** The variable that chose the modules; setup then only shows them. */
+  readonly modulesSetBy?: string | null;
+  /** The COMPOSE_PROFILES that fit the modules chosen in setup; null when there is no need. */
+  readonly suggestedProfiles?: () => readonly string[] | null;
   readonly writeModules: (modules: readonly string[]) => void;
   readonly setupRequired: () => boolean;
   readonly createAdmin: (
@@ -44,7 +47,8 @@ function formValue(form: { readonly get: (name: string) => unknown }, name: stri
 }
 
 function moduleSelection(deps: AuthRoutesDeps, selected: readonly string[]): string {
-  if (deps.modulesFixed === true) {
+  const setBy = deps.modulesSetBy ?? null;
+  if (setBy !== null) {
     const names = deps.availableModules
       .filter((module) => selected.includes(module.id))
       .map((module) => module.name);
@@ -53,7 +57,7 @@ function moduleSelection(deps: AuthRoutesDeps, selected: readonly string[]): str
         <p class="form__label">Modules</p>
         <p>{escapeHtml(names.join(", "))}</p>
         <p class="form__hint">
-          Chosen with <code>CEVARR_MODULES</code>. Queue, history and settings are always available.
+          Chosen with <code>{setBy}</code>. Queue, history and settings are always available.
         </p>
       </div>,
     );
@@ -222,7 +226,8 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
       const username = formValue(form, "username").trim();
       const password = formValue(form, "password");
       const availableIds = new Set(deps.availableModules.map((module) => module.id));
-      const chosen = deps.modulesFixed === true ? deps.currentModules() : form.getAll("modules");
+      const fixed = (deps.modulesSetBy ?? null) !== null;
+      const chosen = fixed ? deps.currentModules() : form.getAll("modules");
       const selected = chosen
         .filter((value): value is string => typeof value === "string")
         .filter((value) => availableIds.has(value));
@@ -304,6 +309,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
       if (deps.setupRequired()) {
         return redirectTo("/setup");
       }
+      const profiles = deps.suggestedProfiles?.() ?? null;
       return authPage({
         title: "Admin created",
         kicker: "Setup complete",
@@ -314,6 +320,12 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
               The admin account is ready. One last thing before the dashboard:
             </p>
             {recoveryNote(deps.databasePath, "Back up this file now.")}
+            {profiles === null ? undefined : (
+              <div class="auth__note mt-4">
+                <p class="auth__note__title">Services for your modules</p>
+                {composeLineNote(profiles)}
+              </div>
+            )}
             <div class="form__actions mt-4">
               <a class="button button--primary" href="/">
                 Open the dashboard

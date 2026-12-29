@@ -31,7 +31,10 @@ interface Harness {
 }
 
 /** Both servers, with Jellyfin connected to one that never answers a scan. */
-function boot(): Harness {
+function boot(
+  modules: readonly string[] = ["movies", "books"],
+  composeProfiles: readonly string[] | null = null,
+): Harness {
   const requests: string[] = [];
   const server = Bun.serve({
     port: 0,
@@ -48,13 +51,13 @@ function boot(): Harness {
   settings.set(KEYS.baseUrl, `http://127.0.0.1:${String(server.port)}`);
   settings.set(KEYS.apiKey, "test-key");
   const bus = createEventBus();
-  const servers = createMediaServers({ db, settings, logger, bus });
+  const servers = createMediaServers({ db, settings, logger, bus, modules });
   cleanups.push(servers.stop);
   const [jellyfin] = servers.list;
   if (jellyfin === undefined) {
     throw new Error("expected Jellyfin first");
   }
-  const app = mediaServerRoutes({ settings }, servers.list);
+  const app = mediaServerRoutes({ settings, composeProfiles }, servers.list);
   return {
     settings,
     publish: bus.publish,
@@ -125,6 +128,36 @@ describe("the switch of a media server", () => {
     expect(html).toContain("/media-servers/jellyfin/scan");
     expect(html).not.toContain("/media-servers/audiobookshelf/enabled");
     expect(html).not.toContain("/media-servers/audiobookshelf/scan");
+  });
+});
+
+describe("the servers on the page", () => {
+  test("are those that show an active module", async () => {
+    const { send } = boot(["music"]);
+
+    const page = await send("/media-servers");
+    const html = await page.text();
+    const tried = await send("/media-servers/audiobookshelf/test", {});
+
+    expect(html).toContain('id="jellyfin"');
+    expect(html).not.toContain('id="audiobookshelf"');
+    expect(tried.status).toBe(404);
+  });
+
+  test("have their address filled in when Compose starts them", async () => {
+    const started = boot(["movies", "books"], ["movies", "books", "jellyfin"]);
+    const elsewhere = boot();
+
+    const [startedPage, elsewherePage] = await Promise.all([
+      started.send("/media-servers"),
+      elsewhere.send("/media-servers"),
+    ]);
+    const html = await startedPage.text();
+
+    // Jellyfin keeps the address that is saved.
+    expect(html).not.toContain('value="http://jellyfin:8096"');
+    expect(html).toContain('value="http://audiobookshelf"');
+    await expect(elsewherePage.text()).resolves.not.toContain('value="http://audiobookshelf"');
   });
 });
 

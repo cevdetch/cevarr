@@ -3,6 +3,8 @@ import type { AnyElysia } from "elysia";
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { composeStarts, idleServers, profilesFor } from "./core/compose";
+import { readModules } from "./core/config";
 import { readCoreSettings } from "./core/core-settings";
 import {
   createApp,
@@ -126,13 +128,27 @@ function pathMappingFromEnv(
   return [{ remote, local }];
 }
 
-/**
- * Whether the Compose file starts a service. It hands its profiles over; without
- * them Cevarr runs some other way, and what the environment names is there.
- */
-function composeStarts(service: string): boolean {
-  const profiles = Bun.env.COMPOSE_PROFILES?.split(",").map((profile) => profile.trim());
-  return profiles === undefined || profiles.includes(service) || profiles.includes("*");
+/** The profiles worth suggesting, read anew because setup writes the modules; null when none are. */
+function suggestedProfiles(config: AppConfig): readonly string[] | null {
+  const { composeProfiles, modulesSetBy, configPath } = config;
+  const modules = readModules(configPath).filter((id) => !FORMER_MODULE_IDS.includes(id));
+  return composeProfiles === null || modulesSetBy !== null || modules.length === 0
+    ? null
+    : profilesFor(modules, composeProfiles);
+}
+
+/** The media servers for the active modules, with a warning about any started for nothing. */
+function mediaServersFor(
+  options: Parameters<typeof createMediaServers>[0],
+  config: AppConfig,
+): ReturnType<typeof createMediaServers> {
+  const idle = idleServers(options.modules, config.composeProfiles ?? []);
+  if (idle.length > 0) {
+    options.logger.warn("COMPOSE_PROFILES starts media servers that no active module uses", {
+      services: idle,
+    });
+  }
+  return createMediaServers(options);
 }
 
 export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
@@ -143,7 +159,9 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   const activeIds =
     config.modules.length === 0 && !existsSync(config.configPath)
       ? ALL_MODULES.map((manifest) => manifest.id)
-      : config.modules.filter((id) => config.modulesFixed || !FORMER_MODULE_IDS.includes(id));
+      : config.modules.filter(
+          (id) => config.modulesSetBy !== null || !FORMER_MODULE_IDS.includes(id),
+        );
   const appSettings = [...APP_SETTINGS, ...MEDIA_SERVER_SETTINGS];
   const registry = createModuleRegistry({
     manifests: ALL_MODULES,
@@ -177,7 +195,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   if (
     clientBaseUrl !== undefined &&
     clientBaseUrl !== "" &&
-    composeStarts("qbittorrent") &&
+    (config.composeProfiles === null || composeStarts(config.composeProfiles, "qbittorrent")) &&
     downloads.listDownloadClients().length === 0
   ) {
     const categoryMap = LIBRARY_MODULES.map((module) => {
@@ -270,7 +288,8 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
         name: manifest.name,
       })),
       currentModules: () => config.modules,
-      modulesFixed: config.modulesFixed,
+      modulesSetBy: config.modulesSetBy,
+      suggestedProfiles: () => suggestedProfiles(config),
       writeModules: (modules) => {
         writeModules(config.configPath, modules);
       },
@@ -331,7 +350,10 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   if (existsSync(config.configPath)) {
     adoptFormerModules(settings, config.savedModules);
   }
-  const mediaServers = createMediaServers({ db, settings, logger, bus: eventBus });
+  const mediaServers = mediaServersFor(
+    { db, settings, logger, bus: eventBus, modules: activeIds },
+    config,
+  );
 
   const scheduler = createScheduler({ db, logger });
   for (const job of [...registry.jobs, ...CORE_JOBS]) {
@@ -348,7 +370,8 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       metadata,
       nav: registry.nav,
       modules: registry.modules,
-      modulesFixed: config.modulesFixed,
+      modulesSetBy: config.modulesSetBy,
+      suggestedProfiles: () => suggestedProfiles(config),
       search: moduleContext,
       backups: createBackups({ db, config }),
       restore: createRestore({ db, config, moduleIds }),
@@ -368,7 +391,9 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     }),
   );
 
-  app.use(mediaServerRoutes({ settings }, mediaServers.list));
+  app.use(
+    mediaServerRoutes({ settings, composeProfiles: config.composeProfiles }, mediaServers.list),
+  );
 
   for (const manifest of registry.modules) {
     app.use(manifest.routes(moduleContext));
