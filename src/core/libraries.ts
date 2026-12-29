@@ -40,6 +40,8 @@ export interface LibraryDefinition {
   readonly wantedAs: WantedAs;
   /** Releases may number episodes straight through, seasons aside. */
   readonly absoluteNumbers: boolean;
+  /** Releases may go by the original title in Latin letters, whatever the profile asks for. */
+  readonly originalTitles: boolean;
   /**
    * Torznab categories a search asks for. Jackett leaves out the sites that have none
    * of them. All include 8000, "Other": many sites file part of their releases there.
@@ -67,6 +69,7 @@ const movies: LibraryDefinition = Object.freeze({
   media: "video",
   wantedAs: "item",
   absoluteNumbers: false,
+  originalTitles: false,
   // 5070: animated films are often filed under anime, which is a kind of TV.
   searchCategories: ["2000", "5070", "8000"],
   basePath: "/movies",
@@ -108,6 +111,7 @@ const tv: LibraryDefinition = Object.freeze({
   media: "video",
   wantedAs: "episodes",
   absoluteNumbers: false,
+  originalTitles: false,
   searchCategories: ["5000", "8000"],
   basePath: "/tv",
   downloadCategory: "tv",
@@ -144,6 +148,7 @@ const anime: LibraryDefinition = Object.freeze({
   media: "video",
   wantedAs: "episodes",
   absoluteNumbers: true,
+  originalTitles: true,
   searchCategories: ["5070", "8000"],
   basePath: "/anime",
   downloadCategory: "anime",
@@ -183,6 +188,7 @@ const music: LibraryDefinition = Object.freeze({
   media: "audio",
   wantedAs: "item",
   absoluteNumbers: false,
+  originalTitles: false,
   searchCategories: ["3000", "8000"],
   basePath: "/music",
   downloadCategory: "music",
@@ -219,6 +225,7 @@ const ebooks: LibraryDefinition = Object.freeze({
   media: "text",
   wantedAs: "item",
   absoluteNumbers: false,
+  originalTitles: false,
   // Indexers file ebooks and audiobooks under one another's categories.
   searchCategories: ["3030", "7000", "7020", "8000"],
   basePath: "/ebooks",
@@ -257,6 +264,7 @@ const audiobooks: LibraryDefinition = Object.freeze({
   media: "speech",
   wantedAs: "item",
   absoluteNumbers: false,
+  originalTitles: false,
   // Indexers file ebooks and audiobooks under one another's categories.
   searchCategories: ["3030", "7000", "7020", "8000"],
   basePath: "/audiobooks",
