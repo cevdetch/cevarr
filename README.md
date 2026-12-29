@@ -96,7 +96,7 @@ The line names two things:
 - Changing the modules in the line changes what Cevarr runs. A module left out disappears from Cevarr, and its data stays for when it comes back.
 - To run Cevarr with modules but without the services they bring, such as a qBittorrent you have already, name only services in `COMPOSE_PROFILES` and put the modules in `CEVARR_MODULES`. Subtitles for videos you already have, like Bazarr: `COMPOSE_PROFILES=jellyfin` and `CEVARR_MODULES=movies,tv,subtitles`. Subtitles need the movie, TV or anime module, and a library scan takes in the videos.
 - Add the libraries `/media/movies`, `/media/tv`, `/media/anime` and `/media/albums` in Jellyfin, Emby or Plex, for the modules you run.
-- Anime is off until you choose it. It has its own folder, download category and quality profile, and a series is in TV or in Anime, never in both. Before an existing stack is updated, create `~/cevarr/downloads/anime`, since the media servers mount it.
+- Anime is off until you choose it. It has its own folder, download category and quality profile, and a series is in TV or in Anime, never in both. Its page moves it from one to the other with its files, as long as both folders are on one filesystem. Before an existing stack is updated, create `~/cevarr/downloads/anime`, since the media servers mount it.
 - Navidrome has its folder already, so there is no library to add.
 - Plex needs a token from https://plex.tv/claim on its first start. It lasts four minutes: add `PLEX_CLAIM=` with the token to `.env` right before starting, and remove it afterwards.
 - A service taken off the list keeps running until you stop it, for example with `docker compose stop jackett`.

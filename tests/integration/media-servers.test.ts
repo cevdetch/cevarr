@@ -145,6 +145,14 @@ describe("a change", () => {
   });
 });
 
+test("a move to another library is sent to the servers", () => {
+  const { publish, jellyfin } = boot();
+
+  publish("media.moved", { itemId: 1, files: [{ from: "/media/movies/A/A.mkv", to: "/media/more/A/A.mkv" }] });
+
+  expect(jellyfin.status().pending).toBeTrue();
+});
+
 describe("the servers on the page", () => {
   test("are those that show an active module", async () => {
     const { send } = boot(["music"]);

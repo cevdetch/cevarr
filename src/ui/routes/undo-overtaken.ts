@@ -4,6 +4,7 @@ import { undoRefusal } from "../../core/downloads/undo-rule";
 import type { DownloadRepository } from "../../core/downloads/types";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { createLibraryRepository } from "../../core/library/repository";
+import { moveUndoRefusal } from "../../core/library/move";
 import { createReleasesRepository } from "../../core/releases";
 import type {
   UndoDownloadPayload,
@@ -76,6 +77,9 @@ export function isOvertaken(db: Database): (snapshot: UndoSnapshot) => boolean {
     }
     if (snapshot.kind === "fileLink") {
       return fileLinkRefusal(db, snapshot) !== null;
+    }
+    if (snapshot.kind === "move") {
+      return moveUndoRefusal(db, snapshot) !== null;
     }
     if (snapshot.kind === "enabled") {
       return enabledRefusal(db, snapshot) !== null;

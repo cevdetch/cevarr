@@ -117,6 +117,21 @@ export interface UndoFileLinkPayload {
   readonly beforeByHand: boolean;
 }
 
+/** A series moved to another library with its files. */
+export interface UndoMovePayload {
+  readonly kind: "move";
+  readonly title: string;
+  readonly itemId: number;
+  /** Tells the series apart, since a row id can be used again. */
+  readonly providerId: string;
+  readonly from: LibraryModule;
+  readonly to: LibraryModule;
+  readonly rootFolderId: number | null;
+  readonly qualityProfileId: number | null;
+  /** Where each moved file was, by the path it has now. */
+  readonly places: ReadonlyMap<string, string>;
+}
+
 export type UndoSnapshot =
   | UndoItemPayload
   | UndoIndexerPayload
@@ -128,6 +143,7 @@ export type UndoSnapshot =
   | UndoBlocklistPayload
   | UndoDownloadPayload
   | UndoFileLinkPayload
+  | UndoMovePayload
   | UndoEnabledPayload;
 
 interface StoredSnapshot {
@@ -230,7 +246,8 @@ function snapshotTitle(snapshot: UndoSnapshot): string {
     case "download": {
       return snapshot.releaseTitle;
     }
-    case "fileLink": {
+    case "fileLink":
+    case "move": {
       return snapshot.title;
     }
     case "enabled": {

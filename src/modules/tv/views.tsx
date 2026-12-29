@@ -752,6 +752,8 @@ export function seriesDetailPage(options: {
   readonly clientNames?: Readonly<Record<string, string>>;
   /** Set while the subtitles module is active. */
   readonly subtitles?: boolean;
+  /** The libraries the series can move to. */
+  readonly moveTo: readonly LibraryModule[];
   readonly timezone: string;
   /** A season to show open whatever its state. */
   readonly openSeasonId?: number;
@@ -851,6 +853,13 @@ export function seriesDetailPage(options: {
             <a href={`${href}/edit`} class="button">
               Edit
             </a>
+            {options.moveTo.map((module) =>
+              asString(
+                <a href={`${href}/move/${module}`} class="button">
+                  Move to {libraryFor(module).longLabel}
+                </a>,
+              ),
+            )}
             <span class="detail__actions--divider" aria-hidden="true"></span>
             <a href={`${href}/delete`} class="button button--danger-ghost">
               Delete

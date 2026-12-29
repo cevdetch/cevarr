@@ -38,6 +38,7 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = {
   release_unblocked: "Release unblocked",
   file_linked: "File linked",
   file_unlinked: "File unlinked",
+  moved: "Moved",
   removed: "Removed from queue",
   undone: "Undone",
 };
@@ -96,6 +97,14 @@ export function historyDetails(
       } else {
         summary.push(`Changed ${fileName} from ${previous} to ${to ?? "no episode"}`);
       }
+      break;
+    }
+    case "moved": {
+      const files = Number(data.files ?? 0);
+      const carried = files === 0 ? "" : ` with ${String(files)} ${files === 1 ? "file" : "files"}`;
+      summary.push(
+        `Moved from ${dataString(data, "from") ?? "a library"} to ${dataString(data, "to") ?? "another"}${carried}`,
+      );
       break;
     }
     case "removed": {

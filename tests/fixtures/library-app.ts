@@ -74,6 +74,7 @@ export interface LibraryApp {
   readonly db: Database;
   readonly settings: ReturnType<typeof createSettingsService>;
   readonly library: LibraryRepository;
+  readonly releases: ReturnType<typeof createReleasesRepository>;
   readonly downloads: ReturnType<typeof createDownloadRepository>;
   readonly indexers: ReturnType<typeof createIndexerRegistry>;
   readonly downloadsService: ReturnType<typeof createDownloadService>;

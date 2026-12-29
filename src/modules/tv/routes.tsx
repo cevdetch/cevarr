@@ -20,6 +20,7 @@ import type { AnyElysia } from "elysia";
 import { seriesSearchScope } from "./search-scope";
 import { createTvService } from "./service";
 import { linkRoutes } from "./link-routes";
+import { moveRoutes, moveTargets } from "./move-routes";
 import {
   addErrorPage,
   seasonMonitoredField,
@@ -475,6 +476,7 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
         error: null,
         clientNames: downloadClientNames(context.downloads, itemId),
         subtitles: hasModulePage(context.settings, "/subtitles"),
+        moveTo: moveTargets(context.settings, module),
         timezone,
         openSeasonId: Number(new URL(request.url).searchParams.get("season")),
       });
@@ -514,5 +516,6 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
     .use(searchAndGrabPages(context, module, { scope }))
     .use(itemPages(context, module, { grab: service.grabSeries, scope }))
     .use(importPages(context, module))
-    .use(linkRoutes(context, module));
+    .use(linkRoutes(context, module))
+    .use(moveRoutes(context, module));
 }

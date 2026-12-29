@@ -1025,7 +1025,7 @@
   .card > p + p,
   .card > p + .form,
   .card > .table,
-  .card > .form + .table {
+  .card > .form + :is(.table, .table-wrap) {
     margin-top: var(--space-4);
   }
 

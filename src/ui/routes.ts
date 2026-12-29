@@ -7,7 +7,7 @@ import type { Backups } from "../core/backups";
 import type { Restore } from "../core/restore";
 import { readCoreSettings } from "../core/core-settings";
 import type { Logger } from "../core/logging";
-import type { ModuleManifest, NavEntry } from "../core/modules";
+import type { ModuleManifest, NavEntry, PublishEvent } from "../core/modules";
 import type { SearchAndGrabDeps } from "../core/search-and-grab";
 import type { SettingsService } from "../core/settings";
 import type { createScanService } from "../core/library/scan";
@@ -42,6 +42,7 @@ export interface ShellRoutesDeps {
   /** The variable that chose the modules. */
   readonly modulesSetBy?: string | null;
   readonly suggestedProfiles?: () => readonly string[] | null;
+  readonly publish?: PublishEvent;
   readonly jobs?: JobsBridge;
   readonly backups?: Backups;
   readonly restore?: Restore;

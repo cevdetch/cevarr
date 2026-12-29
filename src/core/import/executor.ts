@@ -313,8 +313,12 @@ function ownerOf(downloads: DownloadRepository, item: number, download: number):
 function assertStillWanted(options: ExecutePlanOptions): void {
   const { downloads, library, item, downloadId } = options;
   const status = downloads.findDownload(downloadId)?.status;
-  if (status === undefined || status === "deleted" || library.findItemById(item.id) === null) {
+  const current = library.findItemById(item.id);
+  if (status === undefined || status === "deleted" || current === null) {
     throw new Error(`Download ${String(downloadId)} was removed during its import`);
+  }
+  if (current.module !== item.module) {
+    throw new Error(`"${item.title}" was moved to another library during the import. Import it again.`);
   }
 }
 

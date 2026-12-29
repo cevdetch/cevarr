@@ -85,6 +85,12 @@ export function createMediaServers(options: {
     },
   });
   bus.subscribe({
+    event: "media.moved",
+    handler: ({ files }) => {
+      tell(() => files.flatMap(({ from, to }) => [from, to]));
+    },
+  });
+  bus.subscribe({
     event: "subtitles.changed",
     handler: ({ paths }) => {
       tell(() => paths, true);

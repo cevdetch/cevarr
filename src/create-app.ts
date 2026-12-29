@@ -370,6 +370,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       modulesSetBy: config.modulesSetBy,
       suggestedProfiles: () => suggestedProfiles(config),
       search: moduleContext,
+      publish: eventBus.publish,
       backups: createBackups({ db, config }),
       restore: createRestore({ db, config, moduleIds }),
       jobs: {

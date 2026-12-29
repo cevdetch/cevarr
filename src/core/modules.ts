@@ -65,6 +65,11 @@ export interface AppEvents {
     readonly itemId: number;
     readonly paths: readonly string[];
   };
+  /** Library files got another path, each with everything that is known of it. */
+  readonly "media.moved": {
+    readonly itemId: number;
+    readonly files: readonly { readonly from: string; readonly to: string }[];
+  };
   /** Subtitle files were written beside videos or removed. */
   readonly "subtitles.changed": {
     readonly itemId: number;
