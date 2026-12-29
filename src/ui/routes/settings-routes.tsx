@@ -49,6 +49,7 @@ import {
 } from "./settings";
 import type { JobsBridge, SectionId } from "./settings";
 import { readAudioLanguages } from "./audio-languages";
+import { readVideoPreferences } from "./video-preferences";
 import { profileEditor } from "./profile-editor";
 import { ladderValues, moveQuality, readLadder, storedLadder } from "./quality-ladder";
 import { unmonitorTargets } from "../unmonitor-wanted";
@@ -232,6 +233,7 @@ function submitProfile(
     name: formValue(form, "name") ?? "",
     ladder: read.ladder,
     languages: readAudioLanguages(form, profile),
+    preferences: readVideoPreferences(form, profile),
     scores: new Map(
       formats.map((format) => [
         format.id,
@@ -304,6 +306,7 @@ function submitProfile(
     ...values,
     ...(sameDelays ? {} : { qualityDelays }),
     languages: draft.languages,
+    ...draft.preferences,
   });
   repository.setProfileFormatScores(
     profile.id,
@@ -894,6 +897,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
           name: profile.name,
           ladder: storedLadder(profile),
           languages: profile.languages,
+          preferences: profile,
           scores: new Map(
             profile.formatScores.map((entry) => [entry.formatId, String(entry.score)]),
           ),

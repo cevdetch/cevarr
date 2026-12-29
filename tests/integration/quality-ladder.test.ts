@@ -599,6 +599,34 @@ describe("editing the audio languages of a quality profile", () => {
   });
 });
 
+describe("editing the HDR and codec preferences of a quality profile", () => {
+  test("are kept in order, and can be emptied", async () => {
+    const app = boot();
+    const { id, name } = app.profile("Movie Standard");
+    const fields = formFields(await app.open(id)).filter(([key]) => !key.includes("Preference_"));
+    await app.save(id, [
+      ...fields,
+      ["hdrPreference_0", "HDR10"],
+      ["hdrPreference_1", "Smell-O-Vision"],
+      ["codecPreference_0", "AV1"],
+      ["codecPreference_1", "HEVC"],
+    ]);
+    expect(app.profile(name)).toMatchObject({
+      hdrPreference: ["HDR10"],
+      codecPreference: ["AV1", "HEVC"],
+    });
+    await app.save(id, fields);
+    expect(app.profile(name).codecPreference).toEqual(["AV1", "HEVC"]);
+    await app.save(id, [...fields, ["hdrPreference_0", ""], ["codecPreference_0", ""]]);
+    expect(app.profile(name)).toMatchObject({ hdrPreference: [], codecPreference: [] });
+  });
+
+  test("are not offered for music", async () => {
+    const app = boot();
+    expect(await app.open(app.profile("MP3").id)).not.toContain("Preference_");
+  });
+});
+
 describe("the quality profile editor page", () => {
   test("has one title, and keeps a focused control clear of both bars", async () => {
     const app = boot();

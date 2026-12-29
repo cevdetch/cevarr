@@ -4,12 +4,15 @@ import { audioLanguageFields } from "./audio-languages";
 import { ladderFields } from "./quality-ladder";
 import type { Ladder, LadderErrors, Moved } from "./quality-ladder";
 import { sectionNav } from "./settings";
+import { videoPreferenceFields } from "./video-preferences";
+import type { VideoPreferences } from "./video-preferences";
 
 /** What the editor shows: the stored profile, or what was typed and not yet saved. */
 export interface ProfileDraft {
   readonly name: string;
   readonly ladder: Ladder;
   readonly languages: readonly string[];
+  readonly preferences: VideoPreferences;
   /** Format scores as typed, by format id. */
   readonly scores: ReadonlyMap<number, string>;
 }
@@ -109,6 +112,7 @@ export function profileEditor(options: {
               {escapeHtml(moved?.message ?? "")}
             </p>
             {audioLanguageFields({ ...profile, languages: draft.languages })}
+            {videoPreferenceFields(profile, draft.preferences)}
             <h2 class="card__title">Custom format scores</h2>
             <div class="table-wrap">
               <table class="table">
@@ -133,8 +137,7 @@ export function profileEditor(options: {
             </div>
             <p class="form__hint">
               Releases matching a format gain its score; higher totals rank first between equal
-              qualities. 0 leaves the format unattached. Codec and HDR preferences are kept from the
-              media-type template.
+              qualities. 0 leaves the format unattached.
             </p>
             <div class="form__actions form__actions--sticky">
               <button type="submit" class="button button--primary">

@@ -11,6 +11,40 @@ const REASON_BELOW_CUTOFF = "Below quality cutoff";
 const REASON_LANGUAGE = "Language not allowed";
 const REASON_NO_QUALITY = "No recognizable quality";
 
+/** Where a value stands in a preference; one that is not in it comes last. */
+function standing(preference: readonly string[], value: string | null): number {
+  const index = value === null ? -1 : preference.indexOf(value);
+  return index === -1 ? preference.length : index;
+}
+
+/** Most video without an HDR format in its name is SDR; HDR10+ plays as HDR10 too. */
+function hdrStanding(preference: readonly string[], hdr: string | null): number {
+  if (hdr === "HDR10+" && !preference.includes(hdr)) {
+    return standing(preference, "HDR10");
+  }
+  return standing(preference, hdr ?? "SDR");
+}
+
+/** Compares by the profile's HDR formats, then its codecs. */
+function comparePreferences(
+  left: RankedRelease,
+  right: RankedRelease,
+  { hdrPreference, codecPreference }: RankingOptions["profile"],
+): number {
+  if (hdrPreference.length === 0 && codecPreference.length === 0) {
+    return 0;
+  }
+  // A release that nobody seeds is not worth waiting for because of its codec.
+  const leftDead = left.release.seeders <= 0;
+  if (leftDead !== right.release.seeders <= 0) {
+    return leftDead ? 1 : -1;
+  }
+  return (
+    hdrStanding(hdrPreference, left.parsed.hdr) - hdrStanding(hdrPreference, right.parsed.hdr) ||
+    standing(codecPreference, left.parsed.codec) - standing(codecPreference, right.parsed.codec)
+  );
+}
+
 function compareRanked(left: RankedRelease, right: RankedRelease, options: RankingOptions): number {
   // Accepted releases sort before rejected ones.
   if (left.accepted !== right.accepted) {
@@ -38,6 +72,11 @@ function compareRanked(left: RankedRelease, right: RankedRelease, options: Ranki
   // Tie-break by custom format score (descending).
   if (left.customFormatScore !== right.customFormatScore) {
     return right.customFormatScore - left.customFormatScore;
+  }
+
+  const preferred = comparePreferences(left, right, options.profile);
+  if (preferred !== 0) {
+    return preferred;
   }
 
   // Tie-break by indexer priority (higher number wins).
