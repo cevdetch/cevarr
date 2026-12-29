@@ -21,6 +21,9 @@ describe("audio languages of a release title", () => {
     ["Heat.1995.MULTi.1080p.BluRay.x264-GRP", { multi }],
     ["Heat.1995.MULTi.VFF.1080p.BluRay.x264-GRP", { languages: ["fr"], multi }],
     ["Heat.1995.Dual.Audio.1080p.BluRay.x264-GRP", { multi }],
+    ["[Group] Show - 12 (1080p) [Dual Audio]", { multi }],
+    ["[Group] Show (BD 1080p) [Dual-Audio][Multi-Subs]", { multi }],
+    ["Show.S01.1080p.BluRay.DualAudio.x265-GRP", { multi }],
     ["Heat.1995.DUBBED.1080p.BluRay.x264-GRP", { dubbed }],
   ])("%s", (title, expected) => {
     expect(readReleaseAudio(title)).toEqual({ ...UNMARKED, ...expected });
@@ -38,6 +41,7 @@ describe("audio languages of a release title", () => {
     ["Turkish subtitles", "Heat.1995.1080p.BluRay.TR.Altyazi.x264-GRP"],
     ["Turkish subtitles with accents", "Heat 1995 1080p BluRay Türkçe Altyazılı"],
     ["several subtitles", "Heat.1995.VOSTFR.1080p.BluRay.x264-GRP"],
+    ["subtitles in several languages", "Show.S01E01.1080p.WEB.x264.Multi-Subs-GRP"],
     ["no year and no episode", "Some French Film 1080p"],
   ])("says nothing for %s", (_, title) => {
     expect(readReleaseAudio(title)).toEqual(UNMARKED);

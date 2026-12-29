@@ -46,7 +46,7 @@ function attribute(tag: string, name: string): string {
 function formFields(html: string): [string, string][] {
   const form = /<form[^>]*data-order-form[\s\S]*?<\/form>/u.exec(html)?.[0] ?? "";
   const controls = form.match(/<input\b[^>]*>|<select\b[\s\S]*?<\/select>/gu) ?? [];
-  const sent = controls.filter((control) => !control.includes('type="radio"') || / checked\b/u.test(control));
+  const sent = controls.filter((control) => !/type="(?:radio|checkbox)"/u.test(control) || / checked\b/u.test(control));
   return sent.map((control) => {
     const tag = /<[^>]*>/u.exec(control)?.[0] ?? "";
     if (!tag.startsWith("<select")) {
@@ -176,6 +176,8 @@ describe("saving a quality profile without a change", () => {
       ],
       codecPreference: ["av1", "x265"],
       hdrPreference: ["DV", "HDR10"],
+      preferredGroups: ["D-Z0N3", 'A "b"'],
+      preferDualAudio: true,
       languages: ["tr", "original"],
       cutoff: 1,
       qualityDelays: [0, 45, 1440],
@@ -586,6 +588,40 @@ describe("editing the HDR and codec preferences of a quality profile", () => {
   test("are not offered for music", async () => {
     const app = boot();
     expect(await app.open(app.profile("MP3").id)).not.toContain("Preference_");
+  });
+});
+
+describe("editing the groups and dual audio a quality profile prefers", () => {
+  test("are kept in order, each once, and can be emptied", async () => {
+    const app = boot();
+    const { id, name } = app.profile("Anime Standard");
+    const fields = formFields(await app.open(id)).filter(([key]) => !key.startsWith("prefer"));
+    await app.save(id, [
+      ...fields,
+      ["preferredGroups", " SubsPlease, , Erai-raws,subsplease"],
+      ["preferDualAudio", "on"],
+    ]);
+    const chosen = { preferredGroups: ["SubsPlease", "Erai-raws"], preferDualAudio: true };
+    expect(app.profile(name)).toMatchObject(chosen);
+    const html = await app.open(id);
+    expect(html).toContain('value="SubsPlease, Erai-raws"');
+    expect(html).toMatch(/<input[^>]*name="preferDualAudio"[^>]*checked/u);
+    await app.save(id, fields);
+    expect(app.profile(name)).toMatchObject(chosen);
+    await app.save(id, [...fields, ["preferredGroups", ""]]);
+    expect(app.profile(name)).toMatchObject({ preferredGroups: [], preferDualAudio: false });
+  });
+
+  test("a name is shown as text", async () => {
+    const app = boot();
+    const { id } = app.profile("Movie Standard");
+    app.repository.updateQualityProfile(id, { preferredGroups: ['"><i>'] });
+    expect(await app.open(id)).not.toContain("<i>");
+  });
+
+  test("are not offered for music", async () => {
+    const app = boot();
+    expect(await app.open(app.profile("MP3").id)).not.toContain('name="prefer');
   });
 });
 

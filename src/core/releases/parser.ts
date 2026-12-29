@@ -84,14 +84,24 @@ function resolutionOf(title: string): string | null {
   return null;
 }
 
-/** "-GROUP" at the end, unless the hyphen belongs to a word such as WEB-DL or DTS-HD. */
-const GROUP_AT_END = /(?<!\b(?:web|blu|dts|h|x))-(?<group>[A-Za-z0-9]+)(?:\s*\(|\[\s*|$)/iu;
+/** "-GROUP" at the end, unless the hyphen belongs to a word such as WEB-DL, DTS-HD or Dual-Audio. */
+const GROUP_AT_END =
+  /(?<!\b(?:web|blu|dts|h|x))(?!(?<=\b(?:dual|multi))-(?:audio|subs?)\b)-(?<group>[A-Za-z0-9]+)(?=\s*[([]|$)/giu;
 /** "[Group] Title", as anime is named. */
 const GROUP_IN_FRONT = /^\s*\[(?<group>[\p{L}\p{N}][^[\]]*)\]\s*[^\s[]/u;
 const SITE = /^www\b|\.[a-z]{2,4}$/iu;
 
 function releaseGroupOf(title: string): string | null {
-  const last = GROUP_AT_END.exec(title)?.groups?.group;
+  // In front of a bracket it can also be the end of a title, as in "Spider-Man (2002)".
+  const last = [...title.matchAll(GROUP_AT_END)].findLast(({ 0: { length }, index }) => {
+    const before = title.slice(0, index);
+    return (
+      index + length === title.length ||
+      resolutionOf(before) !== null ||
+      videoSourceOf(before) !== null ||
+      firstMatch(CODEC_PATTERNS, before) !== null
+    );
+  })?.groups?.group;
   // A year, or the end of a range such as "S01-S05" or "01-12".
   if (last !== undefined && !/^[SE]?\d+$/iu.test(last)) {
     return last;

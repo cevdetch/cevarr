@@ -172,6 +172,13 @@ describe("release parser", () => {
     ["[www.example.com] Movie 2010 1080p", null],
     ["[example.org] Movie 2010 1080p", null],
     ["[1080p] Movie 2010", null],
+    ["Show S01 1080p BluRay x265-GRP [Dual Audio]", "GRP"],
+    ["Movie.2010.1080p.BluRay.x264-GRP[site]", "GRP"],
+    ["Movie.2010.1080p.BluRay.MULTI-GRP", "GRP"],
+    ["Spider-Man (2002) 1080p BluRay x264-GRP", "GRP"],
+    ["[Group] Spider-Man (1080p)", "Group"],
+    ["[Group] Show - 12 (1080p) Dual-Audio", "Group"],
+    ["[Group] Show - 12 1080p Multi-Subs [HEVC]", "Group"],
   ])("reads the release group of %s", (title, group) => {
     expect(parseRelease(title).releaseGroup).toBe(group);
   });

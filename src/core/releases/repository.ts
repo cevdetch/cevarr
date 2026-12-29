@@ -23,6 +23,8 @@ interface QualityProfileDbRow {
   readonly qualities: string;
   readonly codec_preference: string;
   readonly hdr_preference: string;
+  readonly preferred_groups: string;
+  readonly prefer_dual_audio: number;
   readonly languages: string;
   readonly cutoff: number;
   readonly quality_delays?: string;
@@ -142,6 +144,8 @@ function mapRow(row: QualityProfileDbRow, formatScores: readonly QualityProfileF
     qualities,
     codecPreference: parseJsonArray(row.codec_preference),
     hdrPreference: parseJsonArray(row.hdr_preference),
+    preferredGroups: parseJsonArray(row.preferred_groups),
+    preferDualAudio: row.prefer_dual_audio === 1,
     languages: parseJsonArray(row.languages),
     cutoff: row.cutoff,
     qualityDelays: parseDelays(row.quality_delays, qualities.length),
@@ -218,8 +222,8 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
       const now = new Date().toISOString();
       const result = db
         .prepare(
-          `INSERT INTO quality_profiles (name, media_type, qualities, codec_preference, hdr_preference, languages, cutoff, quality_delays, size_limits, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO quality_profiles (name, media_type, qualities, codec_preference, hdr_preference, preferred_groups, prefer_dual_audio, languages, cutoff, quality_delays, size_limits, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           input.name,
@@ -227,6 +231,8 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
           JSON.stringify(input.qualities),
           JSON.stringify(input.codecPreference),
           JSON.stringify(input.hdrPreference),
+          JSON.stringify(input.preferredGroups ?? []),
+          Number(input.preferDualAudio ?? false),
           JSON.stringify(input.languages),
           input.cutoff,
           JSON.stringify(normalizeDelays(input.qualityDelays, input.qualities.length)),
@@ -288,6 +294,14 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
       if (input.hdrPreference !== undefined) {
         fields.push("hdr_preference = ?");
         values.push(JSON.stringify(input.hdrPreference));
+      }
+      if (input.preferredGroups !== undefined) {
+        fields.push("preferred_groups = ?");
+        values.push(JSON.stringify(input.preferredGroups));
+      }
+      if (input.preferDualAudio !== undefined) {
+        fields.push("prefer_dual_audio = ?");
+        values.push(Number(input.preferDualAudio));
       }
       if (input.languages !== undefined) {
         fields.push("languages = ?");
