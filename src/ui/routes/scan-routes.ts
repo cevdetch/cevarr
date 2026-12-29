@@ -10,6 +10,8 @@ import type { ScanSession } from "../../core/library/scan/store";
 import { redirectWithFlash } from "../flash";
 import { countOf } from "../html";
 import { timezoneOf } from "../layout";
+import { appNames } from "./import";
+import { oldApps } from "./import-routes";
 import { errorPage, formValue, page } from "./responses";
 import { scanLibraries, scanPage } from "./scan";
 import type { ScanPageOptions } from "./scan";
@@ -64,13 +66,14 @@ export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia 
     return [...new Set(scanLibraries(deps.modules).flatMap((module) => scans.source(module)?.name ?? []))];
   }
 
+  const importsFrom = appNames(oldApps(deps.modules));
   const noResult = (): Response => scanError("Scan result not found", "That result no longer exists.", 404);
 
   return routes
     .get("/scan", (): Response =>
       page(
         deps,
-        scanPage(deps, sourceNames()),
+        scanPage(deps, sourceNames(), importsFrom),
         "Library scan",
         "/scan",
         200,

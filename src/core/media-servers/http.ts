@@ -23,8 +23,10 @@ export function createMediaServerHttp(options: {
   /** Carries the key. */
   readonly authorization?: Readonly<Record<string, string>>;
   readonly signal: AbortSignal;
+  /** For one request; an answer can be long. */
+  readonly timeoutMs?: number;
 }): MediaServerHttp {
-  const { name, keyName = "API key", baseUrl, authorization, signal } = options;
+  const { name, keyName = "API key", baseUrl, authorization, signal, timeoutMs = REQUEST_TIMEOUT_MS } = options;
 
   function foreign(): MediaServerError {
     return new MediaServerError(`The answer from that address is not ${name}'s.`);
@@ -51,7 +53,7 @@ export function createMediaServerHttp(options: {
         headers: { ...authorization, Accept: "application/json" },
         // The key must not follow a redirect to another host.
         redirect: "manual",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
         ...(form === undefined ? {} : { body: new URLSearchParams(form) }),
       });
     } catch {

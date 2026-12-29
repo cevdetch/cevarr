@@ -23,7 +23,7 @@ export function scanLibraries(manifests?: readonly ModuleManifest[]): readonly L
 }
 
 /** The page to start a scan from; the sources are where titles are looked up. */
-export function scanPage(deps: ScanPageOptions, sources: readonly string[]): string {
+export function scanPage(deps: ScanPageOptions, sources: readonly string[], importsFrom = ""): string {
   const places = new Intl.ListFormat("en-GB", { type: "disjunction" }).format(sources);
   const library = createLibraryRepository(deps.db);
   const modules = scanLibraries(deps.modules);
@@ -118,6 +118,12 @@ export function scanPage(deps: ScanPageOptions, sources: readonly string[]): str
           The files stay where they are and keep their names. Cevarr notes their quality and what else they tell. A
           later scan of the folder shows only what is new.
         </p>
+        {importsFrom === "" ? undefined : (
+          <p class="form__hint mt-4">
+            Coming from {importsFrom}? <a href="/import">Import its library</a>, with its quality profiles and what it
+            monitors.
+          </p>
+        )}
       </article>
     </div>,
   );

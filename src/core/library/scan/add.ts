@@ -16,6 +16,8 @@ export interface TitleToAdd extends FilesToPlace {
   readonly title: string;
   readonly rootFolderId: number | null;
   readonly monitor: boolean;
+  /** For a new item; the usual one of the library when left out. */
+  readonly qualityProfileId?: number;
 }
 
 export interface AddTitleDeps {
@@ -39,7 +41,7 @@ export function usualProfileId(
 
 /** The item of this title, added when the library does not have it. */
 function itemFor({ library, releases }: AddTitleDeps, wanted: TitleToAdd): number {
-  const { module, type, providerId, title, year, rootFolderId, monitor } = wanted;
+  const { module, type, providerId, title, year, rootFolderId, monitor, qualityProfileId } = wanted;
   const elsewhere = itemElsewhere(library, module, providerId);
   if (elsewhere !== null) {
     throw new ScanMatchError(elsewhereReason(elsewhere, type));
@@ -67,7 +69,7 @@ function itemFor({ library, releases }: AddTitleDeps, wanted: TitleToAdd): numbe
     rootFolderId,
     folderPath: "",
   });
-  const profileId = usualProfileId(releases, module);
+  const profileId = qualityProfileId ?? usualProfileId(releases, module);
   if (profileId !== null) {
     releases.setItemQualityProfile(id, profileId);
   }

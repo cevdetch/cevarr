@@ -20,6 +20,7 @@ import type { BookCovers } from "./books/covers";
 import type { CoverArt } from "./metadata/cover-art";
 import type { MusicBrainzClient } from "./metadata/musicbrainz";
 import type { LibraryDefinition, LibraryModule } from "./libraries";
+import type { OldApp } from "./library/migrate/types";
 import type { LibraryScanner } from "./library/scan/scanner";
 import type { SeenReleases } from "./seen-releases";
 
@@ -234,6 +235,8 @@ export interface ModuleManifest {
   readonly refreshItem?: (context: ModuleContext, itemId: number) => Promise<void>;
   /** How a scan takes in files for one of its libraries; a library of videos needs none. */
   readonly scanner?: (context: ModuleContext, library: LibraryModule) => LibraryScanner;
+  /** The app this module stands in for, whose library can be imported. */
+  readonly oldApp?: OldApp;
   readonly nav: readonly NavEntry[];
   readonly jobs: readonly JobDefinition[];
   readonly events: readonly EventSubscription[];

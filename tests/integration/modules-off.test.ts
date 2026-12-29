@@ -27,6 +27,8 @@ const PAGE_OWNERS: ReadonlyMap<string, string> = new Map([
   ["ebooks", "books"],
   ["audiobooks", "books"],
   ["subtitles", "subtitles"],
+  // Radarr is what it imports from.
+  ["import", "movies"],
 ]);
 
 const MEDIA_SERVERS_OF: Readonly<Record<string, readonly string[]>> = {

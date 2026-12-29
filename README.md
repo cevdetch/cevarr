@@ -435,6 +435,17 @@ The two library folders are mounted read-only, so uploading and deleting files i
 6. Add a root folder and a quality profile.
 7. Add a movie or series via TMDB search, monitor it, and let search/grab/import run.
 
+## Coming from Radarr
+
+With the Movies module on, Cevarr can take over the library of Radarr: every movie with its file, quality profile, and whether it is monitored. Radarr itself is only read, over its API.
+
+1. Mount the movies into Cevarr and add their folder as a root folder for Movies. The path may differ from the one Radarr uses.
+2. Open Scan → Import its library, and enter the address of Radarr and its API key (Radarr shows it under Settings → General). The key is used for this import and not stored.
+3. The preview shows every movie and what happens to it. Choose which root folder and which quality profile stands for each old one, or leave a folder out.
+4. Import. The files stay where they are and keep their names. A report shows what was added and what was not, with the reason.
+
+Turn Radarr off before Cevarr takes over, or both look for the same movies. Cevarr looks for monitored movies without a file. A movie whose file is not found at the new place is left out, so it is not downloaded again by mistake; solve the reason and import again. History, tags and custom formats do not come along.
+
 ## Health
 
 `GET /health` returns `{ ok: true, db: true, version: "0.1.0" }` when the database is reachable. Use it for container healthchecks and load-balancer checks.
