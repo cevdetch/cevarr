@@ -158,6 +158,27 @@ describe("release parser", () => {
     expect(namedEpisodes("Show 1x05 (848x480)")).toEqual({ season: 1, episodes: [5] });
   });
 
+  test("reads a four-digit episode and what follows it", () => {
+    expect(parsedFields("One.Piece.S21E1071.GERMAN.1080p.WEB-DL.x264-GRP")).toMatchObject({
+      season: 21,
+      episode: 1071,
+      year: null,
+      language: "German",
+      source: "WEB-DL",
+    });
+  });
+
+  test.each([
+    ["One.Piece.S21E1071.1080p.WEB-DL", [1071]],
+    ["One.Piece.S21E1071-1080p.WEB-DL", [1071]],
+    ["One.Piece.S21E1071-1073.1080p", [1071, 1072, 1073]],
+    ["One.Piece.S21E1071E1072.1080p", [1071, 1072]],
+    ["One.Piece.S21E1071-E1072.1080p", [1071, 1072]],
+    ["One.Piece.S21E05-2020.1080p", [5]],
+  ])("reads the episodes of %s", (name, episodes) => {
+    expect(namedEpisodes(name)).toEqual({ season: 21, episodes });
+  });
+
   test.each([
     ["Show.S01E01.1080p.WEB-DL", null],
     ["Movie 2010 1080p Blu-Ray", null],

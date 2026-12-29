@@ -82,7 +82,7 @@ const SUBTITLES = /^(?:e?subs?|subbed|subtitles?|softsubs?|hardsubs?|altyazi|alt
 const TECHNICAL =
   /^(?:\d{3,4}[ip]|4k|uhd|web|webrip|webdl|dl|rip|bluray|blu|ray|brrip|bdrip|bdremux|bd|br|remux|hdtv|hdtvrip|hdrip|dvd|dvdrip|dvd[59r]|vhsrip|av1|hevc|avc|[hx]?26[45]|[hx]|xvid|divx|hdr|hdr10|sdr|dv|dovi|vision|\d{1,2}bit|aac\d?|ac3d?|e?ac3|ddp?\d?|dts|hd|truehd|atmos|flac|opus|mp3|audio|proper|repack|rerip|internal|limited|extended|unrated|uncut|remastered|theatrical|imax|complete|amzn|nf|dsnp|hmax|max|atvp|hulu|pcok|cr|vo|ov|vost|vostfr|subfrench)$/iu;
 
-const EPISODES = /(?<![\p{L}\d])(?:S\d{1,3}(?:[ ._-]?E\d{1,3})*|\d{1,2}x\d{2,3}|Season[ ._]?\d{1,3})(?![\p{L}\d])/iu;
+const EPISODES = /(?<![\p{L}\d])(?:S\d{1,3}(?:[ ._-]?E\d{1,4})*|\d{1,2}x\d{2,3}|Season[ ._]?\d{1,3})(?![\p{L}\d])/iu;
 const YEAR = /(?<![\p{L}\d])(?:19|20)\d{2}(?![\p{L}\d])/gu;
 const RESOLUTION = /(?<![\p{L}\d])(?:\d{3,4}[ip]|4k|uhd)(?![\p{L}\d])/iu;
 
