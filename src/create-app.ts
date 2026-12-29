@@ -44,6 +44,7 @@ import { createBookImporter } from "./core/import/books/importer";
 import { createBooksRepository } from "./core/books/repository";
 import { createMusicRepository } from "./core/music/repository";
 import type { JobDefinition } from "./core/modules";
+import { createItemRefresh } from "./core/library/refresh-item";
 import { createRestore } from "./core/restore";
 import { ALL_MODULES } from "./modules";
 import { mediaServerRoutes } from "./ui/routes/media-server-routes";
@@ -370,6 +371,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       modulesSetBy: config.modulesSetBy,
       suggestedProfiles: () => suggestedProfiles(config),
       search: moduleContext,
+      refreshItem: createItemRefresh(registry.modules, moduleContext),
       publish: eventBus.publish,
       backups: createBackups({ db, config }),
       restore: createRestore({ db, config, moduleIds }),

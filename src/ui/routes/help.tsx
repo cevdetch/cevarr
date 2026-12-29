@@ -34,7 +34,7 @@ const SECTIONS: readonly Section[] = [
       "Under Settings, add a root folder for each library, an indexer and a download client.",
       "Movies and TV need a TMDB API key, under Settings, Metadata.",
       "Choose which qualities to take under Settings, Quality profiles.",
-      "Then add a movie, series, artist or book. For movie and TV files you already have, use Scan. You review each match before it is added, and the files keep their names.",
+      "Then add a movie, series, artist or book. For movies and series you already have, use Scan. It finds the titles in a folder, you confirm all sure matches at once and look at the rest, and the files keep their names.",
     ),
   },
   {

@@ -10,7 +10,7 @@ import type { Logger } from "../core/logging";
 import type { ModuleManifest, NavEntry, PublishEvent } from "../core/modules";
 import type { SearchAndGrabDeps } from "../core/search-and-grab";
 import type { SettingsService } from "../core/settings";
-import type { createScanService } from "../core/library/scan";
+import type { MetadataProvider } from "../core/metadata/types";
 import { todayIn } from "../core/day";
 import { registerModuleNavigation } from "./layout";
 import { errorPage, page } from "./routes/responses";
@@ -22,6 +22,7 @@ import { dashboardPage } from "./routes/dashboard";
 import type { JobsBridge } from "./routes/settings";
 import { withSettingsRoutes } from "./routes/settings-routes";
 import { withScanRoutes } from "./routes/scan-routes";
+import type { ScanRoutesDeps } from "./routes/scan-routes";
 import { withSearchRoutes } from "./routes/search-routes";
 import { withUndoRoutes } from "./routes/undo-routes";
 import { withWantedRoutes } from "./routes/wanted";
@@ -36,7 +37,7 @@ export interface ShellRoutesDeps {
   readonly settings: SettingsService;
   readonly downloadsService: Parameters<typeof withUndoRoutes>[1]["downloadsService"] &
     Pick<DownloadService, "silentClients">;
-  readonly metadata: Parameters<typeof createScanService>[0]["metadata"];
+  readonly metadata: MetadataProvider;
   readonly nav?: readonly NavEntry[];
   readonly modules?: readonly ModuleManifest[];
   /** The variable that chose the modules. */
@@ -48,6 +49,8 @@ export interface ShellRoutesDeps {
   readonly restore?: Restore;
   /** What searching from the wanted page needs; without it the page offers no bulk search. */
   readonly search?: SearchAndGrabDeps;
+  /** Fetches the details of what a scan adds. */
+  readonly refreshItem?: ScanRoutesDeps["refreshItem"];
 }
 
 function calendarMessage(deps: ShellRoutesDeps, message: string): Response {

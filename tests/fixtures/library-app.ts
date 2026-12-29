@@ -17,8 +17,10 @@ import {
 import type { Database } from "bun:sqlite";
 import { createAuthService } from "../../src/core/auth/auth";
 import { withAuthRoutes } from "../../src/core/auth/routes";
+import { createItemRefresh } from "../../src/core/library/refresh-item";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import type { LibraryRepository } from "../../src/core/library/repository";
+import type { MetadataProvider } from "../../src/core/metadata/types";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import type { BookSources } from "../../src/core/books/client";
 import type { BookCovers } from "../../src/core/books/covers";
@@ -38,6 +40,8 @@ export const PAST = "2020-01-05";
 export const FUTURE = "2099-01-05";
 
 export interface AppOptions {
+  /** Stands in for TMDB. */
+  readonly metadata?: MetadataProvider;
   readonly modules?: readonly string[];
   /** With sign-in and the CSRF check in front of every page. */
   readonly auth?: boolean;
@@ -192,7 +196,7 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
     downloadsService,
     grabDecision: testGrabDecision(db),
     config: loadConfig({ cwd: directory, env: { CEVARR_DATA_DIR: "." } }),
-    metadata: createTmdbClient({ db, settings, logger }),
+    metadata: options.metadata ?? createTmdbClient({ db, settings, logger }),
     indexers: createIndexerRegistry(db, logger, settings),
     importPipeline,
     seenReleases: createSeenReleases(db),
@@ -215,6 +219,7 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
       modules: registry.modules,
       jobs: options.jobs,
       search: context,
+      refreshItem: createItemRefresh(registry.modules, context),
     }),
   );
   for (const manifest of registry.modules) {

@@ -229,6 +229,8 @@ export interface ModuleManifest {
   /** Absent for modules without library items. A library has one owner. */
   readonly libraries?: readonly LibraryDefinition[];
   readonly routes: (context: ModuleContext) => AnyElysia;
+  /** Fetches the details of one library item again; absent when they come with the item. */
+  readonly refreshItem?: (context: ModuleContext, itemId: number) => Promise<void>;
   readonly nav: readonly NavEntry[];
   readonly jobs: readonly JobDefinition[];
   readonly events: readonly EventSubscription[];

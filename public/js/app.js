@@ -1863,3 +1863,30 @@ globalThis.addEventListener("pageshow", () => {
     }
   });
 })();
+
+// A scan at work shows how far it is; the page loads again once it is done.
+(() => {
+  const SCAN_POLL_MS = 2000;
+  const RUNNING = "[data-scan-running]";
+  if (!document.querySelector(RUNNING)) {
+    return;
+  }
+  const follow = async () => {
+    try {
+      const response = await fetch(location.pathname, { headers: { accept: "text/html" } });
+      if (response.ok) {
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        const fresh = page.querySelector(RUNNING);
+        if (!fresh) {
+          location.reload();
+          return;
+        }
+        document.querySelector(RUNNING)?.replaceWith(fresh);
+      }
+    } catch {
+      // The next look tries again.
+    }
+    setTimeout(follow, SCAN_POLL_MS);
+  };
+  setTimeout(follow, SCAN_POLL_MS);
+})();

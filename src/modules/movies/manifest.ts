@@ -11,6 +11,9 @@ export const moviesModule: ModuleManifest = {
   name: "Movies",
   libraries: [LIBRARIES.movies],
   routes: moviesRoutes,
+  refreshItem: async (context, itemId): Promise<void> => {
+    await createMovieService(context).refreshMovieMetadata(itemId);
+  },
   nav: [{ href: "/movies", label: "Movies" }],
   jobs: [
     {
