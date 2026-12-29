@@ -1,0 +1,179 @@
+import type { Database } from "bun:sqlite";
+import { listMembers } from "../../core/auth/members";
+import type { Member } from "../../core/auth/members";
+import { MIN_PASSWORD_LENGTH } from "../../core/auth/passwords";
+import { asString, badge, escapeHtml, formatDate } from "../html";
+
+interface MemberSettingsOptions {
+  readonly db: Database;
+  readonly timezone: string;
+  /** What was wrong with the last try to add a member, and the name typed there. */
+  readonly attempt?: { readonly error: string; readonly values: Readonly<Record<string, string>> };
+}
+
+function passwordField(id: string): string {
+  return asString(
+    <div class="form__field">
+      <label class="form__label" for={id}>
+        Password
+      </label>
+      <input
+        id={id}
+        name="password"
+        type="password"
+        class="form__control"
+        autocomplete="new-password"
+        minlength={MIN_PASSWORD_LENGTH}
+        aria-describedby={`${id}-hint`}
+        required
+      />
+      <p class="form__hint" id={`${id}-hint`}>
+        At least eight characters. The member can change it after signing in.
+      </p>
+    </div>,
+  );
+}
+
+function memberActions({ id, username, enabled }: Member): string {
+  const base = `/settings/members/${id}`;
+  const name = escapeHtml(username);
+  const change = enabled ? "Disable" : "Enable";
+  return asString(
+    <div class="flex gap-2 flex-wrap">
+      <form method="post" action={`${base}/enabled`}>
+        <input type="hidden" name="enabled" value={String(!enabled)} />
+        <button type="submit" class="button button--small" aria-label={`${change} ${name}`}>
+          {change}
+        </button>
+      </form>
+      <form
+        method="post"
+        action={`${base}/delete`}
+        data-confirm={`Remove the account of ${name}?`}
+        data-confirm-detail="This cannot be undone. To only keep someone out for a while, disable the account."
+      >
+        <button type="submit" class="button button--small button--danger-ghost" aria-label={`Remove ${name}`}>
+          Remove
+        </button>
+      </form>
+    </div>,
+  );
+}
+
+function memberRow(member: Member, timezone: string): string {
+  const { username, createdAt, enabled } = member;
+  return asString(
+    <tr>
+      <td class="table__break">
+        <strong>{escapeHtml(username)}</strong>
+      </td>
+      <td>{badge(enabled ? "available" : "skipped", enabled ? "enabled" : "disabled")}</td>
+      <td>{escapeHtml(formatDate(createdAt, timezone))}</td>
+      <td class="table__actions">{memberActions(member)}</td>
+    </tr>,
+  );
+}
+
+function memberTable(members: readonly Member[], timezone: string): string {
+  if (members.length === 0) {
+    return asString(<p class="text-muted mt-4">No members yet.</p>);
+  }
+  return asString(
+    <div class="table-wrap">
+      <table class="table mt-4">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>State</th>
+            <th>Added</th>
+            <th>
+              <span class="visually-hidden">Actions</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>{members.map((member) => memberRow(member, timezone)).join("")}</tbody>
+      </table>
+    </div>,
+  );
+}
+
+function addForm(attempt: MemberSettingsOptions["attempt"], open: boolean): string {
+  return asString(
+    <details class="settings-add mt-4" open={open}>
+      <summary class="button settings-add__toggle">Add a member</summary>
+      {attempt === undefined ? undefined : (
+        <p class="form__error mt-4" role="alert">
+          {escapeHtml(attempt.error)}
+        </p>
+      )}
+      <form method="post" action="/settings/members" class="form mt-4">
+        <div class="form__field">
+          <label class="form__label" for="member-name">
+            Username
+          </label>
+          <input
+            id="member-name"
+            name="username"
+            class="form__control"
+            autocomplete="off"
+            value={escapeHtml(attempt?.values.username ?? "")}
+            required
+          />
+        </div>
+        {passwordField("member-password")}
+        <div class="form__actions">
+          <button type="submit" class="button button--primary">
+            Add member
+          </button>
+        </div>
+      </form>
+    </details>,
+  );
+}
+
+function newPasswordCard(members: readonly Member[]): string {
+  return asString(
+    <article class="card">
+      <div class="section-head">
+        <h2 class="card__title">New password for a member</h2>
+      </div>
+      <p class="text-muted">For someone who lost theirs. It logs the member out on every device.</p>
+      <form method="post" action="/settings/members/password" class="form mt-4">
+        <div class="form__field">
+          <label class="form__label" for="member-choice">
+            Member
+          </label>
+          <select id="member-choice" name="member" class="form__control" required>
+            {members.map(({ id, username }) => asString(<option value={id}>{escapeHtml(username)}</option>)).join("")}
+          </select>
+        </div>
+        {passwordField("member-new-password")}
+        <div class="form__actions">
+          <button type="submit" class="button">
+            Set password
+          </button>
+        </div>
+      </form>
+    </article>,
+  );
+}
+
+export function memberSettings({ db, timezone, attempt }: MemberSettingsOptions): string {
+  const members = listMembers(db);
+  return asString(
+    <>
+      <article class="card">
+        <div class="section-head">
+          <h2 class="card__title">Members</h2>
+        </div>
+        <p class="text-muted">
+          A member signs in with an own name and password and sees only an own account page. The library, the downloads
+          and the settings stay with the admin.
+        </p>
+        {memberTable(members, timezone)}
+        {addForm(attempt, members.length === 0 || attempt !== undefined)}
+      </article>
+      {members.length === 0 ? undefined : newPasswordCard(members)}
+    </>,
+  );
+}
