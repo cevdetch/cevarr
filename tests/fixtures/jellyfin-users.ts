@@ -67,7 +67,8 @@ export function startJellyfinUsers(): FakeJellyfin {
         const answer = await authenticate(request);
         return authorization.includes('DeviceId="') ? answer : new Response("", { status: 400 });
       }
-      const sent = /Token="(?<value>[^"]+)"/u.exec(authorization)?.groups?.value ?? "";
+      // The header has one quoted value: the key, or what a sign-in returned.
+      const sent = authorization.split('"')[1] ?? "";
       if (pathname === "/Sessions/Logout") {
         return new Response(null, { status: sessions.delete(sent) ? 204 : 401 });
       }
