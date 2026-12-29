@@ -74,6 +74,18 @@ export interface Release {
   readonly protocol?: IndexerProtocol;
 }
 
+export interface FailedIndexer {
+  readonly id: number;
+  /** With the reason behind it when the indexer gave one. */
+  readonly name: string;
+}
+
+/** The result of a test, with the reason when the indexer gave one. */
+export interface IndexerTest {
+  readonly ok: boolean;
+  readonly reason: string | null;
+}
+
 export interface SearchOptions {
   readonly query: string;
   readonly mediaType: LibraryModule;
@@ -81,7 +93,7 @@ export interface SearchOptions {
   readonly seasonNumber?: number;
   readonly episodeNumber?: number;
   /** Called for each indexer whose search failed; the others still count. */
-  readonly onFailure?: (indexer: { readonly id: number; readonly name: string }) => void;
+  readonly onFailure?: (indexer: FailedIndexer) => void;
   /**
    * Answer after this time with what was found so far. The other searches run
    * on, so that an indexer with a cache, such as Jackett, has them the next time.

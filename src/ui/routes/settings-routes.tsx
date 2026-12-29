@@ -572,10 +572,14 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         );
       }
       try {
-        const ok = await registry.test(id, adapter);
+        const { ok, reason } = await registry.test(id, adapter);
+        const failed =
+          reason === null
+            ? "Indexer test failed. Check the URL and API key."
+            : `Indexer test failed. The indexer answered: ${reason}.`;
         return redirectWithFlash("/settings?section=indexers", {
           type: ok ? "success" : "error",
-          message: ok ? "Indexer test passed." : "Indexer test failed. Check the URL and API key.",
+          message: ok ? "Indexer test passed." : failed,
         });
       } catch (error) {
         deps.logger.error("indexer test failed", { id, error });

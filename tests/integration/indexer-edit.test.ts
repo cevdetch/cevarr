@@ -185,6 +185,33 @@ describe("indexer edit routes", () => {
     expect(html).toContain("Name and URL are required.");
   });
 
+  test("POST /settings/indexers/1/test shows why the indexer refused", async () => {
+    const { app, db, settings } = shellApp();
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (): Response => new Response('<error code="100" description="Incorrect user credentials"/>'),
+    });
+    createIndexerRegistry(db, quietLogger(), settings).add({
+      name: "Refuses",
+      url: `http://127.0.0.1:${server.port}/api`,
+      apiKey: "key",
+      enabled: true,
+      priority: 0,
+      mediaScope: "both",
+      rateLimitMs: 0,
+    });
+
+    try {
+      const response = await postForm(app, "/settings/indexers/1/test", {});
+      expect(decodeURIComponent(response.headers.get("set-cookie") ?? "")).toContain(
+        "Indexer test failed. The indexer answered: Incorrect user credentials.",
+      );
+    } finally {
+      await server.stop(true);
+    }
+  });
+
   test("GET /settings/indexers/999/edit returns 404", async () => {
     const { app } = shellApp();
     const response = await getHtml(app, "/settings/indexers/999/edit");

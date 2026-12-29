@@ -181,6 +181,29 @@ describe("createTorznabAdapter", () => {
     expect(requests).toEqual(["https://idx.test/api?t=search"]);
   });
 
+  test.each([
+    [
+      "an error sent as a success",
+      { status: 200, body: '<error code="102" description="Key s3cret is not\n premium."/>' },
+      "Key … is not premium",
+    ],
+    ["an error without words", { status: 401, body: '<error code="100"/>' }, "error 100"],
+    ["a page that is no XML", { status: 502, body: "<html><p>Bad gateway" }, "Torznab request failed: 502"],
+  ])("a search fails with the reason of the indexer: %s", async (_case, { status, body }, message) => {
+    const adapter = createTorznabAdapter({
+      id: "1",
+      adapterName: "Newznab",
+      url: "https://idx.test/api",
+      apiKey: "s3cret",
+      mediaScope: "both",
+      logger: testLogger(),
+      settings: testSettings(),
+      fetch: (async (): Promise<Response> => new Response(body, { status })) as unknown as typeof globalThis.fetch,
+    });
+
+    await expect(adapter.search({ query: "film", mediaType: "movies" })).rejects.toThrow(new Error(message));
+  });
+
   test("search parses declared feeds with namespaced torznab attrs", async () => {
     const body =
       '<?xml version="1.0" encoding="UTF-8"?>' +
