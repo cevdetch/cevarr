@@ -131,6 +131,11 @@ function otherAuthor(authors: readonly string[], facts: BookFacts): string | nul
   return isForeign ? `The file names another author: ${named.join(", ")}.` : null;
 }
 
+/** Whether a name stands for an author; a placeholder does not. */
+export function statesAuthor(name: string | null | undefined): name is string {
+  return name !== null && name !== undefined && name.trim() !== "" && !NOBODY.test(name.trim());
+}
+
 /** Whether a file's title says something; a placeholder does not. */
 export function statesTitle(title: string | null): title is string {
   return title !== null && title.trim() !== "" && !NO_TITLE.test(title.trim());

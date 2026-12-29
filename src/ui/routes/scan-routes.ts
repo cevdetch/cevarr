@@ -3,7 +3,7 @@
 import type { AnyElysia, Elysia } from "elysia";
 import type { SettingsService } from "../../core/settings";
 import { createLibraryRepository } from "../../core/library/repository";
-import { ScanMatchError } from "../../core/library/scan/add";
+import { ScanMatchError } from "../../core/library/scan/scanner";
 import { createScanService } from "../../core/library/scan/service";
 import type { ScanDeps } from "../../core/library/scan/service";
 import type { ScanSession } from "../../core/library/scan/store";
@@ -25,10 +25,10 @@ function sessionPath(sessionId: number): string {
 
 export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia {
   const routes = app as Elysia;
-  const { db, logger, metadata, refreshItem } = deps;
+  const { db, logger, metadata, refreshItem, scanners } = deps;
   const library = createLibraryRepository(db);
   // One for the app, because it knows which scans are at work.
-  const scans = createScanService({ db, library, logger, metadata, refreshItem });
+  const scans = createScanService({ db, library, logger, metadata, refreshItem, scanners });
 
   /** Lets the work go on after the answer; the session page follows it. */
   function inBackground(sessionId: number, work: Promise<void>): void {
@@ -60,11 +60,24 @@ export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia 
     return result?.sessionId === Number(sessionId) ? result : null;
   }
 
+  function sourceNames(): readonly string[] {
+    return [...new Set(scanLibraries(deps.modules).flatMap((module) => scans.source(module)?.name ?? []))];
+  }
+
   const noResult = (): Response => scanError("Scan result not found", "That result no longer exists.", 404);
 
   return routes
     .get("/scan", (): Response =>
-      page(deps, scanPage(deps), "Library scan", "/scan", 200, "Match files against TMDB", undefined, "importing"),
+      page(
+        deps,
+        scanPage(deps, sourceNames()),
+        "Library scan",
+        "/scan",
+        200,
+        "Take in files you have already",
+        undefined,
+        "importing",
+      ),
     )
     .post("/scan/start", async ({ request }): Promise<Response> => {
       const form = await request.formData();
@@ -93,6 +106,7 @@ export function withScanRoutes(app: AnyElysia, deps: ScanRoutesDeps): AnyElysia 
           counts: scans.counts(id),
           results: scans.listResults(id, SCAN_ROWS),
           timezone: timezoneOf(deps.settings),
+          source: scans.source(session.module),
         });
         const crumb = { href: "/scan", label: "Library scan" };
         return page(deps, body, "Scan session", "/scan", 200, undefined, crumb, "importing");

@@ -2,7 +2,7 @@ import { lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync, statSync } fr
 import path from "node:path";
 import { isTemporaryFile } from "../import/executor";
 import { isBelow } from "../media-servers/paths";
-import { isVideoFile } from "./scan/files";
+import { VIDEOS } from "./scan/files";
 
 /** Which files belong to a series on disk, and moving them by renaming. */
 
@@ -73,11 +73,11 @@ export function filesBeside(video: string): readonly string[] {
     .filter((entry) => entry.isFile())
     .map((entry) => entry.name);
   const longer = names
-    .filter((name) => isVideoFile(name))
+    .filter((name) => VIDEOS.isWanted(name))
     .map((name) => stemOf(name))
     .filter((other) => other.length > stem.length && other.startsWith(stem));
   return names
-    .filter((name) => !isVideoFile(name) && !isTemporaryFile(name))
+    .filter((name) => !VIDEOS.isWanted(name) && !isTemporaryFile(name))
     .filter((name) => carries(name, stem) && !longer.some((other) => carries(name, other)))
     .map((name) => path.join(folder, name));
 }

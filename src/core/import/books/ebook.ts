@@ -27,7 +27,8 @@ interface Candidate {
   readonly reading: BookReading;
 }
 
-function readBook(file: DownloadFile): BookReading {
+/** Reads what an ebook says of itself, by the format its extension names. */
+export function readBook(file: Pick<DownloadFile, "path" | "extension">): BookReading {
   if (file.extension === "epub") {
     return readEpub(file.path);
   }
@@ -38,19 +39,25 @@ function stemOf({ name }: DownloadFile): string {
   return path.basename(name, path.extname(name));
 }
 
+/** The words of a file name that all formats of one book share. */
+export function bookWords(stem: string): string {
+  return titleWords(stem)
+    .filter((word) => !FORMAT_WORDS.has(word))
+    .join(" ");
+}
+
+/** The quality of a format, as Cevarr names it. */
+export function ebookQuality(format: string): string {
+  return `${format} Ebook`;
+}
+
 function titleOf({ reading }: Candidate): string | null {
   return reading.ok ? (reading.metadata?.title ?? null) : null;
 }
 
 /** Whether all files are one book: named alike, or naming the same title. */
 function isOneBook(candidates: readonly Candidate[]): boolean {
-  const stems = new Set(
-    candidates.map(({ file }) =>
-      titleWords(stemOf(file))
-        .filter((word) => !FORMAT_WORDS.has(word))
-        .join(" "),
-    ),
-  );
+  const stems = new Set(candidates.map(({ file }) => bookWords(stemOf(file))));
   const titles = candidates.map((candidate) => titleWords(titleOf(candidate) ?? "").join(" "));
   return stems.size === 1 || (new Set(titles).size === 1 && titles[0] !== "");
 }
@@ -122,5 +129,5 @@ export function chooseEbook(files: readonly DownloadFile[], wanted: EbookWanted)
   if (doubt !== null) {
     throw new ConfirmableImportError([doubt]);
   }
-  return { file: chosen.file, quality: `${quality} Ebook` };
+  return { file: chosen.file, quality: ebookQuality(quality) };
 }

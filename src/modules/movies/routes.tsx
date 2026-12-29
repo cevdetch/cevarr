@@ -1,6 +1,6 @@
 /* eslint-disable import/max-dependencies -- movies routes compose module services */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
-import { tmdbSearchFailure } from "../../ui/library-views";
+import { tmdbSearchFailure } from "../../core/metadata/tmdb-failure";
 import type { MoviesDeps } from "../../core/modules";
 import { libraryFor } from "../../core/libraries";
 import { libraryFilter, listLibrary } from "../../core/library/listing";

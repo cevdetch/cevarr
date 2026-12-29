@@ -20,9 +20,17 @@ const CUE_NAME = /\.cue$/iu;
 const SAMPLE_NAME = /^sample(?:[-._]|$)|[^ ][-._]sample$/iu;
 const SAMPLE_FOLDER = /^samples?$/iu;
 
+export function isAudioName(name: string): boolean {
+  return AUDIO_NAME.test(name);
+}
+
+/** Whether a file or a folder is named as a sample of the release. */
+export function isSampleName(name: string): boolean {
+  return SAMPLE_FOLDER.test(name) || SAMPLE_NAME.test(name.replace(/\.[^.]*$/u, ""));
+}
+
 function isWanted(name: string): boolean {
-  const stem = name.replace(/\.[^.]*$/u, "");
-  return (AUDIO_NAME.test(name) || CUE_NAME.test(name)) && !SAMPLE_NAME.test(stem);
+  return (AUDIO_NAME.test(name) || CUE_NAME.test(name)) && !SAMPLE_NAME.test(name.replace(/\.[^.]*$/u, ""));
 }
 
 async function describe(path: string, relativePath: string): Promise<CollectedFile> {

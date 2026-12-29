@@ -1,8 +1,8 @@
 import type { Database } from "bun:sqlite";
+import { holdsSeries } from "../../libraries";
 import { parseRelease } from "../../releases/parser";
 import type { FoundFile } from "./files";
 import type { TitleMatch } from "./match";
-import type { FoundTitle, ScannedType } from "./titles";
 
 /** Confidence of a match that needs no look, of one that does, and of none at all. */
 const SURE = 100;
@@ -33,7 +33,8 @@ export interface ScanResult {
   readonly matchedProviderId: string;
   readonly matchedTitle: string;
   readonly matchedYear: number | null;
-  readonly matchedType: string;
+  /** The artist or the authors; empty for videos. */
+  readonly matchedBy: string;
   readonly sure: boolean;
   readonly status: string;
 }
@@ -52,7 +53,7 @@ const RESULTS = `
   SELECT r.id, r.session_id AS sessionId, r.relative_path AS relativePath,
          COUNT(f.id) AS fileCount, COALESCE(SUM(f.size), 0) AS size,
          r.matched_provider_id AS matchedProviderId, r.matched_title AS matchedTitle,
-         r.matched_year AS matchedYear, r.matched_type AS matchedType, r.confidence, r.status
+         r.matched_year AS matchedYear, r.matched_by AS matchedBy, r.confidence, r.status
   FROM scan_results r LEFT JOIN scan_result_files f ON f.result_id = r.id`;
 
 function toResult({ confidence, ...row }: ResultRow): ScanResult {
@@ -76,12 +77,12 @@ export interface ScanStore {
   readonly session: (sessionId: number) => ScanSession | null;
   readonly setKnownTitles: (sessionId: number, count: number) => void;
   readonly complete: (sessionId: number) => void;
-  /** Files whose titles were looked up in the session already. */
+  /** The files that were looked up in the session already. */
   readonly pathsSeen: (sessionId: number) => ReadonlySet<string>;
   readonly addResult: (
     sessionId: number,
-    found: FoundTitle,
-    outcome: { readonly type: ScannedType; readonly match: TitleMatch | null },
+    files: readonly FoundFile[],
+    outcome: { readonly module: string; readonly match: TitleMatch | null },
   ) => void;
   readonly findResult: (resultId: number) => ScanResult | null;
   /** What waits for a decision first, and of that what needs a look. */
@@ -131,15 +132,15 @@ function sessionStore(db: Database): SessionStore {
 
 function resultWrites(db: Database): ResultWrites {
   return {
-    addResult: db.transaction((sessionId: number, found: FoundTitle, { type, match }): void => {
-      const [first] = found.files;
+    addResult: db.transaction((sessionId: number, files: readonly FoundFile[], { module, match }): void => {
+      const [first] = files;
       if (first === undefined) {
         return;
       }
       const { lastInsertRowid } = db
         .query(
           `INSERT INTO scan_results (session_id, file_path, relative_path, size, matched_title, matched_year,
-                                     matched_type, matched_provider_id, confidence, status, created_at)
+                                     matched_by, matched_provider_id, confidence, status, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
         )
         .run(
@@ -149,7 +150,7 @@ function resultWrites(db: Database): ResultWrites {
           first.size,
           match?.title ?? "",
           match?.year ?? null,
-          type,
+          match?.by ?? "",
           match?.providerId ?? "",
           confidenceOf(match),
           new Date().toISOString(),
@@ -159,9 +160,9 @@ function resultWrites(db: Database): ResultWrites {
                                         episode_number, parsed_title)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       );
-      for (const { path, relativePath, size } of found.files) {
+      for (const { path, relativePath, size } of files) {
         const name = path.slice(path.lastIndexOf("/") + 1);
-        const { season, episode } = type === "series" ? parseRelease(name) : { season: null, episode: null };
+        const { season, episode } = holdsSeries(module) ? parseRelease(name) : { season: null, episode: null };
         insertFile.run(Number(lastInsertRowid), path, relativePath, size, season, episode, name);
       }
     }),
@@ -180,7 +181,11 @@ function resultReads(db: Database): Omit<ScanStore, keyof SessionStore | keyof R
     pathsSeen: (sessionId) =>
       new Set(
         db
-          .query<{ path: string }, [number]>("SELECT file_path AS path FROM scan_results WHERE session_id = ?")
+          .query<{ path: string }, [number]>(
+            `SELECT file_path AS path FROM scan_results WHERE session_id = ?1
+             UNION SELECT f.file_path FROM scan_result_files f JOIN scan_results r ON r.id = f.result_id
+             WHERE r.session_id = ?1`,
+          )
           .all(sessionId)
           .map(({ path }) => path),
       ),

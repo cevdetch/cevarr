@@ -22,7 +22,6 @@ import type { DownloadClientRow } from "../core/downloads/types";
 import { sinceLabel } from "../modules/downloads/display";
 import { REASON_BLOCKLISTED } from "../core/releases";
 import { indexerFailureSentence, PRESS_QUERY_LIMIT } from "../core/search-and-grab";
-import { TmdbError } from "../core/metadata/types";
 
 /** Words of the shared pages that differ between libraries. */
 const WORDS: Record<LibraryModule, { readonly back: string; readonly search: string; readonly path: string }> = {
@@ -621,16 +620,6 @@ export function libraryAddPage(module: LibraryModule, tmdbApiKeyMasked: string, 
       </p>
     </article>,
   );
-}
-
-/** Says why a TMDB search failed, without repeating anything the request carried. */
-export function tmdbSearchFailure(error: unknown): string {
-  if (!(error instanceof TmdbError)) {
-    return "TMDB could not be reached. Check the connection and try again.";
-  }
-  return error.isInvalidKey
-    ? "TMDB did not accept the API key, or none is set."
-    : "TMDB could not complete the search. Try again later.";
 }
 
 export function libraryAddErrorPage(module: LibraryModule, message: string, query: string | null = null): string {

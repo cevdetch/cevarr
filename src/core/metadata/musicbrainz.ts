@@ -92,6 +92,11 @@ export interface MusicBrainzClient {
   readonly searchArtists: (query: string, options?: RunOptions) => Promise<ArtistHit[]>;
   readonly getArtist: (id: string, options?: RunOptions) => Promise<Artist>;
   readonly listReleaseGroups: (artistId: string, options?: RunOptions) => Promise<ReleaseGroup[]>;
+  /** Albums by title, and by the artist when that is known; the best fitting first. */
+  readonly searchReleaseGroups: (
+    wanted: { readonly title: string; readonly artist: string | null },
+    options?: RunOptions,
+  ) => Promise<ReleaseGroupDetails[]>;
   readonly getReleaseGroup: (id: string, options?: RunOptions) => Promise<ReleaseGroupDetails>;
   readonly listEditions: (releaseGroupId: string, options?: RunOptions) => Promise<Edition[]>;
   readonly getEdition: (id: string, options?: RunOptions) => Promise<EditionDetails>;
@@ -489,6 +494,15 @@ export function createMusicBrainzClient(options: MusicBrainzClientOptions): Musi
         runOptions,
       );
       return groups.map((group) => readReleaseGroup(group));
+    },
+
+    searchReleaseGroups: async ({ title, artist }, runOptions?: RunOptions): Promise<ReleaseGroupDetails[]> => {
+      const parts = [`releasegroup:"${escapeQuery(title)}"`];
+      if (artist !== null) {
+        parts.push(`artist:"${escapeQuery(artist)}"`);
+      }
+      const payload = await get(`/release-group?query=${encodeURIComponent(parts.join(" AND "))}`, runOptions);
+      return list(payload["release-groups"]).map((group) => readReleaseGroupDetails(group));
     },
 
     getReleaseGroup: async (id: string, runOptions?: RunOptions): Promise<ReleaseGroupDetails> => {

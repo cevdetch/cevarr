@@ -80,8 +80,10 @@ export interface MusicRepository {
   readonly updateArtist: (id: number, changes: Partial<ArtistInput>) => void;
   /** The artist and its catalogue; false while it still has albums. */
   readonly deleteArtist: (id: number) => boolean;
-  /** Replaces the catalogue and returns the ids that were not in it. */
+  /** Replaces the catalogue, but for albums of the library, and returns the ids that were not in it. */
   readonly saveCatalogue: (artistId: number, groups: readonly ReleaseGroup[]) => readonly string[];
+  /** Adds one entry the catalogue may not have. */
+  readonly addToCatalogue: (artistId: number, group: ReleaseGroup) => void;
   readonly listCatalogue: (artistId: number) => readonly CatalogueRow[];
   readonly saveAlbum: (itemId: number, album: AlbumInput) => void;
   readonly findAlbum: (itemId: number) => AlbumRow | null;
@@ -242,6 +244,22 @@ export function createMusicRepository(db: Database): MusicRepository {
     );
   }
 
+  function addToCatalogue(artistId: number, group: ReleaseGroup): void {
+    db.query(
+      `INSERT OR REPLACE INTO artist_releases
+         (artist_id, provider_id, title, disambiguation, primary_type, secondary_types, release_date)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      artistId,
+      group.id,
+      group.title,
+      group.disambiguation,
+      group.primaryType,
+      JSON.stringify(group.secondaryTypes),
+      group.firstReleaseDate,
+    );
+  }
+
   function saveCatalogue(artistId: number, groups: readonly ReleaseGroup[]): readonly string[] {
     const known = new Set(
       db
@@ -250,21 +268,12 @@ export function createMusicRepository(db: Database): MusicRepository {
         .map((row) => row.provider_id),
     );
     db.transaction((): void => {
-      db.query("DELETE FROM artist_releases WHERE artist_id = ?").run(artistId);
+      db.query(
+        `DELETE FROM artist_releases WHERE artist_id = ? AND NOT EXISTS (
+           SELECT 1 FROM items i WHERE i.provider = ? AND i.provider_id = artist_releases.provider_id)`,
+      ).run(artistId, MUSIC_PROVIDER);
       for (const group of groups) {
-        db.query(
-          `INSERT OR IGNORE INTO artist_releases
-             (artist_id, provider_id, title, disambiguation, primary_type, secondary_types, release_date)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        ).run(
-          artistId,
-          group.id,
-          group.title,
-          group.disambiguation,
-          group.primaryType,
-          JSON.stringify(group.secondaryTypes),
-          group.firstReleaseDate,
-        );
+        addToCatalogue(artistId, group);
       }
       db.query("UPDATE artists SET refreshed_at = ? WHERE id = ?").run(new Date().toISOString(), artistId);
     })();
@@ -387,6 +396,7 @@ export function createMusicRepository(db: Database): MusicRepository {
     findArtistByProvider,
     updateArtist,
     saveCatalogue,
+    addToCatalogue,
     listCatalogue,
     findAlbum,
     saveEdition,

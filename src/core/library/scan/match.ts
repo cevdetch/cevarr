@@ -6,6 +6,8 @@ export interface TitleMatch {
   readonly providerId: string;
   readonly title: string;
   readonly year: number | null;
+  /** Who made it, where that tells titles apart. */
+  readonly by?: string;
   /** One title fits the name, and nothing else could be meant. */
   readonly sure: boolean;
 }

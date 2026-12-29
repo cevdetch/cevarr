@@ -42,6 +42,12 @@ interface ComparedEdition {
   readonly tracks: readonly EditionTrack[];
 }
 
+/** A file of the library and the track it holds. */
+interface TrackLink {
+  readonly fileId: number;
+  readonly track: EditionTrack;
+}
+
 export interface AlbumFile {
   /** From the download folder. */
   readonly relativePath: string;
@@ -63,6 +69,14 @@ export interface AlbumChoice {
 export interface AlbumImporter {
   /** Compares files with the album, or with one edition when it is given. */
   readonly inspect: (itemId: number, sourcePath: string, editionId?: string) => Promise<AlbumInspection>;
+  /** The same for files that were read already. */
+  readonly inspectFiles: (itemId: number, files: readonly AlbumFile[], editionId?: string) => Promise<AlbumInspection>;
+  /** Makes the edition the one of the album and gives its tracks their files. */
+  readonly saveFiles: (
+    itemId: number,
+    edition: ComparedEdition,
+    files: { readonly links: readonly TrackLink[]; readonly pinned: boolean },
+  ) => void;
   readonly plan: (input: {
     readonly item: ItemRow;
     readonly sourcePath: string;
@@ -89,7 +103,8 @@ function compared(details: EditionDetails): ComparedEdition {
   return { id: details.id, label: editionLabel(details), tracks: details.tracks };
 }
 
-function qualityOf(file: AudioFile): string | null {
+/** The quality of a file as Cevarr names it; null when it has none of those. */
+export function audioQuality(file: AudioFile): string | null {
   const { codec } = file.format;
   const quality =
     codec === null
@@ -187,8 +202,11 @@ export function createAlbumImporter(deps: AlbumImporterDeps): AlbumImporter {
     return bestEdition(files, seen)?.edition ?? stored;
   }
 
-  async function inspect(itemId: number, sourcePath: string, editionId?: string): Promise<AlbumInspection> {
-    const files = await readFiles(sourcePath);
+  async function inspectFiles(
+    itemId: number,
+    files: readonly AlbumFile[],
+    editionId?: string,
+  ): Promise<AlbumInspection> {
     const audio = files.map((file) => file.audio);
     const stored = await storedEdition(itemId);
     let edition = stored;
@@ -199,6 +217,24 @@ export function createAlbumImporter(deps: AlbumImporterDeps): AlbumImporter {
     }
     return { files, edition, result: matchTracks(audio, edition.tracks) };
   }
+
+  async function inspect(itemId: number, sourcePath: string, editionId?: string): Promise<AlbumInspection> {
+    const inspection = await inspectFiles(itemId, await readFiles(sourcePath), editionId);
+    return inspection;
+  }
+
+  const saveFiles: AlbumImporter["saveFiles"] = (itemId, edition, { links, pinned }) => {
+    if (albumOf(itemId).editionId !== edition.id) {
+      music.saveEdition(itemId, { id: edition.id, tracks: [...edition.tracks] }, { label: edition.label, pinned });
+    }
+    const rows = new Map(music.listTracks(itemId).map((row) => [trackKey(row), row.id]));
+    for (const { fileId, track } of links) {
+      const trackId = rows.get(trackKey(track));
+      if (trackId !== undefined) {
+        music.linkTrack(fileId, trackId);
+      }
+    }
+  };
 
   /** Everything the outcome of an import depends on, read without opening a file. */
   async function stateOf(itemId: number, sourcePath: string): Promise<string> {
@@ -251,7 +287,7 @@ export function createAlbumImporter(deps: AlbumImporterDeps): AlbumImporter {
     file: AudioFile,
     wanted: WantedTags,
   ): { readonly name: string; readonly quality: string | null } {
-    const quality = qualityOf(file);
+    const quality = audioQuality(file);
     const artist = music.findArtist(albumOf(item.id).artistId)?.name ?? wanted.albumArtist;
     const name = renderName({
       item,
@@ -322,22 +358,11 @@ export function createAlbumImporter(deps: AlbumImporterDeps): AlbumImporter {
     return {
       placements,
       record: (fileIds): void => {
-        const album = albumOf(item.id);
-        if (album.editionId !== edition.id) {
-          music.saveEdition(
-            item.id,
-            { id: edition.id, tracks: [...edition.tracks] },
-            { label: edition.label, pinned: choice !== undefined },
-          );
-        }
-        const rows = new Map(music.listTracks(item.id).map((row) => [trackKey(row), row.id]));
-        for (const [placement, track] of trackOf) {
+        const links = [...trackOf].flatMap(([placement, track]) => {
           const fileId = fileIds.get(placement);
-          const trackId = rows.get(trackKey(track));
-          if (fileId !== undefined && trackId !== undefined) {
-            music.linkTrack(fileId, trackId);
-          }
-        }
+          return fileId === undefined ? [] : [{ fileId, track }];
+        });
+        saveFiles(item.id, edition, { links, pinned: choice !== undefined });
       },
       finish: async (): Promise<void> => {
         const [first] = placements;
@@ -348,5 +373,5 @@ export function createAlbumImporter(deps: AlbumImporterDeps): AlbumImporter {
     };
   }
 
-  return { inspect, plan };
+  return { inspect, inspectFiles, saveFiles, plan };
 }

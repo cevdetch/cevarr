@@ -4,11 +4,12 @@ import { AlreadyGrabbedError } from "../../core/downloads/already-grabbed-error"
 import { grabIfStillWanted } from "../../core/downloads/automatic-grab";
 import type { Release } from "../../core/indexers/types";
 import { libraryFor } from "../../core/libraries";
-import type { ArtistHit, Edition, MusicBrainzClient } from "../../core/metadata/musicbrainz";
+import type { ArtistHit, Edition, MusicBrainzClient, ReleaseGroup } from "../../core/metadata/musicbrainz";
+import type { RunOptions } from "../../core/metadata/request-queue";
 import type { MusicDeps } from "../../core/modules";
 import { loadAlbum, pinEdition } from "../../core/music/editions";
 import type { EditionDeps } from "../../core/music/editions";
-import { createMusicRepository, MUSIC_PROVIDER } from "../../core/music/repository";
+import { createMusicRepository, MUSIC_PROVIDER, VARIOUS_ARTISTS_ID } from "../../core/music/repository";
 import type { ArtistRow, CatalogueRow, Follow, MusicRepository } from "../../core/music/repository";
 import { releaseGuid } from "../../core/releases/grab-decision";
 import type { GrabPlan } from "../../core/releases/grab-decision";
@@ -79,6 +80,12 @@ export function createMusicService(context: MusicDeps): MusicService {
       throw new Error("MusicBrainz is not available");
     }
     return context.musicbrainz;
+  }
+
+  async function groupsOf(providerId: string, options: RunOptions): Promise<readonly ReleaseGroup[]> {
+    // Various artists have more albums than can be listed; those of the library stay without that.
+    const groups = providerId === VARIOUS_ARTISTS_ID ? [] : await musicbrainz().listReleaseGroups(providerId, options);
+    return groups;
   }
 
   function editionDeps(): EditionDeps {
@@ -230,7 +237,7 @@ export function createMusicService(context: MusicDeps): MusicService {
   async function addArtist(input: Parameters<MusicService["addArtist"]>[0]): ReturnType<MusicService["addArtist"]> {
     const urgent = { urgent: true };
     const details = await musicbrainz().getArtist(input.providerId, urgent);
-    const groups = await musicbrainz().listReleaseGroups(details.id, urgent);
+    const groups = await groupsOf(details.id, urgent);
     const artist =
       music.findArtistByProvider(details.id) ??
       music.addArtist({
@@ -261,7 +268,7 @@ export function createMusicService(context: MusicDeps): MusicService {
       return;
     }
     const details = await musicbrainz().getArtist(before.providerId, { urgent });
-    const groups = await musicbrainz().listReleaseGroups(before.providerId, { urgent });
+    const groups = await groupsOf(before.providerId, { urgent });
     // The settings may have changed, or the artist gone, while MusicBrainz answered.
     const artist = music.findArtist(artistId);
     if (artist === null) {

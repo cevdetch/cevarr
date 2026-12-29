@@ -1,8 +1,8 @@
 import { isLibraryModule, libraryFor } from "../../core/libraries";
 import type { ScanRun, ScanTrouble } from "../../core/library/scan/runs";
+import type { ScanSource } from "../../core/library/scan/scanner";
 import type { ScanCounts, ScanResult, ScanSession } from "../../core/library/scan/store";
 import { asString, badge, countOf, escapeHtml, formatBytes, formatDateTime } from "../html";
-import { tmdbSearchFailure } from "../library-views";
 
 /** Results shown at once; confirming or skipping these brings the next ones. */
 export const SCAN_ROWS = 200;
@@ -17,6 +17,8 @@ export interface ScanSessionPageOptions {
   /** The first ones, what waits for a decision before the rest. */
   readonly results: readonly ScanResult[];
   readonly timezone: string;
+  /** Null when the module of the library is off. */
+  readonly source: ScanSource | null;
 }
 
 function runWords({ phase, done, total }: ScanRun): string {
@@ -50,19 +52,19 @@ function progress(run: ScanRun): string {
   );
 }
 
-function stoppedWords({ folder, lookup }: ScanTrouble): string {
+function stoppedWords({ folder, lookup }: ScanTrouble, source: ScanSource | null): string {
   if (folder === true) {
     return "The folder could not be read. Check that it is there and that Cevarr may read it.";
   }
   return lookup === undefined
     ? "This scan stopped before every title was looked up."
-    : `Some titles were not looked up. ${tmdbSearchFailure(lookup.error)}`;
+    : `Some titles were not looked up. ${source?.failure(lookup.error) ?? ""}`;
 }
 
-function stopped(session: ScanSession, trouble: ScanTrouble): string {
+function stopped({ session, trouble, source }: ScanSessionPageOptions): string {
   return asString(
     <div class="mt-4">
-      <p>{escapeHtml(stoppedWords(trouble))}</p>
+      <p>{escapeHtml(stoppedWords(trouble, source))}</p>
       <form method="post" action={`/scan/${String(session.id)}/execute`} class="mt-4">
         <button type="submit" class="button button--primary">
           Continue the scan
@@ -109,26 +111,30 @@ function actions(result: ScanResult): string {
   );
 }
 
-function matchCell({ matchedProviderId, matchedTitle, matchedYear, matchedType }: ScanResult): string {
+function matchCell(
+  { matchedProviderId, matchedTitle, matchedYear, matchedBy }: ScanResult,
+  source: ScanSource | null,
+): string {
   if (matchedProviderId === "") {
     return asString(<span class="text-muted">—</span>);
   }
-  const kind = matchedType === "movie" ? "movie" : "tv";
+  const href = source?.link(matchedProviderId);
+  const year = matchedYear === null ? "Year unknown" : String(matchedYear);
   return asString(
     <>
-      <a
-        href={`https://www.themoviedb.org/${kind}/${encodeURIComponent(matchedProviderId)}`}
-        target="_blank"
-        rel="noreferrer noopener"
-      >
-        {escapeHtml(matchedTitle)}
-      </a>
-      <span class="table__sub">{matchedYear === null ? "Year unknown" : String(matchedYear)}</span>
+      {href === undefined ? (
+        escapeHtml(matchedTitle)
+      ) : (
+        <a href={href} target="_blank" rel="noreferrer noopener">
+          {escapeHtml(matchedTitle)}
+        </a>
+      )}
+      <span class="table__sub">{matchedBy === "" ? year : `${escapeHtml(matchedBy)} · ${year}`}</span>
     </>,
   );
 }
 
-function row(result: ScanResult): string {
+function row(result: ScanResult, source: ScanSource | null): string {
   return asString(
     <tr>
       <td class="table__mono">
@@ -137,21 +143,21 @@ function row(result: ScanResult): string {
           {countOf(result.fileCount, "file")} · {formatBytes(result.size)}
         </span>
       </td>
-      <td>{matchCell(result)}</td>
+      <td>{matchCell(result, source)}</td>
       <td>{result.status === "pending" ? confidence(result) : badge(result.status)}</td>
       <td class="table__actions">{result.status === "pending" ? actions(result) : undefined}</td>
     </tr>,
   );
 }
 
-function emptyWords({ status, knownTitles }: ScanSession): string {
+function emptyWords({ status, knownTitles }: ScanSession, files: string): string {
   if (status === "in_progress") {
     return "Nothing was looked up yet.";
   }
-  return knownTitles > 0 ? "There is nothing new in this folder." : "There are no videos in this folder.";
+  return knownTitles > 0 ? "There is nothing new in this folder." : `There are no ${files} in this folder.`;
 }
 
-function table(session: ScanSession, counts: ScanCounts, results: readonly ScanResult[]): string {
+function table({ session, counts, results, source }: ScanSessionPageOptions): string {
   const total = counts.pending + counts.confirmed + counts.skipped;
   return asString(
     <>
@@ -171,11 +177,11 @@ function table(session: ScanSession, counts: ScanCounts, results: readonly ScanR
             {results.length === 0 ? (
               <tr>
                 <td colspan="4" class="text-muted">
-                  {emptyWords(session)}
+                  {emptyWords(session, source?.files ?? "files")}
                 </td>
               </tr>
             ) : (
-              results.map((result) => row(result)).join("")
+              results.map((result) => row(result, source)).join("")
             )}
           </tbody>
         </table>
@@ -215,7 +221,7 @@ function toolbar({ id, status }: ScanSession, { pending, sure, confirmed, skippe
 
 /** Where a scan stands: at work, cut off, or done and waiting for decisions. */
 export function scanSessionPage(options: ScanSessionPageOptions): string {
-  const { session, run, trouble, counts, results, timezone } = options;
+  const { session, run, trouble, counts, timezone } = options;
   const library = isLibraryModule(session.module) ? libraryFor(session.module).longLabel : session.module;
   const { refused = [] } = trouble;
   return asString(
@@ -235,10 +241,10 @@ export function scanSessionPage(options: ScanSessionPageOptions): string {
       </div>
       {run === null ? (
         <>
-          {session.status === "in_progress" ? stopped(session, trouble) : undefined}
+          {session.status === "in_progress" ? stopped(options) : undefined}
           {refused.length > 0 ? refusals(refused) : undefined}
           {toolbar(session, counts)}
-          {table(session, counts, results)}
+          {table(options)}
         </>
       ) : (
         progress(run)

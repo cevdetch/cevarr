@@ -20,5 +20,9 @@ brazillian = "brazillian"
 opf = "opf"
 # German for "author", in the names of parts of an audiobook.
 autor = "autor"
+# German for "a", as in "ein Roman" behind the title of a book.
+ein = "ein"
+# The ID3 frame with the artist, TPE1.
+tpe = "tpe"
 # The prefix of Navidrome's environment variables.
 nd = "nd"
