@@ -10,12 +10,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { readProfiles } from "./compose";
 import { parseTrustedProxies } from "./auth/client-address";
 import type { TrustedProxies } from "./auth/client-address";
 
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 
 export type LogLevel = (typeof LOG_LEVELS)[number];
+
+/** The variable that chose the modules, so that setup and the config file cannot. */
+export type ModulesSetBy = "CEVARR_MODULES" | "COMPOSE_PROFILES";
 
 export interface AppConfig {
   readonly dataDir: string;
@@ -26,17 +30,21 @@ export interface AppConfig {
   readonly logLevel: LogLevel;
   /** The reverse proxies whose X-Forwarded-For is believed. */
   readonly trustedProxies: TrustedProxies;
-  /** The modules to run: those of CEVARR_MODULES, else of the config file. */
+  /** The modules to run: of CEVARR_MODULES, else of COMPOSE_PROFILES, else of the config file. */
   readonly modules: readonly string[];
-  /** CEVARR_MODULES chose the modules, so setup and the config file cannot. */
-  readonly modulesFixed: boolean;
-  /** The modules of the config file, also while CEVARR_MODULES overrules them. */
+  /** Null while the config file decides. */
+  readonly modulesSetBy: ModulesSetBy | null;
+  /** The modules of the config file, also while a variable overrules them. */
   readonly savedModules: readonly string[];
+  /** What the Compose file was told to start; null without it. */
+  readonly composeProfiles: readonly string[] | null;
 }
 
 export interface LoadConfigOptions {
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly cwd?: string;
+  /** The modules there are, to tell them from the services in COMPOSE_PROFILES. */
+  readonly moduleIds?: readonly string[];
 }
 
 export class ConfigError extends Error {
@@ -126,7 +134,7 @@ export function parseModules(text: string, configPath: string): string[] {
   return ids;
 }
 
-function readModules(configPath: string): string[] {
+export function readModules(configPath: string): string[] {
   return existsSync(configPath) ? parseModules(readFileSync(configPath, "utf8"), configPath) : [];
 }
 
@@ -145,6 +153,23 @@ function parseModuleList(raw: string): string[] {
   return ids;
 }
 
+function chooseModules(
+  env: NonNullable<LoadConfigOptions["env"]>,
+  moduleIds: readonly string[],
+  savedModules: readonly string[],
+): Pick<AppConfig, "modules" | "modulesSetBy" | "savedModules" | "composeProfiles"> {
+  const composeProfiles = readProfiles(env.COMPOSE_PROFILES);
+  const listed = parseModuleList(env.CEVARR_MODULES ?? "");
+  if (listed.length > 0) {
+    return { modules: listed, modulesSetBy: "CEVARR_MODULES", savedModules, composeProfiles };
+  }
+  const jobs = composeProfiles?.filter((name) => moduleIds.includes(name)) ?? [];
+  if (jobs.length > 0) {
+    return { modules: jobs, modulesSetBy: "COMPOSE_PROFILES", savedModules, composeProfiles };
+  }
+  return { modules: savedModules, modulesSetBy: null, savedModules, composeProfiles };
+}
+
 export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
   const env = options.env ?? Bun.env;
   const cwd = options.cwd ?? process.cwd();
@@ -154,10 +179,6 @@ export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
   const trimmedHost = env.CEVARR_HOST?.trim();
   const host = trimmedHost === undefined || trimmedHost === "" ? DEFAULT_HOST : trimmedHost;
 
-  const savedModules = readModules(configPath);
-  const chosenModules = parseModuleList(env.CEVARR_MODULES ?? "");
-  const modulesFixed = chosenModules.length > 0;
-
   return {
     dataDir,
     databasePath: path.join(dataDir, "cevarr.db"),
@@ -166,9 +187,7 @@ export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
     port: parsePort(env.CEVARR_PORT),
     logLevel: parseLogLevel(env.CEVARR_LOG_LEVEL),
     trustedProxies: readTrustedProxies(env.CEVARR_TRUSTED_PROXIES ?? ""),
-    modules: modulesFixed ? chosenModules : savedModules,
-    modulesFixed,
-    savedModules,
+    ...chooseModules(env, options.moduleIds ?? [], readModules(configPath)),
   };
 }
 

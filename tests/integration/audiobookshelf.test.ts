@@ -343,7 +343,13 @@ describe("what reaches Audiobookshelf", () => {
     const settings = createSettingsService(fixture.db, MEDIA_SERVER_SETTINGS);
     settings.set(SETTING_KEYS.baseUrl, server.url);
     settings.set(SETTING_KEYS.apiKey, KEY);
-    const servers = createMediaServers({ db: fixture.db, logger: fixture.logger, settings, bus });
+    const servers = createMediaServers({
+      db: fixture.db,
+      logger: fixture.logger,
+      settings,
+      bus,
+      modules: ["movies", "tv", "music", "books"],
+    });
     cleanups.push(servers.stop);
 
     bus.publish("media.deleted", { itemId: 1, paths: ["/media/ebooks/Jane Doe/Book/a.epub"] });

@@ -254,7 +254,13 @@ describe("what reaches Jellyfin", () => {
     const settings = createSettingsService(library.db, MEDIA_SERVER_SETTINGS);
     settings.set(SETTING_KEYS.baseUrl, "http://127.0.0.1:1");
     settings.set(SETTING_KEYS.apiKey, KEY);
-    const servers = createMediaServers({ db: library.db, logger: library.logger, settings, bus });
+    const servers = createMediaServers({
+      db: library.db,
+      logger: library.logger,
+      settings,
+      bus,
+      modules: ["movies", "tv", "music", "books"],
+    });
     cleanups.push(servers.stop);
     const page = async (): Promise<string> => {
       const response = await mediaServerRoutes({ settings }, servers.list).handle(

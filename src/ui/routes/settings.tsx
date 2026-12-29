@@ -9,6 +9,7 @@ import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
 import type { ModuleManifest } from "../../core/modules";
+import { composeLineNote } from "../compose-line";
 import type { RunQuery } from "../../core/scheduler";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createDownloadRepository } from "../../core/downloads/repository";
@@ -1818,7 +1819,14 @@ function blocklistSettings(db: Database, timezone: string, page = 1): string {
   );
 }
 
-function modulesSettings(modules: readonly ModuleManifest[], fixed: boolean): string {
+function modulesSettings(
+  modules: readonly ModuleManifest[],
+  from: {
+    readonly modulesSetBy?: string | null;
+    readonly suggestedProfiles?: () => readonly string[] | null;
+  },
+): string {
+  const profiles = from.suggestedProfiles?.() ?? null;
   const items =
     modules.length === 0
       ? emptyState({
@@ -1854,9 +1862,10 @@ function modulesSettings(modules: readonly ModuleManifest[], fixed: boolean): st
       </div>
       <p class="text-muted">
         Modules are chosen when Cevarr is installed. Activation is applied at boot, so changing it
-        requires editing {fixed ? <code>CEVARR_MODULES</code> : <code>cevarr.config.json</code>} and
-        restarting Cevarr.
+        requires editing <code>{from.modulesSetBy ?? "cevarr.config.json"}</code> and restarting
+        Cevarr.
       </p>
+      {profiles === null ? undefined : composeLineNote(profiles)}
       <h3 class="card__title mt-4">Active modules</h3>
       {items}
     </article>,
@@ -1916,7 +1925,9 @@ function settingsSection(options: {
   readonly section: SectionId;
   readonly settings: SettingsService;
   readonly modules: readonly ModuleManifest[];
-  readonly modulesFixed?: boolean;
+  /** The variable that chose the modules. */
+  readonly modulesSetBy?: string | null;
+  readonly suggestedProfiles?: () => readonly string[] | null;
   readonly db: Database;
   readonly jobs?: JobsBridge;
   readonly backups?: Backups;
@@ -1966,7 +1977,7 @@ function settingsSection(options: {
       );
     }
     case "modules": {
-      return modulesSettings(options.modules, options.modulesFixed === true);
+      return modulesSettings(options.modules, options);
     }
     case "about": {
       return aboutSettings(options.settings);
@@ -1981,7 +1992,9 @@ export function settingsPage(options: {
   readonly section: SectionId;
   readonly settings: SettingsService;
   readonly modules: readonly ModuleManifest[];
-  readonly modulesFixed?: boolean;
+  /** The variable that chose the modules. */
+  readonly modulesSetBy?: string | null;
+  readonly suggestedProfiles?: () => readonly string[] | null;
   readonly db: Database;
   readonly jobs?: JobsBridge;
   readonly backups?: Backups;

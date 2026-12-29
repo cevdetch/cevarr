@@ -81,11 +81,34 @@ describe("loadConfig", () => {
 
     expect(read("music, books,")).toMatchObject({
       modules: ["music", "books"],
-      modulesFixed: true,
+      modulesSetBy: "CEVARR_MODULES",
       savedModules: ["tv", "jellyfin"],
     });
-    expect(read(" ")).toMatchObject({ modules: ["tv", "jellyfin"], modulesFixed: false });
+    expect(read(" ")).toMatchObject({ modules: ["tv", "jellyfin"], modulesSetBy: null });
     expect(() => read("tv,tv")).toThrow(/CEVARR_MODULES "tv,tv": duplicate/u);
+  });
+
+  test("takes the modules out of COMPOSE_PROFILES", () => {
+    const cwd = tempDir();
+    writeConfig(path.join(cwd, "data"), { modules: ["tv"] });
+    const read = (env: Record<string, string>): ReturnType<typeof loadConfig> =>
+      loadConfig({ cwd, env, moduleIds: ["tv", "music"] });
+
+    expect(read({ COMPOSE_PROFILES: "music,jackett" })).toMatchObject({
+      modules: ["music"],
+      modulesSetBy: "COMPOSE_PROFILES",
+      savedModules: ["tv"],
+      composeProfiles: ["music", "jackett"],
+    });
+    expect(read({ COMPOSE_PROFILES: "jackett" })).toMatchObject({
+      modules: ["tv"],
+      modulesSetBy: null,
+    });
+    expect(read({ COMPOSE_PROFILES: "music", CEVARR_MODULES: "tv,music" })).toMatchObject({
+      modules: ["tv", "music"],
+      modulesSetBy: "CEVARR_MODULES",
+    });
+    expect(read({}).composeProfiles).toBeNull();
   });
 
   test("rejects an invalid port", () => {

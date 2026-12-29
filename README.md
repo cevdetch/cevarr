@@ -59,24 +59,26 @@ ln -sfn downloads/movies ~/cevarr/movies
 ln -sfn downloads/tv ~/cevarr/tv
 ```
 
-Then choose a combination, put its two settings into a file named `.env` beside `compose.yaml`, and start:
+Then say in one line what the stack is for, in a file named `.env` beside `compose.yaml`, and start it:
 
 ```sh
+echo 'COMPOSE_PROFILES=movies,tv,subtitles,jackett,jellyfin' >> .env
 docker compose up -d --build
 ```
 
-| For                       | `CEVARR_MODULES=`                 | `COMPOSE_PROFILES=`                           |
-| ------------------------- | --------------------------------- | --------------------------------------------- |
-| Movies, like Radarr       | `movies`                          | `qbittorrent,jackett,jellyfin`                |
-| Series, like Sonarr       | `tv`                              | `qbittorrent,jackett,jellyfin`                |
-| Music, like Lidarr        | `music`                           | `qbittorrent,jackett,navidrome`               |
-| Books, like Readarr       | `books`                           | `qbittorrent,jackett,audiobookshelf`          |
-| Subtitles, like Bazarr    | `movies,tv,subtitles`             | `jellyfin`                                    |
-| Movies, series, subtitles | `movies,tv,subtitles`             | `qbittorrent,jackett,jellyfin`                |
-| Everything                | `movies,tv,music,books,subtitles` | `qbittorrent,jackett,jellyfin,audiobookshelf` |
+| For                       | `COMPOSE_PROFILES=`                                |
+| ------------------------- | -------------------------------------------------- |
+| Movies, like Radarr       | `movies,jackett,jellyfin`                          |
+| Series, like Sonarr       | `tv,jackett,jellyfin`                              |
+| Movies, series, subtitles | `movies,tv,subtitles,jackett,jellyfin`             |
+| Music, like Lidarr        | `music,jackett,navidrome`                          |
+| Books, like Readarr       | `books,jackett`                                    |
+| Everything                | `movies,tv,music,books,subtitles,jackett,jellyfin` |
 
-Subtitles belong to a video in the movie or TV library, so they need those modules; a library scan
-takes in the videos you already have. Swap or drop services freely:
+The line names two things:
+
+- **Modules**: `movies`, `tv`, `music`, `books`, `subtitles`. Cevarr runs exactly these, and setup has nothing left to choose. A module brings the service that nothing else here can replace: qBittorrent for the first four, and Audiobookshelf for `books`.
+- **Services you choose between**: `jackett` or `prowlarr` for indexers, and `jellyfin`, `plex`, `emby` or, for music, `navidrome` to play the library. Name the one you like, or none if you have it elsewhere.
 
 | Profile          | Service                     | In the browser             | For Cevarr                |
 | ---------------- | --------------------------- | -------------------------- | ------------------------- |
@@ -89,11 +91,13 @@ takes in the videos you already have. Swap or drop services freely:
 | `navidrome`      | Music                       | http://localhost:4533      | not connected yet         |
 | `audiobookshelf` | Ebooks and audiobooks       | http://localhost:13378     | `http://audiobookshelf`   |
 
-- Without `COMPOSE_PROFILES` only Cevarr starts. Without `CEVARR_MODULES` you choose the modules in setup.
+- Without a module in the line you choose the modules in setup, which then shows the line that fits them. Settings → Modules shows it too.
+- Changing the modules in the line changes what Cevarr runs. A module left out disappears from Cevarr, and its data stays for when it comes back.
+- To run Cevarr with modules but without the services they bring, such as a qBittorrent you have already, name only services in `COMPOSE_PROFILES` and put the modules in `CEVARR_MODULES`. Subtitles for videos you already have, like Bazarr: `COMPOSE_PROFILES=jellyfin` and `CEVARR_MODULES=movies,tv,subtitles`. Subtitles need the movie or TV module, and a library scan takes in the videos.
 - Emby, Plex and Navidrome play what Cevarr imports, but Cevarr does not tell them about new files yet. Add the libraries `/media/movies`, `/media/tv` and `/media/albums` in Emby and Plex. Navidrome has its folder already and watches it.
 - Plex needs a token from https://plex.tv/claim on its first start. It lasts four minutes: add `PLEX_CLAIM=` with the token to `.env` right before starting, and remove it afterwards.
 - A service taken off the list keeps running until you stop it, for example with `docker compose stop jackett`.
-- Use `.env` and not `--profile`: Cevarr reads the list to know whether qBittorrent is there.
+- Use `.env` and not `--profile`: Cevarr reads the line too.
 
 #### Upgrading from an always-on qBittorrent
 
@@ -340,14 +344,15 @@ A search sends the title, the year, the season of an episode, and the wanted lan
 
 ### Environment variables
 
-| Variable                 | Default     | Meaning                                                                       |
-| ------------------------ | ----------- | ----------------------------------------------------------------------------- |
-| `CEVARR_DATA_DIR`        | `./data`    | Directory holding the SQLite DB and config file.                              |
-| `CEVARR_HOST`            | `127.0.0.1` | Host the server binds to.                                                     |
-| `CEVARR_PORT`            | `3000`      | Port the server listens on.                                                   |
-| `CEVARR_LOG_LEVEL`       | `info`      | `debug`, `info`, `warn`, or `error`. JSON lines to stdout.                    |
-| `CEVARR_MODULES`         | empty       | Modules to run, separated by commas. When set, it wins over the config file.  |
-| `CEVARR_TRUSTED_PROXIES` | empty       | Reverse proxies in front of Cevarr: addresses or ranges, separated by commas. |
+| Variable                 | Default     | Meaning                                                                                             |
+| ------------------------ | ----------- | --------------------------------------------------------------------------------------------------- |
+| `CEVARR_DATA_DIR`        | `./data`    | Directory holding the SQLite DB and config file.                                                    |
+| `CEVARR_HOST`            | `127.0.0.1` | Host the server binds to.                                                                           |
+| `CEVARR_PORT`            | `3000`      | Port the server listens on.                                                                         |
+| `CEVARR_LOG_LEVEL`       | `info`      | `debug`, `info`, `warn`, or `error`. JSON lines to stdout.                                          |
+| `CEVARR_MODULES`         | empty       | Modules to run, separated by commas. When set, it wins over `COMPOSE_PROFILES` and the config file. |
+| `COMPOSE_PROFILES`       | unset       | Set by `compose.yaml`: the modules to run and the services beside Cevarr.                           |
+| `CEVARR_TRUSTED_PROXIES` | empty       | Reverse proxies in front of Cevarr: addresses or ranges, separated by commas.                       |
 
 ### Config file
 
@@ -359,12 +364,12 @@ A search sends the title, the year, the season of an episode, and the wanted lan
 
 - `modules` lists the activated module ids (`tv`, `movies`, `music`, `books`, `subtitles`). `jellyfin` and `audiobookshelf` were modules once; both are still accepted and do nothing.
 - First boot with no admin serves `/setup`; setup creates the admin and writes this file.
-- While `CEVARR_MODULES` is set, this file is not used, and setup shows the modules without a choice.
-- Changing modules means editing this file, or `CEVARR_MODULES`, and restarting. Settings shows activation and the restart requirement.
+- While `CEVARR_MODULES` or `COMPOSE_PROFILES` names modules, this file is not used, and setup shows the modules without a choice.
+- Changing modules means editing this file, or that variable, and restarting. Settings shows activation and the restart requirement.
 
 ## Media servers
 
-Under Media servers, each server has its own address, key and switch. Entering an address and a key switches it on; no restart is needed. A server that is switched off or not set up gets no requests, and its connection stays saved.
+Media servers lists the servers that show one of the active modules: Jellyfin for movies, series and music, Audiobookshelf for books. Each server has its own address, key and switch. Entering an address and a key switches it on; no restart is needed. A server that is switched off or not set up gets no requests, and its connection stays saved.
 
 Changes within five seconds share one scan. When a server does not answer, Cevarr tries again after a minute, then less often, up to once an hour; what is waiting is lost when Cevarr restarts.
 
@@ -384,7 +389,7 @@ Cevarr has [Audiobookshelf](https://www.audiobookshelf.org) scan a book library 
 `compose.yaml` has an Audiobookshelf service that starts only with its profile.
 
 1. Create the folders before the first start. Docker creates a missing one as root, and then it cannot be written to: `mkdir -p ~/cevarr/downloads/{ebooks,audiobooks} ~/cevarr/audiobookshelf/{config,metadata}`.
-2. Add `audiobookshelf` to `COMPOSE_PROFILES` in `.env` and run `docker compose up -d`.
+2. Name `books` or `audiobookshelf` in `COMPOSE_PROFILES` in `.env` and run `docker compose up -d`.
 3. Open http://localhost:13378 and create the root user, which is the first login.
 4. Add two libraries of type Books, one for `/media/ebooks` and one for `/media/audiobooks`. Turn on "Audiobooks only" for the audio one.
 5. Under Settings → API Keys, create a key for an active user. With an admin's key Cevarr can ask for a scan. Another user's key can do less, and Audiobookshelf then finds new files by itself.

@@ -80,7 +80,9 @@ export interface SettingsRoutesDeps {
   readonly trustedProxies?: TrustedProxies;
   readonly settings: SettingsService;
   readonly modules?: readonly ModuleManifest[];
-  readonly modulesFixed?: boolean;
+  /** The variable that chose the modules. */
+  readonly modulesSetBy?: string | null;
+  readonly suggestedProfiles?: () => readonly string[] | null;
   readonly jobs?: JobsBridge;
   readonly backups?: Backups;
   readonly restore?: Restore;
@@ -329,7 +331,8 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         section: isSectionId(section) ? section : "general",
         settings: deps.settings,
         modules: deps.modules ?? [],
-        modulesFixed: deps.modulesFixed,
+        modulesSetBy: deps.modulesSetBy,
+        suggestedProfiles: deps.suggestedProfiles,
         db: deps.db,
         jobs: deps.jobs,
         backups: deps.backups,

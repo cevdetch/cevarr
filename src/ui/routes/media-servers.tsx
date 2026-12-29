@@ -5,10 +5,13 @@ import type {
 } from "../../core/media-servers/service";
 import type { MediaServer } from "../../core/media-servers/servers";
 import type { MediaServerAdapter } from "../../core/media-servers/types";
-import { asString, escapeHtml, formatDateTime } from "../html";
+import { asString, emptyState, escapeHtml, formatDateTime } from "../html";
 
 export interface MediaServerForm {
+  /** As saved; empty until then. */
   readonly baseUrl: string;
+  /** It runs in the same Compose stack, so its address is known. */
+  readonly startedByCompose: boolean;
   readonly maskedApiKey: string | null;
 }
 
@@ -132,8 +135,9 @@ function actions({ id }: MediaServerAdapter, { on, watcherOnly }: MediaServerSta
 
 function connectionForm(
   { id, exampleAddress, keyHint }: MediaServerAdapter,
-  { baseUrl, maskedApiKey }: MediaServerForm,
+  { baseUrl, startedByCompose, maskedApiKey }: MediaServerForm,
 ): string {
+  const suggested = baseUrl === "" && startedByCompose;
   return asString(
     <form method="post" action={`/media-servers/${id}`} class="form mt-4">
       <div class="form__field">
@@ -145,12 +149,14 @@ function connectionForm(
           name="baseUrl"
           type="url"
           class="form__control"
-          value={escapeHtml(baseUrl)}
+          value={escapeHtml(suggested ? exampleAddress : baseUrl)}
           placeholder={exampleAddress}
           autocomplete="off"
         />
         <p class="form__hint">
-          As Cevarr reaches it. In the same Docker network that is the container's name.
+          {suggested
+            ? "Filled in for the one your Compose stack starts. Only the key is missing."
+            : "As Cevarr reaches it. In the same Docker network that is the container's name."}
         </p>
       </div>
       {maskedApiKey === null ? undefined : (
@@ -190,7 +196,7 @@ function serverCard(
 ): string {
   const { form, timezone } = options;
   const status = service.status();
-  const started = form.baseUrl !== "" || form.maskedApiKey !== null;
+  const started = form.baseUrl !== "" || form.maskedApiKey !== null || form.startedByCompose;
   return asString(
     <article class="card" id={adapter.id}>
       <div class="section-head">
@@ -222,6 +228,12 @@ export function mediaServersPage(options: {
   readonly timezone: string;
 }): string {
   const { servers, formFor, timezone } = options;
+  if (servers.length === 0) {
+    return emptyState({
+      title: "No media server for these modules",
+      description: "Media servers show movies, series, music or books. None of them is active.",
+    });
+  }
   return servers
     .map(({ adapter, service }) =>
       serverCard(adapter, service, { form: formFor(adapter.id), timezone }),

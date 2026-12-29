@@ -2,6 +2,7 @@
 import { Elysia } from "elysia";
 import type { AnyElysia } from "elysia";
 import { parseBaseUrl } from "../../core/base-url";
+import { composeStarts } from "../../core/compose";
 import { readCoreSettings } from "../../core/core-settings";
 import { redirectTo } from "../../core/errors";
 import type { ActionResult } from "../../core/media-servers/service";
@@ -43,7 +44,11 @@ async function save(
 }
 
 export function mediaServerRoutes(
-  deps: { readonly settings: SettingsService },
+  deps: {
+    readonly settings: SettingsService;
+    /** What the Compose file was told to start; null without it. */
+    readonly composeProfiles?: readonly string[] | null;
+  },
   servers: readonly MediaServer[],
 ): AnyElysia {
   const { settings } = deps;
@@ -64,6 +69,7 @@ export function mediaServerRoutes(
           const keys = mediaServerKeys(serverId);
           return {
             baseUrl: settings.get(keys.baseUrl) ?? "",
+            startedByCompose: composeStarts(deps.composeProfiles ?? [], serverId),
             maskedApiKey: settings.mask(keys.apiKey) ?? null,
           };
         },

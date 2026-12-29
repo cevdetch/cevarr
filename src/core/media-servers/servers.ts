@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { showsModules } from "../compose";
 import type { EventBus } from "../events";
 import { LIBRARY_MODULES } from "../libraries";
 import { createLibraryRepository } from "../library/repository";
@@ -20,20 +21,23 @@ export interface MediaServers {
   readonly stop: () => void;
 }
 
-/** Every media server, told through `bus` of files that are added, replaced or removed. */
+/** The media servers for the active modules, told through `bus` of files that are added, replaced or removed. */
 export function createMediaServers(options: {
   readonly db: Database;
   readonly settings: SettingsService;
   readonly logger: Logger;
   readonly bus: Pick<EventBus, "subscribe">;
+  /** The active modules. A server that shows none of them is left out. */
+  readonly modules: readonly string[];
 }): MediaServers {
-  const { db, settings, logger, bus } = options;
+  const { db, settings, logger, bus, modules } = options;
   const library = createLibraryRepository(db);
   const importFolders = (): readonly string[] =>
     LIBRARY_MODULES.flatMap((module) =>
       library.findRootFolders(module).map((folder) => folder.path),
     );
-  const list = MEDIA_SERVERS.map((adapter) => ({
+  const suited = MEDIA_SERVERS.filter(({ id }) => showsModules(id, modules));
+  const list = suited.map((adapter) => ({
     adapter,
     service: createMediaServerService({ adapter, settings, logger, importFolders }),
   }));

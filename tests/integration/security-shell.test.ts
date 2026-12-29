@@ -69,7 +69,7 @@ async function bootApp(
         { id: "movies", name: "Movies" },
       ],
       currentModules: () => options.fixedModules ?? [],
-      modulesFixed: options.fixedModules !== undefined,
+      modulesSetBy: options.fixedModules === undefined ? null : "CEVARR_MODULES",
       writeModules: (modules): void => {
         options.onWriteModules?.(modules);
       },

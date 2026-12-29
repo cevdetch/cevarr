@@ -1,8 +1,10 @@
 name: cevarr
 
-# Only Cevarr always starts. COMPOSE_PROFILES in .env names the services beside it:
-#   COMPOSE_PROFILES=qbittorrent,jackett,jellyfin
-# There is one profile per service; the README has ready combinations.
+# COMPOSE_PROFILES in .env says in one line what the stack is for:
+#   COMPOSE_PROFILES=movies,tv,subtitles,jackett,jellyfin
+# movies, tv, music, books and subtitles choose Cevarr's modules, and bring the service
+# that nothing else here can replace. Every other service starts when it is named.
+# src/core/compose.ts has the same rules; the README has ready combinations.
 
 services:
   cevarr:
@@ -18,14 +20,14 @@ services:
       CEVARR_HOST: 0.0.0.0
       CEVARR_PORT: "3000"
       CEVARR_LOG_LEVEL: info
-      # Modules to run, such as movies,tv. Empty: chosen in setup.
+      # Overrules the modules in COMPOSE_PROFILES. Neither names one: chosen in setup.
       CEVARR_MODULES: "${CEVARR_MODULES:-}"
-      # Tells Cevarr which services run beside it.
+      # Tells Cevarr which modules to run and which services are beside it.
       COMPOSE_PROFILES: "${COMPOSE_PROFILES:-}"
       # Behind a reverse proxy: its address or range, see "Reverse proxy" in the README.
       CEVARR_TRUSTED_PROXIES: "${CEVARR_TRUSTED_PROXIES:-}"
       TZ: ${TZ:-Europe/Zurich}
-      # Download client added on a fresh install, when the qbittorrent profile is on.
+      # Download client added on a fresh install, when qBittorrent is in the stack.
       # Set a fixed WebUI password in qBittorrent first (Tools > Options > Web UI),
       # then pass it here. Defaults: name=qBittorrent, user=admin, password="".
       CEVARR_DOWNLOAD_CLIENT_NAME: "qBittorrent"
@@ -61,6 +63,10 @@ services:
     restart: unless-stopped
     profiles:
       - qbittorrent
+      - movies
+      - tv
+      - music
+      - books
     ports:
       - "9999:9999"
       - "6881:6881"
@@ -229,6 +235,7 @@ services:
     user: "${PUID:-1000}:${PGID:-1000}"
     profiles:
       - audiobookshelf
+      - books
     ports:
       - "13378:80"
     environment:
