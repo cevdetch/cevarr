@@ -19,7 +19,7 @@ export const ntfy: NotificationAdapter = {
     {
       id: "server",
       label: "Server",
-      hint: "The address of the ntfy server, without the topic.",
+      hint: "The address of the ntfy server as phones reach it, without the topic. Once it is saved, members can enter a topic of their own.",
       example: "https://ntfy.sh",
       required: true,
       secret: false,

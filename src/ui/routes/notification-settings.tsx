@@ -1,5 +1,13 @@
+import { memberServer } from "../../core/notifications/members";
 import type { Notifier } from "../../core/notifications/notifier";
-import { channelEvents, fieldKey, isSetUp, NOTIFICATION_CHANNELS } from "../../core/notifications/settings";
+import { ntfy } from "../../core/notifications/ntfy";
+import {
+  channelEvents,
+  channelValues,
+  fieldKey,
+  isSetUp,
+  NOTIFICATION_CHANNELS,
+} from "../../core/notifications/settings";
 import { NOTIFICATION_EVENTS } from "../../core/notifications/types";
 import type { ChannelField, NotificationAdapter } from "../../core/notifications/types";
 import type { SettingsService } from "../../core/settings";
@@ -68,15 +76,17 @@ function channelForm({ id, fields }: NotificationAdapter, settings: SettingsServ
   );
 }
 
-function channelActions({ id, name }: NotificationAdapter): string {
+function channelActions({ id, name }: NotificationAdapter, on: boolean): string {
   const base = `/settings/notifications/${id}`;
   return asString(
     <div class="flex gap-2 flex-wrap mt-4">
-      <form method="post" action={`${base}/test`}>
-        <button type="submit" class="button button--small" aria-label={`Send a test message to ${name}`}>
-          Send a test
-        </button>
-      </form>
+      {on ? (
+        <form method="post" action={`${base}/test`}>
+          <button type="submit" class="button button--small" aria-label={`Send a test message to ${name}`}>
+            Send a test
+          </button>
+        </form>
+      ) : undefined}
       <form method="post" action={`${base}/remove`} data-confirm={`Remove ${name} and what is saved for it?`}>
         <button type="submit" class="button button--small button--danger-ghost" aria-label={`Remove ${name}`}>
           Remove
@@ -89,18 +99,24 @@ function channelActions({ id, name }: NotificationAdapter): string {
 function channelCard(adapter: NotificationAdapter, settings: SettingsService, error: string | null): string {
   const { id, name, description } = adapter;
   const on = isSetUp(settings, adapter);
-  const state = error === null ? badge("available", "on") : badge("failed", "failing");
+  const saved = Object.values(channelValues(settings, adapter)).some((value) => value !== "");
+  const membersOnly = !on && adapter === ntfy && memberServer(settings) !== null;
+  const offBadge = membersOnly ? badge("available", "for members") : badge("skipped", "off");
+  const onBadge = error === null ? badge("available", "on") : badge("failed", "failing");
   return asString(
     <article class="card" id={id}>
       <div class="section-head">
         <h2 class="card__title">{name}</h2>
-        {on ? state : badge("skipped", "off")}
+        {on ? onBadge : offBadge}
       </div>
       <p>{description}</p>
+      {membersOnly ? (
+        <p class="text-muted">Members get their messages through this server. Without a topic you get none yourself.</p>
+      ) : undefined}
       {on && error !== null ? <p class="text-muted">Last message not sent. {escapeHtml(error)}</p> : undefined}
-      {on ? channelActions(adapter) : undefined}
+      {saved ? channelActions(adapter, on) : undefined}
       <details class="settings-add mt-4">
-        <summary class="button settings-add__toggle">{on ? "Change" : `Set up ${name}`}</summary>
+        <summary class="button settings-add__toggle">{saved ? "Change" : `Set up ${name}`}</summary>
         {channelForm(adapter, settings)}
       </details>
     </article>,

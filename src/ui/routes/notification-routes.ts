@@ -2,7 +2,7 @@
 import type { AnyElysia, Elysia } from "elysia";
 import type { Logger } from "../../core/logging";
 import type { Notifier } from "../../core/notifications/notifier";
-import { eventsKey, fieldKey, isSetUp, NOTIFICATION_CHANNELS } from "../../core/notifications/settings";
+import { channelValues, eventsKey, fieldKey, isSetUp, NOTIFICATION_CHANNELS } from "../../core/notifications/settings";
 import { NOTIFICATION_EVENTS } from "../../core/notifications/types";
 import type { NotificationAdapter } from "../../core/notifications/types";
 import type { SettingsService } from "../../core/settings";
@@ -14,7 +14,7 @@ export interface NotificationRoutesDeps {
   readonly settings: SettingsService;
   readonly logger: Logger;
   /** Sends the messages; optional so fakes stay small. */
-  readonly notifier?: Pick<Notifier, "test" | "forgetError" | "errorOf">;
+  readonly notifier?: Pick<Notifier, "test" | "testOne" | "forgetError" | "errorOf">;
 }
 
 function back(type: FlashType, message: string): Response {
@@ -53,8 +53,9 @@ function save(
       ? back("info", `Saved. ${name} gets no messages, since nothing is ticked.`)
       : back("success", `Saved. Send a test to see whether ${name} gets it.`);
   }
-  const missing = fields.filter((field) => field.required).map((field) => field.label);
-  return back("info", `Saved. ${name} stays off until these are filled in: ${missing.join(", ")}.`);
+  const stored = channelValues(settings, adapter);
+  const missing = fields.filter((field) => field.required && stored[field.id] === "").map((field) => field.label);
+  return back("info", `Saved. ${name} sends you nothing until these are filled in: ${missing.join(", ")}.`);
 }
 
 async function withChannel(

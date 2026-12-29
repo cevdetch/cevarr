@@ -8,7 +8,7 @@ import type { Notification } from "./types";
 
 const MOST_EPISODES = 10;
 
-function dated(title: string, year: number | null): string {
+export function dated(title: string, year: number | null): string {
   return year === null ? title : `${title} (${String(year)})`;
 }
 

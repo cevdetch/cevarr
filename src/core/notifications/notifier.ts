@@ -6,7 +6,7 @@ import type { TaskQueue } from "../task-queue";
 import { deliver } from "./deliver";
 import type { Delivery } from "./deliver";
 import { channelEvents, channelValues, isSetUp, NOTIFICATION_CHANNELS } from "./settings";
-import type { Notification, NotificationAdapter, NotificationEvent } from "./types";
+import type { ChannelValues, Notification, NotificationAdapter, NotificationEvent } from "./types";
 
 /** Messages about the same kind of event that come this close together become one. */
 const GATHER_MS = 10_000;
@@ -29,17 +29,28 @@ const TEST_MESSAGE: Notification = {
   message: "Notifications from Cevarr arrive here.",
 };
 
+/** One place that messages go to. */
+export interface Recipient {
+  readonly id: string;
+  readonly adapter: NotificationAdapter;
+  /** Read before each try; null when nothing is to be sent there any more. */
+  readonly values: () => ChannelValues | null;
+}
+
 export interface Notifier {
   /** Sends the message shortly, to every channel that wants its kind. Never throws. */
   readonly tell: (notification: Notification) => void;
   /** Whether any channel wants this kind, so that nothing is worked out for no one. */
   readonly wants: (event: NotificationEvent) => boolean;
+  /** Sends the message shortly, to this recipient alone. The words stand for several titles. Never throws. */
+  readonly tellOne: (recipient: Recipient, notification: Notification, several: string) => void;
   /** Sends one message to a channel at once. */
   readonly test: (adapter: NotificationAdapter) => Promise<Delivery>;
+  readonly testOne: (recipient: Recipient) => Promise<Delivery>;
   /** Why the last message did not get through; null once one does. */
-  readonly errorOf: (channelId: string) => string | null;
-  /** After a channel was changed. */
-  readonly forgetError: (channelId: string) => void;
+  readonly errorOf: (recipientId: string) => string | null;
+  /** After a recipient was changed. */
+  readonly forgetError: (recipientId: string) => void;
   /** Ends the waiting and the running requests, before the database closes. */
   readonly stop: () => void;
 }
@@ -56,7 +67,7 @@ function clip(text: string, most: number): string {
 }
 
 /** One message for all; each gives its title to a list. */
-function together(notifications: readonly Notification[]): Notification | null {
+function together(notifications: readonly Notification[], several: string): Notification | null {
   const [first] = notifications;
   if (first === undefined || notifications.length === 1) {
     return first ?? null;
@@ -65,25 +76,32 @@ function together(notifications: readonly Notification[]): Notification | null {
   const others = notifications.length - listed.length;
   return {
     event: first.event,
-    title: `${String(notifications.length)} ${TOGETHER[first.event]}`,
+    title: `${String(notifications.length)} ${several}`,
     message: [...listed, ...(others > 0 ? [`and ${String(others)} more`] : [])].join("\n"),
   };
 }
 
+interface Destination {
+  /** Messages with the same key are sent as one. */
+  readonly key: string;
+  /** What several messages are called, after their number. */
+  readonly several: string;
+  readonly send: (notification: Notification) => void;
+}
+
 interface Gathering {
-  readonly add: (notification: Notification) => void;
+  readonly add: (destination: Destination, notification: Notification) => void;
   readonly stop: () => void;
 }
 
-/** Holds back each message for a moment, to send those of one kind as one. */
-function createGathering(gatherMs: number, send: (notification: Notification) => void): Gathering {
-  const gathered = new Map<NotificationEvent, Notification[]>();
+/** Holds back each message for a moment, to send those that belong together as one. */
+function createGathering(gatherMs: number): Gathering {
+  const gathered = new Map<string, Notification[]>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
   let stopped = false;
   return {
-    add(notification): void {
-      const { event } = notification;
-      const waiting = gathered.get(event);
+    add({ key, several, send }, notification): void {
+      const waiting = gathered.get(key);
       if (stopped) {
         return;
       }
@@ -92,11 +110,11 @@ function createGathering(gatherMs: number, send: (notification: Notification) =>
         return;
       }
       const started = [notification];
-      gathered.set(event, started);
+      gathered.set(key, started);
       const timer = setTimeout(() => {
         timers.delete(timer);
-        gathered.delete(event);
-        const message = together(started);
+        gathered.delete(key);
+        const message = together(started, several);
         if (message !== null) {
           send(message);
         }
@@ -113,47 +131,50 @@ function createGathering(gatherMs: number, send: (notification: Notification) =>
   };
 }
 
-export function createNotifier(options: NotifierOptions): Notifier {
-  const { settings, logger, gatherMs = GATHER_MS, retryAfterMs = RETRY_AFTER_MS } = options;
-  const stopping = new AbortController();
+interface Sender {
+  readonly send: (recipient: Recipient, notification: Notification) => Promise<Delivery>;
+  /** Sends after what the recipient still waits for, and tries again for a while. */
+  readonly sendSurely: (recipient: Recipient, notification: Notification) => void;
+  readonly errors: Map<string, string>;
+}
+
+function createSender(logger: Logger, signal: AbortSignal, retryAfterMs: readonly number[]): Sender {
   const errors = new Map<string, string>();
   const queues = new Map<string, TaskQueue>();
 
-  function takers(event: NotificationEvent): readonly NotificationAdapter[] {
-    return NOTIFICATION_CHANNELS.filter(
-      (adapter) => isSetUp(settings, adapter) && channelEvents(settings, adapter.id).includes(event),
-    );
-  }
-
-  async function send(adapter: NotificationAdapter, { event, title, message }: Notification): Promise<Delivery> {
-    const request = adapter.request(channelValues(settings, adapter), {
+  async function send({ id, adapter, values }: Recipient, notification: Notification): Promise<Delivery> {
+    const entered = values();
+    if (entered === null) {
+      return { ok: false, reason: `${adapter.name} is not set up.`, passing: false };
+    }
+    const { event, title, message } = notification;
+    const request = adapter.request(entered, {
       event,
       title: clip(title, MOST_TITLE_CHARACTERS),
       message: clip(message, MOST_CHARACTERS),
     });
-    const delivery = await deliver(adapter, request, stopping.signal);
+    const delivery = await deliver(adapter, request, signal);
     if (delivery.ok) {
-      errors.delete(adapter.id);
+      errors.delete(id);
     } else {
-      errors.set(adapter.id, delivery.reason);
+      errors.set(id, delivery.reason);
     }
     return delivery;
   }
 
-  /** Tries again for a while; a channel that was turned off meanwhile gets nothing. */
-  async function sendSurely(adapter: NotificationAdapter, notification: Notification): Promise<void> {
-    const { signal } = stopping;
+  /** A recipient that was turned off meanwhile gets nothing. */
+  async function trySeveralTimes(recipient: Recipient, notification: Notification): Promise<void> {
     try {
       for (const delay of [0, ...retryAfterMs]) {
         if (delay > 0) {
           // eslint-disable-next-line eslint/no-await-in-loop -- the next try waits for its turn
           await wait(delay, undefined, { signal, ref: false });
         }
-        if (signal.aborted || !takers(notification.event).includes(adapter)) {
+        if (signal.aborted || recipient.values() === null) {
           return;
         }
         // eslint-disable-next-line eslint/no-await-in-loop -- one try after the other
-        const delivery = await send(adapter, notification);
+        const delivery = await send(recipient, notification);
         if (delivery.ok) {
           return;
         }
@@ -162,35 +183,70 @@ export function createNotifier(options: NotifierOptions): Notifier {
         }
       }
       if (!signal.aborted) {
-        logger.warn("notification not sent", { channel: adapter.id, reason: errors.get(adapter.id) });
+        logger.warn("notification not sent", { channel: recipient.id, reason: errors.get(recipient.id) });
       }
     } catch (error) {
       if (!signal.aborted) {
-        logger.error("sending a notification failed", { channel: adapter.id, error });
+        logger.error("sending a notification failed", { channel: recipient.id, error });
       }
     }
   }
 
-  const gathering = createGathering(gatherMs, (notification) => {
-    for (const adapter of takers(notification.event)) {
-      const queue = queues.get(adapter.id) ?? createTaskQueue();
-      queues.set(adapter.id, queue);
+  return {
+    send,
+    sendSurely(recipient, notification): void {
+      const queue = queues.get(recipient.id) ?? createTaskQueue();
+      queues.set(recipient.id, queue);
       queue.add(async () => {
-        await sendSurely(adapter, notification);
+        await trySeveralTimes(recipient, notification);
       });
+    },
+    errors,
+  };
+}
+
+export function createNotifier(options: NotifierOptions): Notifier {
+  const { settings, logger, gatherMs = GATHER_MS, retryAfterMs = RETRY_AFTER_MS } = options;
+  const stopping = new AbortController();
+  const { send, sendSurely, errors } = createSender(logger, stopping.signal, retryAfterMs);
+  const gathering = createGathering(gatherMs);
+
+  function takes(adapter: NotificationAdapter, event: NotificationEvent): boolean {
+    return isSetUp(settings, adapter) && channelEvents(settings, adapter.id).includes(event);
+  }
+
+  function tellChannels(notification: Notification): void {
+    const { event } = notification;
+    for (const adapter of NOTIFICATION_CHANNELS.filter((channel) => takes(channel, event))) {
+      const values = (): ChannelValues | null => (takes(adapter, event) ? channelValues(settings, adapter) : null);
+      sendSurely({ id: adapter.id, adapter, values }, notification);
     }
-  });
+  }
 
   return {
-    tell: gathering.add,
-    wants: (event) => takers(event).length > 0,
+    tell(notification): void {
+      const { event } = notification;
+      gathering.add({ key: event, several: TOGETHER[event], send: tellChannels }, notification);
+    },
+    tellOne(recipient, notification, several): void {
+      const toRecipient = (message: Notification): void => {
+        sendSurely(recipient, message);
+      };
+      gathering.add({ key: `${recipient.id} ${notification.event}`, several, send: toRecipient }, notification);
+    },
+    wants: (event) => NOTIFICATION_CHANNELS.some((adapter) => takes(adapter, event)),
     test: async (adapter) => {
-      const delivery = await send(adapter, TEST_MESSAGE);
+      const values = (): ChannelValues => channelValues(settings, adapter);
+      const delivery = await send({ id: adapter.id, adapter, values }, TEST_MESSAGE);
       return delivery;
     },
-    errorOf: (channelId) => errors.get(channelId) ?? null,
-    forgetError(channelId): void {
-      errors.delete(channelId);
+    testOne: async (recipient) => {
+      const delivery = await send(recipient, TEST_MESSAGE);
+      return delivery;
+    },
+    errorOf: (recipientId) => errors.get(recipientId) ?? null,
+    forgetError(recipientId): void {
+      errors.delete(recipientId);
     },
     stop(): void {
       stopping.abort();

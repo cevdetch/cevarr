@@ -19,9 +19,11 @@ import { createAuthService } from "../../src/core/auth/auth";
 import { withAuthRoutes } from "../../src/core/auth/routes";
 import { createItemRefresh } from "../../src/core/library/refresh-item";
 import { createScanners } from "../../src/core/library/scan/scanner";
+import { createRequests } from "../../src/core/requests/requests";
 import { createRequestSources } from "../../src/core/requests/sources";
 import { createEventBus } from "../../src/core/events";
 import type { EventBus } from "../../src/core/events";
+import { connectMemberNotifications } from "../../src/core/notifications/members";
 import { connectNotifications } from "../../src/core/notifications/messages";
 import { createNotifier } from "../../src/core/notifications/notifier";
 import type { Notifier } from "../../src/core/notifications/notifier";
@@ -224,6 +226,9 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
     bookCovers: options.bookCovers,
   };
 
+  const requestSources = createRequestSources(registry.modules, context);
+  const requests = createRequests({ db, settings, sources: requestSources });
+  connectMemberNotifications({ db, settings, logger, bus, requests, notifier });
   const app = createApp({ db, logger, version: "0.1.0" });
   if (options.auth === true) {
     await requireSignIn({ app, db, databasePath, logger });
@@ -241,7 +246,7 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
       search: context,
       refreshItem: createItemRefresh(registry.modules, context),
       scanners: createScanners(registry.modules, context),
-      requestSources: createRequestSources(registry.modules, context),
+      requestSources,
       publish,
       notifier,
     }),

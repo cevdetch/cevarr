@@ -91,7 +91,9 @@ describe("Settings, Notifications", () => {
 
   test("says what is still needed, and when nothing is ticked", async () => {
     const { app, receiver } = await boot();
-    expect(await send(app, "ntfy", [["server", receiver.url], ...TICKED])).toContain("ntfy stays off");
+    expect(await send(app, "ntfy", [["server", receiver.url], ...TICKED])).toContain(
+      "ntfy sends you nothing until these are filled in: Topic.",
+    );
     expect(await send(app, "webhook", [["url", receiver.url]])).toContain("nothing is ticked");
   });
 

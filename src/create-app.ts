@@ -50,13 +50,18 @@ import type { JobDefinition } from "./core/modules";
 import { goneFilesJob } from "./core/library/gone-files";
 import { createItemRefresh } from "./core/library/refresh-item";
 import { createScanners } from "./core/library/scan/scanner";
+import { createRequests } from "./core/requests/requests";
 import { createRequestSources } from "./core/requests/sources";
+import type { RequestSources } from "./core/requests/types";
 import { createRestore } from "./core/restore";
 import { ALL_MODULES } from "./modules";
 import { mediaServerRoutes } from "./ui/routes/media-server-routes";
 import { downloadsRoutes } from "./modules/downloads/routes";
 import { connectModuleEvents, createEventBus } from "./core/events";
+import type { EventBus } from "./core/events";
+import type { SettingsService } from "./core/settings";
 import { healthJob } from "./core/notifications/health";
+import { connectMemberNotifications } from "./core/notifications/members";
 import { connectNotifications } from "./core/notifications/messages";
 import { createNotifier } from "./core/notifications/notifier";
 import type { Notifier } from "./core/notifications/notifier";
@@ -171,6 +176,19 @@ function mediaServersFor(
     });
   }
   return createMediaServers(options);
+}
+
+function notifierFor(options: {
+  readonly db: Database;
+  readonly settings: SettingsService;
+  readonly logger: Logger;
+  readonly bus: EventBus;
+  readonly sources: RequestSources;
+}): Notifier {
+  const notifier = createNotifier(options);
+  connectNotifications({ ...options, notifier });
+  connectMemberNotifications({ ...options, notifier, requests: createRequests(options) });
+  return notifier;
 }
 
 function schedulerFor({
@@ -398,8 +416,8 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   }
   const mediaServers = mediaServersFor({ db, settings, logger, bus: eventBus, modules: activeIds }, config);
 
-  const notifier = createNotifier({ settings, logger });
-  connectNotifications({ db, logger, bus: eventBus, notifier });
+  const requestSources = createRequestSources(registry.modules, moduleContext);
+  const notifier = notifierFor({ db, settings, logger, bus: eventBus, sources: requestSources });
   const scheduler = schedulerFor({ db, logger, registry, notifier });
 
   app.use(
@@ -417,7 +435,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       search: moduleContext,
       refreshItem: createItemRefresh(registry.modules, moduleContext),
       scanners: createScanners(registry.modules, moduleContext),
-      requestSources: createRequestSources(registry.modules, moduleContext),
+      requestSources,
       publish: eventBus.publish,
       backups: createBackups({ db, config }),
       restore: createRestore({ db, config, moduleIds }),
