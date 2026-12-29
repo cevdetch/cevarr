@@ -131,10 +131,7 @@ function addClient(harness: Harness): void {
   });
 }
 
-function movieService(
-  harness: Harness,
-  results: readonly (typeof release)[],
-): ReturnType<typeof createMovieService> {
+function movieService(harness: Harness, results: readonly (typeof release)[]): ReturnType<typeof createMovieService> {
   const indexers = {
     enabled: () => [{ id: harness.indexerId, name: "Fake", priority: 0 }],
     search: async () => results,
@@ -299,9 +296,7 @@ describe("movie auto-search", () => {
 
   test("returns a reason when the profile rejects every release", async () => {
     const harness = boot();
-    const service = movieService(harness, [
-      { ...release, title: "The.Matrix.1999.480p.DVDRip.x264-GROUP" },
-    ]);
+    const service = movieService(harness, [{ ...release, title: "The.Matrix.1999.480p.DVDRip.x264-GROUP" }]);
 
     const result = await service.autoSearchMovie(harness.itemId);
 
@@ -475,9 +470,7 @@ describe("movie jobs", () => {
     const stats = await refresh?.handler({ ...context, metadata } as unknown as ModuleContext);
 
     expect(stats?.itemsRefreshed).toBe(1);
-    expect(harness.library.findItemById(harness.itemId)?.overview).toBe(
-      "A hacker learns the truth.",
-    );
+    expect(harness.library.findItemById(harness.itemId)?.overview).toBe("A hacker learns the truth.");
   });
 
   test("RSS sync holds a below-cutoff release inside its delay, then grabs it aged", async () => {

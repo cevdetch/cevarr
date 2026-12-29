@@ -73,8 +73,7 @@ function boot(feeds: Readonly<Record<string, readonly Release[]>> = {}): Harness
     enabled: () => rows,
     adapterFor: (id: number) => ({
       supports: (): boolean => true,
-      rssFeed: async (): Promise<readonly Release[]> =>
-        feeds[rows.find((row) => row.id === id)?.name ?? ""] ?? [],
+      rssFeed: async (): Promise<readonly Release[]> => feeds[rows.find((row) => row.id === id)?.name ?? ""] ?? [],
     }),
     search: async (options: { readonly query: string }): Promise<Release[]> => {
       queries.push(options.query);

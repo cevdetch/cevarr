@@ -7,11 +7,7 @@ import { loadCoreMigrations } from "../fixtures/migrations";
 import { createTestDatabase } from "../fixtures/database";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import { createScanService } from "../../src/core/library/scan";
-import type {
-  MetadataProvider,
-  MovieSearchResult,
-  SeriesSearchResult,
-} from "../../src/core/metadata/types";
+import type { MetadataProvider, MovieSearchResult, SeriesSearchResult } from "../../src/core/metadata/types";
 
 const databases: Database[] = [];
 
@@ -58,8 +54,7 @@ function makeMetadata(results: {
     searchMovies: async (query): Promise<MovieSearchResult[]> => {
       const match = results.movies.find(
         (m) =>
-          m.title.toLowerCase().includes(query.toLowerCase()) ||
-          query.toLowerCase().includes(m.title.toLowerCase()),
+          m.title.toLowerCase().includes(query.toLowerCase()) || query.toLowerCase().includes(m.title.toLowerCase()),
       );
       return match === undefined
         ? []
@@ -70,9 +65,7 @@ function makeMetadata(results: {
     },
     searchSeries: async (query): Promise<SeriesSearchResult[]> => {
       const match = results.series.find(
-        (s) =>
-          s.name.toLowerCase().includes(query.toLowerCase()) ||
-          query.toLowerCase().includes(s.name.toLowerCase()),
+        (s) => s.name.toLowerCase().includes(query.toLowerCase()) || query.toLowerCase().includes(s.name.toLowerCase()),
       );
       return match === undefined
         ? []
@@ -389,9 +382,7 @@ describe("scan service", () => {
       `INSERT INTO episodes (series_id, season_id, episode_number, title, monitored)
        SELECT series_id, season_id, 7, 'Seven', 1 FROM episodes`,
     ).run();
-    db.query(
-      "UPDATE episode_files SET episode_id = (SELECT id FROM episodes WHERE episode_number = 7)",
-    ).run();
+    db.query("UPDATE episode_files SET episode_id = (SELECT id FROM episodes WHERE episode_number = 7)").run();
     await scanAll();
 
     expect(links()).toEqual([

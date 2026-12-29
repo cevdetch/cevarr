@@ -106,8 +106,7 @@ function numbersInName(name: string, known: Numbers): Numbers {
   if (run !== undefined) {
     const disc = positive(run.disc);
     const track = positive(run.track);
-    const fits =
-      track !== null && (known.disc ?? disc) === disc && (known.track ?? track) === track;
+    const fits = track !== null && (known.disc ?? disc) === disc && (known.track ?? track) === track;
     return fits ? { disc, track } : { disc: null, track: null };
   }
   return { disc: null, track: positive(TRACK_ONLY.exec(name)?.groups?.track) };
@@ -155,9 +154,7 @@ async function parse(path: string): Promise<IAudioMetadata> {
   const metadata = await parseFile(path, { skipCovers: true });
   // Some files only give their length after every frame was counted.
   const found =
-    metadata.format.duration === undefined
-      ? await parseFile(path, { skipCovers: true, duration: true })
-      : metadata;
+    metadata.format.duration === undefined ? await parseFile(path, { skipCovers: true, duration: true }) : metadata;
   if (found.format.sampleRate === undefined) {
     throw new Error("No audio was found in the file.");
   }

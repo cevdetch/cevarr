@@ -17,9 +17,7 @@ afterEach(() => {
 
 /** A Matroska element that is shorter than 127 bytes. */
 function element(id: string, ...content: readonly (string | number)[][]): number[] {
-  const data = Buffer.concat(
-    content.flat().map((part) => Buffer.from(typeof part === "string" ? part : [part])),
-  );
+  const data = Buffer.concat(content.flat().map((part) => Buffer.from(typeof part === "string" ? part : [part])));
   return [...Buffer.from(id, "hex"), 128 + data.length, ...data];
 }
 

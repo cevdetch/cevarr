@@ -61,10 +61,7 @@ async function readWorks(
   return read.flat();
 }
 
-function catalogueOf(
-  works: readonly WorkHit[],
-  author: Pick<AuthorRow, "name" | "aliases">,
-): readonly MergedWork[] {
+function catalogueOf(works: readonly WorkHit[], author: Pick<AuthorRow, "name" | "aliases">): readonly MergedWork[] {
   return mergeWorks(works, {
     authorNames: [author.name, ...author.aliases],
     birthYear: null,
@@ -106,9 +103,7 @@ function laterWorks(
 async function wantWork(deps: FollowDeps, authorId: number, row: CatalogueRow): Promise<boolean> {
   const { logger, settings } = deps.context;
   const fixed = defaultLanguage(settings);
-  const language = row.languages.some((entry) => languageMeets(entry, fixed))
-    ? fixed
-    : ORIGINAL_LANGUAGE;
+  const language = row.languages.some((entry) => languageMeets(entry, fixed)) ? fixed : ORIGINAL_LANGUAGE;
   try {
     const result = await deps.addBook({
       providerId: row.providerId,

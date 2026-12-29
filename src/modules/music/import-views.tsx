@@ -13,11 +13,7 @@ export interface ImportDownload {
   readonly savePath: string;
 }
 
-function fileRow(
-  file: AlbumInspection["files"][number],
-  inspection: AlbumInspection,
-  discs: number,
-): string {
+function fileRow(file: AlbumInspection["files"][number], inspection: AlbumInspection, discs: number): string {
   const { audio, relativePath } = file;
   const pair = inspection.result.pairs.find((entry) => entry.file === audio);
   const chosen = pair === undefined ? "" : trackKey(pair.track);
@@ -27,9 +23,7 @@ function fileRow(
         <div class="table__long">
           <input name="file" type="hidden" value={relativePath} />
           {escapeHtml(relativePath)}
-          <span class="table__sub">
-            {escapeHtml(audio.error ?? audio.tags.title ?? "No title tag")}
-          </span>
+          <span class="table__sub">{escapeHtml(audio.error ?? audio.tags.title ?? "No title tag")}</span>
         </div>
       </td>
       <td class="table__num table__mono">{duration(audio.format.durationMs)}</td>
@@ -67,10 +61,7 @@ function editionForm(
         <select id="edition" name="edition" class="form__control">
           {options.editions.map((edition) =>
             asString(
-              <option
-                value={edition.id}
-                selected={edition.id === options.current ? true : undefined}
-              >
+              <option value={edition.id} selected={edition.id === options.current ? true : undefined}>
                 {escapeHtml(editionLabel(edition))}
               </option>,
             ),
@@ -127,8 +118,8 @@ export function albumImportPage(options: {
           </table>
         </div>
         <p class="form__hint mt-4">
-          Only files with a track are imported. They replace the files the album has now. The
-          download itself is not changed.
+          Only files with a track are imported. They replace the files the album has now. The download itself is not
+          changed.
         </p>
         <div class="form__actions">
           <button type="submit" class="button button--primary">
@@ -144,11 +135,7 @@ export function albumImportPage(options: {
           Other downloads:{" "}
           {others
             .map((other) =>
-              asString(
-                <a href={`${base}/import?download=${String(other.id)}`}>
-                  {escapeHtml(other.releaseTitle)}
-                </a>,
-              ),
+              asString(<a href={`${base}/import?download=${String(other.id)}`}>{escapeHtml(other.releaseTitle)}</a>),
             )
             .join(", ")}
         </p>

@@ -35,12 +35,7 @@ function trackerTable(trackers: readonly IndexerRow[]): string {
                 asString(
                   <tr>
                     <td>{escapeHtml(row.name)}</td>
-                    <td>
-                      {badge(
-                        row.enabled ? "available" : "skipped",
-                        row.enabled ? "enabled" : "disabled",
-                      )}
-                    </td>
+                    <td>{badge(row.enabled ? "available" : "skipped", row.enabled ? "enabled" : "disabled")}</td>
                   </tr>,
                 ),
               )}
@@ -51,10 +46,7 @@ function trackerTable(trackers: readonly IndexerRow[]): string {
 }
 
 /** The connection to Jackett and the trackers that came from it. */
-export function jackettSettings(
-  settings: SettingsService,
-  indexers: readonly IndexerRow[],
-): string {
+export function jackettSettings(settings: SettingsService, indexers: readonly IndexerRow[]): string {
   const masked = settings.mask(JACKETT_KEYS.key);
   return asString(
     <article class="card mt-4">
@@ -62,9 +54,9 @@ export function jackettSettings(
         <h2 class="card__title">Jackett</h2>
       </div>
       <p class="text-muted">
-        Adds one indexer for each tracker configured in Jackett, so that a slow tracker does not
-        hold back the others. Cevarr also looks for new trackers once a day. Disable a tracker you
-        do not want here; one that is removed comes back with the next sync.
+        Adds one indexer for each tracker configured in Jackett, so that a slow tracker does not hold back the others.
+        Cevarr also looks for new trackers once a day. Disable a tracker you do not want here; one that is removed comes
+        back with the next sync.
       </p>
       <form method="post" action="/settings/indexers/jackett" class="form form--wide mt-4">
         <div class="form__field">
@@ -93,19 +85,13 @@ export function jackettSettings(
             autocomplete="off"
             placeholder={masked === undefined ? "No key saved" : escapeHtml(masked)}
           />
-          <p class="form__hint">
-            Shown in the Jackett dashboard. Leave empty to keep the saved key.
-          </p>
+          <p class="form__hint">Shown in the Jackett dashboard. Leave empty to keep the saved key.</p>
         </div>
         <div class="form__actions">
           <button type="submit" class="button">
             Save
           </button>
-          <button
-            type="submit"
-            class="button button--primary"
-            formaction="/settings/indexers/sync-jackett"
-          >
+          <button type="submit" class="button button--primary" formaction="/settings/indexers/sync-jackett">
             Sync from Jackett
           </button>
         </div>
@@ -136,9 +122,7 @@ export function saveJackett(settings: SettingsService, form: ConnectionForm): Re
   const error = saveConnection(settings, form);
   return redirectWithFlash(
     SECTION,
-    error === null
-      ? { type: "success", message: "Jackett settings saved." }
-      : { type: "error", message: error },
+    error === null ? { type: "success", message: "Jackett settings saved." } : { type: "error", message: error },
   );
 }
 

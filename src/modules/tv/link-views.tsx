@@ -43,9 +43,7 @@ function choice(episode: LinkChoice, timezone: string): string {
       />
       <span>
         {code} {escapeHtml(title)}
-        {notes.length === 0 ? undefined : (
-          <span class="link-choices__note"> · {escapeHtml(notes.join(" · "))}</span>
-        )}
+        {notes.length === 0 ? undefined : <span class="link-choices__note"> · {escapeHtml(notes.join(" · "))}</span>}
       </span>
     </label>,
   );
@@ -90,15 +88,10 @@ export function linkEpisodesPage(page: LinkPage): string {
       {total === 0 ? (
         <p>This series has no episodes yet. Refresh the series, then link the file.</p>
       ) : (
-        <form
-          method="post"
-          action={`${back}/files/${String(file.id)}/episodes`}
-          class="form form--wide"
-        >
+        <form method="post" action={`${back}/files/${String(file.id)}/episodes`} class="form form--wide">
           <p class="form__hint">
-            Tick every episode this file holds. With none ticked, the file holds no episode, which
-            is right for an extra or a trailer. Cevarr only records the link; the file on disk is
-            not changed.
+            Tick every episode this file holds. With none ticked, the file holds no episode, which is right for an extra
+            or a trailer. Cevarr only records the link; the file on disk is not changed.
           </p>
           {error === null ? undefined : (
             <p class="form__error" role="alert">
@@ -124,14 +117,7 @@ export function linkEpisodesPage(page: LinkPage): string {
             <button type="submit" class="button button--primary">
               {page.linked ? "Save" : "Link file"}
             </button>
-            <button
-              type="submit"
-              name="none"
-              value="1"
-              class="button"
-              data-link-none
-              aria-describedby="link-none-hint"
-            >
+            <button type="submit" name="none" value="1" class="button" data-link-none aria-describedby="link-none-hint">
               This file holds no episode
             </button>
             <a href={back} class="button button--ghost">

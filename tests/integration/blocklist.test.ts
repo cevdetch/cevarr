@@ -111,14 +111,11 @@ describe("blocklist", () => {
     downloadsService.failDownload(download.id, "qBittorrent state: stalledDL");
     const failed2 = downloads.findDownload(download.id);
     expect(failed2?.attempts).toBe(2);
-    expect(
-      releases.listBlocklist().filter((e) => e.release_title === "Blocklisted Release").length,
-    ).toBe(1);
+    expect(releases.listBlocklist().filter((e) => e.release_title === "Blocklisted Release").length).toBe(1);
   });
 
   test("retry cap stops automatic retries", () => {
-    const { settings, downloads, downloadsService, releases } =
-      buildServices("cevarr-blocklist-cap-");
+    const { settings, downloads, downloadsService, releases } = buildServices("cevarr-blocklist-cap-");
     settings.set("blocklist.maxRetries", "1");
 
     downloads.createDownloadClient({

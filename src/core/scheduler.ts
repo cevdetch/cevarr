@@ -77,13 +77,7 @@ function parseCronField(field: string, min: number, max: number): CronField | nu
       end = start;
     }
 
-    if (
-      !Number.isInteger(start) ||
-      !Number.isInteger(end) ||
-      start < min ||
-      end > max ||
-      start > end
-    ) {
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < min || end > max || start > end) {
       return null;
     }
     for (let value = start; value <= end; value += step) {
@@ -103,13 +97,7 @@ export function cronMatches(date: Date, expression: string): boolean {
   const dayOfMonth = parseCronField(parts[2] ?? "", 1, 31);
   const month = parseCronField(parts[3] ?? "", 1, 12);
   const dayOfWeek = parseCronField(parts[4] ?? "", 0, 7);
-  if (
-    minute === null ||
-    hour === null ||
-    dayOfMonth === null ||
-    month === null ||
-    dayOfWeek === null
-  ) {
+  if (minute === null || hour === null || dayOfMonth === null || month === null || dayOfWeek === null) {
     return false;
   }
 
@@ -151,10 +139,7 @@ export function msUntilNextCron(expression: string, from: Date): number {
   throw new Error(`Cron expression "${expression}" never matches`);
 }
 
-async function invokeJob(
-  job: JobDefinition,
-  context: ModuleContext,
-): Promise<Record<string, unknown>> {
+async function invokeJob(job: JobDefinition, context: ModuleContext): Promise<Record<string, unknown>> {
   const execution = Promise.resolve(job.handler(context));
   if (job.timeoutMs === undefined) {
     return execution;
@@ -228,16 +213,24 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
     try {
       const stats = await invokeJob(job, context);
       finishedAt = new Date().toISOString();
-      db.prepare(
-        `UPDATE job_runs SET finished_at = ?, status = ?, error = ?, stats = ? WHERE id = ?`,
-      ).run(finishedAt, status, error, JSON.stringify(stats ?? {}), runId);
+      db.prepare(`UPDATE job_runs SET finished_at = ?, status = ?, error = ?, stats = ? WHERE id = ?`).run(
+        finishedAt,
+        status,
+        error,
+        JSON.stringify(stats ?? {}),
+        runId,
+      );
     } catch (error_) {
       finishedAt = new Date().toISOString();
       status = "failed";
       error = error_ instanceof Error ? error_.message : String(error_);
-      db.prepare(
-        `UPDATE job_runs SET finished_at = ?, status = ?, error = ?, stats = ? WHERE id = ?`,
-      ).run(finishedAt, status, error, "{}", runId);
+      db.prepare(`UPDATE job_runs SET finished_at = ?, status = ?, error = ?, stats = ? WHERE id = ?`).run(
+        finishedAt,
+        status,
+        error,
+        "{}",
+        runId,
+      );
       logger.error("job failed", { job: jobName, error });
     } finally {
       running.delete(jobName);

@@ -12,12 +12,7 @@ import {
   createSettingsService,
   runMigrations,
 } from "../../src/core";
-import type {
-  DownloadRepository,
-  ImportPipeline,
-  LibraryRepository,
-  SettingsService,
-} from "../../src/core";
+import type { DownloadRepository, ImportPipeline, LibraryRepository, SettingsService } from "../../src/core";
 import type { ImportFs } from "../../src/core/import/executor";
 import { historyDetails } from "../../src/ui/history-details";
 import { createTestDatabase } from "../fixtures/database";
@@ -162,10 +157,7 @@ function importEvents(harness: Harness): { eventType: string; data: Record<strin
 }
 
 /** Polls once against a qBittorrent that reports the film as complete. */
-async function poll(
-  contentPath: string,
-  arrange: (harness: Harness) => ImportPipeline,
-): Promise<Harness> {
+async function poll(contentPath: string, arrange: (harness: Harness) => ImportPipeline): Promise<Harness> {
   const server = Bun.serve({
     port: 0,
     fetch(request) {
@@ -247,9 +239,9 @@ describe("during a copy", () => {
       }),
     );
 
-    await expect(
-      harness.pipeline.importDownload(harness.downloadId, { sourcePath: harness.source }),
-    ).rejects.toThrow("removed during its import");
+    await expect(harness.pipeline.importDownload(harness.downloadId, { sourcePath: harness.source })).rejects.toThrow(
+      "removed during its import",
+    );
 
     expect(harness.libraryFiles()).toEqual([]);
     expect(importEvents(harness)).toEqual([]);

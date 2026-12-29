@@ -12,15 +12,7 @@ import { discOf, inOrder, withMarkedDiscs } from "./order";
 import type { Part } from "./order";
 import { fitsByName, namesBook, tagContradiction } from "./verify";
 
-export const AUDIOBOOK_EXTENSIONS: ReadonlySet<string> = new Set([
-  "m4b",
-  "m4a",
-  "mp3",
-  "flac",
-  "ogg",
-  "opus",
-  "aac",
-]);
+export const AUDIOBOOK_EXTENSIONS: ReadonlySet<string> = new Set(["m4b", "m4a", "mp3", "flac", "ogg", "opus", "aac"]);
 
 const SHORTEST_MS = 10 * 60 * 1000;
 const SAMPLE_NAME = /^sample(?:[-._]|$)|[^ ][-._]sample$/iu;
@@ -63,10 +55,7 @@ function skips(numbers: ReadonlySet<number>): boolean {
 /** Whether a disc, or a track between others, is not there. */
 function hasGap(parts: readonly Part[]): boolean {
   const discs = new Set(parts.flatMap(({ audio }) => audio.tags.disc ?? []));
-  const groups = Map.groupBy(
-    parts,
-    ({ audio, folder }) => `${String(audio.tags.disc ?? 1)}/${folder}`,
-  );
+  const groups = Map.groupBy(parts, ({ audio, folder }) => `${String(audio.tags.disc ?? 1)}/${folder}`);
   return (
     skips(discs) ||
     [...groups.values()].some((group) => {
@@ -93,9 +82,7 @@ function albumsOf(parts: readonly Part[]): ReadonlySet<string> {
 function bookFolder({ folder }: Part): string {
   const name = path.posix.basename(folder);
   const disc = DISC_FOLDER.exec(name);
-  return disc === null
-    ? folder
-    : path.posix.join(path.posix.dirname(folder), name.slice(0, disc.index).trim());
+  return disc === null ? folder : path.posix.join(path.posix.dirname(folder), name.slice(0, disc.index).trim());
 }
 
 function copyable(parts: readonly Part[]): Parameters<typeof copiesAmong>[0] {
@@ -111,11 +98,7 @@ function problemsOf(parts: readonly Part[]): readonly string[] {
   const problems: string[] = [...copiesAmong(copyable(parts)).certain];
   const albums = albumsOf(parts);
   const named = albums.difference(new Set([""]));
-  if (
-    named.size <= 1 &&
-    albums.has("") &&
-    new Set(parts.map((part) => bookFolder(part))).size > 1
-  ) {
+  if (named.size <= 1 && albums.has("") && new Set(parts.map((part) => bookFolder(part))).size > 1) {
     problems.push("The files are in several folders that are not discs, and may be several books.");
   }
   const lengths = parts.map(({ audio }) => audio.format.durationMs);
@@ -130,21 +113,14 @@ function problemsOf(parts: readonly Part[]): readonly string[] {
 function said(values: readonly (string | null | undefined)[]): readonly string[] {
   return [
     ...new Set(
-      values.flatMap((value) =>
-        value === null || value === undefined || value === "" ? [] : [capped(value)],
-      ),
+      values.flatMap((value) => (value === null || value === undefined || value === "" ? [] : [capped(value)])),
     ),
   ];
 }
 
 /** Files without an album or title tag have only names to go by. */
-function namelessDoubt(
-  parts: readonly Part[],
-  { facts, releaseTitle }: AudiobookWanted,
-): string | null {
-  const isNamed = parts.some(
-    ({ audio }) => (audio.tags.album ?? audio.tags.title ?? null) !== null,
-  );
+function namelessDoubt(parts: readonly Part[], { facts, releaseTitle }: AudiobookWanted): string | null {
+  const isNamed = parts.some(({ audio }) => (audio.tags.album ?? audio.tags.title ?? null) !== null);
   const fits = parts.some(({ file, folder }) => {
     const stem = path.basename(file.name, path.extname(file.name));
     return (
@@ -181,18 +157,13 @@ function doubtsOf(parts: readonly Part[], wanted: AudiobookWanted): readonly str
 }
 
 /** The files of the best format the profile allows; one book is not heard twice. */
-function bestFormat(
-  files: readonly DownloadFile[],
-  { qualities }: QualityProfile,
-): readonly DownloadFile[] {
+function bestFormat(files: readonly DownloadFile[], { qualities }: QualityProfile): readonly DownloadFile[] {
   const rank = (file: DownloadFile): number =>
     qualities.findIndex(({ resolution }) => qualityOf(file) === `${resolution} Audiobook`);
   const allowed = files.filter((file) => rank(file) >= 0);
   const best = Math.min(...allowed.map((file) => rank(file)));
   if (allowed.length === 0) {
-    throw new ImportWaitsError([
-      "The quality profile allows none of the formats in this download.",
-    ]);
+    throw new ImportWaitsError(["The quality profile allows none of the formats in this download."]);
   }
   return allowed.filter((file) => rank(file) === best);
 }
@@ -203,9 +174,7 @@ async function readParts(files: readonly DownloadFile[]): Promise<readonly Part[
     // eslint-disable-next-line no-await-in-loop -- one file at a time is easier on the disk
     const audio = await readAudio(file.path);
     if (audio.locked === true) {
-      throw new ImportWaitsError([
-        `"${file.relativePath}" is protected with DRM. Protection is not removed.`,
-      ]);
+      throw new ImportWaitsError([`"${file.relativePath}" is protected with DRM. Protection is not removed.`]);
     }
     parts.push({ file, audio, folder: path.posix.dirname(file.relativePath) });
   }

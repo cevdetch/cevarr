@@ -24,21 +24,14 @@ describe("sidecar files", () => {
     expect(find(name)).toEqual({ name, language, variant });
   });
 
-  test.each(["Movie (2020).en.nfo", "Movie (2020) Part 2.en.srt", "Other.en.srt"])(
-    "ignores %s",
-    (name) => {
-      expect(find(name)).toBeNull();
-    },
-  );
+  test.each(["Movie (2020).en.nfo", "Movie (2020) Part 2.en.srt", "Other.en.srt"])("ignores %s", (name) => {
+    expect(find(name)).toBeNull();
+  });
 
   test("leaves a file to the video with the longer matching name", () => {
     const names = ["Show.mkv", "Show.2.mkv", "Show.2.en.srt", "Show.de.srt"];
-    expect(findSidecars({ videoName: "Show.mkv", names }).map((found) => found.name)).toEqual([
-      "Show.de.srt",
-    ]);
-    expect(findSidecars({ videoName: "Show.2.mkv", names }).map((found) => found.name)).toEqual([
-      "Show.2.en.srt",
-    ]);
+    expect(findSidecars({ videoName: "Show.mkv", names }).map((found) => found.name)).toEqual(["Show.de.srt"]);
+    expect(findSidecars({ videoName: "Show.2.mkv", names }).map((found) => found.name)).toEqual(["Show.2.en.srt"]);
   });
 
   test.each([

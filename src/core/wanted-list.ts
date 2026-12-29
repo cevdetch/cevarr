@@ -118,9 +118,7 @@ export function wantedEntries(
 /** Whether these libraries hold anything at all. */
 export function hasItems(db: Database, modules: readonly LibraryModule[]): boolean {
   const found = db
-    .query<{ one: number }, [string]>(
-      `SELECT 1 AS one FROM items WHERE module IN ${LISTED} LIMIT 1`,
-    )
+    .query<{ one: number }, [string]>(`SELECT 1 AS one FROM items WHERE module IN ${LISTED} LIMIT 1`)
     .get(JSON.stringify(modules));
   return found !== null;
 }

@@ -206,9 +206,7 @@ export function namedEpisodes(name: string): NamedEpisodes | null {
   }
   if (seasons.size === 0) {
     const { season, episode } = parseRelease(name);
-    return season === null || episode !== null || SEASON_RANGE.test(name)
-      ? null
-      : { season, episodes: [] };
+    return season === null || episode !== null || SEASON_RANGE.test(name) ? null : { season, episodes: [] };
   }
   const [season] = seasons;
   return seasons.size > 1 || season === undefined ? null : { season, episodes: [...episodes] };
@@ -259,10 +257,7 @@ export function videoReleaseQuality(parsed: ParsedRelease): Quality | null {
   return source?.startsWith("WEB") === true ? { resolution: "480p", source } : null;
 }
 
-export function qualityKey(quality: {
-  readonly resolution: string;
-  readonly source: string;
-}): string {
+export function qualityKey(quality: { readonly resolution: string; readonly source: string }): string {
   return `${quality.resolution} ${quality.source}`.toLowerCase();
 }
 

@@ -181,12 +181,8 @@ describe("translateEpisode", () => {
   });
 
   test("returns null when neither mapping nor identity resolves", () => {
-    expect(
-      translateEpisode({ episodes, seasonNumbers: seasons, releaseSeason: 1, releaseEpisode: 9 }),
-    ).toBeNull();
-    expect(
-      translateEpisode({ episodes, seasonNumbers: seasons, releaseSeason: 9, releaseEpisode: 1 }),
-    ).toBeNull();
+    expect(translateEpisode({ episodes, seasonNumbers: seasons, releaseSeason: 1, releaseEpisode: 9 })).toBeNull();
+    expect(translateEpisode({ episodes, seasonNumbers: seasons, releaseSeason: 9, releaseEpisode: 1 })).toBeNull();
     expect(
       translateEpisode({
         episodes: [],

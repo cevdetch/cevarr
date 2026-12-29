@@ -124,9 +124,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         album,
         artist,
         status:
-          createWanted({ db: context.db, settings: context.settings })
-            .statuses([item.id])
-            .get(item.id) ?? "missing",
+          createWanted({ db: context.db, settings: context.settings }).statuses([item.id]).get(item.id) ?? "missing",
         tracks: music.listTracks(item.id),
         files: mediaFiles.findMediaFilesByItem(item.id),
         history: downloads.listHistory({ itemId: item.id, limit: 50 }),
@@ -138,10 +136,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         timezone: timezoneOf(settings),
         lastSearch: lastSearches(context.db, item.id).item,
         blocked: blockedImports(downloads, item.id),
-        downloads:
-          createWanted({ db: context.db, settings: context.settings })
-            .downloads([item.id])
-            .get(item.id) ?? [],
+        downloads: createWanted({ db: context.db, settings: context.settings }).downloads([item.id]).get(item.id) ?? [],
         clients: downloads.listDownloadClients(),
         silent: context.downloadsService.silentClients(),
       });

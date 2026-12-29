@@ -5,12 +5,7 @@ import { loadCoreMigrations } from "../fixtures/migrations";
 import { runMigrations } from "../../src/core/migrations";
 import { createAuthService } from "../../src/core/auth/auth";
 import type { AuthService } from "../../src/core/auth/auth";
-import {
-  hashPassword,
-  isHashCurrent,
-  UNKNOWN_USER_HASH,
-  verifyPassword,
-} from "../../src/core/auth/passwords";
+import { hashPassword, isHashCurrent, UNKNOWN_USER_HASH, verifyPassword } from "../../src/core/auth/passwords";
 import { newCsrfToken, validateCsrfToken } from "../../src/core/auth/csrf";
 import { LoginRateLimiter } from "../../src/core/auth/rate-limiter";
 
@@ -127,10 +122,7 @@ describe("sessions", () => {
 
     seedUser(db);
     const session = auth.createSession(db, "user-1");
-    db.prepare("UPDATE sessions SET expires_at = ? WHERE id = ?").run(
-      new Date(0).toISOString(),
-      session.sessionId,
-    );
+    db.prepare("UPDATE sessions SET expires_at = ? WHERE id = ?").run(new Date(0).toISOString(), session.sessionId);
     expect(auth.getSession(db, session.sessionId)).toBeNull();
   });
 
@@ -141,10 +133,7 @@ describe("sessions", () => {
     seedUser(db, "user-2");
     auth.createSession(db, "user-1");
     const expired = auth.createSession(db, "user-2");
-    db.prepare("UPDATE sessions SET expires_at = ? WHERE id = ?").run(
-      new Date(0).toISOString(),
-      expired.sessionId,
-    );
+    db.prepare("UPDATE sessions SET expires_at = ? WHERE id = ?").run(new Date(0).toISOString(), expired.sessionId);
 
     expect(auth.deleteExpiredSessions(db)).toBe(1);
     expect(auth.getSession(db, expired.sessionId)).toBeNull();

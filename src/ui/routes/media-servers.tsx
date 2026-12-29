@@ -1,8 +1,4 @@
-import type {
-  MediaServerReport,
-  MediaServerService,
-  MediaServerStatus,
-} from "../../core/media-servers/service";
+import type { MediaServerReport, MediaServerService, MediaServerStatus } from "../../core/media-servers/service";
 import type { MediaServer } from "../../core/media-servers/servers";
 import type { MediaServerAdapter } from "../../core/media-servers/types";
 import { asString, emptyState, escapeHtml, formatDateTime } from "../html";
@@ -33,10 +29,7 @@ function stateBadge(status: MediaServerStatus): string {
     : asString(<span class="badge badge--success">On</span>);
 }
 
-function librarySection(
-  { name, folders }: MediaServerReport["libraries"][number],
-  warnsOfFolders: boolean,
-): string {
+function librarySection({ name, folders }: MediaServerReport["libraries"][number], warnsOfFolders: boolean): string {
   const unknown = warnsOfFolders ? folders.filter(({ imported }) => !imported) : [];
   return asString(
     <>
@@ -44,10 +37,7 @@ function librarySection(
         {escapeHtml(name)}
         {folders.length === 0 ? undefined : (
           <>
-            :{" "}
-            <span class="table__mono">
-              {escapeHtml(folders.map(({ path }) => path).join(", "))}
-            </span>
+            : <span class="table__mono">{escapeHtml(folders.map(({ path }) => path).join(", "))}</span>
           </>
         )}
       </p>
@@ -55,8 +45,8 @@ function librarySection(
         .map(({ path }): string =>
           asString(
             <p class="text-muted">
-              Cevarr does not import to {escapeHtml(path)}. Add it as a root folder, or mount it at
-              the same path in both.
+              Cevarr does not import to {escapeHtml(path)}. Add it as a root folder, or mount it at the same path in
+              both.
             </p>,
           ),
         )
@@ -97,8 +87,8 @@ function activity(
     <>
       {watcherOnly ? (
         <p>
-          {adapter.name} finds new files by itself; Cevarr cannot ask it to look at once. The key of
-          an admin allows that.
+          {adapter.name} finds new files by itself; Cevarr cannot ask it to look at once. The key of an admin allows
+          that.
         </p>
       ) : (
         <p class="text-muted">{escapeHtml(lastScanText)}</p>
@@ -152,13 +142,7 @@ function keyField({ id, keyHint }: MediaServerAdapter, maskedApiKey: string | nu
         <label class="form__label" for={`${id}-key`}>
           {maskedApiKey === null ? "API key" : "New API key"}
         </label>
-        <input
-          id={`${id}-key`}
-          name="apiKey"
-          type="password"
-          class="form__control"
-          autocomplete="off"
-        />
+        <input id={`${id}-key`} name="apiKey" type="password" class="form__control" autocomplete="off" />
         <p class="form__hint">
           {keyHint}
           {maskedApiKey === null ? "" : " Leave blank to keep the current one."}
@@ -223,9 +207,7 @@ function connectionForm(
             : "As Cevarr reaches it. In the same Docker network that is the container's name."}
         </p>
       </div>
-      {signIn === undefined
-        ? keyField(adapter, maskedApiKey)
-        : signInField(adapter, maskedApiKey !== null)}
+      {signIn === undefined ? keyField(adapter, maskedApiKey) : signInField(adapter, maskedApiKey !== null)}
     </form>,
   );
 }
@@ -244,15 +226,10 @@ function serverCard(
         <h2 class="card__title">{adapter.name}</h2>
         {stateBadge(status)}
       </div>
-      <p>
-        {adapter.name} scans a library as soon as Cevarr adds, replaces or removes a file in it.
-      </p>
+      <p>{adapter.name} scans a library as soon as Cevarr adds, replaces or removes a file in it.</p>
       {status.on ? activity(adapter, status, timezone) : undefined}
       {status.configured ? actions(adapter, status) : undefined}
-      <details
-        class="settings-add mt-4"
-        open={status.error !== null || (started && !status.configured)}
-      >
+      <details class="settings-add mt-4" open={status.error !== null || (started && !status.configured)}>
         <summary class="button settings-add__toggle">
           {status.configured ? "Change connection" : `Connect ${adapter.name}`}
         </summary>
@@ -275,8 +252,6 @@ export function mediaServersPage(options: {
     });
   }
   return servers
-    .map(({ adapter, service }) =>
-      serverCard(adapter, service, { form: formFor(adapter.id), timezone }),
-    )
+    .map(({ adapter, service }) => serverCard(adapter, service, { form: formFor(adapter.id), timezone }))
     .join("");
 }

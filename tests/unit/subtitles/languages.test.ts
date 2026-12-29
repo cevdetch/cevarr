@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { languageName, toLanguageCode } from "../../../src/core/languages";
-import {
-  isSubtitleLanguage,
-  meetsWish,
-  SUBTITLE_LANGUAGES,
-} from "../../../src/modules/subtitles/languages";
+import { isSubtitleLanguage, meetsWish, SUBTITLE_LANGUAGES } from "../../../src/modules/subtitles/languages";
 
 describe("subtitle languages", () => {
   test("supports the two letter codes and the regional ones", () => {
@@ -69,8 +65,6 @@ describe("subtitle languages", () => {
     [null, "normal", "en", "normal", false],
   ] as const)("%s %s against a wish for %s %s: %s", (...row) => {
     const [language, variant, wanted, wantedVariant, met] = row;
-    expect(meetsWish({ language, variant }, { language: wanted, variant: wantedVariant })).toBe(
-      met,
-    );
+    expect(meetsWish({ language, variant }, { language: wanted, variant: wantedVariant })).toBe(met);
   });
 });

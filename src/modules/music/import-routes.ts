@@ -32,10 +32,7 @@ export function importRoutes(context: MusicDeps, service: MusicService): AnyElys
   function trail(itemId: number): readonly Crumb[] {
     const { basePath, longLabel } = libraryFor("music");
     const item = library.findItemById(itemId);
-    return [
-      { href: basePath, label: longLabel },
-      ...(item === null ? [] : [itemCrumb("music", item)]),
-    ];
+    return [{ href: basePath, label: longLabel }, ...(item === null ? [] : [itemCrumb("music", item)])];
   }
 
   function failed(error: unknown, itemId: number): Response {
@@ -104,11 +101,7 @@ export function importRoutes(context: MusicDeps, service: MusicService): AnyElys
         const editions = await service.listEditions(itemId);
         // Only editions of this album; anything else in the address is ignored.
         const edition = editions.find((entry) => entry.id === searchParams.get("edition"));
-        const inspection = await importPipeline.albums.inspect(
-          itemId,
-          download.savePath,
-          edition?.id,
-        );
+        const inspection = await importPipeline.albums.inspect(itemId, download.savePath, edition?.id);
         const others = waiting.filter((row) => row !== download);
         return htmlPage(albumImportPage({ item, download, others, editions, inspection }), page);
       } catch (error) {

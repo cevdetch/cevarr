@@ -166,10 +166,7 @@ describe("jackett sync", () => {
     });
 
     const rows = jackett.indexers.list();
-    expect(jackettTrackerRows(rows, jackett.settings).map(({ name }) => name)).toEqual([
-      "1337x",
-      "RuTracker & more",
-    ]);
+    expect(jackettTrackerRows(rows, jackett.settings).map(({ name }) => name)).toEqual(["1337x", "RuTracker & more"]);
     expect(enabledAggregateRow(rows, jackett.settings)?.id).toBe(all.id);
     jackett.indexers.update(all.id, { enabled: false });
     expect(enabledAggregateRow(jackett.indexers.list(), jackett.settings)).toBeUndefined();
@@ -186,11 +183,7 @@ describe("jackett sync", () => {
       (): Response => new Response("<!DOCTYPE html><html><body>Login</body></html>"),
       "The answer is not a list of trackers. Check the Jackett URL.",
     ],
-    [
-      "a failing server",
-      (): Response => new Response("", { status: 502 }),
-      "Jackett answered with status 502.",
-    ],
+    ["a failing server", (): Response => new Response("", { status: 502 }), "Jackett answered with status 502."],
     [
       "no connection",
       (): Response => {

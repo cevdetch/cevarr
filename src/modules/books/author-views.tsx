@@ -38,19 +38,13 @@ function action(work: AuthorWork): string {
   const title = escapeHtml(work.title);
   if (work.inLibrary) {
     return asString(
-      <a
-        class="button button--small"
-        href={`/books/${String(work.bookId)}`}
-        aria-label={`In library: ${title}`}
-      >
+      <a class="button button--small" href={`/books/${String(work.bookId)}`} aria-label={`In library: ${title}`}>
         In library
       </a>,
     );
   }
   const href =
-    work.bookId === null
-      ? `/books/add/${encodeURIComponent(work.providerId)}`
-      : `/books/${String(work.bookId)}`;
+    work.bookId === null ? `/books/add/${encodeURIComponent(work.providerId)}` : `/books/${String(work.bookId)}`;
   return asString(
     <a class="button button--small" href={escapeHtml(href)} aria-label={`Add ${title}`}>
       Add
@@ -73,10 +67,9 @@ function unreadNotice({ author }: AuthorPageOptions): string {
 
 /** One wrapper, so a narrow card keeps the line under the title off the title. */
 function titleLines(work: AuthorWork): string {
-  const sub = [
-    work.firstPublished === null ? "" : String(work.firstPublished),
-    KIND_WORDS[work.kind],
-  ].filter((part) => part !== "");
+  const sub = [work.firstPublished === null ? "" : String(work.firstPublished), KIND_WORDS[work.kind]].filter(
+    (part) => part !== "",
+  );
   return asString(
     <span>
       <span class="table__primary">{escapeHtml(work.title)}</span>

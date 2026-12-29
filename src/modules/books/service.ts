@@ -48,9 +48,7 @@ export type AddResult =
   | { readonly ok: true; readonly bookId: number; readonly itemIds: readonly number[] }
   | { readonly ok: false; readonly reason: string };
 
-export type LanguageResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly reason: string };
+export type LanguageResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 export interface SearchOutcome {
   readonly grabbed: string | null;
@@ -61,11 +59,7 @@ export interface BooksService extends Lookup, Authors {
   readonly books: BooksRepository;
   readonly addBook: (input: AddBookInput) => Promise<AddResult>;
   readonly addManualBook: (input: ManualBookInput) => AddResult;
-  readonly addFormat: (
-    bookId: number,
-    choice: FormatChoice,
-    options: { readonly search: boolean },
-  ) => AddResult;
+  readonly addFormat: (bookId: number, choice: FormatChoice, options: { readonly search: boolean }) => AddResult;
   /** Through the usual removal, so it can be undone unless the files go too. */
   readonly removeFormat: (itemId: number, deleteFiles: boolean) => Promise<RemovedItem | null>;
   readonly setLanguage: (bookId: number, language: string, title?: string) => LanguageResult;
@@ -82,10 +76,7 @@ interface ServiceDeps {
   readonly searchLater: (itemIds: readonly number[]) => void;
 }
 
-async function searchItem(
-  deps: Pick<ServiceDeps, "context" | "books">,
-  itemId: number,
-): Promise<SearchOutcome> {
+async function searchItem(deps: Pick<ServiceDeps, "context" | "books">, itemId: number): Promise<SearchOutcome> {
   const { context, books } = deps;
   const item = context.library.findItemById(itemId);
   const format = books.findFormat(itemId);
@@ -121,11 +112,7 @@ function createQueue(): Queue {
   };
 }
 
-async function searchInTurn(
-  context: BooksDeps,
-  books: BooksRepository,
-  itemIds: readonly number[],
-): Promise<void> {
+async function searchInTurn(context: BooksDeps, books: BooksRepository, itemIds: readonly number[]): Promise<void> {
   for (const itemId of itemIds) {
     try {
       // eslint-disable-next-line no-await-in-loop -- indexers are asked for one book at a time
@@ -140,11 +127,7 @@ async function searchInTurn(
 }
 
 /** Reads the list of an added book's author, when it was never read. */
-function createAuthorReader(
-  context: BooksDeps,
-  books: BooksRepository,
-  authors: Authors,
-): (result: AddResult) => void {
+function createAuthorReader(context: BooksDeps, books: BooksRepository, authors: Authors): (result: AddResult) => void {
   const queue = createQueue();
   const unread = (authorId: number): boolean => {
     const author = books.findAuthor(authorId);
@@ -238,10 +221,7 @@ function saveBook(
     provider: BOOK_SOURCE,
     providerId: found.providerId,
     otherIds: [
-      ...new Set([
-        ...found.otherIds,
-        ...(listed === undefined ? [] : [listed.providerId, ...listed.otherIds]),
-      ]),
+      ...new Set([...found.otherIds, ...(listed === undefined ? [] : [listed.providerId, ...listed.otherIds])]),
     ].filter((id) => id !== found.providerId),
     ...titleIn(found.titles, language, { typed, fallback: found.title }),
     workTitle: found.title,
@@ -300,9 +280,7 @@ function addManualBook(deps: ServiceDeps, input: ManualBookInput): AddResult {
   }
   const { language } = resolved;
   const author =
-    books
-      .listAuthors()
-      .find((row) => [row.name, ...row.aliases].some((n) => titleKey(n) === titleKey(name))) ??
+    books.listAuthors().find((row) => [row.name, ...row.aliases].some((n) => titleKey(n) === titleKey(name))) ??
     books.addAuthor({
       provider: MANUAL_SOURCE,
       providerId: crypto.randomUUID(),
@@ -415,8 +393,7 @@ export function createBooksService(context: BooksDeps): BooksService {
       });
       return removed;
     },
-    setLanguage: (bookId, language, title = "") =>
-      setLanguage(deps, bookId, { language, typed: title }),
+    setLanguage: (bookId, language, title = "") => setLanguage(deps, bookId, { language, typed: title }),
     searchItem: async (itemId): Promise<SearchOutcome> => {
       const outcome = await searchItem(deps, itemId);
       return outcome;

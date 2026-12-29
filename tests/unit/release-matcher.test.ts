@@ -74,21 +74,15 @@ describe("matchMovie", () => {
   const movie = item({ id: 1, title: "Inception", year: 2010, module: "movies", type: "movie" });
 
   test("matches normalized title substring", () => {
-    expect(
-      matchMovie(movie, release({ title: "Inception.2010.1080p", indexer: "x", link: "l" })),
-    ).toBe(true);
+    expect(matchMovie(movie, release({ title: "Inception.2010.1080p", indexer: "x", link: "l" }))).toBe(true);
   });
 
   test("rejects wrong year", () => {
-    expect(
-      matchMovie(movie, release({ title: "Inception.2015.1080p", indexer: "x", link: "l" })),
-    ).toBe(false);
+    expect(matchMovie(movie, release({ title: "Inception.2015.1080p", indexer: "x", link: "l" }))).toBe(false);
   });
 
   test("accepts unknown release year when item year known", () => {
-    expect(matchMovie(movie, release({ title: "Inception.1080p", indexer: "x", link: "l" }))).toBe(
-      true,
-    );
+    expect(matchMovie(movie, release({ title: "Inception.1080p", indexer: "x", link: "l" }))).toBe(true);
   });
 
   test("accepts any year when item year unknown", () => {
@@ -101,16 +95,11 @@ describe("matchTvRelease", () => {
   const show = item({ id: 10, title: "The Show", year: null, module: "tv", type: "series" });
 
   test("requires SxE coordinates", () => {
-    expect(
-      matchTvRelease(release({ title: "The Show 1080p", indexer: "x", link: "l" }), [show]),
-    ).toBeNull();
+    expect(matchTvRelease(release({ title: "The Show 1080p", indexer: "x", link: "l" }), [show])).toBeNull();
   });
 
   test("matches normalized title substring with SxE", () => {
-    const hit = matchTvRelease(
-      release({ title: "The.Show.S02E03.1080p", indexer: "x", link: "l" }),
-      [show],
-    );
+    const hit = matchTvRelease(release({ title: "The.Show.S02E03.1080p", indexer: "x", link: "l" }), [show]);
     expect(hit?.id).toBe(10);
   });
 });
@@ -163,39 +152,25 @@ describe("matchRelease", () => {
   const show = item({ id: 10, title: "The Show", year: null, module: "tv", type: "series" });
 
   test("dispatches to movie matching", () => {
-    const hit = matchRelease(
-      release({ title: "Inception.2010", indexer: "x", link: "l" }),
-      [movie],
-      "movies",
-    );
+    const hit = matchRelease(release({ title: "Inception.2010", indexer: "x", link: "l" }), [movie], "movies");
     expect(hit?.id).toBe(1);
   });
 
   test("dispatches to tv matching", () => {
-    const hit = matchRelease(
-      release({ title: "The.Show.S01E01", indexer: "x", link: "l" }),
-      [show],
-      "tv",
-    );
+    const hit = matchRelease(release({ title: "The.Show.S01E01", indexer: "x", link: "l" }), [show], "tv");
     expect(hit?.id).toBe(10);
   });
 });
 
 describe("sameEpisode", () => {
   test("matches same SxE", () => {
-    expect(
-      sameEpisode("Show.S01E01", release({ title: "Show.S01E01", indexer: "x", link: "l" })),
-    ).toBe(true);
+    expect(sameEpisode("Show.S01E01", release({ title: "Show.S01E01", indexer: "x", link: "l" }))).toBe(true);
   });
   test("rejects different SxE", () => {
-    expect(
-      sameEpisode("Show.S01E01", release({ title: "Show.S01E02", indexer: "x", link: "l" })),
-    ).toBe(false);
+    expect(sameEpisode("Show.S01E01", release({ title: "Show.S01E02", indexer: "x", link: "l" }))).toBe(false);
   });
   test("treats missing coordinates as same", () => {
-    expect(sameEpisode("Show", release({ title: "Show.S01E01", indexer: "x", link: "l" }))).toBe(
-      true,
-    );
+    expect(sameEpisode("Show", release({ title: "Show.S01E01", indexer: "x", link: "l" }))).toBe(true);
   });
 });
 
@@ -241,8 +216,6 @@ describe("translateEpisode", () => {
     expect(hit?.id).toBe(102);
   });
   test("returns null when neither resolves", () => {
-    expect(
-      translateEpisode({ episodes, seasonNumbers: seasons, releaseSeason: 1, releaseEpisode: 9 }),
-    ).toBeNull();
+    expect(translateEpisode({ episodes, seasonNumbers: seasons, releaseSeason: 1, releaseEpisode: 9 })).toBeNull();
   });
 });

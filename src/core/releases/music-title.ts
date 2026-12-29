@@ -8,9 +8,7 @@ import type { ParsedRelease } from "./types";
 function releaseYear(tokens: readonly Token[]): number | null {
   const years = tokens.filter((token) => isYear(token.text));
   const alone = years.find(
-    (year) =>
-      year.bracketed &&
-      tokens.filter((token) => token.bracketed && token.block === year.block).length === 1,
+    (year) => year.bracketed && tokens.filter((token) => token.bracketed && token.block === year.block).length === 1,
   );
   if (alone !== undefined) {
     return Number(alone.text);
@@ -85,8 +83,7 @@ function readFormat(title: string): Format {
   const text = title.replaceAll("_", " ");
   const named = CODECS.find(([pattern]) => pattern.test(text))?.[1];
   const implied =
-    /\bv[02]\b.*\bvbr\b|\bvbr\b.*\bv[02]\b|(?<!\d)320 ?k(?:bps|bit|b)?(?![a-z])/iu.test(text) ||
-    BARE_320.test(text);
+    /\bv[02]\b.*\bvbr\b|\bvbr\b.*\bv[02]\b|(?<!\d)320 ?k(?:bps|bit|b)?(?![a-z])/iu.test(text) || BARE_320.test(text);
   const codec = named ?? (implied ? "MP3" : null);
   if (codec === null) {
     return unnamedHighResolution(text)

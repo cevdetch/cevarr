@@ -252,8 +252,7 @@ function build(options: Options) {
     return response.text();
   };
 
-  const blocked = (): readonly string[] =>
-    releases.listBlocklist().map((entry) => entry.release_title);
+  const blocked = (): readonly string[] => releases.listBlocklist().map((entry) => entry.release_title);
 
   const grabbed = (itemId: number): readonly string[] =>
     downloads
@@ -443,10 +442,7 @@ describe("removal from the queue", () => {
 
   test("searches only the episode of the download", async () => {
     const h = boot({
-      releases: [
-        release("Show.S01E01.1080p.WEB-DL.x264-NEW", 1),
-        release("Show.S01E02.1080p.WEB-DL.x264-NEW", 2),
-      ],
+      releases: [release("Show.S01E01.1080p.WEB-DL.x264-NEW", 1), release("Show.S01E02.1080p.WEB-DL.x264-NEW", 2)],
     });
     const show = h.addItem("tv", "Show");
     h.insert("series", { item_id: show, network: "", status: "" });
@@ -479,10 +475,7 @@ describe("removal from the queue", () => {
 
   test("searches the season of a pack and leaves other seasons alone", async () => {
     const h = boot({
-      releases: [
-        release("Show.S01E01.1080p.WEB-DL.x264-NEW", 1),
-        release("Show.S02E01.1080p.WEB-DL.x264-NEW", 2),
-      ],
+      releases: [release("Show.S01E01.1080p.WEB-DL.x264-NEW", 1), release("Show.S02E01.1080p.WEB-DL.x264-NEW", 2)],
     });
     const show = h.addItem("tv", "Show");
     h.insert("series", { item_id: show, network: "", status: "" });
@@ -512,11 +505,7 @@ describe("removal from the queue", () => {
   test("keeps its undo when the release cannot be blocked", async () => {
     const h = boot();
     const id = h.addDownload(h.addItem("movies", "Film"));
-    h.db
-      .query(
-        "CREATE TRIGGER no_block BEFORE INSERT ON blocklist BEGIN SELECT RAISE(ABORT, 'busy'); END",
-      )
-      .run();
+    h.db.query("CREATE TRIGGER no_block BEFORE INSERT ON blocklist BEGIN SELECT RAISE(ABORT, 'busy'); END").run();
 
     const result = await h.press(remove(id), TICKED);
 

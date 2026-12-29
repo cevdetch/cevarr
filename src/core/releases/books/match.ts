@@ -78,9 +78,7 @@ function articles(words: readonly Word[], { start, length }: Run): number[] {
   const after = words[start + length];
   return [
     ...(ARTICLE.test(words[start - 1]?.text ?? "") ? [start - 1] : []),
-    ...(after !== undefined && ARTICLE.test(after.text) && after.gap.includes(",")
-      ? [start + length]
-      : []),
+    ...(after !== undefined && ARTICLE.test(after.text) && after.gap.includes(",") ? [start + length] : []),
   ];
 }
 
@@ -92,11 +90,7 @@ interface Titles {
 }
 
 // The "or" of "The Hobbit, or There and Back Again".
-function joiners(
-  words: readonly Word[],
-  titles: readonly Run[],
-  subtitles: readonly Run[],
-): number[] {
+function joiners(words: readonly Word[], titles: readonly Run[], subtitles: readonly Run[]): number[] {
   return titles.flatMap((title) => {
     const at = title.start + title.length;
     const next = ARTICLE.test(words[at + 1]?.text ?? "") ? at + 2 : at + 1;
@@ -104,15 +98,10 @@ function joiners(
   });
 }
 
-function readTitles(
-  { text, words }: BookReading["reading"],
-  facts: BookFacts,
-  book: Ledger,
-): Titles {
+function readTitles({ text, words }: BookReading["reading"], facts: BookFacts, book: Ledger): Titles {
   // A language code in brackets is a tag before it is a word of a title.
   const tags = codeTags(text, words);
-  const free = (run: Run): boolean =>
-    span(run.start, run.length).every((at) => book.isOpen(at) && !tags.has(at));
+  const free = (run: Run): boolean => span(run.start, run.length).every((at) => book.isOpen(at) && !tags.has(at));
   const wanted = findRuns(words, facts.titles).filter((run) => free(run));
   const subtitles = findRuns(words, facts.subtitles).filter((run) => free(run));
   const own = new Set([...facts.titles, ...facts.subtitles].map((t) => titleWords(t).join(" ")));
@@ -123,16 +112,12 @@ function readTitles(
       (run) =>
         !own.has(run.title) &&
         free(run) &&
-        (wanted.some((inner) => covers(run, inner)) ||
-          span(run.start, run.length).every((at) => !taken.has(at))),
+        (wanted.some((inner) => covers(run, inner)) || span(run.start, run.length).every((at) => !taken.has(at))),
     );
   const others = elsewhere(facts.otherTitles);
   const foreign =
-    elsewhere(
-      facts.otherLanguageTitles
-        .filter(({ language }) => language !== facts.language)
-        .map(({ title }) => title),
-    ).length > 0;
+    elsewhere(facts.otherLanguageTitles.filter(({ language }) => language !== facts.language).map(({ title }) => title))
+      .length > 0;
   let other: Titles["other"] = others.length > 0 ? "beside" : "none";
   if (others.some((run) => wanted.some((inner) => covers(run, inner)))) {
     other = "around";
@@ -199,8 +184,7 @@ function namesSomeoneElse(words: readonly Word[], book: Ledger): boolean {
   let position = -1;
   for (const word of words) {
     position += 1;
-    const parted =
-      /\s[-–—]\s|\||\s\/\s/u.test(word.gap) || word.block !== words[position - 1]?.block;
+    const parted = /\s[-–—]\s|\||\s\/\s/u.test(word.gap) || word.block !== words[position - 1]?.block;
     if (parted) {
       segments.push([]);
     }
@@ -225,9 +209,7 @@ function namesSomeoneElse(words: readonly Word[], book: Ledger): boolean {
 // Words that no part of the book or of the release explains.
 function leftOver(words: readonly Word[], wanted: readonly Run[], book: Ledger): number[] {
   const blocks = new Set(
-    wanted
-      .map((run) => words[run.start])
-      .flatMap((word) => (word?.bracketed === true ? [word.block] : [])),
+    wanted.map((run) => words[run.start]).flatMap((word) => (word?.bracketed === true ? [word.block] : [])),
   );
   return book.open().filter((at) => {
     const word = words[at];
@@ -308,9 +290,7 @@ function languageProblem(
   const shared = new Set(
     [
       ...(facts.englishTitle === null ? [] : [facts.englishTitle]),
-      ...facts.otherLanguageTitles
-        .filter(({ language }) => language !== facts.language)
-        .map(({ title }) => title),
+      ...facts.otherLanguageTitles.filter(({ language }) => language !== facts.language).map(({ title }) => title),
     ].map((title) => titleWords(title).join(" ")),
   );
   // A number reads the same in every language.
@@ -350,9 +330,7 @@ function judge(
     return no(refused);
   }
   if (kind.kind !== facts.format && kind.kind !== "both" && kind.kind !== "unknown") {
-    return no(
-      facts.format === "ebook" ? "An audiobook, not an ebook" : "An ebook, not an audiobook",
-    );
+    return no(facts.format === "ebook" ? "An audiobook, not an ebook" : "An ebook, not an audiobook");
   }
   if (positionsOf(words, book.open(), DERIVATIVE_WORDS).length > 0) {
     return no("A book about it, not the book itself");
@@ -401,11 +379,7 @@ function judge(
     return unsure("An adaptation, not the book as written");
   }
   if (author.state !== "full") {
-    return unsure(
-      author.state === "partial"
-        ? "The author is not named in full"
-        : "The author is not in the name",
-    );
+    return unsure(author.state === "partial" ? "The author is not named in full" : "The author is not in the name");
   }
   if (kind.kind === "both") {
     return unsure("Names both an ebook and an audiobook");

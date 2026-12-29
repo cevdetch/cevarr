@@ -91,8 +91,5 @@ export interface IndexerAdapter {
   readonly fetchCaps: () => Promise<IndexerCaps>;
   readonly search: (options: SearchOptions) => Promise<Release[]>;
   /** The newest releases, of one library's categories when it has any. */
-  readonly rssFeed: (options: {
-    readonly query?: string;
-    readonly mediaType?: LibraryModule;
-  }) => Promise<Release[]>;
+  readonly rssFeed: (options: { readonly query?: string; readonly mediaType?: LibraryModule }) => Promise<Release[]>;
 }

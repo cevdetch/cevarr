@@ -1,14 +1,6 @@
 /* eslint-disable import/max-dependencies -- integration test composes the module with the core */
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import {
-  chmodSync,
-  existsSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { connectModuleEvents, createEventBus } from "../../src/core/events";
 import { createMediaFilesRepository } from "../../src/core";
@@ -67,10 +59,7 @@ function boot(): App {
   bus.subscribe({ event: "media.deleted", handler: service.mediaDeleted });
 
   function count(table: string): number {
-    return (
-      library.db.query<{ total: number }, []>(`SELECT COUNT(*) AS total FROM ${table}`).get()
-        ?.total ?? 0
-    );
+    return library.db.query<{ total: number }, []>(`SELECT COUNT(*) AS total FROM ${table}`).get()?.total ?? 0;
   }
 
   async function movie(title = "Arrival"): Promise<{ itemId: number; video: string }> {
@@ -208,9 +197,7 @@ describe("searching", () => {
 
     expect(stats).toMatchObject({ searched: 1, downloaded: 0, missing: 2, stoppedBy: "quota" });
     expect(app.provider.searches).toHaveLength(1);
-    expect(
-      app.db.query("SELECT 1 FROM subtitle_searches WHERE last_searched_at IS NOT NULL").all(),
-    ).toEqual([]);
+    expect(app.db.query("SELECT 1 FROM subtitle_searches WHERE last_searched_at IS NOT NULL").all()).toEqual([]);
   });
 });
 
@@ -437,9 +424,7 @@ describe("limits and failures", () => {
     await app.service.runSearch();
 
     expect(app.provider.downloads).toEqual([]);
-    expect(
-      app.db.query("SELECT 1 FROM subtitle_searches WHERE last_searched_at IS NOT NULL").all(),
-    ).toHaveLength(1);
+    expect(app.db.query("SELECT 1 FROM subtitle_searches WHERE last_searched_at IS NOT NULL").all()).toHaveLength(1);
   });
 
   test("a full disk counts as a miss and ends the run", async () => {
@@ -457,9 +442,7 @@ describe("limits and failures", () => {
     const stats = await app.service.runSearch();
 
     expect(stats).toMatchObject({ searched: 1, downloaded: 0, stoppedBy: "storage" });
-    expect(
-      app.db.query("SELECT 1 FROM subtitle_searches WHERE last_searched_at IS NOT NULL").all(),
-    ).toHaveLength(1);
+    expect(app.db.query("SELECT 1 FROM subtitle_searches WHERE last_searched_at IS NOT NULL").all()).toHaveLength(1);
   });
 
   test("a manual download over an own file is not asked for", async () => {
@@ -543,10 +526,7 @@ describe("limits and failures", () => {
     expect(blocked?.searchBlocked).toContain("file hash");
 
     writeFileSync(video, new Uint8Array(200_000).fill(1));
-    app.provider.results = [
-      candidate({ fileId: "1" }),
-      candidate({ fileId: "2", hashMatch: true }),
-    ];
+    app.provider.results = [candidate({ fileId: "1" }), candidate({ fileId: "2", hashMatch: true })];
     await app.service.manualSearch(id);
     const listed = await app.service.view(id);
     await app.service.runSearch();

@@ -10,14 +10,7 @@ import type { ItemSummary } from "./repository";
 /** The views of a library: everything, what is monitored, or one status. */
 export type LibraryFilter = "all" | "monitored" | ItemStatus;
 
-const FILTERS: readonly LibraryFilter[] = [
-  "all",
-  "monitored",
-  "wanted",
-  "missing",
-  "downloading",
-  "available",
-];
+const FILTERS: readonly LibraryFilter[] = ["all", "monitored", "wanted", "missing", "downloading", "available"];
 
 /** Reads a filter from an address; anything unknown shows the whole library. */
 export function libraryFilter(value: string | null): LibraryFilter {

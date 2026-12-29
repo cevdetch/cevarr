@@ -44,9 +44,7 @@ export interface JobDefinition {
   readonly intervalMs?: number;
   readonly cron?: string;
   readonly timeoutMs?: number;
-  readonly handler: (
-    context: ModuleContext,
-  ) => Record<string, unknown> | Promise<Record<string, unknown>>;
+  readonly handler: (context: ModuleContext) => Record<string, unknown> | Promise<Record<string, unknown>>;
 }
 
 /** Payload of every published event, by event name. */
@@ -76,10 +74,7 @@ export interface AppEvents {
 
 export type AppEventName = keyof AppEvents;
 
-export type PublishEvent = <Name extends AppEventName>(
-  event: Name,
-  payload: AppEvents[Name],
-) => void;
+export type PublishEvent = <Name extends AppEventName>(event: Name, payload: AppEvents[Name]) => void;
 
 export type EventSubscription<Name extends AppEventName = AppEventName> = {
   [Event in Name]: {

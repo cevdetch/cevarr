@@ -17,9 +17,7 @@ export function fillFileQualities(db: Database): number {
        WHERE mf.quality IS NULL`,
     )
     .all();
-  const store = db.prepare<unknown, [string, number]>(
-    "UPDATE media_files SET quality = ? WHERE id = ?",
-  );
+  const store = db.prepare<unknown, [string, number]>("UPDATE media_files SET quality = ? WHERE id = ?");
   return db.transaction((): number => {
     let filled = 0;
     for (const { id, module, name, releaseTitle } of files) {

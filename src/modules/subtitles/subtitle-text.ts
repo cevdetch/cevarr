@@ -30,8 +30,7 @@ const BYTE_ORDER_MARKS: readonly (readonly [readonly number[], Encoding])[] = [
   [[254, 255], "utf-16be"],
 ];
 
-const TIME_LINE =
-  /^[ \t]*\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}[ \t]*-->[ \t]*\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}/mu;
+const TIME_LINE = /^[ \t]*\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}[ \t]*-->[ \t]*\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}/mu;
 
 function strictDecode(bytes: Uint8Array, encoding: Encoding): string | null {
   try {
@@ -43,9 +42,7 @@ function strictDecode(bytes: Uint8Array, encoding: Encoding): string | null {
 
 /** A byte order mark decides; otherwise UTF-8, the language's code pages, windows-1252. */
 function decodeText(bytes: Uint8Array, language: string): string {
-  const mark = BYTE_ORDER_MARKS.find(([prefix]) =>
-    prefix.every((byte, index) => bytes[index] === byte),
-  );
+  const mark = BYTE_ORDER_MARKS.find(([prefix]) => prefix.every((byte, index) => bytes[index] === byte));
   if (mark !== undefined) {
     return new TextDecoder(mark[1]).decode(bytes);
   }

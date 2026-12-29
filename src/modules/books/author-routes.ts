@@ -22,8 +22,7 @@ const AUTHORS_CRUMB = [BOOKS_CRUMB, { href: "/books/authors", label: "Authors" }
 function booksInLibrary({ service }: BookRoutesDeps, authorId: number): number {
   return service.books
     .listBooks()
-    .filter((book) => book.authorId === authorId && service.books.listFormats(book.id).length > 0)
-    .length;
+    .filter((book) => book.authorId === authorId && service.books.listFormats(book.id).length > 0).length;
 }
 
 /** Whether a removed format of one of their books can still be brought back. */
@@ -38,16 +37,13 @@ function undoPending({ service }: BookRoutesDeps, authorId: number): boolean {
     (snapshot) =>
       snapshot.kind === "item" &&
       (snapshot.module === "ebooks" || snapshot.module === "audiobooks") &&
-      snapshot.removed.rows.some(
-        ({ table, row }) => table === "book_items" && theirs.has(Number(row.book_id)),
-      ),
+      snapshot.removed.rows.some(({ table, row }) => table === "book_items" && theirs.has(Number(row.book_id))),
   );
 }
 
 /** The catalogue of the author, with the books of theirs that it lacks. */
 function worksOf({ service }: BookRoutesDeps, authorId: number): readonly AuthorWork[] {
-  const inLibrary = (bookId: number | null): boolean =>
-    bookId !== null && service.books.listFormats(bookId).length > 0;
+  const inLibrary = (bookId: number | null): boolean => bookId !== null && service.books.listFormats(bookId).length > 0;
   const listed = service.books.listCatalogue(authorId);
   const known = new Set(listed.map(({ bookId }) => bookId));
   const own = service.books

@@ -233,10 +233,7 @@ function boot(releases: readonly Release[] = []): Harness {
     return response.text();
   }
 
-  async function post(
-    address: string,
-    form: Readonly<Record<string, string>> = {},
-  ): Promise<Response> {
+  async function post(address: string, form: Readonly<Record<string, string>> = {}): Promise<Response> {
     const response = await app.handle(
       new Request(`http://localhost${address}`, {
         method: "POST",
@@ -286,9 +283,7 @@ describe("last search outcome", () => {
     h.found.failing = [];
     h.found.releases = [CAMERA];
     await h.post(`${address}/auto-search`);
-    expect(await h.page(address)).toMatch(
-      /1 release found, not accepted\. Most common reason: [^.<]+\./u,
-    );
+    expect(await h.page(address)).toMatch(/1 release found, not accepted\. Most common reason: [^.<]+\./u);
     h.found.releases = [CAMERA, release("Film.2020.TS.x264-GROUP", 4)];
     await h.post(`${address}/auto-search`);
     expect(await h.page(address)).toContain("2 releases found, none accepted.");
@@ -348,8 +343,7 @@ describe("last search outcome", () => {
 
     expect(h.outcomes(show.id)).toMatchObject([{ episode_id: second, found: 1, rejected: 1 }]);
     const body = await h.page(`/tv/${String(show.id)}`);
-    const row = (id: number): string =>
-      body.slice(body.indexOf(`id="episode-${String(id)}"`)).split("</tr>")[0] ?? "";
+    const row = (id: number): string => body.slice(body.indexOf(`id="episode-${String(id)}"`)).split("</tr>")[0] ?? "";
     expect(row(second)).toContain("1 found, none accepted");
     expect(body).not.toContain("No search recorded yet.");
     expect(row(first)).not.toContain("Searched");
@@ -428,9 +422,7 @@ describe("last search outcome", () => {
     const film = h.addItem("movies", "Film");
     h.db.query("UPDATE download_clients SET enabled = 0").run();
     expect(await h.backlog("movies")).toMatchObject({ grabbed: 0 });
-    expect(await h.page(`/movies/${String(film)}`)).toContain(
-      "2 releases found, 1 accepted, but the grab failed.",
-    );
+    expect(await h.page(`/movies/${String(film)}`)).toContain("2 releases found, 1 accepted, but the grab failed.");
   });
 
   test("says on an episode that the client did not take its release", async () => {
@@ -440,8 +432,7 @@ describe("last search outcome", () => {
     client.reachable = false;
     await h.post(`/tv/${String(show.id)}/auto-search`, { episode: String(first) });
     const body = await h.page(`/tv/${String(show.id)}`);
-    const row = (id: number): string =>
-      body.slice(body.indexOf(`id="episode-${String(id)}"`)).split("</tr>")[0] ?? "";
+    const row = (id: number): string => body.slice(body.indexOf(`id="episode-${String(id)}"`)).split("</tr>")[0] ?? "";
     expect(row(first)).toContain("1 found, 1 accepted, but the grab failed");
     expect(row(second)).not.toContain("the grab failed");
   });
@@ -505,9 +496,9 @@ describe("blocked import", () => {
     const h = await finished();
     await h.downloadsService.poll();
     await h.downloadsService.poll();
-    await expect(
-      h.downloadsService.importDownload(h.downloadId, { sourcePath: h.folder }),
-    ).rejects.toThrow("No importable video files");
+    await expect(h.downloadsService.importDownload(h.downloadId, { sourcePath: h.folder })).rejects.toThrow(
+      "No importable video files",
+    );
     expect(h.events()).toHaveLength(1);
     expect(h.events()[0]?.data).toMatchObject({
       downloadId: h.downloadId,

@@ -117,11 +117,7 @@ export interface SubtitleService {
   readonly view: (mediaFileId: number) => Promise<VideoView | null>;
   readonly manualSearch: (mediaFileId: number) => Promise<ActionResult>;
   /** With `replace`, the result takes the place of the subtitle Cevarr saved. */
-  readonly manualDownload: (
-    mediaFileId: number,
-    key: string,
-    replace?: boolean,
-  ) => Promise<ActionResult>;
+  readonly manualDownload: (mediaFileId: number, key: string, replace?: boolean) => Promise<ActionResult>;
   readonly removeAndBlock: (mediaFileId: number, subtitleId: number) => Promise<ActionResult>;
   /** Takes a result of the last manual search off the blocklist. */
   readonly allowAgain: (mediaFileId: number, key: string) => ActionResult;
@@ -163,16 +159,12 @@ const NOTHING: FileResult = { searched: false, downloaded: 0, stoppedBy: null };
 const GONE_RESULT = "That result is no longer at hand. Search again.";
 
 function isEligible(video: VideoFile): boolean {
-  return (
-    video.monitored && !video.excluded && (video.type !== "series" || video.episodes.length > 0)
-  );
+  return video.monitored && !video.excluded && (video.type !== "series" || video.episodes.length > 0);
 }
 
 /** The TMDB id of the title, when it has one that can be searched by. */
 function searchId(video: VideoFile): string | null {
-  return video.idProvider === "tmdb" && /^0*[1-9]\d*$/u.test(video.providerId)
-    ? video.providerId
-    : null;
+  return video.idProvider === "tmdb" && /^0*[1-9]\d*$/u.test(video.providerId) ? video.providerId : null;
 }
 
 function searchBlocker(video: VideoFile, examined: ExaminedVideo): string | null {
@@ -182,11 +174,7 @@ function searchBlocker(video: VideoFile, examined: ExaminedVideo): string | null
 }
 
 function isCurrent(search: ManualSearch, video: VideoFile, examined: ExaminedVideo): boolean {
-  return (
-    search.path === video.path &&
-    search.size === examined.stamp.size &&
-    search.mtimeMs === examined.stamp.mtimeMs
-  );
+  return search.path === video.path && search.size === examined.stamp.size && search.mtimeMs === examined.stamp.mtimeMs;
 }
 
 /** Paused only until it delivers again, such as for a used up quota. */
@@ -469,11 +457,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
   }
 
   /** Writes what the download itself brought for the missing languages of one file. */
-  async function fillFromRelease(
-    mediaFileId: number,
-    release: ReleaseSubtitles,
-    refusing: Set<string>,
-  ): Promise<void> {
+  async function fillFromRelease(mediaFileId: number, release: ReleaseSubtitles, refusing: Set<string>): Promise<void> {
     const listings = createFolderListings();
     const preferences = settings();
     let inspected = await inspect(mediaFileId, listings, preferences);
@@ -543,11 +527,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
 
   /** Searches one file for a run; folders in `refusing` took no write earlier in it. */
   // eslint-disable-next-line eslint/max-lines-per-function -- one file's search, start to end
-  async function searchFile(
-    mediaFileId: number,
-    listings: FolderListings,
-    refusing: Set<string>,
-  ): Promise<FileResult> {
+  async function searchFile(mediaFileId: number, listings: FolderListings, refusing: Set<string>): Promise<FileResult> {
     const preferences = settings();
     let inspected = await inspect(mediaFileId, listings, preferences);
     // Inspected first: a changed file ends its own wait.
@@ -595,9 +575,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
         [...failures.values()].some((error) => HOLDS_BACK_MISS.has(error.kind)) ||
         failures.size - answers.failures.size >= answers.answered;
       // In the configured order of preference.
-      for (const wish of preferences.languages.filter((entry) =>
-        due.some((other) => sameWish(entry, other)),
-      )) {
+      for (const wish of preferences.languages.filter((entry) => due.some((other) => sameWish(entry, other)))) {
         if (!searched || !inspected.missing.some((missing) => sameWish(missing, wish))) {
           continue;
         }
@@ -643,10 +621,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
   }
 
   /** Records what one file is missing and says whether a run can search it. */
-  async function inspectOne(
-    mediaFileId: number,
-    listings: FolderListings,
-  ): Promise<"unwritable" | "due" | null> {
+  async function inspectOne(mediaFileId: number, listings: FolderListings): Promise<"unwritable" | "due" | null> {
     const inspected = await inspect(mediaFileId, listings, settings());
     if (inspected === null || inspected.missing.length === 0) {
       return null;
@@ -861,17 +836,11 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     return {
       ok: true,
       message:
-        length === 0
-          ? "No subtitles were found."
-          : `Found ${length} ${length === 1 ? "subtitle" : "subtitles"}.`,
+        length === 0 ? "No subtitles were found." : `Found ${length} ${length === 1 ? "subtitle" : "subtitles"}.`,
     };
   }
 
-  async function download(
-    mediaFileId: number,
-    key: string,
-    replace: boolean,
-  ): Promise<ActionResult> {
+  async function download(mediaFileId: number, key: string, replace: boolean): Promise<ActionResult> {
     const loaded = await load(mediaFileId);
     if (typeof loaded === "string") {
       return { ok: false, message: loaded };
@@ -914,9 +883,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
 
   async function removeAndBlock(mediaFileId: number, subtitleId: number): Promise<ActionResult> {
     const video = repository.findVideo(mediaFileId);
-    const row = repository
-      .findSubtitleFiles(video?.path ?? "")
-      .find((entry) => entry.id === subtitleId);
+    const row = repository.findSubtitleFiles(video?.path ?? "").find((entry) => entry.id === subtitleId);
     if (video === null || row === undefined) {
       return { ok: false, message: "That subtitle is no longer listed." };
     }
@@ -960,9 +927,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
   }
 
   function allowAgain(mediaFileId: number, key: string): ActionResult {
-    const candidate = searches
-      .get(mediaFileId)
-      ?.candidates.find((entry) => candidateKey(entry) === key);
+    const candidate = searches.get(mediaFileId)?.candidates.find((entry) => candidateKey(entry) === key);
     if (candidate === undefined) {
       return { ok: false, message: GONE_RESULT };
     }

@@ -26,8 +26,7 @@ export function readPdf(file: string): BookReading {
     }
     const tail = textAt(descriptor, Math.max(0, size - TAIL_BYTES), TAIL_BYTES);
     // The newest cross reference section may lie before the part read above.
-    const { offset: last } =
-      [...tail.matchAll(/startxref\s+(?<offset>\d+)/gu)].at(-1)?.groups ?? {};
+    const { offset: last } = [...tail.matchAll(/startxref\s+(?<offset>\d+)/gu)].at(-1)?.groups ?? {};
     const offset = Number(last ?? size);
     const section = offset < size ? textAt(descriptor, offset, HEAD_BYTES) : "";
     return [head, tail, section].some((part) => ENCRYPT.test(part))

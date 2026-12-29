@@ -223,9 +223,7 @@ describe("tv episodes from TMDB", () => {
 
     const episodes = library.findEpisodesBySeries(itemId);
     expect(episodes).toHaveLength(3);
-    const s1e1 = episodes.find(
-      (episode) => episode.episodeNumber === 1 && episode.airDate === "2011-04-17",
-    );
+    const s1e1 = episodes.find((episode) => episode.episodeNumber === 1 && episode.airDate === "2011-04-17");
     expect(s1e1?.title).toBe("Winter Is Coming");
     expect(s1e1?.stillPath).toBe("/s1e1.jpg");
     const s2e1 = episodes.find((episode) => episode.title === "Two Dragons");
@@ -280,9 +278,7 @@ describe("tv episodes from TMDB", () => {
       folderPath: "/data/media/tv/1399",
     }).id;
     await service.refreshSeriesMetadata(itemId);
-    const kingsroad = library
-      .findEpisodesBySeries(itemId)
-      .find((episode) => episode.title === "The Kingsroad");
+    const kingsroad = library.findEpisodesBySeries(itemId).find((episode) => episode.title === "The Kingsroad");
     expect(kingsroad).toBeDefined();
 
     // Swap the downloads service for a recorder via a fresh service instance.
@@ -296,10 +292,7 @@ describe("tv episodes from TMDB", () => {
       releases,
       downloads,
       downloadsService: {
-        grab: async (options: {
-          readonly itemId: number;
-          readonly episodeId?: number | null;
-        }): Promise<void> => {
+        grab: async (options: { readonly itemId: number; readonly episodeId?: number | null }): Promise<void> => {
           grabs.push({ itemId: options.itemId, episodeId: options.episodeId ?? null });
         },
       } as never,

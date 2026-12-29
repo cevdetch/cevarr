@@ -4,14 +4,7 @@ import type { LibraryDefinition, LibraryModule } from "../libraries";
 import { AUDIOBOOK_QUALITIES, EBOOK_QUALITIES, parseBookQuality, parseBookRelease } from "./books";
 import { MUSIC_QUALITIES, parseMusicQuality } from "./music-quality";
 import { parseMusicRelease } from "./music-title";
-import {
-  parseQuality,
-  parseRelease,
-  PRE_RELEASE,
-  qualityOf,
-  UNSTATED,
-  videoReleaseQuality,
-} from "./parser";
+import { parseQuality, parseRelease, PRE_RELEASE, qualityOf, UNSTATED, videoReleaseQuality } from "./parser";
 import type { ParsedRelease, Quality } from "./types";
 import { PRE_RELEASE_SOURCES } from "./video-source";
 
@@ -85,11 +78,7 @@ export function rulesFor(module: LibraryModule): MediaRules {
 }
 
 /** Reads a release title the way the library's media is named. */
-export function parseReleaseFor(
-  module: LibraryModule,
-  title: string,
-  details?: ReleaseDetails,
-): ParsedRelease {
+export function parseReleaseFor(module: LibraryModule, title: string, details?: ReleaseDetails): ParsedRelease {
   return rulesFor(module).parseRelease(title, details);
 }
 

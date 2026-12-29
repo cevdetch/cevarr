@@ -17,9 +17,7 @@ export interface FindNextReleaseOptions {
   readonly excludeTitles: ReadonlySet<string>;
 }
 
-export async function findNextRelease(
-  options: FindNextReleaseOptions,
-): Promise<NextRelease | null> {
+export async function findNextRelease(options: FindNextReleaseOptions): Promise<NextRelease | null> {
   const { indexers, grabDecision, item, currentTitle, excludeTitles } = options;
   if (!isLibraryModule(item.module)) {
     return null;
@@ -27,9 +25,7 @@ export async function findNextRelease(
 
   const mediaType = item.module;
   const queries =
-    libraryFor(mediaType).wantedAs === "item"
-      ? grabDecision.queries(item)
-      : grabDecision.queries(item, "");
+    libraryFor(mediaType).wantedAs === "item" ? grabDecision.queries(item) : grabDecision.queries(item, "");
   const found = await Promise.all(
     queries.map(async (query) => {
       const releases = await indexers.search({ query, mediaType });

@@ -116,38 +116,11 @@ export const ADAPTATION_WORDS = set(
   "uyarlama",
 );
 
-export const ABRIDGED_WORDS = set(
-  "abridged",
-  "kisaltilmis",
-  "gekurzt",
-  "gekuerzt",
-  "gekurzte",
-  "gekuerzte",
-);
+export const ABRIDGED_WORDS = set("abridged", "kisaltilmis", "gekurzt", "gekuerzt", "gekurzte", "gekuerzte");
 
-const COMIC_WORDS = set(
-  "cbz",
-  "c2c",
-  "comic",
-  "comics",
-  "manga",
-  "graphic novel",
-  "graphic history",
-  "quadrinhos",
-);
+const COMIC_WORDS = set("cbz", "c2c", "comic", "comics", "manga", "graphic novel", "graphic history", "quadrinhos");
 
-const VIDEO_WORDS = set(
-  "1080p",
-  "720p",
-  "2160p",
-  "bluray",
-  "x264",
-  "x265",
-  "h264",
-  "hdtv",
-  "webrip",
-  "dvdrip",
-);
+const VIDEO_WORDS = set("1080p", "720p", "2160p", "bluray", "x264", "x265", "h264", "hdtv", "webrip", "dvdrip");
 
 const MUSIC_WORDS = set("ost", "soundtrack", "discography");
 
@@ -168,8 +141,7 @@ export function volumeNumber(word: string): number | null {
 /** "Part Two", "CD2", "2. Kısım" or "1 of 3". */
 function isPart(words: readonly Word[], positions: readonly number[]): boolean {
   const open = new Set(positions);
-  const numberAt = (position: number): boolean =>
-    open.has(position) && volumeNumber(textAt(words, position)) !== null;
+  const numberAt = (position: number): boolean => open.has(position) && volumeNumber(textAt(words, position)) !== null;
   return positions.some((position) => {
     const word = textAt(words, position);
     if (/^(?:cd|disc|disk|part|pt)\d{1,2}$/u.test(word)) {
@@ -181,10 +153,7 @@ function isPart(words: readonly Word[], positions: readonly number[]): boolean {
     }
     // "Book 2 of 5" counts the series, not the parts of one book.
     return (
-      word === "of" &&
-      numberAt(position - 1) &&
-      numberAt(position + 1) &&
-      !VOLUME.test(textAt(words, position - 2))
+      word === "of" && numberAt(position - 1) && numberAt(position + 1) && !VOLUME.test(textAt(words, position - 2))
     );
   });
 }
@@ -195,8 +164,7 @@ export function refusal(
   categories: readonly number[],
   positions: readonly number[],
 ): string | null {
-  const has = (listed: ReadonlySet<string>): boolean =>
-    positionsOf(words, positions, listed).length > 0;
+  const has = (listed: ReadonlySet<string>): boolean => positionsOf(words, positions, listed).length > 0;
   if (has(set("exe", "lnk", "scr"))) {
     return "Holds a program";
   }
@@ -219,8 +187,7 @@ export function refusal(
   if (categories.includes(7010) || has(set("magazine")) || issue) {
     return "A magazine";
   }
-  const onlyVideo =
-    categories.length > 0 && categories.every((id) => /^[25]\d{3}$/u.test(String(id)));
+  const onlyVideo = categories.length > 0 && categories.every((id) => /^[25]\d{3}$/u.test(String(id)));
   if (onlyVideo || has(VIDEO_WORDS)) {
     return "A video";
   }
@@ -314,8 +281,7 @@ export function readEdition(words: readonly Word[]): Found {
 /** The narrator named after "read by" or "narrated by". */
 export function readNarrator(words: readonly Word[]): Found {
   const lead = words.findIndex(
-    (word, position) =>
-      /^(?:read|narrated|narration)$/u.test(word.text) && textAt(words, position + 1) === "by",
+    (word, position) => /^(?:read|narrated|narration)$/u.test(word.text) && textAt(words, position + 1) === "by",
   );
   const positions: number[] = [];
   if (lead === -1) {
@@ -325,12 +291,9 @@ export function readNarrator(words: readonly Word[]): Found {
   for (const word of words.slice(lead + 2, lead + 6)) {
     position += 1;
     const stops =
-      (position > lead + 2 &&
-        (/[-–|,/]/u.test(word.gap) || word.block !== words[lead + 2]?.block)) ||
+      (position > lead + 2 && (/[-–|,/]/u.test(word.gap) || word.block !== words[lead + 2]?.block)) ||
       /^(?:\d+|and|the|german|english|french|turkish)$/u.test(word.text) ||
-      [AUDIO_WORDS, EBOOK_WORDS, RELEASE_WORDS, DERIVATIVE_WORDS].some((listed) =>
-        listed.has(word.text),
-      );
+      [AUDIO_WORDS, EBOOK_WORDS, RELEASE_WORDS, DERIVATIVE_WORDS].some((listed) => listed.has(word.text));
     if (stops) {
       break;
     }

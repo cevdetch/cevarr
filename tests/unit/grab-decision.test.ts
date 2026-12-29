@@ -187,8 +187,7 @@ function addSeries(h: Harness, seeds: readonly EpisodeSeed[]): number {
           stillPath: "",
           monitored: seed.monitored ?? true,
           absoluteNumber: null,
-          tvdbSeasonNumber:
-            seed.tvdbNumber === undefined ? null : (seed.tvdbSeason ?? seasonNumber),
+          tvdbSeasonNumber: seed.tvdbNumber === undefined ? null : (seed.tvdbSeason ?? seasonNumber),
           tvdbEpisodeNumber: seed.tvdbNumber ?? null,
           tvdbEpisodeId: seed.tvdbNumber ?? null,
         })),
@@ -199,9 +198,7 @@ function addSeries(h: Harness, seeds: readonly EpisodeSeed[]): number {
 }
 
 function episodeId(h: Harness, itemId: number, number: number): number {
-  const episode = h.library
-    .findEpisodesBySeries(itemId)
-    .find((entry) => entry.episodeNumber === number);
+  const episode = h.library.findEpisodesBySeries(itemId).find((entry) => entry.episodeNumber === number);
   if (episode === undefined) {
     throw new Error("expected the episode");
   }
@@ -310,16 +307,13 @@ describe("grab decision: wanted episodes", () => {
     expect(wanted(h, id)).toEqual([4]);
   });
 
-  test.each(["grabbed", "downloading", "paused", "completed"])(
-    "a %s download blocks its episode",
-    (status) => {
-      const h = boot();
-      const id = addSeries(h, [{ number: 1 }, { number: 2 }]);
-      addDownload(h, id, { title: "The.Show.S01E01.1080p.BluRay", status, episode: 1 });
+  test.each(["grabbed", "downloading", "paused", "completed"])("a %s download blocks its episode", (status) => {
+    const h = boot();
+    const id = addSeries(h, [{ number: 1 }, { number: 2 }]);
+    addDownload(h, id, { title: "The.Show.S01E01.1080p.BluRay", status, episode: 1 });
 
-      expect(wanted(h, id)).toEqual([2]);
-    },
-  );
+    expect(wanted(h, id)).toEqual([2]);
+  });
 
   test("a failed download blocks nothing", () => {
     const h = boot();
@@ -507,20 +501,17 @@ describe("grab decision: choosing", () => {
 });
 
 describe("grab decision: repeats and ambiguity", () => {
-  test.each(["imported", "deleted", "failed"])(
-    "a release with a %s download is not grabbed again",
-    (status) => {
-      const h = boot();
-      const id = addSeries(h, [{ number: 1 }]);
-      const title = "The.Show.S01E01.1080p.WEB-DL";
-      addDownload(h, id, { title, status, episode: 1 });
+  test.each(["imported", "deleted", "failed"])("a release with a %s download is not grabbed again", (status) => {
+    const h = boot();
+    const id = addSeries(h, [{ number: 1 }]);
+    const title = "The.Show.S01E01.1080p.WEB-DL";
+    addDownload(h, id, { title, status, episode: 1 });
 
-      const planned = h.decision.plan("tv", [release(title)]);
+    const planned = h.decision.plan("tv", [release(title)]);
 
-      expect(titles(planned)).toEqual([]);
-      expect(h.decision.rank(id, [release(title)])).toHaveLength(1);
-    },
-  );
+    expect(titles(planned)).toEqual([]);
+    expect(h.decision.rank(id, [release(title)])).toHaveLength(1);
+  });
 
   test("the source release's quality counts when it beats the file's", () => {
     const h = boot();
@@ -777,9 +768,7 @@ function refused(
     names.map((name) => release(name)),
     part,
   );
-  return names.filter(
-    (name) => ranked.find((entry) => entry.release.title === name)?.refusal === "otherItem",
-  );
+  return names.filter((name) => ranked.find((entry) => entry.release.title === name)?.refusal === "otherItem");
 }
 
 function namedFilm(h: Harness, title: string, others: readonly string[] = []): number {
@@ -801,10 +790,7 @@ describe("grab decision: another title in manual search", () => {
     const h = boot();
     const id = namedFilm(h, "The Film");
 
-    const ranked = h.decision.rank(id, [
-      release("The.Film.Two.1080p.WEB-DL"),
-      release("The.Film.Two.480p.DVDRip"),
-    ]);
+    const ranked = h.decision.rank(id, [release("The.Film.Two.1080p.WEB-DL"), release("The.Film.Two.480p.DVDRip")]);
 
     for (const entry of ranked) {
       expect(entry).toMatchObject({
@@ -826,13 +812,10 @@ describe("grab decision: another title in manual search", () => {
 
     expect([best?.release.title, best?.accepted]).toEqual(["The.Film.1999.1080p.WEB-DL", true]);
     expect(other).toMatchObject({ accepted: false, refusal: "otherItem", reason: "Another title" });
-    expect(
-      refused({ h }, id, [
-        "The.Film.Returns.1999.1080p.WEB-DL",
-        "Another.Film.720p",
-        "The.Film.Two",
-      ]),
-    ).toEqual(["The.Film.Returns.1999.1080p.WEB-DL", "Another.Film.720p"]);
+    expect(refused({ h }, id, ["The.Film.Returns.1999.1080p.WEB-DL", "Another.Film.720p", "The.Film.Two"])).toEqual([
+      "The.Film.Returns.1999.1080p.WEB-DL",
+      "Another.Film.720p",
+    ]);
   });
 
   test.each([
@@ -859,9 +842,7 @@ describe("grab decision: another title in manual search", () => {
     const id = namedFilm(
       h,
       title,
-      ["Le Fabuleux Destin d'Amélie Poulain", "Amelie From Montmartre"].filter(() =>
-        title.startsWith("Amelie"),
-      ),
+      ["Le Fabuleux Destin d'Amélie Poulain", "Amelie From Montmartre"].filter(() => title.startsWith("Amelie")),
     );
 
     expect(refused({ h }, id, [`${name}.1080p.WEB-DL`])).toEqual([]);
@@ -877,11 +858,7 @@ describe("grab decision: another title in manual search", () => {
   test("a film of the title but another year comes last", () => {
     const h = boot();
     const id = namedFilm(h, "The Film");
-    const names = [
-      "The.Film.1960.1080p.WEB-DL",
-      "The.Film.2000.1080p.WEB-DL",
-      "The.Film.1999.1080p.WEB-DL.OLDER",
-    ];
+    const names = ["The.Film.1960.1080p.WEB-DL", "The.Film.2000.1080p.WEB-DL", "The.Film.1999.1080p.WEB-DL.OLDER"];
 
     const ranked = h.decision.rank(
       id,
@@ -1033,21 +1010,13 @@ describe("grab decision: below the cutoff with nothing on disk", () => {
 
   test("is judged in a series by the episodes a release holds, or the asked one", () => {
     const h = boot();
-    const id = addSeries(h, [
-      { number: 1 },
-      { number: 2 },
-      { season: 2, number: 1 },
-      { season: 3, number: 1 },
-    ]);
+    const id = addSeries(h, [{ number: 1 }, { number: 2 }, { season: 2, number: 1 }, { season: 3, number: 1 }]);
     addFile(h, id, { name: "The.Show.S01E01.mkv", quality: "1080p BluRay", episodes: [1] });
     addFile(h, id, { name: "The.Show.S02E01.mkv", quality: "1080p BluRay" });
     const onDisk = h.db.query<{ id: number }, []>("SELECT max(id) AS id FROM media_files").get();
     const seasons = h.library.findSeasonsBySeries(id);
-    const seasonId = (number: number): number =>
-      seasons.find((season) => season.seasonNumber === number)?.id ?? 0;
-    const second = h.library
-      .findEpisodesBySeries(id)
-      .find((episode) => episode.seasonId === seasonId(2));
+    const seasonId = (number: number): number => seasons.find((season) => season.seasonNumber === number)?.id ?? 0;
+    const second = h.library.findEpisodesBySeries(id).find((episode) => episode.seasonId === seasonId(2));
     h.mediaFiles.linkEpisode({ mediaFileId: onDisk?.id ?? 0, episodeId: second?.id ?? 0 });
 
     const held = "The.Show.S01E01.720p.WEB-DL";
@@ -1065,8 +1034,6 @@ describe("grab decision: below the cutoff with nothing on disk", () => {
 
     expect(accepted()).toEqual([partly, lacking, span].toSorted());
     expect(accepted({ field: "season", id: seasonId(1) })).toEqual([partly, lacking].toSorted());
-    expect(accepted({ field: "episode", id: episodeId(h, id, 2) })).toEqual(
-      [partly, lacking].toSorted(),
-    );
+    expect(accepted({ field: "episode", id: episodeId(h, id, 2) })).toEqual([partly, lacking].toSorted());
   });
 });

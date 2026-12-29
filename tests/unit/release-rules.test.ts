@@ -8,8 +8,6 @@ describe("rules of a library's media", () => {
     const known = qualitiesFor(module, []);
 
     expect(known.length).toBeGreaterThan(0);
-    expect(known.map((quality) => parseQualityFor(module, qualityName(quality)))).toEqual([
-      ...known,
-    ]);
+    expect(known.map((quality) => parseQualityFor(module, qualityName(quality)))).toEqual([...known]);
   });
 });

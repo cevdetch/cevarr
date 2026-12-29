@@ -9,10 +9,7 @@ import type { ReleasesRepository } from "./repository";
  * An item whose profile names no language has none, so nothing changes for it.
  */
 export function otherTitles(
-  {
-    library,
-    releases,
-  }: { readonly library: LibraryRepository; readonly releases: ReleasesRepository },
+  { library, releases }: { readonly library: LibraryRepository; readonly releases: ReleasesRepository },
   items: readonly ItemRow[],
 ): ReadonlyMap<number, readonly string[]> {
   const codes = new Map<number, readonly (string | null)[]>();
@@ -21,9 +18,7 @@ export function otherTitles(
     if (chosen.length > 0) {
       codes.set(
         id,
-        [...chosen, ORIGINAL_LANGUAGE].map((entry) =>
-          entry === ORIGINAL_LANGUAGE ? originalLanguage : entry,
-        ),
+        [...chosen, ORIGINAL_LANGUAGE].map((entry) => (entry === ORIGINAL_LANGUAGE ? originalLanguage : entry)),
       );
     }
   }
@@ -33,10 +28,7 @@ export function otherTitles(
     const byLanguage = Map.groupBy(known.get(id) ?? [], (entry) => entry.language);
     const lists = (codes.get(id) ?? []).map((code) => byLanguage.get(code ?? "") ?? []);
     // One title of each language comes before the second one of any, such as a Canadian one.
-    const inOrder = [
-      ...lists.flatMap((list) => list.slice(0, 1)),
-      ...lists.flatMap((list) => list.slice(1)),
-    ];
+    const inOrder = [...lists.flatMap((list) => list.slice(0, 1)), ...lists.flatMap((list) => list.slice(1))];
     const taken = new Set(["", normalizeTitle(own)]);
     found.set(
       id,

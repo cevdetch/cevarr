@@ -146,8 +146,7 @@ function parentGone(module: LibraryModule): {
 } {
   return module === "music"
     ? {
-        message:
-          "The artist of this album was removed as well. Add the artist again, then the album.",
+        message: "The artist of this album was removed as well. Add the artist again, then the album.",
         link: { href: "/music/add", label: "Add an artist" },
       }
     : {
@@ -200,13 +199,10 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
       case "indexer": {
         const result = restoreRows(deps.db, snapshot.removed);
         if ("refused" in result) {
-          return errorPage(
-            deps,
-            "Undo unavailable",
-            `Indexer "${snapshot.name}" cannot come back.`,
-            409,
-            { href: "/settings?section=indexers", label: "Back to indexers" },
-          );
+          return errorPage(deps, "Undo unavailable", `Indexer "${snapshot.name}" cannot come back.`, 409, {
+            href: "/settings?section=indexers",
+            label: "Back to indexers",
+          });
         }
         recordUndone(deps.db, {
           what: "the deletion of the indexer",
@@ -241,13 +237,10 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
       case "qualityProfile": {
         const result = restoreRows(deps.db, snapshot.removed);
         if ("refused" in result) {
-          return errorPage(
-            deps,
-            "Undo unavailable",
-            `Quality profile "${snapshot.name}" cannot come back.`,
-            409,
-            { href: "/settings?section=quality-profiles", label: "Back to quality profiles" },
-          );
+          return errorPage(deps, "Undo unavailable", `Quality profile "${snapshot.name}" cannot come back.`, 409, {
+            href: "/settings?section=quality-profiles",
+            label: "Back to quality profiles",
+          });
         }
         recordUndone(deps.db, {
           what: "the deletion of the quality profile",

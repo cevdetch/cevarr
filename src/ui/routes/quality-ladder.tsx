@@ -34,12 +34,7 @@ export interface LadderErrors {
 }
 
 function offeredFor(profile: QualityProfile): ReadonlyMap<string, Quality> {
-  return new Map(
-    qualitiesFor(profile.mediaType, profile.qualities).map((quality) => [
-      qualityName(quality),
-      quality,
-    ]),
-  );
+  return new Map(qualitiesFor(profile.mediaType, profile.qualities).map((quality) => [qualityName(quality), quality]));
 }
 
 export function storedLadder(profile: QualityProfile): Ladder {
@@ -265,9 +260,7 @@ function listRow(options: {
 /** What choosing a cutoff does, and what is missing while none is chosen. */
 function cutoffHint(profile: QualityProfile, error: string | undefined): string {
   const audio =
-    libraryFor(profile.mediaType).media === "video"
-      ? " Only a better audio language still replaces it."
-      : "";
+    libraryFor(profile.mediaType).media === "video" ? " Only a better audio language still replaces it." : "";
   return asString(
     <>
       <p class="form__hint" id="cutoff-hint">
@@ -334,9 +327,7 @@ export function ladderFields(options: {
   const { profile, ladder, errors, focus, globalDelay } = options;
   const cutoffIndex = ladder.rungs.findIndex((rung) => rung.name === ladder.cutoff);
   const listed = new Set(ladder.rungs.map((rung) => rung.name));
-  const others = [...offeredFor(profile)].flatMap(([name, quality]) =>
-    listed.has(name) ? [] : [quality],
-  );
+  const others = [...offeredFor(profile)].flatMap(([name, quality]) => (listed.has(name) ? [] : [quality]));
   return asString(
     <div
       class="order"
@@ -349,9 +340,9 @@ export function ladderFields(options: {
         Qualities
       </h2>
       <p class="form__hint">
-        Best first. A quality that is not in the list is never taken. A release below the quality
-        cutoff is grabbed on its own only when there is no file. A delay holds it until it has been
-        seen that long; 0 uses the delay set under Download clients.
+        Best first. A quality that is not in the list is never taken. A release below the quality cutoff is grabbed on
+        its own only when there is no file. A delay holds it until it has been seen that long; 0 uses the delay set
+        under Download clients.
       </p>
       {cutoffHint(profile, errors.cutoff)}
       {errors.list === undefined ? undefined : (

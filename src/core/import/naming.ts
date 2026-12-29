@@ -3,8 +3,7 @@ import type { LibraryModule } from "../libraries";
 import type { ItemRow } from "../library/repository";
 
 const ILLEGAL_WINDOWS_CHARS = /[<>:"|?*]/gu;
-const ILLEGAL_RESERVED_NAMES =
-  /^(?<reserved>CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.(?<ext>.*))?$/iu;
+const ILLEGAL_RESERVED_NAMES = /^(?<reserved>CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.(?<ext>.*))?$/iu;
 const PATH_SEPARATORS = /[/\\]/gu;
 const TRAILING_DOTS_OR_SPACES = /[. ]+$/u;
 const MULTI_SPACE = /\s+/gu;
@@ -46,10 +45,7 @@ function sanitizeComponent(component: string): string {
   return sanitized;
 }
 
-function formatToken(
-  name: string,
-  context: Record<string, string | number | null | undefined>,
-): string {
+function formatToken(name: string, context: Record<string, string | number | null | undefined>): string {
   const [tokenName = "", widthRaw] = name.split(":");
   const value = context[tokenName];
   if (value === null || value === undefined) {
@@ -116,9 +112,7 @@ export function renderName(options: NamingOptions): string {
 }
 
 export function buildDestinationPath(rootFolder: string, relativeName: string): string {
-  return rootFolder.endsWith("/")
-    ? `${rootFolder}${relativeName}`
-    : `${rootFolder}/${relativeName}`;
+  return rootFolder.endsWith("/") ? `${rootFolder}${relativeName}` : `${rootFolder}/${relativeName}`;
 }
 
 export { sanitizeComponent };

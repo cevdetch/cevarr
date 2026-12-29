@@ -123,11 +123,7 @@ function files(entries: readonly FormatFile[]): string {
           <li>
             <span class="release-name">{escapeHtml(file.relativePath)}</span>
             <span class="text-muted">
-              {escapeHtml(
-                [file.quality ?? "", formatBytes(file.size)]
-                  .filter((part) => part !== "")
-                  .join(" · "),
-              )}
+              {escapeHtml([file.quality ?? "", formatBytes(file.size)].filter((part) => part !== "").join(" · "))}
             </span>
           </li>,
         ),
@@ -176,10 +172,7 @@ function addedSection(options: BookPageOptions, entry: AddedFormat): string {
         {librarySectionHead(FORMAT_NAMES[entry.format])}
         <p>
           {formatBadge({ status: entry.status, failed })}{" "}
-          {badge(
-            entry.item.monitor ? "monitored" : "paused",
-            entry.item.monitor ? "Monitored" : "Not monitored",
-          )}
+          {badge(entry.item.monitor ? "monitored" : "paused", entry.item.monitor ? "Monitored" : "Not monitored")}
         </p>
         {files(entry.files)}
         <dl class="facts">

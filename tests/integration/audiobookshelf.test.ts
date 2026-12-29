@@ -223,12 +223,8 @@ describe("the item page of a library path", () => {
   test("is found for a book folder and for a file in it", async () => {
     const { service, server } = boot();
 
-    await expect(service.itemPage("/media/ebooks/Jane Doe/Book")).resolves.toBe(
-      `${server.url}/item/ebook-item`,
-    );
-    await expect(service.itemPage("/media/ebooks/Jane Doe/Book/a.epub")).resolves.toBe(
-      `${server.url}/item/ebook-item`,
-    );
+    await expect(service.itemPage("/media/ebooks/Jane Doe/Book")).resolves.toBe(`${server.url}/item/ebook-item`);
+    await expect(service.itemPage("/media/ebooks/Jane Doe/Book/a.epub")).resolves.toBe(`${server.url}/item/ebook-item`);
     expect(server.requests.filter((request) => request.endsWith("/items"))).toHaveLength(2);
   });
 
@@ -246,9 +242,7 @@ describe("the item page of a library path", () => {
       importFolders: () => ["/data/audio"],
     });
 
-    await expect(service.itemPage("/data/audio/Jane Doe/Heard/1.mp3")).resolves.toBe(
-      `${server.url}/item/only-audio`,
-    );
+    await expect(service.itemPage("/data/audio/Jane Doe/Heard/1.mp3")).resolves.toBe(`${server.url}/item/only-audio`);
     await expect(service.itemPage("/data/audio/Jane Doe/Book")).resolves.toBeNull();
   });
 

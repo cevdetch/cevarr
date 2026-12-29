@@ -90,9 +90,7 @@ export function seriesConfigurePage(options: SeriesConfigurePageOptions): string
           <td class="table__num table__mono">{String(season.seasonNumber).padStart(2, "0")}</td>
           <td>
             <strong>{escapeHtml(season.title)}</strong>
-            {season.overview === "" ? undefined : (
-              <span class="table__sub">{escapeHtml(season.overview)}</span>
-            )}
+            {season.overview === "" ? undefined : <span class="table__sub">{escapeHtml(season.overview)}</span>}
           </td>
           <td class="table__num">{String(season.seasonNumber)}</td>
           <td>
@@ -142,9 +140,7 @@ export function seriesConfigurePage(options: SeriesConfigurePageOptions): string
             aria-invalid={error === null ? undefined : "true"}
             aria-describedby={error === null ? undefined : "series-title-error"}
           />
-          <p class="form__hint">
-            Stored locally. Change it if TMDB's title does not match your library.
-          </p>
+          <p class="form__hint">Stored locally. Change it if TMDB's title does not match your library.</p>
         </div>
         <div class="form__field">
           <label class="form__label" for="monitor">
@@ -167,10 +163,7 @@ export function seriesConfigurePage(options: SeriesConfigurePageOptions): string
             <option value="">None</option>
             {rootFolders.map((folder) =>
               asString(
-                <option
-                  value={String(folder.id)}
-                  selected={folder.id === selectedRootFolderId ? true : undefined}
-                >
+                <option value={String(folder.id)} selected={folder.id === selectedRootFolderId ? true : undefined}>
                   {escapeHtml(folder.path)}
                 </option>,
               ),
@@ -186,10 +179,7 @@ export function seriesConfigurePage(options: SeriesConfigurePageOptions): string
             <option value="">None</option>
             {qualityProfiles.map((profile) =>
               asString(
-                <option
-                  value={String(profile.id)}
-                  selected={profile.id === selectedProfileId ? true : undefined}
-                >
+                <option value={String(profile.id)} selected={profile.id === selectedProfileId ? true : undefined}>
                   {escapeHtml(profile.name)}
                 </option>,
               ),
@@ -393,8 +383,8 @@ function unplacedNotice(itemId: number, files: readonly UnplacedFile[]): string 
           .join("")}
       </ul>
       <p>
-        Until {one ? "it is linked to its" : "they are linked to their"} episodes, Cevarr does not
-        search for or grab any episode of this series on its own.
+        Until {one ? "it is linked to its" : "they are linked to their"} episodes, Cevarr does not search for or grab
+        any episode of this series on its own.
       </p>
     </div>,
   );
@@ -498,9 +488,7 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
       <td class="episodes__date">{timeElement(episode.airDate)}</td>
       <td class="episodes__state">
         {episode.state === "downloading" ? <a href="/queue">{state}</a> : state}
-        {explained ? (
-          <span class="table__sub">{unwatchedReason(item.monitor, season.monitored)}</span>
-        ) : undefined}
+        {explained ? <span class="table__sub">{unwatchedReason(item.monitor, season.monitored)}</span> : undefined}
         {search === undefined ? undefined : episodeSearchNote(search, series.timezone)}
         {episode.state === "missing" && search === undefined ? (
           <span class="table__sub">Not searched on its own yet</span>
@@ -511,11 +499,7 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
       </td>
       <td class="table__actions episodes__action">
         {episode.state === "missing"
-          ? searchAndGrabForm(
-              item.id,
-              { name: "episode", value: episode.id, spoken: code },
-              series.noClient,
-            )
+          ? searchAndGrabForm(item.id, { name: "episode", value: episode.id, spoken: code }, series.noClient)
           : undefined}
         <a
           class="button button--small"
@@ -657,11 +641,7 @@ function seasonBlock(series: ListedSeries, season: SeasonDetail, open: boolean):
     <div class="season" id={`season-${String(season.id)}`}>
       <div class="season__actions">
         {season.missingCount > 0
-          ? searchAndGrabForm(
-              item.id,
-              { name: "season", value: season.id, spoken },
-              series.noClient,
-            )
+          ? searchAndGrabForm(item.id, { name: "season", value: season.id, spoken }, series.noClient)
           : undefined}
         <a
           class="button button--small"
@@ -705,9 +685,7 @@ function seasonBlock(series: ListedSeries, season: SeasonDetail, open: boolean):
                   </th>
                 </tr>
               </thead>
-              <tbody>
-                {season.episodes.map((episode) => episodeRow(series, season, episode)).join("")}
-              </tbody>
+              <tbody>{season.episodes.map((episode) => episodeRow(series, season, episode)).join("")}</tbody>
             </table>
           </div>
         )}
@@ -806,10 +784,7 @@ export function seriesDetailPage(options: {
 
   const codes = new Map(
     seasons.flatMap((season) =>
-      season.episodes.map((episode) => [
-        episode.id,
-        episodeCode(season.seasonNumber, episode.episodeNumber),
-      ]),
+      season.episodes.map((episode) => [episode.id, episodeCode(season.seasonNumber, episode.episodeNumber)]),
     ),
   );
   const historyRows = history
@@ -849,19 +824,14 @@ export function seriesDetailPage(options: {
             </p>
           )}
           {missingLine(seasons)}
-          <p class="detail__overview">
-            {escapeHtml(item.overview === "" ? "No overview recorded." : item.overview)}
-          </p>
+          <p class="detail__overview">{escapeHtml(item.overview === "" ? "No overview recorded." : item.overview)}</p>
           <div class="detail__actions">
             <form method="post" action={`/tv/${String(item.id)}/auto-search`}>
               <button type="submit" class="button button--primary" {...withoutClient(noClient)}>
                 Search and grab
               </button>
             </form>
-            <a
-              href={manualSearchHref(`/tv/${String(item.id)}`, videoQuery(item.title, ""))}
-              class="button"
-            >
+            <a href={manualSearchHref(`/tv/${String(item.id)}`, videoQuery(item.title, ""))} class="button">
               Manual search
             </a>
             <form method="post" action={`/tv/${String(item.id)}/refresh`}>
@@ -883,9 +853,7 @@ export function seriesDetailPage(options: {
           <div class="facts">
             <span class="facts__label">Status</span>
             <span class="facts__value">{badge(item.status)}</span>
-            {missing && searchShown
-              ? lastSearchFact(options.lastSearch, timezone, downloads.length > 0)
-              : undefined}
+            {missing && searchShown ? lastSearchFact(options.lastSearch, timezone, downloads.length > 0) : undefined}
             {blockedImportFacts(options.blocked, `/tv/${String(item.id)}/import`)}
             <span class="facts__label">Monitoring</span>
             <span class="facts__value">{item.monitor ? "Monitored" : "Unmonitored"}</span>
@@ -896,9 +864,7 @@ export function seriesDetailPage(options: {
             <span class="facts__label">Quality profile</span>
             <span class="facts__value">{escapeHtml(qualityProfile?.name ?? "None")}</span>
             <span class="facts__label">Root folder</span>
-            <span class="facts__value mono">
-              {escapeHtml(item.folderPath === "" ? "—" : item.folderPath)}
-            </span>
+            <span class="facts__value mono">{escapeHtml(item.folderPath === "" ? "—" : item.folderPath)}</span>
             <span class="facts__label">Provider</span>
             <span class="facts__value mono">
               {escapeHtml(item.provider.toUpperCase())} {escapeHtml(item.providerId)}
@@ -908,9 +874,7 @@ export function seriesDetailPage(options: {
       </article>
       <article class="card">
         {librarySectionHead("Seasons", `${String(seasons.length)} recorded`)}
-        {detail.unplacedFiles.length === 0
-          ? undefined
-          : unplacedNotice(item.id, detail.unplacedFiles)}
+        {detail.unplacedFiles.length === 0 ? undefined : unplacedNotice(item.id, detail.unplacedFiles)}
         {detail.asideFiles.length === 0 ? undefined : asideList(item.id, detail.asideFiles)}
         {seasonJumps(listedSeasons)}
         {seasonList === ""

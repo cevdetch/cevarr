@@ -50,18 +50,11 @@ function groupLabel(key: string, original: string | null): string {
  * what is in a group, so that the two agree. A group stays when it is empty, as
  * that no release has the language is an answer too.
  */
-export function audioFilter(
-  { languages, original }: AudioChoice,
-  releases: readonly ReleaseAudio[],
-): AudioFilter {
+export function audioFilter({ languages, original }: AudioChoice, releases: readonly ReleaseAudio[]): AudioFilter {
   const wanted = languages.length > 0 ? languages : languagesFound(original, releases);
   // The original language by its name is the same choice.
-  const choices = [
-    ...new Set(wanted.map((entry) => (entry === original ? ORIGINAL_LANGUAGE : entry))),
-  ];
-  const labels = new Map(
-    [...choices, OTHER_LANGUAGES].map((key) => [key, groupLabel(key, original)]),
-  );
+  const choices = [...new Set(wanted.map((entry) => (entry === original ? ORIGINAL_LANGUAGE : entry)))];
+  const labels = new Map([...choices, OTHER_LANGUAGES].map((key) => [key, groupLabel(key, original)]));
   const counts = new Map<string, number>();
   const members = releases.map((audio) => {
     const keys: string[] = [];

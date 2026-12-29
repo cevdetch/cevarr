@@ -34,9 +34,7 @@ test("lists Emby's libraries and has one scanned", async () => {
   const connection = { baseUrl: startEmby(refreshed), apiKey: KEY };
   const client = emby.connect(connection, new AbortController().signal);
 
-  await expect(client.libraries()).resolves.toEqual([
-    { id: "3", name: "Movies", folders: ["/media/movies"] },
-  ]);
+  await expect(client.libraries()).resolves.toEqual([{ id: "3", name: "Movies", folders: ["/media/movies"] }]);
   await expect(client.scan("3", [])).resolves.toBeTrue();
 
   expect(refreshed).toEqual(["POST /Items/3/Refresh"]);

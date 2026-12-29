@@ -65,9 +65,7 @@ async function stillThere(
   const stamp = await fileStamp(video.path);
   const current = dependencies.repository.findVideo(video.mediaFileId);
   const unchanged =
-    current?.path === video.path &&
-    stamp?.size === examined.stamp.size &&
-    stamp.mtimeMs === examined.stamp.mtimeMs;
+    current?.path === video.path && stamp?.size === examined.stamp.size && stamp.mtimeMs === examined.stamp.mtimeMs;
   return unchanged ? current : null;
 }
 
@@ -109,10 +107,7 @@ async function ownFileAt(
 }
 
 /** Why the file could not be kept; null when a download is worth asking for. */
-async function obstacle(
-  dependencies: DownloadDependencies,
-  request: DownloadRequest,
-): Promise<DownloadOutcome | null> {
+async function obstacle(dependencies: DownloadDependencies, request: DownloadRequest): Promise<DownloadOutcome | null> {
   const { logger } = dependencies;
   const { video } = request;
   const folder = path.dirname(video.path);
@@ -255,7 +250,5 @@ export async function downloadSubtitle(
     return { status: "failed" };
   }
   const decoded = decodeSubtitle(bytes, wish.language);
-  return decoded.ok
-    ? write(dependencies, request, decoded.text)
-    : refuse(dependencies, request, decoded.reason);
+  return decoded.ok ? write(dependencies, request, decoded.text) : refuse(dependencies, request, decoded.reason);
 }

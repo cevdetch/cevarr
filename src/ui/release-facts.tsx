@@ -35,9 +35,7 @@ export function releaseFactFields(release: {
   ];
   return fields
     .filter(([, value]) => value !== "")
-    .map(([name = "", value = ""]) =>
-      asString(<input name={name} value={escapeHtml(value)} type="hidden" />),
-    )
+    .map(([name = "", value = ""]) => asString(<input name={name} value={escapeHtml(value)} type="hidden" />))
     .join("");
 }
 
@@ -71,18 +69,11 @@ function allowedBy(profile: QualityProfile | null, module: LibraryModule): strin
   const languages = applied.languages.map((code) =>
     code === ORIGINAL_LANGUAGE ? "Original" : (languageName(code) ?? code),
   );
-  const allowed = [
-    qualities.join(", "),
-    languages.length === 0 ? "any language" : languages.join(", "),
-  ].join(" · ");
+  const allowed = [qualities.join(", "), languages.length === 0 ? "any language" : languages.join(", ")].join(" · ");
   const name =
     profile === null
       ? "None assigned, so the default applies"
-      : asString(
-          <a href={`/settings/quality-profiles/${String(profile.id)}`}>
-            {escapeHtml(profile.name)}
-          </a>,
-        );
+      : asString(<a href={`/settings/quality-profiles/${String(profile.id)}`}>{escapeHtml(profile.name)}</a>);
   return `<span class="facts__lead">${name}<span class="facts__colon">:</span></span> ${escapeHtml(allowed)}`;
 }
 
@@ -104,8 +95,7 @@ export function releaseFactList({
   readonly module: LibraryModule;
 }): string {
   const quality = [parsed?.resolution, parsed?.source, parsed?.codec].filter(Boolean).join(" · ");
-  const language =
-    parsed === undefined ? null : (releaseAudioLabel(parsed.audio) ?? parsed.language);
+  const language = parsed === undefined ? null : (releaseAudioLabel(parsed.audio) ?? parsed.language);
   const rows: [string, string | null][] = [
     ["Quality", quality === "" ? null : escapeHtml(quality)],
     ["Size", facts.size === null ? null : formatBytes(facts.size)],

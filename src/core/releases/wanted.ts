@@ -103,8 +103,7 @@ function qualitiesSaid(
   const release = releaseTitle === null ? null : parseReleaseFor(mediaType, releaseTitle);
   const stored = quality === null ? qualityOf(named) : parseQualityFor(mediaType, quality);
   // Only a profile that lists a resolution without a source can judge a file by it.
-  const own =
-    stored !== null && isUnstated(stored) && findQuality(profile, stored) === -1 ? null : stored;
+  const own = stored !== null && isUnstated(stored) && findQuality(profile, stored) === -1 ? null : stored;
   const released = release === null ? null : qualityOf(release);
   if (own !== null || released !== null) {
     return { own, released };
@@ -121,10 +120,7 @@ function qualitiesSaid(
  * Ladder indexes of what a file's quality and its release title say, -1 for
  * one outside the ladder; empty when neither is known.
  */
-function ladderIndexes(
-  file: Omit<ComparedFile, "language">,
-  profile: QualityProfile,
-): readonly number[] {
+function ladderIndexes(file: Omit<ComparedFile, "language">, profile: QualityProfile): readonly number[] {
   const { own, released } = qualitiesSaid(file, profile);
   // The stored quality of audio and of books says what the file is; its title cannot know better.
   if (libraryFor(profile.mediaType).media !== "video" && own !== null) {
@@ -170,16 +166,10 @@ function bestOf(qualities: readonly Placed[], profile: QualityProfile): Placed |
  * Whether there is some quality that a smaller share of the incoming tracks
  * reaches than of those on disk, as when the best or the worst track drops.
  */
-function smallerShare(
-  next: readonly Placed[],
-  current: readonly Placed[],
-  profile: QualityProfile,
-): boolean {
+function smallerShare(next: readonly Placed[], current: readonly Placed[], profile: QualityProfile): boolean {
   const reaching = (tracks: readonly Placed[], mark: Placed): number =>
     tracks.filter((track) => !isLower(track, mark, profile)).length;
-  return current.some(
-    (mark) => reaching(next, mark) * current.length < reaching(current, mark) * next.length,
-  );
+  return current.some((mark) => reaching(next, mark) * current.length < reaching(current, mark) * next.length);
 }
 
 function onLadder(quality: Quality | null, profile: QualityProfile): Placed | null {
@@ -212,8 +202,7 @@ function arrivingQuality(file: ComparedFile, profile: QualityProfile): Placed | 
   }
   const name = path.basename(file.fileName ?? file.relativePath);
   const resolution = own?.resolution ?? parseReleaseFor(profile.mediaType, name).resolution;
-  const lower =
-    resolution !== null && resolutionRank(resolution) > resolutionRank(released.resolution);
+  const lower = resolution !== null && resolutionRank(resolution) > resolutionRank(released.resolution);
   return onLadder(lower ? (own ?? { resolution, source: released.source }) : released, profile);
 }
 
@@ -251,14 +240,10 @@ export function lossOf(
     );
   // Tracks that cannot be read leave the language to the release, as when it was grabbed.
   const nextStanding = standingOf(
-    next.map((file) =>
-      file.releaseTitle === null ? file : { ...file, language: file.language ?? "" },
-    ),
+    next.map((file) => (file.releaseTitle === null ? file : { ...file, language: file.language ?? "" })),
   );
   // The language of a file counts whether or not its quality is known.
-  const telling = current.filter(
-    (file) => heldQuality(file, profile) !== null || standingOf([file]) !== null,
-  );
+  const telling = current.filter((file) => heldQuality(file, profile) !== null || standingOf([file]) !== null);
   const currentStanding = standingOf(telling.length === 0 ? current : telling);
   if (nextStanding !== null && currentStanding !== null && nextStanding !== currentStanding) {
     return nextStanding > currentStanding ? "worse" : null;
@@ -360,13 +345,7 @@ const IN_FLIGHT_STATUSES = new Set(["grabbed", "downloading", "paused", "complet
 
 type Episode = Pick<
   EpisodeRow,
-  | "id"
-  | "seasonId"
-  | "episodeNumber"
-  | "airDate"
-  | "monitored"
-  | "tvdbSeasonNumber"
-  | "tvdbEpisodeNumber"
+  "id" | "seasonId" | "episodeNumber" | "airDate" | "monitored" | "tvdbSeasonNumber" | "tvdbEpisodeNumber"
 >;
 
 export interface Series {
@@ -376,10 +355,7 @@ export interface Series {
   readonly monitoredSeasons: ReadonlySet<number>;
 }
 
-interface LibraryFile extends Pick<
-  MediaFileRow,
-  "id" | "relativePath" | "quality" | "language" | "sourceDownloadId"
-> {
+interface LibraryFile extends Pick<MediaFileRow, "id" | "relativePath" | "quality" | "language" | "sourceDownloadId"> {
   readonly episodeIds: readonly number[];
   /** Set by hand: the name adds nothing to the links. */
   readonly episodesByHand: boolean;
@@ -411,11 +387,7 @@ function belongsToLibrary({ module, type }: ItemRow): boolean {
 
 /** Whether the item is wanted episode by episode. */
 export function isByEpisode(item: ItemRow): boolean {
-  return (
-    belongsToLibrary(item) &&
-    isLibraryModule(item.module) &&
-    libraryFor(item.module).wantedAs === "episodes"
-  );
+  return belongsToLibrary(item) && isLibraryModule(item.module) && libraryFor(item.module).wantedAs === "episodes";
 }
 
 /** Episodes a number names, read as library and as TVDB numbering. */
@@ -428,10 +400,7 @@ function episodesNamed(series: Series, season: number, number: number): readonly
 }
 
 /** Episodes an unlinked file covers; null when it cannot be placed. */
-function unlinkedEpisodes(
-  file: Pick<NamedFile, "relativePath">,
-  series: Series,
-): readonly number[] | null {
+function unlinkedEpisodes(file: Pick<NamedFile, "relativePath">, series: Series): readonly number[] | null {
   const named = namedEpisodes(path.basename(file.relativePath));
   // S00E00 is no episode: the file could be any of them.
   if (named?.season === 0 && named.episodes.includes(0)) {
@@ -461,9 +430,7 @@ function extraEpisodes(file: NamedFile, series: Series): readonly number[] {
   if (named === null || named.episodes.length < 2) {
     return [];
   }
-  return named.episodes.flatMap((number) =>
-    episodesNamed(series, named.season, number).map((episode) => episode.id),
-  );
+  return named.episodes.flatMap((number) => episodesNamed(series, named.season, number).map((episode) => episode.id));
 }
 
 /** What the name adds to the links of a file; null when a file without links cannot be placed. */
@@ -471,9 +438,7 @@ function namedBeside(file: NamedFile, series: Series): readonly number[] | null 
   if (file.episodesByHand) {
     return [];
   }
-  return file.episodeIds.length === 0
-    ? unlinkedEpisodes(file, series)
-    : extraEpisodes(file, series);
+  return file.episodeIds.length === 0 ? unlinkedEpisodes(file, series) : extraEpisodes(file, series);
 }
 
 /** The episodes a file holds, by its links and by what its name adds. */
@@ -491,9 +456,7 @@ export function loadSeries(library: LibraryRepository, itemId: number): Series {
   return {
     episodes: library.findEpisodesBySeries(itemId),
     seasonNumbers: new Map(seasons.map((season) => [season.id, season.seasonNumber])),
-    monitoredSeasons: new Set(
-      seasons.filter((season) => season.monitored).map((season) => season.id),
-    ),
+    monitoredSeasons: new Set(seasons.filter((season) => season.monitored).map((season) => season.id)),
   };
 }
 
@@ -509,10 +472,7 @@ function coveredEpisodes(rows: readonly InFlight[], series: Series): ReadonlySet
       return null;
     } else if (named.episodes.length === 0) {
       for (const episode of episodes) {
-        if (
-          seasonNumbers.get(episode.seasonId) === named.season ||
-          episode.tvdbSeasonNumber === named.season
-        ) {
+        if (seasonNumbers.get(episode.seasonId) === named.season || episode.tvdbSeasonNumber === named.season) {
           covered.add(episode.id);
         }
       }
@@ -645,9 +605,7 @@ function standingOfWhole(item: LoadedItem, today: string): Standing {
   if (!monitor || (waits && comesLater(item, today))) {
     return NOTHING;
   }
-  return files.length === 0
-    ? { ...NOTHING, missing: [null] }
-    : { ...NOTHING, replaceable: new Map([[null, files]]) };
+  return files.length === 0 ? { ...NOTHING, missing: [null] } : { ...NOTHING, replaceable: new Map([[null, files]]) };
 }
 
 /** Whether the series, the season and the episode are all monitored. */
@@ -657,8 +615,7 @@ function isWatched(item: LoadedItem, series: Series, episode: Episode): boolean 
 
 function standingOfSeries(item: LoadedItem, series: Series, today: string): Standing {
   const { files, inFlight } = item;
-  const isAired = ({ airDate }: Episode): boolean =>
-    airDate !== null && airDate !== "" && airDate <= today;
+  const isAired = ({ airDate }: Episode): boolean => airDate !== null && airDate !== "" && airDate <= today;
 
   const placed = placeFiles(files, series);
   if ("unplaced" in placed) {
@@ -700,11 +657,7 @@ function wholeState(item: LoadedItem, today: string): ReleaseState {
   return comesLater(item, today) ? "upcoming" : "missing";
 }
 
-function episodeStates(
-  item: LoadedItem,
-  series: Series,
-  today: string,
-): readonly (readonly [number, ReleaseState])[] {
+function episodeStates(item: LoadedItem, series: Series, today: string): readonly (readonly [number, ReleaseState])[] {
   const { byEpisode, unplaced } = heldFiles(item.files, series);
   const busy = coveredEpisodes(item.inFlight, series);
   return series.episodes.flatMap(({ id, airDate }): (readonly [number, ReleaseState])[] => {
@@ -819,10 +772,7 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
   );
   const inFlight = groupBy(
     db
-      .query<
-        { itemId: number; episodeId: number | null; releaseTitle: string; status: string },
-        [string]
-      >(
+      .query<{ itemId: number; episodeId: number | null; releaseTitle: string; status: string }, [string]>(
         `SELECT item_id AS itemId, episode_id AS episodeId, release_title AS releaseTitle, status
          FROM downloads WHERE item_id IN ${LISTED}`,
       )
@@ -874,9 +824,7 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
           ? {
               episodes: episodes.get(id) ?? [],
               seasonNumbers: new Map(ofSeries.map((season) => [season.id, season.number])),
-              monitoredSeasons: new Set(
-                ofSeries.filter((season) => season.monitored !== 0).map((season) => season.id),
-              ),
+              monitoredSeasons: new Set(ofSeries.filter((season) => season.monitored !== 0).map((season) => season.id)),
             }
           : null,
         files: byEpisode ? ofItem.filter((file) => !holdsNothing(file)) : ofItem,
@@ -936,19 +884,14 @@ export function downloadScopes(
     series.set(item.id, item.series);
   }
   return new Map(
-    rows.flatMap((row) =>
-      row.itemId === null ? [] : [[row.id, scopeOf(row, series.get(row.itemId) ?? null)]],
-    ),
+    rows.flatMap((row) => (row.itemId === null ? [] : [[row.id, scopeOf(row, series.get(row.itemId) ?? null)]])),
   );
 }
 
 /** Whether nothing has answered a failure: a newer row, a download in flight or a file. */
 function stillFailed(
   { files, series }: LoadedItem,
-  {
-    failed,
-    answers,
-  }: { readonly failed: DownloadStanding; readonly answers: readonly DownloadStanding[] },
+  { failed, answers }: { readonly failed: DownloadStanding; readonly answers: readonly DownloadStanding[] },
   today: string,
 ): boolean {
   if (series === null) {
@@ -962,8 +905,7 @@ function stillFailed(
   const pack = scopeOf(failed, series).kind !== "episodes";
   const meant = series.episodes.filter(
     ({ id, airDate }) =>
-      (covered === null || covered.has(id)) &&
-      (!pack || (airDate !== null && airDate !== "" && airDate <= today)),
+      (covered === null || covered.has(id)) && (!pack || (airDate !== null && airDate !== "" && airDate <= today)),
   );
   const { byEpisode } = heldFiles(files, series);
   const since = coveredEpisodes(answers, series);
@@ -997,9 +939,7 @@ function itemDownloads(
             {
               failed: row,
               // A retry keeps the row, so one in flight can be older than the failure.
-              answers: ofItem.filter(
-                (other, at) => at < index || IN_FLIGHT_STATUSES.has(other.status),
-              ),
+              answers: ofItem.filter((other, at) => at < index || IN_FLIGHT_STATUSES.has(other.status)),
             },
             today,
           )
@@ -1007,15 +947,11 @@ function itemDownloads(
     );
     return {
       item,
-      rows: relevant.toSorted(
-        (a, b) => Number(b.status === "failed") - Number(a.status === "failed"),
-      ),
+      rows: relevant.toSorted((a, b) => Number(b.status === "failed") - Number(a.status === "failed")),
     };
   });
   const explained = new Map(
-    downloads
-      .withRecordedReasons(shown.flatMap(({ rows: ofItem }) => ofItem))
-      .map((row) => [row.id, row.error]),
+    downloads.withRecordedReasons(shown.flatMap(({ rows: ofItem }) => ofItem)).map((row) => [row.id, row.error]),
   );
 
   const byItem = new Map<number, readonly ItemDownload[]>();
@@ -1058,10 +994,7 @@ export function createWanted(options: {
   const reportedSeries = new Set<number>();
 
   function standing(item: LoadedItem, today: string): Standing {
-    const result =
-      item.series === null
-        ? standingOfWhole(item, today)
-        : standingOfSeries(item, item.series, today);
+    const result = item.series === null ? standingOfWhole(item, today) : standingOfSeries(item, item.series, today);
     if (result.unplaced !== null && !reportedSeries.has(item.id)) {
       reportedSeries.add(item.id);
       logger?.info("series not wanted: a file names no known episode", {
@@ -1094,8 +1027,7 @@ export function createWanted(options: {
    * download's title; -1 when neither is known or either is outside the ladder.
    */
   function ladderIndex(file: LibraryFile, profile: QualityProfile): number {
-    const source =
-      file.sourceDownloadId === null ? null : downloads.findDownload(file.sourceDownloadId);
+    const source = file.sourceDownloadId === null ? null : downloads.findDownload(file.sourceDownloadId);
     const indexes = ladderIndexes({ ...file, releaseTitle: source?.releaseTitle ?? null }, profile);
     return indexes.length === 0 || indexes.includes(-1) ? -1 : Math.min(...indexes);
   }
@@ -1117,9 +1049,7 @@ export function createWanted(options: {
         language,
         name: path.basename(relativePath),
         releaseTitle:
-          sourceDownloadId === null
-            ? null
-            : (downloads.findDownload(sourceDownloadId)?.releaseTitle ?? null),
+          sourceDownloadId === null ? null : (downloads.findDownload(sourceDownloadId)?.releaseTitle ?? null),
       })),
     );
     return upgradeFrom > profile.cutoff || (languageFrom ?? 0) > 0
@@ -1170,9 +1100,7 @@ export function createWanted(options: {
       }
       const { byEpisode, unplaced } = heldFiles(item.files, item.series);
       return {
-        episodes: new Map(
-          [...byEpisode].map(([episodeId, files]) => [episodeId, files.map((file) => file.id)]),
-        ),
+        episodes: new Map([...byEpisode].map(([episodeId, files]) => [episodeId, files.map((file) => file.id)])),
         unplaced: unplaced.map(({ id, relativePath }) => ({ id, relativePath })),
         aside: item.aside.map(({ id, relativePath }) => ({ id, relativePath })),
       };
@@ -1202,9 +1130,7 @@ export function createWanted(options: {
 
     missing(module): readonly MissingTarget[] {
       const ids = db
-        .query<{ id: number }, [string]>(
-          `SELECT id FROM items WHERE monitor = 1 AND module IN ${LISTED}`,
-        )
+        .query<{ id: number }, [string]>(`SELECT id FROM items WHERE monitor = 1 AND module IN ${LISTED}`)
         .all(JSON.stringify(module === undefined ? LIBRARY_MODULES : [module]))
         .map((row) => row.id);
       const today = todayFor(settings, now());
@@ -1221,20 +1147,14 @@ export function createWanted(options: {
             const { series } = item;
             return series === null
               ? []
-              : series.episodes
-                  .filter((episode) => isWatched(item, series, episode))
-                  .map((episode) => episode.id);
+              : series.episodes.filter((episode) => isWatched(item, series, episode)).map((episode) => episode.id);
           }),
         ),
         episodes: new Map(
-          loaded.flatMap((item) =>
-            item.series === null ? [] : episodeStates(item, item.series, today),
-          ),
+          loaded.flatMap((item) => (item.series === null ? [] : episodeStates(item, item.series, today))),
         ),
         items: new Map(
-          loaded.flatMap((item) =>
-            item.series === null ? [[item.id, wholeState(item, today)] as const] : [],
-          ),
+          loaded.flatMap((item) => (item.series === null ? [[item.id, wholeState(item, today)] as const] : [])),
         ),
         releaseDates: new Map(loaded.map((item) => [item.id, item.releaseDate])),
       };

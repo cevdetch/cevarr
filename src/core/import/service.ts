@@ -11,15 +11,7 @@ import type { Logger } from "../logging";
 import { isLibraryModule, LIBRARY_MODULES, libraryFor } from "../libraries";
 import type { LibraryModule } from "../libraries";
 import type { PublishEvent } from "../modules";
-import {
-  linkSync,
-  mkdirSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  statSync,
-  unlinkSync,
-} from "node:fs";
+import { linkSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { copyFile, readdir } from "node:fs/promises";
 import type { AlbumChoice, AlbumImporter } from "./audio/album";
 import { planWithBooks } from "./books/importer";
@@ -97,14 +89,7 @@ export interface ImportPipeline {
 
 const VIDEO_EXTENSIONS = [".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts", ".mpg", ".mpeg"];
 
-const EXTRA_WORDS = new Set([
-  "extras",
-  "extra",
-  "featurette",
-  "featurettes",
-  "trailer",
-  "trailers",
-]);
+const EXTRA_WORDS = new Set(["extras", "extra", "featurette", "featurettes", "trailer", "trailers"]);
 
 function isVideoFile(name: string, videoExtensions: readonly string[]): boolean {
   const lower = name.toLowerCase();
@@ -195,10 +180,7 @@ function parseModule(module: string): LibraryModule {
   throw new Error(`Unknown module "${module}"`);
 }
 
-function resolveImportSettings(
-  settings: SettingsService,
-  requestedMode?: ImportMode | null,
-): ImportSettings {
+function resolveImportSettings(settings: SettingsService, requestedMode?: ImportMode | null): ImportSettings {
   const { importMode, importTemplate } = readCoreSettings(settings);
   return {
     mode: requestedMode ?? importMode,
@@ -285,17 +267,7 @@ async function findTemporaryFiles(directory: string): Promise<string[]> {
 }
 
 export function createImportPipeline(options: ImportPipelineOptions): ImportPipeline {
-  const {
-    db,
-    downloads,
-    library,
-    settings,
-    fs: providedFs,
-    publish,
-    logger,
-    albums,
-    books,
-  } = options;
+  const { db, downloads, library, settings, fs: providedFs, publish, logger, albums, books } = options;
   const fs = providedFs ?? nodeFs;
 
   const importing = new Set<number>();
@@ -334,10 +306,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
     const byEpisode = libraryFor(module).wantedAs === "episodes";
     const episodes = byEpisode ? library.findEpisodesBySeries(item.id) : [];
     const seasonNumbers = new Map(
-      (byEpisode ? library.findSeasonsBySeries(item.id) : []).map((season) => [
-        season.id,
-        season.seasonNumber,
-      ]),
+      (byEpisode ? library.findSeasonsBySeries(item.id) : []).map((season) => [season.id, season.seasonNumber]),
     );
 
     return planPlacements({
@@ -422,8 +391,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
 
     const module = parseModule(item.module);
     const rootFolders = library.findRootFolders(module);
-    const rootFolderRow =
-      rootFolders.find((folder) => folder.id === item.rootFolderId) ?? rootFolders[0];
+    const rootFolderRow = rootFolders.find((folder) => folder.id === item.rootFolderId) ?? rootFolders[0];
     if (rootFolderRow === undefined) {
       throw new Error(`No root folder configured for module ${module}`);
     }
@@ -544,9 +512,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
   }
 
   async function removeLeftovers(): Promise<readonly string[]> {
-    const roots = LIBRARY_MODULES.flatMap((module) =>
-      library.findRootFolders(module).map((folder) => folder.path),
-    );
+    const roots = LIBRARY_MODULES.flatMap((module) => library.findRootFolders(module).map((folder) => folder.path));
     const removed: string[] = [];
     const endTurn = await takeTurn();
     try {

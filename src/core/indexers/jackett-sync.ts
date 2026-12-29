@@ -64,10 +64,7 @@ function sameFeedKey(url: string): string {
 }
 
 /** The rows that are feeds of single trackers of the configured Jackett. */
-export function jackettTrackerRows(
-  rows: readonly IndexerRow[],
-  settings: SettingsService,
-): readonly IndexerRow[] {
+export function jackettTrackerRows(rows: readonly IndexerRow[], settings: SettingsService): readonly IndexerRow[] {
   const baseUrl = parseBaseUrl(settings.get(JACKETT_KEYS.url) ?? "");
   if (baseUrl === null) {
     return [];
@@ -81,10 +78,7 @@ export function jackettTrackerRows(
 }
 
 /** The enabled row that searches all trackers at once and so waits for the slowest. */
-export function enabledAggregateRow(
-  rows: readonly IndexerRow[],
-  settings: SettingsService,
-): IndexerRow | undefined {
+export function enabledAggregateRow(rows: readonly IndexerRow[], settings: SettingsService): IndexerRow | undefined {
   const baseUrl = parseBaseUrl(settings.get(JACKETT_KEYS.url) ?? "");
   if (baseUrl === null) {
     return undefined;
@@ -97,9 +91,7 @@ function readTrackers(body: string): readonly JackettTracker[] {
   const root = parseXml(body);
   if (root?.name === "error") {
     // Jackett reports a wrong key this way, with status 200.
-    throw new JackettError(
-      `Jackett answered: ${root.attributes.get("description") ?? "unknown error"}.`,
-    );
+    throw new JackettError(`Jackett answered: ${root.attributes.get("description") ?? "unknown error"}.`);
   }
   if (root?.name !== "indexers") {
     throw new JackettError("The answer is not a list of trackers. Check the Jackett URL.");
@@ -114,11 +106,7 @@ function readTrackers(body: string): readonly JackettTracker[] {
   return [...trackers.values()];
 }
 
-async function fetchTrackers(
-  baseUrl: string,
-  apiKey: string,
-  fetch: FetchFeed,
-): Promise<readonly JackettTracker[]> {
+async function fetchTrackers(baseUrl: string, apiKey: string, fetch: FetchFeed): Promise<readonly JackettTracker[]> {
   // The JSON list at /api/v2.0/indexers wants a dashboard session; this one takes the key.
   const query = new URLSearchParams({ apikey: apiKey, t: "indexers", configured: "true" });
   const response = await fetch(`${feedUrl(baseUrl, AGGREGATE_ID)}?${query.toString()}`);
@@ -190,10 +178,7 @@ export async function syncJackettIndexers(deps: JackettSyncDeps): Promise<Jacket
 /** The daily sync; does nothing until Jackett is set up, and a failed sync fails the run. */
 export async function jackettSyncJob(deps: JackettSyncDeps): Promise<Record<string, unknown>> {
   const { settings } = deps;
-  if (
-    (settings.get(JACKETT_KEYS.url) ?? "") === "" ||
-    (settings.getSecret(JACKETT_KEYS.key) ?? "") === ""
-  ) {
+  if ((settings.get(JACKETT_KEYS.url) ?? "") === "" || (settings.getSecret(JACKETT_KEYS.key) ?? "") === "") {
     return {};
   }
   const result = await syncJackettIndexers(deps);

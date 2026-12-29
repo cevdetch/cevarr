@@ -1,10 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { createLogger } from "../../../src/core/logging";
 import { createGestdownClient } from "../../../src/modules/subtitles/gestdown";
-import type {
-  SubtitleProvider,
-  SubtitleSearchRequest,
-} from "../../../src/modules/subtitles/provider";
+import type { SubtitleProvider, SubtitleSearchRequest } from "../../../src/modules/subtitles/provider";
 import { languageMeets } from "../../../src/core/languages";
 import { matchLevel } from "../../../src/modules/subtitles/release-match";
 import { discardLogLine } from "../../fixtures/logs";
@@ -181,17 +178,9 @@ describe("Gestdown search", () => {
 
   test.each([
     ["a 403", new Response("no", { status: 403 }), "blocked"],
-    [
-      "a challenge",
-      new Response("wait", { status: 503, headers: { "cf-mitigated": "challenge" } }),
-      "blocked",
-    ],
+    ["a challenge", new Response("wait", { status: 503, headers: { "cf-mitigated": "challenge" } }), "blocked"],
     ["a web page", new Response("<html>", { headers: { "content-type": "text/html" } }), "blocked"],
-    [
-      "a 429",
-      new Response("", { status: 429, headers: { "content-type": "text/html" } }),
-      "rateLimited",
-    ],
+    ["a 429", new Response("", { status: 429, headers: { "content-type": "text/html" } }), "rateLimited"],
     ["a server error", new Response("", { status: 502 }), "unavailable"],
   ])("pauses after %s", async (_label, answer, kind) => {
     handler = (): Response => answer.clone();
@@ -240,8 +229,7 @@ describe("Gestdown download", () => {
   });
 
   test("pauses the source on a challenge", async () => {
-    handler = (): Response =>
-      new Response("", { status: 403, headers: { "cf-mitigated": "challenge" } });
+    handler = (): Response => new Response("", { status: 403, headers: { "cf-mitigated": "challenge" } });
     const source = client();
 
     await expect(source.download("second")).rejects.toMatchObject({ kind: "blocked" });

@@ -51,10 +51,7 @@ const deluxe = edition("deluxe", [...standard.tracks, track(3, "Dangerous")], {
 
 interface Boot {
   readonly get: (path: string) => Promise<Response>;
-  readonly post: (
-    path: string,
-    fields?: readonly (readonly [string, string])[],
-  ) => Promise<Response>;
+  readonly post: (path: string, fields?: readonly (readonly [string, string])[]) => Promise<Response>;
   readonly service: MusicService;
   readonly deps: MusicDeps;
   readonly groups: ReleaseGroup[];
@@ -142,9 +139,7 @@ function boot(): Boot {
       for (const [name, value] of fields) {
         body.append(name, value);
       }
-      const response = await app.handle(
-        new Request(`http://localhost${address}`, { method: "POST", body }),
-      );
+      const response = await app.handle(new Request(`http://localhost${address}`, { method: "POST", body }));
       return response;
     },
   };
@@ -215,9 +210,7 @@ describe("music pages", () => {
     expect(page).toContain('<time datetime="1997-04-14">14 Apr 1997</time>');
     expect(artist + page).not.toContain("/ FRAME");
     for (const html of [artist, page]) {
-      expect(html).toMatch(
-        /aria-label="Breadcrumb">\s*<a class="back-link" href="\/music">\s*Music\s*<\/a>/u,
-      );
+      expect(html).toMatch(/aria-label="Breadcrumb">\s*<a class="back-link" href="\/music">\s*Music\s*<\/a>/u);
       expect(html).not.toMatch(/MUSIC \/ (?:ID|ARTIST)/u);
     }
   });
@@ -534,9 +527,7 @@ describe("music pages", () => {
   test("what is not in the library is a 404", async () => {
     const app = boot();
     const answers = await Promise.all(
-      ["/music/7", "/music/abc", "/music/artists/7", "/music/7/edit"].map(async (address) =>
-        app.get(address),
-      ),
+      ["/music/7", "/music/abc", "/music/artists/7", "/music/7/edit"].map(async (address) => app.get(address)),
     );
     expect(answers.map((answer) => answer.status)).toEqual([404, 404, 404, 404]);
   });

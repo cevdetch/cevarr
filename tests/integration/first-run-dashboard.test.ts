@@ -198,12 +198,8 @@ describe("first-run dashboard", () => {
     expect(html).toContain("key missing");
     expect(html).toContain('href="/settings?section=root-folders"');
     expect(html).toContain("none set");
-    expect(html).toContain(
-      '<a class="health__value--link" href="/settings?section=download-clients">0</a>',
-    );
-    expect(html).toContain(
-      '<a class="health__value--link" href="/settings?section=indexers">0</a>',
-    );
+    expect(html).toContain('<a class="health__value--link" href="/settings?section=download-clients">0</a>');
+    expect(html).toContain('<a class="health__value--link" href="/settings?section=indexers">0</a>');
   });
 
   test("health band keeps linking every item once configured", async () => {
@@ -232,18 +228,10 @@ describe("first-run dashboard", () => {
 
     const html = await getDashboard(harness.app);
 
-    expect(html).toContain(
-      '<a class="health__value--link" href="/settings?section=metadata">configured</a>',
-    );
-    expect(html).toContain(
-      '<a class="health__value--link" href="/settings?section=root-folders">1</a>',
-    );
-    expect(html).toContain(
-      '<a class="health__value--link" href="/settings?section=download-clients">1</a>',
-    );
-    expect(html).toContain(
-      '<a class="health__value--link" href="/settings?section=indexers">1, not checked yet</a>',
-    );
+    expect(html).toContain('<a class="health__value--link" href="/settings?section=metadata">configured</a>');
+    expect(html).toContain('<a class="health__value--link" href="/settings?section=root-folders">1</a>');
+    expect(html).toContain('<a class="health__value--link" href="/settings?section=download-clients">1</a>');
+    expect(html).toContain('<a class="health__value--link" href="/settings?section=indexers">1, not checked yet</a>');
   });
 
   test("health band is neutral until a check has worked", async () => {
@@ -277,13 +265,7 @@ describe("first-run dashboard", () => {
     const harness = bootDashboard();
     const html = await getDashboard(harness.app);
 
-    expectOrder(html, [
-      "Add a root folder",
-      "Add an indexer",
-      "Add a download client",
-      "Add TV",
-      "Add a movie",
-    ]);
+    expectOrder(html, ["Add a root folder", "Add an indexer", "Add a download client", "Add TV", "Add a movie"]);
     expect(html).toContain('href="/settings?section=root-folders"');
     expect(html).toContain('href="/settings?section=indexers"');
     expect(html).toContain('href="/settings?section=download-clients"');
@@ -408,9 +390,7 @@ describe("first-run dashboard", () => {
     expect(tvResponse.status).toBe(200);
     expect(await tvResponse.text()).toContain("Wanted Show");
 
-    const moviesResponse = await harness.app.handle(
-      new Request("http://localhost/movies?filter=wanted"),
-    );
+    const moviesResponse = await harness.app.handle(new Request("http://localhost/movies?filter=wanted"));
     expect(moviesResponse.status).toBe(200);
     expect(await moviesResponse.text()).toContain("Wanted Film");
   });
@@ -438,10 +418,7 @@ function seedDownload(
   });
 }
 
-function seedClient(
-  downloads: ReturnType<typeof createDownloadRepository>,
-  enabled: boolean,
-): void {
+function seedClient(downloads: ReturnType<typeof createDownloadRepository>, enabled: boolean): void {
   downloads.createDownloadClient({
     name: "Test Client",
     type: "qbittorrent",
@@ -454,11 +431,7 @@ function seedClient(
   });
 }
 
-function seedIndexer(
-  indexers: ReturnType<typeof createIndexerRegistry>,
-  name: string,
-  enabled: boolean,
-): number {
+function seedIndexer(indexers: ReturnType<typeof createIndexerRegistry>, name: string, enabled: boolean): number {
   return indexers.add({
     name,
     url: "http://fake",
@@ -560,12 +533,8 @@ describe("dashboard problems", () => {
 
     const html = await getDashboard(harness.app);
 
-    expect(html).toContain(
-      '<a class="health__value--link" href="/settings?section=download-clients">0</a>',
-    );
-    expect(html).toMatch(
-      /health__dot--warn"[^>]*><\/span>\s*<span class="health__label">Download clients/u,
-    );
+    expect(html).toContain('<a class="health__value--link" href="/settings?section=download-clients">0</a>');
+    expect(html).toMatch(/health__dot--warn"[^>]*><\/span>\s*<span class="health__label">Download clients/u);
   });
 });
 
@@ -599,9 +568,7 @@ describe("dashboard words", () => {
 
     expect(html).toContain("Connection refused. Check that the service is running");
     expect(html).toContain("No reason recorded");
-    expect(html).toContain(
-      '<p class="release-name release-name--line" title="Film.2020.1080p">Film.2020.1080p</p>',
-    );
+    expect(html).toContain('<p class="release-name release-name--line" title="Film.2020.1080p">Film.2020.1080p</p>');
   });
 
   test("an entry without an item reads as on the History page", async () => {
@@ -615,9 +582,7 @@ describe("dashboard words", () => {
 
     const html = await getDashboard(app);
 
-    expect(html).toContain(
-      '<span class="list__title">Undid a monitoring change for 2 items &lt;b&gt;</span>',
-    );
+    expect(html).toContain('<span class="list__title">Undid a monitoring change for 2 items &lt;b&gt;</span>');
     expect(html).not.toContain(">Undone<");
   });
 });

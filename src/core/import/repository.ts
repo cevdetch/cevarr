@@ -48,15 +48,9 @@ export interface MediaFilesRepository {
     readonly releaseGroup: string | null;
     readonly sourceDownloadId: number | null;
   }) => MediaFileRow;
-  readonly linkEpisode: (input: {
-    readonly mediaFileId: number;
-    readonly episodeId: number;
-  }) => void;
+  readonly linkEpisode: (input: { readonly mediaFileId: number; readonly episodeId: number }) => void;
   /** Removes one link; the file and its row stay. */
-  readonly unlinkEpisode: (input: {
-    readonly mediaFileId: number;
-    readonly episodeId: number;
-  }) => void;
+  readonly unlinkEpisode: (input: { readonly mediaFileId: number; readonly episodeId: number }) => void;
   readonly findMediaFilesByItem: (itemId: number) => readonly MediaFileRow[];
   readonly findMediaFilesByDownload: (downloadId: number) => readonly MediaFileRow[];
   readonly findMediaFileByPath: (path: string) => MediaFileRow | null;
@@ -89,9 +83,7 @@ export function createMediaFilesRepository(db: Database): MediaFilesRepository {
           now,
         );
       const id = Number(result.lastInsertRowid);
-      const row = db
-        .prepare<MediaFileDbRow, [number]>("SELECT * FROM media_files WHERE id = ?")
-        .get(id);
+      const row = db.prepare<MediaFileDbRow, [number]>("SELECT * FROM media_files WHERE id = ?").get(id);
       if (row === null || row === undefined) {
         throw new Error(`Failed to insert media file for item ${input.itemId}`);
       }
@@ -114,18 +106,14 @@ export function createMediaFilesRepository(db: Database): MediaFilesRepository {
 
     findMediaFilesByItem(itemId: number): readonly MediaFileRow[] {
       const rows: MediaFileDbRow[] = db
-        .prepare<MediaFileDbRow, [number]>(
-          "SELECT * FROM media_files WHERE item_id = ? ORDER BY path",
-        )
+        .prepare<MediaFileDbRow, [number]>("SELECT * FROM media_files WHERE item_id = ? ORDER BY path")
         .all(itemId);
       return rows.map((row) => mapMediaFileRow(row));
     },
 
     findMediaFilesByDownload(downloadId: number): readonly MediaFileRow[] {
       const rows: MediaFileDbRow[] = db
-        .prepare<MediaFileDbRow, [number]>(
-          "SELECT * FROM media_files WHERE source_download_id = ? ORDER BY path",
-        )
+        .prepare<MediaFileDbRow, [number]>("SELECT * FROM media_files WHERE source_download_id = ? ORDER BY path")
         .all(downloadId);
       return rows.map((row) => mapMediaFileRow(row));
     },
@@ -150,10 +138,7 @@ export function createMediaFilesRepository(db: Database): MediaFilesRepository {
     },
 
     setEpisodesByHand(mediaFileId: number, byHand: boolean): void {
-      db.prepare("UPDATE media_files SET episodes_by_hand = ? WHERE id = ?").run(
-        byHand ? 1 : 0,
-        mediaFileId,
-      );
+      db.prepare("UPDATE media_files SET episodes_by_hand = ? WHERE id = ?").run(byHand ? 1 : 0, mediaFileId);
     },
 
     deleteMediaFile(id: number): boolean {

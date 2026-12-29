@@ -223,10 +223,7 @@ function boot(options: Options = {}): Harness {
   }
 
   /** A series with the given air dates per season. */
-  function addShow(
-    airDates: readonly (readonly string[])[],
-    monitor = true,
-  ): ReturnType<Harness["addShow"]> {
+  function addShow(airDates: readonly (readonly string[])[], monitor = true): ReturnType<Harness["addShow"]> {
     const id = addItem("tv", "Show", monitor);
     insert("series", { item_id: id, network: "", status: "" });
     const seasons = airDates.map((dates, seasonIndex) => {
@@ -281,10 +278,7 @@ function boot(options: Options = {}): Harness {
     return id;
   }
 
-  async function press(
-    path: string,
-    form: Readonly<Record<string, string>> = {},
-  ): Promise<Pressed> {
+  async function press(path: string, form: Readonly<Record<string, string>> = {}): Promise<Pressed> {
     const app = path.startsWith("/movies") ? movies : tv;
     const response = await app.handle(
       new Request(`http://localhost${path}`, { method: "POST", body: new URLSearchParams(form) }),
@@ -303,9 +297,7 @@ function boot(options: Options = {}): Harness {
       ...Object.entries(view),
       ...ids.map((id): [string, string] => ["ids", String(id)]),
     ]);
-    const response = await app.handle(
-      new Request(`http://localhost${path}`, { method: "POST", body }),
-    );
+    const response = await app.handle(new Request(`http://localhost${path}`, { method: "POST", body }));
     return pressed(response);
   }
 
@@ -319,9 +311,7 @@ function boot(options: Options = {}): Harness {
       ...Object.entries(view),
       ...ids.map((id): [string, string] => ["ids", id]),
     ]);
-    const response = await shell.handle(
-      new Request("http://localhost/wanted/search", { method: "POST", body }),
-    );
+    const response = await shell.handle(new Request("http://localhost/wanted/search", { method: "POST", body }));
     return pressed(response);
   }
 
@@ -383,9 +373,7 @@ describe("search and grab scope", () => {
     const result = await h.press(`/tv/${String(show.id)}/auto-search`, {
       episode: String(episode),
     });
-    expect(result.location).toBe(
-      `/tv/${String(show.id)}?season=${String(first?.id)}#episode-${String(episode)}`,
-    );
+    expect(result.location).toBe(`/tv/${String(show.id)}?season=${String(first?.id)}#episode-${String(episode)}`);
     expect(result.message).toBe("Found 3 releases. Grabbed Show.S01E02.1080p.WEB-DL.x264-GROUP.");
     expect(h.words).toEqual(["Show S01E02"]);
     expect(h.grabbedEpisodes(show.id)).toEqual([episode]);
@@ -399,9 +387,7 @@ describe("search and grab scope", () => {
     const result = await h.press(`/tv/${String(show.id)}/auto-search`, {
       season: String(first?.id),
     });
-    expect(result.location).toBe(
-      `/tv/${String(show.id)}?season=${String(first?.id)}#season-${String(first?.id)}`,
-    );
+    expect(result.location).toBe(`/tv/${String(show.id)}?season=${String(first?.id)}#season-${String(first?.id)}`);
     expect(h.grabbedEpisodes(show.id)).toEqual(first?.episodes ?? []);
     expect(result.message).not.toContain(pack.title);
   });
@@ -484,9 +470,7 @@ describe("search and grab outcomes", () => {
     const show = h.addShow(TWO_SEASONS);
     h.addFile(show.id, "<b>extras</b>.mkv");
     const result = await h.press(`/tv/${String(show.id)}/auto-search`);
-    expect(result.message).toStartWith(
-      "Nothing was searched for. <b>extras</b>.mkv names no known episode.",
-    );
+    expect(result.message).toStartWith("Nothing was searched for. <b>extras</b>.mkv names no known episode.");
     const html = await h.page(`/tv/${String(show.id)}`);
     expect(html).not.toContain("<b>extras");
   });
@@ -496,9 +480,7 @@ describe("search and grab outcomes", () => {
     const show = h.addShow(TWO_SEASONS);
     const result = await h.press(`/tv/${String(show.id)}/auto-search`);
     expect(result.type).toBe("error");
-    expect(result.message).toBe(
-      "No indexer is enabled for TV. Add or enable one in Settings → Indexers.",
-    );
+    expect(result.message).toBe("No indexer is enabled for TV. Add or enable one in Settings → Indexers.");
   });
 
   test("names an indexer that failed", async () => {
@@ -555,9 +537,7 @@ describe("search and grab outcomes", () => {
     h.releases.setItemQualityProfile(id, profile.id);
     const result = await h.press(`/movies/${String(id)}/auto-search`);
     expect(result.type).toBe("info");
-    expect(result.message).toBe(
-      "Found 1 release. Below-cutoff release available; waiting 30 min for a better one.",
-    );
+    expect(result.message).toBe("Found 1 release. Below-cutoff release available; waiting 30 min for a better one.");
     expect(result.location).toBe(`/movies/${String(id)}`);
   });
 
@@ -590,17 +570,12 @@ describe("search and grab outcomes", () => {
     const path = `/tv/${String(show.id)}/auto-search`;
     const first = h.press(path);
     const second = await h.press(path);
-    expect(second.message).toBe(
-      "A search for this series is already running. Wait for it to finish.",
-    );
+    expect(second.message).toBe("A search for this series is already running. Wait for it to finish.");
     gate.resolve(true);
     expect(await first).toHaveProperty("type", "success");
     expect(h.words).toHaveLength(1);
     expect(h.grabbedEpisodes(show.id)).toHaveLength(1);
-    expect(await h.press(path)).toHaveProperty(
-      "message",
-      "Nothing wanted here: already downloading.",
-    );
+    expect(await h.press(path)).toHaveProperty("message", "Nothing wanted here: already downloading.");
   });
 });
 
@@ -654,9 +629,7 @@ function threeNames(h: Harness): { id: number; episodes: number[] } {
     ["tr", "Dizi"],
     ["de", "Reihe"],
   ] as const) {
-    h.db
-      .query("INSERT INTO item_titles (item_id, language, title) VALUES (?, ?, ?)")
-      .run(show.id, language, title);
+    h.db.query("INSERT INTO item_titles (item_id, language, title) VALUES (?, ?, ?)").run(show.id, language, title);
   }
   const { id } = h.releases.createQualityProfile({
     name: "Three names",
@@ -680,10 +653,7 @@ describe("searching the selected wanted rows", () => {
     const [first, second] = show.seasons;
     const chosen = [first?.episodes[0] ?? 0, second?.episodes[0] ?? 0];
 
-    const result = await h.searchSelected(
-      [...episodesOf(chosen), item(film)],
-      "/wanted?sort=title",
-    );
+    const result = await h.searchSelected([...episodesOf(chosen), item(film)], "/wanted?sort=title");
 
     expect(result.status).toBe(303);
     expect(result.location).toBe("/wanted?sort=title");
@@ -706,11 +676,7 @@ describe("searching the selected wanted rows", () => {
     expect(result.message).toBe(
       "Searched 10 of 12 selected. Nothing was grabbed. 2 not reached because of the limit of 10 searches and 10 grabs for one press. They are still selected.",
     );
-    expect(films.map((id) => searchRows(h, id))).toEqual([
-      ...Array.from({ length: 10 }, () => 1),
-      0,
-      0,
-    ]);
+    expect(films.map((id) => searchRows(h, id))).toEqual([...Array.from({ length: 10 }, () => 1), 0, 0]);
     const back = result.location ?? "";
     expect(new URL(back, "http://localhost").searchParams.getAll("selected")).toEqual(
       films.slice(10).map((id) => item(id)),
@@ -718,9 +684,7 @@ describe("searching the selected wanted rows", () => {
     const html = await h.wantedPage(back);
     const checked = [...html.matchAll(/<input[^>]*value="(?<key>item:\d+)"[^>]*checked/gu)];
     expect(
-      checked
-        .map((match) => match.groups?.key)
-        .toSorted((left, right) => String(left).localeCompare(String(right))),
+      checked.map((match) => match.groups?.key).toSorted((left, right) => String(left).localeCompare(String(right))),
     ).toEqual(
       films
         .slice(10)
@@ -757,18 +721,15 @@ describe("searching the selected wanted rows", () => {
     const show = h.addShow([[PAST, PAST, PAST, PAST]]);
     const episodes = show.seasons[0]?.episodes ?? [];
 
-    const result = await h.searchSelected([
-      ...films.map((id) => item(id)),
-      ...episodesOf(episodes),
-    ]);
+    const result = await h.searchSelected([...films.map((id) => item(id)), ...episodesOf(episodes)]);
 
     expect(h.words).toHaveLength(10);
     expect(searchRows(h, show.id)).toBe(0);
     expect(result.message).toStartWith("Searched 10 of 12 selected. ");
     expect(result.message).toContain("2 not reached because of the limit");
-    expect(
-      new URL(result.location ?? "", "http://localhost").searchParams.getAll("selected"),
-    ).toEqual(episodesOf(episodes.slice(2)));
+    expect(new URL(result.location ?? "", "http://localhost").searchParams.getAll("selected")).toEqual(
+      episodesOf(episodes.slice(2)),
+    );
   });
 
   test("counts the episodes left when one series takes more searches than a press makes", async () => {
@@ -781,9 +742,9 @@ describe("searching the selected wanted rows", () => {
     expect(result.message).toBe(
       "Searched 3 of 4 selected. Nothing was grabbed. 1 not reached because of the limit of 10 searches and 10 grabs for one press. It is still selected.",
     );
-    expect(
-      new URL(result.location ?? "", "http://localhost").searchParams.getAll("selected"),
-    ).toEqual(episodesOf(episodes.slice(3)));
+    expect(new URL(result.location ?? "", "http://localhost").searchParams.getAll("selected")).toEqual(
+      episodesOf(episodes.slice(3)),
+    );
   });
 
   test("says that a selected series was not searched under every name", async () => {
@@ -800,17 +761,12 @@ describe("searching the selected wanted rows", () => {
   test("takes at most ten releases in all", async () => {
     const codes = Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, "0"));
     const h = boot({
-      releases: codes.map((code) =>
-        release(`Show.S01E${code}.1080p.WEB-DL.x264-GROUP`, Number(code)),
-      ),
+      releases: codes.map((code) => release(`Show.S01E${code}.1080p.WEB-DL.x264-GROUP`, Number(code))),
     });
     const show = h.addShow([codes.map(() => PAST)]);
     const film = h.addMovie("Film A");
 
-    const result = await h.searchSelected([
-      ...episodesOf(show.seasons[0]?.episodes ?? []),
-      item(film),
-    ]);
+    const result = await h.searchSelected([...episodesOf(show.seasons[0]?.episodes ?? []), item(film)]);
 
     expect(h.grabbedEpisodes(show.id)).toHaveLength(10);
     expect(h.words.join(",")).not.toContain("Film");
@@ -880,9 +836,7 @@ describe("searching the selected wanted rows", () => {
 
     const { message } = await bulk;
 
-    expect(message).toBe(
-      "Searched 1 of 2 selected. Nothing was grabbed. 1 skipped: already being searched.",
-    );
+    expect(message).toBe("Searched 1 of 2 selected. Nothing was grabbed. 1 skipped: already being searched.");
     await single;
     expect(h.words).toHaveLength(2);
   });
@@ -897,9 +851,7 @@ describe("searching the selected wanted rows", () => {
     gate.resolve(true);
     await first;
 
-    expect(second.message).toBe(
-      "A search of selected items is already running. Wait for it to finish.",
-    );
+    expect(second.message).toBe("A search of selected items is already running. Wait for it to finish.");
     expect(h.words).toHaveLength(6);
   });
 
@@ -1004,9 +956,7 @@ describe("search selected on a library list", () => {
     expect(html).toContain("Search selected");
     expect(html).toContain('<input type="hidden" name="filter" value="all"/>');
     expect(html).toMatch(new RegExp(`value="${String(movie)}" type="checkbox"[^>]*checked`, "u"));
-    expect(html).not.toMatch(
-      new RegExp(`value="${String(other)}" type="checkbox"[^>]*checked`, "u"),
-    );
+    expect(html).not.toMatch(new RegExp(`value="${String(other)}" type="checkbox"[^>]*checked`, "u"));
   });
 
   test("disables the button and says why without a download client", async () => {
@@ -1014,8 +964,7 @@ describe("search selected on a library list", () => {
     h.addMovie("Wanted");
 
     const html = await h.page("/movies");
-    const button =
-      /<button[^>]*formaction="\/movies\/search-selected"[^>]*>/u.exec(html)?.[0] ?? "";
+    const button = /<button[^>]*formaction="\/movies\/search-selected"[^>]*>/u.exec(html)?.[0] ?? "";
 
     expect(button).toContain("disabled");
     expect(button).toContain('aria-describedby="no-client-reason"');

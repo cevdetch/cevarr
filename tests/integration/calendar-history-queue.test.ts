@@ -350,15 +350,11 @@ describe("calendar, history, and queue retry", () => {
       ],
     });
 
-    const response = await app.handle(
-      new Request("http://localhost/calendar?monitored=true&date=2026-12-08"),
-    );
+    const response = await app.handle(new Request("http://localhost/calendar?monitored=true&date=2026-12-08"));
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).not.toContain("Unmonitored Show");
-    expect(html).toContain(
-      '<form method="get" action="/calendar" class="form form--inline form--compact">',
-    );
+    expect(html).toContain('<form method="get" action="/calendar" class="form form--inline form--compact">');
   });
 
   test("GET /history renders paginated history events", async () => {
@@ -508,10 +504,7 @@ describe("calendar, history, and queue retry", () => {
     db.prepare(
       `INSERT INTO history (item_id, episode_id, event_type, data, created_at)
        VALUES (999, NULL, 'import', ?, ?)`,
-    ).run(
-      JSON.stringify({ releaseTitle: "Deleted Film 2020 1080p", downloadId: 9 }),
-      new Date().toISOString(),
-    );
+    ).run(JSON.stringify({ releaseTitle: "Deleted Film 2020 1080p", downloadId: 9 }), new Date().toISOString());
     db.prepare("PRAGMA foreign_keys = ON").run();
 
     const response = await app.handle(new Request("http://localhost/history?title=deleted+film"));
@@ -540,18 +533,14 @@ describe("calendar, history, and queue retry", () => {
     });
 
     // Title of one show + itemId of the other: nothing matches both.
-    const none = await app.handle(
-      new Request(`http://localhost/history?title=History&itemId=${otherId}`),
-    );
+    const none = await app.handle(new Request(`http://localhost/history?title=History&itemId=${otherId}`));
     const noneHtml = await none.text();
     expect(noneHtml).toContain("Showing 0–0 of 0");
     expect(historyBody(noneHtml)).not.toContain("History Show");
     expect(historyBody(noneHtml)).not.toContain("Other Show");
 
     // Matching pair still finds the row.
-    const some = await app.handle(
-      new Request(`http://localhost/history?title=history&itemId=${showId}`),
-    );
+    const some = await app.handle(new Request(`http://localhost/history?title=history&itemId=${showId}`));
     const someHtml = await some.text();
     expect(someHtml).toContain("Showing 1–1 of 1");
     expect(historyBody(someHtml)).toContain("History Show");
@@ -579,9 +568,7 @@ describe("calendar, history, and queue retry", () => {
     const failed = await app.handle(new Request("http://localhost/history?event=failure"));
     const failedHtml = await failed.text();
     expect(failedHtml).toContain("Showing 1–1 of 1");
-    expect(historyBody(failedHtml)).toContain(
-      "Failed: The download client cannot find the files on disk",
-    );
+    expect(historyBody(failedHtml)).toContain("Failed: The download client cannot find the files on disk");
     expect(historyBody(failedHtml)).not.toContain("First.Grab");
     expect(failedHtml).toContain('<option value="failure" selected>Failed</option>');
 
@@ -681,18 +668,14 @@ describe("calendar, history, and queue retry", () => {
       });
     }
 
-    const firstResponse = await app.handle(
-      new Request("http://localhost/history?title=paginated&limit=2&offset=0"),
-    );
+    const firstResponse = await app.handle(new Request("http://localhost/history?title=paginated&limit=2&offset=0"));
     const first = await firstResponse.text();
     expect(first).toContain("Showing 1–2 of 3 · page 1 of 2");
     expect(first).toContain("Next");
     expect(first).toContain("title=paginated");
     expect(first).not.toContain("from offset");
 
-    const secondResponse = await app.handle(
-      new Request("http://localhost/history?title=paginated&limit=2&offset=2"),
-    );
+    const secondResponse = await app.handle(new Request("http://localhost/history?title=paginated&limit=2&offset=2"));
     const second = await secondResponse.text();
     expect(second).toContain("Showing 3–3 of 3 · page 2 of 2");
     expect(second).toContain("Previous");
@@ -726,9 +709,7 @@ describe("calendar, history, and queue retry", () => {
     });
     fakeClient.torrents.set("hash-failed", { hash: "hash-failed" });
 
-    const response = await app.handle(
-      new Request(`http://localhost/queue/${download.id}/retry`, { method: "POST" }),
-    );
+    const response = await app.handle(new Request(`http://localhost/queue/${download.id}/retry`, { method: "POST" }));
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/queue");
 
@@ -780,9 +761,7 @@ describe("calendar, history, and queue retry", () => {
       }),
     );
 
-    const response = await app.handle(
-      new Request(`http://localhost/queue/${download.id}/retry`, { method: "POST" }),
-    );
+    const response = await app.handle(new Request(`http://localhost/queue/${download.id}/retry`, { method: "POST" }));
     expect(response.status).toBe(502);
     const body = await response.text();
     expect(body).not.toContain("injected exception sentinel alpha-9");
@@ -795,9 +774,7 @@ describe("calendar, history, and queue retry", () => {
     const { app, db } = bootAll({ downloadsService: makeRetryService(reason) });
     const id = seedFailedDownload(createDownloadRepository(db));
 
-    const response = await app.handle(
-      new Request(`http://localhost/queue/${id}/retry`, { method: "POST" }),
-    );
+    const response = await app.handle(new Request(`http://localhost/queue/${id}/retry`, { method: "POST" }));
 
     const flash = flashFromCookie(response);
     expect(flash).toContain('"type":"error"');
@@ -832,9 +809,7 @@ describe("calendar, history, and queue retry", () => {
       size: 0,
     });
 
-    const response = await app.handle(
-      new Request(`http://localhost/queue/1/pause`, { method: "POST" }),
-    );
+    const response = await app.handle(new Request(`http://localhost/queue/1/pause`, { method: "POST" }));
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/queue");
     expect(downloads.findDownload(1)?.status).toBe("paused");
@@ -866,9 +841,7 @@ describe("calendar, history, and queue retry", () => {
       size: 0,
     });
 
-    const response = await app.handle(
-      new Request(`http://localhost/queue/1/resume`, { method: "POST" }),
-    );
+    const response = await app.handle(new Request(`http://localhost/queue/1/resume`, { method: "POST" }));
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/queue");
     expect(downloads.findDownload(1)?.status).toBe("downloading");
@@ -900,9 +873,7 @@ describe("calendar, history, and queue retry", () => {
       size: 0,
     });
 
-    const response = await app.handle(
-      new Request(`http://localhost/queue/1/delete`, { method: "POST" }),
-    );
+    const response = await app.handle(new Request(`http://localhost/queue/1/delete`, { method: "POST" }));
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/queue");
     expect(downloads.findDownload(1)?.status).toBe("deleted");
@@ -1023,9 +994,7 @@ describe("calendar, history, and queue retry", () => {
     const html = await response.text();
 
     expect(html).toContain("Download client reports an error");
-    expect(html).toContain(
-      "<summary>Error details</summary><code>qBittorrent state: stalled_uploading</code>",
-    );
+    expect(html).toContain("<summary>Error details</summary><code>qBittorrent state: stalled_uploading</code>");
 
     // Stored error is untouched (logs/history keep the full text).
     const row = downloads.findDownload(1);
@@ -1411,8 +1380,7 @@ describe("calendar, history, and queue retry", () => {
     expect(html).toContain('href="/queue?status=failed"');
 
     // aria-current on the active (filtered) chip only (scoped to the chips nav).
-    const chipsNav =
-      /<nav class="chips" aria-label="Queue status filters">[\s\S]*?<\/nav>/u.exec(html)?.[0] ?? "";
+    const chipsNav = /<nav class="chips" aria-label="Queue status filters">[\s\S]*?<\/nav>/u.exec(html)?.[0] ?? "";
     expect(chipsNav.match(/aria-current="page"/gu)).toHaveLength(1);
     // Chip label text renders.
     expect(chipsNav).toContain(">Failed ");
@@ -1421,9 +1389,7 @@ describe("calendar, history, and queue retry", () => {
     const activeResponse = await app.handle(new Request("http://localhost/queue?status=active"));
     const activeHtml = await activeResponse.text();
     const activeChipsNav =
-      /<nav class="chips" aria-label="Queue status filters">[\s\S]*?<\/nav>/u.exec(
-        activeHtml,
-      )?.[0] ?? "";
+      /<nav class="chips" aria-label="Queue status filters">[\s\S]*?<\/nav>/u.exec(activeHtml)?.[0] ?? "";
     expect(activeHtml).toContain('href="/queue?status=active"');
     const activeChip = /<a[^>]*aria-current="page"[^>]*>Active[\s\S]*?<\/a>/u.exec(activeChipsNav);
     expect(activeChip).not.toBeNull();
@@ -1488,13 +1454,9 @@ describe("calendar, history, and queue retry", () => {
     expect(activeResponse.status).toBe(200);
     expect(await activeResponse.text()).toContain(`<h2 class="card__title">Active downloads</h2>`);
 
-    const downloadingResponse = await app.handle(
-      new Request("http://localhost/queue?status=downloading"),
-    );
+    const downloadingResponse = await app.handle(new Request("http://localhost/queue?status=downloading"));
     expect(downloadingResponse.status).toBe(200);
-    expect(await downloadingResponse.text()).toContain(
-      `<h2 class="card__title">Downloading downloads</h2>`,
-    );
+    expect(await downloadingResponse.text()).toContain(`<h2 class="card__title">Downloading downloads</h2>`);
 
     const pausedResponse = await app.handle(new Request("http://localhost/queue?status=paused"));
     expect(pausedResponse.status).toBe(200);
@@ -1504,13 +1466,9 @@ describe("calendar, history, and queue retry", () => {
     expect(failedResponse.status).toBe(200);
     expect(await failedResponse.text()).toContain(`<h2 class="card__title">Failed downloads</h2>`);
 
-    const completedResponse = await app.handle(
-      new Request("http://localhost/queue?status=completed"),
-    );
+    const completedResponse = await app.handle(new Request("http://localhost/queue?status=completed"));
     expect(completedResponse.status).toBe(200);
-    expect(await completedResponse.text()).toContain(
-      `<h2 class="card__title">Completed downloads</h2>`,
-    );
+    expect(await completedResponse.text()).toContain(`<h2 class="card__title">Completed downloads</h2>`);
   });
 
   test("GET /queue?status= filters the listing server-side", async () => {
@@ -1547,9 +1505,7 @@ describe("calendar, history, and queue retry", () => {
     expect(failedBody).toContain("Failed Release");
     expect(failedBody).not.toContain("Downloaded Release");
 
-    const downloadingResponse = await app.handle(
-      new Request("http://localhost/queue?status=downloading"),
-    );
+    const downloadingResponse = await app.handle(new Request("http://localhost/queue?status=downloading"));
     const downloadingHtml = await downloadingResponse.text();
     const downloadingBody = /<tbody>[\s\S]*?<\/tbody>/u.exec(downloadingHtml)?.[0] ?? "";
     expect(downloadingBody).toContain("Downloaded Release");
@@ -1732,9 +1688,7 @@ describe("calendar, history, and queue retry", () => {
     downloadsService.failDownload(download.id, "qBittorrent state: stalledDL");
     const retried2 = downloads.findDownload(download.id);
     expect(retried2?.attempts).toBe(2);
-    expect(
-      releases.listBlocklist().filter((e) => e.release_title === "Blocklisted Release").length,
-    ).toBe(1);
+    expect(releases.listBlocklist().filter((e) => e.release_title === "Blocklisted Release").length).toBe(1);
   });
 
   test("POST /queue/bulk pauses downloads", async () => {
@@ -1778,9 +1732,7 @@ describe("calendar, history, and queue retry", () => {
     form.append("ids", "1");
     form.append("ids", "2");
 
-    const response = await app.handle(
-      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
-    );
+    const response = await app.handle(new Request("http://localhost/queue/bulk", { method: "POST", body: form }));
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/queue");
 
@@ -1789,9 +1741,7 @@ describe("calendar, history, and queue retry", () => {
     expect(fakeClient.paused).toEqual(["hash-bulk-pause-1", "hash-bulk-pause-2"]);
 
     const snapshots = listSnapshots().filter((entry) => entry.kind === "download");
-    const pausedTitles = snapshots
-      .filter((entry) => entry.action === "paused")
-      .map((entry) => entry.title);
+    const pausedTitles = snapshots.filter((entry) => entry.action === "paused").map((entry) => entry.title);
     expect(pausedTitles).toContain("Bulk Pause Release 1");
     expect(pausedTitles).toContain("Bulk Pause Release 2");
     expect(snapshots.length).toBeGreaterThanOrEqual(2);
@@ -1826,9 +1776,7 @@ describe("calendar, history, and queue retry", () => {
     form.append("action", "resume");
     form.append("ids", "1");
 
-    const response = await app.handle(
-      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
-    );
+    const response = await app.handle(new Request("http://localhost/queue/bulk", { method: "POST", body: form }));
     expect(response.status).toBe(303);
 
     const downloaded = downloads.findDownload(1);
@@ -1865,9 +1813,7 @@ describe("calendar, history, and queue retry", () => {
     form.append("action", "remove");
     form.append("ids", "1");
 
-    const response = await app.handle(
-      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
-    );
+    const response = await app.handle(new Request("http://localhost/queue/bulk", { method: "POST", body: form }));
     expect(response.status).toBe(303);
     expect(downloads.findDownload(1)?.status).toBe("deleted");
   });
@@ -1995,9 +1941,7 @@ describe("calendar, history, and queue retry", () => {
     form.append("ids", "3");
     form.append("ids", "4");
 
-    const response = await app.handle(
-      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
-    );
+    const response = await app.handle(new Request("http://localhost/queue/bulk", { method: "POST", body: form }));
     expect(response.status).toBe(303);
     expect(downloads.findDownload(1)?.status).toBe("paused");
     expect(downloads.findDownload(2)?.status).toBe("completed");
@@ -2005,14 +1949,10 @@ describe("calendar, history, and queue retry", () => {
     expect(downloads.findDownload(4)?.status).toBe("failed");
     expect(fakeClient.paused).toEqual(["hash-elig-grabbed"]);
     expect(
-      listSnapshots().filter(
-        (entry) => entry.kind === "download" && entry.title === "Bulk Eligibility Completed",
-      ),
+      listSnapshots().filter((entry) => entry.kind === "download" && entry.title === "Bulk Eligibility Completed"),
     ).toHaveLength(0);
     expect(
-      listSnapshots().filter(
-        (entry) => entry.kind === "download" && entry.title === "Bulk Eligibility Failed",
-      ),
+      listSnapshots().filter((entry) => entry.kind === "download" && entry.title === "Bulk Eligibility Failed"),
     ).toHaveLength(0);
     const setCookie = response.headers.get("set-cookie") ?? "";
     const cookiePart = setCookie.split(";")[0] ?? "";
@@ -2062,17 +2002,13 @@ describe("calendar, history, and queue retry", () => {
     form.append("ids", "1");
     form.append("ids", "2");
 
-    const response = await app.handle(
-      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
-    );
+    const response = await app.handle(new Request("http://localhost/queue/bulk", { method: "POST", body: form }));
     expect(response.status).toBe(303);
     expect(downloads.findDownload(1)?.status).toBe("grabbed");
     expect(downloads.findDownload(2)?.status).toBe("downloading");
     expect(fakeClient.resumed).toEqual(["hash-elig-resume-failed"]);
     expect(
-      listSnapshots().filter(
-        (entry) => entry.kind === "download" && entry.title === "Bulk Eligibility Resume Grabbed",
-      ),
+      listSnapshots().filter((entry) => entry.kind === "download" && entry.title === "Bulk Eligibility Resume Grabbed"),
     ).toHaveLength(0);
     const setCookie = response.headers.get("set-cookie") ?? "";
     const cookiePart = setCookie.split(";")[0] ?? "";
@@ -2121,9 +2057,7 @@ describe("calendar, history, and queue retry", () => {
     form.append("ids", "1");
     form.append("ids", "2");
 
-    const response = await app.handle(
-      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
-    );
+    const response = await app.handle(new Request("http://localhost/queue/bulk", { method: "POST", body: form }));
     expect(response.status).toBe(303);
     expect(downloads.findDownload(1)?.status).toBe("completed");
     expect(downloads.findDownload(2)?.status).toBe("deleted");
@@ -2168,9 +2102,7 @@ describe("calendar, history, and queue retry", () => {
     form.append("action", "pause");
     form.append("ids", "1");
 
-    const response = await app.handle(
-      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
-    );
+    const response = await app.handle(new Request("http://localhost/queue/bulk", { method: "POST", body: form }));
     expect(response.status).toBe(303);
     expect(downloads.findDownload(1)?.status).toBe("completed");
     expect(fakeClient.paused).toEqual([]);
@@ -2211,9 +2143,7 @@ describe("calendar, history, and queue retry", () => {
     form.append("status", "failed");
     form.append("ids", "1");
 
-    const response = await app.handle(
-      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
-    );
+    const response = await app.handle(new Request("http://localhost/queue/bulk", { method: "POST", body: form }));
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toContain("?status=failed");
     expect(downloads.findDownload(1)?.status).toBe("failed");
@@ -2249,9 +2179,7 @@ describe("calendar, history, and queue retry", () => {
     form.append("action", "pause");
     form.append("ids", "1");
 
-    const response = await app.handle(
-      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
-    );
+    const response = await app.handle(new Request("http://localhost/queue/bulk", { method: "POST", body: form }));
     expect(response.status).toBe(303);
     expect(downloads.findDownload(1)?.status).toBe("grabbed");
     const setCookie = response.headers.get("set-cookie") ?? "";
@@ -2289,9 +2217,7 @@ describe("calendar, history, and queue retry", () => {
     const form = new FormData();
     form.append("action", "pause");
 
-    const response = await app.handle(
-      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
-    );
+    const response = await app.handle(new Request("http://localhost/queue/bulk", { method: "POST", body: form }));
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/queue");
     expect(downloads.findDownload(1)?.status).toBe("grabbed");
@@ -2305,9 +2231,7 @@ describe("calendar, history, and queue retry", () => {
     // Snapshots are a process-wide store shared across tests, so assert no
     // snapshot was registered for this download rather than an empty store.
     expect(
-      listSnapshots().filter(
-        (entry) => entry.kind === "download" && entry.title === "Bulk Guard No Ids Release",
-      ),
+      listSnapshots().filter((entry) => entry.kind === "download" && entry.title === "Bulk Guard No Ids Release"),
     ).toHaveLength(0);
   });
 
@@ -2340,9 +2264,7 @@ describe("calendar, history, and queue retry", () => {
     form.append("action", "");
     form.append("ids", "1");
 
-    const response = await app.handle(
-      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
-    );
+    const response = await app.handle(new Request("http://localhost/queue/bulk", { method: "POST", body: form }));
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/queue");
     expect(downloads.findDownload(1)?.status).toBe("grabbed");
@@ -2354,9 +2276,7 @@ describe("calendar, history, and queue retry", () => {
     const decoded = decodeURIComponent(cookiePart.slice(cookiePart.indexOf("=") + 1));
     expect(decoded).toContain("Choose an action");
     expect(
-      listSnapshots().filter(
-        (entry) => entry.kind === "download" && entry.title === "Bulk Guard Empty Action Release",
-      ),
+      listSnapshots().filter((entry) => entry.kind === "download" && entry.title === "Bulk Guard Empty Action Release"),
     ).toHaveLength(0);
   });
 
@@ -2389,9 +2309,7 @@ describe("calendar, history, and queue retry", () => {
     form.append("action", "explode");
     form.append("ids", "1");
 
-    const response = await app.handle(
-      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
-    );
+    const response = await app.handle(new Request("http://localhost/queue/bulk", { method: "POST", body: form }));
     expect(response.status).toBe(303);
     expect(downloads.findDownload(1)?.status).toBe("grabbed");
     expect(fakeClient.paused).toEqual([]);
@@ -2450,9 +2368,7 @@ describe("queue status at a glance", () => {
 
     expect(html).toContain("Connection refused. Check that the service is running");
     expect(html).toContain("<code>connect ECONNREFUSED &lt;client&gt;:8080</code>");
-    expect(payload.downloads.find((row) => row.id === id)?.errorDetail).toBe(
-      "connect ECONNREFUSED <client>:8080",
-    );
+    expect(payload.downloads.find((row) => row.id === id)?.errorDetail).toBe("connect ECONNREFUSED <client>:8080");
   });
 
   test("GET /api/queue sends the real total, not a sum of overlapping counts", async () => {
@@ -2505,9 +2421,7 @@ describe("queue status at a glance", () => {
 
     const html = await queueHtml(app);
 
-    expect(html).toMatch(
-      /<span class="table__sub table__mono table__break table__detail"[^>]*>\s*hash-failed/u,
-    );
+    expect(html).toMatch(/<span class="table__sub table__mono table__break table__detail"[^>]*>\s*hash-failed/u);
   });
 
   test("the live update announcement takes its title from the release link", async () => {
@@ -2589,15 +2503,12 @@ describe("the queue on a narrow screen", () => {
     const bar = /<div class="queue__bar">[\s\S]*?<\/details>/u.exec(html)?.[0] ?? "";
 
     expect(bar.indexOf("/settings?section=blocklist")).toBeGreaterThan(-1);
-    expect(bar.indexOf("/settings?section=blocklist")).toBeLessThan(
-      bar.indexOf('class="queue__help"'),
-    );
+    expect(bar.indexOf("/settings?section=blocklist")).toBeLessThan(bar.indexOf('class="queue__help"'));
   });
 
   test("uses the compact card wherever the table turns into cards", async () => {
     const styles = await Bun.file("public/css/app.css").text();
-    const cards =
-      /@container cards \(max-width: 849px\) \{[\s\S]*?\n {2}\}\n/u.exec(styles)?.[0] ?? "";
+    const cards = /@container cards \(max-width: 849px\) \{[\s\S]*?\n {2}\}\n/u.exec(styles)?.[0] ?? "";
 
     expect(cards).toContain(".js #queue-details tbody tr {");
     expect(cards).toContain(".js #queue-details:not(.table--details) .queue__extra");
@@ -2680,11 +2591,7 @@ describe("what a download is for", () => {
   });
 });
 
-function seedTitle(
-  db: TestDatabase["db"],
-  module: "movies" | "tv" | "music",
-  title: string,
-): number {
+function seedTitle(db: TestDatabase["db"], module: "movies" | "tv" | "music", title: string): number {
   const types = { movies: "movie", tv: "series", music: "artist" } as const;
   return createLibraryRepository(db).upsertItem({
     module,
@@ -2703,11 +2610,7 @@ function seedTitle(
 }
 
 /** Adds season 1 with one episode per air date and returns their ids in order. */
-function seedEpisodes(
-  db: TestDatabase["db"],
-  itemId: number,
-  airDates: readonly string[],
-): number[] {
+function seedEpisodes(db: TestDatabase["db"], itemId: number, airDates: readonly string[]): number[] {
   const library = createLibraryRepository(db);
   library.upsertSeries(itemId, {
     itemId,
@@ -2742,10 +2645,7 @@ function linkFile(db: TestDatabase["db"], itemId: number, episodeId: number): vo
       "INSERT INTO media_files (item_id, path, relative_path, quality, imported_at) VALUES (?, ?, 'a.mkv', 'WEBDL-1080p', '2026-03-01T11:00:00.000Z') RETURNING id",
     )
     .get(itemId, `/data/${String(episodeId)}.mkv`);
-  db.query("INSERT INTO episode_files (media_file_id, episode_id) VALUES (?, ?)").run(
-    file?.id ?? 0,
-    episodeId,
-  );
+  db.query("INSERT INTO episode_files (media_file_id, episode_id) VALUES (?, ?)").run(file?.id ?? 0, episodeId);
 }
 
 /** State words in page order: shown in the week view, read out in the month view. */
@@ -2760,11 +2660,7 @@ describe("calendar entry state", () => {
   test.each(["week", "month"])("the %s view says where each episode stands", async (view) => {
     const { app, db } = bootAll();
     const itemId = seedTitle(db, "tv", "Stated");
-    const [have, downloading] = seedEpisodes(db, itemId, [
-      "2020-03-02",
-      "2020-03-03",
-      "2020-03-04",
-    ]);
+    const [have, downloading] = seedEpisodes(db, itemId, ["2020-03-02", "2020-03-03", "2020-03-04"]);
     linkFile(db, itemId, have ?? 0);
     const downloads = createDownloadRepository(db);
     seedQueueClients(downloads);
@@ -2807,9 +2703,10 @@ describe("calendar entry state", () => {
 
 function seedMovie(db: TestDatabase["db"], title: string, releaseDate: string): number {
   const itemId = seedTitle(db, "movies", title);
-  db.query(
-    "INSERT INTO movies (item_id, runtime, release_date, studio, certification) VALUES (?, 0, ?, '', '')",
-  ).run(itemId, releaseDate);
+  db.query("INSERT INTO movies (item_id, runtime, release_date, studio, certification) VALUES (?, 0, ?, '', '')").run(
+    itemId,
+    releaseDate,
+  );
   return itemId;
 }
 
@@ -2869,9 +2766,7 @@ describe("calendar movies", () => {
 
     const html = await htmlOf(app, "/calendar?view=month&date=2020-03-15&monitored=true");
 
-    expect(html).toContain(
-      '<a href="/calendar?view=week&date=2020-03-02&monitored=true">+2 more</a>',
-    );
+    expect(html).toContain('<a href="/calendar?view=week&date=2020-03-02&monitored=true">+2 more</a>');
   });
 
   test("the dashboard lists movies that are due", async () => {
@@ -2896,25 +2791,19 @@ describe("calendar today", () => {
   });
 
   // 25 hours apart, so at any moment at least one of them is not on the UTC day.
-  test.each(["Pacific/Kiritimati", "Pacific/Pago_Pago"])(
-    "the calendar marks today in %s",
-    async (zone) => {
-      const { app, settings } = bootAll();
-      settings.set("general.timezone", zone);
-      const today = todayIn(zone);
+  test.each(["Pacific/Kiritimati", "Pacific/Pago_Pago"])("the calendar marks today in %s", async (zone) => {
+    const { app, settings } = bootAll();
+    settings.set("general.timezone", zone);
+    const today = todayIn(zone);
 
-      const html = await htmlOf(app, "/calendar?view=month");
+    const html = await htmlOf(app, "/calendar?view=month");
 
-      const day = String(Number(today.slice(8)));
-      expect(html).toMatch(
-        new RegExp(
-          `calendar__month-day--today[^"]*">\\s*<span class="calendar__month-number">${day}<`,
-          "u",
-        ),
-      );
-      expect(html).toContain(`view=month&date=${today}`);
-    },
-  );
+    const day = String(Number(today.slice(8)));
+    expect(html).toMatch(
+      new RegExp(`calendar__month-day--today[^"]*">\\s*<span class="calendar__month-number">${day}<`, "u"),
+    );
+    expect(html).toContain(`view=month&date=${today}`);
+  });
 });
 
 describe("calendar week label", () => {
@@ -3006,9 +2895,7 @@ describe("history entries on a phone", () => {
     expect(html).not.toContain("<i>Release");
     const folds = [...html.matchAll(/<details class="history__fold">[\s\S]*?<\/details>/gu)];
     expect(folds).toHaveLength(1);
-    expect(folds[0]?.[0]).toMatch(
-      /<summary>\s*<span class="history__line">\s*Imported “&lt;i&gt;Release/u,
-    );
+    expect(folds[0]?.[0]).toMatch(/<summary>\s*<span class="history__line">\s*Imported “&lt;i&gt;Release/u);
     expect(html).toMatch(/<div class="table__long">\s*Found another release\s*<\/div>/u);
     expect(html).toContain('<table class="table history-table mt-4">');
   });
@@ -3054,9 +2941,7 @@ describe("calendar month view", () => {
 
     const html = await htmlOf(app, "/calendar?view=month");
 
-    expect(html).toMatch(
-      /calendar__month-day--today[^"]*">[\s\S]{0,200}?class="calendar__month-today">\s*Today\s*</u,
-    );
+    expect(html).toMatch(/calendar__month-day--today[^"]*">[\s\S]{0,200}?class="calendar__month-today">\s*Today\s*</u);
     expect(html.match(/class="calendar__month-today"/gu)).toHaveLength(1);
   });
 });
@@ -3289,9 +3174,7 @@ describe("queue rows", () => {
     const html = await pageText(app, "http://localhost/queue");
 
     expect(html.match(/id="no-client-reason"/gu)).toHaveLength(1);
-    expect(html).toMatch(
-      /<button[^>]*disabled[^>]*aria-describedby="no-client-reason"[^>]*>Find another release/u,
-    );
+    expect(html).toMatch(/<button[^>]*disabled[^>]*aria-describedby="no-client-reason"[^>]*>Find another release/u);
     expect(html).not.toContain("Cannot search:");
     expect(html).not.toContain("one in Settings");
   });
@@ -3346,12 +3229,7 @@ describe("links to an episode", () => {
     });
 
     const link = `href="/tv/${String(itemId)}?season=${String(episode?.seasonId)}#episode-${String(episodeId)}"`;
-    const paths = [
-      "/calendar?date=2026-12-08",
-      "/calendar?view=month&date=2026-12-08",
-      "/history",
-      "/queue",
-    ];
+    const paths = ["/calendar?date=2026-12-08", "/calendar?view=month&date=2026-12-08", "/history", "/queue"];
     await Promise.all(
       paths.map(async (path) => {
         const response = await app.handle(new Request(`http://localhost${path}`));

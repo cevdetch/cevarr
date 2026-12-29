@@ -28,10 +28,7 @@ export interface AuthorRow {
 
 export type AuthorInput = Omit<AuthorRow, "id" | "refreshedAt">;
 
-export type CatalogueWork = Pick<
-  MergedWork,
-  "id" | "otherIds" | "title" | "firstPublished" | "languages" | "kind"
->;
+export type CatalogueWork = Pick<MergedWork, "id" | "otherIds" | "title" | "firstPublished" | "languages" | "kind">;
 
 export interface CatalogueRow {
   readonly providerId: string;
@@ -163,14 +160,7 @@ interface BookDbRow {
   readonly refreshed_at: string | null;
 }
 
-const KINDS: readonly WorkKind[] = [
-  "work",
-  "box set",
-  "collection",
-  "study guide",
-  "summary",
-  "part",
-];
+const KINDS: readonly WorkKind[] = ["work", "box set", "collection", "study guide", "summary", "part"];
 
 function entries(json: string): unknown[] {
   const parsed: unknown = JSON.parse(json);
@@ -374,9 +364,7 @@ export function createBooksRepository(db: Database): BooksRepository {
       .all(BOOK_SOURCE)
       .map((row) => toBook(row));
     const bookIds = new Map(
-      books.flatMap((book) =>
-        [book.providerId, ...book.otherIds].map((key) => [key, book.id] as const),
-      ),
+      books.flatMap((book) => [book.providerId, ...book.otherIds].map((key) => [key, book.id] as const)),
     );
     return db
       .query<
@@ -434,14 +422,9 @@ export function createBooksRepository(db: Database): BooksRepository {
           work.kind,
         );
       }
-      db.query("UPDATE authors SET refreshed_at = ? WHERE id = ?").run(
-        new Date().toISOString(),
-        authorId,
-      );
+      db.query("UPDATE authors SET refreshed_at = ? WHERE id = ?").run(new Date().toISOString(), authorId);
     })();
-    return works
-      .filter((work) => ![work.id, ...work.otherIds].some((key) => known.has(key)))
-      .map((work) => work.id);
+    return works.filter((work) => ![work.id, ...work.otherIds].some((key) => known.has(key))).map((work) => work.id);
   }
 
   function addBook(input: BookInput): BookRow {
@@ -484,14 +467,9 @@ export function createBooksRepository(db: Database): BooksRepository {
     if (book === null) {
       return;
     }
-    const title =
-      book.titles.find((entry) => languageMeets(entry.language, language))?.title ?? book.workTitle;
+    const title = book.titles.find((entry) => languageMeets(entry.language, language))?.title ?? book.workTitle;
     db.transaction((): void => {
-      db.query("UPDATE books SET language = ?, title = ? WHERE id = ?").run(
-        language,
-        title,
-        bookId,
-      );
+      db.query("UPDATE books SET language = ?, title = ? WHERE id = ?").run(language, title, bookId);
       db.query(
         `UPDATE items SET title = ?, sort_title = ?, updated_at = ?
          WHERE id IN (SELECT item_id FROM book_items WHERE book_id = ?)`,
@@ -500,17 +478,13 @@ export function createBooksRepository(db: Database): BooksRepository {
   }
 
   function otherWorks(book: BookRow): string[] {
-    const own = new Set(
-      [book.title, ...book.titles.map((entry) => entry.title)].map((title) => titleKey(title)),
-    );
+    const own = new Set([book.title, ...book.titles.map((entry) => entry.title)].map((title) => titleKey(title)));
     const ids = new Set([book.providerId, ...book.otherIds]);
     const catalogued = listCatalogue(book.authorId)
       .filter((row) => row.kind === "work" && row.bookId !== book.id && !ids.has(row.providerId))
       .map((row) => row.title);
     const added = db
-      .query<{ title: string }, [number, number]>(
-        "SELECT title FROM books WHERE author_id = ? AND id <> ?",
-      )
+      .query<{ title: string }, [number, number]>("SELECT title FROM books WHERE author_id = ? AND id <> ?")
       .all(book.authorId, book.id)
       .map((row) => row.title);
     return distinct([...added, ...catalogued]).filter((title) => !own.has(titleKey(title)));
@@ -530,15 +504,13 @@ export function createBooksRepository(db: Database): BooksRepository {
       !tagged.some((title) => titleKey(title) === titleKey(book.title)) &&
       book.titles.some((entry) => titleKey(entry.title) === titleKey(book.title));
     const titles = distinct(isForeign && tagged.length > 0 ? tagged : [book.title, ...tagged]);
-    const credited =
-      book.authors.length > 0 ? book.authors : [{ name: author.name, aliases: [] as string[] }];
+    const credited = book.authors.length > 0 ? book.authors : [{ name: author.name, aliases: [] as string[] }];
     return {
       titles,
       subtitles: book.subtitle === "" ? [] : [book.subtitle],
       otherTitles: book.titles.filter((entry) => !inLanguage(entry)),
       authors: credited.map((credit) => withAliases(credit, author)),
-      series:
-        book.seriesName === null ? null : { name: book.seriesName, position: book.seriesPosition },
+      series: book.seriesName === null ? null : { name: book.seriesName, position: book.seriesPosition },
       language: book.language,
       englishTitle:
         book.titles.find((entry) => entry.language === "en")?.title ??
@@ -569,11 +541,8 @@ export function createBooksRepository(db: Database): BooksRepository {
         .map((row) => toAuthor(row)),
 
     deleteAuthor: (id: number): boolean =>
-      db
-        .query(
-          "DELETE FROM authors WHERE id = ? AND NOT EXISTS (SELECT 1 FROM books WHERE author_id = ?)",
-        )
-        .run(id, id).changes > 0,
+      db.query("DELETE FROM authors WHERE id = ? AND NOT EXISTS (SELECT 1 FROM books WHERE author_id = ?)").run(id, id)
+        .changes > 0,
 
     listBooks: (): readonly BookRow[] =>
       db
@@ -589,18 +558,11 @@ export function createBooksRepository(db: Database): BooksRepository {
     },
 
     deleteBook: (id: number): boolean =>
-      db
-        .query(
-          "DELETE FROM books WHERE id = ? AND NOT EXISTS (SELECT 1 FROM book_items WHERE book_id = ?)",
-        )
-        .run(id, id).changes > 0,
+      db.query("DELETE FROM books WHERE id = ? AND NOT EXISTS (SELECT 1 FROM book_items WHERE book_id = ?)").run(id, id)
+        .changes > 0,
 
     addFormat: ({ itemId, bookId, format }: FormatRow): void => {
-      db.query("INSERT INTO book_items (item_id, book_id, format) VALUES (?, ?, ?)").run(
-        itemId,
-        bookId,
-        format,
-      );
+      db.query("INSERT INTO book_items (item_id, book_id, format) VALUES (?, ?, ?)").run(itemId, bookId, format);
     },
 
     listFormats: (bookId: number): readonly FormatRow[] =>

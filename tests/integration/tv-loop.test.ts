@@ -301,9 +301,7 @@ describe("tv full loop", () => {
       throw new Error("expected added series item");
     }
     const tvAddFlash = JSON.parse(
-      decodeURIComponent(
-        configured.headers.get("set-cookie")?.split(";")[0]?.replace("cevarr_flash=", "") ?? "",
-      ),
+      decodeURIComponent(configured.headers.get("set-cookie")?.split(";")[0]?.replace("cevarr_flash=", "") ?? ""),
     ) as { type: string; message: string; action?: { href: string; label: string } };
     expect(tvAddFlash.type).toBe("info");
     expect(tvAddFlash.message).toContain(
@@ -329,9 +327,7 @@ describe("tv full loop", () => {
     // 3. Manual search → page loads with query pre-filled.
     const search = await getHtml(app, `/tv/${itemId}/search?query=Thrones`);
     const searchHtml = await search.text();
-    expect(searchHtml).toMatch(
-      /<h2 class="card__title visually-hidden">\s*Game of Thrones\s*<\/h2>/u,
-    );
+    expect(searchHtml).toMatch(/<h2 class="card__title visually-hidden">\s*Game of Thrones\s*<\/h2>/u);
     expect(searchHtml).toContain('value="Thrones"');
 
     // 4. Grab the release through the service-level grab.
@@ -386,19 +382,11 @@ describe("tv full loop", () => {
     createDownloadRepository(db).updateDownload(downloadId, { status: "completed" });
 
     // 6. Import: need a root folder and a source file on disk.
-    const rootFolder = library.addRootFolder(
-      "tv",
-      nodePath.join(tmpdir(), "cevarr-test-library-tv"),
-    );
+    const rootFolder = library.addRootFolder("tv", nodePath.join(tmpdir(), "cevarr-test-library-tv"));
     library.updateItemRootFolder(itemId, rootFolder.id);
 
     const fs = await import("node:fs");
-    const sourceDir = nodePath.join(
-      tmpdir(),
-      "cevarr-test-source-tv",
-      "Game of Thrones",
-      "Season 01",
-    );
+    const sourceDir = nodePath.join(tmpdir(), "cevarr-test-source-tv", "Game of Thrones", "Season 01");
     fs.mkdirSync(sourceDir, { recursive: true });
     fs.writeFileSync(`${sourceDir}/Game.of.Thrones.S01E01.1080p.mkv`, "episode-content");
 
@@ -447,8 +435,7 @@ describe("tv full loop", () => {
     }
     expect(item.monitor).toBe(true);
 
-    const encoded =
-      added.headers.get("set-cookie")?.split(";")[0]?.replace("cevarr_flash=", "") ?? "";
+    const encoded = added.headers.get("set-cookie")?.split(";")[0]?.replace("cevarr_flash=", "") ?? "";
     const flash = JSON.parse(decodeURIComponent(encoded)) as {
       type: string;
       message: string;
@@ -479,17 +466,14 @@ describe("tv full loop", () => {
 
     const [item] = library.findItems({ module: "tv", type: "series", limit: 10, offset: 0 }).items;
     const itemId = item?.id ?? 0;
-    expect(
-      library
-        .findSeasonsBySeries(itemId)
-        .map(({ seasonNumber, monitored }) => [seasonNumber, monitored]),
-    ).toEqual([
-      [1, false],
-      [2, true],
-    ]);
+    expect(library.findSeasonsBySeries(itemId).map(({ seasonNumber, monitored }) => [seasonNumber, monitored])).toEqual(
+      [
+        [1, false],
+        [2, true],
+      ],
+    );
     // The only aired episode is in season 1.
-    const wanted = (): string | undefined =>
-      createWanted({ db, settings }).statuses([itemId]).get(itemId);
+    const wanted = (): string | undefined => createWanted({ db, settings }).statuses([itemId]).get(itemId);
     expect(wanted()).not.toBe("wanted");
 
     // Monitoring the season later is enough to have its episodes searched.

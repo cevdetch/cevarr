@@ -74,18 +74,13 @@ function profileFor(db: Database, itemId: number, module: LibraryModule): Qualit
   return createReleasesRepository(db).findItemQualityProfile(itemId) ?? defaultProfileFor(module);
 }
 
-function onDisk(
-  downloads: Pick<DownloadRepository, "findDownload">,
-  file: MediaFileRow,
-): ComparedFile {
+function onDisk(downloads: Pick<DownloadRepository, "findDownload">, file: MediaFileRow): ComparedFile {
   return {
     quality: file.quality,
     relativePath: file.relativePath,
     language: file.language,
     releaseTitle:
-      file.sourceDownloadId === null
-        ? null
-        : (downloads.findDownload(file.sourceDownloadId)?.releaseTitle ?? null),
+      file.sourceDownloadId === null ? null : (downloads.findDownload(file.sourceDownloadId)?.releaseTitle ?? null),
   };
 }
 
@@ -121,10 +116,7 @@ export async function worsePlacements(
         const language = hears ? await languagesOf(placement.sourcePath) : "";
         const { quality, relativePath, sourcePath } = placement;
         const { releaseTitle } = download;
-        return [
-          placement,
-          { quality, relativePath, language, releaseTitle, fileName: path.basename(sourcePath) },
-        ];
+        return [placement, { quality, relativePath, language, releaseTitle, fileName: path.basename(sourcePath) }];
       }),
     ),
   );
@@ -158,8 +150,7 @@ export async function worsePlacements(
     placements.flatMap((placement): [Placement, Loss][] => {
       const current = replaced.filter(
         ({ file, linked }) =>
-          file.path === placement.destinationPath ||
-          linked.some((id) => placement.episodeIds.includes(id)),
+          file.path === placement.destinationPath || linked.some((id) => placement.episodeIds.includes(id)),
       );
       const loss = loses(
         [placement],

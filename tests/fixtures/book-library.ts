@@ -20,11 +20,7 @@ import type {
   PublishEvent,
   SettingsService,
 } from "../../src/core";
-import {
-  BOOK_PROVIDER,
-  bookProviderId,
-  createBooksRepository,
-} from "../../src/core/books/repository";
+import { BOOK_PROVIDER, bookProviderId, createBooksRepository } from "../../src/core/books/repository";
 import { createBookImporter } from "../../src/core/import/books/importer";
 import { libraryFor } from "../../src/core/libraries";
 import { removeItem } from "../../src/core/library/removal";

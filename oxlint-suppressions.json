@@ -86,11 +86,6 @@
       "count": 1
     }
   },
-  "src/core/import/repository.ts": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "src/core/import/service.ts": {
     "complexity": {
       "count": 1
@@ -220,20 +215,12 @@
     }
   },
   "src/core/releases/grab-decision.ts": {
-    "max-lines": {
-      "count": 1
-    },
     "max-lines-per-function": {
       "count": 1
     }
   },
   "src/core/releases/matching.ts": {
     "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/core/releases/parser.ts": {
-    "complexity": {
       "count": 1
     }
   },
@@ -258,7 +245,7 @@
       "count": 2
     },
     "typescript/prefer-optional-chain": {
-      "count": 2
+      "count": 1
     }
   },
   "src/core/removed-rows.ts": {
@@ -422,7 +409,7 @@
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 3
+      "count": 2
     }
   },
   "src/modules/tv/link-routes.tsx": {
@@ -435,9 +422,6 @@
       "count": 1
     },
     "jsx-a11y/control-has-associated-label": {
-      "count": 1
-    },
-    "max-lines": {
       "count": 1
     },
     "max-lines-per-function": {

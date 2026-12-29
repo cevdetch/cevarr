@@ -327,9 +327,7 @@ function libraryFiles(harness: Harness): LibraryFile[] {
     .all()
     .map((row) => ({
       path: row.path,
-      episodes: (row.episodes?.split(",") ?? [])
-        .map(Number)
-        .toSorted((left, right) => left - right),
+      episodes: (row.episodes?.split(",") ?? []).map(Number).toSorted((left, right) => left - right),
     }));
 }
 
@@ -404,17 +402,9 @@ describe("files that cannot be placed", () => {
     const { itemId } = addSeries(harness, 1);
     const name = "The.Show.S05E05.1080p.WEB-DL.mkv";
 
-    await grabEpisode(
-      harness,
-      { itemId, episodeId: undefined },
-      release("The.Show.S05.1080p.WEB-DL", "a"),
-    );
+    await grabEpisode(harness, { itemId, episodeId: undefined }, release("The.Show.S05.1080p.WEB-DL", "a"));
     await finish(harness, "a", name);
-    await grabEpisode(
-      harness,
-      { itemId, episodeId: undefined },
-      release("The.Show.S05.1080p.BluRay", "b"),
-    );
+    await grabEpisode(harness, { itemId, episodeId: undefined }, release("The.Show.S05.1080p.BluRay", "b"));
     await finish(harness, "b", name);
 
     expect(libraryFiles(harness)).toEqual([
@@ -462,10 +452,7 @@ describe("automatic grabs after a setback", () => {
   });
 
   test("the next release is tried when the client turns one down", async () => {
-    const harness = boot([
-      release("The.Show.S01E01.1080p.BluRay", "a"),
-      release("The.Show.S01E01.1080p.WEB-DL", "b"),
-    ]);
+    const harness = boot([release("The.Show.S01E01.1080p.BluRay", "a"), release("The.Show.S01E01.1080p.WEB-DL", "b")]);
     harness.client.refused.add(hashOf("a"));
     const { itemId } = addSeries(harness, 1);
 
@@ -473,16 +460,11 @@ describe("automatic grabs after a setback", () => {
 
     expect(result.grabbed).toBe(1);
     expect(harness.client.added).toHaveLength(2);
-    expect(harness.downloads.listDownloadsByItem(itemId).map((row) => row.clientId)).toEqual([
-      hashOf("b"),
-    ]);
+    expect(harness.downloads.listDownloadsByItem(itemId).map((row) => row.clientId)).toEqual([hashOf("b")]);
   });
 
   test("no other release is tried when the client may have added one", async () => {
-    const harness = boot([
-      release("The.Show.S01E01.1080p.BluRay", "a"),
-      release("The.Show.S01E01.1080p.WEB-DL", "b"),
-    ]);
+    const harness = boot([release("The.Show.S01E01.1080p.BluRay", "a"), release("The.Show.S01E01.1080p.WEB-DL", "b")]);
     harness.client.broken.add(hashOf("a"));
     const { itemId } = addSeries(harness, 1);
 
@@ -496,11 +478,7 @@ describe("automatic grabs after a setback", () => {
   test("a season pack under way holds back every episode", async () => {
     const harness = boot();
     const { itemId, episodes } = addSeries(harness, 2);
-    const pack = grabEpisode(
-      harness,
-      { itemId, episodeId: undefined },
-      release("The.Show.S01.1080p.WEB-DL", "a"),
-    );
+    const pack = grabEpisode(harness, { itemId, episodeId: undefined }, release("The.Show.S01.1080p.WEB-DL", "a"));
     const episode = harness.service.grab({
       itemId,
       episodeId: episodes[1] ?? 0,
@@ -519,11 +497,7 @@ describe("automatic grabs after a setback", () => {
 /** A failed download of the first episode, and a feed holding a replacement for it. */
 async function failedDownload(harness: Harness): Promise<{ itemId: number; id: number }> {
   const { itemId, episodes } = addSeries(harness, 1);
-  await grabEpisode(
-    harness,
-    { itemId, episodeId: episodes[0] },
-    release("The.Show.S01E01.720p.HDTV", "a"),
-  );
+  await grabEpisode(harness, { itemId, episodeId: episodes[0] }, release("The.Show.S01E01.720p.HDTV", "a"));
   const [row] = harness.downloads.listDownloadsByItem(itemId);
   const id = row?.id ?? 0;
   harness.downloads.updateDownload(id, { status: "failed", error: "qBittorrent state: error" });
@@ -559,9 +533,7 @@ async function postQueue(
 }
 
 async function undoLast(harness: Harness, title: string): Promise<string> {
-  const snapshot = listSnapshots().findLast(
-    (entry) => entry.kind === "download" && entry.title === title,
-  );
+  const snapshot = listSnapshots().findLast((entry) => entry.kind === "download" && entry.title === title);
   const response = await withUndoRoutes(new Elysia(), {
     ...queueDeps(harness),
     db: harness.db,
@@ -573,18 +545,14 @@ async function undoLast(harness: Harness, title: string): Promise<string> {
 function events(harness: Harness, eventType: string): number {
   return (
     harness.db
-      .query<{ total: number }, [string]>(
-        "SELECT COUNT(*) AS total FROM history WHERE event_type = ?",
-      )
+      .query<{ total: number }, [string]>("SELECT COUNT(*) AS total FROM history WHERE event_type = ?")
       .get(eventType)?.total ?? 0
   );
 }
 
 /** Whether Undo history still offers the latest change to a download. */
 function offered(harness: Harness, title: string): boolean {
-  const latest = listSnapshots().findLast(
-    (entry) => entry.kind === "download" && entry.title === title,
-  );
+  const latest = listSnapshots().findLast((entry) => entry.kind === "download" && entry.title === title);
   return listSnapshots(isOvertaken(harness.db)).some((entry) => entry.token === latest?.token);
 }
 
@@ -981,9 +949,7 @@ describe("retrying a download", () => {
     form.append("action", "retry");
     form.append("ids", String(id));
 
-    await downloadsRoutes(deps).handle(
-      new Request("http://localhost/queue/bulk", { method: "POST", body: form }),
-    );
+    await downloadsRoutes(deps).handle(new Request("http://localhost/queue/bulk", { method: "POST", body: form }));
     expect(harness.downloads.findDownload(id)?.status).toBe("deleted");
 
     const snapshot = listSnapshots().findLast(
@@ -997,27 +963,24 @@ describe("retrying a download", () => {
 });
 
 describe("a download changed while its replacement is grabbed", () => {
-  test.each(["downloading", "completed"])(
-    "keeps a row that is %s and says both are in the queue",
-    async (status) => {
-      const harness = boot([release(REPLACEMENT, "b")]);
-      const { id } = await failedDownload(harness);
-      harness.client.onAdd = (): void => {
-        harness.downloads.updateDownload(id, { status });
-      };
+  test.each(["downloading", "completed"])("keeps a row that is %s and says both are in the queue", async (status) => {
+    const harness = boot([release(REPLACEMENT, "b")]);
+    const { id } = await failedDownload(harness);
+    harness.client.onAdd = (): void => {
+      harness.downloads.updateDownload(id, { status });
+    };
 
-      const flash = await postQueue(harness, `/queue/${String(id)}/retry`);
+    const flash = await postQueue(harness, `/queue/${String(id)}/retry`);
 
-      expect(flash).toContain(`Grabbed ${REPLACEMENT}.`);
-      expect(flash).toContain("so both are in the queue.");
-      expect(flash).not.toContain('"label":"Undo"');
-      expect(harness.downloads.findDownload(id)).toMatchObject({
-        status,
-        error: "qBittorrent state: error",
-      });
-      expect(events(harness, "retry")).toBe(1);
-    },
-  );
+    expect(flash).toContain(`Grabbed ${REPLACEMENT}.`);
+    expect(flash).toContain("so both are in the queue.");
+    expect(flash).not.toContain('"label":"Undo"');
+    expect(harness.downloads.findDownload(id)).toMatchObject({
+      status,
+      error: "qBittorrent state: error",
+    });
+    expect(events(harness, "retry")).toBe(1);
+  });
 
   test("leaves a removed row removed", async () => {
     const harness = boot([release(REPLACEMENT, "b")]);
@@ -1064,47 +1027,41 @@ describe("undo of a pause or resume", () => {
     SINCE.map(([status, message]) => ({ action, from, status, message })),
   );
 
-  test.each(cases)(
-    "leaves a row that is $status alone after a $action",
-    async ({ action, from, status, message }) => {
-      const harness = boot();
-      const { id } = await runningDownload(harness);
-      harness.downloads.updateDownload(id, { status: from });
-      await postQueue(harness, `/queue/${String(id)}/${action}`);
-      harness.downloads.updateDownload(id, { status });
-      const commands: string[] = [];
-      harness.client.onCommand = (pathname): void => {
-        commands.push(pathname);
-      };
+  test.each(cases)("leaves a row that is $status alone after a $action", async ({ action, from, status, message }) => {
+    const harness = boot();
+    const { id } = await runningDownload(harness);
+    harness.downloads.updateDownload(id, { status: from });
+    await postQueue(harness, `/queue/${String(id)}/${action}`);
+    harness.downloads.updateDownload(id, { status });
+    const commands: string[] = [];
+    harness.client.onCommand = (pathname): void => {
+      commands.push(pathname);
+    };
 
-      expect(offered(harness, ORIGINAL)).toBe(false);
-      const flash = await undoLast(harness, ORIGINAL);
+    expect(offered(harness, ORIGINAL)).toBe(false);
+    const flash = await undoLast(harness, ORIGINAL);
 
-      expect(flash).toContain(`${ORIGINAL} ${message}, so nothing was changed.`);
-      expect(harness.downloads.findDownload(id)?.status).toBe(status);
-      expect(commands).toEqual([]);
-      expect(events(harness, "undone")).toBe(0);
-    },
-  );
+    expect(flash).toContain(`${ORIGINAL} ${message}, so nothing was changed.`);
+    expect(harness.downloads.findDownload(id)?.status).toBe(status);
+    expect(commands).toEqual([]);
+    expect(events(harness, "undone")).toBe(0);
+  });
 
-  test.each(actions)(
-    "of a %s does not write over a failure during the call",
-    async (action, from) => {
-      const harness = boot();
-      const { id } = await runningDownload(harness);
-      harness.downloads.updateDownload(id, { status: from });
-      await postQueue(harness, `/queue/${String(id)}/${action}`);
-      harness.client.onCommand = (): void => {
-        harness.downloads.updateDownload(id, { status: "failed" });
-      };
+  test.each(actions)("of a %s does not write over a failure during the call", async (action, from) => {
+    const harness = boot();
+    const { id } = await runningDownload(harness);
+    harness.downloads.updateDownload(id, { status: from });
+    await postQueue(harness, `/queue/${String(id)}/${action}`);
+    harness.client.onCommand = (): void => {
+      harness.downloads.updateDownload(id, { status: "failed" });
+    };
 
-      const flash = await undoLast(harness, ORIGINAL);
+    const flash = await undoLast(harness, ORIGINAL);
 
-      expect(flash).toContain("has failed since");
-      expect(harness.downloads.findDownload(id)?.status).toBe("failed");
-      expect(events(harness, "undone")).toBe(0);
-    },
-  );
+    expect(flash).toContain("has failed since");
+    expect(harness.downloads.findDownload(id)?.status).toBe("failed");
+    expect(events(harness, "undone")).toBe(0);
+  });
 
   test("still works when the poller has moved a resumed row on", async () => {
     const harness = boot();
@@ -1257,8 +1214,7 @@ describe("a queue button from a page that is out of date", () => {
 
     const flash = await postQueue(harness, `/queue/${String(id)}/${action}`);
 
-    const outcome =
-      { retry: "left as it was", pause: "not paused", resume: "not resumed" }[action] ?? "";
+    const outcome = { retry: "left as it was", pause: "not paused", resume: "not resumed" }[action] ?? "";
     expect(flash).toContain(`${ORIGINAL} was ${outcome}: ${cause}.`);
     expect(harness.downloads.findDownload(id)?.status).toBe(status);
     expect(commands).toEqual([]);
@@ -1285,9 +1241,7 @@ describe("what a failed hand-over says", () => {
 
     const flash = await postQueue(harness, `/queue/${String(id)}/retry`);
 
-    expect(flash).toContain(
-      "Check the client's queue before trying again, so nothing is downloaded twice.",
-    );
+    expect(flash).toContain("Check the client's queue before trying again, so nothing is downloaded twice.");
     expect(flash).not.toContain("could not be reached");
     expect(flash).not.toContain("/settings?section=download-clients");
   });

@@ -40,8 +40,7 @@ function fixture(): Fixture {
     dataDir,
     config,
     restore: createRestore({ db, config, moduleIds: ["movies", "tv"] }),
-    backUp: () =>
-      path.join(dataDir, "backups", createBackups({ db, config }).create("manual").name),
+    backUp: () => path.join(dataDir, "backups", createBackups({ db, config }).create("manual").name),
   };
 }
 

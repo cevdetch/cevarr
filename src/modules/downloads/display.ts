@@ -20,10 +20,7 @@ const SECRET_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/[^\s"'<>]+/giu, "[address removed]"],
   [/\b(?<scheme>Bearer|Basic)\s+[\w.~+/=-]+/giu, "$<scheme> [removed]"],
   // Headers and unquoted passwords can hold spaces, so the whole line goes.
-  [
-    named(String.raw`(?<name>[\w-]*(?:authorization|cookies?))`, String.raw`[^\r\n]+`),
-    "$<name>$<separator>[removed]",
-  ],
+  [named(String.raw`(?<name>[\w-]*(?:authorization|cookies?))`, String.raw`[^\r\n]+`), "$<name>$<separator>[removed]"],
   [named(PASSWORD, String.raw`(?![\s"'\\])[^\r\n]+`), "$<name>$<separator>[removed]"],
   [named(SECRET_NAME, VALUE), "$<name>$<separator>[removed]"],
   // Keys and passkeys carried without a name, such as in a path.

@@ -78,8 +78,8 @@ export function scanPage(deps: ScanPageOptions): string {
           <h2 class="card__title">New scan</h2>
         </div>
         <p class="text-muted">
-          A scan lists video files under the chosen root folder, asks TMDB for a match, and stages
-          every candidate for review before anything is imported.
+          A scan lists video files under the chosen root folder, asks TMDB for a match, and stages every candidate for
+          review before anything is imported.
         </p>
         <div class="mt-4">{form}</div>
       </article>
@@ -103,9 +103,7 @@ export function scanPage(deps: ScanPageOptions): string {
             <span>Confirm or skip, then execute.</span>
           </li>
         </ol>
-        <p class="form__hint mt-4">
-          Imported files keep their names on disk. Cevarr records the path and quality.
-        </p>
+        <p class="form__hint mt-4">Imported files keep their names on disk. Cevarr records the path and quality.</p>
       </article>
     </div>,
   );
@@ -129,26 +127,19 @@ export function scanSessionPage(
           <td>
             {escapeHtml(result.matchedTitle)}
             <span class="table__sub">
-              {result.matchedYear === null ? "—" : String(result.matchedYear)} · confidence{" "}
-              {String(result.confidence)}
+              {result.matchedYear === null ? "—" : String(result.matchedYear)} · confidence {String(result.confidence)}
             </span>
           </td>
           <td>{badge(result.status)}</td>
           <td class="table__actions">
             {result.status === "pending" ? (
               <div class="flex gap-2">
-                <form
-                  method="post"
-                  action={`/scan/${String(session.id)}/results/${String(result.id)}/confirm`}
-                >
+                <form method="post" action={`/scan/${String(session.id)}/results/${String(result.id)}/confirm`}>
                   <button type="submit" class="button button--small button--primary">
                     Confirm
                   </button>
                 </form>
-                <form
-                  method="post"
-                  action={`/scan/${String(session.id)}/results/${String(result.id)}/skip`}
-                >
+                <form method="post" action={`/scan/${String(session.id)}/results/${String(result.id)}/skip`}>
                   <button type="submit" class="button button--small">
                     Skip
                   </button>
@@ -173,9 +164,7 @@ export function scanSessionPage(
       <div class="facts">
         <span class="facts__label">Module</span>
         <span class="facts__value">
-          {escapeHtml(
-            isLibraryModule(session.module) ? libraryFor(session.module).longLabel : "Movies",
-          )}
+          {escapeHtml(isLibraryModule(session.module) ? libraryFor(session.module).longLabel : "Movies")}
         </span>
         <span class="facts__label">Root</span>
         <span class="facts__value mono">{escapeHtml(session.rootFolder)}</span>
@@ -197,8 +186,7 @@ export function scanSessionPage(
           )}
         </div>
         <p class="section-head__meta">
-          {String(pending.length)} pending · {String(confirmed.length)} confirmed ·{" "}
-          {String(skipped.length)} skipped
+          {String(pending.length)} pending · {String(confirmed.length)} confirmed · {String(skipped.length)} skipped
         </p>
       </div>
       <div class="table-wrap">

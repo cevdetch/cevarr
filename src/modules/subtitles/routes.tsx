@@ -11,14 +11,7 @@ import { errorPage, formValue, page } from "../../ui/routes/responses";
 import { isSubtitleLanguage } from "./languages";
 import type { PageRequest } from "./repository";
 import type { ActionResult, SubtitleService } from "./service";
-import {
-  isGestdownEnabled,
-  isReleaseEnabled,
-  isSubf2mEnabled,
-  MATCH_LEVELS,
-  SETTING_KEYS,
-  VARIANTS,
-} from "./settings";
+import { isGestdownEnabled, isReleaseEnabled, isSubf2mEnabled, MATCH_LEVELS, SETTING_KEYS, VARIANTS } from "./settings";
 import type { SubtitleWish } from "./types";
 import { ALL_LANGUAGES, historyView, overviewPage, settingsView, videoPage } from "./views";
 
@@ -85,9 +78,7 @@ function saveSettings(settings: SettingsService, form: Form): boolean {
 
 /** The result language a page or form asks for; null for none or an unknown one. */
 function shownLanguage(value: string | null | undefined): string | null {
-  return value === ALL_LANGUAGES || (typeof value === "string" && isSubtitleLanguage(value))
-    ? value
-    : null;
+  return value === ALL_LANGUAGES || (typeof value === "string" && isSubtitleLanguage(value)) ? value : null;
 }
 
 function report(location: string, result: ActionResult): Response {
@@ -215,56 +206,42 @@ export function subtitlesRoutes(context: ModuleContext, service: SubtitleService
       .post("/subtitles/files/:mediaFileId/search", async ({ params }): Promise<Response> =>
         onFile(params.mediaFileId, service.manualSearch),
       )
-      .post(
-        "/subtitles/files/:mediaFileId/download",
-        async ({ params, request }): Promise<Response> => {
-          const form = await request.formData();
-          const key = formValue(form, "key") ?? "";
-          const replace = formValue(form, "replace") === "true";
-          return onFile(
-            params.mediaFileId,
-            // eslint-disable-next-line typescript/promise-function-async -- forwards to an async call
-            (id) => service.manualDownload(id, key, replace),
-            shownLanguage(formValue(form, "shown")),
-          );
-        },
-      )
-      .post(
-        "/subtitles/files/:mediaFileId/allow",
-        async ({ params, request }): Promise<Response> => {
-          const form = await request.formData();
-          const key = formValue(form, "key") ?? "";
-          return onFile(
-            params.mediaFileId,
-            // eslint-disable-next-line eslint/require-await -- onFile takes an asynchronous action
-            async (id) => service.allowAgain(id, key),
-            shownLanguage(formValue(form, "shown")),
-          );
-        },
-      )
-      .post(
-        "/subtitles/files/:mediaFileId/remove",
-        async ({ params, request }): Promise<Response> => {
-          const subtitle = Number(formValue(await request.formData(), "id"));
+      .post("/subtitles/files/:mediaFileId/download", async ({ params, request }): Promise<Response> => {
+        const form = await request.formData();
+        const key = formValue(form, "key") ?? "";
+        const replace = formValue(form, "replace") === "true";
+        return onFile(
+          params.mediaFileId,
           // eslint-disable-next-line typescript/promise-function-async -- forwards to an async call
-          return onFile(params.mediaFileId, (id) => service.removeAndBlock(id, subtitle));
-        },
-      )
-      .post(
-        "/subtitles/files/:mediaFileId/exclude",
-        async ({ params, request }): Promise<Response> => {
-          const excluded = formValue(await request.formData(), "excluded") === "true";
+          (id) => service.manualDownload(id, key, replace),
+          shownLanguage(formValue(form, "shown")),
+        );
+      })
+      .post("/subtitles/files/:mediaFileId/allow", async ({ params, request }): Promise<Response> => {
+        const form = await request.formData();
+        const key = formValue(form, "key") ?? "";
+        return onFile(
+          params.mediaFileId,
           // eslint-disable-next-line eslint/require-await -- onFile takes an asynchronous action
-          return onFile(params.mediaFileId, async (id) => {
-            service.setExcluded(id, excluded);
-            return {
-              ok: true,
-              message: excluded
-                ? "No subtitles will be searched for this title."
-                : "This title is searched again.",
-            };
-          });
-        },
-      )
+          async (id) => service.allowAgain(id, key),
+          shownLanguage(formValue(form, "shown")),
+        );
+      })
+      .post("/subtitles/files/:mediaFileId/remove", async ({ params, request }): Promise<Response> => {
+        const subtitle = Number(formValue(await request.formData(), "id"));
+        // eslint-disable-next-line typescript/promise-function-async -- forwards to an async call
+        return onFile(params.mediaFileId, (id) => service.removeAndBlock(id, subtitle));
+      })
+      .post("/subtitles/files/:mediaFileId/exclude", async ({ params, request }): Promise<Response> => {
+        const excluded = formValue(await request.formData(), "excluded") === "true";
+        // eslint-disable-next-line eslint/require-await -- onFile takes an asynchronous action
+        return onFile(params.mediaFileId, async (id) => {
+          service.setExcluded(id, excluded);
+          return {
+            ok: true,
+            message: excluded ? "No subtitles will be searched for this title." : "This title is searched again.",
+          };
+        });
+      })
   );
 }

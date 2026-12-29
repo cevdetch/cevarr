@@ -1,13 +1,5 @@
 import { Database } from "bun:sqlite";
-import {
-  copyFileSync,
-  existsSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { copyFileSync, existsSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createBackups } from "./backups";
 import { parseModules } from "./config";
@@ -48,9 +40,7 @@ function readBackup(file: string): Contents {
   let db: Database | undefined;
   try {
     db = new Database(file, { readonly: true });
-    const stored = db
-      .query<{ config: string | null }, []>("SELECT config FROM cevarr_backup")
-      .get();
+    const stored = db.query<{ config: string | null }, []>("SELECT config FROM cevarr_backup").get();
     const checks = db.query<{ integrity_check: string }, []>("PRAGMA integrity_check").all();
     const migrations = db
       .query<{ scope: string; version: number }, []>("SELECT scope, version FROM schema_migrations")
@@ -80,17 +70,12 @@ export function createRestore(options: {
     // The running database has every migration of this version.
     const known = new Set(
       db
-        .query<{ scope: string; version: number }, []>(
-          "SELECT scope, version FROM schema_migrations",
-        )
+        .query<{ scope: string; version: number }, []>("SELECT scope, version FROM schema_migrations")
         .all()
         .map((row) => migrationKey(row)),
     );
     const modules = backup.config === null ? [] : parseModules(backup.config, "in the backup");
-    if (
-      backup.migrations.some((key) => !known.has(key)) ||
-      modules.some((id) => !moduleIds.includes(id))
-    ) {
+    if (backup.migrations.some((key) => !known.has(key)) || modules.some((id) => !moduleIds.includes(id))) {
       throw new Error("The backup is from a newer version of Cevarr. Update Cevarr first.");
     }
   }

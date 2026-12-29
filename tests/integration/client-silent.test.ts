@@ -90,9 +90,7 @@ function pagesOf(movieId: number): string[] {
   return ["/", "/queue", `/movies/${String(movieId)}`, "/settings?section=download-clients"];
 }
 
-async function apiQueue(
-  app: LibraryApp,
-): Promise<{ clientNotice: string; downloads: { lastKnown: boolean }[] }> {
+async function apiQueue(app: LibraryApp): Promise<{ clientNotice: string; downloads: { lastKnown: boolean }[] }> {
   const { html } = await app.get("/api/queue");
   return JSON.parse(html) as { clientNotice: string; downloads: { lastKnown: boolean }[] };
 }

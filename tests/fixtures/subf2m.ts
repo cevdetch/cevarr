@@ -25,11 +25,7 @@ someone
 </li>`;
 }
 
-export function subtitlePage(
-  path: string,
-  imdbId: string | null,
-  items: readonly PageItem[] = [],
-): Response {
+export function subtitlePage(path: string, imdbId: string | null, items: readonly PageItem[] = []): Response {
   const title =
     imdbId === null
       ? ""

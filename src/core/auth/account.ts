@@ -17,9 +17,7 @@ export async function changePassword(
   userId: string,
   passwords: { readonly current: string; readonly next: string },
 ): Promise<NewSession | null> {
-  const row = db
-    .query<{ hash: string }, [string]>("SELECT password_hash AS hash FROM users WHERE id = ?")
-    .get(userId);
+  const row = db.query<{ hash: string }, [string]>("SELECT password_hash AS hash FROM users WHERE id = ?").get(userId);
   if (row === null || !(await verifyPassword(passwords.current, row.hash))) {
     return null;
   }
@@ -38,14 +36,9 @@ export async function changePassword(
 }
 
 /** Sets the admin's password without the old one and ends every session. Null without an admin. */
-export async function resetPassword(
-  db: Database,
-  password: string,
-): Promise<{ readonly username: string } | null> {
+export async function resetPassword(db: Database, password: string): Promise<{ readonly username: string } | null> {
   const admin = db
-    .query<{ id: string; username: string }, []>(
-      "SELECT id, username FROM users ORDER BY created_at LIMIT 1",
-    )
+    .query<{ id: string; username: string }, []>("SELECT id, username FROM users ORDER BY created_at LIMIT 1")
     .get();
   if (admin === null) {
     return null;

@@ -81,9 +81,7 @@ function filters(address: ListAddress): string {
     ["ebook", "Ebooks"],
     ["audiobook", "Audiobooks"],
   ];
-  const states = Object.entries(FILTER_LABELS).map(
-    ([filter, label]) => [libraryFilter(filter), label] as const,
-  );
+  const states = Object.entries(FILTER_LABELS).map(([filter, label]) => [libraryFilter(filter), label] as const);
   return [
     chips(
       "Format",
@@ -140,9 +138,7 @@ function row(book: ListedBook): string {
             <a class="table__primary" href={href}>
               {escapeHtml(book.title)}
             </a>
-            {book.series === "" ? undefined : (
-              <span class="table__sub">{escapeHtml(book.series)}</span>
-            )}
+            {book.series === "" ? undefined : <span class="table__sub">{escapeHtml(book.series)}</span>}
           </span>
         </span>
       </td>
@@ -168,10 +164,7 @@ function pagination(options: BooksListOptions): string {
       </p>
       <div class="pagination__links">
         {offset === 0 ? undefined : (
-          <a
-            class="button button--small"
-            href={escapeHtml(booksHref(options, Math.max(0, offset - limit)))}
-          >
+          <a class="button button--small" href={escapeHtml(booksHref(options, Math.max(0, offset - limit)))}>
             Previous
           </a>
         )}

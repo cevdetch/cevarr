@@ -24,9 +24,9 @@ export function metadataLanguageForm(settings: SettingsService): string {
           {options}
         </select>
         <p class="form__hint">
-          Descriptions, posters, and season and episode titles; English where TMDB has no
-          translation. Movie and series titles stay English, because releases are matched by them.
-          Existing items change at their next metadata refresh.
+          Descriptions, posters, and season and episode titles; English where TMDB has no translation. Movie and series
+          titles stay English, because releases are matched by them. Existing items change at their next metadata
+          refresh.
         </p>
       </div>
       <div class="form__actions">

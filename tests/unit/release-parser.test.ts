@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { qualityName } from "../../src/core/releases/known-qualities";
-import {
-  namedEpisodes,
-  parseRelease,
-  qualityOf,
-  videoReleaseQuality,
-} from "../../src/core/releases/parser";
+import { namedEpisodes, parseRelease, qualityOf, videoReleaseQuality } from "../../src/core/releases/parser";
 import type { ParsedRelease } from "../../src/core/releases/types";
 
 function parsedFields(title: string): Omit<ParsedRelease, "title" | "audio"> {

@@ -12,13 +12,7 @@ import { readPdf } from "./pdf";
 import type { BookMetadata, BookReading } from "./reading";
 import { contradiction, fitsByName, namesBook, statesTitle } from "./verify";
 
-export const EBOOK_EXTENSIONS: ReadonlySet<string> = new Set([
-  "epub",
-  "azw3",
-  "azw",
-  "mobi",
-  "pdf",
-]);
+export const EBOOK_EXTENSIONS: ReadonlySet<string> = new Set(["epub", "azw3", "azw", "mobi", "pdf"]);
 
 /** Words of a file name that tell formats of one book apart. */
 const FORMAT_WORDS: ReadonlySet<string> = new Set([...EBOOK_EXTENSIONS, "retail"]);
@@ -68,15 +62,10 @@ function candidatesFor(candidates: readonly Candidate[], facts: BookFacts): read
   const matching = candidates.filter((candidate) => {
     const { size } = candidate.file;
     const title = titleOf(candidate);
-    return (
-      namesBook(stemOf(candidate.file), facts, size) ||
-      (title !== null && namesBook(title, facts, size))
-    );
+    return namesBook(stemOf(candidate.file), facts, size) || (title !== null && namesBook(title, facts, size));
   });
   if (matching.length === 0) {
-    throw new ImportWaitsError([
-      "The download holds several books, and none of them is clearly this one.",
-    ]);
+    throw new ImportWaitsError(["The download holds several books, and none of them is clearly this one."]);
   }
   return matching;
 }

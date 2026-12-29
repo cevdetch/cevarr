@@ -12,10 +12,7 @@ const MOST_BYTES = 5 * 1024 * 1024;
 const MOST_ENCRYPTION_BYTES = 256 * 1024;
 
 /** Scrambling of embedded fonts, which leaves the book readable. */
-const FONT_OBFUSCATION = new Set([
-  "http://www.idpf.org/2008/embedding",
-  "http://ns.adobe.com/pdf/enc#RC",
-]);
+const FONT_OBFUSCATION = new Set(["http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"]);
 
 type Read = (name: string, maxBytes?: number) => string | null;
 
@@ -71,9 +68,7 @@ function attribute(node: unknown, name: string): string | null {
   if (typeof node !== "object" || node === null) {
     return null;
   }
-  const found = Object.entries(node).find(
-    ([key]) => key.startsWith("@") && key.slice(1).replace(/^.*:/u, "") === name,
-  );
+  const found = Object.entries(node).find(([key]) => key.startsWith("@") && key.slice(1).replace(/^.*:/u, "") === name);
   return typeof found?.[1] === "string" ? found[1] : null;
 }
 
@@ -100,8 +95,7 @@ function metadataOf(opf: string | null): BookMetadata | null {
   if (metadata === undefined) {
     return null;
   }
-  const values = (name: string): readonly unknown[] =>
-    children(metadata, name).filter((node) => textOf(node) !== "");
+  const values = (name: string): readonly unknown[] => children(metadata, name).filter((node) => textOf(node) !== "");
   const [title] = values("title");
   const [language] = values("language");
   const authors = values("creator").filter((node) => (attribute(node, "role") ?? "aut") === "aut");
@@ -152,9 +146,7 @@ export function readEpub(file: string): BookReading {
   const descriptor = openSync(file, "r");
   try {
     const source = fileSource(descriptor);
-    const entries = new Map<string, ZipEntry>(
-      zipEntries(source, MOST_ENTRIES).map((entry) => [entry.name, entry]),
-    );
+    const entries = new Map<string, ZipEntry>(zipEntries(source, MOST_ENTRIES).map((entry) => [entry.name, entry]));
     const read: Read = (wanted, maxBytes = MOST_BYTES) => {
       const entry = entries.get(wanted);
       const limit = { maxBytes, tooLarge: "A file in the EPUB is too large" };

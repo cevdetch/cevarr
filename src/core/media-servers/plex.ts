@@ -124,17 +124,12 @@ export function plexAdapter(accountUrl: string): MediaServerAdapter {
         async libraries(): Promise<readonly MediaServerLibrary[]> {
           const { Directory: directories } = await container("/library/sections");
           // Left out while there are none.
-          return (Array.isArray(directories) ? directories : []).flatMap((entry) =>
-            toLibrary(entry),
-          );
+          return (Array.isArray(directories) ? directories : []).flatMap((entry) => toLibrary(entry));
         },
         /** Finds new, changed and removed files, also when the folder itself is gone. */
         async scan(libraryId, folders): Promise<boolean> {
           const path = `/library/sections/${encodeURIComponent(libraryId)}/refresh`;
-          const queries =
-            folders.length === 0
-              ? [""]
-              : folders.map((folder) => `?path=${encodeURIComponent(folder)}`);
+          const queries = folders.length === 0 ? [""] : folders.map((folder) => `?path=${encodeURIComponent(folder)}`);
           for (const query of queries) {
             // eslint-disable-next-line eslint/no-await-in-loop -- the first refusal ends the round
             const response = await http.send("GET", `${path}${query}`);

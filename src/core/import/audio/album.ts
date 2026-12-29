@@ -62,11 +62,7 @@ export interface AlbumChoice {
 
 export interface AlbumImporter {
   /** Compares files with the album, or with one edition when it is given. */
-  readonly inspect: (
-    itemId: number,
-    sourcePath: string,
-    editionId?: string,
-  ) => Promise<AlbumInspection>;
+  readonly inspect: (itemId: number, sourcePath: string, editionId?: string) => Promise<AlbumInspection>;
   readonly plan: (input: {
     readonly item: ItemRow;
     readonly sourcePath: string;
@@ -166,9 +162,7 @@ export function createAlbumImporter(deps: AlbumImporterDeps): AlbumImporter {
     const editions = await musicbrainz.listEditions(providerId, { urgent: true });
     const tagged = new Set(files.map((file) => file.tags.releaseId));
     const rank = (edition: Edition): number =>
-      (tagged.has(edition.id) ? 0 : 4) +
-      (edition.status === "Official" ? 0 : 2) +
-      (isCensored(edition) ? 1 : 0);
+      (tagged.has(edition.id) ? 0 : 4) + (edition.status === "Official" ? 0 : 2) + (isCensored(edition) ? 1 : 0);
     const candidates = editions
       .filter((edition) => edition.id !== stored.id)
       .filter((edition) => tagged.has(edition.id) || audioTrackCount(edition) === files.length)
@@ -186,22 +180,14 @@ export function createAlbumImporter(deps: AlbumImporterDeps): AlbumImporter {
     return bestEdition(files, seen)?.edition ?? stored;
   }
 
-  async function inspect(
-    itemId: number,
-    sourcePath: string,
-    editionId?: string,
-  ): Promise<AlbumInspection> {
+  async function inspect(itemId: number, sourcePath: string, editionId?: string): Promise<AlbumInspection> {
     const files = await readFiles(sourcePath);
     const audio = files.map((file) => file.audio);
     const stored = await storedEdition(itemId);
     let edition = stored;
     if (editionId !== undefined && editionId !== stored.id) {
       edition = compared(await musicbrainz.getEdition(editionId, { urgent: true }));
-    } else if (
-      editionId === undefined &&
-      !albumOf(itemId).editionPinned &&
-      !matchTracks(audio, stored.tracks).clear
-    ) {
+    } else if (editionId === undefined && !albumOf(itemId).editionPinned && !matchTracks(audio, stored.tracks).clear) {
       edition = await provenEdition(itemId, audio, stored);
     }
     return { files, edition, result: matchTracks(audio, edition.tracks) };
@@ -211,11 +197,7 @@ export function createAlbumImporter(deps: AlbumImporterDeps): AlbumImporter {
   async function stateOf(itemId: number, sourcePath: string): Promise<string> {
     const { files } = await collectAudio(sourcePath);
     const { editionId, editionPinned } = albumOf(itemId);
-    return JSON.stringify([
-      editionId,
-      editionPinned,
-      files.map((file) => [file.relativePath, file.size]),
-    ]);
+    return JSON.stringify([editionId, editionPinned, files.map((file) => [file.relativePath, file.size])]);
   }
 
   async function inspectOrWait(itemId: number, sourcePath: string): Promise<AlbumInspection> {

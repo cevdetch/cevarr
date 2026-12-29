@@ -164,10 +164,7 @@ function bootMoviesWithoutIndexer(): ReturnType<typeof createApp> {
   return app;
 }
 
-async function postConfigure(
-  app: ReturnType<typeof createApp>,
-  monitor: string,
-): Promise<Response> {
+async function postConfigure(app: ReturnType<typeof createApp>, monitor: string): Promise<Response> {
   const form = new URLSearchParams({
     title: "The Matrix",
     year: "1999",
@@ -175,9 +172,7 @@ async function postConfigure(
     rootFolderId: "",
     qualityProfileId: "",
   });
-  return app.handle(
-    new Request("http://localhost/movies/add/278/configure", { method: "POST", body: form }),
-  );
+  return app.handle(new Request("http://localhost/movies/add/278/configure", { method: "POST", body: form }));
 }
 
 function decodeFlash(response: Response): { type: string; message: string; action?: unknown } {

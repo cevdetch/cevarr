@@ -158,9 +158,9 @@ describe("bulk monitor / unmonitor", () => {
     expect(response.status).toBe(303);
 
     for (const itemId of ids) {
-      const row = db
-        .prepare<{ monitor: number }, [number]>("SELECT monitor FROM items WHERE id = ?")
-        .get(itemId) as { monitor: number } | undefined;
+      const row = db.prepare<{ monitor: number }, [number]>("SELECT monitor FROM items WHERE id = ?").get(itemId) as
+        | { monitor: number }
+        | undefined;
       const value = row === undefined ? -1 : row.monitor;
       expect(value).toBe(1);
     }
@@ -180,9 +180,9 @@ describe("bulk monitor / unmonitor", () => {
     expect(response.status).toBe(303);
 
     for (const itemId of ids) {
-      const row = db
-        .prepare<{ monitor: number }, [number]>("SELECT monitor FROM items WHERE id = ?")
-        .get(itemId) as { monitor: number } | undefined;
+      const row = db.prepare<{ monitor: number }, [number]>("SELECT monitor FROM items WHERE id = ?").get(itemId) as
+        | { monitor: number }
+        | undefined;
       const value = row === undefined ? -1 : row.monitor;
       expect(value).toBe(0);
     }

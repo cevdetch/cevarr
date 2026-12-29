@@ -29,14 +29,7 @@ export function withSearchRoutes(app: AnyElysia, deps: SearchRoutesDeps): AnyEly
         );
         results = withStatus(deps.db, deps.settings, found);
       }
-      return page(
-        deps,
-        searchPage({ query, results }),
-        "Search",
-        "/search",
-        200,
-        "Find a title in the library",
-      );
+      return page(deps, searchPage({ query, results }), "Search", "/search", 200, "Find a title in the library");
     })
     .get("/api/search", ({ request }): Response => {
       const url = new URL(request.url);

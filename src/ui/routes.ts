@@ -144,9 +144,6 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
 
   const withSearch = withSearchRoutes(shell, deps);
   const withSettings = withSettingsRoutes(withSearch, deps);
-  const withUndo = withUndoRoutes(
-    withBackupRoutes(withAccountRoutes(withSettings, deps), deps),
-    deps,
-  );
+  const withUndo = withUndoRoutes(withBackupRoutes(withAccountRoutes(withSettings, deps), deps), deps);
   return withWantedRoutes(withScanRoutes(withUndo, deps), deps);
 }

@@ -4,16 +4,7 @@ import path from "node:path";
 import { ConfirmableImportError } from "../../src/core/import/audio/confirmable-import-error";
 import { flac } from "../fixtures/audio";
 import { epub } from "../fixtures/book-files";
-import {
-  AUTHOR,
-  closeDatabases,
-  FOLDER,
-  LONG,
-  OWN,
-  removal,
-  setup,
-  TITLE,
-} from "../fixtures/book-library";
+import { AUTHOR, closeDatabases, FOLDER, LONG, OWN, removal, setup, TITLE } from "../fixtures/book-library";
 import { removeItem } from "../../src/core/library/removal";
 import type { Setup } from "../fixtures/book-library";
 
@@ -38,10 +29,7 @@ function partsOf(tracks: readonly Track[]): readonly (readonly [string, Uint8Arr
 }
 
 /** The imported files, as their places in the list they were given in. */
-function heard(
-  t: Readonly<Pick<Setup, "root">>,
-  files: readonly Readonly<Uint8Array>[],
-): readonly number[] {
+function heard(t: Readonly<Pick<Setup, "root">>, files: readonly Readonly<Uint8Array>[]): readonly number[] {
   return files.map((_file, at) => {
     const name = `${FOLDER}/${TITLE} - 0${String(at + 1)}.flac`;
     const found = readFileSync(path.join(t.root, name));
@@ -84,14 +72,8 @@ describe("the order of the parts", () => {
         ["Track 02 (Disc 2)", 2],
       ],
     ],
-    [
-      "credits around chapters",
-      [["Opening Credits"], ["Chapter 1"], ["Chapter 2"], ["End Credits"]],
-    ],
-    [
-      "credits around tagged chapters",
-      [["Opening Credits"], ["Chapter 1", 1], ["Chapter 2", 2], ["End Credits"]],
-    ],
+    ["credits around chapters", [["Opening Credits"], ["Chapter 1"], ["Chapter 2"], ["End Credits"]]],
+    ["credits around tagged chapters", [["Opening Credits"], ["Chapter 1", 1], ["Chapter 2", 2], ["End Credits"]]],
     [
       "openers and closers in their sequence",
       [["Opening Credits"], ["Foreword"], ["Prologue"], ["Chapter 1"], ["Epilogue"], ["Outro"]],
@@ -111,10 +93,7 @@ describe("the order of the parts", () => {
     ],
     ["Turkish openers and closers", [["Önsöz"], ["Bölüm 1"], ["Bölüm 2"], ["Sonsöz"]]],
     ["German openers and closers", [["Vorwort"], ["Kapitel 1"], ["Nachwort"], ["Danksagung"]]],
-    [
-      "loose credits beside disc folders",
-      [["Intro"], ["CD1/01"], ["CD1/02"], ["CD2/01"], ["End Credits"]],
-    ],
+    ["loose credits beside disc folders", [["Intro"], ["CD1/01"], ["CD1/02"], ["CD2/01"], ["End Credits"]]],
   ])("follows %s", async (_case, tracks) => {
     const t = await setup(audiobook);
     const parts = partsOf(tracks);
@@ -137,10 +116,7 @@ describe("the order of the parts", () => {
         ["Beta", 1],
       ],
     ],
-    [
-      "disc marks in only some names",
-      [["Track 01"], ["Track 02"], ["Track 01 CD2"], ["Track 02 CD2"]],
-    ],
+    ["disc marks in only some names", [["Track 01"], ["Track 02"], ["Track 01 CD2"], ["Track 02 CD2"]]],
     [
       "track tags against disc folders",
       [
@@ -174,18 +150,13 @@ describe("the order of the parts", () => {
 });
 
 /** The files are placed and the rows are not written, as after a crash. */
-async function cutOff(
-  sql: (statement: string) => unknown,
-  run: () => Promise<unknown>,
-): Promise<void> {
+async function cutOff(sql: (statement: string) => unknown, run: () => Promise<unknown>): Promise<void> {
   sql("CREATE TRIGGER cut BEFORE INSERT ON media_files BEGIN SELECT RAISE(ABORT, 'cut off'); END");
   await expect(run()).rejects.toThrow("cut off");
   sql("DROP TRIGGER cut");
 }
 
-const FOUR = Object.fromEntries(
-  [1, 2, 3, 4].map((part) => [`0${String(part)}.flac`, flac({ seconds: 600 + part })]),
-);
+const FOUR = Object.fromEntries([1, 2, 3, 4].map((part) => [`0${String(part)}.flac`, flac({ seconds: 600 + part })]));
 const ONE = { [`${TITLE}.flac`]: flac(LONG) };
 const FIRST = `${FOLDER}/${TITLE} - 01.flac`;
 

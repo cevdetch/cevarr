@@ -59,10 +59,7 @@ async function numbers(name: string): Promise<unknown[]> {
 
 describe("reading audio", () => {
   test("reads format and tags of a FLAC file", async () => {
-    const path = await put(
-      "read/a.flac",
-      flac({ seconds: 200, comments: ["TITLE=Halo", "ALBUMARTIST=Depeche Mode"] }),
-    );
+    const path = await put("read/a.flac", flac({ seconds: 200, comments: ["TITLE=Halo", "ALBUMARTIST=Depeche Mode"] }));
     const file = await readAudio(path);
     expect(file.error).toBeNull();
     expect(file.folder).toBe("read");
@@ -95,16 +92,9 @@ describe("reading audio", () => {
   test("collects audio and CUE sheets in order", async () => {
     const names = ["10.mp3", "2.mp3", "CD2/a.FLAC", "album.cue", "cover.jpg", ".hidden.mp3"];
     const skipped = ["sample.mp3", "01-track-sample.mp3", "Sample/x.mp3", ".dir/y.mp3"];
-    await Promise.all(
-      [...names, ...skipped, "01 - Sample.mp3"].map(async (name) => put(`walk/${name}`, mp3())),
-    );
+    await Promise.all([...names, ...skipped, "01 - Sample.mp3"].map(async (name) => put(`walk/${name}`, mp3())));
     const found = await collectAudio(nodePath.join(root, "walk"));
-    expect(found.files.map((file) => file.relativePath)).toEqual([
-      "01 - Sample.mp3",
-      "2.mp3",
-      "10.mp3",
-      "CD2/a.FLAC",
-    ]);
+    expect(found.files.map((file) => file.relativePath)).toEqual(["01 - Sample.mp3", "2.mp3", "10.mp3", "CD2/a.FLAC"]);
     expect(found.cueSheets.map((file) => file.name)).toEqual(["album.cue"]);
     const single = await collectAudio(nodePath.join(root, "walk/2.mp3"));
     expect(single.files).toHaveLength(1);
@@ -115,10 +105,7 @@ describe("reading audio", () => {
 describe("correcting tags", () => {
   test("corrects a FLAC file and keeps other tags and pictures", async () => {
     const picture = Uint8Array.from([137, 80, 78, 71, 1, 2, 3]);
-    const path = await put(
-      "fix.flac",
-      flac({ comments: ["TITLE=Wrong", "GENRE=Synth-pop", "MYFIELD=kept"], picture }),
-    );
+    const path = await put("fix.flac", flac({ comments: ["TITLE=Wrong", "GENRE=Synth-pop", "MYFIELD=kept"], picture }));
     expect(tagsNeedCorrection(await readAudio(path), wanted)).toBe(true);
     await writeTags(path, wanted);
     const file = await readAudio(path);
@@ -157,12 +144,7 @@ describe("correcting tags", () => {
     const path = await put(
       "right.flac",
       flac({
-        comments: [
-          "TITLE=enjoy the silence!",
-          "ALBUM=Violator",
-          "ALBUMARTIST=Depeche Mode",
-          "TRACKNUMBER=6",
-        ],
+        comments: ["TITLE=enjoy the silence!", "ALBUM=Violator", "ALBUMARTIST=Depeche Mode", "TRACKNUMBER=6"],
       }),
     );
     const file = await readAudio(path);
@@ -186,9 +168,7 @@ describe("correcting tags", () => {
 
   test("the name of an unfinished import does not matter", async () => {
     const files = [flac(), mp3(), m4a()];
-    const paths = await Promise.all(
-      files.map(async (data, index) => put(`${String(index)}.x.cevarr-tmp-1`, data)),
-    );
+    const paths = await Promise.all(files.map(async (data, index) => put(`${String(index)}.x.cevarr-tmp-1`, data)));
     await Promise.all(paths.map(async (path) => writeTags(path, wanted)));
     const read = await Promise.all(paths.map(async (path) => readAudio(path)));
     expect(read.map((file) => file.tags.title)).toEqual(files.map(() => wanted.title));

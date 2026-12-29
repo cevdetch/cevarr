@@ -46,9 +46,7 @@ export function downloadSubjects(
   rows: Parameters<LibraryRepository["findDownloadSubjects"]>[0],
 ): ReadonlyMap<number, DownloadSubject> {
   const items = library.findDownloadSubjects(rows);
-  const places = library.findEpisodePlaces(
-    rows.flatMap(({ episodeId }) => (episodeId === null ? [] : [episodeId])),
-  );
+  const places = library.findEpisodePlaces(rows.flatMap(({ episodeId }) => (episodeId === null ? [] : [episodeId])));
   const subjects = new Map<number, DownloadSubject>();
   for (const { id, episodeId } of rows) {
     const item = items.get(id);

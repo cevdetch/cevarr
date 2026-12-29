@@ -151,10 +151,7 @@ export function artistRoutes(context: MusicDeps, service: MusicService): AnyElys
         return notFound();
       }
       const catalogue = music.listCatalogue(artist.id);
-      return showArtist(
-        artistPage({ artist, catalogue, choices: libraryChoices(context, "music") }),
-        artist.name,
-      );
+      return showArtist(artistPage({ artist, catalogue, choices: libraryChoices(context, "music") }), artist.name);
     })
     .post("/music/artists/:id", async ({ request, params }): Promise<Response> => {
       const form = await request.formData();

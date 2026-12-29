@@ -10,10 +10,7 @@ function ascii(value: string): Uint8Array {
 }
 
 function uint(value: number, bytes: number): number[] {
-  return Array.from(
-    { length: bytes },
-    (_, index) => Math.floor(value / 256 ** (bytes - 1 - index)) % 256,
-  );
+  return Array.from({ length: bytes }, (_, index) => Math.floor(value / 256 ** (bytes - 1 - index)) % 256);
 }
 
 function crc(data: readonly number[], width: 8 | 16, polynomial: number): number {
@@ -70,14 +67,7 @@ export function flac(options: FlacOptions = {}): Uint8Array {
       : [
           block(
             6,
-            join(
-              uint(3, 4),
-              uint(9, 4),
-              ascii("image/png"),
-              uint(0, 20),
-              uint(picture.length, 4),
-              picture,
-            ),
+            join(uint(3, 4), uint(9, 4), ascii("image/png"), uint(0, 20), uint(picture.length, 4), picture),
             true,
           ),
         ]),
@@ -117,10 +107,7 @@ export function mp3(options: Mp3Options = {}): Uint8Array {
     return join(ascii(id), size, [0, 0], body);
   });
   const tag = join(...tagged);
-  const head =
-    tagged.length === 0
-      ? new Uint8Array()
-      : join(ascii("ID3"), [version, 0, 0], syncsafe(tag.length), tag);
+  const head = tagged.length === 0 ? new Uint8Array() : join(ascii("ID3"), [version, 0, 0], syncsafe(tag.length), tag);
   return join(head, ...audio);
 }
 

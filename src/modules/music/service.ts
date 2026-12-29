@@ -44,10 +44,7 @@ export interface MusicService {
   /** Back to the edition Cevarr picks itself. */
   readonly unpinEdition: (itemId: number) => Promise<void>;
   /** With `record`, what the search came to is kept for the album page. */
-  readonly searchAlbum: (
-    itemId: number,
-    options?: { readonly record: boolean },
-  ) => Promise<SearchOutcome>;
+  readonly searchAlbum: (itemId: number, options?: { readonly record: boolean }) => Promise<SearchOutcome>;
   /** Albums that were added but whose tracks were never read. */
   readonly loadMissing: (limit: number) => Promise<number>;
   /** Resolves when nothing is being read in the background. */
@@ -98,10 +95,7 @@ export function createMusicService(context: MusicDeps): MusicService {
     }
   }
 
-  async function searchAlbum(
-    itemId: number,
-    options?: { readonly record: boolean },
-  ): Promise<SearchOutcome> {
+  async function searchAlbum(itemId: number, options?: { readonly record: boolean }): Promise<SearchOutcome> {
     const item = library.findItemById(itemId);
     const targets = item === null ? [] : grabDecision.wantedTargets(itemId);
     if (item === null || targets.length === 0) {
@@ -233,9 +227,7 @@ export function createMusicService(context: MusicDeps): MusicService {
     return added;
   }
 
-  async function addArtist(
-    input: Parameters<MusicService["addArtist"]>[0],
-  ): ReturnType<MusicService["addArtist"]> {
+  async function addArtist(input: Parameters<MusicService["addArtist"]>[0]): ReturnType<MusicService["addArtist"]> {
     const urgent = { urgent: true };
     const details = await musicbrainz().getArtist(input.providerId, urgent);
     const groups = await musicbrainz().listReleaseGroups(details.id, urgent);
@@ -254,9 +246,7 @@ export function createMusicService(context: MusicDeps): MusicService {
     music.saveCatalogue(artist.id, groups);
     const today = todayFor(context.settings);
     // The catalogue lists the newest first.
-    const albums = music
-      .listCatalogue(artist.id)
-      .filter((entry) => isStudioAlbum(entry) && isOut(entry, today));
+    const albums = music.listCatalogue(artist.id).filter((entry) => isStudioAlbum(entry) && isOut(entry, today));
     const count = { none: 0, latest: 1, albums: albums.length }[input.albums];
     const wanted = wantAlbums(
       artist.id,
@@ -293,9 +283,7 @@ export function createMusicService(context: MusicDeps): MusicService {
     }
     if (artist.follow === "new" && before.refreshedAt !== null) {
       // MusicBrainz also gains old records; only recent ones are new albums.
-      const since = new Date(new Date(before.refreshedAt).getTime() - RECENT_DAYS * DAY_MS)
-        .toISOString()
-        .slice(0, 10);
+      const since = new Date(new Date(before.refreshedAt).getTime() - RECENT_DAYS * DAY_MS).toISOString().slice(0, 10);
       wantAlbums(
         artistId,
         music

@@ -11,13 +11,7 @@ import {
   createSettingsService,
   runMigrations,
 } from "../../src/core";
-import type {
-  DownloadRepository,
-  ImportPipeline,
-  LibraryRepository,
-  Logger,
-  SettingsService,
-} from "../../src/core";
+import type { DownloadRepository, ImportPipeline, LibraryRepository, Logger, SettingsService } from "../../src/core";
 import type { PublishEvent } from "../../src/core/modules";
 import type {
   OpenSubtitlesClient,
@@ -115,11 +109,7 @@ export interface SubtitleLibrary extends TestDatabase {
   /** Imports a release for the item and returns the path of the library file. */
   readonly importVideo: (itemId: number, release?: string) => Promise<string>;
   /** Imports a folder holding these files and returns the folder. */
-  readonly importFolder: (
-    itemId: number,
-    release: string,
-    files: Readonly<Record<string, string>>,
-  ) => Promise<string>;
+  readonly importFolder: (itemId: number, release: string, files: Readonly<Record<string, string>>) => Promise<string>;
   readonly wishLanguages: (...languages: string[]) => void;
 }
 

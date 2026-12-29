@@ -29,11 +29,7 @@ function backupRow(backup: Backup, timezone: string): string {
             Download
           </a>
           <form method="post" action={`${base}/restore`}>
-            <button
-              type="submit"
-              class="button button--small"
-              aria-label={`Restore the backup of ${made}`}
-            >
+            <button type="submit" class="button button--small" aria-label={`Restore the backup of ${made}`}>
               Restore
             </button>
           </form>
@@ -68,8 +64,8 @@ function restoreCard(waitingSince: string | null, timezone: string): string {
       ) : (
         <div role="status">
           <p>
-            A backup waits to be restored, chosen{" "}
-            {escapeHtml(formatDateTime(waitingSince, timezone))}. Restart Cevarr to put it in place.
+            A backup waits to be restored, chosen {escapeHtml(formatDateTime(waitingSince, timezone))}. Restart Cevarr
+            to put it in place.
           </p>
           <form method="post" action="/settings/backups/cancel-restore" class="form mt-4">
             <div class="form__actions">
@@ -81,28 +77,16 @@ function restoreCard(waitingSince: string | null, timezone: string): string {
         </div>
       )}
       <p class={waitingSince === null ? "text-muted" : "text-muted mt-4"}>
-        Choose Restore at a backup in the list, or upload one. It is checked now and replaces
-        everything in Cevarr at the next start, the activated modules too. What you have until then
-        is kept as a backup. Afterwards you log in with the password from the restored backup.
+        Choose Restore at a backup in the list, or upload one. It is checked now and replaces everything in Cevarr at
+        the next start, the activated modules too. What you have until then is kept as a backup. Afterwards you log in
+        with the password from the restored backup.
       </p>
-      <form
-        method="post"
-        action="/settings/backups/upload"
-        enctype="multipart/form-data"
-        class="form mt-4"
-      >
+      <form method="post" action="/settings/backups/upload" enctype="multipart/form-data" class="form mt-4">
         <div class="form__field">
           <label class="form__label" for="backup-file">
             Backup file
           </label>
-          <input
-            class="form__control"
-            id="backup-file"
-            type="file"
-            name="backup"
-            accept=".db"
-            required
-          />
+          <input class="form__control" id="backup-file" type="file" name="backup" accept=".db" required />
         </div>
         <div class="form__actions">
           <button type="submit" class="button">
@@ -121,14 +105,13 @@ function backupsCard(entries: readonly Backup[], timezone: string): string {
         <h2 class="card__title">Backups</h2>
       </div>
       <p class="text-muted">
-        Cevarr makes a backup once a day, and one before an update or a restore changes the
-        database. It keeps the last {String(KEPT_BACKUPS)} of each kind in the <code>backups</code>{" "}
-        folder of its data folder. Media files are not in it.
+        Cevarr makes a backup once a day, and one before an update or a restore changes the database. It keeps the last{" "}
+        {String(KEPT_BACKUPS)} of each kind in the <code>backups</code> folder of its data folder. Media files are not
+        in it.
       </p>
       <p class="text-muted">
-        A backup holds your saved passwords and API keys in readable form, so keep it private. The
-        folder is on the same disk as the database: download a backup now and then and store it
-        somewhere else.
+        A backup holds your saved passwords and API keys in readable form, so keep it private. The folder is on the same
+        disk as the database: download a backup now and then and store it somewhere else.
       </p>
       <form method="post" action="/settings/backups" class="form mt-4">
         <div class="form__actions">

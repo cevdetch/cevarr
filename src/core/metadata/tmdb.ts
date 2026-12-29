@@ -78,9 +78,7 @@ interface CacheOptions {
   readonly now: () => number;
 }
 
-function getCached(
-  options: CacheOptions,
-): { readonly payload: unknown; readonly stale: boolean } | null {
+function getCached(options: CacheOptions): { readonly payload: unknown; readonly stale: boolean } | null {
   const key = cacheKey(options.endpoint, options.params);
   const row = options.db
     .query<{ payload: string; fetched_at: string }, [string]>(
@@ -209,13 +207,9 @@ function mapTitles(item: Record<string, unknown>): OriginalAndTitles {
 function mapMovieDetails(payload: unknown): MovieDetails {
   const item = isObject(payload) ? payload : {};
   const credits = isObject(item.credits) ? item.credits : {};
-  const productionCompanies = Array.isArray(credits.production_companies)
-    ? credits.production_companies
-    : [];
+  const productionCompanies = Array.isArray(credits.production_companies) ? credits.production_companies : [];
   const studio =
-    productionCompanies.length > 0 && isObject(productionCompanies[0])
-      ? stringValue(productionCompanies[0].name)
-      : "";
+    productionCompanies.length > 0 && isObject(productionCompanies[0]) ? stringValue(productionCompanies[0].name) : "";
   const releaseDate = optionalString(item.release_date);
   return {
     id: stringValue(item.id),
@@ -262,10 +256,7 @@ function isPlaceholder({ title, overview, episodeNumber }: EpisodeDetails): bool
   return title === "" || (overview === "" && title.includes(String(episodeNumber)));
 }
 
-function mergeEpisode(
-  english: EpisodeDetails,
-  translated: EpisodeDetails | undefined,
-): EpisodeDetails {
+function mergeEpisode(english: EpisodeDetails, translated: EpisodeDetails | undefined): EpisodeDetails {
   return translated === undefined
     ? english
     : {
@@ -290,11 +281,7 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
 
   // Background refresh for stale cache entries — fires once per stale entry
   // and ignores its result so the UI never blocks on it.
-  async function tmdbFetchAndCache(
-    url: string,
-    path: string,
-    params: readonly [string, string][],
-  ): Promise<void> {
+  async function tmdbFetchAndCache(url: string, path: string, params: readonly [string, string][]): Promise<void> {
     try {
       const response = await fetch(url, {
         headers: { Accept: "application/json", "Accept-Language": "en-US" },
@@ -466,9 +453,7 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
           ? payload.episodes.map((episode) => mapEpisode(episode, seasonNumber))
           : [];
       const byNumber = new Map(read(translated).map((entry) => [entry.episodeNumber, entry]));
-      return read(english).map((episode) =>
-        mergeEpisode(episode, byNumber.get(episode.episodeNumber)),
-      );
+      return read(english).map((episode) => mergeEpisode(episode, byNumber.get(episode.episodeNumber)));
     },
 
     getMovieExternalIds: async (id: string): Promise<MovieExternalIds> => {

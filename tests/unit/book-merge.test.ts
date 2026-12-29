@@ -58,11 +58,7 @@ describe("mergeWorks", () => {
   });
 
   test("leaves a typo, a picture edition and a translation alone", () => {
-    for (const title of [
-      "Kürt Mantolu Madonna",
-      "Resimli Kürk Mantolu Madonna",
-      "Madonna in a Fur Coat",
-    ]) {
+    for (const title of ["Kürt Mantolu Madonna", "Resimli Kürk Mantolu Madonna", "Madonna in a Fur Coat"]) {
       expect(named(ali, title).map((work) => work.kind)).toEqual(["work"]);
     }
   });
@@ -85,9 +81,7 @@ describe("mergeWorks", () => {
     expect(kinds.get("Harry Potter (series) 1-7")).toBe("box set");
     expect(kinds.get("Harry Potter Boxed Set")).toBe("box set");
     expect(kinds.get("J.K. Rowling Collection 3 Books Set")).toBe("box set");
-    expect(kinds.get("Harry Potter and the Chamber of Secrets (SparkNotes Literature Guide)")).toBe(
-      "study guide",
-    );
+    expect(kinds.get("Harry Potter and the Chamber of Secrets (SparkNotes Literature Guide)")).toBe("study guide");
     expect(kinds.get("Harry Potter and the Philosopher's Stone [1/2]")).toBe("part");
   });
 
@@ -95,9 +89,7 @@ describe("mergeWorks", () => {
     const [book] = named(rowling, "Fantastic Beasts and Where to Find Them");
 
     expect(book?.otherIds).toEqual(["OL40716312W"]);
-    expect(
-      named(rowling, "Fantastic Beasts and Where to Find Them. The Original Screenplay"),
-    ).toHaveLength(1);
+    expect(named(rowling, "Fantastic Beasts and Where to Find Them. The Original Screenplay")).toHaveLength(1);
   });
 
   test("merges a subtitle variant only when the title also stands alone", () => {

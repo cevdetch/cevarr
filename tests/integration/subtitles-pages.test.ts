@@ -63,10 +63,7 @@ function bootPages(): Pages {
     provider,
   });
   cleanups.push(service.stop);
-  const app = subtitlesRoutes(
-    { db: library.db, settings: library.settings } as unknown as ModuleContext,
-    service,
-  );
+  const app = subtitlesRoutes({ db: library.db, settings: library.settings } as unknown as ModuleContext, service);
   const send: Send = async (url, form) => app.handle(request(url, form));
   return { ...library, provider, service, send };
 }
@@ -151,8 +148,7 @@ describe("subtitle pages", () => {
     const itemId = pages.addMovie("Arrival");
     await pages.importVideo(itemId);
     const urls = ["/subtitles", `/subtitles/files/${String(videoOf(pages.db, itemId).id)}`];
-    const read = async (): Promise<string[]> =>
-      Promise.all(urls.map(async (url) => text(pages.send(url))));
+    const read = async (): Promise<string[]> => Promise.all(urls.map(async (url) => text(pages.send(url))));
     const credit = 'href="https://opensubtitles.com"';
 
     const signedIn = await read();
@@ -388,9 +384,7 @@ async function bootApp(modules = ["tv", "movies", "subtitles"]): Promise<Admin> 
   const passphrase = "correct-horse";
   await createAuthService().createAdmin(db, "cevdet", passphrase);
 
-  const login = await app.app.handle(
-    request("/login", { username: "cevdet", password: passphrase }),
-  );
+  const login = await app.app.handle(request("/login", { username: "cevdet", password: passphrase }));
   const cookie = login.headers
     .getSetCookie()
     .map((value) => value.split(";")[0] ?? "")
@@ -420,9 +414,7 @@ describe("page wording and layout", () => {
     await pages.service.runSearch();
     pages.db.query("DELETE FROM subtitle_searches WHERE language = 'de'").run();
     pages.db
-      .query(
-        "INSERT INTO subtitle_searches (media_file_id, language, variant) VALUES (?, 'de', 'normal')",
-      )
+      .query("INSERT INTO subtitle_searches (media_file_id, language, variant) VALUES (?, 'de', 'normal')")
       .run(videoOf(pages.db, itemId).id);
     const ready = await text(pages.send("/subtitles"));
     pages.provider.status = { status: "notConfigured", remaining: null };
@@ -538,8 +530,8 @@ describe("the trail above the pages below subtitles", () => {
     const { id } = videoOf(pages.db, itemId);
 
     const below = await Promise.all(
-      ["/subtitles/history", "/subtitles/settings", `/subtitles/files/${String(id)}`].map(
-        async (address) => text(pages.send(address)),
+      ["/subtitles/history", "/subtitles/settings", `/subtitles/files/${String(id)}`].map(async (address) =>
+        text(pages.send(address)),
       ),
     );
     const overview = await text(pages.send("/subtitles"));

@@ -44,15 +44,11 @@ export function createMediaServers(options: {
 
   /** Without the files of modules the server does not show. */
   function concerning(serverId: string, paths: readonly string[]): readonly string[] {
-    const shown = LIBRARY_MODULES.filter((module) =>
-      showsModules(serverId, [owningModule(module)]),
-    );
+    const shown = LIBRARY_MODULES.filter((module) => showsModules(serverId, [owningModule(module)]));
     const others = foldersOf(LIBRARY_MODULES.filter((module) => !shown.includes(module)));
     const own = foldersOf(shown);
     return paths.filter(
-      (path) =>
-        own.some((folder) => isBelow(folder, path)) ||
-        !others.some((folder) => isBelow(folder, path)),
+      (path) => own.some((folder) => isBelow(folder, path)) || !others.some((folder) => isBelow(folder, path)),
     );
   }
 

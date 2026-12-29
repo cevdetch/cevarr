@@ -37,9 +37,7 @@ export function show(
     settings,
     ...(crumb === undefined ? {} : { crumb }),
   });
-  return status === undefined
-    ? response
-    : new Response(response.body, { status, headers: response.headers });
+  return status === undefined ? response : new Response(response.body, { status, headers: response.headers });
 }
 
 export function bookNotFound({ settings }: BooksDeps): Response {
@@ -72,15 +70,10 @@ export function sourceFailed(
 }
 
 /** What each format can be given, and what a submitted form chose. */
-export function formatFields(
-  context: BooksDeps,
-  format: BookFormat,
-  form?: SubmittedForm,
-): FormatFields {
+export function formatFields(context: BooksDeps, format: BookFormat, form?: SubmittedForm): FormatFields {
   const module = MODULE_OF[format];
   const choices = libraryChoices(context, module);
-  const asked = (name: string): string | null =>
-    form === undefined ? null : formValue(form, `${format}${name}`);
+  const asked = (name: string): string | null => (form === undefined ? null : formValue(form, `${format}${name}`));
   return {
     format,
     ...choices,
@@ -98,11 +91,7 @@ export function chosenFormats(form: SubmittedForm): ReadonlySet<BookFormat> {
   return new Set(FORMATS.filter((format) => asked.has(format)));
 }
 
-export function formatChoice(
-  context: BooksDeps,
-  format: BookFormat,
-  form: SubmittedForm,
-): FormatChoice {
+export function formatChoice(context: BooksDeps, format: BookFormat, form: SubmittedForm): FormatChoice {
   const { profileId, folderId } = formatFields(context, format, form);
   return { format, qualityProfileId: profileId, rootFolderId: folderId };
 }

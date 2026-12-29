@@ -64,8 +64,7 @@ export async function collectAudio(path: string): Promise<CollectedAudio> {
   const found = await listed(path);
   const sorted = found.toSorted(
     (left, right) =>
-      order.compare(left.relativePath, right.relativePath) ||
-      (left.relativePath < right.relativePath ? -1 : 1),
+      order.compare(left.relativePath, right.relativePath) || (left.relativePath < right.relativePath ? -1 : 1),
   );
   return {
     files: sorted.filter((file) => AUDIO_NAME.test(file.name)),

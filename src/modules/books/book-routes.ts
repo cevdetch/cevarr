@@ -16,15 +16,7 @@ import { bookPage, languagePage } from "./book-views";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { AddedFormat } from "./book-views";
 import { MODULE_OF } from "./library";
-import {
-  added,
-  bookNotFound,
-  BOOKS_CRUMB,
-  formatChoice,
-  formatFields,
-  show,
-  sourceFailed,
-} from "./shared";
+import { added, bookNotFound, BOOKS_CRUMB, formatChoice, formatFields, show, sourceFailed } from "./shared";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { BookRoutesDeps, SubmittedForm } from "./shared";
 import { defaultLanguage } from "./settings";
@@ -45,9 +37,7 @@ function addedFormats({ context, service }: BookRoutesDeps, book: BookRow): read
     if (item === null) {
       return [];
     }
-    const folder = library
-      .findRootFolders(MODULE_OF[format])
-      .find((row) => row.id === item.rootFolderId);
+    const folder = library.findRootFolders(MODULE_OF[format]).find((row) => row.id === item.rootFolderId);
     return [
       {
         format,
@@ -72,8 +62,8 @@ function bookResponse(deps: BookRoutesDeps, book: BookRow): Response {
   const body = bookPage({
     book,
     added: had,
-    missing: FORMATS.filter((format) => had.every((entry) => entry.format !== format)).map(
-      (format) => formatFields(context, format),
+    missing: FORMATS.filter((format) => had.every((entry) => entry.format !== format)).map((format) =>
+      formatFields(context, format),
     ),
     refreshable: book.provider === BOOK_SOURCE,
     clients,
@@ -89,8 +79,8 @@ function languageResponse(
   { answer, error }: { readonly answer: LanguageAnswer | null; readonly error: string | null },
 ): Response {
   // One title per language, the first being the most common one.
-  const titles = [...Map.groupBy(book.titles, ({ language }) => language).values()].flatMap(
-    (group) => group.slice(0, 1),
+  const titles = [...Map.groupBy(book.titles, ({ language }) => language).values()].flatMap((group) =>
+    group.slice(0, 1),
   );
   const body = languagePage(book, {
     language: {
@@ -114,11 +104,7 @@ function changeLanguage(deps: BookRoutesDeps, book: BookRow, form: SubmittedForm
   const result =
     answer.language === ""
       ? ({ ok: false, reason: "Choose a language." } as const)
-      : deps.service.setLanguage(
-          book.id,
-          answer.language,
-          answer.selected === OTHER_LANGUAGE ? answer.title : "",
-        );
+      : deps.service.setLanguage(book.id, answer.language, answer.selected === OTHER_LANGUAGE ? answer.title : "");
   if (!result.ok) {
     return languageResponse(deps, book, { answer, error: result.reason });
   }
@@ -155,9 +141,7 @@ export function bookRoutes(deps: BookRoutesDeps): AnyElysia {
     })
     .get("/books/:id/language", ({ params }): Response => {
       const book = find(params.id);
-      return book === null
-        ? bookNotFound(context)
-        : languageResponse(deps, book, { answer: null, error: null });
+      return book === null ? bookNotFound(context) : languageResponse(deps, book, { answer: null, error: null });
     })
     .post("/books/:id/language", async ({ params, request }): Promise<Response> => {
       const form = await request.formData();

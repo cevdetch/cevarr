@@ -2,12 +2,7 @@ import type { DownloadChange } from "./service";
 import type { DownloadRepository, DownloadRow } from "./types";
 
 /** Statuses of a download that the client has to have. */
-export const NEEDS_TORRENT: ReadonlySet<string> = new Set([
-  "grabbed",
-  "downloading",
-  "paused",
-  "completed",
-]);
+export const NEEDS_TORRENT: ReadonlySet<string> = new Set(["grabbed", "downloading", "paused", "completed"]);
 
 /** A torrent that another download of the same hash already stands for. */
 export function isTaken(row: { readonly status: string } | null): boolean {
@@ -60,9 +55,7 @@ export function undoRefusal(
   if (action === "removed") {
     // Back in the queue already, as this download or as a newer one of the same torrent.
     const newest = downloads.findDownloadByClientId(download.clientId);
-    return download.status !== "deleted" || (newest?.id !== download.id && isTaken(newest))
-      ? taken
-      : null;
+    return download.status !== "deleted" || (newest?.id !== download.id && isTaken(newest)) ? taken : null;
   }
   if (action === "paused" && previousStatus === "paused") {
     return { result: "changed", message: `${title} was already paused; it stays paused.` };

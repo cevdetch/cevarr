@@ -138,9 +138,7 @@ function boot(module: LibraryModule, feed: readonly Release[] = []): Harness {
     tvdb: undefined,
   });
   const scope =
-    module === "tv"
-      ? seriesSearchScope(library, (itemId) => tv.getSeriesDetail(itemId, "2026-06-15"))
-      : undefined;
+    module === "tv" ? seriesSearchScope(library, (itemId) => tv.getSeriesDetail(itemId, "2026-06-15")) : undefined;
   const app = itemPages(context, module, { scope });
   const { itemType } = libraryFor(module);
 
@@ -221,10 +219,7 @@ function addSeries(harness: Harness): {
     Number(db.query(sql).run(...values).lastInsertRowid);
   insert("INSERT INTO series (item_id, network, status) VALUES (?, '', '')", [itemId]);
   const season = (number: number): number =>
-    insert(
-      "INSERT INTO seasons (series_id, season_number, title, monitored) VALUES (?, ?, 'S', 1)",
-      [itemId, number],
-    );
+    insert("INSERT INTO seasons (series_id, season_number, title, monitored) VALUES (?, ?, 'S', 1)", [itemId, number]);
   const episode = (seasonId: number, number: number): number =>
     insert(
       "INSERT INTO episodes (series_id, season_id, episode_number, title, air_date, monitored) VALUES (?, ?, ?, 'E', '2020-01-01', 1)",
@@ -276,11 +271,7 @@ describe("grab anyway on the search page", () => {
   });
 
   test("shows the grabs it cannot make as disabled, with the reason", async () => {
-    const harness = boot("movies", [
-      release("One.2020"),
-      release("One.2020.1080p.WEB-DL"),
-      release("Two.2020"),
-    ]);
+    const harness = boot("movies", [release("One.2020"), release("One.2020.1080p.WEB-DL"), release("Two.2020")]);
     const itemId = harness.add("One");
     harness.db.query("UPDATE download_clients SET enabled = 0").run();
 
@@ -378,9 +369,7 @@ describe("grab anyway on the search page", () => {
     expect(rowOf(html, "One.2020")).not.toContain("<form");
     expect([confirm.status, twice.status]).toEqual([303, 303]);
     for (const response of [confirm, twice]) {
-      expect(decodeURIComponent(response.headers.get("set-cookie") ?? "")).toContain(
-        "is already in the queue",
-      );
+      expect(decodeURIComponent(response.headers.get("set-cookie") ?? "")).toContain("is already in the queue");
     }
     expect(harness.grabbed()).toHaveLength(1);
   });
@@ -398,23 +387,11 @@ describe("grab anyway on the search page", () => {
     const { itemId, season, episode } = addSeries(harness);
     const offered = async (query: string): Promise<string[]> => {
       const html = await harness.get(`/tv/${String(itemId)}/search?query=show${query}`);
-      return feed
-        .map((entry) => entry.title)
-        .filter((title) => rowOf(html, title).includes("/tv/grab/anyway"));
+      return feed.map((entry) => entry.title).filter((title) => rowOf(html, title).includes("/tv/grab/anyway"));
     };
 
-    expect(await offered("")).toEqual([
-      "Show.S01E01",
-      "Show.S01E02",
-      "Show.S02E01",
-      "Show.S01",
-      "Show Season 2",
-    ]);
-    expect(await offered(`&season=${String(season)}`)).toEqual([
-      "Show.S01E01",
-      "Show.S01E02",
-      "Show.S01",
-    ]);
+    expect(await offered("")).toEqual(["Show.S01E01", "Show.S01E02", "Show.S02E01", "Show.S01", "Show Season 2"]);
+    expect(await offered(`&season=${String(season)}`)).toEqual(["Show.S01E01", "Show.S01E02", "Show.S01"]);
     expect(await offered(`&episode=${String(episode)}`)).toEqual(["Show.S01E01", "Show.S01"]);
 
     const refused = await harness.post("/tv/grab", {
@@ -429,10 +406,7 @@ describe("grab anyway on the search page", () => {
   });
 
   test("tells an album from another one", async () => {
-    const harness = boot("music", [
-      release("Depeche Mode - Violator (1990)"),
-      release("Depeche Mode - Ultra (1997)"),
-    ]);
+    const harness = boot("music", [release("Depeche Mode - Violator (1990)"), release("Depeche Mode - Ultra (1997)")]);
     const itemId = seedAlbum(harness.db, "Violator");
 
     const html = await harness.get(`/music/${String(itemId)}/search?query=violator`);
@@ -488,12 +462,8 @@ describe("arriving on manual search", () => {
     const searched = await harness.post("/movies/grab", { ...fields, query: "own words" });
 
     expect(refused.status).toBe(409);
-    expect(await refused.text()).toContain(
-      `href="/movies/${String(itemId)}/search?query=One+%26+%22Two%22+2020"`,
-    );
-    expect(await searched.text()).toContain(
-      `href="/movies/${String(itemId)}/search?query=own+words"`,
-    );
+    expect(await refused.text()).toContain(`href="/movies/${String(itemId)}/search?query=One+%26+%22Two%22+2020"`);
+    expect(await searched.text()).toContain(`href="/movies/${String(itemId)}/search?query=own+words"`);
     expect(harness.asked).toEqual([]);
   });
 });
@@ -506,8 +476,7 @@ describe("above the results", () => {
     const html = await harness.get(`/movies/${String(itemId)}/search?query=one`);
     const bare = await harness.get(`/movies/${String(itemId)}/search`);
 
-    const fold =
-      /<details[^>]*data-release-options[^>]*>.*?data-release-count/su.exec(html)?.[0] ?? "";
+    const fold = /<details[^>]*data-release-options[^>]*>.*?data-release-count/su.exec(html)?.[0] ?? "";
     expect(fold).not.toMatch(/<details[^>]*\sopen/u);
     expect(fold).toContain("quality profile");
     expect(fold).toContain("data-release-text");
@@ -620,9 +589,7 @@ describe("the Grab form of a result", () => {
     const harness = boot("movies", [release("One.2020.1080p.WEB-DL")]);
     const itemId = harness.add("One");
     const words = 'one "<2020>" & more';
-    const page = await harness.get(
-      `/movies/${String(itemId)}/search?query=${encodeURIComponent(words)}`,
-    );
+    const page = await harness.get(`/movies/${String(itemId)}/search?query=${encodeURIComponent(words)}`);
     harness.db.run("UPDATE download_clients SET enabled = 0");
 
     const response = await harness.post("/movies/grab", fieldsOf(page, "/movies/grab"));
@@ -792,9 +759,7 @@ describe("a search opened from Wanted", () => {
 
     expect(html).toContain('name="return"');
     expect(html).toContain(`search?${ENCODED}&amp;query=one"`);
-    expect(grabbed.headers.get("location")).toBe(
-      `/movies/${String(itemId)}/search?${ENCODED}&words=one`,
-    );
+    expect(grabbed.headers.get("location")).toBe(`/movies/${String(itemId)}/search?${ENCODED}&words=one`);
   });
 
   test("keeps the way back when a grab fails", async () => {
@@ -864,9 +829,7 @@ describe("confirming a grab against the profile", () => {
     const harness = boot("tv");
     const { itemId, season, episode } = addSeries(harness);
     const later = harness.db
-      .query<{ id: number; season_id: number }, []>(
-        "SELECT id, season_id FROM episodes ORDER BY id DESC LIMIT 1",
-      )
+      .query<{ id: number; season_id: number }, []>("SELECT id, season_id FROM episodes ORDER BY id DESC LIMIT 1")
       .get();
     const warned = async (scope: Record<string, number>, title: string): Promise<boolean> => {
       const field = Object.entries(scope).map(([name, id]) => [name, String(id)]);
@@ -970,9 +933,7 @@ describe("confirming a grab against the profile", () => {
   });
 
   test("carries what the results show to the question", async () => {
-    const harness = boot("movies", [
-      { ...release("One.2020"), publishDate: "2026-01-02T03:04:05Z" },
-    ]);
+    const harness = boot("movies", [{ ...release("One.2020"), publishDate: "2026-01-02T03:04:05Z" }]);
     const itemId = harness.add("One");
 
     const html = await harness.get(`/movies/${String(itemId)}/search?query=one`);
@@ -1154,9 +1115,7 @@ describe("grabbing a release that is worse than the file on disk", () => {
       link: LINK,
     };
 
-    const search = await harness.get(
-      `/tv/${String(itemId)}/search?episode=${String(episode)}&query=show`,
-    );
+    const search = await harness.get(`/tv/${String(itemId)}/search?episode=${String(episode)}&query=show`);
     const asked = await harness.post("/tv/grab", fields);
 
     const row = rowOf(search, episodeTitle);
@@ -1201,9 +1160,7 @@ describe("the trail above a page below a title", () => {
     const itemId = harness.add("<Heat>");
     const base = `/movies/${String(itemId)}`;
 
-    const pages = await Promise.all(
-      ["edit", "delete", "search"].map(async (page) => harness.get(`${base}/${page}`)),
-    );
+    const pages = await Promise.all(["edit", "delete", "search"].map(async (page) => harness.get(`${base}/${page}`)));
     for (const html of pages) {
       expect(breadcrumbs(html)).toEqual([
         ["/movies", "Movies"],
@@ -1231,18 +1188,9 @@ describe("the trail above a page below a title", () => {
     });
     const question = await asked.text();
 
-    expect(breadcrumbs(search).map(([, label]) => label)).toEqual([
-      "TV",
-      "Show (2020)",
-      "Season 1",
-    ]);
+    expect(breadcrumbs(search).map(([, label]) => label)).toEqual(["TV", "Show (2020)", "Season 1"]);
     expect(breadcrumbs(search)[2]).toEqual(seasonLink as [string, string]);
-    expect(breadcrumbs(question).map(([, label]) => label)).toEqual([
-      "TV",
-      "Show (2020)",
-      "Season 1",
-      "Manual search",
-    ]);
+    expect(breadcrumbs(question).map(([, label]) => label)).toEqual(["TV", "Show (2020)", "Season 1", "Manual search"]);
     expect(breadcrumbs(question)[3]?.[0]).toStartWith(`${base}/search?season=${String(season)}`);
   });
 });
