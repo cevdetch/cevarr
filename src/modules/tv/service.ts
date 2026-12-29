@@ -130,6 +130,7 @@ export interface TvService {
         readonly absoluteNumber: number | null;
         readonly title: string;
         readonly airDate: string | null;
+        readonly runtime?: number | null;
         readonly overview: string;
         readonly stillPath: string;
         readonly monitored: boolean;
@@ -179,6 +180,7 @@ export interface TvService {
         readonly absoluteNumber: number | null;
         readonly title: string;
         readonly airDate: string | null;
+        readonly runtime?: number | null;
         readonly overview: string;
         readonly stillPath: string;
         readonly monitored: boolean;
@@ -221,6 +223,7 @@ export function createTvService(context: TvDeps): TvService {
         readonly absoluteNumber: number | null;
         readonly title: string;
         readonly airDate: string | null;
+        readonly runtime?: number | null;
         readonly overview: string;
         readonly stillPath: string;
         readonly monitored: boolean;
@@ -277,6 +280,7 @@ export function createTvService(context: TvDeps): TvService {
             absoluteNumber: episode.absoluteNumber,
             title: episode.title,
             airDate: episode.airDate,
+            runtime: episode.runtime,
             overview: episode.overview,
             stillPath: episode.stillPath ?? "",
             monitored: true,
@@ -483,6 +487,7 @@ export function createTvService(context: TvDeps): TvService {
         readonly absoluteNumber: number | null;
         readonly title: string;
         readonly airDate: string | null;
+        readonly runtime?: number | null;
         readonly overview: string;
         readonly stillPath: string;
         readonly monitored: boolean;
@@ -540,6 +545,7 @@ export function createTvService(context: TvDeps): TvService {
           absoluteNumber: episode.absoluteNumber,
           title: episode.title,
           airDate: episode.airDate,
+          runtime: episode.runtime ?? null,
           overview: episode.overview,
           stillPath: episode.stillPath,
           monitored: episode.monitored,

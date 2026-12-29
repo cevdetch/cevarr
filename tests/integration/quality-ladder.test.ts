@@ -604,3 +604,54 @@ describe("the quality profile editor page", () => {
     expect(rule?.groups?.body).toContain("scroll-padding-top: calc(var(--topbar-height)");
   });
 });
+
+/** The form with the sizes of its first quality typed in. */
+function sizes(fields: Fields, smallest: string, largest: string): Fields {
+  const first = (name: string): number => fields.findIndex(([key]) => key === name);
+  return fields
+    .with(first("smallestSize"), ["smallestSize", smallest])
+    .with(first("largestSize"), ["largestSize", largest]);
+}
+
+describe("the size limits of a quality profile", () => {
+  test("are stored with their quality, move with it and can be emptied", async () => {
+    const app = boot();
+    const { id, name } = app.profile("TV Standard");
+    const [first = "", second = ""] = names(app.profile(name));
+    const opened = formFields(await app.open(id));
+    await app.save(id, sizes(opened, "0.5", "4"));
+    expect(app.profile(name).sizeLimits.slice(0, 2)).toEqual([
+      { smallest: 0.5, largest: 4 },
+      { smallest: null, largest: null },
+    ]);
+
+    const { text } = await press(app, id, `down:${first}`);
+    await app.save(id, formFields(text));
+    expect(names(app.profile(name)).slice(0, 2)).toEqual([second, first]);
+    expect(app.profile(name).sizeLimits[1]).toEqual({ smallest: 0.5, largest: 4 });
+
+    const back = await press(app, id, `up:${first}`);
+    await app.save(id, sizes(formFields(back.text), "", "0"));
+    expect(app.profile(name).sizeLimits[0]).toEqual({ smallest: null, largest: null });
+  });
+
+  test.each([
+    ["5", "4", "is above its largest"],
+    ["much", "", "as numbers"],
+    ["-1", "", "as numbers"],
+  ])("refuses from %p to %p", async (smallest, largest, message) => {
+    const app = boot();
+    const { id } = app.profile("TV Standard");
+    const before = app.stored(id);
+    const opened = formFields(await app.open(id));
+    const { status, text } = await app.save(id, sizes(opened, smallest, largest));
+    expect(status).toBe(400);
+    expect(text).toContain(message);
+    expect(app.stored(id)).toEqual(before);
+  });
+
+  test("are offered only where the length is known", async () => {
+    const app = boot();
+    expect(await app.open(app.profile("Lossless").id)).not.toContain("smallestSize");
+  });
+});

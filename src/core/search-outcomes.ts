@@ -1,3 +1,4 @@
+import { commonReason } from "./releases/common-reason";
 import type { Database } from "bun:sqlite";
 import type { Release } from "./indexers/types";
 import type { LibraryModule } from "./libraries";
@@ -67,18 +68,11 @@ interface Tally {
 function tally(ranked: readonly RankedRelease[], held: GrabPlan["held"], releases: readonly Release[]): Tally {
   const among = new Set(releases);
   const rejected = ranked.filter((entry) => !entry.accepted && among.has(entry.release));
-  const reasons = new Map<string, number>();
-  for (const { reason } of rejected) {
-    if (reason !== null) {
-      reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
-    }
-  }
-  const [common] = [...reasons].toSorted(([, left], [, right]) => right - left);
   const delays = held.filter((entry) => among.has(entry.release)).map((entry) => entry.delayMinutes);
   return {
     found: releases.length,
     rejected: rejected.length,
-    reason: common?.[0] ?? null,
+    reason: commonReason(rejected.map(({ reason }) => reason)),
     delayMinutes: delays.length === 0 ? null : Math.max(...delays),
   };
 }

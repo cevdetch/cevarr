@@ -12,6 +12,7 @@ import type {
   QualityProfileFormatScore,
   UpdateQualityProfileInput,
 } from "./types";
+import { normalizeSizeLimits } from "./size-limits";
 import { isLibraryModule } from "../libraries";
 import type { LibraryModule } from "../libraries";
 
@@ -25,6 +26,7 @@ interface QualityProfileDbRow {
   readonly languages: string;
   readonly cutoff: number;
   readonly quality_delays?: string;
+  readonly size_limits: string;
   readonly created_at: string;
 }
 
@@ -143,6 +145,7 @@ function mapRow(row: QualityProfileDbRow, formatScores: readonly QualityProfileF
     languages: parseJsonArray(row.languages),
     cutoff: row.cutoff,
     qualityDelays: parseDelays(row.quality_delays, qualities.length),
+    sizeLimits: normalizeSizeLimits(JSON.parse(row.size_limits), qualities.length),
     createdAt: row.created_at,
     formatScores,
   };
@@ -215,8 +218,8 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
       const now = new Date().toISOString();
       const result = db
         .prepare(
-          `INSERT INTO quality_profiles (name, media_type, qualities, codec_preference, hdr_preference, languages, cutoff, quality_delays, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO quality_profiles (name, media_type, qualities, codec_preference, hdr_preference, languages, cutoff, quality_delays, size_limits, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           input.name,
@@ -227,6 +230,7 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
           JSON.stringify(input.languages),
           input.cutoff,
           JSON.stringify(normalizeDelays(input.qualityDelays, input.qualities.length)),
+          JSON.stringify(input.sizeLimits ?? []),
           now,
         );
       const row = db
@@ -297,6 +301,11 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
         const ladder = input.qualities ?? existing.qualities;
         fields.push("quality_delays = ?");
         values.push(JSON.stringify(normalizeDelays(input.qualityDelays, ladder.length)));
+      }
+
+      if (input.sizeLimits !== undefined) {
+        fields.push("size_limits = ?");
+        values.push(JSON.stringify(input.sizeLimits));
       }
 
       if (fields.length === 0) {

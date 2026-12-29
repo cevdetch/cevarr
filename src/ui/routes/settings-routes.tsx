@@ -1,5 +1,6 @@
 /* eslint-disable import/max-dependencies -- settings routes compose the core services */
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
+import { isDeepStrictEqual } from "node:util";
 import type { TrustedProxies } from "../../core/auth/client-address";
 import type { DownloadService } from "../../core/downloads/service";
 import type { AnyElysia, Elysia } from "elysia";
@@ -43,7 +44,7 @@ import type { JobsBridge, SectionId } from "./settings";
 import { readAudioLanguages } from "./audio-languages";
 import { readVideoPreferences } from "./video-preferences";
 import { profileEditor } from "./profile-editor";
-import { ladderValues, moveQuality, readLadder, storedLadder } from "./quality-ladder";
+import { ladderValues, moveQuality, readLadder, sizeProblem, storedLadder } from "./quality-ladder";
 import { unmonitorTargets } from "../unmonitor-wanted";
 import { errorPage, formValue, page } from "./responses";
 import { categoryField, isLibraryModule, LIBRARY_MODULES, libraryFor, NAV_ORDER_MODULES } from "../../core/libraries";
@@ -259,13 +260,13 @@ function submitProfile(
   const name = draft.name.trim();
   const errors = {
     name: name === "" ? "Enter a name." : undefined,
-    list: read.problem ?? (read.ladder.rungs.length === 0 ? "Add at least one quality." : undefined),
+    list: read.problem ?? (read.ladder.rungs.length === 0 ? "Add at least one quality." : sizeProblem(read.ladder)),
     cutoff: read.ladder.cutoff === "" ? cutoffGone : undefined,
   };
   if (Object.values(errors).some((error) => error !== undefined)) {
     return editor(400, { draft, errors });
   }
-  const { qualityDelays, ...values } = ladderValues(read.ladder, profile);
+  const { qualityDelays, sizeLimits, ...values } = ladderValues(read.ladder, profile);
   // Unchanged delays are left as stored, which may be shorter than the list.
   const sameDelays =
     qualityDelays.length === profile.qualityDelays.length &&
@@ -274,6 +275,7 @@ function submitProfile(
     name,
     ...values,
     ...(sameDelays ? {} : { qualityDelays }),
+    ...(isDeepStrictEqual(sizeLimits, profile.sizeLimits) ? {} : { sizeLimits }),
     languages: draft.languages,
     ...draft.preferences,
   });

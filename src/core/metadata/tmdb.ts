@@ -151,6 +151,7 @@ function mapEpisode(episode: unknown, seasonNumber: number): EpisodeDetails {
     absoluteNumber: null,
     title: stringValue(item.name),
     airDate: optionalString(item.air_date),
+    runtime: optionalNumber(item.runtime),
     overview: stringValue(item.overview),
     stillPath: optionalString(item.still_path) ?? "",
   };

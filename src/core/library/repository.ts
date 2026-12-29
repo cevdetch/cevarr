@@ -60,6 +60,8 @@ export interface EpisodeRow {
   readonly absoluteNumber: number | null;
   readonly title: string;
   readonly airDate: string | null;
+  /** In minutes, null when unknown. */
+  readonly runtime: number | null;
   readonly overview: string;
   readonly stillPath: string;
   readonly monitored: boolean;
@@ -166,6 +168,8 @@ export interface SeriesEpisodeInput {
   readonly absoluteNumber: number | null;
   readonly title: string;
   readonly airDate: string | null;
+  /** In minutes; a known one is kept when absent or null. */
+  readonly runtime?: number | null;
   readonly overview: string;
   readonly stillPath: string;
   readonly monitored: boolean;
@@ -201,6 +205,8 @@ export interface LibraryRepository {
   readonly updateItemMonitor: (itemId: number, monitor: boolean) => void;
   readonly updateItemRootFolder: (itemId: number, rootFolderId: number | null) => void;
   readonly upsertMovie: (itemId: number, movie: MovieRow) => void;
+  /** Minutes of a movie, null when unknown. */
+  readonly findMovieRuntime: (itemId: number) => number | null;
   readonly upsertSeries: (
     itemId: number,
     series: SeriesRow & { readonly seasons: readonly SeriesSeasonInput[] },
@@ -397,6 +403,13 @@ export function createLibraryRepository(db: Database): LibraryRepository {
       ).run(itemId, movie.runtime ?? null, movie.releaseDate ?? null, movie.studio, movie.certification);
     },
 
+    findMovieRuntime(itemId: number): number | null {
+      const row = db
+        .query<{ runtime: number | null }, [number]>("SELECT runtime FROM movies WHERE item_id = ?")
+        .get(itemId);
+      return row?.runtime ?? null;
+    },
+
     upsertSeries(itemId: number, series: SeriesRow & { readonly seasons: readonly SeriesSeasonInput[] }): void {
       db.prepare(
         `INSERT INTO series (item_id, network, first_air_date, status, tvdb_id)
@@ -429,12 +442,13 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         }
         for (const episode of season.episodes) {
           db.prepare(
-            `INSERT INTO episodes (series_id, season_id, episode_number, absolute_number, title, air_date, overview, still_path, monitored, tvdb_season_number, tvdb_episode_number, tvdb_episode_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `INSERT INTO episodes (series_id, season_id, episode_number, absolute_number, title, air_date, runtime, overview, still_path, monitored, tvdb_season_number, tvdb_episode_number, tvdb_episode_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(season_id, episode_number) DO UPDATE SET
                absolute_number = excluded.absolute_number,
                title = excluded.title,
                air_date = excluded.air_date,
+               runtime = COALESCE(excluded.runtime, runtime),
                overview = excluded.overview,
                still_path = excluded.still_path,
                tvdb_season_number = COALESCE(excluded.tvdb_season_number, tvdb_season_number),
@@ -447,6 +461,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
             episode.absoluteNumber ?? null,
             episode.title,
             episode.airDate ?? null,
+            episode.runtime ?? null,
             episode.overview,
             episode.stillPath,
             episode.monitored && (seasonRow.monitored !== 0 || !season.monitored) ? 1 : 0,
@@ -637,7 +652,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         .query<EpisodeRow, [number]>(
           `SELECT e.id, e.series_id AS seriesId, e.season_id AS seasonId,
                   e.episode_number AS episodeNumber, e.absolute_number AS absoluteNumber,
-                  e.title, e.air_date AS airDate, e.overview, e.still_path AS stillPath,
+                  e.title, e.air_date AS airDate, e.runtime, e.overview, e.still_path AS stillPath,
                   e.monitored AS monitored,
                   e.tvdb_season_number AS tvdbSeasonNumber,
                   e.tvdb_episode_number AS tvdbEpisodeNumber,
@@ -653,6 +668,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         absoluteNumber: row.absoluteNumber,
         title: row.title,
         airDate: row.airDate,
+        runtime: row.runtime,
         overview: row.overview,
         stillPath: row.stillPath,
         monitored: Number(row.monitored) !== 0,

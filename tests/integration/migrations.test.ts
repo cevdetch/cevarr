@@ -81,14 +81,15 @@ describe("runMigrations", () => {
       "core:24:book_quality_profiles",
       "core:25:book_work_titles",
       "core:26:drop_opensubtitles_key",
+      "core:27:size_limits",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(26);
+    expect(firstRun).toHaveLength(27);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(26);
+    expect(migrationCount(db)).toBe(27);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);
@@ -156,7 +157,7 @@ describe("runMigrations", () => {
 
     runMigrations(db, migrations);
 
-    expect(queries.map((sql) => read(sql))).toEqual(before);
+    expect(queries.map((sql) => read(sql))).toMatchObject(before);
     expect(read("PRAGMA foreign_key_check")).toEqual([]);
     expect(() => db.run("UPDATE items SET quality_profile_id = 999")).toThrow();
   });

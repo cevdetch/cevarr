@@ -21,6 +21,7 @@ import { defaultProfileFor, effectiveDelayMinutes } from "./quality";
 import { rankReleases, REASON_BELOW_CUTOFF, REASON_NO_QUALITY } from "./ranking";
 import { REASON_NO_FORMAT } from "./books/match";
 import type { ReleasesRepository } from "./repository";
+import { hasSizeLimit, minutesAired } from "./size-limits";
 import type { QualityProfile, RankedRelease } from "./types";
 import { createWanted, improves, isByEpisode, loadSeries } from "./wanted";
 import type { GrabTarget, Series } from "./wanted";
@@ -271,13 +272,29 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     return new Set(releases.listBlocklist().map((row) => row.release_title));
   }
 
+  /** How long what a release of the item holds plays; nothing is read for a profile without size limits. */
+  function minutesFor(item: ItemRow, { sizeLimits }: QualityProfile): (title: string) => number | null {
+    if (!hasSizeLimit(sizeLimits)) {
+      return () => null;
+    }
+    if (!isByEpisode(item)) {
+      const minutes = library.findMovieRuntime(item.id);
+      return () => minutes;
+    }
+    const series = loadSeries(library, item.id);
+    const today = todayFor(settings, now());
+    return (title) => minutesAired(contentsOf(series, title), today);
+  }
+
   function rankUnder(
     item: ItemRow,
     found: readonly Release[],
     ranking: { readonly blocklisted: Set<string>; readonly rows: readonly IndexerRow[] },
   ): readonly RankedRelease[] {
+    const profile = profileFor(item);
     return rankReleases(found, {
-      profile: profileFor(item),
+      profile,
+      minutesOf: minutesFor(item, profile),
       originalLanguage: item.originalLanguage,
       blocklistedTitles: ranking.blocklisted,
       indexerPriority: (name) => ranking.rows.find((row) => row.name === name)?.priority ?? 0,
