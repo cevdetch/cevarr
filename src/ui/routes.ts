@@ -17,6 +17,8 @@ import { errorPage, page } from "./routes/responses";
 import { withAccountRoutes } from "./routes/account-routes";
 import { withBackupRoutes } from "./routes/backup-routes";
 import { withMemberRoutes } from "./routes/member-routes";
+import { withNotificationRoutes } from "./routes/notification-routes";
+import type { NotificationRoutesDeps } from "./routes/notification-routes";
 import { withRequestRoutes } from "./routes/request-routes";
 import type { RequestRoutesDeps } from "./routes/request-routes";
 import { calendarControls, monthView, weekRange, weekView } from "./routes/calendar";
@@ -51,6 +53,7 @@ export interface ShellRoutesDeps {
   readonly jobs?: JobsBridge;
   readonly backups?: Backups;
   readonly restore?: Restore;
+  readonly notifier?: NotificationRoutesDeps["notifier"];
   /** What searching from the wanted page needs; without it the page offers no bulk search. */
   readonly search?: SearchAndGrabDeps;
   /** Fetches the details of what a scan adds. */
@@ -157,7 +160,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
   const withSearch = withSearchRoutes(shell, deps);
   const withSettings = withSettingsRoutes(withSearch, deps);
   const withAccounts = withMemberRoutes(withAccountRoutes(withSettings, deps), deps);
-  const withRequests = withRequestRoutes(withAccounts, deps);
+  const withRequests = withRequestRoutes(withNotificationRoutes(withAccounts, deps), deps);
   const withUndo = withUndoRoutes(withBackupRoutes(withRequests, deps), deps);
   return withWantedRoutes(withImportRoutes(withScanRoutes(withUndo, deps), deps), deps);
 }

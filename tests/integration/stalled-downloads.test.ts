@@ -5,6 +5,7 @@ import { searchAfterRemoval } from "../../src/core/downloads/after-removal";
 import type { DownloadRow } from "../../src/core/downloads/types";
 import type { IndexerRegistry } from "../../src/core/indexers/registry";
 import type { Release } from "../../src/core/indexers/types";
+import type { PublishEvent } from "../../src/core/modules";
 import { startFakeClient } from "../fixtures/download-client";
 import type { FakeClient } from "../fixtures/download-client";
 import { testGrabDecision } from "../fixtures/grab-decision";
@@ -47,6 +48,8 @@ interface Setup {
   readonly fake: FakeClient;
   readonly movieId: number;
   readonly searches: string[];
+  /** The downloads that are said to have failed for good. */
+  readonly failed: number[];
   /** Adds a download of the film that the client has. */
   readonly add: (name: string, torrent?: Readonly<Record<string, unknown>>) => number;
   readonly row: (id: number) => DownloadRow | null;
@@ -91,9 +94,15 @@ async function setup(releases: readonly Release[] = [release(NEXT, 1)]): Promise
       return [...releases];
     },
   };
+  const failed: number[] = [];
+  const publish: PublishEvent = (event, payload) => {
+    if (event === "download.failed" && "downloadId" in payload) {
+      failed.push(payload.downloadId);
+    }
+  };
   const movieId = app.addMovie("Film");
   const { db, downloads } = app;
-  const deps = { ...app, indexers, logger, grabDecision: testGrabDecision(db, indexers) };
+  const deps = { ...app, indexers, logger, publish, grabDecision: testGrabDecision(db, indexers) };
   let service = createDownloadService(deps);
 
   async function runJob(): Promise<void> {
@@ -114,6 +123,7 @@ async function setup(releases: readonly Release[] = [release(NEXT, 1)]): Promise
     fake,
     movieId,
     searches,
+    failed,
     add(name, torrent = {}): number {
       fake.torrents.set(name, { hash: name, name, state: "stalledDL", progress: 0.4, size: 1000, ...torrent });
       return downloads.createDownload({
@@ -147,7 +157,7 @@ async function setup(releases: readonly Release[] = [release(NEXT, 1)]): Promise
 
 describe("a stalled download", () => {
   test("is removed with its files, blocked and replaced", async () => {
-    const { app, fake, movieId, add, row, pass } = await setup();
+    const { app, fake, failed, movieId, add, row, pass } = await setup();
     const id = add("OLD");
     await pass(60);
     expect(row(id)?.status).toBe("downloading");
@@ -161,15 +171,18 @@ describe("a stalled download", () => {
     const events = app.downloads.listHistory({ itemId: movieId }).map(({ eventType }) => eventType);
     expect(events).toContain("failure");
     expect(events).toContain("retry");
+    expect(failed).toEqual([]);
   });
 
   test("stays in the queue as failed when nothing replaces it", async () => {
-    const { searches, add, row, pass } = await setup([]);
+    const { searches, failed, add, row, pass } = await setup([]);
     const id = add("OLD");
     await pass(70);
 
     expect(searches).not.toEqual([]);
     expect(row(id)).toMatchObject({ status: "failed", error: "Stalled download timeout (60min), removed" });
+    await pass(20);
+    expect(failed).toEqual([id]);
   });
 
   test("is found after a restart", async () => {

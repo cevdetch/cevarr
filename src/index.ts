@@ -159,6 +159,7 @@ function run(): void {
     // First, so that a running subtitle search ends early.
     await stopSubtitles(db);
     app.mediaServers.stop();
+    app.notifier.stop();
     await app.scheduler.stop();
 
     try {

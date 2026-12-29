@@ -73,6 +73,19 @@ export interface AppEvents {
     readonly itemId: number;
     readonly files: readonly { readonly from: string; readonly to: string }[];
   };
+  /** A download failed and nothing took its place. */
+  readonly "download.failed": { readonly downloadId: number };
+  /** A finished download was refused by the automatic import, for this reason for the first time. */
+  readonly "import.blocked": { readonly downloadId: number; readonly reason: string };
+  /** A member asked for a title. */
+  readonly "request.made": {
+    readonly library: LibraryModule;
+    readonly title: string;
+    readonly year: number | null;
+    readonly member: string;
+    /** It needed no decision of the admin. */
+    readonly approved: boolean;
+  };
   /** Subtitle files were written beside videos or removed. */
   readonly "subtitles.changed": {
     readonly itemId: number;

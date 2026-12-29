@@ -20,6 +20,12 @@ import { withAuthRoutes } from "../../src/core/auth/routes";
 import { createItemRefresh } from "../../src/core/library/refresh-item";
 import { createScanners } from "../../src/core/library/scan/scanner";
 import { createRequestSources } from "../../src/core/requests/sources";
+import { createEventBus } from "../../src/core/events";
+import type { EventBus } from "../../src/core/events";
+import { connectNotifications } from "../../src/core/notifications/messages";
+import { createNotifier } from "../../src/core/notifications/notifier";
+import type { Notifier } from "../../src/core/notifications/notifier";
+import { NOTIFICATION_SETTINGS } from "../../src/core/notifications/settings";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import type { LibraryRepository } from "../../src/core/library/repository";
 import type { MetadataProvider } from "../../src/core/metadata/types";
@@ -78,6 +84,9 @@ interface EpisodeValues {
 }
 
 export interface LibraryApp {
+  /** Sends without the usual pause, and tries once. */
+  readonly notifier: Notifier;
+  readonly publish: EventBus["publish"];
   readonly app: ReturnType<typeof createApp>;
   readonly db: Database;
   readonly settings: ReturnType<typeof createSettingsService>;
@@ -169,7 +178,11 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
     manifests: ALL_MODULES,
     activeIds: options.modules ?? ["tv", "movies", "music"],
   });
-  const settings = createSettingsService(db, [...APP_SETTINGS, ...registry.settings]);
+  const settings = createSettingsService(db, [...APP_SETTINGS, ...NOTIFICATION_SETTINGS, ...registry.settings]);
+  const bus = createEventBus();
+  const { publish } = bus;
+  const notifier = createNotifier({ settings, logger, gatherMs: 0, retryAfterMs: [] });
+  connectNotifications({ db, logger, bus, notifier });
   const library = createLibraryRepository(db);
   const releases = createReleasesRepository(db);
   const downloads = createDownloadRepository(db);
@@ -178,6 +191,7 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
     downloads,
     library,
     settings,
+    publish,
     books: createBookImporter({ db, books: createBooksRepository(db), covers: options.bookCovers }),
   });
   const downloadsService = createDownloadService({
@@ -188,6 +202,7 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
     releases,
     settings,
     logger,
+    publish,
     timeouts: options.timeouts,
   });
   const context = {
@@ -227,6 +242,8 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
       refreshItem: createItemRefresh(registry.modules, context),
       scanners: createScanners(registry.modules, context),
       requestSources: createRequestSources(registry.modules, context),
+      publish,
+      notifier,
     }),
   );
   for (const manifest of registry.modules) {
@@ -375,7 +392,12 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
     addFile,
     get,
     post,
-    close: database.close,
+    notifier,
+    publish,
+    close(): void {
+      notifier.stop();
+      database.close();
+    },
   };
 }
 

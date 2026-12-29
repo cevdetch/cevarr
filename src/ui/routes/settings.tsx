@@ -24,6 +24,8 @@ import type { LibraryModule } from "../../core/libraries";
 import { metadataLanguageForm } from "./metadata-language";
 import { accountSettings } from "./account-settings";
 import { memberSettings } from "./member-settings";
+import { notificationSettings } from "./notification-settings";
+import type { NotificationRoutesDeps } from "./notification-routes";
 import { backupSettings } from "./backup-settings";
 import { bookSettings } from "./book-settings";
 import { indexerSourceSettings, indexerState } from "./indexer-source-settings";
@@ -96,6 +98,7 @@ const SECTIONS = [
   { id: "general", label: "General", group: "System" },
   { id: "account", label: "Account", group: "System" },
   { id: "members", label: "Members", group: "System" },
+  { id: "notifications", label: "Notifications", group: "System" },
   { id: "backups", label: "Backups", group: "System" },
   { id: "metadata", label: "Metadata", group: "System" },
   { id: "jobs", label: "Jobs", group: "System" },
@@ -1813,8 +1816,13 @@ export function aboutSettings(settings: SettingsService): string {
   );
 }
 
-/** Sections that show the settings alone. */
-const SETTINGS_ONLY = { general: generalSettings, about: aboutSettings };
+/** Sections that show little more than the settings. */
+const SETTINGS_ONLY: Readonly<
+  Record<
+    "general" | "about" | "notifications",
+    (settings: SettingsService, notifier?: NotificationRoutesDeps["notifier"]) => string
+  >
+> = { general: generalSettings, about: aboutSettings, notifications: notificationSettings };
 
 function showsSettingsOnly(section: SectionId): section is keyof typeof SETTINGS_ONLY {
   return Object.hasOwn(SETTINGS_ONLY, section);
@@ -1832,6 +1840,7 @@ function settingsSection(options: {
   readonly jobs?: JobsBridge;
   readonly backups?: Backups;
   readonly restore?: Restore;
+  readonly notifier?: NotificationRoutesDeps["notifier"];
   readonly logger: Logger;
   readonly silent: readonly SilentClient[];
   /** The page of a section that has a long list. */
@@ -1840,7 +1849,7 @@ function settingsSection(options: {
 }): string {
   const { section } = options;
   if (showsSettingsOnly(section)) {
-    return SETTINGS_ONLY[section](options.settings);
+    return SETTINGS_ONLY[section](options.settings, options.notifier);
   }
   switch (section) {
     case "account": {
@@ -1901,6 +1910,7 @@ export function settingsPage(options: {
   readonly jobs?: JobsBridge;
   readonly backups?: Backups;
   readonly restore?: Restore;
+  readonly notifier?: NotificationRoutesDeps["notifier"];
   readonly logger: Logger;
   readonly silent: readonly SilentClient[];
   readonly page?: number;
