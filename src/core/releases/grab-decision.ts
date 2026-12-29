@@ -2,7 +2,7 @@
 import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../core-settings";
 import { todayFor } from "../day";
-import { infoHashFromLink, normalizeInfoHash } from "../downloads/qbittorrent";
+import { infoHashFromLink, normalizeInfoHash } from "../downloads/info-hash";
 import type { DownloadRepository } from "../downloads/types";
 import type { IndexerRegistry } from "../indexers/registry";
 import type { IndexerRow, Release } from "../indexers/types";

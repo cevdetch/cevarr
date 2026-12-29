@@ -1,56 +1,11 @@
 import { ClientConnectionError } from "./client-connection-error";
 import { ClientUnreachableError } from "./client-unreachable-error";
+import type { ClientItem, DownloadClient, RemovedTorrent } from "./client";
+import { infoHashFromLink, looksLikeInfoHash, normalizeInfoHash } from "./info-hash";
+import { qbittorrentState } from "./qbittorrent-state";
+import { ReleaseRejectedError } from "./release-rejected-error";
 import { hasFinishedSeeding } from "./seeding-limit";
 import { TorrentUnmatchedError } from "./torrent-unmatched-error";
-
-export interface TorrentInfo {
-  readonly hash: string;
-  readonly name: string;
-  readonly state: string;
-  readonly progress: number;
-  readonly size: number;
-  readonly numSeeders: number;
-  readonly numLeechers: number;
-  readonly numPeers: number;
-  readonly savePath: string;
-  /** Exact file or folder holding the torrent's data; empty when not reported. */
-  readonly contentPath: string;
-  readonly category: string;
-  readonly completedOn: string | null;
-  /** The client stopped it at one of its own seeding limits. */
-  readonly finishedSeeding: boolean;
-}
-
-export interface QbittorrentClient {
-  readonly login: () => Promise<void>;
-  readonly addTorrent: (options: {
-    readonly urls: string;
-    readonly category: string;
-    readonly savePath: string | null;
-    readonly expectedName?: string;
-  }) => Promise<string>;
-  readonly listTorrents: () => Promise<readonly TorrentInfo[]>;
-  /** Null when the client does not have the torrent. */
-  readonly captureTorrent: (hash: string) => Promise<RemovedTorrent | null>;
-  /** Adds the torrent again and waits until the client lists it. */
-  readonly restoreTorrent: (torrent: RemovedTorrent, stopped: boolean) => Promise<void>;
-  readonly ensureCategory: (options: { readonly category: string; readonly savePath: string }) => Promise<void>;
-  readonly pauseTorrent: (hash: string) => Promise<void>;
-  readonly resumeTorrent: (hash: string) => Promise<void>;
-  readonly deleteTorrent: (hash: string, deleteFiles: boolean) => Promise<void>;
-}
-
-/** What it takes to add a torrent again after its removal. */
-export interface RemovedTorrent {
-  readonly hash: string;
-  /** The .torrent file; null when the client cannot export it. */
-  readonly file: Blob | null;
-  readonly magnet: string;
-  readonly category: string;
-  readonly savePath: string;
-  /** Whether the client chooses the folder by category. */
-  readonly automaticFolder: boolean;
-}
 
 export interface QbittorrentAdapterOptions {
   readonly baseUrl: string;
@@ -94,16 +49,6 @@ async function answered<Value>(asked: Promise<Value>): Promise<Value> {
   }
 }
 
-function completedOnFromRaw(value: unknown): string | null {
-  if (typeof value === "number" && value > 0) {
-    return new Date(value * 1000).toISOString();
-  }
-  if (typeof value === "string" && value !== "0" && value !== "") {
-    return new Date(Number(value) * 1000).toISOString();
-  }
-  return null;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -129,39 +74,6 @@ function normalizeReleaseName(value: string): string {
     .trim();
 }
 
-const BASE32_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
-
-/** qBittorrent reports hashes as hex; magnets may carry the base32 form. */
-/** The download client turned the release down: nothing was added. */
-export class TorrentRejectedError extends Error {
-  public constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = "TorrentRejectedError";
-  }
-}
-
-export function normalizeInfoHash(hash: string): string {
-  const lower = hash.toLowerCase();
-  if (!/^[a-z2-7]{32}$/u.test(lower)) {
-    return lower;
-  }
-  const bits = lower
-    .split("")
-    .map((char) => BASE32_ALPHABET.indexOf(char).toString(2).padStart(5, "0"))
-    .join("");
-  return (bits.match(/.{4}/gu) ?? []).map((nibble) => Number.parseInt(nibble, 2).toString(16)).join("");
-}
-
-export function infoHashFromLink(link: string): string | null {
-  const match = /xt=urn:btih:(?<hash>[a-z0-9]+)/iu.exec(link);
-  const hash = match?.groups?.hash;
-  return hash === undefined ? null : normalizeInfoHash(hash);
-}
-
-function looksLikeInfoHash(value: string): boolean {
-  return /^[a-f0-9]{40}$/iu.test(value) || /^[a-z2-7]{32}$/iu.test(value);
-}
-
 interface SessionCookie {
   readonly name: string;
   readonly value: string;
@@ -184,7 +96,7 @@ function sessionCookieFromResponse(response: Response): SessionCookie | null {
   return null;
 }
 
-export function createQbittorrentAdapter(adapterOptions: QbittorrentAdapterOptions): QbittorrentClient {
+export function createQbittorrentAdapter(adapterOptions: QbittorrentAdapterOptions): DownloadClient {
   const { baseUrl, username, password, fetch: fetchFn = globalThis.fetch } = adapterOptions;
   const { timeoutMs = REQUEST_TIMEOUT_MS, addTimeoutMs = ADD_TIMEOUT_MS, signal } = adapterOptions;
   const { lookupMs = LOOKUP_MS } = adapterOptions;
@@ -276,24 +188,26 @@ export function createQbittorrentAdapter(adapterOptions: QbittorrentAdapterOptio
     }
   }
 
-  async function listTorrents(): Promise<readonly TorrentInfo[]> {
+  async function listTorrents(): Promise<readonly ClientItem[]> {
     const payload = await requestJson("/api/v2/torrents/info");
     const torrents = Array.isArray(payload) ? payload : [];
     return torrents.map((item) => {
       const record = isRecord(item) ? item : {};
+      const reported = typeof record.state === "string" ? record.state : "";
+      const progress = typeof record.progress === "number" ? record.progress : Number(record.progress ?? 0);
+      const state = qbittorrentState(reported, progress);
       return {
-        hash: typeof record.hash === "string" ? record.hash : "",
+        id: typeof record.hash === "string" ? record.hash : "",
         name: typeof record.name === "string" ? record.name : "",
-        state: typeof record.state === "string" ? record.state : "",
-        progress: typeof record.progress === "number" ? record.progress : Number(record.progress ?? 0),
-        size: typeof record.size === "number" ? record.size : Number(record.size ?? 0),
+        state,
+        // Kept as it is: stored errors start with it.
+        error: state === "failed" ? `qBittorrent state: ${reported}` : "",
+        progress,
         numSeeders: typeof record.num_seeds === "number" ? record.num_seeds : Number(record.num_seeds ?? 0),
-        numLeechers: typeof record.num_leechs === "number" ? record.num_leechs : Number(record.num_leechs ?? 0),
         numPeers: typeof record.num_peers === "number" ? record.num_peers : Number(record.num_peers ?? 0),
         savePath: typeof record.save_path === "string" ? record.save_path : "",
         contentPath: typeof record.content_path === "string" ? record.content_path : "",
         category: typeof record.category === "string" ? record.category : "",
-        completedOn: completedOnFromRaw(record.completed_on),
         finishedSeeding: hasFinishedSeeding(record),
       };
     });
@@ -341,12 +255,12 @@ export function createQbittorrentAdapter(adapterOptions: QbittorrentAdapterOptio
     const response = await post("/api/v2/torrents/add", form, addTimeoutMs);
     const answer = await response.text();
     if (!response.ok || /^\s*fails\.?\s*$/iu.test(answer)) {
-      throw new TorrentRejectedError(`qBittorrent add failed: HTTP ${String(response.status)} ${answer}`);
+      throw new ReleaseRejectedError(`qBittorrent add failed: HTTP ${String(response.status)} ${answer}`);
     }
     for (let attempt = 0; attempt < 20; attempt += 1) {
       // eslint-disable-next-line eslint/no-await-in-loop -- retries are intentionally serial
       const torrents = await listTorrents();
-      if (torrents.some((entry) => entry.hash.toLowerCase() === torrent.hash.toLowerCase())) {
+      if (torrents.some((entry) => entry.id.toLowerCase() === torrent.hash.toLowerCase())) {
         return;
       }
       // eslint-disable-next-line eslint/no-await-in-loop -- retries are intentionally serial
@@ -372,7 +286,7 @@ export function createQbittorrentAdapter(adapterOptions: QbittorrentAdapterOptio
         // eslint-disable-next-line eslint/no-await-in-loop -- retries are intentionally serial
         await Bun.sleep(LOOKUP_INTERVAL_MS);
       }
-      let torrents: readonly TorrentInfo[];
+      let torrents: readonly ClientItem[];
       try {
         // eslint-disable-next-line eslint/no-await-in-loop -- retries are intentionally serial
         torrents = await listTorrents();
@@ -382,14 +296,14 @@ export function createQbittorrentAdapter(adapterOptions: QbittorrentAdapterOptio
       const scoped = torrents.filter((torrent) => options.category === "" || torrent.category === options.category);
       const exact = scoped.find((torrent) => normalizeReleaseName(torrent.name) === expected);
       if (exact !== undefined) {
-        return exact.hash;
+        return exact.id;
       }
       const partial = scoped.find((torrent) => {
         const name = normalizeReleaseName(torrent.name);
         return name !== "" && (name.includes(expected) || expected.includes(name));
       });
       if (partial !== undefined) {
-        return partial.hash;
+        return partial.id;
       }
     }
     return null;
@@ -400,10 +314,10 @@ export function createQbittorrentAdapter(adapterOptions: QbittorrentAdapterOptio
       await ensureLoggedIn();
     },
 
-    async addTorrent(options): Promise<string> {
+    async add(options): Promise<string> {
       await ensureLoggedIn();
       const form = new FormData();
-      form.append("urls", options.urls);
+      form.append("urls", options.link);
       form.append("category", options.category);
       if (options.savePath !== null && options.savePath !== "") {
         form.append("savepath", options.savePath);
@@ -415,13 +329,13 @@ export function createQbittorrentAdapter(adapterOptions: QbittorrentAdapterOptio
       // other error leaves that open.
       const failure = `qBittorrent add failed: HTTP ${response.status} ${trimmed}`;
       if (response.status === 415 || /^fails\.?$/iu.test(trimmed)) {
-        throw new TorrentRejectedError(failure);
+        throw new ReleaseRejectedError(failure);
       }
       if (!response.ok) {
         throw new Error(failure);
       }
 
-      const magnetHash = infoHashFromLink(options.urls);
+      const magnetHash = infoHashFromLink(options.link);
       if (magnetHash !== null) {
         return magnetHash;
       }
@@ -440,9 +354,9 @@ export function createQbittorrentAdapter(adapterOptions: QbittorrentAdapterOptio
       );
     },
 
-    listTorrents,
-    captureTorrent,
-    restoreTorrent,
+    list: listTorrents,
+    capture: captureTorrent,
+    restore: restoreTorrent,
 
     async ensureCategory(options): Promise<void> {
       if (options.category === "") {
@@ -466,15 +380,15 @@ export function createQbittorrentAdapter(adapterOptions: QbittorrentAdapterOptio
       await command("/api/v2/torrents/createCategory", form);
     },
 
-    async pauseTorrent(hash: string): Promise<void> {
+    async pause(hash: string): Promise<void> {
       await renamedCommand("/api/v2/torrents/stop", "/api/v2/torrents/pause", hash);
     },
 
-    async resumeTorrent(hash: string): Promise<void> {
+    async resume(hash: string): Promise<void> {
       await renamedCommand("/api/v2/torrents/start", "/api/v2/torrents/resume", hash);
     },
 
-    async deleteTorrent(hash: string, deleteFiles: boolean): Promise<void> {
+    async remove(hash: string, deleteFiles: boolean): Promise<void> {
       const body = new URLSearchParams();
       body.set("hashes", hash);
       body.set("deleteFiles", String(deleteFiles));

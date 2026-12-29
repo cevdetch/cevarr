@@ -1322,7 +1322,7 @@ describe("what a failed hand-over says", () => {
     });
     // With no name to look for, the lookup gives up at once.
     const cause: unknown = await adapter
-      .addTorrent({ urls: "http://only.test/1.torrent", category: "tv", savePath: null })
+      .add({ link: "http://only.test/1.torrent", category: "tv", savePath: null })
       .catch((error: unknown) => error);
 
     expect(handOverFailure("Title", new Error("Failed to send", { cause }))).toBe(

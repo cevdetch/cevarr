@@ -4,7 +4,7 @@ import { ClientConnectionError } from "../../src/core/downloads/client-connectio
 import { ClientUnreachableError } from "../../src/core/downloads/client-unreachable-error";
 import { handOverProblem } from "../../src/core/downloads/hand-over";
 import { createQbittorrentAdapter } from "../../src/core/downloads/qbittorrent";
-import type { QbittorrentClient } from "../../src/core/downloads/qbittorrent";
+import type { DownloadClient } from "../../src/core/downloads/client";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
 import { startFakeClient } from "../fixtures/download-client";
 import type { FakeClient } from "../fixtures/download-client";
@@ -41,7 +41,7 @@ function silentFetch(answers: Readonly<Record<string, () => Response>> = {}): ty
 
 const signedIn = (): Response => new Response("Ok.", { headers: { "set-cookie": "SID=session; Path=/" } });
 
-function adapterOn(fetch: typeof globalThis.fetch): QbittorrentClient {
+function adapterOn(fetch: typeof globalThis.fetch): DownloadClient {
   return createQbittorrentAdapter({
     baseUrl: "http://client.test",
     username: "admin",
@@ -63,7 +63,7 @@ async function failureOf(work: Promise<unknown>): Promise<unknown> {
 }
 
 const MAGNET = "magnet:?xt=urn:btih:0123456789012345678901234567890123456789";
-const ADD = { urls: MAGNET, category: "movies", savePath: null };
+const ADD = { link: MAGNET, category: "movies", savePath: null };
 
 describe("a request the client never replies to", () => {
   test("ends a login as a client that was asked for nothing", async () => {
@@ -77,8 +77,8 @@ describe("a request the client never replies to", () => {
     const adapter = adapterOn(silentFetch({ "auth/login": signedIn, "torrents/add": () => new Response("Ok.") }));
 
     const failure = await failureOf(
-      adapter.addTorrent({
-        urls: "http://indexer.test/film.torrent",
+      adapter.add({
+        link: "http://indexer.test/film.torrent",
         category: "movies",
         savePath: null,
         expectedName: "Film.2020",
@@ -91,12 +91,12 @@ describe("a request the client never replies to", () => {
   test("ends a list as a client that cannot be reached", async () => {
     const adapter = adapterOn(silentFetch({ "auth/login": signedIn }));
 
-    expect(await failureOf(adapter.listTorrents())).toBeInstanceOf(ClientUnreachableError);
+    expect(await failureOf(adapter.list())).toBeInstanceOf(ClientUnreachableError);
   });
 
   test("leaves open whether an add went through", async () => {
     const adapter = adapterOn(silentFetch({ "auth/login": signedIn }));
-    const failure = await failureOf(adapter.addTorrent(ADD));
+    const failure = await failureOf(adapter.add(ADD));
 
     expect(failure).not.toBeInstanceOf(ClientConnectionError);
     expect(handOverProblem(new Error("Failed", { cause: failure }), "Film").kind).toBe("unconfirmed");
@@ -113,7 +113,7 @@ describe("a request the client never replies to", () => {
         "torrents/add": () => new Response("Ok."),
       }),
     });
-    await adapter.addTorrent(ADD);
+    await adapter.add(ADD);
 
     expect(limits.mock.calls).toEqual([[10_000], [60_000]]);
     limits.mockRestore();

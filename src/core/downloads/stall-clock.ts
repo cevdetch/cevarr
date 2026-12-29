@@ -1,12 +1,10 @@
 import type { Database } from "bun:sqlite";
+import type { ClientItem } from "./client";
 
 /** A longer gap between two answers was not watched, such as while the machine slept. */
 const LONGEST_GAP_MS = 10 * 60 * 1000;
 /** Kept as it is: stored errors start with it. */
 const STALLED = "Stalled download timeout";
-
-/** The states in which a torrent should be making progress. Queued, paused, checked or moved is none of them. */
-const RUNNING_TORRENT_STATES = new Set(["downloading", "forcedDL", "stalledDL", "metaDL", "forcedMetaDL"]);
 
 export function stalledReason(idleMs: number): string {
   return `${STALLED} (${String(Math.round(idleMs / 60_000))}min), removed`;
@@ -22,11 +20,7 @@ export interface StallClock {
   /** The client did not answer, so the time until its next answer does not count. */
   readonly silent: (clientId: number) => void;
   /** Adds the time watched to a torrent that did not move, and returns its time without progress. */
-  readonly observe: (
-    downloadId: number,
-    torrent: { readonly progress: number; readonly state: string },
-    watchedMs: number,
-  ) => number;
+  readonly observe: (downloadId: number, torrent: Pick<ClientItem, "progress" | "state">, watchedMs: number) => number;
 }
 
 /** Counts the time without progress in the database, so that a restart does not start it again. */
@@ -43,7 +37,7 @@ export function createStallClock(db: Database): StallClock {
       lastAnswer.delete(clientId);
     },
     observe(downloadId, { progress, state }, watchedMs): number {
-      const added = RUNNING_TORRENT_STATES.has(state) ? watchedMs : 0;
+      const added = state === "downloading" ? watchedMs : 0;
       const row = db
         .query<{ idle_ms: number }, [number, number, number, number]>(
           `UPDATE downloads

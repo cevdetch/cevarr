@@ -30,7 +30,6 @@ export { createDownloadService } from "./downloads/service";
 export type { DownloadService } from "./downloads/service";
 export type { DownloadRepository } from "./downloads/types";
 export { createDownloadRepository } from "./downloads/repository";
-export { createQbittorrentAdapter } from "./downloads/qbittorrent";
 export type { ImportResult, MediaFileRow } from "./import/types";
 export { createImportPipeline, isSampleOrExtra } from "./import/service";
 export type { ImportPipeline } from "./import/service";
