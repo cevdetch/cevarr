@@ -9,6 +9,7 @@ import { todayFor } from "../../core/day";
 import { createWanted } from "../../core/releases/wanted";
 import { lastSearches } from "../../core/search-outcomes";
 import { hasModulePage, htmlPage, timezoneOf } from "../../ui/layout";
+import { refusedAdd } from "../../ui/routes/refused-add";
 import { errorPage } from "../../ui/routes/responses";
 import { downloadClientNames, importPages, itemNotFound, itemPages, searchAndGrabPages } from "../../ui/item-pages";
 import { asString, countOf, escapeHtml } from "../../ui/html";
@@ -190,6 +191,10 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
     })
     .get("/movies/add/:providerId/configure", async ({ params }): Promise<Response> => {
       const { providerId } = params;
+      const refused = refusedAdd(context, "movies", providerId);
+      if (refused !== null) {
+        return refused;
+      }
       let movie;
       try {
         movie = await context.metadata.getMovie(providerId);
@@ -294,6 +299,11 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         });
       }
 
+      // Asked last, as a series can have taken the number in the meantime.
+      const refused = refusedAdd(context, "movies", providerId);
+      if (refused !== null) {
+        return refused;
+      }
       const repository = context.library;
       const existing = repository.findItemByProvider("tmdb", providerId);
       let itemId: number;

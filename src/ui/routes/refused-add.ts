@@ -1,13 +1,13 @@
 import { isLibraryModule, itemPath, libraryFor } from "../../core/libraries";
 import type { LibraryModule } from "../../core/libraries";
 import { elsewhereReason, itemElsewhere } from "../../core/library/elsewhere";
-import type { TvDeps } from "../../core/modules";
-import { hasModulePage } from "../../ui/layout";
-import { errorPage } from "../../ui/routes/responses";
+import type { ModuleContext } from "../../core/modules";
+import { hasModulePage } from "../layout";
+import { errorPage } from "./responses";
 
-/** The refusal for a series that another library has; null when it can be added. */
+/** The refusal for a movie or series whose TMDB number another library has; null when it can be added. */
 export function refusedAdd(
-  { library, settings }: Pick<TvDeps, "library" | "settings">,
+  { library, settings }: Pick<ModuleContext, "library" | "settings">,
   module: LibraryModule,
   providerId: string,
 ): Response | null {
@@ -15,12 +15,14 @@ export function refusedAdd(
   if (item === null) {
     return null;
   }
-  const addPath = `${libraryFor(module).basePath}/add`;
+  const { basePath, itemType } = libraryFor(module);
+  const type = itemType === "movie" ? "movie" : "series";
+  const addPath = `${basePath}/add`;
   const open = isLibraryModule(item.module) && hasModulePage(settings, libraryFor(item.module).basePath);
   return errorPage(
     { settings },
-    "Series not added",
-    elsewhereReason(item, "series"),
+    type === "movie" ? "Movie not added" : "Series not added",
+    elsewhereReason(item, type),
     409,
     open
       ? { href: itemPath(item.module, item.id), label: `Open ${item.title}` }
