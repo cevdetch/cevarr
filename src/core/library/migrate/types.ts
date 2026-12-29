@@ -10,6 +10,8 @@ export interface OldFile {
   readonly releaseGroup: string | null;
   /** The ids of the episodes it holds, when the old app knows them. */
   readonly episodes?: readonly number[];
+  /** The MusicBrainz ids of the tracks it holds, when the old app knows them. */
+  readonly tracks?: readonly string[];
 }
 
 /** An episode, with the numbers and the air date of TheTVDB. */
@@ -27,6 +29,14 @@ export interface OldSeries {
   readonly monitorsNewSeasons: boolean;
 }
 
+/** What only music has. */
+export interface OldMusic {
+  /** The number is of MusicBrainz. */
+  readonly artist: { readonly providerId: string; readonly name: string; readonly follows: boolean };
+  /** Null for an artist that comes without an album. The release is the one the files are compared with. */
+  readonly album: { readonly releaseId: string | null } | null;
+}
+
 export interface OldTitle {
   readonly library: LibraryModule;
   /** Null when the old app has no number for it. */
@@ -41,6 +51,7 @@ export interface OldTitle {
   readonly profileId: number | null;
   readonly files: readonly OldFile[];
   readonly series?: OldSeries;
+  readonly music?: OldMusic;
   /** Why it cannot come in, whatever is chosen. */
   readonly leftOut?: string;
 }

@@ -24,6 +24,7 @@ export interface ImportRoutesDeps {
   readonly settings: SettingsService;
   readonly modules?: readonly ModuleManifest[];
   readonly refreshItem?: LibraryImportDeps["refreshItem"];
+  readonly scanners?: LibraryImportDeps["scanners"];
 }
 
 const IMPORT_PATH = "/import";
@@ -38,12 +39,13 @@ function activeLibraries(modules: readonly ModuleManifest[] = []): ReadonlySet<L
 }
 
 /** One for the app, because it holds the import at work. */
-function importsFor({ db, logger, metadata, refreshItem, modules }: ImportRoutesDeps): LibraryImport {
+function importsFor({ db, logger, metadata, refreshItem, scanners, modules }: ImportRoutesDeps): LibraryImport {
   return createLibraryImport({
     db,
     logger,
     metadata,
     refreshItem,
+    scanners,
     active: activeLibraries(modules),
     library: createLibraryRepository(db),
     releases: createReleasesRepository(db),

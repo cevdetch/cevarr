@@ -123,7 +123,7 @@ describe("connecting to Radarr", () => {
   });
 
   test("is not offered without a module that stands in for another app", async () => {
-    const app = await bootLibraryApp({ modules: ["music"] });
+    const app = await bootLibraryApp({ modules: ["books"] });
     cleanups.push(app.close);
     const { status } = await app.get("/import");
     const { html } = await app.get("/scan");

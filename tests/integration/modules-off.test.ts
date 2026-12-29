@@ -30,7 +30,7 @@ const PAGE_OWNERS: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** The modules that can import the library of another app. */
-const IMPORTERS: ReadonlySet<string> = new Set(["movies", "tv", "anime"]);
+const IMPORTERS: ReadonlySet<string> = new Set(["movies", "tv", "anime", "music"]);
 
 const MEDIA_SERVERS_OF: Readonly<Record<string, readonly string[]>> = {
   movies: ["jellyfin", "emby", "plex"],

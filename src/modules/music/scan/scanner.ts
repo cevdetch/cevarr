@@ -8,6 +8,7 @@ import { MusicBrainzError } from "../../../core/metadata/musicbrainz";
 import type { MusicBrainzClient } from "../../../core/metadata/musicbrainz";
 import type { MusicDeps } from "../../../core/modules";
 import { MUSIC_PROVIDER } from "../../../core/music/repository";
+import { musicTakeOver } from "../take-over";
 import { addAlbum } from "./add";
 import { groupAlbums, splitAlbums } from "./albums";
 import type { ReadFile } from "./albums";
@@ -62,5 +63,6 @@ export function albumScanner(context: MusicDeps): LibraryScanner {
       const itemId = await addAlbum({ ...context, musicbrainz: musicbrainz() }, match);
       return itemId;
     },
+    takeOver: musicTakeOver(() => ({ ...context, musicbrainz: musicbrainz() }), context),
   };
 }

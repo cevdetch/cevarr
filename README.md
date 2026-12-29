@@ -435,9 +435,9 @@ The two library folders are mounted read-only, so uploading and deleting files i
 6. Add a root folder and a quality profile.
 7. Add a movie or series via TMDB search, monitor it, and let search/grab/import run.
 
-## Coming from Radarr or Sonarr
+## Coming from Radarr, Sonarr or Lidarr
 
-Cevarr can take over the library of Radarr when the Movies module is on, and that of Sonarr when TV or Anime is: every title with its files, quality profile and what is monitored. The old app itself is only read, over its API.
+Cevarr can take over the library of Radarr when the Movies module is on, that of Sonarr when TV or Anime is, and that of Lidarr when Music is: every title with its files, quality profile and what is monitored. The old app itself is only read, over its API.
 
 1. Mount the files into Cevarr and add their folders as root folders. The paths may differ from those the old app uses.
 2. Open Scan → Import its library, and enter the address of the old app and its API key (it shows the key under Settings → General). The key is used for this import and not stored.
@@ -452,6 +452,14 @@ From Sonarr:
 - Series of the type Anime go to the Anime library while that module is on, and to TV otherwise.
 - Sonarr numbers episodes as TheTVDB does and Cevarr as TMDB does. They are matched by air date, then by number.
 - Cevarr has no specials. Their files are listed with the series and set to hold no episode.
+
+From Lidarr:
+
+- Albums come in when they are monitored or have files. The others are in the catalogue of the artist, to add from there.
+- An album with files keeps the release Lidarr has chosen, and each file the track Lidarr has it for. For an album without files, Cevarr chooses the release.
+- When MusicBrainz is busy, Cevarr waits and tries the album again. What still fails is in the report; import again for it.
+- New albums of an artist are followed where Lidarr monitors new albums. An artist without any album to take comes in only then.
+- MusicBrainz answers one request a second, so an album takes a few seconds. The import goes on when the page is closed.
 
 ## Health
 

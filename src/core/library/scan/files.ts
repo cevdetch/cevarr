@@ -18,6 +18,8 @@ export interface FoundFile {
     readonly releaseGroup: string | null;
     /** The ids of its episodes in the other app. */
     readonly episodes?: readonly number[];
+    /** The MusicBrainz ids of its tracks. */
+    readonly tracks?: readonly string[];
   };
 }
 
