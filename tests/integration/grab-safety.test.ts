@@ -23,6 +23,7 @@ import type {
   Release,
 } from "../../src/core";
 import { grabIfStillWanted } from "../../src/core/downloads/automatic-grab";
+import { createMediaFilesRepository } from "../../src/core/import/repository";
 import { createJobHandlers } from "../../src/core/job-handlers";
 import type { JobHandlerDeps } from "../../src/core/modules";
 import { createTestDatabase } from "../fixtures/database";
@@ -240,6 +241,18 @@ describe("automatic grabs", () => {
     await harness.service.grab(grab);
     const [row] = harness.downloads.listDownloadsByItem(itemId);
     harness.downloads.updateDownload(row?.id ?? 0, { status: "imported" });
+    createMediaFilesRepository(harness.context.db).createMediaFile({
+      itemId,
+      path: "/media/1.mkv",
+      relativePath: "1.mkv",
+      size: 1000,
+      quality: null,
+      codec: null,
+      hdr: null,
+      language: null,
+      releaseGroup: null,
+      sourceDownloadId: row?.id ?? null,
+    });
 
     const sameHash = harness.service.grab({ ...grab, releaseTitle: "Another.Name" });
     const sameTitle = harness.service.grab({ ...grab, link: "http://only.test/file.torrent" });

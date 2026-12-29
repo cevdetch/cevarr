@@ -400,6 +400,21 @@ export function createDownloadRepository(db: Database): DownloadRepository {
       return rows.map((row) => mapDownloadRow(row));
     },
 
+    lostImports(itemId: number): ReadonlySet<number> {
+      const rows = db
+        .query<{ id: number }, [number]>(
+          `SELECT d.id FROM downloads d
+           WHERE d.item_id = ? AND d.status = 'imported'
+             AND NOT EXISTS (SELECT 1 FROM media_files WHERE source_download_id = d.id)
+             AND CASE WHEN d.episode_id IS NULL
+               THEN NOT EXISTS (SELECT 1 FROM media_files WHERE item_id = d.item_id)
+               ELSE NOT EXISTS (SELECT 1 FROM episode_files WHERE episode_id = d.episode_id)
+             END`,
+        )
+        .all(itemId);
+      return new Set(rows.map((row) => row.id));
+    },
+
     updateDownload(
       id: number,
       input: {

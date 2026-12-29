@@ -32,6 +32,7 @@ import { createJobHandlers } from "../../src/core/job-handlers";
 import type { DownloadsDeps, JobHandlerDeps } from "../../src/core/modules";
 import { listSnapshots } from "../../src/core/undo";
 import { handOverFailure } from "../../src/core/search-and-grab";
+import { AlreadyGrabbedError } from "../../src/core/downloads/already-grabbed-error";
 import { createQbittorrentAdapter } from "../../src/core/downloads/qbittorrent";
 import { isOvertaken } from "../../src/ui/routes/undo-overtaken";
 import { downloadsRoutes } from "../../src/modules/downloads/routes";
@@ -433,6 +434,30 @@ describe("files that cannot be placed", () => {
   });
 });
 
+/** Imports the only episode from torrent "a", then loses the file. */
+async function importAndLose(): Promise<{
+  readonly harness: Harness;
+  readonly target: { readonly itemId: number; readonly episodeId: number | undefined };
+  readonly chosen: Release;
+}> {
+  const harness = boot();
+  const { itemId, episodes } = addSeries(harness, 1);
+  const target = { itemId, episodeId: episodes[0] };
+  const chosen = release("The.Show.S01E01.1080p.WEB-DL", "a");
+  await grabEpisode(harness, target, chosen);
+  await finish(harness, "a", "The.Show.S01E01.1080p.WEB-DL.mkv");
+  // While the file is there, the release is neither planned nor grabbed again.
+  expect(harness.context.grabDecision.plan("tv", [chosen], { itemId }).grabs).toEqual([]);
+  await expect(grabEpisode(harness, target, chosen)).rejects.toThrow(AlreadyGrabbedError);
+
+  const files = createMediaFilesRepository(harness.db);
+  const [file] = files.findMediaFilesByItem(itemId);
+  rmSync(file?.path ?? "");
+  files.deleteMediaFile(file?.id ?? 0);
+  expect(harness.context.grabDecision.plan("tv", [chosen], { itemId }).grabs).toHaveLength(1);
+  return { harness, target, chosen };
+}
+
 describe("automatic grabs after a setback", () => {
   test("a torrent already downloaded is not planned under another title", async () => {
     const harness = boot();
@@ -449,6 +474,48 @@ describe("automatic grabs after a setback", () => {
     const plan = harness.context.grabDecision.plan("tv", [renamed]);
 
     expect(plan.grabs).toEqual([]);
+  });
+
+  test("a release whose files were deleted is imported again from the torrent in the client", async () => {
+    const { harness, target, chosen } = await importAndLose();
+
+    await grabEpisode(harness, target, chosen);
+
+    expect(harness.client.added).toHaveLength(1);
+    await expect(grabEpisode(harness, target, chosen)).rejects.toThrow(AlreadyGrabbedError);
+    await harness.service.poll();
+    expect(libraryFiles(harness).map((entry) => entry.episodes)).toEqual([[target.episodeId ?? 0]]);
+    expect(harness.downloads.listDownloadsByItem(target.itemId).map((row) => row.status)).toEqual(["imported"]);
+  });
+
+  test("a release whose files and torrent are gone is downloaded again", async () => {
+    const { harness, target, chosen } = await importAndLose();
+    harness.client.torrents.clear();
+
+    await grabEpisode(harness, target, chosen);
+
+    expect(harness.client.added).toHaveLength(2);
+    expect(
+      harness.downloads
+        .listDownloadsByItem(target.itemId)
+        .map((row) => row.status)
+        .toSorted(),
+    ).toEqual(["grabbed", "imported"]);
+  });
+
+  test("a release replaced by a better one stays used", async () => {
+    const harness = boot();
+    const { itemId, episodes } = addSeries(harness, 1);
+    const target = { itemId, episodeId: episodes[0] };
+    const first = release("The.Show.S01E01.720p.WEB-DL", "a");
+    await grabEpisode(harness, target, first);
+    await finish(harness, "a", "The.Show.S01E01.720p.WEB-DL.mkv");
+    await grabEpisode(harness, target, release("The.Show.S01E01.1080p.WEB-DL", "b"));
+    await finish(harness, "b", "The.Show.S01E01.1080p.WEB-DL.mkv");
+
+    expect(libraryFiles(harness)).toHaveLength(1);
+    expect(harness.downloads.lostImports(itemId).size).toBe(0);
+    await expect(grabEpisode(harness, target, first)).rejects.toThrow(AlreadyGrabbedError);
   });
 
   test("the next release is tried when the client turns one down", async () => {

@@ -58,6 +58,7 @@ const SECTIONS: readonly Section[] = [
     body: paragraphs(
       "The queue lists downloads that are running, paused or failed, and finished ones waiting for import. With no download client enabled, nothing new can be downloaded.",
       "A download fails when the client reports an error or missing files, when it makes no progress for 24 hours without being paused, or when the torrent is gone from the client. Its release is then blocked, and a later search may pick another one.",
+      "When the files of an imported download are deleted from the library, its release can be taken again. Cevarr imports it from the download client when the torrent is still there, and downloads it again otherwise.",
       "Find another release searches for a replacement. If there is none, the same torrent is watched again. Resume in the client is for a cause you have fixed. Block and search again refuses this release from now on and searches for another.",
       "Remove takes the torrent out of the download client and keeps the downloaded files. If that client is disabled, the torrent stays there.",
       "Blocked releases are listed under Settings, Blocked releases, where you can unblock them.",

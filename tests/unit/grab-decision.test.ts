@@ -503,7 +503,7 @@ describe("grab decision: choosing", () => {
 });
 
 describe("grab decision: repeats and ambiguity", () => {
-  test.each(["imported", "deleted", "failed"])("a release with a %s download is not grabbed again", (status) => {
+  test.each(["deleted", "failed"])("a release with a %s download is not grabbed again", (status) => {
     const h = boot();
     const id = addSeries(h, [{ number: 1 }]);
     const title = "The.Show.S01E01.1080p.WEB-DL";
@@ -513,6 +513,22 @@ describe("grab decision: repeats and ambiguity", () => {
 
     expect(titles(planned)).toEqual([]);
     expect(h.decision.rank(id, [release(title)])).toHaveLength(1);
+  });
+
+  test("an imported release is planned again only when its files are gone", () => {
+    const h = boot();
+    const id = addSeries(h, [{ number: 1 }]);
+    const title = "The.Show.S01E01.1080p.WEB-DL";
+    addDownload(h, id, { title, status: "imported", episode: 1 });
+    const found = [release(title)];
+    const planned = h.decision.plan("tv", found);
+    expect(titles(planned)).toEqual([title]);
+
+    addFile(h, id, { name: "1.mkv", quality: "720p WEB-DL", episodes: [1] });
+
+    expect(wanted(h, id)).toEqual([1]);
+    const plannedAgain = h.decision.plan("tv", found);
+    expect(titles(plannedAgain)).toEqual([]);
   });
 
   test("the source release's quality counts when it beats the file's", () => {
