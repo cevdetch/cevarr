@@ -119,6 +119,16 @@ describe("matching by absolute number", () => {
     ]);
   });
 
+  test("a four-digit episode behind a season is grabbed, for TV as well", async () => {
+    const { app, decision, id } = await boot("tv");
+    const seasonId = app.addSeason(id, 21);
+    const episode = app.addEpisode({ seriesId: id, seasonId, number: 1071 });
+
+    const plan = decision.plan("tv", [release("Frieren.S21E1071.1080p.WEB-DL-GRP")]);
+
+    expect(plan.grabs.map(({ target }) => target.episodeId)).toEqual([episode]);
+  });
+
   test("TV takes no release by absolute number", async () => {
     const { decision } = await boot("tv");
 

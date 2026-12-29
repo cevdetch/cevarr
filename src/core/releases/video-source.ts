@@ -60,7 +60,7 @@ const LATER_SOURCES: Patterns = [
   [/\bdvd\b/iu, "DVD"],
 ];
 
-const BEFORE_DETAILS = /[([ ._-](?:(?:19|20)\d{2}|S\d{1,3}(?:E\d{1,3})?)(?![\p{L}\d])/iu;
+const BEFORE_DETAILS = /[([ ._-](?:(?:19|20)\d{2}|S\d{1,3}(?:E\d{1,4})?)(?![\p{L}\d])/iu;
 const PICTURE = /\b(?:2160p|1080[pi]|720p|576p|480p|4k|uhd)\b/iu;
 
 /** The name from its year, its season or else its resolution on, where a title cannot be. */

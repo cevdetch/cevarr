@@ -48,7 +48,7 @@ const SPOKEN_PATTERNS: [RegExp, string][] = [
 const YEAR_PATTERN = /(?:\(|\[|\b)(?<year>\d{4})(?:\)|\]|\b)/u;
 
 const SEASON_EPISODE_PATTERNS: [RegExp, "seasonEpisode" | "seasonOnly"][] = [
-  [/\bS(?<season>\d{1,3})E(?<episode>\d{1,3})\b/iu, "seasonEpisode"],
+  [/\bS(?<season>\d{1,3})E(?<episode>\d{1,4})\b/iu, "seasonEpisode"],
   [/\b(?!\d{3}x\d{3}\b)(?<season>\d{1,3})x(?<episode>\d{1,3})\b/iu, "seasonEpisode"],
   [/\bSeason\s*(?<season>\d{1,3})\b/iu, "seasonOnly"],
   [/\bS(?<season>\d{1,3})\b/iu, "seasonOnly"],
@@ -179,9 +179,12 @@ export function seasonSpan(name: string): readonly [number, number] | null {
   return [Math.min(first, last), Math.max(first, last)];
 }
 
-/** SxxEyy, with any further episodes of a multi-episode name. */
+/**
+ * SxxEyy, with any further episodes of a multi-episode name. Four digits behind a
+ * hyphen count only after four others: in "S01E05-2020" they are a year.
+ */
 const EPISODE_NAME =
-  /(?<![\p{L}\d])S(?<season>\d{1,3})[ ._]?E(?<first>\d{1,3})(?<rest>(?:[ ._-]?E\d{1,3}|-(?:\d{1,3}x)?\d{1,3}(?![\dpi]))*)(?!\d)/giu;
+  /(?<![\p{L}\d])S(?<season>\d{1,3})[ ._]?E(?<first>\d{1,4})(?<rest>(?:[ ._-]?E\d{1,4}|-(?:\d{1,3}x)?\d{1,3}(?![\dpi])|(?<=\d{4})-\d{4}(?![\dpi]))*)(?!\d)/giu;
 /** The NxNN form, read only when a name has no SxxEyy. */
 const CROSS_NAME =
   /(?<![\p{L}\d])(?!\d{3}x\d{3}(?!\d))(?<season>\d{1,3})x(?<first>\d{1,3})(?<rest>(?:[ ._-]?E\d{1,3}|-(?:\d{1,3}x)?\d{1,3}(?![\dpi]))*)(?!\d)/giu;

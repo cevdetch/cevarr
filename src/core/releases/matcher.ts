@@ -322,7 +322,7 @@ export function judgeTitle(
   return named ? "named" : "other";
 }
 
-const EPISODE_COORDINATES = /(?:^|[^\d])S\d{1,3}E\d{1,3}(?:[^\d]|$)/iu;
+const EPISODE_COORDINATES = /(?:^|[^\d])S\d{1,3}E\d{1,4}(?:[^\d]|$)/iu;
 const SEASON_COORDINATES = /(?:^|[^\p{L}\p{N}])(?:S|Season[ ._-]*)\d{1,3}(?![\p{L}\p{N}])/iu;
 
 /** Whether the text in front of an episode number is this title, optionally with its year. */
