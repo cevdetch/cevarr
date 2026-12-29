@@ -282,13 +282,14 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
   function loadItem(item: ItemRow): {
     readonly series: Series | null;
     readonly targets: readonly GrabTarget[];
-    /** Titles already downloaded for the item, whatever became of them. */
+    /** Titles already downloaded for the item, except those whose imported files are gone. */
     readonly used: ReadonlySet<string>;
     /** Torrent hashes of those downloads, lower case. */
     readonly usedHashes: ReadonlySet<string>;
   } {
     const series = isByEpisode(item) ? loadSeries(library, item.id) : null;
-    const rows = downloads.listDownloadsByItem(item.id);
+    const lost = downloads.lostImports(item.id);
+    const rows = downloads.listDownloadsByItem(item.id).filter((row) => !lost.has(row.id));
     return {
       series,
       targets: wanted.targets(item.id),

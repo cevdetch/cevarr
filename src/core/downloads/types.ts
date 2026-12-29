@@ -145,6 +145,8 @@ export interface DownloadRepository {
   readonly findDownloadByClientId: (clientId: string) => DownloadRow | null;
   readonly listDownloads: (options?: { readonly status?: string; readonly itemId?: number }) => readonly DownloadRow[];
   readonly listDownloadsByItem: (itemId: number) => readonly DownloadRow[];
+  /** Imported downloads of the item whose files are all gone, with nothing else in their place. */
+  readonly lostImports: (itemId: number) => ReadonlySet<number>;
   readonly updateDownload: (
     id: number,
     input: {

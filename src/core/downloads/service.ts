@@ -24,7 +24,9 @@ import { AlreadyGrabbedError } from "./already-grabbed-error";
 import { checkQueueFirst, handOverProblem } from "./hand-over";
 import { NoDownloadLinkError } from "./no-download-link-error";
 import { TorrentUnmatchedError } from "./torrent-unmatched-error";
-import { isTaken, keptNote, NEEDS_TORRENT, undoRefusal } from "./undo-rule";
+import { isHeld, lostImportOf } from "./lost-import";
+import type { ReleaseOfItem } from "./lost-import";
+import { keptNote, NEEDS_TORRENT, undoRefusal } from "./undo-rule";
 import { recordBlockedImport } from "./blocked-import";
 import { findNextRelease } from "./retry";
 import { isLibraryModule } from "../libraries";
@@ -77,15 +79,18 @@ const RETRY_GONE: Readonly<Record<RetryMiss, RetryResult>> = {
   ),
 };
 
-/** Whether a release is already in the queue or imported, by its torrent or its name. */
+/**
+ * Whether a release is already in the queue or in the library, by its torrent or
+ * its name. One whose files were deleted since is neither.
+ */
 export function isAlreadyGrabbed(
-  downloads: Pick<DownloadRepository, "findDownloadByClientId" | "listDownloadsByItem">,
-  { itemId, releaseTitle, link }: { readonly itemId: number; readonly releaseTitle: string; readonly link: string },
+  downloads: Pick<DownloadRepository, "findDownloadByClientId" | "listDownloadsByItem" | "lostImports">,
+  { itemId, releaseTitle, link }: ReleaseOfItem,
 ): boolean {
   const hash = infoHashFromLink(link);
   return (
-    (hash !== null && isTaken(downloads.findDownloadByClientId(hash))) ||
-    downloads.listDownloadsByItem(itemId).some((row) => row.releaseTitle === releaseTitle && isTaken(row))
+    (hash !== null && isHeld(downloads, downloads.findDownloadByClientId(hash))) ||
+    downloads.listDownloadsByItem(itemId).some((row) => row.releaseTitle === releaseTitle && isHeld(downloads, row))
   );
 }
 
@@ -390,7 +395,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       throw new TorrentUnmatchedError("The download client did not report a torrent hash.");
     }
 
-    if (isTaken(downloads.findDownloadByClientId(clientHash))) {
+    if (isHeld(downloads, downloads.findDownloadByClientId(clientHash))) {
       throw new AlreadyGrabbedError();
     }
 
@@ -423,6 +428,44 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     library.touchItem(itemId);
   }
 
+  /**
+   * Imports a release again from the torrent the client still has, when its files
+   * were deleted. False when there is none, so it has to be downloaded.
+   */
+  async function importAgain(input: Parameters<DownloadService["grab"]>[0]): Promise<boolean> {
+    const lost = isAlreadyGrabbed(downloads, input) ? null : lostImportOf(downloads, input);
+    if (lost === null || downloads.findDownloadClient(lost.downloadClientId)?.enabled !== true) {
+      return false;
+    }
+    let torrents: readonly TorrentInfo[];
+    try {
+      const adapter = clientAdapter(lost.downloadClientId);
+      await adapter.login();
+      torrents = await adapter.listTorrents();
+    } catch {
+      // Adding the torrent fails for the same reason and reports it.
+      return false;
+    }
+    const hash = lost.clientId.toLowerCase();
+    if (!torrents.some((torrent) => torrent.hash.toLowerCase() === hash && !FAILED_TORRENT_STATES.has(torrent.state))) {
+      return false;
+    }
+    // Checked again: another grab may have done the same while the client was asked.
+    if (isHeld(downloads, downloads.findDownload(lost.id))) {
+      throw new AlreadyGrabbedError();
+    }
+    // The next poll finds the torrent finished and imports it.
+    downloads.updateDownload(lost.id, { status: "grabbed", error: "", completedAt: null, importedAt: null });
+    downloads.createHistory({
+      itemId: lost.itemId,
+      episodeId: lost.episodeId,
+      eventType: "grab",
+      data: { clientId: lost.clientId, title: lost.releaseTitle, category: lost.category },
+    });
+    library.touchItem(input.itemId);
+    return true;
+  }
+
   /** Grabs under way. */
   const reserved = new Set<{ readonly itemId: number; readonly episodeId: number | null }>();
 
@@ -438,7 +481,9 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     const entry = { itemId, episodeId };
     reserved.add(entry);
     try {
-      await send(input);
+      if (!(await importAgain(input))) {
+        await send(input);
+      }
     } finally {
       reserved.delete(entry);
     }
