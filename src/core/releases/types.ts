@@ -2,6 +2,7 @@ import type { Release } from "../indexers/types";
 import type { LibraryModule } from "../libraries";
 import type { AudioStanding } from "./audio-standing";
 import type { ReleaseAudio } from "./release-audio";
+import type { SizeLimit } from "./size-limits";
 
 export type MediaType = LibraryModule;
 
@@ -41,6 +42,8 @@ export interface QualityProfile {
   // Stopgap delay in minutes per quality rung, aligned with qualities by
   // index; 0 means no per-rung delay (fall back to the global setting).
   readonly qualityDelays: readonly number[];
+  /** Per quality, aligned with `qualities` by index. */
+  readonly sizeLimits: readonly SizeLimit[];
   readonly createdAt: string;
   // Custom-format scores attached to this profile (empty when none assigned).
   readonly formatScores: readonly QualityProfileFormatScore[];
@@ -93,6 +96,7 @@ export interface CreateQualityProfileInput {
   readonly languages: readonly string[];
   readonly cutoff: number;
   readonly qualityDelays?: readonly number[];
+  readonly sizeLimits?: readonly SizeLimit[];
 }
 
 export interface UpdateQualityProfileInput {
@@ -103,6 +107,7 @@ export interface UpdateQualityProfileInput {
   readonly languages?: readonly string[];
   readonly cutoff?: number;
   readonly qualityDelays?: readonly number[];
+  readonly sizeLimits?: readonly SizeLimit[];
 }
 
 export interface RankedRelease {
@@ -129,6 +134,8 @@ export interface RankingOptions {
   readonly profile: QualityProfile;
   /** The original language of the item, null when unknown. */
   readonly originalLanguage: string | null;
+  /** Minutes of what a release holds, null when unknown; sizes are not checked without it. */
+  readonly minutesOf?: (title: string) => number | null;
   readonly blocklistedTitles: Set<string>;
   readonly indexerPriority: (indexer: string) => number;
   readonly now: () => Date;

@@ -1756,6 +1756,26 @@
     width: 12ch;
   }
 
+  .order__size {
+    grid-column: 2 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+  }
+
+  .order__size label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .order__size .form__control {
+    width: 10ch;
+  }
+
   .order__buttons {
     grid-area: buttons;
     display: flex;
@@ -1825,6 +1845,23 @@
         ". cutoff"
         ". delay"
         ". buttons";
+    }
+
+    .order__row:has(.order__size) {
+      grid-template-areas:
+        "number name"
+        ". cutoff"
+        ". delay"
+        ". size"
+        ". buttons";
+    }
+
+    .order__size {
+      grid-area: size;
+    }
+
+    .order__size > span {
+      flex-basis: 100%;
     }
   }
 

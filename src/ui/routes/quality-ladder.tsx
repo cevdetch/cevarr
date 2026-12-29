@@ -1,5 +1,6 @@
 import { libraryFor } from "../../core/libraries";
 import { qualitiesFor, qualityName } from "../../core/releases/known-qualities";
+import type { SizeLimit } from "../../core/releases/size-limits";
 import type { Quality, QualityProfile } from "../../core/releases/types";
 import { asString, escapeHtml } from "../html";
 import { formValue } from "./responses";
@@ -9,10 +10,12 @@ interface Form {
   readonly getAll: (name: string) => readonly unknown[];
 }
 
-/** One quality of the list, with its delay as typed. */
+/** One quality of the list, with its delay and its sizes in GB per hour as typed. */
 export interface Rung {
   readonly name: string;
   readonly delay: string;
+  readonly smallest: string;
+  readonly largest: string;
 }
 
 /** The list and the cutoff as the form holds them, which may differ from what is stored. */
@@ -41,8 +44,35 @@ export function storedLadder(profile: QualityProfile): Ladder {
   const rungs = profile.qualities.map((quality, index) => ({
     name: qualityName(quality),
     delay: String(profile.qualityDelays[index] ?? 0),
+    smallest: String(profile.sizeLimits[index]?.smallest ?? ""),
+    largest: String(profile.sizeLimits[index]?.largest ?? ""),
   }));
   return { rungs, cutoff: rungs[Math.min(profile.cutoff, rungs.length - 1)]?.name ?? "" };
+}
+
+/** The typed size; null for none, undefined for one that is no size. */
+function readSize(typed: string): number | null | undefined {
+  const text = typed.trim();
+  const size = Number(text);
+  if (text === "" || size === 0) {
+    return null;
+  }
+  return Number.isFinite(size) && size > 0 ? size : undefined;
+}
+
+/** What is wrong with the sizes of the list, if anything. */
+export function sizeProblem({ rungs }: Ladder): string | undefined {
+  for (const { name, ...typed } of rungs) {
+    const smallest = readSize(typed.smallest);
+    const largest = readSize(typed.largest);
+    if (smallest === undefined || largest === undefined) {
+      return `Enter the sizes of ${name} as numbers, or leave them empty.`;
+    }
+    if (smallest !== null && largest !== null && smallest > largest) {
+      return `The smallest size of ${name} is above its largest.`;
+    }
+  }
+  return undefined;
 }
 
 /** The posted list without unknown and repeated qualities, which are reported. */
@@ -51,18 +81,25 @@ export function readLadder(
   profile: QualityProfile,
 ): { readonly ladder: Ladder; readonly problem?: string } {
   const offered = offeredFor(profile);
-  const delays = form.getAll("qualityDelay");
+  const typedAt = (field: string, index: number): string => {
+    const value = form.getAll(field)[index];
+    return typeof value === "string" ? value : "";
+  };
   const rungs: Rung[] = [];
   let problem: string | undefined;
   for (const [index, value] of form.getAll("quality").entries()) {
     const name = typeof value === "string" ? value : "";
-    const delay = delays[index];
     if (!offered.has(name)) {
       problem = `${name} is not a quality of this library.`;
     } else if (rungs.some((rung) => rung.name === name)) {
       problem = `${name} is in the list twice.`;
     } else {
-      rungs.push({ name, delay: typeof delay === "string" ? delay : "" });
+      rungs.push({
+        name,
+        delay: typedAt("qualityDelay", index),
+        smallest: typedAt("smallestSize", index),
+        largest: typedAt("largestSize", index),
+      });
     }
   }
   const asked = formValue(form, "cutoff") ?? "";
@@ -77,6 +114,7 @@ export function ladderValues(
 ): {
   readonly qualities: readonly Quality[];
   readonly qualityDelays: readonly number[];
+  readonly sizeLimits: readonly SizeLimit[];
   readonly cutoff: number;
 } {
   const offered = offeredFor(profile);
@@ -86,6 +124,10 @@ export function ladderValues(
       const minutes = Math.trunc(Number(delay));
       return Number.isFinite(minutes) ? Math.max(0, minutes) : 0;
     }),
+    sizeLimits: rungs.map((rung) => ({
+      smallest: readSize(rung.smallest) ?? null,
+      largest: readSize(rung.largest) ?? null,
+    })),
     cutoff: rungs.findIndex((rung) => rung.name === cutoff),
   };
 }
@@ -113,7 +155,7 @@ export function moveQuality(
     if (index !== -1) {
       return null;
     }
-    rungs.push({ name, delay: "0" });
+    rungs.push({ name, delay: "0", smallest: "", largest: "" });
     return {
       ladder: { ...ladder, rungs },
       moved: { focus: `up:${name}`, message: position(rungs, name) },
@@ -197,6 +239,32 @@ function cutoffChoice(name: string, chosen: boolean, error: string | undefined):
   );
 }
 
+/** The sizes a quality takes. Only films and episodes have a length to measure them by. */
+function sizeFields({ name, smallest, largest }: Rung): string {
+  const field = (id: string, value: string, text: "smallest" | "largest"): string =>
+    asString(
+      <label>
+        <span aria-hidden="true">{text === "smallest" ? "from" : "to"}</span>
+        <input
+          type="number"
+          name={id}
+          min="0"
+          step="any"
+          class="form__control"
+          aria-label={escapeHtml(`${text === "smallest" ? "Smallest" : "Largest"} size of ${name} in GB per hour`)}
+          value={escapeHtml(value)}
+        />
+      </label>,
+    );
+  return asString(
+    <span class="order__size">
+      <span aria-hidden="true">Size (GB per hour)</span>
+      {field("smallestSize", smallest, "smallest")}
+      {field("largestSize", largest, "largest")}
+    </span>,
+  );
+}
+
 function listRow(options: {
   readonly rung: Rung;
   readonly index: number;
@@ -206,8 +274,9 @@ function listRow(options: {
   readonly cutoffIndex: number;
   readonly globalDelay: number;
   readonly cutoffError: string | undefined;
+  readonly sized: boolean;
 }): string {
-  const { rung, index, count, focus, cutoffIndex, globalDelay, cutoffError } = options;
+  const { rung, index, count, focus, cutoffIndex, globalDelay, cutoffError, sized } = options;
   const { name } = rung;
   const below = cutoffIndex !== -1 && index > cutoffIndex;
   return asString(
@@ -230,6 +299,7 @@ function listRow(options: {
           value={escapeHtml(rung.delay)}
         />
       </label>
+      {sized ? sizeFields(rung) : undefined}
       <span class="order__buttons">
         {moveButton({
           move: `up:${name}`,
@@ -326,6 +396,7 @@ export function ladderFields(options: {
 }): string {
   const { profile, ladder, errors, focus, globalDelay } = options;
   const cutoffIndex = ladder.rungs.findIndex((rung) => rung.name === ladder.cutoff);
+  const sized = libraryFor(profile.mediaType).media === "video";
   const listed = new Set(ladder.rungs.map((rung) => rung.name));
   const others = [...offeredFor(profile)].flatMap(([name, quality]) => (listed.has(name) ? [] : [quality]));
   return asString(
@@ -344,6 +415,12 @@ export function ladderFields(options: {
         its own only when there is no file. A delay holds it until it has been seen that long; 0 uses the delay set
         under Download clients.
       </p>
+      {sized ? (
+        <p class="form__hint">
+          A size limit turns down a release that is smaller or larger for its length. An empty field is no limit, and
+          nothing is checked while the length is not known.
+        </p>
+      ) : undefined}
       {cutoffHint(profile, errors.cutoff)}
       {errors.list === undefined ? undefined : (
         <p class="form__error" role="alert">
@@ -363,6 +440,7 @@ export function ladderFields(options: {
               cutoffIndex,
               globalDelay,
               cutoffError: errors.cutoff,
+              sized,
             }),
           )}
         </ol>

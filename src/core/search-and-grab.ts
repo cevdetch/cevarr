@@ -1,4 +1,5 @@
 /* eslint-disable import/max-dependencies -- one press draws on the wanted rule, indexers, plan and grab */
+import { commonReason } from "./releases/common-reason";
 import { todayFor } from "./day";
 import type { Database } from "bun:sqlite";
 import { AlreadyGrabbedError } from "./downloads/already-grabbed-error";
@@ -293,15 +294,9 @@ function turnedDownSentence(context: SearchAndGrabDeps, itemId: number, found: r
   if (ranked.some((entry) => entry.accepted)) {
     return "None can be grabbed automatically for what is wanted here. Manual search lists them.";
   }
-  const tally = new Map<string, number>();
-  for (const { reason } of ranked) {
-    if (reason !== null) {
-      tally.set(reason, (tally.get(reason) ?? 0) + 1);
-    }
-  }
-  const [common] = [...tally].toSorted(([, left], [, right]) => right - left);
+  const common = commonReason(ranked.map(({ reason }) => reason));
   const rejected = "All were rejected by the quality profile and title checks.";
-  return common === undefined ? rejected : `${rejected} Most common reason: ${common[0]}.`;
+  return common === null ? rejected : `${rejected} Most common reason: ${common}.`;
 }
 
 function heldSentence(held: GrabPlan["held"]): string | null {

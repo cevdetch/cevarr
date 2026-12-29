@@ -41,6 +41,7 @@ interface EpisodeSeed {
   readonly season?: number;
   readonly number: number;
   readonly airDate?: string | null;
+  readonly runtime?: number;
   readonly monitored?: boolean;
   readonly seasonMonitored?: boolean;
   readonly tvdbNumber?: number;
@@ -183,6 +184,7 @@ function addSeries(h: Harness, seeds: readonly EpisodeSeed[]): number {
           episodeNumber: seed.number,
           title: `Episode ${String(seed.number)}`,
           airDate: seed.airDate === undefined ? "2020-01-01" : seed.airDate,
+          runtime: seed.runtime ?? null,
           overview: "",
           stillPath: "",
           monitored: seed.monitored ?? true,
@@ -1035,5 +1037,86 @@ describe("grab decision: below the cutoff with nothing on disk", () => {
     expect(accepted()).toEqual([partly, lacking, span].toSorted());
     expect(accepted({ field: "season", id: seasonId(1) })).toEqual([partly, lacking].toSorted());
     expect(accepted({ field: "episode", id: episodeId(h, id, 2) })).toEqual([partly, lacking].toSorted());
+  });
+});
+
+function limited(h: Harness, itemId: number, mediaType: "movies" | "tv"): void {
+  const profile = h.releases.createQualityProfile({
+    name: "Limited",
+    mediaType,
+    qualities: [
+      { resolution: "1080p", source: "WEB-DL" },
+      { resolution: "720p", source: "WEB-DL" },
+    ],
+    codecPreference: [],
+    hdrPreference: [],
+    languages: [],
+    cutoff: 0,
+    sizeLimits: [
+      { smallest: 1, largest: 4 },
+      { smallest: 0.5, largest: null },
+    ],
+  });
+  h.releases.setItemQualityProfile(itemId, profile.id);
+}
+
+function timedFilm(runtime: number | null): { h: Harness; id: number } {
+  const h = boot();
+  const id = addItem(h, "movies", "The Film");
+  h.library.upsertMovie(id, { itemId: id, runtime, releaseDate: "1999-01-01", studio: "", certification: "" });
+  limited(h, id, "movies");
+  return { h, id };
+}
+
+describe("grab decision: size limits", () => {
+  const GB = 1024 ** 3;
+
+  const full = "The.Film.1999.1080p.WEB-DL";
+  const lower = "The.Film.1999.720p.WEB-DL";
+
+  test("a film outside them is not grabbed, below the cutoff either, but can be by hand", () => {
+    const { h, id } = timedFilm(120);
+    const found = [
+      release(`${full}-SMALL`, { size: 1.5 * GB }),
+      release(`${full}-LARGE`, { size: 9 * GB }),
+      release(`${lower}-SMALL`, { size: 0.5 * GB }),
+    ];
+    expect(h.decision.plan("movies", found)).toEqual({ grabs: [], held: [] });
+    expect(h.decision.rank(id, found).map(({ refusal, reason }) => [refusal, reason])).toEqual([
+      ["profile", "Too large: 9.0 GB, at most 8.0 GB for 120 min"],
+      ["profile", "Too small: 1.5 GB, at least 2.0 GB for 120 min"],
+      ["profile", "Too small: 0.50 GB, at least 1.0 GB for 120 min"],
+    ]);
+    for (const title of [full, lower]) {
+      const plan = h.decision.plan("movies", [...found, release(title, { size: 4 * GB })]);
+      expect(titles(plan)).toEqual([title]);
+    }
+  });
+
+  test("a film of unknown length is not checked", () => {
+    const { h } = timedFilm(null);
+    const plan = h.decision.plan("movies", [release(full, { size: 90 * GB })]);
+    expect(titles(plan)).toEqual([full]);
+  });
+
+  test("a series is measured by the episodes a release holds that have aired", () => {
+    const h = boot();
+    const id = addSeries(h, [
+      { number: 1, runtime: 60 },
+      { number: 2, runtime: 60 },
+      { number: 3, runtime: 60, airDate: "2999-01-01" },
+      { season: 2, number: 1, runtime: 60 },
+      { season: 2, number: 2 },
+    ]);
+    limited(h, id, "tv");
+    const reason = (name: string, size: number): string | null | undefined =>
+      h.decision.rank(id, [release(`The.Show.${name}.1080p.WEB-DL`, { size: size * GB })])[0]?.reason;
+
+    expect(reason("S01E01", 3)).toBeNull();
+    expect(reason("S01E01", 5)).toBe("Too large: 5.0 GB, at most 4.0 GB for 60 min");
+    expect(reason("S01", 5)).toBeNull();
+    expect(reason("S01", 9)).toBe("Too large: 9.0 GB, at most 8.0 GB for 120 min");
+    expect(reason("S02E02", 50)).toBeNull();
+    expect(reason("S02", 50)).toBeNull();
   });
 });

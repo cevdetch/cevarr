@@ -124,6 +124,7 @@ export function defaultProfileFor(module: LibraryModule): QualityProfile {
     mediaType: module,
     ...LIBRARIES[module].defaultQualityProfile,
     createdAt: new Date().toISOString(),
+    sizeLimits: [],
     formatScores: [],
   };
 }

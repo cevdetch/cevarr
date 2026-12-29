@@ -345,7 +345,7 @@ const IN_FLIGHT_STATUSES = new Set(["grabbed", "downloading", "paused", "complet
 
 type Episode = Pick<
   EpisodeRow,
-  "id" | "seasonId" | "episodeNumber" | "airDate" | "monitored" | "tvdbSeasonNumber" | "tvdbEpisodeNumber"
+  "id" | "seasonId" | "episodeNumber" | "airDate" | "runtime" | "monitored" | "tvdbSeasonNumber" | "tvdbEpisodeNumber"
 >;
 
 export interface Series {
@@ -795,7 +795,7 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
     db
       .query<Omit<Episode, "monitored"> & { seriesId: number; monitored: number }, [string]>(
         `SELECT e.id, e.series_id AS seriesId, e.season_id AS seasonId,
-                e.episode_number AS episodeNumber, e.air_date AS airDate, e.monitored,
+                e.episode_number AS episodeNumber, e.air_date AS airDate, e.runtime, e.monitored,
                 e.tvdb_season_number AS tvdbSeasonNumber, e.tvdb_episode_number AS tvdbEpisodeNumber
          FROM episodes e JOIN seasons s ON s.id = e.season_id
          WHERE e.series_id IN ${LISTED}

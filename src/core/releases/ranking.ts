@@ -5,6 +5,7 @@ import { findQuality } from "./quality";
 import { qualityName } from "./known-qualities";
 import { parseReleaseFor, rulesFor } from "./rules";
 import { scoreCustomFormats } from "./formats";
+import { NO_SIZE_LIMIT, sizeRefusal } from "./size-limits";
 
 const REASON_BLOCKLISTED = "Blocked";
 const REASON_BELOW_CUTOFF = "Below quality cutoff";
@@ -107,12 +108,19 @@ function compareRanked(left: RankedRelease, right: RankedRelease, options: Ranki
   return right.release.size - left.release.size;
 }
 
+function cutoffOrLanguage(meetsCutoff: boolean, audioFits: boolean): string | null {
+  if (!meetsCutoff) {
+    return REASON_BELOW_CUTOFF;
+  }
+  return audioFits ? null : REASON_LANGUAGE;
+}
+
 function rankRelease(release: Release, options: RankingOptions): RankedRelease {
-  const { profile, originalLanguage, blocklistedTitles } = options;
+  const { profile, originalLanguage, blocklistedTitles, minutesOf = (): null => null } = options;
   const parsed = parseReleaseFor(profile.mediaType, release.title, release);
   const quality = rulesFor(profile.mediaType).releaseQuality(parsed);
   const audio = audioStanding({ languages: profile.languages, original: originalLanguage }, parsed.audio);
-  let reason: string | null = null;
+  let reason: string | null;
   let accepted = false;
   let meetsCutoff = false;
   let qualityIndex: number | null = null;
@@ -125,16 +133,15 @@ function rankRelease(release: Release, options: RankingOptions): RankedRelease {
   } else {
     qualityIndex = findQuality(profile, quality);
     meetsCutoff = qualityIndex !== -1 && qualityIndex <= profile.cutoff;
-    accepted = qualityIndex !== -1 && meetsCutoff && audio !== null;
-    if (!accepted) {
-      if (qualityIndex === -1) {
-        reason = `${qualityName(quality)} is not in the profile`;
-      } else if (!meetsCutoff) {
-        reason = REASON_BELOW_CUTOFF;
-      } else if (audio === null) {
-        reason = REASON_LANGUAGE;
-      }
-    }
+    // Before the cutoff: what is below it may still be taken when there is no file.
+    reason =
+      qualityIndex === -1
+        ? `${qualityName(quality)} is not in the profile`
+        : (sizeRefusal(
+            { size: release.size, minutes: minutesOf(release.title) },
+            profile.sizeLimits[qualityIndex] ?? NO_SIZE_LIMIT,
+          ) ?? cutoffOrLanguage(meetsCutoff, audio !== null));
+    accepted = reason === null;
   }
 
   const formatResult = scoreCustomFormats(parsed, profile.formatScores);

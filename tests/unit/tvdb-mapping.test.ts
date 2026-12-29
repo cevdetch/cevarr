@@ -15,6 +15,7 @@ function tmdbEpisode(options: {
     absoluteNumber: null,
     title: `S${options.season}E${options.episode}`,
     airDate: options.airDate,
+    runtime: null,
     overview: "",
     stillPath: "",
   };
@@ -140,6 +141,7 @@ function storedEpisode(options: {
     absoluteNumber: null,
     title: `S${options.season}E${options.episode}`,
     airDate: null,
+    runtime: null,
     overview: "",
     stillPath: "",
     monitored: true,

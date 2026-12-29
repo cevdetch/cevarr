@@ -27,6 +27,8 @@ export interface EpisodeDetails {
   readonly absoluteNumber: number | null;
   readonly title: string;
   readonly airDate: string | null;
+  /** In minutes, null when unknown. */
+  readonly runtime: number | null;
   readonly overview: string;
   readonly stillPath: string | null;
 }

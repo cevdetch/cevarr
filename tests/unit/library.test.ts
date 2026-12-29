@@ -226,7 +226,7 @@ describe("LibraryRepository", () => {
     }
   });
 
-  test("a series update keeps monitoring and the TVDB overlay", () => {
+  test("a series update keeps monitoring, the TVDB overlay and a known length", () => {
     const { db } = createTestDatabase("cevarr-library-monitoring-");
     runMigrations(db, loadCoreMigrations());
     const library = createLibraryRepository(db);
@@ -244,7 +244,7 @@ describe("LibraryRepository", () => {
       rootFolderId: null,
       folderPath: "",
     });
-    const store = (episodeCount: number, tvdbEpisodeId: number | null): void => {
+    const store = (episodeCount: number, tvdbEpisodeId: number | null, runtime: number | null): void => {
       library.upsertSeries(itemId, {
         itemId,
         network: "",
@@ -262,6 +262,7 @@ describe("LibraryRepository", () => {
               absoluteNumber: null,
               title: "",
               airDate: null,
+              runtime,
               overview: "",
               stillPath: "",
               monitored: true,
@@ -271,18 +272,19 @@ describe("LibraryRepository", () => {
         ],
       });
     };
-    store(1, 77);
+    store(1, 77, 45);
     const [season] = library.findSeasonsBySeries(itemId);
     const [episode] = library.findEpisodesBySeries(itemId);
     library.updateSeasonMonitor(season?.id ?? 0, false);
     library.updateEpisodeMonitor(episode?.id ?? 0, false);
 
-    store(2, null);
+    store(2, null, null);
 
     expect(library.findSeasonsBySeries(itemId)[0]?.monitored).toBe(false);
     const episodes = library.findEpisodesBySeries(itemId);
     expect(episodes.map((row) => row.monitored)).toEqual([false, false]);
     expect(episodes[0]?.tvdbEpisodeId).toBe(77);
+    expect(episodes.map((row) => row.runtime)).toEqual([45, null]);
     db.close();
   });
 
