@@ -85,6 +85,8 @@ export interface ReleasedMovie {
 }
 
 export interface UpcomingEpisode {
+  /** The library of the series. */
+  readonly module: string;
   readonly seasonId: number;
   readonly id: number;
   readonly itemId: number;
@@ -715,6 +717,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
         .query<
           {
             id: number;
+            module: string;
             season_id: number;
             item_id: number;
             series_id: number;
@@ -728,7 +731,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
           },
           typeof values
         >(
-          `SELECT e.id, e.season_id, e.series_id, i.item_id AS item_id,
+          `SELECT e.id, it.module, e.season_id, e.series_id, i.item_id AS item_id,
                   s.season_number AS season_number, e.episode_number AS episode_number,
                   e.title, it.title AS series_title, e.air_date,
                   s.poster_path AS poster_path, e.monitored
@@ -743,6 +746,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
 
       return rows.map((row) => ({
         id: row.id,
+        module: row.module,
         itemId: row.item_id,
         seriesId: row.series_id,
         seasonId: row.season_id,

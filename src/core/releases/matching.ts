@@ -1,7 +1,7 @@
 /* eslint-disable import/max-dependencies -- every library's matching meets here */
 import type { BooksRepository, StoredBookFacts } from "../books/repository";
 import type { Release } from "../indexers/types";
-import { isLibraryModule, libraryFor } from "../libraries";
+import { holdsSeries, isLibraryModule, libraryFor } from "../libraries";
 import type { LibraryModule } from "../libraries";
 import type { ItemRow, LibraryRepository } from "../library/repository";
 import type { MusicRepository } from "../music/repository";
@@ -221,7 +221,7 @@ export function createReleaseMatcher(sources: {
       return (
         isLibraryModule(item.module) &&
         (findVideo(release, [item], item.module) !== null ||
-          (item.module === "tv" && matchSeasonPack(release, [item, ...aliasesOf([item])]) !== null))
+          (holdsSeries(item.module) && matchSeasonPack(release, [item, ...aliasesOf([item])]) !== null))
       );
     },
     refusal: (item, release): Refusal | null => {

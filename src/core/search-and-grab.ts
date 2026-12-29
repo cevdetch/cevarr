@@ -9,7 +9,7 @@ import { TorrentRejectedError } from "./downloads/qbittorrent";
 import { noClientReason } from "./downloads/types";
 import { readFileLanguages } from "./import/file-languages";
 import type { Release } from "./indexers/types";
-import { isLibraryModule, libraryFor } from "./libraries";
+import { isLibraryModule, itemPath, libraryFor } from "./libraries";
 import type { LibraryModule } from "./libraries";
 import type { ItemRow } from "./library/repository";
 import type { ModuleContext } from "./modules";
@@ -191,7 +191,7 @@ function nothingWanted(context: SearchAndGrabDeps, { module, item, episodeIds }:
         `Nothing was searched for. ${unplaced.relativePath} names no known episode. Until it is linked to its episodes, Cevarr does not search for or grab any episode of this series on its own.`,
       ),
       action: {
-        href: `/tv/${String(item.id)}/files/${String(unplaced.id)}/episodes`,
+        href: `${itemPath(module, item.id)}/files/${String(unplaced.id)}/episodes`,
         label: "Link to episodes",
       },
     };

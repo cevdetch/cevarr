@@ -1,5 +1,6 @@
 import type { EpisodePlace } from "../core/library/repository";
-import { episodeCode, episodeHref, moduleHref } from "./html";
+import { itemPath } from "../core/libraries";
+import { episodeCode, episodeHref } from "./html";
 
 /**
  * What a history event is about: the item's name, with the episode when the
@@ -13,12 +14,13 @@ export function historySubject(
   if (item === null) {
     return { name: null, href: null };
   }
+  const href = itemPath(item.module, item.id);
   const place = episodeId === null ? undefined : places.get(episodeId);
   if (episodeId === null || place === undefined || place.itemId !== item.id) {
-    return { name: item.title, href: moduleHref(item.module, item.id) };
+    return { name: item.title, href };
   }
   return {
     name: `${item.title} ${episodeCode(place.seasonNumber, place.episodeNumber)}`,
-    href: episodeHref(item.id, place.seasonId, episodeId),
+    href: episodeHref(href, place.seasonId, episodeId),
   };
 }

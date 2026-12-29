@@ -6,6 +6,7 @@ import { EPISODE_STATE_WORDS, episodeState } from "../../core/releases/episode-s
 import type { EpisodeState } from "../../core/releases/episode-state";
 import { createWanted } from "../../core/releases/wanted";
 import type { ReleaseState } from "../../core/releases/wanted";
+import { itemPath } from "../../core/libraries";
 import { todayIn } from "../../core/day";
 import type { SettingsService } from "../../core/settings";
 import { asString, cx, episodeCode, episodeHref, escapeHtml } from "../html";
@@ -131,7 +132,7 @@ export function releasesBetween(
   const episodes = library.findUpcomingEpisodes(options).map((episode) => ({
     day: episode.airDate ?? "",
     itemId: episode.itemId,
-    href: episodeHref(episode.itemId, episode.seasonId, episode.id),
+    href: episodeHref(itemPath(episode.module, episode.itemId), episode.seasonId, episode.id),
     title: episode.seriesTitle,
     detail: episodeCode(episode.seasonNumber, episode.episodeNumber),
     name: episode.title,
@@ -141,7 +142,7 @@ export function releasesBetween(
   const movies = library.moviesReleased(options).map((movie) => ({
     day: movie.releaseDate,
     itemId: movie.itemId,
-    href: `/movies/${String(movie.itemId)}`,
+    href: itemPath("movies", movie.itemId),
     title: movie.title,
     detail: "",
     name: "",
@@ -152,7 +153,7 @@ export function releasesBetween(
     .map((album) => ({
       day: album.releaseDate,
       itemId: album.itemId,
-      href: `/music/${String(album.itemId)}`,
+      href: itemPath("music", album.itemId),
       title: album.artistCredit,
       detail: album.title,
       name: "",

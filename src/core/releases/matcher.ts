@@ -2,6 +2,7 @@ import type { EpisodeRow, ItemRow } from "../library/repository";
 import type { Release } from "../indexers/types";
 import { parseRelease } from "./parser";
 import { isLanguageWord, isShortLanguageForm } from "./release-audio";
+import { holdsSeries } from "../libraries";
 import type { LibraryModule } from "../libraries";
 
 /**
@@ -177,7 +178,7 @@ function withoutEditions(part: string): readonly TitlePart[] {
 
 /** The parts of a release name that may be its title. */
 function titleParts(name: string, module: LibraryModule): readonly string[] {
-  if (module === "tv") {
+  if (holdsSeries(module)) {
     const leads = [...name.matchAll(SEASON_OR_EPISODE)].map((found) => name.slice(0, found.index));
     return leads.flatMap((lead) => {
       const parts = [lead];
@@ -195,7 +196,7 @@ function titleParts(name: string, module: LibraryModule): readonly string[] {
 
 /** The length of the detail of a release at the start of these words, or 0. */
 function detailLength(text: string, module: LibraryModule): number {
-  const detail = AFTER_TITLE.exec(text) ?? (module === "tv" ? EPISODE_NUMBER.exec(text) : null);
+  const detail = AFTER_TITLE.exec(text) ?? (holdsSeries(module) ? EPISODE_NUMBER.exec(text) : null);
   if (detail !== null) {
     return detail[0].length;
   }
@@ -211,7 +212,7 @@ function onlyDetails(
   let text = rest.map((word) => `${word} `).join("");
   let seen = 0;
   while (text !== "") {
-    if (SOURCE_OR_RESOLUTION.test(text) || (module === "tv" && AIR_DATE.test(text))) {
+    if (SOURCE_OR_RESOLUTION.test(text) || (holdsSeries(module) && AIR_DATE.test(text))) {
       return true;
     }
     const length = detailLength(text, module);
@@ -231,7 +232,7 @@ export type TitleMatch = "named" | "maybe" | "other";
 function startsAsTitle(text: string, title: string, module: LibraryModule): TitleMatch {
   const wanted = normalizeTitle(spelled(title));
   // Anime numbers its episodes after a dash.
-  const marked = module === "tv" ? text.replace(/\s-\s(?<episode>\d{1,4})(?:v\d)?(?!\d)/u, " E$<episode> ") : text;
+  const marked = holdsSeries(module) ? text.replace(/\s-\s(?<episode>\d{1,4})(?:v\d)?(?!\d)/u, " E$<episode> ") : text;
   const found = words(marked);
   const grouped = /-[\p{L}\p{N}]+\s*$/u.test(text);
   let match: TitleMatch = "other";
@@ -361,7 +362,7 @@ export function matchSeasonPack(release: Release, items: readonly ItemRow[]): It
 /** Match a release against candidate items for a module. Dispatches to movie
  *  or TV matching based on module. */
 export function matchRelease(release: Release, candidates: readonly ItemRow[], module: LibraryModule): ItemRow | null {
-  if (module === "tv") {
+  if (holdsSeries(module)) {
     return matchTvRelease(release, candidates);
   }
   return candidates.find((item) => matchMovie(item, release)) ?? null;

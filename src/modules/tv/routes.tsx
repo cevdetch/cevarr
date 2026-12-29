@@ -2,7 +2,8 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import { tmdbSearchFailure } from "../../ui/library-views";
 import type { TvDeps } from "../../core/modules";
-import { libraryFor } from "../../core/libraries";
+import { itemPath, libraryFor } from "../../core/libraries";
+import type { LibraryModule } from "../../core/libraries";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
 import { createWanted } from "../../core/releases/wanted";
 import { blockedImports } from "../../core/downloads/blocked-import";
@@ -27,27 +28,30 @@ import {
   seriesListPage,
 } from "./views";
 
-const ADD_TRAIL = [{ href: libraryFor("tv").basePath, label: libraryFor("tv").longLabel }];
-const CONFIGURE_TRAIL = [...ADD_TRAIL, { href: "/tv/add", label: "Add series" }];
-
 const PAGE_SIZE = 25;
 
 /** Back to the series with the season open, at the row that changed. */
 function backTo(target: {
-  readonly itemId: number;
+  /** The page of the series. */
+  readonly href: string;
   readonly seasonId: number;
   readonly anchor: string;
   readonly message: string;
 }): Response {
-  const { itemId, seasonId, anchor, message } = target;
-  return redirectWithFlash(`/tv/${String(itemId)}?season=${String(seasonId)}#${anchor}`, {
+  const { href, seasonId, anchor, message } = target;
+  return redirectWithFlash(`${href}?season=${String(seasonId)}#${anchor}`, {
     type: "success",
     message,
   });
 }
 
-export function tvRoutes(context: TvDeps): AnyElysia {
-  const service = createTvService(context);
+/** The pages of a library of series. */
+export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElysia {
+  const { basePath, longLabel } = libraryFor(module);
+  const addPath = `${basePath}/add`;
+  const addTrail = [{ href: basePath, label: longLabel }];
+  const configureTrail = [...addTrail, { href: addPath, label: "Add series" }];
+  const service = createTvService(context, module);
   const scope = seriesSearchScope(context.library, (itemId) =>
     service.getSeriesDetail(itemId, todayFor(context.settings)),
   );
@@ -56,10 +60,10 @@ export function tvRoutes(context: TvDeps): AnyElysia {
     const itemId = Number(params.id);
     const seasonId = service.toggleSeasonMonitor(itemId, Number(params.seasonId), monitored);
     if (seasonId === null) {
-      return itemNotFound(context, "tv");
+      return itemNotFound(context, module);
     }
     return backTo({
-      itemId,
+      href: itemPath(module, itemId),
       seasonId,
       anchor: `season-${String(seasonId)}`,
       message: monitored ? "Season monitoring enabled." : "Season monitoring disabled.",
@@ -74,10 +78,10 @@ export function tvRoutes(context: TvDeps): AnyElysia {
     const episodeId = Number(params.episodeId);
     const seasonId = service.toggleEpisodeMonitor(itemId, episodeId, monitored);
     if (seasonId === null) {
-      return itemNotFound(context, "tv");
+      return itemNotFound(context, module);
     }
     return backTo({
-      itemId,
+      href: itemPath(module, itemId),
       seasonId,
       anchor: `episode-${String(episodeId)}`,
       message: monitored ? "Episode monitoring enabled." : "Episode monitoring disabled.",
@@ -85,7 +89,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
   }
 
   return new Elysia()
-    .get("/tv", ({ request }): Response => {
+    .get(basePath, ({ request }): Response => {
       const url = new URL(request.url);
       const filter = libraryFilter(url.searchParams.get("filter"));
       const query = url.searchParams.get("query") ?? null;
@@ -94,14 +98,15 @@ export function tvRoutes(context: TvDeps): AnyElysia {
 
       try {
         const result = listLibrary(context.db, context.settings, {
-          module: "tv",
+          module,
           filter,
           query,
           limit: PAGE_SIZE,
           offset,
         });
         const body = seriesListPage({
-          title: "TV",
+          module,
+          title: longLabel,
           filter,
           query,
           items: result.items.map((item) => ({
@@ -125,8 +130,8 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           selected: url.searchParams.getAll("selected"),
         });
         return htmlPage(body, {
-          title: "TV",
-          active: "/tv",
+          title: longLabel,
+          active: basePath,
           settings: context.settings,
         });
       } catch (error) {
@@ -134,7 +139,8 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           error: error instanceof Error ? error.message : String(error),
         });
         const body = seriesListPage({
-          title: "TV",
+          module,
+          title: longLabel,
           filter,
           query,
           items: [],
@@ -145,20 +151,20 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           error: "Failed to load library.",
         });
         return htmlPage(body, {
-          title: "TV",
-          active: "/tv",
+          title: longLabel,
+          active: basePath,
           settings: context.settings,
         });
       }
     })
-    .get("/tv/add", async ({ request }): Promise<Response> => {
+    .get(addPath, async ({ request }): Promise<Response> => {
       const url = new URL(request.url);
       const query = url.searchParams.get("query");
       if (query === null || query.trim() === "") {
-        return htmlPage(seriesAddPage(context.settings.mask("metadata.tmdbApiKey") ?? "", query), {
+        return htmlPage(seriesAddPage(module, context.settings.mask("metadata.tmdbApiKey") ?? "", query), {
           title: "Add series",
-          active: "/tv/add",
-          crumb: ADD_TRAIL,
+          active: addPath,
+          crumb: addTrail,
           settings: context.settings,
         });
       }
@@ -169,10 +175,10 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         context.logger.error("TMDB series search failed", {
           error: error instanceof Error ? error.message : String(error),
         });
-        return htmlPage(addErrorPage(tmdbSearchFailure(error), query.trim()), {
+        return htmlPage(addErrorPage(module, tmdbSearchFailure(error), query.trim()), {
           title: "Add series",
-          active: "/tv/add",
-          crumb: ADD_TRAIL,
+          active: addPath,
+          crumb: addTrail,
           settings: context.settings,
         });
       }
@@ -186,7 +192,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
               </td>
               <td>{escapeHtml(formatDate(result.firstAirDate))}</td>
               <td class="table__num table__actions">
-                <a href={`/tv/add/${result.id}/configure`} class="button button--small button--primary">
+                <a href={`${addPath}/${result.id}/configure`} class="button button--small button--primary">
                   Configure
                 </a>
               </td>
@@ -206,7 +212,7 @@ export function tvRoutes(context: TvDeps): AnyElysia {
               <p class="empty__text">
                 TMDB returned no series for &quot;{escapeHtml(query)}&quot;. Try the original title or a shorter query.
               </p>
-              <a class="button button--primary" href="/tv/add">
+              <a class="button button--primary" href={addPath}>
                 New search
               </a>
             </div>
@@ -225,18 +231,18 @@ export function tvRoutes(context: TvDeps): AnyElysia {
             </div>
           )}
           <p class="form__hint mt-4">
-            <a href="/tv/add">New search</a>
+            <a href={addPath}>New search</a>
           </p>
         </article>,
       );
       return htmlPage(body, {
         title: "Add series",
-        active: "/tv/add",
-        crumb: ADD_TRAIL,
+        active: addPath,
+        crumb: addTrail,
         settings: context.settings,
       });
     })
-    .post("/tv/add", async ({ request }): Promise<Response> => {
+    .post(addPath, async ({ request }): Promise<Response> => {
       const form = await request.formData();
       const query = form.get("query");
       const providerId = form.get("providerId");
@@ -245,10 +251,10 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       }
       return new Response(null, {
         status: 303,
-        headers: { Location: `/tv/add/${providerId}/configure` },
+        headers: { Location: `${addPath}/${providerId}/configure` },
       });
     })
-    .get("/tv/add/:providerId/configure", async ({ params }): Promise<Response> => {
+    .get(`${addPath}/:providerId/configure`, async ({ params }): Promise<Response> => {
       const { providerId } = params;
       let series;
       try {
@@ -257,16 +263,17 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         context.logger.error("TMDB series lookup failed", {
           error: error instanceof Error ? error.message : String(error),
         });
-        return htmlPage(addErrorPage("TMDB lookup failed."), {
+        return htmlPage(addErrorPage(module, "TMDB lookup failed."), {
           title: "Configure series",
-          active: "/tv/add",
-          crumb: CONFIGURE_TRAIL,
+          active: addPath,
+          crumb: configureTrail,
           settings: context.settings,
         });
       }
-      const rootFolders = context.library.findRootFolders("tv");
-      const profiles = context.releases.listQualityProfilesByMediaType("tv");
+      const rootFolders = context.library.findRootFolders(module);
+      const profiles = context.releases.listQualityProfilesByMediaType(module);
       const body = seriesConfigurePage({
+        module,
         providerId,
         title: series.name,
         firstAirDate: series.firstAirDate,
@@ -292,12 +299,12 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       });
       return htmlPage(body, {
         title: "Configure series",
-        active: "/tv/add",
-        crumb: CONFIGURE_TRAIL,
+        active: addPath,
+        crumb: configureTrail,
         settings: context.settings,
       });
     })
-    .post("/tv/add/:providerId/configure", async ({ request, params }): Promise<Response> => {
+    .post(`${addPath}/:providerId/configure`, async ({ request, params }): Promise<Response> => {
       const { providerId } = params;
       const form = await request.formData();
       const titleRaw = form.get("title");
@@ -319,16 +326,17 @@ export function tvRoutes(context: TvDeps): AnyElysia {
             providerId,
             error: error instanceof Error ? error.message : String(error),
           });
-          return htmlPage(addErrorPage("TMDB lookup failed."), {
+          return htmlPage(addErrorPage(module, "TMDB lookup failed."), {
             title: "Configure series",
-            active: "/tv/add",
-            crumb: CONFIGURE_TRAIL,
+            active: addPath,
+            crumb: configureTrail,
             settings: context.settings,
           });
         }
-        const rootFolders = context.library.findRootFolders("tv");
-        const profiles = context.releases.listQualityProfilesByMediaType("tv");
+        const rootFolders = context.library.findRootFolders(module);
+        const profiles = context.releases.listQualityProfilesByMediaType(module);
         const body = seriesConfigurePage({
+          module,
           providerId,
           title: series.name,
           firstAirDate: series.firstAirDate,
@@ -354,8 +362,8 @@ export function tvRoutes(context: TvDeps): AnyElysia {
         });
         return htmlPage(body, {
           title: "Configure series",
-          active: "/tv/add",
-          crumb: CONFIGURE_TRAIL,
+          active: addPath,
+          crumb: configureTrail,
           settings: context.settings,
         });
       }
@@ -368,10 +376,10 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           providerId,
           error: error instanceof Error ? error.message : String(error),
         });
-        return htmlPage(addErrorPage("TMDB lookup failed."), {
+        return htmlPage(addErrorPage(module, "TMDB lookup failed."), {
           title: "Configure series",
-          active: "/tv/add",
-          crumb: CONFIGURE_TRAIL,
+          active: addPath,
+          crumb: configureTrail,
           settings: context.settings,
         });
       }
@@ -394,10 +402,10 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           providerId,
           error: error instanceof Error ? error.message : String(error),
         });
-        return htmlPage(addErrorPage("TMDB lookup failed."), {
+        return htmlPage(addErrorPage(module, "TMDB lookup failed."), {
           title: "Configure series",
-          active: "/tv/add",
-          crumb: CONFIGURE_TRAIL,
+          active: addPath,
+          crumb: configureTrail,
           settings: context.settings,
         });
       }
@@ -422,20 +430,20 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       if (monitor) {
         // No TV auto-search runs at add time (unlike movies), so say what did
         // not happen instead of a plain success that implies the loop is running.
-        return redirectWithFlash(`/tv/${itemId}`, {
+        return redirectWithFlash(itemPath(module, itemId), {
           type: "info",
           message: `Added "${title}". It is monitored. Open the series and use Search and grab, or Manual search to pick a release.`,
-          action: { href: `/tv/${itemId}`, label: "Open series" },
+          action: { href: itemPath(module, itemId), label: "Open series" },
         });
       }
-      return redirectWithFlash(`/tv/${itemId}`, { type: "success", message: `Added "${title}".` });
+      return redirectWithFlash(itemPath(module, itemId), { type: "success", message: `Added "${title}".` });
     })
-    .get("/tv/:id", ({ params, request }): Response => {
+    .get(`${basePath}/:id`, ({ params, request }): Response => {
       const itemId = Number(params.id);
       const timezone = timezoneOf(context.settings);
       const detail = service.getSeriesDetail(itemId, todayFor(context.settings));
       if (detail === null) {
-        return itemNotFound(context, "tv");
+        return itemNotFound(context, module);
       }
       const searches = lastSearches(context.db, itemId);
       const releases = createWanted({ db: context.db, settings: context.settings });
@@ -462,12 +470,12 @@ export function tvRoutes(context: TvDeps): AnyElysia {
       });
       return htmlPage(body, {
         title: detail.item.year === null ? detail.item.title : `${detail.item.title} (${String(detail.item.year)})`,
-        active: "/tv",
-        crumb: { href: libraryFor("tv").basePath, label: libraryFor("tv").longLabel },
+        active: basePath,
+        crumb: { href: basePath, label: longLabel },
         settings: context.settings,
       });
     })
-    .post("/tv/:id/refresh", async ({ params }): Promise<Response> => {
+    .post(`${basePath}/:id/refresh`, async ({ params }): Promise<Response> => {
       const itemId = Number(params.id);
       try {
         await service.refreshSeriesMetadata(itemId);
@@ -481,20 +489,20 @@ export function tvRoutes(context: TvDeps): AnyElysia {
           "Metadata refresh failed",
           "Cevarr could not refresh this series from TMDB. Check the TMDB API key in Settings → Metadata, then try the refresh again.",
           502,
-          { href: `/tv/${String(itemId)}`, label: "Back to series" },
+          { href: itemPath(module, itemId), label: "Back to series" },
         );
       }
-      return redirectWithFlash(`/tv/${itemId}`, {
+      return redirectWithFlash(itemPath(module, itemId), {
         type: "success",
         message: "Metadata refreshed.",
       });
     })
-    .post("/tv/:id/seasons/:seasonId/monitor", ({ params }): Response => setSeasonMonitor(params, true))
-    .post("/tv/:id/seasons/:seasonId/unmonitor", ({ params }): Response => setSeasonMonitor(params, false))
-    .post("/tv/:id/episodes/:episodeId/monitor", ({ params }): Response => setEpisodeMonitor(params, true))
-    .post("/tv/:id/episodes/:episodeId/unmonitor", ({ params }): Response => setEpisodeMonitor(params, false))
-    .use(searchAndGrabPages(context, "tv", { scope }))
-    .use(itemPages(context, "tv", { grab: service.grabSeries, scope }))
-    .use(importPages(context, "tv"))
-    .use(linkRoutes(context));
+    .post(`${basePath}/:id/seasons/:seasonId/monitor`, ({ params }): Response => setSeasonMonitor(params, true))
+    .post(`${basePath}/:id/seasons/:seasonId/unmonitor`, ({ params }): Response => setSeasonMonitor(params, false))
+    .post(`${basePath}/:id/episodes/:episodeId/monitor`, ({ params }): Response => setEpisodeMonitor(params, true))
+    .post(`${basePath}/:id/episodes/:episodeId/unmonitor`, ({ params }): Response => setEpisodeMonitor(params, false))
+    .use(searchAndGrabPages(context, module, { scope }))
+    .use(itemPages(context, module, { grab: service.grabSeries, scope }))
+    .use(importPages(context, module))
+    .use(linkRoutes(context, module));
 }

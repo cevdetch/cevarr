@@ -5,6 +5,9 @@
 
 export type LibraryItemType = "movie" | "series" | "album" | "ebook" | "audiobook";
 
+/** The ids of the libraries. Several may hold the same type of item. */
+export type LibraryModule = "movies" | "tv" | "music" | "ebooks" | "audiobooks";
+
 /** Whether an item is downloaded as one thing, or episode by episode. */
 export type WantedAs = "item" | "episodes";
 
@@ -19,6 +22,7 @@ export interface LibraryQualityProfile {
 }
 
 export interface LibraryDefinition {
+  readonly id: LibraryModule;
   readonly itemType: LibraryItemType;
   readonly noun: string;
   readonly pluralNoun: string;
@@ -48,6 +52,7 @@ export interface LibraryDefinition {
 }
 
 const movies: LibraryDefinition = Object.freeze({
+  id: "movies",
   itemType: "movie",
   noun: "movie",
   pluralNoun: "movies",
@@ -83,6 +88,7 @@ const movies: LibraryDefinition = Object.freeze({
 });
 
 const tv: LibraryDefinition = Object.freeze({
+  id: "tv",
   itemType: "series",
   noun: "series",
   pluralNoun: "series",
@@ -118,6 +124,7 @@ const tv: LibraryDefinition = Object.freeze({
 });
 
 const music: LibraryDefinition = Object.freeze({
+  id: "music",
   itemType: "album",
   noun: "album",
   pluralNoun: "albums",
@@ -152,6 +159,7 @@ const music: LibraryDefinition = Object.freeze({
 });
 
 const ebooks: LibraryDefinition = Object.freeze({
+  id: "ebooks",
   itemType: "ebook",
   noun: "ebook",
   pluralNoun: "ebooks",
@@ -188,6 +196,7 @@ const ebooks: LibraryDefinition = Object.freeze({
 });
 
 const audiobooks: LibraryDefinition = Object.freeze({
+  id: "audiobooks",
   itemType: "audiobook",
   noun: "audiobook",
   pluralNoun: "audiobooks",
@@ -222,9 +231,13 @@ const audiobooks: LibraryDefinition = Object.freeze({
   },
 });
 
-export const LIBRARIES = Object.freeze({ movies, tv, music, ebooks, audiobooks });
-
-export type LibraryModule = keyof typeof LIBRARIES;
+export const LIBRARIES: Readonly<Record<LibraryModule, LibraryDefinition>> = Object.freeze({
+  movies,
+  tv,
+  music,
+  ebooks,
+  audiobooks,
+});
 
 export function isLibraryModule(value: unknown): value is LibraryModule {
   return typeof value === "string" && Object.hasOwn(LIBRARIES, value);
@@ -258,7 +271,22 @@ export function categoryField(module: LibraryModule): string {
   return `category${module.charAt(0).toUpperCase()}${module.slice(1)}`;
 }
 
-export function moduleForItemType(itemType: LibraryItemType): LibraryModule {
+/** Whether the items of a module are series, which have seasons and episodes. */
+export function holdsSeries(module: string): boolean {
+  return isLibraryModule(module) && LIBRARIES[module].itemType === "series";
+}
+
+/** The page of an item. */
+export function itemPath(module: string, itemId: number): string {
+  const basePath = isLibraryModule(module) ? LIBRARIES[module].basePath : `/${module}`;
+  return `${basePath}/${String(itemId)}`;
+}
+
+/** The library an item found in one belongs to: that one, unless it holds another type of item. */
+export function libraryForFound(found: string, itemType: LibraryItemType): LibraryModule {
+  if (isLibraryModule(found) && LIBRARIES[found].itemType === itemType) {
+    return found;
+  }
   const module = LIBRARY_MODULES.find((key) => LIBRARIES[key].itemType === itemType);
   if (module === undefined) {
     throw new Error(`No library holds ${itemType} items`);
@@ -270,8 +298,6 @@ export function moduleForItemType(itemType: LibraryItemType): LibraryModule {
 export function activeLibraries(
   manifests: readonly { readonly libraries?: readonly LibraryDefinition[] }[],
 ): readonly LibraryModule[] {
-  const owned = new Set(
-    manifests.flatMap(({ libraries }) => (libraries ?? []).map((library) => moduleForItemType(library.itemType))),
-  );
+  const owned = new Set(manifests.flatMap(({ libraries }) => (libraries ?? []).map(({ id }) => id)));
   return NAV_ORDER_MODULES.filter((module) => owned.has(module));
 }

@@ -1,5 +1,5 @@
 import type { LibraryRepository } from "../core/library/repository";
-import { isLibraryModule, libraryFor } from "../core/libraries";
+import { holdsSeries, itemPath } from "../core/libraries";
 import { UNDO_TTL_MINUTES } from "../core/undo";
 
 export function escapeHtml(value: unknown): string {
@@ -94,11 +94,7 @@ export function stoppedBadge(): string {
 }
 
 export function moduleHref(module: string | null, itemId: number | null): string | null {
-  if (module === null || itemId === null) {
-    return null;
-  }
-  const basePath = isLibraryModule(module) ? libraryFor(module).basePath : `/${module}`;
-  return `${basePath}/${String(itemId)}`;
+  return module === null || itemId === null ? null : itemPath(module, itemId);
 }
 
 function two(value: number): string {
@@ -113,17 +109,17 @@ export function episodeCode(seasonNumber: number, episodeNumber: number): string
 /** The series page with the season open, at the episode. */
 /** The manual search page of an item, or of one season or episode, with its words. */
 export function manualSearchHref(
-  itemPath: string,
+  itemHref: string,
   query: string,
   part?: readonly ["episode" | "season", number],
 ): string {
   const params = new URLSearchParams(part === undefined ? [] : [[part[0], String(part[1])]]);
   params.append("query", query);
-  return `${itemPath}/search?${params.toString()}`;
+  return `${itemHref}/search?${params.toString()}`;
 }
 
-export function episodeHref(itemId: number, seasonId: number, episodeId: number): string {
-  return `/tv/${String(itemId)}?season=${String(seasonId)}#episode-${String(episodeId)}`;
+export function episodeHref(seriesHref: string, seasonId: number, episodeId: number): string {
+  return `${seriesHref}?season=${String(seasonId)}#episode-${String(episodeId)}`;
 }
 
 /** The page of an item; for one of its episodes, the series page at that row. */
@@ -131,12 +127,12 @@ export function itemOrEpisodeHref(
   library: Pick<LibraryRepository, "findSeasonOfEpisode">,
   item: { readonly module: string; readonly itemId: number },
   episodeId: number | null,
-): string | null {
+): string {
   const seasonId =
-    episodeId === null || item.module !== "tv" ? null : library.findSeasonOfEpisode(item.itemId, episodeId);
+    episodeId === null || !holdsSeries(item.module) ? null : library.findSeasonOfEpisode(item.itemId, episodeId);
   return episodeId === null || seasonId === null
-    ? moduleHref(item.module, item.itemId)
-    : episodeHref(item.itemId, seasonId, episodeId);
+    ? itemPath(item.module, item.itemId)
+    : episodeHref(itemPath(item.module, item.itemId), seasonId, episodeId);
 }
 
 const DATE_FORMATTER_CACHE = new Map<string, Intl.DateTimeFormat>();

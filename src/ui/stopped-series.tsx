@@ -1,15 +1,17 @@
 import type { StoppedSeries } from "../core/releases/wanted";
+import { itemPath } from "../core/libraries";
 import { asString, escapeHtml, FILE_NOT_LINKED, stoppedBadge } from "./html";
 
 /** Straight to linking the file, or to the series when there are several. */
-function linkingPlace({ itemId, files }: StoppedSeries): {
+function linkingPlace({ module, itemId, files }: StoppedSeries): {
   readonly href: string;
   readonly action: string;
 } {
+  const seriesHref = itemPath(module, itemId);
   const [first] = files;
   return files.length === 1 && first !== undefined
-    ? { href: `/tv/${String(itemId)}/files/${String(first)}/episodes`, action: "Link the file" }
-    : { href: `/tv/${String(itemId)}`, action: "Open the series" };
+    ? { href: `${seriesHref}/files/${String(first)}/episodes`, action: "Link the file" }
+    : { href: seriesHref, action: "Open the series" };
 }
 
 function stoppedWords({ title, files }: StoppedSeries): string {

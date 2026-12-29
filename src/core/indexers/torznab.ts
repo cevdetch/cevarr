@@ -4,7 +4,7 @@ import type { SettingsService } from "../settings";
 import { childText, findChild, findChildren, parseXml } from "./xml";
 import type { XmlNode } from "./xml";
 import type { IndexerAdapter, IndexerCaps, IndexerCategory, Release, SearchOptions } from "./types";
-import { libraryFor } from "../libraries";
+import { holdsSeries, libraryFor } from "../libraries";
 import type { LibraryModule } from "../libraries";
 
 function parseInt(value: string, fallback = 0): number {
@@ -236,7 +236,7 @@ export function createTorznabAdapter(options: TorznabAdapterOptions): IndexerAda
     search: async (searchOptions: SearchOptions): Promise<Release[]> => {
       // Torznab modes: tvsearch/movie for scoped queries; plain search otherwise.
       const mode =
-        searchOptions.mediaType === "tv" &&
+        holdsSeries(searchOptions.mediaType) &&
         searchOptions.seasonNumber !== undefined &&
         searchOptions.episodeNumber !== undefined
           ? "tvsearch"

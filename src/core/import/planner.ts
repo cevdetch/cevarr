@@ -159,7 +159,7 @@ function episodePlacement(
   const quality = qualityText(candidate.parsed, options.releaseTitle);
   const relative = renderName({
     item,
-    module: "tv",
+    module: options.module,
     season: { seasonNumber: seasonNumbers.get(first.seasonId) ?? candidate.parsed.season ?? 0 },
     episode: {
       episodeNumber: first.episodeNumber,

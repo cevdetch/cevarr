@@ -35,6 +35,7 @@ export interface ItemStanding {
 }
 
 export interface StoppedSeries {
+  readonly module: LibraryModule;
   readonly itemId: number;
   readonly title: string;
   /** The files that cannot be placed. */
@@ -1067,7 +1068,7 @@ export function createWanted(options: {
         .all(JSON.stringify(modules));
       const today = todayFor(settings, now());
       const missing: (MissingTarget & { readonly module: LibraryModule })[] = [];
-      const stoppedFiles = new Map<number, readonly number[]>();
+      const stoppedFiles = new Map<number, Pick<StoppedSeries, "module" | "files">>();
       for (const item of loadItems(
         db,
         rows.map((row) => row.id),
@@ -1077,17 +1078,14 @@ export function createWanted(options: {
         missing.push(...stands.missing.map((episodeId) => ({ itemId, episodeId, module })));
         if (series !== null && stands.unplaced !== null) {
           const { unplaced } = heldFiles(item.files, series);
-          stoppedFiles.set(
-            itemId,
-            unplaced.map((file) => file.id),
-          );
+          stoppedFiles.set(itemId, { module, files: unplaced.map((file) => file.id) });
         }
       }
       return {
         missing,
         stopped: rows.flatMap(({ id, title }) => {
-          const files = stoppedFiles.get(id);
-          return files === undefined ? [] : [{ itemId: id, title, files }];
+          const held = stoppedFiles.get(id);
+          return held === undefined ? [] : [{ itemId: id, title, ...held }];
         }),
       };
     },

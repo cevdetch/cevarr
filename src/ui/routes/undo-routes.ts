@@ -17,7 +17,7 @@ import type { UndoDownloadPayload } from "../../core/undo";
 import { redirectWithFlash } from "../flash";
 import type { Flash } from "../flash";
 import { errorPage } from "./responses";
-import { libraryFor } from "../../core/libraries";
+import { itemPath, libraryFor } from "../../core/libraries";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { LibraryModule } from "../../core/libraries";
 import { BLOCKED_ON_REMOVAL, recordBlockEvent } from "../../core/releases/block-events";
@@ -354,9 +354,11 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
       case "fileLink": {
         const mediaFiles = createMediaFilesRepository(deps.db);
         const { itemId, mediaFileId, before, after } = snapshot;
+        const series = createLibraryRepository(deps.db).findItemById(itemId);
+        const seriesHref = itemPath(series?.module ?? "tv", itemId);
         const refuse = (message: string): Response =>
           errorPage(deps, "Undo unavailable", message, 410, {
-            href: `/tv/${String(itemId)}`,
+            href: seriesHref,
             label: "Back to the series",
           });
         const refusal = fileLinkRefusal(deps.db, snapshot);
@@ -378,7 +380,7 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
             itemId,
           });
         })();
-        return redirectWithFlash(`/tv/${String(itemId)}`, {
+        return redirectWithFlash(seriesHref, {
           type: "success",
           message: before.length === 0 && after.length > 0 ? "Link removed." : "Episodes restored.",
         });
