@@ -67,11 +67,11 @@ export function startJellyfinUsers(): FakeJellyfin {
         const answer = await authenticate(request);
         return authorization.includes('DeviceId="') ? answer : new Response("", { status: 400 });
       }
-      const token = /Token="(?<token>[^"]+)"/u.exec(authorization)?.groups?.token ?? "";
+      const sent = /Token="(?<value>[^"]+)"/u.exec(authorization)?.groups?.value ?? "";
       if (pathname === "/Sessions/Logout") {
-        return new Response(null, { status: sessions.delete(token) ? 204 : 401 });
+        return new Response(null, { status: sessions.delete(sent) ? 204 : 401 });
       }
-      if (token !== JELLYFIN_KEY) {
+      if (sent !== JELLYFIN_KEY) {
         return new Response("", { status: 401 });
       }
       if (pathname === "/Users") {
