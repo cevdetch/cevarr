@@ -141,6 +141,23 @@ describe("what a file of an import is taken to be", () => {
   });
 });
 
+describe("a source that is not stated", () => {
+  const file = { ...compared(null, "[Group] Show - 12 (1080p).mkv"), releaseTitle: null };
+  const better = arriving("Show.S01E12.1080p.WEB-DL-GRP");
+
+  test("is known where the profile lists it", () => {
+    const profile = listing("1080p WEB-DL", "1080p Unstated");
+    expect(loses([file], [better], profile)).toBe(true);
+    expect(lossOf([file], [better], { profile, original: "en" })).toBe("worse");
+    expect(loses([better], [file], profile)).toBe(false);
+  });
+
+  test("stays unknown where it does not", () => {
+    const profile = listing("1080p WEB-DL");
+    expect(lossOf([file], [better], { profile, original: "en" })).toBe("unread");
+  });
+});
+
 describe("files of unknown quality", () => {
   test("on disk, such as an extra, do not turn the comparison off", () => {
     const extra = compared(null, "behind the scenes.mkv");
@@ -151,13 +168,16 @@ describe("files of unknown quality", () => {
   });
 
   test("arriving over a known one is a loss", () => {
+    const nameless = arriving("Film.2020.x264-GRP");
     const camera = arriving("Film.2020.HDCAM.x264-GRP");
     const profile = listing("1080p WEB-DL");
+    const context = { profile, original: "en" };
 
-    expect(lossOf([camera], [compared("480p DVD")], { profile, original: "en" })).toBe("unread");
-    expect(lossOf([camera], [compared(null)], { profile, original: "en" })).toBeNull();
+    expect(lossOf([nameless], [compared("480p DVD")], context)).toBe("unread");
+    expect(lossOf([camera], [compared("480p DVD")], context)).toBe("worse");
+    expect(lossOf([nameless], [compared(null)], { profile, original: "en" })).toBeNull();
     const heard = { ...profile, languages: ["tr"] };
-    const unheard = { ...camera, language: null };
+    const unheard = { ...nameless, language: null };
     expect(lossOf([unheard], [compared("480p DVD")], { profile: heard, original: "en" })).toBe(
       "unread",
     );

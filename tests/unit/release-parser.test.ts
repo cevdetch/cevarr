@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { namedEpisodes, parseRelease, qualityOf } from "../../src/core/releases/parser";
+import { qualityName } from "../../src/core/releases/known-qualities";
+import {
+  namedEpisodes,
+  parseRelease,
+  qualityOf,
+  videoReleaseQuality,
+} from "../../src/core/releases/parser";
 import type { ParsedRelease } from "../../src/core/releases/types";
 
 function parsedFields(title: string): Omit<ParsedRelease, "title" | "audio"> {
@@ -173,6 +179,56 @@ describe("release parser", () => {
     ["[1080p] Movie 2010", null],
   ])("reads the release group of %s", (title, group) => {
     expect(parseRelease(title).releaseGroup).toBe(group);
+  });
+
+  test.each([
+    ["Movie.2024.1080p.CAM.x264-GRP", "Pre-release CAM"],
+    ["Movie.2024.1080p.HDCAM.WEB.x264", "Pre-release CAM"],
+    ["Movie.2024.HDTS.1080p", "Pre-release TELESYNC"],
+    ["Movie.2024.1080p.TS.x264-GRP", "Pre-release TELESYNC"],
+    ["Movie.2024.HDTC.720p", "Pre-release TELECINE"],
+    ["Movie.2024.DVDSCR.XviD", "Pre-release DVDSCR"],
+    ["Movie.2024.720p.WEBSCREENER", "Pre-release DVDSCR"],
+    ["Movie.2010.R5.XviD", "Pre-release REGIONAL"],
+    ["Movie.2009.WORKPRINT.XviD", "Pre-release WORKPRINT"],
+    ["Cam.2018.1080p.WEB-DL.x264-GRP", "1080p WEB-DL"],
+    ["Cam.2018.1080p.x264-GRP", "1080p Unstated"],
+    ["The.Screener.2020.1080p.BluRay-GRP", "1080p BluRay"],
+    ["Movie.2010.1080p.ts", "1080p Unstated"],
+    ["Movie.2010.COMPLETE.BLURAY-GRP", "1080p BR-DISK"],
+    ["Movie.2010.COMPLETE.UHD.BLURAY-GRP", "2160p BR-DISK"],
+    ["Movie.2010.BD50.1080p", "1080p BR-DISK"],
+    ["Show.Complete.BluRay.1080p.x264-GRP", "1080p BluRay"],
+    ["Show.Complete.BluRay.1080p.HEVC-GRP", "1080p BluRay"],
+    ["Show.S01E01.1080i.HDTV.MPEG2-GRP", "1080p Raw-HD"],
+    ["Show.S01E01.1080i.HDTV.H264-GRP", "1080p HDTV"],
+    ["Show.S01E01.720p.HDTVRip", "720p HDTV"],
+    ["Show.S01E01.720p.PDTV.x264", "720p HDTV"],
+    ["Show.S01E01.PDTV.XviD-GRP", "480p SDTV"],
+    ["Show.S01E01.HDTV.x264-GRP", "480p SDTV"],
+    ["Show.S01E01.WEB.x264-GRP", "480p WEB"],
+    ["Movie.2010.DVDRip.XviD-GRP", "480p DVDRip"],
+    ["Movie.2010.DVDR.NTSC", "480p DVD-R"],
+    ["Movie.2010.DVD9.PAL", "480p DVD-R"],
+    ["Movie.2010.BDRip.x264-GRP", "480p BluRay"],
+    ["Movie.2010.1080p.HDDVD", "1080p BluRay"],
+    ["[Group] Show - 01-12 [BD 1080p]", "1080p BluRay"],
+    ["[SubsPlease] Frieren - 12 (1080p) [ABCDEF12].mkv", "1080p Unstated"],
+    ["Movie.2024.1080p.WEB-DLRip", "1080p WEB-Rip"],
+    ["Movie 2024 1080p WEB DL", "1080p WEB-DL"],
+    ["Show.S01E01.1080p.AMZN.WEB.h264-GRP", "1080p WEB"],
+    ["Charlottes.Web.2006.720p.HDTV.x264-GRP", "720p HDTV"],
+    ["Charlottes.Web.2006.1080p-GRP", "1080p Unstated"],
+    ["Movie.2010.BluRay-GRP", null],
+    ["Movie.2010", null],
+  ])("judges %s as %s", (title, quality) => {
+    const judged = videoReleaseQuality(parseRelease(title));
+    expect(judged === null ? null : qualityName(judged)).toBe(quality);
+  });
+
+  test("only a release is taken for standard definition, or for unstated", () => {
+    expect(qualityOf(parseRelease("Movie.2010.WEB-DL.mkv"))).toBeNull();
+    expect(qualityOf(parseRelease("Movie.2010.1080p.mkv"))).toBeNull();
   });
 
   test("qualityOf returns null when resolution or source missing", () => {

@@ -4,11 +4,19 @@ import type { LibraryDefinition, LibraryModule } from "../libraries";
 import { AUDIOBOOK_QUALITIES, EBOOK_QUALITIES, parseBookQuality, parseBookRelease } from "./books";
 import { MUSIC_QUALITIES, parseMusicQuality } from "./music-quality";
 import { parseMusicRelease } from "./music-title";
-import { parseQuality, parseRelease } from "./parser";
+import {
+  parseQuality,
+  parseRelease,
+  PRE_RELEASE,
+  qualityOf,
+  UNSTATED,
+  videoReleaseQuality,
+} from "./parser";
 import type { ParsedRelease, Quality } from "./types";
+import { PRE_RELEASE_SOURCES } from "./video-source";
 
 const HIGH = ["REMUX", "BluRay", "WEB-DL", "WEB", "WEB-Rip", "HDTV"];
-const LOW = ["BluRay", "WEB-DL", "WEB", "WEB-Rip", "HDTV", "DVD", "DVDRip"];
+const LOW = ["BluRay", "WEB-DL", "WEB", "WEB-Rip", "HDTV", "SDTV", "DVD", "DVDRip", "DVD-R"];
 
 function pair(resolution: string, sources: readonly string[]): Quality[] {
   return sources.map((source) => ({ resolution, source }));
@@ -16,11 +24,12 @@ function pair(resolution: string, sources: readonly string[]): Quality[] {
 
 /** Best first; what a release title of a video can say. */
 const VIDEO_QUALITIES: readonly Quality[] = [
-  ...pair("2160p", HIGH),
-  ...pair("1080p", HIGH),
-  ...pair("720p", HIGH.slice(1)),
-  ...pair("576p", LOW),
-  ...pair("480p", LOW),
+  ...pair("2160p", [...HIGH, UNSTATED, "BR-DISK"]),
+  ...pair("1080p", [...HIGH, UNSTATED, "BR-DISK", "Raw-HD"]),
+  ...pair("720p", [...HIGH.slice(1), UNSTATED]),
+  ...pair("576p", [...LOW, UNSTATED]),
+  ...pair("480p", [...LOW, UNSTATED]),
+  ...pair(PRE_RELEASE, PRE_RELEASE_SOURCES),
 ];
 
 /** What an indexer says besides the title. A book release can need it to be read. */
@@ -29,6 +38,8 @@ export type ReleaseDetails = Pick<Release, "size" | "categories">;
 export interface MediaRules {
   /** Reads a release title. */
   readonly parseRelease: (title: string, details?: ReleaseDetails) => ParsedRelease;
+  /** The quality a release is judged by. */
+  readonly releaseQuality: (parsed: ParsedRelease) => Quality | null;
   /** Reads a stored quality of a file in the library. */
   readonly parseQuality: (quality: string) => Quality | null;
   /** Every quality of this media, best first. */
@@ -43,15 +54,27 @@ function readBook(title: string, details?: ReleaseDetails): ParsedRelease {
 }
 
 const MEDIA_RULES: Readonly<Record<LibraryDefinition["media"], MediaRules>> = {
-  video: { parseRelease, parseQuality, qualities: VIDEO_QUALITIES },
+  video: {
+    parseRelease,
+    releaseQuality: videoReleaseQuality,
+    parseQuality,
+    qualities: VIDEO_QUALITIES,
+  },
   audio: {
     parseRelease: parseMusicRelease,
+    releaseQuality: qualityOf,
     parseQuality: parseMusicQuality,
     qualities: MUSIC_QUALITIES,
   },
-  text: { parseRelease: readBook, parseQuality: parseBookQuality, qualities: EBOOK_QUALITIES },
+  text: {
+    parseRelease: readBook,
+    releaseQuality: qualityOf,
+    parseQuality: parseBookQuality,
+    qualities: EBOOK_QUALITIES,
+  },
   speech: {
     parseRelease: readBook,
+    releaseQuality: qualityOf,
     parseQuality: parseBookQuality,
     qualities: AUDIOBOOK_QUALITIES,
   },

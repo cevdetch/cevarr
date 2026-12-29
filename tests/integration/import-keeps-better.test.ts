@@ -292,7 +292,7 @@ describe("an import does not replace a better file with a worse one", () => {
 
   test("blocks one whose quality cannot be read, and says so", async () => {
     const { app, itemId } = await filmWithGoodFile();
-    const camera = app.finished(itemId, "Film.2020.HDCAM.x264-GRP");
+    const camera = app.finished(itemId, "Film.2020.x264-GRP");
 
     await expect(
       app.downloadsService.importDownload(camera.id, { sourcePath: camera.folder }),
@@ -304,7 +304,7 @@ describe("an import does not replace a better file with a worse one", () => {
 
   test("imports it when the box is ticked", async () => {
     const { app, itemId } = await filmWithGoodFile();
-    const camera = app.finished(itemId, "Film.2020.HDCAM.x264-GRP");
+    const camera = app.finished(itemId, "Film.2020.x264-GRP");
     const fields = { downloadId: String(camera.id), sourcePath: camera.folder };
 
     const asked = await app.post(itemId, fields);
@@ -312,7 +312,7 @@ describe("an import does not replace a better file with a worse one", () => {
 
     const ticked = await app.post(itemId, { ...fields, asked: "1", replaceBetter: "on" });
     expect(ticked.status).toBe(303);
-    expect(app.onDisk()).toEqual(["Film.2020.HDCAM.x264-GRP.mkv"]);
+    expect(app.onDisk()).toEqual(["Film.2020.x264-GRP.mkv"]);
   });
 });
 

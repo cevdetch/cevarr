@@ -92,25 +92,40 @@ export interface ComparedFile {
   readonly fileName?: string;
 }
 
+/** What a file says of itself, and what the release it comes from says. */
+function qualitiesSaid(
+  { quality, relativePath, releaseTitle }: Omit<ComparedFile, "language">,
+  profile: QualityProfile,
+): { readonly own: Quality | null; readonly released: Quality | null } {
+  const { mediaType } = profile;
+  const named = parseReleaseFor(mediaType, path.basename(relativePath));
+  const release = releaseTitle === null ? null : parseReleaseFor(mediaType, releaseTitle);
+  const own = quality === null ? qualityOf(named) : parseQualityFor(mediaType, quality);
+  const released = release === null ? null : qualityOf(release);
+  if (own !== null || released !== null) {
+    return { own, released };
+  }
+  // A profile that takes releases of a quality such as "1080p Unstated" knows their files too.
+  const judged = rulesFor(mediaType).releaseQuality(release ?? named);
+  return {
+    own,
+    released: judged !== null && findQuality(profile, judged) !== -1 ? judged : null,
+  };
+}
+
 /**
  * Ladder indexes of what a file's quality and its release title say, -1 for
  * one outside the ladder; empty when neither is known.
  */
 function ladderIndexes(
-  { quality, relativePath, releaseTitle }: Omit<ComparedFile, "language">,
+  file: Omit<ComparedFile, "language">,
   profile: QualityProfile,
 ): readonly number[] {
-  const { mediaType } = profile;
-  const own =
-    quality === null
-      ? qualityOf(parseReleaseFor(mediaType, path.basename(relativePath)))
-      : parseQualityFor(mediaType, quality);
+  const { own, released } = qualitiesSaid(file, profile);
   // The stored quality of audio and of books says what the file is; its title cannot know better.
-  if (libraryFor(mediaType).media !== "video" && own !== null) {
+  if (libraryFor(profile.mediaType).media !== "video" && own !== null) {
     return [findQuality(profile, own)];
   }
-  const released =
-    releaseTitle === null ? null : qualityOf(parseReleaseFor(mediaType, releaseTitle));
   return [own, released].flatMap((entry) => (entry === null ? [] : [findQuality(profile, entry)]));
 }
 
@@ -161,20 +176,6 @@ function smallerShare(
   return current.some(
     (mark) => reaching(next, mark) * current.length < reaching(current, mark) * next.length,
   );
-}
-
-/** What a file says of itself, and what the release it comes from says. */
-function qualitiesSaid(
-  { quality, relativePath, releaseTitle }: ComparedFile,
-  { mediaType }: QualityProfile,
-): { readonly own: Quality | null; readonly released: Quality | null } {
-  return {
-    own:
-      quality === null
-        ? qualityOf(parseReleaseFor(mediaType, path.basename(relativePath)))
-        : parseQualityFor(mediaType, quality),
-    released: releaseTitle === null ? null : qualityOf(parseReleaseFor(mediaType, releaseTitle)),
-  };
 }
 
 function onLadder(quality: Quality | null, profile: QualityProfile): Placed | null {

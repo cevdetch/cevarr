@@ -2,6 +2,7 @@ import type { Quality, QualityProfile } from "./types";
 import { qualityKey } from "./parser";
 import { LIBRARIES } from "../libraries";
 import type { LibraryModule } from "../libraries";
+import { PRE_RELEASE_SOURCES } from "./video-source";
 
 const RESOLUTION_ORDER: readonly string[] = ["2160p", "1080p", "1080i", "720p", "576p", "480p"];
 
@@ -46,12 +47,13 @@ export function qualityRank(quality: Quality): number {
 
 /** Sources from best to worst for two files a profile's list cannot order. */
 const HELD_SOURCES: readonly (readonly string[])[] = [
-  ["REMUX"],
+  ["REMUX", "BR-DISK"],
   ["BluRay"],
   ["WEB-DL", "WEB"],
   ["WEB-Rip"],
-  ["HDTV"],
-  ["DVD", "DVDRip"],
+  ["HDTV", "Raw-HD", "SDTV"],
+  ["DVD", "DVDRip", "DVD-R"],
+  ...PRE_RELEASE_SOURCES.map((source) => [source]),
 ];
 
 /** Where a video quality stands by resolution and then source, whatever a profile lists; lower is better. */
@@ -61,18 +63,27 @@ export function absoluteRank({ resolution, source }: Quality): number {
   return resolutionRank(resolution) * 100 + (tier === -1 ? HELD_SOURCES.length : tier);
 }
 
-export function findQuality(profile: QualityProfile, quality: Quality): number {
-  const key = qualityKey(quality);
-  for (let index = 0; index < profile.qualities.length; index += 1) {
-    const candidate = profile.qualities[index];
-    if (candidate === undefined) {
-      continue;
-    }
-    if (qualityKey(candidate) === key) {
-      return index;
-    }
+/** The other name a quality goes by in a profile that does not list it. */
+function counterpart({ resolution, source }: Quality): Quality | null {
+  if (source === "WEB") {
+    return { resolution, source: "WEB-DL" };
   }
-  return -1;
+  if (resolution !== "480p" && resolution !== "576p") {
+    return null;
+  }
+  if (source === "SDTV") {
+    return { resolution, source: "HDTV" };
+  }
+  return source === "HDTV" ? { resolution, source: "SDTV" } : null;
+}
+
+/** The place of a quality in the profile's list, -1 outside it. */
+export function findQuality({ qualities }: QualityProfile, quality: Quality): number {
+  const placeOf = (wanted: Quality): number =>
+    qualities.findIndex((candidate) => qualityKey(candidate) === qualityKey(wanted));
+  const place = placeOf(quality);
+  const other = place === -1 ? counterpart(quality) : null;
+  return other === null ? place : placeOf(other);
 }
 
 export function meetsCutoff(profile: QualityProfile, qualityIndex: number): boolean {
