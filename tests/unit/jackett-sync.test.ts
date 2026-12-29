@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  enabledAggregateRow,
-  jackettSyncJob,
-  jackettTrackerRows,
-  syncJackettIndexers,
-} from "../../src/core/indexers/jackett-sync";
-import type { JackettSyncDeps } from "../../src/core/indexers/jackett-sync";
+import { JACKETT } from "../../src/core/indexers/jackett";
+import { enabledAggregateRow, sourceRows, sourceSyncJob, syncIndexers } from "../../src/core/indexers/source-sync";
+import type { SourceSyncDeps } from "../../src/core/indexers/source-sync";
 import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { createLogger } from "../../src/core/logging";
 import { runMigrations } from "../../src/core/migrations";
@@ -44,7 +40,7 @@ const TRACKERS = `<?xml version="1.0" encoding="UTF-8"?>
   <indexer id="unused" configured="false"><title>Unused</title></indexer>
 </indexers>`;
 
-interface Harness extends JackettSyncDeps {
+interface Harness extends SourceSyncDeps {
   readonly requests: string[];
   readonly logs: string[];
   answer: () => Response;
@@ -84,7 +80,7 @@ describe("jackett sync", () => {
   test("adds one indexer per configured tracker", async () => {
     const jackett = boot("http://jackett:9117/");
 
-    expect(await syncJackettIndexers(jackett)).toEqual({
+    expect(await syncIndexers(JACKETT, jackett)).toEqual({
       ok: true,
       added: 2,
       updated: 0,
@@ -115,10 +111,10 @@ describe("jackett sync", () => {
 
   test("a second sync changes nothing", async () => {
     const jackett = boot();
-    await syncJackettIndexers(jackett);
+    await syncIndexers(JACKETT, jackett);
     const before = jackett.indexers.list();
 
-    expect(await syncJackettIndexers(jackett)).toEqual({
+    expect(await syncIndexers(JACKETT, jackett)).toEqual({
       ok: true,
       added: 0,
       updated: 0,
@@ -140,7 +136,7 @@ describe("jackett sync", () => {
       rateLimitMs: 500,
     });
 
-    expect(await syncJackettIndexers(jackett)).toEqual({
+    expect(await syncIndexers(JACKETT, jackett)).toEqual({
       ok: true,
       added: 1,
       updated: 1,
@@ -155,7 +151,7 @@ describe("jackett sync", () => {
 
   test("tells the tracker feeds from the aggregate and other indexers", async () => {
     const jackett = boot();
-    await syncJackettIndexers(jackett);
+    await syncIndexers(JACKETT, jackett);
     const input = { apiKey: null, enabled: true, priority: 0, rateLimitMs: 0 } as const;
     jackett.indexers.add({ ...input, name: "Other", url: "http://other/api", mediaScope: "both" });
     const all = jackett.indexers.add({
@@ -166,10 +162,10 @@ describe("jackett sync", () => {
     });
 
     const rows = jackett.indexers.list();
-    expect(jackettTrackerRows(rows, jackett.settings).map(({ name }) => name)).toEqual(["1337x", "RuTracker & more"]);
-    expect(enabledAggregateRow(rows, jackett.settings)?.id).toBe(all.id);
+    expect(sourceRows(JACKETT, rows, jackett.settings).map(({ name }) => name)).toEqual(["1337x", "RuTracker & more"]);
+    expect(enabledAggregateRow(JACKETT, rows, jackett.settings)?.id).toBe(all.id);
     jackett.indexers.update(all.id, { enabled: false });
-    expect(enabledAggregateRow(jackett.indexers.list(), jackett.settings)).toBeUndefined();
+    expect(enabledAggregateRow(JACKETT, jackett.indexers.list(), jackett.settings)).toBeUndefined();
   });
 
   test.each([
@@ -195,7 +191,7 @@ describe("jackett sync", () => {
     const jackett = boot();
     jackett.answer = answer;
 
-    expect(await syncJackettIndexers(jackett)).toEqual({ ok: false, error });
+    expect(await syncIndexers(JACKETT, jackett)).toEqual({ ok: false, error });
     expect(jackett.indexers.list()).toEqual([]);
     expect(jackett.logs.join("\n")).toContain("jackett sync failed");
     expect(jackett.logs.join("\n")).not.toContain(KEY);
@@ -206,18 +202,18 @@ describe("jackett sync", () => {
     ["key", "http://jackett:9117", ""],
   ])("asks nothing without a %s", async (_name, url, apiKey) => {
     const jackett = boot(url, apiKey);
-    expect(await syncJackettIndexers(jackett)).toEqual({
+    expect(await syncIndexers(JACKETT, jackett)).toEqual({
       ok: false,
       error: "Enter the Jackett URL and API key first.",
     });
-    expect(await jackettSyncJob(jackett)).toEqual({});
+    expect(await sourceSyncJob(JACKETT, jackett)).toEqual({});
     expect(jackett.requests).toEqual([]);
   });
 
   test("a failed daily sync fails the run", async () => {
     const jackett = boot();
-    expect(await jackettSyncJob(jackett)).toEqual({ added: 2, updated: 0, skipped: 0 });
+    expect(await sourceSyncJob(JACKETT, jackett)).toEqual({ added: 2, updated: 0, skipped: 0 });
     jackett.answer = (): Response => new Response("", { status: 500 });
-    await expect(jackettSyncJob(jackett)).rejects.toThrow("Jackett answered with status 500.");
+    await expect(sourceSyncJob(JACKETT, jackett)).rejects.toThrow("Jackett answered with status 500.");
   });
 });

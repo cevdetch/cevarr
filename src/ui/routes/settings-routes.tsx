@@ -13,7 +13,7 @@ import { isMetadataLanguage } from "../../core/metadata/languages";
 import type { ModuleManifest } from "../../core/modules";
 import { SETTING_KEYS } from "../../modules/books/settings";
 import { isBookLanguage } from "./book-settings";
-import { saveJackett, syncJackett } from "./jackett-settings";
+import { findSourceCard, saveSource, syncSource } from "./indexer-source-settings";
 import { APP_SETTINGS } from "../../core/settings";
 import type { SettingsService } from "../../core/settings";
 import { createDownloadRepository } from "../../core/downloads/repository";
@@ -196,6 +196,10 @@ async function switchEnabled(
     message: `${noun} "${row.name}" ${state}.`,
     action: { href: `/undo/${token}`, label: "Undo", method: "post" },
   });
+}
+
+function unknownSource(deps: SettingsRoutesDeps): Response {
+  return errorPage(deps, "Page not found", "Cevarr does not sync from that application.", 404, undefined, "/settings");
 }
 
 function profileNotFound(deps: SettingsRoutesDeps): Response {
@@ -431,13 +435,18 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         message: `Indexer "${name}" added.`,
       });
     })
-    .post("/settings/indexers/jackett", async ({ request }): Promise<Response> =>
-      saveJackett(deps.settings, await request.formData()),
-    )
-    .post("/settings/indexers/sync-jackett", async ({ request }): Promise<Response> => {
+    .post("/settings/indexers/sources/:source", async ({ params, request }): Promise<Response> => {
+      const card = findSourceCard(params.source);
+      return card === undefined ? unknownSource(deps) : saveSource(card, deps.settings, await request.formData());
+    })
+    .post("/settings/indexers/sources/:source/sync", async ({ params, request }): Promise<Response> => {
+      const card = findSourceCard(params.source);
+      if (card === undefined) {
+        return unknownSource(deps);
+      }
       const { db, logger, settings } = deps;
       const indexers = createIndexerRegistry(db, logger, settings);
-      const response = await syncJackett({ indexers, settings, logger }, await request.formData());
+      const response = await syncSource(card, { indexers, settings, logger }, await request.formData());
       return response;
     })
     .get("/settings/indexers/:id/edit", ({ params }): Response => {

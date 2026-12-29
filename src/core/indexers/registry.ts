@@ -24,6 +24,7 @@ export interface IndexerRegistry {
   readonly remove: (id: number) => RemovedRows | null;
   readonly findById: (id: number) => IndexerRow | null;
   readonly list: () => readonly IndexerRow[];
+  /** The ones to search: a usenet indexer is left out, as no client takes its releases. */
   readonly enabled: () => readonly IndexerRow[];
   readonly adapterFor: (id: number) => IndexerAdapter | undefined;
   readonly setHealth: (id: number, consecutiveFailures: number, lastTestOk: boolean) => void;
@@ -41,6 +42,7 @@ interface IndexerDbRow {
   readonly priority: number;
   readonly media_scope: string;
   readonly rate_limit_ms: number;
+  readonly protocol: string;
   readonly consecutive_failures: number;
   readonly last_tested_at: string | null;
   readonly last_test_ok: number | null;
@@ -89,6 +91,7 @@ function mapRow(row: IndexerDbRow): IndexerRow {
     priority: row.priority,
     mediaScope: parseMediaScope(row.media_scope),
     rateLimitMs: row.rate_limit_ms,
+    protocol: row.protocol === "usenet" ? "usenet" : "torrent",
     consecutiveFailures: row.consecutive_failures,
     lastTestedAt: row.last_tested_at,
     lastTestOk: row.last_test_ok === null ? null : row.last_test_ok !== 0,
@@ -133,8 +136,8 @@ export function createIndexerRegistry(db: Database, logger: Logger, settings: Se
       const now = new Date().toISOString();
       const result = db
         .prepare(
-          `INSERT INTO indexers (name, url, api_key, enabled, priority, media_scope, rate_limit_ms, consecutive_failures, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO indexers (name, url, api_key, enabled, priority, media_scope, rate_limit_ms, protocol, consecutive_failures, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           input.name,
@@ -144,6 +147,7 @@ export function createIndexerRegistry(db: Database, logger: Logger, settings: Se
           input.priority,
           input.mediaScope,
           input.rateLimitMs,
+          input.protocol ?? "torrent",
           0,
           now,
           now,
@@ -164,10 +168,12 @@ export function createIndexerRegistry(db: Database, logger: Logger, settings: Se
       }
       const now = new Date().toISOString();
       const enabled = input.enabled ?? existing.enabled !== 0;
+      // Another address is another indexer, of which the next sync knows more.
+      const movesElsewhere = input.url !== undefined && input.url !== existing.url;
       db.prepare(
         `UPDATE indexers SET
           name = ?, url = ?, api_key = ?, enabled = ?, priority = ?,
-          media_scope = ?, rate_limit_ms = ?, updated_at = ?
+          media_scope = ?, rate_limit_ms = ?, protocol = ?, updated_at = ?
          WHERE id = ?`,
       ).run(
         input.name ?? existing.name,
@@ -177,6 +183,7 @@ export function createIndexerRegistry(db: Database, logger: Logger, settings: Se
         input.priority ?? existing.priority,
         input.mediaScope ?? existing.media_scope,
         input.rateLimitMs ?? existing.rate_limit_ms,
+        input.protocol ?? (movesElsewhere ? "torrent" : existing.protocol),
         now,
         id,
       );
@@ -199,7 +206,9 @@ export function createIndexerRegistry(db: Database, logger: Logger, settings: Se
 
     enabled(): readonly IndexerRow[] {
       const rows = db
-        .prepare<IndexerDbRow, []>("SELECT * FROM indexers WHERE enabled = 1 ORDER BY priority DESC, name ASC")
+        .prepare<IndexerDbRow, []>(
+          "SELECT * FROM indexers WHERE enabled = 1 AND protocol = 'torrent' ORDER BY priority DESC, name ASC",
+        )
         .all();
       return rows.map((row) => mapRow(row));
     },

@@ -186,8 +186,7 @@ have; the *arr stack solves it with a scraping proxy like Prowlarr or Jackett).
 | Jackett (per indexer)          | `http://jackett:9117/api/v2.0/indexers/{name}/results/torznab/api` | Jackett dashboard key    |
 | SearchMagnetLink               | `https://www.searchmagnetlink.com/api`                             | free key from their site |
 
-`compose.yaml` has both, each behind a profile. Jackett is the simpler one here, because Cevarr
-takes over its trackers by itself. With `jackett` in `COMPOSE_PROFILES`, open http://localhost:9117, enable the sites you want (1337x, The Pirate Bay,
+`compose.yaml` has both, each behind a profile, and Cevarr takes over the indexers of either by itself. With `jackett` in `COMPOSE_PROFILES`, open http://localhost:9117, enable the sites you want (1337x, The Pirate Bay,
 TorrentGalaxy, YTS, EZTV…). Then enter `http://jackett:9117` and the API key shown in the
 Jackett dashboard under Settings → Indexers → Jackett, and choose **Sync from Jackett**. It adds
 one indexer for each tracker configured in Jackett, and Cevarr looks for new ones once a day.
@@ -228,9 +227,15 @@ TMDB has one. Existing series get it with their next metadata refresh.
 
 #### Prowlarr
 
-With `prowlarr` in `COMPOSE_PROFILES`, open http://localhost:9696 and add your indexers. Then add each
-one in Cevarr by hand: `http://prowlarr:9696/1/api`, where 1 is the number of the indexer in
-Prowlarr, with the API key from Settings → General. For sites behind Cloudflare, add FlareSolverr in
+With `prowlarr` in `COMPOSE_PROFILES`, open http://localhost:9696 and add your indexers. Then enter
+`http://prowlarr:9696` and the API key from Prowlarr's Settings → General in Cevarr under Settings →
+Indexers → Prowlarr, and choose **Sync from Prowlarr**. It works like the sync from Jackett: one
+indexer for each that is enabled in Prowlarr, a look for new ones once a day, and none removed.
+Usenet indexers are left out, as Cevarr only downloads torrents.
+
+An indexer added by hand has the address `http://prowlarr:9696/1/api`, where 1 is its number in
+Prowlarr. The sync takes it for the same one when the address before the number matches the Prowlarr
+URL in Cevarr. For sites behind Cloudflare, add FlareSolverr in
 Prowlarr under Settings → Indexers as a proxy, with the address `http://flaresolverr:8191` and a tag,
 and give the indexer the same tag.
 
