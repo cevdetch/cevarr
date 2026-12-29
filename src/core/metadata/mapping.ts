@@ -31,7 +31,7 @@ function coordinateDistance(episode: TvdbEpisode, seasonNumber: number, episodeN
  * stored coordinates stay null and translation falls back to identity).
  */
 export function matchTvdbEpisodes(
-  tmdbEpisodes: readonly EpisodeDetails[],
+  tmdbEpisodes: readonly Pick<EpisodeDetails, "seasonNumber" | "episodeNumber" | "airDate">[],
   tvdbEpisodes: readonly TvdbEpisode[],
 ): Map<string, TvdbEpisode> {
   const candidates = tvdbEpisodes.filter((episode) => episode.seasonNumber > 0);

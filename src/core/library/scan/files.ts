@@ -13,7 +13,12 @@ export interface FoundFile {
   readonly relativePath: string;
   readonly size: number;
   /** What another app knew about it, which counts before its name. */
-  readonly told?: { readonly quality: string | null; readonly releaseGroup: string | null };
+  readonly told?: {
+    readonly quality: string | null;
+    readonly releaseGroup: string | null;
+    /** The ids of its episodes in the other app. */
+    readonly episodes?: readonly number[];
+  };
 }
 
 /** Which files a scan looks for. */

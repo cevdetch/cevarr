@@ -5,9 +5,12 @@ import type { ReleasesRepository } from "../../releases/repository";
 import { addTitle, usualProfileId } from "../scan/add";
 import type { AddTitleDeps } from "../scan/add";
 import { ScanMatchError } from "../scan/scanner";
+import { findNumbers } from "./numbers";
+import type { NumberDeps } from "./numbers";
 import { planImport, rootsOf, suggestRoots } from "./plan";
 import type { OldRoot, PlannedTitle, RootChoices } from "./plan";
 import { closestProfile } from "./profiles";
+import { takeSeries } from "./series";
 import type { OldApp, OldAppConnection, OldLibrary, OldProfile } from "./types";
 
 /** Titles added at once; each asks TMDB for its details. */
@@ -69,7 +72,9 @@ export interface LibraryImport {
   readonly clear: () => void;
 }
 
-export interface LibraryImportDeps extends AddTitleDeps {
+export interface LibraryImportDeps extends AddTitleDeps, NumberDeps {
+  /** The libraries that are on. */
+  readonly active: ReadonlySet<LibraryModule>;
   readonly releases: Pick<ReleasesRepository, "listQualityProfilesByMediaType" | "setItemQualityProfile">;
 }
 
@@ -80,7 +85,7 @@ interface Source {
 
 function usedProfiles({ titles, profiles }: OldLibrary): readonly UsedProfile[] {
   return profiles.flatMap((old) => {
-    const users = titles.filter(({ profileId }) => profileId === old.id);
+    const users = titles.filter(({ profileId, leftOut }) => profileId === old.id && leftOut === undefined);
     return [...Map.groupBy(users, ({ library }) => library)].map(([library, inside]) => ({
       old,
       library,
@@ -129,12 +134,18 @@ async function add(
       providerId: old.providerId ?? "",
       title: old.title,
       year: old.year,
-      monitor: old.monitored,
+      // A series is not searched before its episodes are set.
+      monitor: old.monitored && old.series === undefined,
       rootFolderId,
       files,
       qualityProfileId,
     });
-    return { ...planned, itemId, failure: null };
+    const { series } = old;
+    const note =
+      series === undefined
+        ? null
+        : takeSeries(deps, { itemId, title: old, series, files, withMonitoring: planned.as !== "fill" });
+    return { ...planned, itemId, reason: note, failure: null };
   } catch (error) {
     if (error instanceof ScanMatchError) {
       return { ...planned, failure: error.message };
@@ -193,14 +204,15 @@ export function createLibraryImport(deps: LibraryImportDeps): LibraryImport {
       state = { phase: "reading", app };
       let read: () => Promise<OldLibrary>;
       try {
-        read = await app.connect(connection);
+        read = await app.connect(connection, deps.active);
       } catch (error) {
         state = { phase: "none" };
         throw error;
       }
       inBackground(app, async () => {
-        source = { app, old: await read() };
+        const old = await read();
         state = { phase: "checking", app };
+        source = { app, old: await findNumbers(deps, old) };
         return { phase: "preview", preview: await previewOf(deps, source) };
       });
       return true;

@@ -29,7 +29,7 @@ describe("paths of the old app", () => {
   });
 });
 
-/** What Radarr calls a quality, and what Cevarr calls it. */
+/** What Radarr and Sonarr call a quality, and what Cevarr calls it. */
 const QUALITIES: readonly (readonly [string, string])[] = [
   ["WORKPRINT", "Pre-release WORKPRINT"],
   ["CAM", "Pre-release CAM"],
@@ -47,6 +47,9 @@ const QUALITIES: readonly (readonly [string, string])[] = [
   ["HDTV-2160p", "2160p HDTV"],
   ["Remux-1080p", "1080p REMUX"],
   ["Remux-2160p", "2160p REMUX"],
+  ["Bluray-1080p Remux", "1080p REMUX"],
+  ["Bluray-2160p Remux", "2160p REMUX"],
+  ["HDTV-480p", "480p HDTV"],
   ["WEBDL-480p", "480p WEB-DL"],
   ["WEBRip-480p", "480p WEB-Rip"],
   ["WEBDL-720p", "720p WEB-DL"],

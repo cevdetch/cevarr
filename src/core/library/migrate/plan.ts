@@ -53,7 +53,8 @@ export interface PlanDeps {
 }
 
 export function rootsOf({ titles }: OldLibrary): readonly OldRoot[] {
-  const groups = Map.groupBy(titles, ({ library, root }) => `${library} ${root}`);
+  const possible = titles.filter(({ leftOut }) => leftOut === undefined);
+  const groups = Map.groupBy(possible, ({ library, root }) => `${library} ${root}`);
   return [...groups.values()]
     .flatMap(([first, ...rest]) =>
       first === undefined ? [] : [{ path: first.root, library: first.library, titles: rest.length + 1 }],
@@ -121,14 +122,19 @@ export async function suggestRoots(deps: PlanDeps, old: OldLibrary, roots: reado
 /** Looks each file up below the new root; the text is the path of the first that is not there. */
 async function locate(title: OldTitle, newRoot: string): Promise<readonly FoundFile[] | string> {
   const files: FoundFile[] = [];
-  for (const { path: place, quality, releaseGroup } of title.files) {
+  for (const { path: place, quality, releaseGroup, episodes } of title.files) {
     const moved = movedPath(place, title.root, newRoot);
     // eslint-disable-next-line no-await-in-loop -- one after another, to be gentle to a disk others use
     const size = moved === null ? null : await sizeOf(moved);
     if (moved === null || size === null) {
       return moved ?? place;
     }
-    files.push({ path: moved, relativePath: path.relative(newRoot, moved), size, told: { quality, releaseGroup } });
+    files.push({
+      path: moved,
+      relativePath: path.relative(newRoot, moved),
+      size,
+      told: { quality, releaseGroup, episodes },
+    });
   }
   return files;
 }
@@ -151,6 +157,9 @@ async function planTitle(deps: PlanDeps, old: OldTitle, rootFolderId: number | n
   const { providerId, library: module, title } = old;
   const nothing = { old, reason: null, itemId: null, files: [], rootFolderId };
   const out = (reason: string): PlannedTitle => ({ ...nothing, as: "out", reason });
+  if (old.leftOut !== undefined) {
+    return out(old.leftOut);
+  }
   if (providerId === null) {
     return out("It has no TMDB number.");
   }
@@ -192,5 +201,22 @@ export async function planImport(
     const place = roots.findIndex((root) => isIn(root, title));
     planned.set(title, await planTitle(deps, title, choices[place] ?? null));
   });
-  return old.titles.flatMap((title) => planned.get(title) ?? []);
+  // The numbers of TheTVDB can split what is one series at TMDB.
+  const taken = new Map<string, OldTitle>();
+  return old.titles.flatMap((title) => {
+    const own = planned.get(title);
+    if (own === undefined || own.as === "out" || title.providerId === null) {
+      return own ?? [];
+    }
+    const first = taken.get(title.providerId) ?? title;
+    taken.set(title.providerId, first);
+    return first === title
+      ? own
+      : Object.assign(own, {
+          as: "out",
+          reason: `It has the same TMDB number as "${first.title}".`,
+          itemId: null,
+          files: [],
+        });
+  });
 }

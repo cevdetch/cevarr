@@ -35,7 +35,7 @@ const SECTIONS: readonly Section[] = [
       "Movies and TV need a TMDB API key, under Settings, Metadata.",
       "Choose which qualities to take under Settings, Quality profiles.",
       "Then add a movie, series, artist or book. For what you already have, use Scan. It finds the titles in a folder, you confirm all sure matches at once and look at the rest, and the files keep their names.",
-      "Coming from another app, such as Radarr, import its library from the Scan page. A preview shows what comes in before anything is added.",
+      "Coming from Radarr or Sonarr, import its library from the Scan page. A preview shows what comes in before anything is added.",
     ),
   },
   {
