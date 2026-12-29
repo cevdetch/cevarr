@@ -44,10 +44,11 @@ const PROFILES = [
   },
 ];
 
-/** Answers as Radarr 5 and Sonarr 4 do; `answers` has the lists by their path. */
+/** Answers as Radarr 5, Sonarr 4 and Lidarr 3 do; `answers` has the lists by their path. */
 export function startOldApp(
   appName: string,
   answers: Readonly<Record<string, (query: URLSearchParams) => unknown>>,
+  version: "v1" | "v3" = "v3",
 ): FakeOldApp {
   const world: Omit<FakeOldApp, "address" | "stop"> = { asked: [], changes: [], appName };
   const lists: typeof answers = { qualityprofile: () => PROFILES, ...answers };
@@ -66,10 +67,10 @@ export function startOldApp(
       if (request.headers.get("x-api-key") !== OLD_APP_KEY) {
         return new Response(null, { status: 401 });
       }
-      if (pathname === "/api/v3/system/status") {
+      if (pathname === `/api/${version}/system/status`) {
         return Response.json({ appName: world.appName, version: "5.27.0" });
       }
-      const list = new Map(Object.entries(lists)).get(pathname.replace("/api/v3/", ""));
+      const list = new Map(Object.entries(lists)).get(pathname.replace(`/api/${version}/`, ""));
       if (list === undefined) {
         return new Response(null, { status: 404 });
       }

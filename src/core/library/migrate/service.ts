@@ -8,9 +8,10 @@ import { ScanMatchError } from "../scan/scanner";
 import { findNumbers } from "./numbers";
 import type { NumberDeps } from "./numbers";
 import { planImport, rootsOf, suggestRoots } from "./plan";
-import type { OldRoot, PlannedTitle, RootChoices } from "./plan";
+import type { OldRoot, PlanDeps, PlannedTitle, RootChoices } from "./plan";
 import { closestProfile } from "./profiles";
 import { takeSeries } from "./series";
+import type { TakenTitle, TitleToTake } from "./take-over";
 import type { OldApp, OldAppConnection, OldLibrary, OldProfile } from "./types";
 
 /** Titles added at once; each asks TMDB for its details. */
@@ -72,7 +73,7 @@ export interface LibraryImport {
   readonly clear: () => void;
 }
 
-export interface LibraryImportDeps extends AddTitleDeps, NumberDeps {
+export interface LibraryImportDeps extends AddTitleDeps, NumberDeps, Pick<PlanDeps, "scanners"> {
   /** The libraries that are on. */
   readonly active: ReadonlySet<LibraryModule>;
   readonly releases: Pick<ReleasesRepository, "listQualityProfilesByMediaType" | "setItemQualityProfile">;
@@ -120,6 +121,25 @@ function profileFor({ profiles, choices }: ImportPreview, { old }: PlannedTitle)
   return choices.profiles[place] ?? undefined;
 }
 
+async function addVideo(deps: LibraryImportDeps, title: TitleToTake, withMonitoring: boolean): Promise<TakenTitle> {
+  const { old, files, rootFolderId, qualityProfileId } = title;
+  const itemId = await addTitle(deps, {
+    module: old.library,
+    type: libraryFor(old.library).itemType === "movie" ? "movie" : "series",
+    providerId: old.providerId ?? "",
+    title: old.title,
+    year: old.year,
+    // A series is not searched before its episodes are set.
+    monitor: old.monitored && old.series === undefined,
+    rootFolderId,
+    files,
+    qualityProfileId,
+  });
+  const { series } = old;
+  const note = series === undefined ? null : takeSeries(deps, { itemId, title: old, series, files, withMonitoring });
+  return { itemId, note };
+}
+
 /** Adds a title; what comes back says why when it could not be. */
 async function add(
   deps: LibraryImportDeps,
@@ -127,24 +147,11 @@ async function add(
   qualityProfileId: number | undefined,
 ): Promise<ImportedTitle> {
   const { old, files, rootFolderId } = planned;
+  const title: TitleToTake = { old, files, rootFolderId, qualityProfileId };
+  const takeOver = deps.scanners?.(old.library)?.takeOver;
   try {
-    const itemId = await addTitle(deps, {
-      module: old.library,
-      type: libraryFor(old.library).itemType === "movie" ? "movie" : "series",
-      providerId: old.providerId ?? "",
-      title: old.title,
-      year: old.year,
-      // A series is not searched before its episodes are set.
-      monitor: old.monitored && old.series === undefined,
-      rootFolderId,
-      files,
-      qualityProfileId,
-    });
-    const { series } = old;
-    const note =
-      series === undefined
-        ? null
-        : takeSeries(deps, { itemId, title: old, series, files, withMonitoring: planned.as !== "fill" });
+    const { itemId, note } =
+      takeOver === undefined ? await addVideo(deps, title, planned.as !== "fill") : await takeOver.add(title);
     return { ...planned, itemId, reason: note, failure: null };
   } catch (error) {
     if (error instanceof ScanMatchError) {
@@ -164,8 +171,10 @@ async function takeIn(
   const { app } = plan;
   const wanted = plan.titles.filter((planned) => isToAdd(planned));
   const results = new Map<PlannedTitle, ImportedTitle>();
+  // What a library takes over itself comes one by one: albums can share an artist.
+  const isOwn = wanted.some(({ old }) => deps.scanners?.(old.library)?.takeOver !== undefined);
   progress(0, wanted.length);
-  await forEachLimited(wanted, ADDITIONS, async (planned) => {
+  await forEachLimited(wanted, isOwn ? 1 : ADDITIONS, async (planned) => {
     results.set(planned, await add(deps, planned, profileFor(plan, planned)));
     progress(results.size, wanted.length);
   });

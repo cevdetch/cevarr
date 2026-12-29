@@ -1,5 +1,6 @@
 import type { LibraryModule } from "../../libraries";
 import type { ModuleContext, ModuleManifest } from "../../modules";
+import type { TakeOver } from "../migrate/take-over";
 import type { FileKinds, FoundFile } from "./files";
 import type { TitleMatch } from "./match";
 import type { FoundTitle } from "./titles";
@@ -50,6 +51,8 @@ export interface LibraryScanner {
   readonly open: (found: FoundTitle) => Promise<readonly OpenedTitle[]>;
   /** Returns the item, new or not. The files stay where they are. */
   readonly add: (match: MatchToAdd) => Promise<number>;
+  /** Takes over titles of an old app; films and series need none. */
+  readonly takeOver?: TakeOver;
 }
 
 export type FindScanner = (library: LibraryModule) => LibraryScanner | null;

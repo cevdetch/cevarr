@@ -4,7 +4,7 @@ import { movedPath, oldPath } from "./paths";
 import type { OldAppConnection, OldFile, OldProfile } from "./types";
 import { oldVideoQuality, oldVideoQualityName } from "./video-quality";
 
-/** What Radarr and Sonarr have in common. */
+/** What Radarr, Sonarr and Lidarr have in common. */
 
 /** A library of thousands of titles comes in one answer. */
 const READ_TIMEOUT_MS = 120_000;
@@ -25,7 +25,11 @@ export function listOf(value: unknown): readonly unknown[] {
 export type ReadList = (path: string) => Promise<readonly unknown[]>;
 
 /** Checks that this app answers and takes the key, and returns what reads its lists. */
-export async function connectArr(name: string, { baseUrl, apiKey }: OldAppConnection): Promise<ReadList> {
+export async function connectArr(
+  name: string,
+  { baseUrl, apiKey }: OldAppConnection,
+  version: "v1" | "v3" = "v3",
+): Promise<ReadList> {
   const http = createMediaServerHttp({
     name,
     baseUrl,
@@ -33,12 +37,12 @@ export async function connectArr(name: string, { baseUrl, apiKey }: OldAppConnec
     signal: new AbortController().signal,
     timeoutMs: READ_TIMEOUT_MS,
   });
-  const { appName } = fields(await http.json("/api/v3/system/status"));
+  const { appName } = fields(await http.json(`/api/${version}/system/status`));
   if (appName !== name) {
     throw http.foreign();
   }
   return async (path) => {
-    const answer: unknown = await http.json(`/api/v3/${path}`);
+    const answer: unknown = await http.json(`/api/${version}/${path}`);
     if (!Array.isArray(answer)) {
       throw http.foreign();
     }
@@ -71,8 +75,11 @@ export function videoFileOf(value: unknown, folder: string): OldFile | null {
       };
 }
 
+/** The quality an app calls by this name; null for none. */
+type ReadQuality = (name: string) => Quality | null;
+
 /** The qualities a profile takes; some stand in groups. */
-function allowedIn(items: readonly unknown[]): Quality[] {
+function allowedIn(items: readonly unknown[], read: ReadQuality): Quality[] {
   return items.flatMap((entry) => {
     const { allowed, quality, items: inside } = fields(entry);
     if (allowed !== true) {
@@ -80,16 +87,21 @@ function allowedIn(items: readonly unknown[]): Quality[] {
     }
     const members = listOf(inside);
     const names = members.length > 0 ? members.map((member) => fields(member).quality) : [quality];
-    return names.flatMap((named) => oldVideoQuality(textOf(fields(named).name) ?? "") ?? []);
+    return names.flatMap((named) => read(textOf(fields(named).name) ?? "") ?? []);
   });
 }
 
-export async function readVideoProfiles(list: ReadList): Promise<readonly OldProfile[]> {
+export async function readProfiles(list: ReadList, read: ReadQuality): Promise<readonly OldProfile[]> {
   const profiles = await list("qualityprofile");
   return profiles.flatMap((value) => {
     const { id, name, items } = fields(value);
     return typeof id === "number"
-      ? [{ id, name: textOf(name) ?? `Profile ${String(id)}`, qualities: allowedIn(listOf(items)) }]
+      ? [{ id, name: textOf(name) ?? `Profile ${String(id)}`, qualities: allowedIn(listOf(items), read) }]
       : [];
   });
+}
+
+export async function readVideoProfiles(list: ReadList): Promise<readonly OldProfile[]> {
+  const profiles = await readProfiles(list, oldVideoQuality);
+  return profiles;
 }

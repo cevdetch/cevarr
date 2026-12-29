@@ -6,6 +6,7 @@ import { oldVideoQualityName } from "../../src/core/library/migrate/video-qualit
 import { qualityName } from "../../src/core/releases/known-qualities";
 import { rulesFor } from "../../src/core/releases/rules";
 import type { QualityProfile } from "../../src/core/releases/types";
+import { oldMusicQuality } from "../../src/modules/music/lidarr";
 
 describe("paths of the old app", () => {
   test("move from one root to the other", () => {
@@ -105,5 +106,36 @@ describe("the closest profile", () => {
   test("or is the usual one", () => {
     expect(closestProfile(old("Films"), profiles, 1)).toBe(1);
     expect(closestProfile(old("Films"), [], null)).toBeNull();
+  });
+});
+
+describe("the qualities of Lidarr", () => {
+  const RATES = [8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+  const NAMES = [
+    "FLAC",
+    "FLAC 24bit",
+    "ALAC",
+    "ALAC 24bit",
+    "WAV",
+    "APE",
+    "WavPack",
+    "WMA",
+    "MP3-VBR-V0",
+    "MP3-VBR-V2",
+    "AAC-192",
+    "AAC-256",
+    "AAC-320",
+    "AAC-VBR",
+    ...[5, 6, 7, 8, 9, 10].map((step) => `OGG Vorbis Q${String(step)}`),
+    ...RATES.map((rate) => `MP3-${String(rate)}`),
+  ];
+
+  test.each(NAMES)("%s is one of Cevarr", (name) => {
+    expect(oldMusicQuality(name)).not.toBeNull();
+  });
+
+  test("are told apart, and Unknown is none", () => {
+    expect(new Set(NAMES.map((name) => JSON.stringify(oldMusicQuality(name)))).size).toBe(NAMES.length);
+    expect(oldMusicQuality("Unknown")).toBeNull();
   });
 });

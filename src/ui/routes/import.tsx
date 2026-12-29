@@ -253,6 +253,18 @@ const RESULTS: typeof OUTCOMES = {
 /** What needs a look first. */
 const ORDER: readonly PlannedAs[] = ["out", "add-empty", "fill", "add", "known"];
 
+/** What a title is, in a few words. */
+function aboutOf({ year, monitored, music }: ImportedTitle["old"]): string {
+  if (music?.album === null) {
+    return music.artist.follows ? "Artist · New albums are followed" : "Artist · Not followed";
+  }
+  return [
+    ...(music === undefined ? [] : [music.artist.name]),
+    year === null ? "Year unknown" : String(year),
+    monitored ? "Monitored" : "Not monitored",
+  ].join(" · ");
+}
+
 function row(title: ImportedTitle, outcomes: typeof OUTCOMES): string {
   const { old, itemId, failure, reason } = title;
   const href = moduleHref(old.library, itemId);
@@ -263,9 +275,7 @@ function row(title: ImportedTitle, outcomes: typeof OUTCOMES): string {
     <tr>
       <td>
         {href === null ? escapeHtml(old.title) : <a href={href}>{escapeHtml(old.title)}</a>}
-        <span class="table__sub">
-          {old.year === null ? "Year unknown" : String(old.year)} · {old.monitored ? "Monitored" : "Not monitored"}
-        </span>
+        <span class="table__sub">{escapeHtml(aboutOf(old))}</span>
       </td>
       <td>
         {badge(status, label)}

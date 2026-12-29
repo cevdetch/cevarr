@@ -7,7 +7,9 @@ import type { LibraryModule } from "../../libraries";
 import { elsewhereReason, itemElsewhere } from "../elsewhere";
 import type { LibraryRepository } from "../repository";
 import type { FoundFile } from "../scan/files";
+import type { FindScanner } from "../scan/scanner";
 import { movedPath } from "./paths";
+import type { TakeOver } from "./take-over";
 import type { OldFile, OldLibrary, OldTitle } from "./types";
 
 /** Files looked at together. */
@@ -50,6 +52,8 @@ export type RootChoices = readonly (number | null)[];
 export interface PlanDeps {
   readonly db: Database;
   readonly library: Pick<LibraryRepository, "findRootFolders" | "findItemByProvider">;
+  /** The scanners of the active modules, which know where the numbers of a library come from. */
+  readonly scanners?: FindScanner;
 }
 
 export function rootsOf({ titles }: OldLibrary): readonly OldRoot[] {
@@ -122,7 +126,7 @@ export async function suggestRoots(deps: PlanDeps, old: OldLibrary, roots: reado
 /** Looks each file up below the new root; the text is the path of the first that is not there. */
 async function locate(title: OldTitle, newRoot: string): Promise<readonly FoundFile[] | string> {
   const files: FoundFile[] = [];
-  for (const { path: place, quality, releaseGroup, episodes } of title.files) {
+  for (const { path: place, quality, releaseGroup, episodes, tracks } of title.files) {
     const moved = movedPath(place, title.root, newRoot);
     // eslint-disable-next-line no-await-in-loop -- one after another, to be gentle to a disk others use
     const size = moved === null ? null : await sizeOf(moved);
@@ -133,7 +137,7 @@ async function locate(title: OldTitle, newRoot: string): Promise<readonly FoundF
       path: moved,
       relativePath: path.relative(newRoot, moved),
       size,
-      told: { quality, releaseGroup, episodes },
+      told: { quality, releaseGroup, episodes, tracks },
     });
   }
   return files;
@@ -152,6 +156,22 @@ function hasFiles(db: Database, itemId: number): boolean {
   return db.query("SELECT 1 FROM media_files WHERE item_id = ? LIMIT 1").get(itemId) !== null;
 }
 
+/** Who numbers the titles of a library. */
+function sourceOf({ scanners }: PlanDeps, module: LibraryModule): string {
+  return scanners?.(module)?.source.name ?? "TMDB";
+}
+
+/** The title in the library; null when it is not there. */
+function findKnown(deps: PlanDeps, old: OldTitle, providerId: string): ReturnType<TakeOver["lookUp"]> {
+  const takeOver = deps.scanners?.(old.library)?.takeOver;
+  if (takeOver !== undefined) {
+    const known = takeOver.lookUp(old);
+    return known;
+  }
+  const item = deps.library.findItemByProvider("tmdb", providerId);
+  return item === null ? null : { itemId: item.id, hasFiles: hasFiles(deps.db, item.id) };
+}
+
 async function planTitle(deps: PlanDeps, old: OldTitle, rootFolderId: number | null): Promise<PlannedTitle> {
   const { db, library } = deps;
   const { providerId, library: module, title } = old;
@@ -161,14 +181,15 @@ async function planTitle(deps: PlanDeps, old: OldTitle, rootFolderId: number | n
     return out(old.leftOut);
   }
   if (providerId === null) {
-    return out("It has no TMDB number.");
+    return out(`It has no ${sourceOf(deps, module)} number.`);
   }
   const elsewhere = itemElsewhere(library, module, providerId);
   if (elsewhere !== null) {
     return out(elsewhereReason(elsewhere, libraryFor(module).itemType === "movie" ? "movie" : "series"));
   }
-  const itemId = library.findItemByProvider("tmdb", providerId)?.id ?? null;
-  if (itemId !== null && (old.files.length === 0 || hasFiles(db, itemId))) {
+  const known = findKnown(deps, old, providerId);
+  const itemId = known?.itemId ?? null;
+  if (known !== null && (old.files.length === 0 || known.hasFiles)) {
     return { ...nothing, as: "known", itemId };
   }
   const folder = library.findRootFolders(module).find(({ id }) => id === rootFolderId);
@@ -214,7 +235,7 @@ export async function planImport(
       ? own
       : Object.assign(own, {
           as: "out",
-          reason: `It has the same TMDB number as "${first.title}".`,
+          reason: `It has the same ${sourceOf(deps, title.library)} number as "${first.title}".`,
           itemId: null,
           files: [],
         });

@@ -1,6 +1,6 @@
 import { audioQuality, createAlbumImporter } from "../../../core/import/audio/album";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
-import type { AlbumFile, AlbumInspection } from "../../../core/import/audio/album";
+import type { AlbumFile, AlbumImporter, AlbumInspection } from "../../../core/import/audio/album";
 import { isUnsplit } from "../../../core/import/audio/match";
 import { readAudio } from "../../../core/import/audio/read";
 import { createMediaFilesRepository } from "../../../core/import/repository";
@@ -10,14 +10,24 @@ import type { FoundFile } from "../../../core/library/scan/files";
 import { ScanMatchError } from "../../../core/library/scan/scanner";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { MatchToAdd } from "../../../core/library/scan/scanner";
+import { MusicBrainzError } from "../../../core/metadata/musicbrainz";
+// eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { MusicBrainzClient, ReleaseGroupDetails } from "../../../core/metadata/musicbrainz";
 import type { MusicDeps } from "../../../core/modules";
+import { loadAlbum } from "../../../core/music/editions";
 import { createMusicRepository, MUSIC_PROVIDER, VARIOUS_ARTISTS_ID, yearOf } from "../../../core/music/repository";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { ArtistRow, MusicRepository } from "../../../core/music/repository";
 
-export interface AddAlbumDeps extends Pick<MusicDeps, "db" | "library" | "releases"> {
+export interface AddAlbumDeps extends Pick<MusicDeps, "db" | "library" | "logger" | "releases"> {
   readonly musicbrainz: MusicBrainzClient;
+}
+
+export interface AlbumToAdd extends MatchToAdd {
+  /** That of its artist when left out. */
+  readonly qualityProfileId?: number;
+  /** The edition another app has the files for. */
+  readonly editionId?: string;
 }
 
 interface AddedArtist {
@@ -30,46 +40,63 @@ interface AddedAlbum extends AddedArtist {
   readonly id: number;
 }
 
+type FilePair = Pick<AlbumInspection["result"]["pairs"][number], "file" | "track">;
+
+interface FilesToPlace extends Pick<AlbumInspection, "files" | "edition"> {
+  readonly pairs: readonly FilePair[];
+  readonly saveFiles: ReturnType<typeof createAlbumImporter>["saveFiles"];
+  /** The release groups by path, when another app knew them. */
+  readonly groups: ReadonlyMap<string, string | null>;
+}
+
 interface Tools extends AddAlbumDeps {
   readonly music: MusicRepository;
 }
 
-/** The artist of an album, added without following it when the library does not have one of them. */
-async function artistFor(
-  { music, musicbrainz, releases }: Tools,
-  group: ReleaseGroupDetails,
-  rootFolderId: number | null,
+/** Adds an artist with the catalogue, when the library does not have it. */
+export async function addArtist(
+  { db, musicbrainz }: Pick<AddAlbumDeps, "db" | "musicbrainz">,
+  artistId: string,
+  settings: Pick<ArtistRow, "follow" | "qualityProfileId" | "rootFolderId">,
 ): Promise<AddedArtist> {
-  const known = (): ArtistRow | undefined =>
-    group.artists.map(({ id }) => music.findArtistByProvider(id)).find((artist) => artist !== null);
-  const [first] = group.artists;
-  const before = known();
-  if (before !== undefined) {
-    return { artist: before, isNew: false };
-  }
-  if (first === undefined) {
-    throw new ScanMatchError(`MusicBrainz names no artist for "${group.title}".`);
-  }
-  const details = await musicbrainz.getArtist(first.id);
+  const music = createMusicRepository(db);
+  const details = await musicbrainz.getArtist(artistId);
   // Various artists have more albums than can be listed.
-  const groups = first.id === VARIOUS_ARTISTS_ID ? [] : await musicbrainz.listReleaseGroups(first.id);
-  // Another album of the scan can have brought the artist meanwhile.
-  const meanwhile = known();
-  if (meanwhile !== undefined) {
-    return { artist: meanwhile, isNew: false };
+  const groups = details.id === VARIOUS_ARTISTS_ID ? [] : await musicbrainz.listReleaseGroups(details.id);
+  // Another album can have brought the artist meanwhile, or MusicBrainz knows it by another id now.
+  const known = music.findArtistByProvider(details.id);
+  if (known !== null) {
+    return { artist: known, isNew: false };
   }
   const artist = music.addArtist({
-    providerId: first.id,
+    providerId: details.id,
     name: details.name,
     sortName: details.sortName,
     disambiguation: details.disambiguation,
     aliases: details.aliases,
+    ...settings,
+  });
+  music.saveCatalogue(artist.id, groups);
+  return { artist, isNew: true };
+}
+
+/** The artist of an album, added without following it when the library does not have one of them. */
+async function artistFor(tools: Tools, group: ReleaseGroupDetails, rootFolderId: number | null): Promise<AddedArtist> {
+  const { music, releases } = tools;
+  const known = group.artists.map(({ id }) => music.findArtistByProvider(id)).find((artist) => artist !== null);
+  const [first] = group.artists;
+  if (known !== undefined) {
+    return { artist: known, isNew: false };
+  }
+  if (first === undefined) {
+    throw new ScanMatchError(`MusicBrainz names no artist for "${group.title}".`);
+  }
+  const added = await addArtist(tools, first.id, {
     follow: "none",
     qualityProfileId: usualProfileId(releases, "music"),
     rootFolderId,
   });
-  music.saveCatalogue(artist.id, groups);
-  return { artist, isNew: true };
+  return added;
 }
 
 /** Adds the item unmonitored, so that nothing is searched before its files are in place. */
@@ -103,6 +130,22 @@ function addItem({ db, library, music, releases }: Tools, group: ReleaseGroupDet
   })();
 }
 
+/** The pairs the other app had the files for, and for other files those that fit. */
+function pairsOf(inspection: AlbumInspection, files: readonly FoundFile[]): readonly FilePair[] {
+  const { files: read, edition, result } = inspection;
+  const told = new Map(files.map(({ path, told: known }) => [path, known?.tracks ?? []]));
+  const sure = read
+    .filter(({ audio }) => audio.error === null)
+    .flatMap(({ audio }) => {
+      const track = edition.tracks.find(({ trackId }) => (told.get(audio.path) ?? []).includes(trackId));
+      return track === undefined ? [] : [{ file: audio, track }];
+    });
+  return [
+    ...sure,
+    ...result.pairs.filter((pair) => !sure.some(({ file, track }) => file === pair.file || track === pair.track)),
+  ];
+}
+
 async function readAll(files: readonly FoundFile[]): Promise<readonly AlbumFile[]> {
   const read: AlbumFile[] = [];
   for (const { path, relativePath } of files) {
@@ -116,7 +159,7 @@ async function readAll(files: readonly FoundFile[]): Promise<readonly AlbumFile[
 function placeFiles(
   { db, music }: Tools,
   itemId: number,
-  { files, edition, result, saveFiles }: AlbumInspection & Pick<ReturnType<typeof createAlbumImporter>, "saveFiles">,
+  { files, edition, pairs, saveFiles, groups }: FilesToPlace,
 ): void {
   const mediaFiles = createMediaFilesRepository(db);
   const placed = new Set(
@@ -124,7 +167,7 @@ function placeFiles(
   );
   const isFree = ({ disc, position }: { readonly disc: number; readonly position: number }): boolean =>
     !placed.has(`${disc}-${position}`);
-  const free = result.pairs.filter(({ track }) => isFree(track));
+  const free = pairs.filter(({ track }) => isFree(track));
   const readable = files.filter(({ audio }) => audio.error === null);
   const whole =
     placed.size === 0 &&
@@ -134,7 +177,7 @@ function placeFiles(
     );
   if (!whole && free.length === 0) {
     throw new ScanMatchError(
-      result.pairs.length === 0
+      pairs.length === 0
         ? "None of these files is a track of this album."
         : "The tracks of this album have files already.",
     );
@@ -151,7 +194,7 @@ function placeFiles(
         codec: null,
         hdr: null,
         language: null,
-        releaseGroup: null,
+        releaseGroup: groups.get(audio.path) ?? null,
         sourceDownloadId: null,
       });
     const pair = whole ? undefined : free.find(({ file }) => file === audio);
@@ -160,15 +203,35 @@ function placeFiles(
   saveFiles(itemId, edition, { links, pinned: false });
 }
 
-/** Adds the album when the library does not have it; null when it has. */
-async function addMissing(tools: Tools, { providerId, rootFolderId }: MatchToAdd): Promise<AddedAlbum | null> {
-  const isKnown = (): boolean => tools.library.findItemByProvider(MUSIC_PROVIDER, providerId) !== null;
-  if (isKnown()) {
-    return null;
+/** The album in the library, and what was added for it; null when it was there. */
+interface AlbumItem {
+  readonly id: number;
+  readonly added: AddedAlbum | null;
+}
+
+async function itemFor(tools: Tools, { providerId, rootFolderId, qualityProfileId }: AlbumToAdd): Promise<AlbumItem> {
+  const find = (id: string): number | undefined => tools.library.findItemByProvider(MUSIC_PROVIDER, id)?.id;
+  const known = find(providerId);
+  if (known !== undefined) {
+    return { id: known, added: null };
   }
   const group = await tools.musicbrainz.getReleaseGroup(providerId);
-  const added = await artistFor(tools, group, rootFolderId);
-  return isKnown() ? null : { ...added, id: addItem(tools, group, added.artist) };
+  const artist = await artistFor(tools, group, rootFolderId);
+  // It can have come meanwhile, or MusicBrainz knows it by another id now.
+  const meanwhile = find(group.id);
+  if (meanwhile !== undefined) {
+    return { id: meanwhile, added: null };
+  }
+  const id = addItem(tools, group, artist.artist);
+  if (qualityProfileId !== undefined) {
+    tools.releases.setItemQualityProfile(id, qualityProfileId);
+  }
+  return { id, added: { ...artist, id } };
+}
+
+/** MusicBrainz does not have this id, or not any more. */
+export function isGone(error: unknown): boolean {
+  return error instanceof MusicBrainzError && (error.status === 404 || error.status === 400);
 }
 
 /** Takes back what the scan added for an album whose files did not go in. */
@@ -179,25 +242,42 @@ function takeBack({ db, music }: Tools, { id, artist, isNew }: AddedAlbum): void
   }
 }
 
+/** Compares the files with the edition that is known for them, or else with those that can fit. */
+async function inspect(
+  { inspectFiles }: AlbumImporter,
+  id: number,
+  { files, editionId }: { readonly files: readonly AlbumFile[]; readonly editionId: string | undefined },
+): Promise<AlbumInspection> {
+  try {
+    return await inspectFiles(id, files, editionId);
+  } catch (error) {
+    if (editionId !== undefined && isGone(error)) {
+      return inspectFiles(id, files);
+    }
+    throw error;
+  }
+}
+
 /** Puts an album and its files in the library and returns the item. */
-export async function addAlbum(deps: AddAlbumDeps, match: MatchToAdd): Promise<number> {
+export async function addAlbum(deps: AddAlbumDeps, match: AlbumToAdd): Promise<number> {
   const { db, library, musicbrainz } = deps;
   const music = createMusicRepository(db);
   const tools: Tools = { ...deps, music };
   const importer = createAlbumImporter({ library, music, musicbrainz });
   const files = await readAll(match.files);
-  const added = await addMissing(tools, match);
-  const id = added?.id ?? library.findItemByProvider(MUSIC_PROVIDER, match.providerId)?.id;
-  if (id === undefined) {
-    throw new ScanMatchError(`"${match.title}" was removed meanwhile.`);
-  }
+  const { id, added } = await itemFor(tools, match);
   try {
     // Files the album has prove its edition.
     const hasFiles = music.listTracks(id).some(({ mediaFileId }) => mediaFileId !== null);
-    const editionId = hasFiles ? (music.findAlbum(id)?.editionId ?? undefined) : undefined;
-    const inspection = await importer.inspectFiles(id, files, editionId);
+    const editionId = hasFiles ? (music.findAlbum(id)?.editionId ?? undefined) : match.editionId;
+    const inspection = await inspect(importer, id, { files, editionId });
     db.transaction((): void => {
-      placeFiles(tools, id, { ...inspection, saveFiles: importer.saveFiles });
+      placeFiles(tools, id, {
+        ...inspection,
+        pairs: pairsOf(inspection, match.files),
+        saveFiles: importer.saveFiles,
+        groups: new Map(match.files.map(({ path, told }) => [path, told?.releaseGroup ?? null])),
+      });
       if (added !== null) {
         library.updateItemRootFolder(id, match.rootFolderId);
         library.updateItemMonitor(id, match.monitor);
@@ -208,6 +288,24 @@ export async function addAlbum(deps: AddAlbumDeps, match: MatchToAdd): Promise<n
       takeBack(tools, added);
     }
     throw error;
+  }
+  return id;
+}
+
+/** Puts an album without files in the library and returns the item. */
+export async function addWantedAlbum(deps: AddAlbumDeps, wanted: AlbumToAdd): Promise<number> {
+  const { db, library, logger, musicbrainz } = deps;
+  const music = createMusicRepository(db);
+  const { id, added } = await itemFor({ ...deps, music }, wanted);
+  if (added !== null) {
+    try {
+      await loadAlbum({ library, music, musicbrainz }, id);
+    } catch (error) {
+      // The hourly refresh reads what is missing.
+      logger.warn("album details not read", { itemId: id, error });
+    }
+    library.updateItemRootFolder(id, wanted.rootFolderId);
+    library.updateItemMonitor(id, wanted.monitor);
   }
   return id;
 }

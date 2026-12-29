@@ -1,9 +1,8 @@
 import { normalizeText } from "../../../core/import/audio/tags";
 import type { TitleMatch } from "../../../core/library/scan/match";
-import { MusicBrainzError } from "../../../core/metadata/musicbrainz";
-// eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { MusicBrainzClient, ReleaseGroupDetails } from "../../../core/metadata/musicbrainz";
 import { yearOf } from "../../../core/music/repository";
+import { isGone } from "./add";
 import type { FoundAlbum } from "./albums";
 
 /** More tracks than a single has, and fewer than an album. */
@@ -59,7 +58,7 @@ async function byId(musicbrainz: MusicBrainzClient, id: string): Promise<TitleMa
     return toMatch(await musicbrainz.getReleaseGroup(id), true);
   } catch (error) {
     // A tag can hold an id that is no more, or none at all.
-    if (error instanceof MusicBrainzError && (error.status === 404 || error.status === 400)) {
+    if (isGone(error)) {
       return null;
     }
     throw error;
