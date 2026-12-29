@@ -6,6 +6,7 @@ import { createImportPipeline } from "../../src/core/import/service";
 import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import type { IndexerRegistry } from "../../src/core/indexers/registry";
 import { createJobHandlers } from "../../src/core/job-handlers";
+import type { LibraryModule } from "../../src/core/libraries";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import type { LibraryRepository } from "../../src/core/library/repository";
 import { createLogger } from "../../src/core/logging";
@@ -68,7 +69,7 @@ interface Harness {
   readonly post: (path: string, form?: Readonly<Record<string, string>>) => Promise<Response>;
 }
 
-function boot(): Harness {
+function boot(module: LibraryModule = "tv"): Harness {
   const database = createTestDatabase("cevarr-tv-page-");
   databases.push(database);
   const { db, directory } = database;
@@ -113,8 +114,8 @@ function boot(): Harness {
     config: loadConfig({ cwd: directory, env: { CEVARR_DATA_DIR: "." } }),
     tvdb: undefined,
   };
-  const app = tvRoutes(deps);
-  const service = createTvService(deps);
+  const app = tvRoutes(deps, module);
+  const service = createTvService(deps, module);
   const client = downloads.createDownloadClient({
     name: "Test Client",
     type: "qbittorrent",
@@ -136,7 +137,7 @@ function boot(): Harness {
   function addSeries(options: { readonly monitor?: boolean; readonly title?: string } = {}): number {
     series += 1;
     const id = insert("items", {
-      module: "tv",
+      module,
       type: "series",
       title: options.title ?? "Show",
       sort_title: "show",
@@ -949,4 +950,31 @@ describe("media files by season", () => {
     expect(card).not.toMatch(/<details[^>]*\sopen/u);
     expect(card).toContain("21 files · ");
   });
+});
+
+test("every link of a series page stays in the library of the series", async () => {
+  const app = boot("movies");
+  const id = app.addSeries();
+  const seasonId = app.addSeason(id, 1);
+  const episodeId = app.addEpisode({ seriesId: id, seasonId, number: 1 });
+  app.addEpisode({ seriesId: id, seasonId, number: 2 });
+  const fileId = app.addFile(id, "Show.S01E01.mkv", [episodeId]);
+  app.addFile(id, "extra.mkv");
+
+  const paths = [
+    `/movies/${String(id)}`,
+    `/movies/${String(id)}/files/${String(fileId)}/episodes`,
+    "/movies",
+    "/movies/add",
+  ];
+  for (const { status, html } of await Promise.all(paths.map(async (path) => app.page(path)))) {
+    expect(status).toBe(200);
+    expect(html).toContain('"/movies');
+    expect(html).not.toMatch(/(?:href|action)="\/tv/u);
+  }
+
+  const answer = await app.post(`/movies/${String(id)}/seasons/${String(seasonId)}/unmonitor`);
+  expect(answer.headers.get("location")).toStartWith(`/movies/${String(id)}?season=`);
+  const elsewhere = await app.page(`/tv/${String(id)}`);
+  expect(elsewhere.status).toBe(404);
 });

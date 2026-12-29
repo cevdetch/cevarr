@@ -1,3 +1,4 @@
+import type { LibraryModule } from "../../core/libraries";
 import type { TvDeps } from "../../core/modules";
 import { matchTvdbEpisodes, translateEpisode } from "../../core/metadata/mapping";
 import { parseRelease } from "../../core/releases/parser";
@@ -53,6 +54,7 @@ export interface UnplacedFile {
 export interface SeriesDetail {
   readonly item: {
     readonly id: number;
+    readonly module: string;
     readonly title: string;
     readonly year: number | null;
     readonly overview: string;
@@ -102,7 +104,7 @@ export interface SeriesDetail {
 }
 
 export interface TvService {
-  readonly moduleId: "tv";
+  readonly moduleId: LibraryModule;
   /** `today` is the day, YYYY-MM-DD, that air dates are read against. */
   readonly getSeriesDetail: (itemId: number, today: string) => SeriesDetail | null;
   readonly addSeries: (options: {
@@ -196,7 +198,8 @@ function needsAction({ state }: EpisodeDetail): boolean {
   return state === "missing" || state === "downloading";
 }
 
-export function createTvService(context: TvDeps): TvService {
+/** The series of one library. */
+export function createTvService(context: TvDeps, module: LibraryModule = "tv"): TvService {
   const { db, library, releases, downloads, metadata, tvdb } = context;
   const mediaFiles = createMediaFilesRepository(db);
 
@@ -375,7 +378,7 @@ export function createTvService(context: TvDeps): TvService {
 
   function findSeries(itemId: number): ItemRow | null {
     const item = library.findItemById(itemId);
-    return item?.module !== "tv" || item.type !== "series" ? null : item;
+    return item?.module === module && item.type === "series" ? item : null;
   }
 
   function getSeriesDetail(itemId: number, today: string): SeriesDetail | null {
@@ -413,11 +416,11 @@ export function createTvService(context: TvDeps): TvService {
       wanted,
       files: mediaFileRows,
     });
-    const historyRows = downloads.listHistory({ itemId });
 
     return {
       item: {
         id: item.id,
+        module: item.module,
         title: item.title,
         year: item.year,
         overview: item.overview,
@@ -452,7 +455,7 @@ export function createTvService(context: TvDeps): TvService {
         importedAt: file.importedAt,
         episodeIds: [],
       })),
-      history: historyRows.map((event) => ({
+      history: downloads.listHistory({ itemId }).map((event) => ({
         id: event.id,
         episodeId: event.episodeId,
         eventType: event.eventType,
@@ -512,7 +515,7 @@ export function createTvService(context: TvDeps): TvService {
     } = options;
 
     const created = library.upsertItem({
-      module: "tv",
+      module,
       type: "series",
       title,
       sortTitle,
@@ -570,8 +573,8 @@ export function createTvService(context: TvDeps): TvService {
     readonly qualityProfileId?: number | null;
   }): void {
     const { itemId } = options;
-    const item = library.findItemById(itemId);
-    if (item?.module !== "tv" || item.type !== "series") {
+    const item = findSeries(itemId);
+    if (item === null) {
       return;
     }
 
@@ -609,8 +612,8 @@ export function createTvService(context: TvDeps): TvService {
   }
 
   async function refreshSeriesMetadata(itemId: number): Promise<void> {
-    const item = library.findItemById(itemId);
-    if (item?.module !== "tv" || item.type !== "series") {
+    const item = findSeries(itemId);
+    if (item === null) {
       return;
     }
 
@@ -675,7 +678,7 @@ export function createTvService(context: TvDeps): TvService {
   }
 
   return {
-    moduleId: "tv",
+    moduleId: module,
     getSeriesDetail,
     addSeries,
     updateSeries,

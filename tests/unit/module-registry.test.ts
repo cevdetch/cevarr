@@ -205,4 +205,15 @@ describe("libraries of modules", () => {
     expect(activeLibraries(manifests)).toEqual(["tv", "movies", "music"]);
     expect(activeLibraries(manifests.slice(0, 1))).toEqual(["tv", "music"]);
   });
+
+  test("tells two libraries of one item type apart by their id", () => {
+    const manifests = [
+      manifest("tv", { libraries: [LIBRARIES.tv] }),
+      manifest("shows", { libraries: [{ ...LIBRARIES.tv, id: "movies" }] }),
+    ];
+
+    expect(() => createModuleRegistry({ manifests, activeIds: [] })).not.toThrow();
+    expect(activeLibraries(manifests)).toEqual(["tv", "movies"]);
+    expect(activeLibraries(manifests.slice(1))).toEqual(["movies"]);
+  });
 });

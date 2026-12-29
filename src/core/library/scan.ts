@@ -4,7 +4,7 @@ import type { MetadataProvider } from "../metadata/types";
 import type { LibraryRepository } from "./repository";
 import { parseRelease } from "../releases/parser";
 import { readdirSync, statSync } from "node:fs";
-import { isLibraryModule, moduleForItemType } from "../libraries";
+import { isLibraryModule, libraryForFound } from "../libraries";
 import type { LibraryModule } from "../libraries";
 
 const VIDEO_EXTENSIONS = [".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts", ".mpg", ".mpeg"];
@@ -374,12 +374,10 @@ export function createScanService(options: {
       throw new Error(`Scan session ${result.session_id} not found`);
     }
 
-    const rootFolderId =
-      session.module === moduleForItemType(confirmOptions.matchedType)
-        ? findRootFolderId(session.rootFolder, session.module)
-        : null;
+    const module = libraryForFound(session.module, confirmOptions.matchedType);
+    const rootFolderId = session.module === module ? findRootFolderId(session.rootFolder, module) : null;
 
-    const itemId = upsertScanItem(moduleForItemType(confirmOptions.matchedType), confirmOptions.matchedType, {
+    const itemId = upsertScanItem(module, confirmOptions.matchedType, {
       providerId: confirmOptions.matchedProviderId,
       title: confirmOptions.matchedTitle,
       year: confirmOptions.matchedYear,

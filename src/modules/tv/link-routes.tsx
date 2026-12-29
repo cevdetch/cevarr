@@ -4,7 +4,8 @@ import type { AnyElysia } from "elysia";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import type { TvDeps } from "../../core/modules";
 import type { MediaFileRow } from "../../core/import/types";
-import { libraryFor } from "../../core/libraries";
+import { itemPath, libraryFor } from "../../core/libraries";
+import type { LibraryModule } from "../../core/libraries";
 import type { ItemRow } from "../../core/library/repository";
 import { createWanted, fileEpisodes, loadSeries } from "../../core/releases/wanted";
 import { registerSnapshot } from "../../core/undo";
@@ -55,7 +56,8 @@ function heldBefore(all: readonly LinkChoice[], { current, file }: Found): strin
 }
 
 /** The pages that set which episodes a file of a series holds. */
-export function linkRoutes(context: TvDeps): AnyElysia {
+export function linkRoutes(context: TvDeps, module: LibraryModule): AnyElysia {
+  const { basePath, longLabel } = libraryFor(module);
   const { db, library } = context;
   const mediaFiles = createMediaFilesRepository(db);
   const wanted = createWanted({ db, settings: context.settings });
@@ -63,13 +65,13 @@ export function linkRoutes(context: TvDeps): AnyElysia {
   /** The file of the series, or the answer to give instead. */
   function find(params: Params): Found | Response {
     const item = library.findItemById(Number(params.id));
-    if (item?.module !== "tv" || item.type !== "series") {
-      return itemNotFound(context, "tv");
+    if (item?.module !== module || item.type !== "series") {
+      return itemNotFound(context, module);
     }
     const files = mediaFiles.findMediaFilesByItem(item.id);
     const file = files.find((row) => row.id === Number(params.fileId));
     if (file === undefined) {
-      return itemNotFound(context, "tv");
+      return itemNotFound(context, module);
     }
     const series = loadSeries(library, item.id);
     const episodesOf = (row: (typeof files)[number]): readonly number[] =>
@@ -78,7 +80,7 @@ export function linkRoutes(context: TvDeps): AnyElysia {
     const current = episodesOf(file);
     const unplaced = wanted.seriesFiles(item.id).unplaced.some(({ id }) => id === file.id);
     if (current.length === 0 && !unplaced && !file.episodesByHand) {
-      return redirectWithFlash(`/tv/${String(item.id)}`, {
+      return redirectWithFlash(itemPath(module, item.id), {
         type: "info",
         message: `${file.relativePath} does not need to be linked.`,
       });
@@ -129,7 +131,7 @@ export function linkRoutes(context: TvDeps): AnyElysia {
       episodes: others.filter((episode) => episode.seasonNumber === seasonNumber),
     }));
     const body = linkEpisodesPage({
-      itemId: found.itemId,
+      seriesHref: itemPath(module, found.itemId),
       file: found.file,
       suggested: all.filter((episode) => likely.has(episode.id)),
       seasons,
@@ -140,8 +142,8 @@ export function linkRoutes(context: TvDeps): AnyElysia {
     return new Response(
       shellPage(body, {
         title: hasChoice(found) ? "Change episodes" : "Link to episodes",
-        active: "/tv",
-        crumb: [{ href: libraryFor("tv").basePath, label: libraryFor("tv").longLabel }, itemCrumb("tv", found.item)],
+        active: basePath,
+        crumb: [{ href: basePath, label: longLabel }, itemCrumb(module, found.item)],
         settings: context.settings,
       }),
       {
@@ -167,7 +169,7 @@ export function linkRoutes(context: TvDeps): AnyElysia {
       ids.length === picked.length && ids.every((id) => ticked.has(id));
     if (holds(links) && holds(current) && (picked.length > 0 || file.episodesByHand)) {
       mediaFiles.setEpisodesByHand(file.id, true);
-      return redirectWithFlash(`/tv/${String(itemId)}`, {
+      return redirectWithFlash(itemPath(module, itemId), {
         type: "info",
         message: "Nothing changed.",
       });
@@ -207,9 +209,10 @@ export function linkRoutes(context: TvDeps): AnyElysia {
       beforeByHand: file.episodesByHand,
     });
     const seasonId = first === undefined ? null : library.findSeasonOfEpisode(itemId, first);
+    const seriesHref = itemPath(module, itemId);
     const done = previous === undefined ? "Linked" : "Changed";
     return redirectWithFlash(
-      first === undefined || seasonId === null ? `/tv/${String(itemId)}` : episodeHref(itemId, seasonId, first),
+      first === undefined || seasonId === null ? seriesHref : episodeHref(seriesHref, seasonId, first),
       {
         type: "success",
         message:
@@ -220,11 +223,11 @@ export function linkRoutes(context: TvDeps): AnyElysia {
   }
 
   return new Elysia()
-    .get("/tv/:id/files/:fileId/episodes", ({ params }): Response => {
+    .get(`${basePath}/:id/files/:fileId/episodes`, ({ params }): Response => {
       const found = find(params);
       return found instanceof Response ? found : page(found, null);
     })
-    .post("/tv/:id/files/:fileId/episodes", async ({ request, params }): Promise<Response> => {
+    .post(`${basePath}/:id/files/:fileId/episodes`, async ({ request, params }): Promise<Response> => {
       // A form with nothing ticked and no token sends no content type.
       const form = request.headers.has("content-type") ? await request.formData() : new FormData();
       const found = find(params);

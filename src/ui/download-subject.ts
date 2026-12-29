@@ -60,7 +60,7 @@ export function downloadSubjects(
       href:
         episodeId === null || place === undefined || place.itemId !== item.itemId
           ? href
-          : episodeHref(item.itemId, place.seasonId, episodeId),
+          : episodeHref(href, place.seasonId, episodeId),
     });
   }
   return subjects;

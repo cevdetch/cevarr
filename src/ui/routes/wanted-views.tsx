@@ -1,4 +1,4 @@
-import { libraryFor } from "../../core/libraries";
+import { itemPath, libraryFor } from "../../core/libraries";
 import type { LibraryModule } from "../../core/libraries";
 import type { LastSearches } from "../../core/search-outcomes";
 import type { WantedEntry } from "../../core/wanted-list";
@@ -118,9 +118,9 @@ interface RowOptions {
 function row(entry: WantedEntry, anchor: string, options: RowOptions): string {
   const { grouped, searches, timeZone, here, selected, noClient } = options;
   const { itemId, module, episode } = entry;
-  const itemPath = `${libraryFor(module).basePath}/${String(itemId)}`;
-  const href = episode === null ? itemPath : episodeHref(itemId, episode.seasonId, episode.id);
-  const search = manualSearchHref(itemPath, entry.query, episode === null ? undefined : ["episode", episode.id]);
+  const itemHref = itemPath(module, itemId);
+  const href = episode === null ? itemHref : episodeHref(itemHref, episode.seasonId, episode.id);
+  const search = manualSearchHref(itemHref, entry.query, episode === null ? undefined : ["episode", episode.id]);
   const manual = `${search}&${new URLSearchParams({ return: `${here}#${anchor}` }).toString()}`;
   const name = entryName(entry);
   return asString(
@@ -152,7 +152,7 @@ function row(entry: WantedEntry, anchor: string, options: RowOptions): string {
         {escapeHtml(searchCell(entry, searches, timeZone))}
       </td>
       <td class="table__actions" role="cell">
-        <form method="post" action={`${itemPath}/auto-search`}>
+        <form method="post" action={`${itemHref}/auto-search`}>
           {episode === null ? undefined : <input type="hidden" name="episode" value={String(episode.id)} />}
           <input type="hidden" name="return" value={escapeHtml(`${here}#${anchor}`)} />
           <button

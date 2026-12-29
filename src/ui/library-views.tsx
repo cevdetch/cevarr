@@ -14,7 +14,7 @@ import {
 } from "./html";
 import type { Crumb } from "./layout";
 import { releaseFactFields } from "./release-facts";
-import { LIBRARY_MODULES, libraryFor } from "../core/libraries";
+import { holdsSeries, itemPath, LIBRARY_MODULES, libraryFor } from "../core/libraries";
 import type { LibraryModule } from "../core/libraries";
 import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "./client-notice";
 import { NO_CLIENT, noClientReason } from "../core/downloads/types";
@@ -72,7 +72,7 @@ function libraryFilterUrl(options: {
   if (query !== null && query !== "") {
     params.set("query", query);
   }
-  return `/${module}?${params.toString()}`;
+  return `${libraryFor(module).basePath}?${params.toString()}`;
 }
 
 /** The cell that leads from a media file to its subtitles. */
@@ -345,7 +345,7 @@ function libraryEmptyState(options: LibraryListPageOptions, addLabel: string): s
         ? {}
         : {
             action: {
-              href: `/${module}/add?query=${encodeURIComponent(query)}&filter=${encodeURIComponent(filter)}`,
+              href: `${libraryFor(module).basePath}/add?query=${encodeURIComponent(query)}&filter=${encodeURIComponent(filter)}`,
               label: addLabel,
             },
           }),
@@ -365,7 +365,7 @@ function libraryEmptyState(options: LibraryListPageOptions, addLabel: string): s
   return emptyState({
     title: query === "" ? `No ${what}` : `No ${what} match "${query}"`,
     description: `The library has ${countOf(options.librarySize, itemLabel, plural)}.`,
-    action: { href: `/${module}`, label: `Show all ${plural}` },
+    action: { href: libraryFor(module).basePath, label: `Show all ${plural}` },
   });
 }
 
@@ -407,7 +407,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
             </label>
           </td>
           <td class="table__primary">
-            <a href={`/${module}/${String(item.id)}`}>{escapeHtml(item.title)}</a>
+            <a href={itemPath(module, item.id)}>{escapeHtml(item.title)}</a>
             <span class="table__sub">
               {item.by === undefined ? undefined : `${escapeHtml(item.by)} · `}
               {item.year === null ? "Year unknown" : String(item.year)}
@@ -422,7 +422,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
             {item.stopped === true ? (
               <a
                 class="table__failed"
-                href={`/${module}/${String(item.id)}`}
+                href={itemPath(module, item.id)}
                 aria-label={`${FILE_NOT_LINKED}: ${escapeHtml(item.title)}`}
               >
                 {stoppedBadge()}
@@ -431,7 +431,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
             {item.failed === true ? (
               <a
                 class="table__failed"
-                href={`/${module}/${String(item.id)}`}
+                href={itemPath(module, item.id)}
                 aria-label={`Download failed: ${escapeHtml(item.title)}`}
               >
                 {badge("failed", "Download failed")}
@@ -440,7 +440,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
           </td>
           <td>{escapeHtml(item.quality ?? "—")}</td>
           <td class="table__num table__actions">
-            <a href={`/${module}/${String(item.id)}`} class="button button--small">
+            <a href={itemPath(module, item.id)} class="button button--small">
               Open
             </a>
           </td>
@@ -472,7 +472,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
           active: query === null || query.trim() === "" ? [] : [`"${query.trim()}"`],
           content: asString(
             <>
-              <form method="get" action={`/${module}`} class="form form--inline" role="search">
+              <form method="get" action={libraryFor(module).basePath} class="form form--inline" role="search">
                 <div class="form__field">
                   <label class="visually-hidden" for={`${module}-query`}>
                     Search {itemLabelPlural}
@@ -501,7 +501,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
           <div class="toolbar__actions">
             <a
               class="button button--primary"
-              href={`/${module}/add?query=${encodeURIComponent(query ?? "")}&filter=${encodeURIComponent(filter)}`}
+              href={`${libraryFor(module).basePath}/add?query=${encodeURIComponent(query ?? "")}&filter=${encodeURIComponent(filter)}`}
             >
               {addLabel}
             </a>
@@ -518,7 +518,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
         : asString(
             <form
               method="post"
-              action={`/${module}/${firstId}/monitor`}
+              action={`${libraryFor(module).basePath}/${firstId}/monitor`}
               class="form form--wide mt-4"
               data-confirm-detail={UNDO_NOTE}
             >
@@ -551,7 +551,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
                 <button
                   type="submit"
                   class="button button--small"
-                  formaction={`/${module}/search-selected`}
+                  formaction={`${libraryFor(module).basePath}/search-selected`}
                   data-bulk-action={noClient ? undefined : true}
                   {...withoutClient(noClient)}
                 >
@@ -582,7 +582,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
 }
 
 export function libraryAddPage(module: LibraryModule, tmdbApiKeyMasked: string, query: string | null = null): string {
-  const itemLabel = module === "tv" ? "series" : "movie";
+  const { noun: itemLabel } = libraryFor(module);
   const itemLabelTitle = itemLabel.charAt(0).toUpperCase() + itemLabel.slice(1);
   return asString(
     <article class="card">
@@ -591,10 +591,10 @@ export function libraryAddPage(module: LibraryModule, tmdbApiKeyMasked: string, 
       })}
       <p class="text-muted">
         Search TMDB for a {itemLabel}. You choose the{" "}
-        {module === "tv" ? "root folder, quality profile and seasons" : "root folder and quality profile"} on the next
-        step before anything is written to disk.
+        {holdsSeries(module) ? "root folder, quality profile and seasons" : "root folder and quality profile"} on the
+        next step before anything is written to disk.
       </p>
-      <form method="get" action={`/${module}/add`} class="form form--wide mt-4" role="search">
+      <form method="get" action={`${libraryFor(module).basePath}/add`} class="form form--wide mt-4" role="search">
         <div class="form__field">
           <label class="form__label" for="query">
             {itemLabelTitle} name
@@ -607,7 +607,7 @@ export function libraryAddPage(module: LibraryModule, tmdbApiKeyMasked: string, 
             required
             autofocus
             autocomplete="off"
-            placeholder={`e.g. ${module === "tv" ? "Breaking Bad" : "The Matrix"}`}
+            placeholder={`e.g. ${holdsSeries(module) ? "Breaking Bad" : "The Matrix"}`}
             value={query ?? ""}
           />
           <p class="form__hint">Search is sent to TMDB only. Cevarr stores matches after you add them.</p>
@@ -637,7 +637,7 @@ export function tmdbSearchFailure(error: unknown): string {
 }
 
 export function libraryAddErrorPage(module: LibraryModule, message: string, query: string | null = null): string {
-  const itemLabel = module === "tv" ? "series" : "movie";
+  const { noun: itemLabel } = libraryFor(module);
   return asString(
     <article class="card">
       {librarySectionHead(`Add ${itemLabel}`, undefined, {
@@ -647,7 +647,7 @@ export function libraryAddErrorPage(module: LibraryModule, message: string, quer
         {escapeHtml(message)}
       </p>
       {query === null ? undefined : (
-        <form method="get" action={`/${module}/add`} class="form form--wide mt-4" role="search">
+        <form method="get" action={`${libraryFor(module).basePath}/add`} class="form form--wide mt-4" role="search">
           <div class="form__field">
             <label class="form__label" for="query">
               {itemLabel.charAt(0).toUpperCase() + itemLabel.slice(1)} name
@@ -674,7 +674,7 @@ export function libraryAddErrorPage(module: LibraryModule, message: string, quer
       )}
       <div class="form__actions">
         {query === null ? (
-          <a href={`/${module}/add`} class="button button--primary">
+          <a href={`${libraryFor(module).basePath}/add`} class="button button--primary">
             Try another search
           </a>
         ) : undefined}
@@ -698,8 +698,8 @@ export interface LibraryImportFormPageOptions {
 
 export function libraryImportFormPage(options: LibraryImportFormPageOptions): string {
   const { itemId, itemTitle, module, downloads, error } = options;
-  const { basePath, noun } = libraryFor(module);
-  const base = `${basePath}/${String(itemId)}`;
+  const { noun } = libraryFor(module);
+  const base = itemPath(module, itemId);
   const forms = downloads.map((download) => {
     const field = `source-path-${String(download.id)}`;
     return asString(
@@ -1145,7 +1145,10 @@ function releaseAction(
     );
   }
   return asString(
-    <form method="post" action={direct ? `/${module}/grab` : `/${module}/grab/anyway`}>
+    <form
+      method="post"
+      action={direct ? `${libraryFor(module).basePath}/grab` : `${libraryFor(module).basePath}/grab/anyway`}
+    >
       {releaseFields({ ...release, itemId, scope })}
       {releaseFactFields(release)}
       {returnField(wantedBack)}
@@ -1237,7 +1240,7 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
       )}
       <form
         method="get"
-        action={`/${module}/${String(itemId)}/search`}
+        action={`${itemPath(module, itemId)}/search`}
         class="form form--wide release-search mt-4"
         role="search"
       >

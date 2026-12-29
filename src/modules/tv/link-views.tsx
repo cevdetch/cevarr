@@ -12,7 +12,8 @@ export interface LinkChoice {
 }
 
 export interface LinkPage {
-  readonly itemId: number;
+  /** The page of the series. */
+  readonly seriesHref: string;
   readonly file: UnplacedFile;
   readonly suggested: readonly LinkChoice[];
   /** The other episodes, by season, specials last. */
@@ -75,8 +76,7 @@ function breakable(path: string): string {
 }
 
 export function linkEpisodesPage(page: LinkPage): string {
-  const { itemId, file, suggested, seasons, error } = page;
-  const back = `/tv/${String(itemId)}`;
+  const { seriesHref: back, file, suggested, seasons, error } = page;
   const total = suggested.length + seasons.reduce((sum, season) => sum + season.episodes.length, 0);
   return asString(
     <article class="card stack">

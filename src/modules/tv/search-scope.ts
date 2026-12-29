@@ -1,3 +1,4 @@
+import { itemPath } from "../../core/libraries";
 import type { LibraryRepository } from "../../core/library/repository";
 import { episodeWords, seasonWords } from "../../core/releases/episode-words";
 import { episodeHref, formatBytes } from "../../ui/html";
@@ -24,18 +25,20 @@ function episodeOnDisk({ files, state }: EpisodeDetail): string {
 interface SeriesScope {
   readonly library: LibraryRepository;
   readonly itemId: number;
+  /** The page of the series. */
+  readonly href: string;
   readonly season: SeasonDetail;
 }
 
-function seasonCrumb(itemId: number, season: SeasonDetail): Crumb {
+function seasonCrumb(seriesHref: string, season: SeasonDetail): Crumb {
   return {
-    href: `/tv/${String(itemId)}?season=${String(season.id)}#season-${String(season.id)}`,
+    href: `${seriesHref}?season=${String(season.id)}#season-${String(season.id)}`,
     label: season.seasonNumber === 0 ? "Specials" : `Season ${String(season.seasonNumber)}`,
   };
 }
 
-function forSeason({ library, itemId, season }: SeriesScope): SearchScope {
-  const crumb = seasonCrumb(itemId, season);
+function forSeason({ library, itemId, href, season }: SeriesScope): SearchScope {
+  const crumb = seasonCrumb(href, season);
   const episodes = library.findEpisodesBySeries(itemId).filter((episode) => episode.seasonId === season.id);
   return {
     field: "season",
@@ -49,7 +52,7 @@ function forSeason({ library, itemId, season }: SeriesScope): SearchScope {
 }
 
 function forEpisode(scope: SeriesScope, episode: EpisodeDetail): SearchScope | null {
-  const { library, itemId, season } = scope;
+  const { library, itemId, href, season } = scope;
   const numbered = library.findEpisodesBySeries(itemId).find((row) => row.id === episode.id);
   if (numbered === undefined) {
     return null;
@@ -64,14 +67,15 @@ function forEpisode(scope: SeriesScope, episode: EpisodeDetail): SearchScope | n
     label: episode.title === "" ? `Episode ${stored}` : `Episode ${stored}, ${episode.title}`,
     about: episodeWords(numbered, season.seasonNumber),
     onDisk: episodeOnDisk(episode),
-    backHref: episodeHref(itemId, season.id, episode.id),
+    backHref: episodeHref(href, season.id, episode.id),
     // Back to the row of this episode, not only to its season.
-    season: { ...seasonCrumb(itemId, season), href: episodeHref(itemId, season.id, episode.id) },
+    season: { ...seasonCrumb(href, season), href: episodeHref(href, season.id, episode.id) },
   };
 }
 
 interface Asked {
   readonly itemId: number;
+  readonly href: string;
   readonly episode: string | null;
   readonly season: string | null;
 }
@@ -79,7 +83,7 @@ interface Asked {
 function findScope(
   library: LibraryRepository,
   detail: SeriesDetail | null,
-  { itemId, episode, season }: Asked,
+  { itemId, href, episode, season }: Asked,
 ): SearchScope | null {
   const asked = episode ?? season ?? "";
   if (detail === null || (episode !== null && season !== null) || !/^\d+$/u.test(asked)) {
@@ -87,7 +91,7 @@ function findScope(
   }
   const id = Number(asked);
   for (const candidate of detail.seasons) {
-    const scope = { library, itemId, season: candidate };
+    const scope = { library, itemId, href, season: candidate };
     if (season !== null && candidate.id === id) {
       return forSeason(scope);
     }
@@ -109,6 +113,11 @@ export function seriesSearchScope(
     const season = field("season");
     return episode === null && season === null
       ? undefined
-      : findScope(library, detailOf(item.id), { itemId: item.id, episode, season });
+      : findScope(library, detailOf(item.id), {
+          itemId: item.id,
+          href: itemPath(item.module, item.id),
+          episode,
+          season,
+        });
   };
 }

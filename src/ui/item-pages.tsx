@@ -8,7 +8,7 @@ import { ConfirmableImportError } from "../core/import/audio/confirmable-import-
 import { createMediaFilesRepository } from "../core/import/repository";
 import { betterFileOnDisk, BetterFilesError, leftOutSentence } from "../core/import/worse-files";
 import type { Release } from "../core/indexers/types";
-import { libraryFor } from "../core/libraries";
+import { holdsSeries, itemPath, libraryFor } from "../core/libraries";
 import type { LibraryModule } from "../core/libraries";
 import { libraryFilter, listLibrary } from "../core/library/listing";
 import { removeItem } from "../core/library/removal";
@@ -151,10 +151,6 @@ function messageOf(error: unknown): string {
 
 function capitalized(word: string): string {
   return `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
-}
-
-function itemPath(module: LibraryModule, itemId: number): string {
-  return `${libraryFor(module).basePath}/${String(itemId)}`;
 }
 
 /** An item as a breadcrumb names it: title and year. */
@@ -304,7 +300,7 @@ function onDiskSentence(db: ItemPagesDeps["db"], { id, module }: ItemRow): strin
   if (files.length === 0) {
     return "Nothing on disk yet.";
   }
-  if (module === "tv") {
+  if (holdsSeries(module)) {
     return `${String(files.length)} episode ${files.length === 1 ? "file" : "files"} on disk.`;
   }
   if (module === "music" || module === "audiobooks") {

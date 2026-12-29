@@ -34,15 +34,17 @@ import { EPISODE_STATE_WORDS } from "../../core/releases/episode-state";
 import type { EpisodeState } from "../../core/releases/episode-state";
 import type { EpisodeDetail, SeasonDetail, UnplacedFile } from "./service";
 import type { EpisodeRow } from "../../core/library/repository";
+import { itemPath, libraryFor } from "../../core/libraries";
+import type { LibraryModule } from "../../core/libraries";
 import { episodeWords, seasonWords } from "../../core/releases/episode-words";
 import { videoQuery } from "../../core/releases/matching";
 
-export function seriesAddPage(tmdbApiKeyMasked: string, query?: string | null): string {
-  return libraryAddPage("tv", tmdbApiKeyMasked, query ?? null);
+export function seriesAddPage(module: LibraryModule, tmdbApiKeyMasked: string, query: string | null): string {
+  return libraryAddPage(module, tmdbApiKeyMasked, query);
 }
 
-export function addErrorPage(message: string, query: string | null = null): string {
-  return libraryAddErrorPage("tv", message, query);
+export function addErrorPage(module: LibraryModule, message: string, query: string | null = null): string {
+  return libraryAddErrorPage(module, message, query);
 }
 
 /** The checkbox of a season; a browser sends it only when it is checked. */
@@ -51,6 +53,7 @@ export function seasonMonitoredField(seasonNumber: number): string {
 }
 
 export interface SeriesConfigurePageOptions {
+  readonly module: LibraryModule;
   readonly providerId: string;
   readonly title: string;
   readonly firstAirDate: string | null;
@@ -82,6 +85,7 @@ export function seriesConfigurePage(options: SeriesConfigurePageOptions): string
     monitor,
     error,
   } = options;
+  const addPath = `${libraryFor(options.module).basePath}/add`;
 
   const seasonRows = seasons
     .map((season) =>
@@ -124,7 +128,7 @@ export function seriesConfigurePage(options: SeriesConfigurePageOptions): string
         <span class="facts__label">Seasons</span>
         <span class="facts__value">{String(seasons.length)}</span>
       </div>
-      <form method="post" action={`/tv/add/${providerId}/configure`} class="form form--wide mt-4">
+      <form method="post" action={`${addPath}/${providerId}/configure`} class="form form--wide mt-4">
         <input name="providerId" value={providerId} type="hidden" />
         <div class="form__field">
           <label class="form__label" for="title">
@@ -214,7 +218,7 @@ export function seriesConfigurePage(options: SeriesConfigurePageOptions): string
           <button type="submit" class="button button--primary">
             Add series
           </button>
-          <a href="/tv/add" class="button button--ghost">
+          <a href={addPath} class="button button--ghost">
             Cancel
           </a>
         </div>
@@ -237,6 +241,7 @@ export interface SeriesListPageItem {
 }
 
 export function seriesListPage(options: {
+  readonly module: LibraryModule;
   readonly title: string;
   readonly filter: string;
   readonly query: string | null;
@@ -253,7 +258,7 @@ export function seriesListPage(options: {
     title: options.title,
     itemLabel: "series",
     itemLabelPlural: "series",
-    module: "tv",
+    module: options.module,
     filter: options.filter,
     query: options.query,
     items: options.items,
@@ -270,6 +275,7 @@ export function seriesListPage(options: {
 export interface SeriesDetailPage {
   readonly item: {
     readonly id: number;
+    readonly module: string;
     readonly title: string;
     readonly year: number | null;
     readonly overview: string;
@@ -330,7 +336,7 @@ function twoDigits(value: number): string {
 }
 
 /** The files set to hold no episode, such as extras and trailers. */
-function asideList(itemId: number, files: readonly UnplacedFile[]): string {
+function asideList(seriesHref: string, files: readonly UnplacedFile[]): string {
   return asString(
     <div class="series-aside">
       <p>Holds no episode</p>
@@ -342,7 +348,7 @@ function asideList(itemId: number, files: readonly UnplacedFile[]): string {
                 <span class="series-notice__file">{escapeHtml(file.relativePath)}</span>
                 <a
                   class="button button--small button--ghost"
-                  href={`/tv/${String(itemId)}/files/${String(file.id)}/episodes`}
+                  href={`${seriesHref}/files/${String(file.id)}/episodes`}
                   aria-label={escapeHtml(`Change episodes for ${file.relativePath}`)}
                 >
                   Change episodes
@@ -356,7 +362,7 @@ function asideList(itemId: number, files: readonly UnplacedFile[]): string {
   );
 }
 
-function unplacedNotice(itemId: number, files: readonly UnplacedFile[]): string {
+function unplacedNotice(seriesHref: string, files: readonly UnplacedFile[]): string {
   const one = files.length === 1;
   return asString(
     <div class="series-notice">
@@ -372,7 +378,7 @@ function unplacedNotice(itemId: number, files: readonly UnplacedFile[]): string 
                 </span>
                 <a
                   class="button button--small"
-                  href={`/tv/${String(itemId)}/files/${String(file.id)}/episodes`}
+                  href={`${seriesHref}/files/${String(file.id)}/episodes`}
                   aria-label={escapeHtml(`Link ${file.relativePath} to episodes`)}
                 >
                   Link to episodes
@@ -416,12 +422,12 @@ function monitorForm(options: {
 
 /** Searches and grabs for one season or episode. */
 function searchAndGrabForm(
-  itemId: number,
+  seriesHref: string,
   scope: { readonly name: "season" | "episode"; readonly value: number; readonly spoken: string },
   noClient: boolean,
 ): string {
   return asString(
-    <form method="post" action={`/tv/${String(itemId)}/auto-search`} class="inline-form">
+    <form method="post" action={`${seriesHref}/auto-search`} class="inline-form">
       <input type="hidden" name={scope.name} value={String(scope.value)} />
       <button
         type="submit"
@@ -437,6 +443,8 @@ function searchAndGrabForm(
 
 /** The series whose seasons and episodes are listed. */
 interface ListedSeries {
+  /** The page of the series. */
+  readonly href: string;
   readonly item: SeriesDetailPage["item"];
   /** The last searches of the episodes that are still wanted. */
   readonly searches: ReadonlyMap<number, LastSearch>;
@@ -449,11 +457,11 @@ interface ListedSeries {
 
 /** The manual search of one season or episode of a series, with the words naming it. */
 function partSearchHref(
-  item: ListedSeries["item"],
+  { href, item }: ListedSeries,
   part: readonly ["episode" | "season", number],
   about: string,
 ): string {
-  return manualSearchHref(`/tv/${String(item.id)}`, videoQuery(item.title, about), part);
+  return manualSearchHref(href, videoQuery(item.title, about), part);
 }
 
 function episodeRow(series: ListedSeries, season: SeasonDetail, episode: EpisodeDetail): string {
@@ -470,7 +478,7 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
           {escapeHtml(held.quality ?? "Quality unknown")}, {formatBytes(held.size)}
           <a
             class="episodes__change"
-            href={`/tv/${String(item.id)}/files/${String(held.id)}/episodes`}
+            href={`${series.href}/files/${String(held.id)}/episodes`}
             aria-label={`Change episodes for ${escapeHtml(held.relativePath)}`}
           >
             Change episodes
@@ -499,12 +507,12 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
       </td>
       <td class="table__actions episodes__action">
         {episode.state === "missing"
-          ? searchAndGrabForm(item.id, { name: "episode", value: episode.id, spoken: code }, series.noClient)
+          ? searchAndGrabForm(series.href, { name: "episode", value: episode.id, spoken: code }, series.noClient)
           : undefined}
         <a
           class="button button--small"
           href={partSearchHref(
-            item,
+            series,
             ["episode", episode.id],
             episodeWords(
               series.numbered.get(episode.id) ?? {
@@ -520,7 +528,7 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
           Manual search
         </a>
         {monitorForm({
-          action: `/tv/${String(item.id)}/episodes/${String(episode.id)}`,
+          action: `${series.href}/episodes/${String(episode.id)}`,
           monitored: episode.monitored,
           name: code,
           class: "inline-form",
@@ -633,7 +641,6 @@ function fileList(
 }
 
 function seasonBlock(series: ListedSeries, season: SeasonDetail, open: boolean): string {
-  const { item } = series;
   const specials = season.seasonNumber === 0;
   const title = seasonName(season);
   const spoken = specials ? "specials" : `season ${String(season.seasonNumber)}`;
@@ -641,12 +648,12 @@ function seasonBlock(series: ListedSeries, season: SeasonDetail, open: boolean):
     <div class="season" id={`season-${String(season.id)}`}>
       <div class="season__actions">
         {season.missingCount > 0
-          ? searchAndGrabForm(item.id, { name: "season", value: season.id, spoken }, series.noClient)
+          ? searchAndGrabForm(series.href, { name: "season", value: season.id, spoken }, series.noClient)
           : undefined}
         <a
           class="button button--small"
           href={partSearchHref(
-            item,
+            series,
             ["season", season.id],
             seasonWords(
               season.episodes.flatMap(({ id }) => series.numbered.get(id) ?? []),
@@ -658,7 +665,7 @@ function seasonBlock(series: ListedSeries, season: SeasonDetail, open: boolean):
           Manual search
         </a>
         {monitorForm({
-          action: `/tv/${String(item.id)}/seasons/${String(season.id)}`,
+          action: `${series.href}/seasons/${String(season.id)}`,
           monitored: season.monitored,
           name: spoken,
           class: "season__monitor",
@@ -762,7 +769,9 @@ export function seriesDetailPage(options: {
   const noClient = noClientReason(clients) !== null;
   const { item, series, seasons, qualityProfile, mediaFiles, history } = detail;
 
+  const href = itemPath(item.module, item.id);
   const listed = {
+    href,
     item,
     searches: options.episodeSearches,
     timezone,
@@ -826,24 +835,24 @@ export function seriesDetailPage(options: {
           {missingLine(seasons)}
           <p class="detail__overview">{escapeHtml(item.overview === "" ? "No overview recorded." : item.overview)}</p>
           <div class="detail__actions">
-            <form method="post" action={`/tv/${String(item.id)}/auto-search`}>
+            <form method="post" action={`${href}/auto-search`}>
               <button type="submit" class="button button--primary" {...withoutClient(noClient)}>
                 Search and grab
               </button>
             </form>
-            <a href={manualSearchHref(`/tv/${String(item.id)}`, videoQuery(item.title, ""))} class="button">
+            <a href={manualSearchHref(href, videoQuery(item.title, ""))} class="button">
               Manual search
             </a>
-            <form method="post" action={`/tv/${String(item.id)}/refresh`}>
+            <form method="post" action={`${href}/refresh`}>
               <button type="submit" class="button">
                 Refresh metadata
               </button>
             </form>
-            <a href={`/tv/${String(item.id)}/edit`} class="button">
+            <a href={`${href}/edit`} class="button">
               Edit
             </a>
             <span class="detail__actions--divider" aria-hidden="true"></span>
-            <a href={`/tv/${String(item.id)}/delete`} class="button button--danger-ghost">
+            <a href={`${href}/delete`} class="button button--danger-ghost">
               Delete
             </a>
           </div>
@@ -854,7 +863,7 @@ export function seriesDetailPage(options: {
             <span class="facts__label">Status</span>
             <span class="facts__value">{badge(item.status)}</span>
             {missing && searchShown ? lastSearchFact(options.lastSearch, timezone, downloads.length > 0) : undefined}
-            {blockedImportFacts(options.blocked, `/tv/${String(item.id)}/import`)}
+            {blockedImportFacts(options.blocked, `${href}/import`)}
             <span class="facts__label">Monitoring</span>
             <span class="facts__value">{item.monitor ? "Monitored" : "Unmonitored"}</span>
             <span class="facts__label">Network</span>
@@ -874,8 +883,8 @@ export function seriesDetailPage(options: {
       </article>
       <article class="card">
         {librarySectionHead("Seasons", `${String(seasons.length)} recorded`)}
-        {detail.unplacedFiles.length === 0 ? undefined : unplacedNotice(item.id, detail.unplacedFiles)}
-        {detail.asideFiles.length === 0 ? undefined : asideList(item.id, detail.asideFiles)}
+        {detail.unplacedFiles.length === 0 ? undefined : unplacedNotice(href, detail.unplacedFiles)}
+        {detail.asideFiles.length === 0 ? undefined : asideList(href, detail.asideFiles)}
         {seasonJumps(listedSeasons)}
         {seasonList === ""
           ? emptyState({

@@ -1,4 +1,3 @@
-import { moduleForItemType } from "./libraries";
 import type { LibraryModule } from "./libraries";
 import type { EventSubscription, JobDefinition, ModuleManifest, NavEntry } from "./modules";
 import type { SettingDefinition } from "./settings";
@@ -103,8 +102,7 @@ function validateLibraries(byId: ReadonlyMap<string, ModuleManifest>): void {
   const owners = new Map<LibraryModule, string>();
 
   for (const manifest of byId.values()) {
-    for (const { itemType } of manifest.libraries ?? []) {
-      const library = moduleForItemType(itemType);
+    for (const { id: library } of manifest.libraries ?? []) {
       const owner = owners.get(library);
       if (owner !== undefined) {
         throw new ModuleRegistryError(`Library "${library}" is owned by modules "${owner}" and "${manifest.id}"`);
