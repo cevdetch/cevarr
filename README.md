@@ -2,7 +2,7 @@
 
 Self-hosted media automation that replaces the arr stack (Sonarr/Radarr/Lidarr) for a single admin.
 
-One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series, anime, movies, music albums and books, searches Torznab/Newznab indexers, grabs through qBittorrent, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. It keeps Jellyfin, Emby, Plex, Navidrome and Audiobookshelf up to date, and an optional module downloads subtitles.
+One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series, anime, movies, music albums and books, searches Torznab/Newznab indexers, grabs through qBittorrent and SABnzbd, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. It keeps Jellyfin, Emby, Plex, Navidrome and Audiobookshelf up to date, and an optional module downloads subtitles.
 
 ## Stack
 
@@ -79,11 +79,12 @@ docker compose up -d --build
 The line names two things:
 
 - **Modules**: `movies`, `tv`, `anime`, `music`, `books`, `subtitles`. Cevarr runs exactly these, and setup has nothing left to choose. A module brings the service that nothing else here can replace: qBittorrent for the first five, and Audiobookshelf for `books`.
-- **Services you choose between**: `jackett` or `prowlarr` for indexers, and `jellyfin`, `plex`, `emby` or, for music, `navidrome` to play the library. Name the one you like, or none if you have it elsewhere.
+- **Services you choose between**: `sabnzbd` for usenet, beside torrents or instead of them, `jackett` or `prowlarr` for indexers, and `jellyfin`, `plex`, `emby` or, for music, `navidrome` to play the library. Name the one you like, or none if you have it elsewhere.
 
 | Profile          | Service                     | In the browser             | For Cevarr                |
 | ---------------- | --------------------------- | -------------------------- | ------------------------- |
 | `qbittorrent`    | Downloads                   | http://localhost:9999      | `http://qbittorrent:9999` |
+| `sabnzbd`        | Downloads from usenet       | http://localhost:8080      | `http://sabnzbd:8080`     |
 | `jackett`        | Indexers, with FlareSolverr | http://localhost:9117      | `http://jackett:9117`     |
 | `prowlarr`       | Indexers, with FlareSolverr | http://localhost:9696      | `http://prowlarr:9696`    |
 | `jellyfin`       | Movies, series and music    | http://localhost:8096      | `http://jellyfin:8096`    |
@@ -159,6 +160,26 @@ A torrent that makes no progress for 24 hours is removed from qBittorrent with i
 
 Torrents stay in qBittorrent after their import. **Remove torrent after import** in the same place changes that: at once, or when it has finished seeding. The second follows the limits of qBittorrent: set a ratio or time under Options → BitTorrent → Seeding Limits, with the action to stop the torrent. Cevarr then removes the torrents it added and imported, with their files; the library keeps its own. A torrent you stop yourself before it reaches a limit stays, and so does one imported before Cevarr had this option.
 
+#### SABnzbd and usenet
+
+Usenet needs two things from outside: an account with a usenet provider, and an indexer that lists what is posted there. With `sabnzbd` in `COMPOSE_PROFILES`:
+
+1. Open http://localhost:8080 and enter the server and account of your provider in the wizard.
+2. In SABnzbd, set Config → Folders → Temporary Download Folder to `/downloads/usenet/incomplete` and Completed Download Folder to `/downloads/usenet/complete`. Both are then on the disk of the library, so an import copies nothing.
+3. In Cevarr, add a download client of the type SABnzbd with base URL `http://sabnzbd:8080`, the API key from SABnzbd's Config → General, and the path mapping `/downloads` → `/media`. **Test** checks the address and the key. Cevarr creates the categories.
+4. Add your indexer under Settings → Indexers, with the type Usenet and its Newznab address, or sync it from Prowlarr.
+
+With both clients, a release from usenet is taken before a torrent of the same quality; Settings → Download clients turns that round. For usenet alone, list no module in `COMPOSE_PROFILES`, since each brings qBittorrent: `COMPOSE_PROFILES=sabnzbd,prowlarr,jellyfin` and `CEVARR_MODULES=movies,tv`.
+
+SABnzbd downloads, repairs and unpacks; Cevarr imports what is finished, then removes the download from SABnzbd with its folder. The folder stays when it holds something else that could be imported.
+
+- **Incomplete, broken or with a password**: the release is removed and blocked, and Cevarr searches for another one, at most three times a day for one title.
+- **Full disk**: the release is not blocked. The queue says so; free up space, then retry the download in SABnzbd.
+- **Paused**: SABnzbd pauses itself when the disk is nearly full, and the queue says that too.
+- **Removed from the queue**: what was downloaded so far is deleted, and there is no undo.
+
+A category folder that ends in `*`, or sorting in SABnzbd, can leave a download without a folder of its own. Cevarr then waits for an import by hand, as it cannot tell its files from others.
+
 #### Upgrading from separate mounts
 
 Earlier versions of `compose.yaml` mounted `/downloads`, `/media/movies` and `/media/tv`
@@ -231,7 +252,7 @@ With `prowlarr` in `COMPOSE_PROFILES`, open http://localhost:9696 and add your i
 `http://prowlarr:9696` and the API key from Prowlarr's Settings → General in Cevarr under Settings →
 Indexers → Prowlarr, and choose **Sync from Prowlarr**. It works like the sync from Jackett: one
 indexer for each that is enabled in Prowlarr, a look for new ones once a day, and none removed.
-Usenet indexers are left out, as Cevarr only downloads torrents.
+Usenet indexers are taken too, once there is a download client for usenet.
 
 An indexer added by hand has the address `http://prowlarr:9696/1/api`, where 1 is its number in
 Prowlarr. The sync takes it for the same one when the address before the number matches the Prowlarr
@@ -443,7 +464,7 @@ The two library folders are mounted read-only, so uploading and deleting files i
 2. Open `/setup`, create the admin username and password.
 3. Log in at `/`. The password is changed under Settings → Account.
 4. Add a TMDB API key under Settings → Metadata (get one from [themoviedb.org](https://www.themoviedb.org/)).
-5. Add an indexer (Torznab/Newznab) and a download client (qBittorrent) under Settings.
+5. Add an indexer (Torznab/Newznab) and a download client (qBittorrent or SABnzbd) under Settings.
 6. Add a root folder and a quality profile.
 7. Add a movie or series via TMDB search, monitor it, and let search/grab/import run.
 

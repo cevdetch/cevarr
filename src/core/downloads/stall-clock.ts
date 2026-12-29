@@ -5,13 +5,20 @@ import type { ClientItem } from "./client";
 const LONGEST_GAP_MS = 10 * 60 * 1000;
 /** Kept as it is: stored errors start with it. */
 const STALLED = "Stalled download timeout";
+const REMOVED = ", removed";
 
 export function stalledReason(idleMs: number): string {
-  return `${STALLED} (${String(Math.round(idleMs / 60_000))}min), removed`;
+  return `${STALLED} (${String(Math.round(idleMs / 60_000))}min)${REMOVED}`;
 }
 
-export function isStalledReason(reason: unknown): boolean {
-  return typeof reason === "string" && reason.startsWith(STALLED);
+/** Whether Cevarr removed the download on its own, to look for another release. */
+export function isAutomaticRemoval(reason: unknown): boolean {
+  return typeof reason === "string" && reason.endsWith(REMOVED);
+}
+
+/** The reason of a download that failed because of its release. */
+export function badReleaseReason(error: string): string {
+  return `${error}${REMOVED}`;
 }
 
 export interface StallClock {

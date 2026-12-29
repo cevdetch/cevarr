@@ -1072,7 +1072,7 @@ describe("calendar, history, and queue retry", () => {
     const html = await response.text();
 
     expect(html).toContain("Some odd operator message");
-    expect(html).not.toContain("Check the torrent in your download client.");
+    expect(html).not.toContain("Check it in your download client.");
     expect(downloads.findDownload(1)?.error).toBe("Some odd operator message");
   });
 
@@ -3139,14 +3139,14 @@ describe("queue rows", () => {
     expect(shown).not.toContain('action="/queue/2/resume"');
     expect(html.indexOf("/queue/2/retry")).toBeLessThan(html.indexOf('class="queue__more"'));
     expect(html).toContain("Find another release: ");
-    expect(html).toContain("keeps the same torrent if there is none");
+    expect(html).toContain("keeps the same download if there is none");
     expect(html).toContain("Resume in the client: ");
     expect(html).toContain('<option value="retry">Find another release</option>');
     // The question, the release and what happens, each on its own.
     expect(html).toContain('data-confirm="Remove from queue?"');
     expect(html).toContain('data-confirm-release="Broken.Release"');
     expect(html).toContain(
-      'data-confirm-detail="Not linked to a library item.\nThe torrent is removed from your download client. Downloaded files are kept.\nYou can undo this for up to 15 minutes, until Cevarr restarts."',
+      'data-confirm-detail="Not linked to a library item.\nIt is removed from your download client. Downloaded files are kept.\nYou can undo this for up to 15 minutes, until Cevarr restarts."',
     );
   });
 

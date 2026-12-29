@@ -4,6 +4,7 @@ import type { LibraryModule } from "../../core/libraries";
 import { libraryFor } from "../../core/modules";
 import type { DownloadsDeps } from "../../core/modules";
 import { missingClientReason, noClientReason } from "../../core/downloads/types";
+import { clientProtocol } from "../../core/downloads/client-protocol";
 import type { DownloadClientRow, DownloadRow } from "../../core/downloads/types";
 import { errorDetail, failureWords, isConnectionError, queueErrorCategory, sinceLabel } from "./display";
 import type { RetryMiss, RetryResult } from "../../core/downloads/service";
@@ -52,6 +53,8 @@ interface QueueRow {
   readonly numPeers: number | null;
   /** Why the row's own client stops a retry or a block; null when it does not. */
   readonly clientMissing: string | null;
+  /** Its client takes usenet releases, so it has no peers and cannot take a download back. */
+  readonly usenet: boolean;
   /** Its client does not answer, so the progress is only as last seen. */
   readonly lastKnown: boolean;
 }
@@ -122,11 +125,12 @@ function toQueueRow(
   },
 ): QueueRow {
   const module = download.itemId === null ? null : options.findItemModule(download.itemId);
+  const client = options.clients.find((one) => one.id === download.downloadClientId);
   return {
     id: download.id,
     releaseTitle: download.releaseTitle,
     clientId: download.clientId,
-    clientName: options.clients.find((client) => client.id === download.downloadClientId)?.name ?? null,
+    clientName: client?.name ?? null,
     status: download.status,
     progress: download.progress,
     error: download.error,
@@ -139,9 +143,10 @@ function toQueueRow(
     numSeeders: options.torrentPeers?.numSeeders ?? null,
     numPeers: options.torrentPeers?.numPeers ?? null,
     // With no client enabled the notice above the list says so for every row.
-    clientMissing: options.clients.some((client) => client.enabled)
+    clientMissing: options.clients.some((one) => one.enabled)
       ? missingClientReason(options.clients, download.downloadClientId)
       : null,
+    usenet: client !== undefined && clientProtocol(client) === "usenet",
     lastKnown: isLastKnown(download, options),
   };
 }
@@ -200,10 +205,13 @@ function blockOption(download: QueueRow, noClient: boolean): string {
 }
 
 /** What a removal does, said in both confirmations; one paragraph to a line. */
-function removalNote(clientOff: boolean): string {
+function removalNote(clientOff: boolean, usenet: boolean): string {
+  if (usenet && !clientOff) {
+    return "It is removed from your download client with what was downloaded so far. You cannot undo this.";
+  }
   const torrent = clientOff
-    ? "Its download client is disabled, so the torrent stays in the client. Remove it there."
-    : "The torrent is removed from your download client. Downloaded files are kept.";
+    ? "Its download client is disabled, so it stays in the client. Remove it there."
+    : "It is removed from your download client. Downloaded files are kept.";
   return `${torrent}\n${UNDO_NOTE}`;
 }
 
@@ -297,7 +305,7 @@ function actionButtons(download: QueueRow, canBlock: boolean, noClient: boolean)
   }
   const remove = `${base}/delete`;
   const title = escapeHtml(download.releaseTitle);
-  const note = removalNote(noClient || missing !== null);
+  const note = removalNote(noClient || missing !== null, download.usenet);
   parts.push(
     asString(
       <form
@@ -512,7 +520,7 @@ function queueTable(options: {
           id="queue-bulk"
           method="post"
           action="/queue/bulk"
-          data-confirm="Apply the selected action to all checked downloads? You can undo each one individually from the queue."
+          data-confirm={`Apply the selected action to all checked downloads? You can undo each one individually from the queue${downloads.some((download) => download.usenet) ? ", except the removal of a usenet download" : ""}.`}
         >
           <input type="hidden" name="status" value={escapeHtml(filter)} />
           <div class="queue-bulk__controls">
@@ -617,7 +625,7 @@ function queueTable(options: {
                     <span>{escapeHtml(download.clientName ?? "Unknown client")}</span>
                     <span
                       class="table__sub table__mono table__break table__detail"
-                      title="Download client's torrent identifier (hash)"
+                      title="Download client's identifier for this download"
                     >
                       {escapeHtml(download.clientId)}
                     </span>
@@ -759,9 +767,9 @@ function queueUndoBand(downloads: DownloadsDeps["downloads"], offered?: string):
 function queueHelp(canBlock: boolean): string {
   const lines = [
     "Pause: the download stays in the client.",
-    "Resume: a paused torrent starts again in the client.",
-    "Find another release: for a failed download. Looks for a different release, and keeps the same torrent if there is none.",
-    "Resume in the client: for a failed download whose cause is fixed. The same torrent starts again.",
+    "Resume: a paused download starts again in the client.",
+    "Find another release: for a failed download. Looks for a different release, and keeps the same download if there is none.",
+    "Resume in the client: for a failed download whose cause is fixed. The same download starts again.",
     "Remove: takes the download off the queue and keeps downloaded files.",
     ...(canBlock
       ? ["Block and search again: for a bad release. It is not grabbed again, and a search follows if still wanted."]
@@ -865,9 +873,9 @@ function apiPayload(downloads: readonly QueueRow[], notice: string): string {
 }
 
 const WATCHED_AGAIN: Readonly<Record<RetryMiss, string>> = {
-  none: "No better release was found, so the same torrent is being watched again.",
-  search: "The search failed, so the same torrent is being watched again.",
-  unsearched: "The same torrent is being watched again.",
+  none: "No better release was found, so the same download is being watched again.",
+  search: "The search failed, so the same download is being watched again.",
+  unsearched: "The same download is being watched again.",
 };
 
 function retryMessage(retry: RetryResult | null): string {
@@ -1055,15 +1063,13 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       }
       const message = [`${download.releaseTitle} removed from the queue.`];
       if (client === "disabled") {
-        message.push("Its download client is disabled, so the torrent stays in the client. Remove it there.");
+        message.push("Its download client is disabled, so it stays in the client. Remove it there.");
       } else if (client === "unreachable") {
-        message.push(
-          "The download client could not be reached, so the torrent is still there. Remove it in the client.",
-        );
+        message.push("The download client could not be reached, so it is still there. Remove it in the client.");
       }
       if (outcome !== undefined) {
         message.push(outcome.message);
-        if (outcome.snapshot.blocked !== undefined) {
+        if (outcome.snapshot.blocked !== undefined && undoToken !== null) {
           const kept = typeof outcome.snapshot.replacedBy === "string" ? "; it does not remove the new download" : "";
           message.push(`Undo restores the download and unblocks the release${kept}.`);
         }

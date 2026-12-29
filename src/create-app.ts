@@ -36,7 +36,7 @@ import { indexersHealth, jobsCleanup, sessionsCleanup } from "./core/job-handler
 import { JACKETT } from "./core/indexers/jackett";
 import { PROWLARR } from "./core/indexers/prowlarr";
 import { sourceSyncJob } from "./core/indexers/source-sync";
-import { searchAfterStall } from "./core/downloads/after-stall";
+import { searchAfterRemoval } from "./core/downloads/after-removal";
 import { activeLibraries, LIBRARY_MODULES, libraryFor } from "./core/libraries";
 import { createCoverArt } from "./core/metadata/cover-art";
 import { createMusicBrainz } from "./core/music/client";
@@ -67,8 +67,8 @@ const CORE_JOBS: readonly JobDefinition[] = [
     intervalMs: 10_000,
     handler: async (context): Promise<Record<string, unknown>> => {
       const removed = await context.downloadsService.poll();
-      await searchAfterStall(context, removed);
-      return removed.length === 0 ? {} : { stalled: removed.length };
+      await searchAfterRemoval(context, removed);
+      return removed.length === 0 ? {} : { removed: removed.length };
     },
   },
   {

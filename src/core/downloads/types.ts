@@ -158,6 +158,8 @@ export interface DownloadRepository {
       readonly completedAt?: string | null;
       readonly importedAt?: string | null;
       readonly savePath?: string;
+      /** The new id of a download that the client started again. */
+      readonly clientId?: string;
     },
   ) => DownloadRow | null;
   readonly markImported: (id: number) => DownloadRow | null;

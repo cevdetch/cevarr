@@ -26,6 +26,7 @@ import { accountSettings } from "./account-settings";
 import { backupSettings } from "./backup-settings";
 import { bookSettings } from "./book-settings";
 import { indexerSourceSettings, indexerState } from "./indexer-source-settings";
+import { clientAccessFields, clientTypeField } from "./client-fields";
 import { indexerProtocolField, postedProtocol, preferredProtocolField } from "./protocol-fields";
 import { offeredProtocols } from "../../core/downloads/client-protocol";
 import type { IndexerProtocol } from "../../core/indexers/types";
@@ -670,8 +671,8 @@ function downloadClientsSettings(
         <h2 class="card__title">Download clients</h2>
       </div>
       <p class="text-muted">
-        Cevarr sends accepted releases to qBittorrent. Set the category per module so the client can label downloads,
-        and map its remote download path to a path this machine can read for automatic import.
+        Cevarr sends accepted releases to a download client. Set the category per module so the client can label
+        downloads, and map its remote download path to a path this machine can read for automatic import.
       </p>
       <div class="table-wrap">
         <table class="table mt-4">
@@ -704,6 +705,7 @@ function downloadClientsSettings(
         attempt,
         form: asString(
           <form method="post" action="/settings/download-clients" class="form form--wide mt-4">
+            {clientTypeField(attempt?.values.type ?? "")}
             <div class="form__field">
               <label class="form__label" for="download-client-name">
                 Name
@@ -731,30 +733,7 @@ function downloadClientsSettings(
                 placeholder="http://localhost:8080"
               />
             </div>
-            <div class="form__field">
-              <label class="form__label" for="download-client-username">
-                Username
-              </label>
-              <input
-                id="download-client-username"
-                name="username"
-                class="form__control"
-                autocomplete="off"
-                value={typed(attempt, "username")}
-              />
-            </div>
-            <div class="form__field">
-              <label class="form__label" for="download-client-password">
-                Password
-              </label>
-              <input
-                id="download-client-password"
-                name="password"
-                class="form__control"
-                type="password"
-                autocomplete="new-password"
-              />
-            </div>
+            {clientAccessFields(attempt?.values.username ?? "")}
             {categoryFields(libraries, (module) => attempt?.values[categoryField(module)])}
             <div class="form__field">
               <label class="form__label" for="download-client-remote-path">
@@ -767,7 +746,7 @@ function downloadClientsSettings(
                 placeholder="/downloads"
                 value={typed(attempt, "remotePath")}
               />
-              <p class="form__hint">The path qBittorrent reports, e.g. its /downloads mount.</p>
+              <p class="form__hint">The path the client reports, e.g. its /downloads mount.</p>
             </div>
             <div class="form__field">
               <label class="form__label" for="download-client-local-path">
@@ -822,9 +801,10 @@ function downloadClientsSettings(
             </option>
           </select>
           <p class="form__hint">
-            Both remove the torrent and its files from qBittorrent; the library keeps its own. Seeding has finished when
-            qBittorrent stops the torrent at a ratio or time limit of its own, so set one there under Options →
-            BitTorrent → Seeding Limits, with the action to stop the torrent.
+            Both remove the torrent and its files from qBittorrent; the library keeps its own. A usenet download has
+            nothing to seed and is always removed. Seeding has finished when qBittorrent stops the torrent at a ratio or
+            time limit of its own, so set one there under Options → BitTorrent → Seeding Limits, with the action to stop
+            the torrent.
           </p>
         </div>
         {offersBoth ? preferredProtocolField(preferredProtocol) : undefined}
@@ -862,8 +842,9 @@ function downloadClientsSettings(
           />
           <p class="form__hint">
             0 = never. A torrent without progress for this long is removed from qBittorrent with its partial files. Its
-            release is blocked and another one is searched for, at most three times a day for one title. Time paused, in
-            the queue of qBittorrent or without an answer from it does not count.
+            release is blocked and another one is searched for, at most three times a day for one title. A usenet
+            release that is incomplete or needs a password is replaced the same way, whatever is set here. Time paused,
+            in the queue of qBittorrent or without an answer from it does not count.
           </p>
         </div>
         <div class="form__actions">
@@ -880,6 +861,7 @@ export function downloadClientEditPage(options: {
   readonly client: {
     readonly id: number;
     readonly name: string;
+    readonly type: string;
     readonly baseUrl: string;
     readonly username: string;
     readonly categoryMap: readonly { readonly module: string; readonly category: string }[];
@@ -932,31 +914,7 @@ export function downloadClientEditPage(options: {
             value={client.baseUrl}
           />
         </div>
-        <div class="form__field">
-          <label class="form__label" for="download-client-username">
-            Username
-          </label>
-          <input
-            id="download-client-username"
-            name="username"
-            class="form__control"
-            autocomplete="off"
-            value={client.username}
-          />
-        </div>
-        <div class="form__field">
-          <label class="form__label" for="download-client-password">
-            Password
-          </label>
-          <input
-            id="download-client-password"
-            name="password"
-            class="form__control"
-            type="password"
-            autocomplete="new-password"
-            placeholder="Leave blank to keep the current password"
-          />
-        </div>
+        {clientAccessFields(client.username, client)}
         {categoryFields(
           offeredLibraries(options.modules),
           (module) => client.categoryMap.find((entry) => entry.module === module)?.category,

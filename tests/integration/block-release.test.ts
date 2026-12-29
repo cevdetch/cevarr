@@ -381,7 +381,7 @@ describe("removal from the queue", () => {
     expect(own).toContain('name="block" value="true" type="hidden"');
     expect(own).toContain('data-confirm="Block and search again?"');
     expect(own).toContain(
-      'data-confirm-detail="This release will not be grabbed again. Cevarr then searches for another one.\nThe torrent is removed from your download client.',
+      'data-confirm-detail="This release will not be grabbed again. Cevarr then searches for another one.\nIt is removed from your download client.',
     );
     expect(plain).not.toContain("will not be grabbed again. Cevarr then");
     expect(own).toContain('data-confirm-release="Film.&quot;&lt;b&gt;&quot;.2020"');
@@ -550,7 +550,7 @@ describe("removal from the queue", () => {
 
     const result = await h.press(remove(id), TICKED);
 
-    expect(result.message).toContain("could not be reached, so the torrent is still there");
+    expect(result.message).toContain("could not be reached, so it is still there");
     expect(result.message).toContain("The release is now blocked.");
     expect(result.type).toBe("error");
   });
