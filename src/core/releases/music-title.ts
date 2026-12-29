@@ -1,6 +1,7 @@
 import { UNMARKED } from "./release-audio";
 import { decodeEntities, isYear, tokenize } from "./music-tokens";
 import type { Token } from "./music-tokens";
+import { UNSTATED } from "./parser";
 import type { ParsedRelease } from "./types";
 
 // A block that is only a year names the release. Failing that the earliest
@@ -16,7 +17,7 @@ function releaseYear(tokens: readonly Token[]): number | null {
   return years.length === 0 ? null : Math.min(...years.map((year) => Number(year.text)));
 }
 
-// "ape", "opus" and "wv" are also words, so they count only when written as a
+// "ape", "opus", "wav" and "wv" are also words, so they count only when written as a
 // format: in capitals or inside brackets.
 const CODECS: readonly (readonly [RegExp, string])[] = [
   [/\b(?:web)?flac\b/iu, "FLAC"],
@@ -29,9 +30,10 @@ const CODECS: readonly (readonly [RegExp, string])[] = [
   [/\bOPUS\b|[[({][^\])}]*\bOpus\b|\bopus[ -]?\d{2,3}\b/u, "Opus"],
   [/\bvorbis\b|\bogg\b/iu, "Vorbis"],
   [/\bwma\b/iu, "WMA"],
+  [/\bWAV\b|[[({][^\])}]*\b[Ww]av\b/u, "WAV"],
 ];
 
-const LOSSLESS = new Set(["FLAC", "ALAC", "APE", "WavPack"]);
+const LOSSLESS = new Set(["FLAC", "ALAC", "APE", "WavPack", "WAV"]);
 
 const DEEP = [
   /(?<!\d)24[ -]?bits?(?![a-z])/iu,
@@ -40,9 +42,10 @@ const DEEP = [
   /(?<!\d)(?:44\.1|48|88\.2|96|176\.4|192) ?khz[ /-]*24(?!\d)/iu,
 ];
 
-const RATE = "(?<rate>320|256|224|192|160|128|96)";
+const RATE = "(?<rate>320|256|224|192|160|128|112|96|80(?!s)|64)";
 const BITRATES: readonly RegExp[] = [
   /(?<!\d)(?<rate>\d{2,3}) ?k(?:bps|bit|b)?(?![a-z])/iu,
+  /(?<![\d.])(?<rate>8) ?kbps\b/iu,
   new RegExp(`(?:mp3|aac|m4a|opus|ogg|vorbis|wma|@)[ \\-@,[(]*${RATE}(?![\\d.])`, "iu"),
   new RegExp(`(?<![\\d.])${RATE}[ -]*(?:mp3|aac)\\b`, "iu"),
 ];
@@ -56,6 +59,28 @@ interface Format {
   readonly source: string | null;
 }
 
+/** The bitrates that the quality settings of Vorbis aim for. */
+const VORBIS_RATES: ReadonlyMap<string, string> = new Map([
+  ["4", "128"],
+  ["5", "160"],
+  ["6", "192"],
+  ["7", "224"],
+  ["8", "256"],
+  ["9", "320"],
+  ["10", "500"],
+]);
+
+function gradeWithoutRate(text: string, codec: string): string {
+  if (codec === "MP3" && /(?<![\d.])320(?![\d.])/u.test(text)) {
+    return "320";
+  }
+  if (codec === "Vorbis") {
+    const level = /\bq(?<level>\d{1,2})\b/iu.exec(text)?.groups?.level ?? "";
+    return VORBIS_RATES.get(level) ?? UNSTATED;
+  }
+  return (codec === "MP3" || codec === "AAC") && /\bvbr\b/iu.test(text) ? "VBR" : UNSTATED;
+}
+
 function lossyGrade(text: string, codec: string): string {
   const preset = codec === "MP3" ? /\bv(?<level>[02])\b/iu.exec(text)?.groups?.level : undefined;
   if (preset !== undefined) {
@@ -67,7 +92,7 @@ function lossyGrade(text: string, codec: string): string {
       return rate;
     }
   }
-  return codec === "MP3" && /(?<![\d.])320(?![\d.])/u.test(text) ? "320" : "unknown";
+  return gradeWithoutRate(text, codec);
 }
 
 const HIGH_RESOLUTION = [/\bhi[ -]?res\b/iu, /(?<![\d.])(?:88\.2|96|176\.4|192) ?khz/iu];
@@ -92,7 +117,7 @@ function readFormat(title: string): Format {
   }
   if (LOSSLESS.has(codec)) {
     const depth = DEEP.some((pattern) => pattern.test(text)) ? "24bit" : "16bit";
-    return { codec, resolution: "FLAC", source: depth };
+    return { codec, resolution: codec, source: depth };
   }
   return { codec, resolution: codec, source: lossyGrade(text, codec) };
 }

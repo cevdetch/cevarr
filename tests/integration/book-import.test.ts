@@ -183,11 +183,7 @@ describe("audiobook import", () => {
       inode("CD 1/10 later.flac"),
       inode("CD 2/01 end.flac"),
     ]);
-    expect(t.rows().map((file) => file.quality)).toEqual([
-      "Unstated Audiobook",
-      "Unstated Audiobook",
-      "Unstated Audiobook",
-    ]);
+    expect(t.rows().map((file) => file.quality)).toEqual(["FLAC Audiobook", "FLAC Audiobook", "FLAC Audiobook"]);
   });
 
   test.each<readonly [string, Files, string]>([
