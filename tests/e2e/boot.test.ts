@@ -187,6 +187,47 @@ describe("bun run start", () => {
     expect(mapping).toEqual([['[{"remote":"/downloads","local":"/media"}]']]);
   }, 20_000);
 
+  test("runs only what the Compose file starts and CEVARR_MODULES names", async () => {
+    const dataDir = path.join(tempDir(), "data");
+    writeConfig(dataDir, { modules: ["movies"] });
+    const port = randomPort();
+    const proc = startServer(dataDir, port, {
+      CEVARR_DOWNLOAD_CLIENT_BASE_URL: "http://127.0.0.1:1",
+      CEVARR_MODULES: "music",
+      COMPOSE_PROFILES: "jackett,navidrome",
+    });
+
+    try {
+      await waitForHealth(port);
+      const passphrase = "correct-horse";
+      const setup = await fetch(`http://127.0.0.1:${port}/setup`, {
+        method: "POST",
+        redirect: "manual",
+        body: new URLSearchParams({ username: "admin", password: passphrase }),
+      });
+      const cookie = setup.headers
+        .getSetCookie()
+        .map((value) => value.split(";")[0])
+        .join("; ");
+      const open = async (page: string): Promise<number> => {
+        const response = await fetch(`http://127.0.0.1:${port}${page}`, { headers: { cookie } });
+        return response.status;
+      };
+      expect(await open("/music")).toBe(200);
+      expect(await open("/movies")).toBe(404);
+      await stopServer(proc);
+    } finally {
+      if (proc.exitCode === null) {
+        proc.kill("SIGKILL");
+      }
+    }
+
+    const db = new Database(path.join(dataDir, "cevarr.db"));
+    const clients = db.query("SELECT name FROM download_clients").values();
+    db.close();
+    expect(clients).toEqual([]);
+  }, 20_000);
+
   test("reset-password takes a piped password and starts no server", async () => {
     const dataDir = path.join(tempDir(), "data");
     const reset = async (password: string): Promise<{ code: number; output: string }> => {

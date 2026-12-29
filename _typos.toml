@@ -20,3 +20,5 @@ brazillian = "brazillian"
 opf = "opf"
 # German for "author", in the names of parts of an audiobook.
 autor = "autor"
+# The prefix of Navidrome's environment variables.
+nd = "nd"

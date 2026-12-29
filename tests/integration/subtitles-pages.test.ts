@@ -375,6 +375,8 @@ async function bootApp(modules = ["tv", "movies", "subtitles"]): Promise<Admin> 
       logLevel: "error",
       trustedProxies: parseTrustedProxies(""),
       modules,
+      modulesFixed: false,
+      savedModules: [],
     },
     logger,
     db,

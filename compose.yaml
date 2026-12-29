@@ -1,5 +1,9 @@
 name: cevarr
 
+# Only Cevarr always starts. COMPOSE_PROFILES in .env names the services beside it:
+#   COMPOSE_PROFILES=qbittorrent,jackett,jellyfin
+# There is one profile per service; the README has ready combinations.
+
 services:
   cevarr:
     build: .
@@ -14,10 +18,14 @@ services:
       CEVARR_HOST: 0.0.0.0
       CEVARR_PORT: "3000"
       CEVARR_LOG_LEVEL: info
+      # Modules to run, such as movies,tv. Empty: chosen in setup.
+      CEVARR_MODULES: "${CEVARR_MODULES:-}"
+      # Tells Cevarr which services run beside it.
+      COMPOSE_PROFILES: "${COMPOSE_PROFILES:-}"
       # Behind a reverse proxy: its address or range, see "Reverse proxy" in the README.
       CEVARR_TRUSTED_PROXIES: "${CEVARR_TRUSTED_PROXIES:-}"
       TZ: ${TZ:-Europe/Zurich}
-      # Default qBittorrent download client seeded on a fresh install.
+      # Download client added on a fresh install, when the qbittorrent profile is on.
       # Set a fixed WebUI password in qBittorrent first (Tools > Options > Web UI),
       # then pass it here. Defaults: name=qBittorrent, user=admin, password="".
       CEVARR_DOWNLOAD_CLIENT_NAME: "qBittorrent"
@@ -43,12 +51,16 @@ services:
       # on the host so Jellyfin can mount ~/cevarr/movies etc. directly.
       - ${CEVARR_ROOT:-~/cevarr}/downloads:/media
     depends_on:
-      - qbittorrent
+      qbittorrent:
+        condition: service_started
+        required: false
 
   qbittorrent:
     image: ghcr.io/hotio/qbittorrent:latest
     container_name: qbittorrent
     restart: unless-stopped
+    profiles:
+      - qbittorrent
     ports:
       - "9999:9999"
       - "6881:6881"
@@ -86,15 +98,35 @@ services:
     depends_on:
       - flaresolverr
 
-  # Solves the Cloudflare challenges of sites like 1337x for Jackett. In Jackett set
-  # "FlareSolverr API URL" to http://flaresolverr:8191. It publishes no port on
-  # purpose: whoever reaches it can browse through it.
+  # Optional: Prowlarr, the other way to reach such sites. Add indexers at
+  # http://localhost:9696, then each one in Cevarr, see the README.
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    restart: unless-stopped
+    profiles:
+      - prowlarr
+    ports:
+      - "9696:9696"
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Europe/Zurich}
+    volumes:
+      - ${CEVARR_ROOT:-~/cevarr}/prowlarr:/config
+    depends_on:
+      - flaresolverr
+
+  # Solves the Cloudflare challenges of sites like 1337x for Jackett and Prowlarr. In
+  # Jackett set "FlareSolverr API URL" to http://flaresolverr:8191. It publishes no port
+  # on purpose: whoever reaches it can browse through it.
   flaresolverr:
     image: ghcr.io/flaresolverr/flaresolverr:latest
     container_name: flaresolverr
     restart: unless-stopped
     profiles:
       - jackett
+      - prowlarr
     environment:
       TZ: ${TZ:-Europe/Zurich}
     # Browser profiles stay in memory instead of wearing the disk.
@@ -124,6 +156,66 @@ services:
       - ${CEVARR_ROOT:-~/cevarr}/jellyfin:/config
       - ${CEVARR_ROOT:-~/cevarr}/downloads/movies:/media/movies:ro
       - ${CEVARR_ROOT:-~/cevarr}/downloads/tv:/media/tv:ro
+      - ${CEVARR_ROOT:-~/cevarr}/downloads/albums:/media/albums:ro
+
+  # Optional: Emby media server at http://localhost:8097, since Jellyfin has 8096.
+  # Between containers its address is http://emby:8096.
+  emby:
+    image: lscr.io/linuxserver/emby:latest
+    container_name: emby
+    restart: unless-stopped
+    profiles:
+      - emby
+    ports:
+      - "8097:8096"
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Europe/Zurich}
+    volumes:
+      - ${CEVARR_ROOT:-~/cevarr}/emby:/config
+      - ${CEVARR_ROOT:-~/cevarr}/downloads/movies:/media/movies:ro
+      - ${CEVARR_ROOT:-~/cevarr}/downloads/tv:/media/tv:ro
+      - ${CEVARR_ROOT:-~/cevarr}/downloads/albums:/media/albums:ro
+
+  # Optional: Plex media server at http://localhost:32400/web. The first start needs
+  # PLEX_CLAIM in .env, a token from https://plex.tv/claim that lasts four minutes.
+  plex:
+    image: lscr.io/linuxserver/plex:latest
+    container_name: plex
+    restart: unless-stopped
+    profiles:
+      - plex
+    ports:
+      - "32400:32400"
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Europe/Zurich}
+      VERSION: docker
+      PLEX_CLAIM: "${PLEX_CLAIM:-}"
+    volumes:
+      - ${CEVARR_ROOT:-~/cevarr}/plex:/config
+      - ${CEVARR_ROOT:-~/cevarr}/downloads/movies:/media/movies:ro
+      - ${CEVARR_ROOT:-~/cevarr}/downloads/tv:/media/tv:ro
+      - ${CEVARR_ROOT:-~/cevarr}/downloads/albums:/media/albums:ro
+
+  # Optional: Navidrome music server at http://localhost:4533. It watches the folder and
+  # needs no library set up. Create its data folder first, see the README.
+  navidrome:
+    image: navidrome/navidrome:latest
+    container_name: navidrome
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    profiles:
+      - navidrome
+    ports:
+      - "4533:4533"
+    environment:
+      TZ: ${TZ:-Europe/Zurich}
+      ND_MUSICFOLDER: /media/albums
+    volumes:
+      - ${CEVARR_ROOT:-~/cevarr}/navidrome:/data
       - ${CEVARR_ROOT:-~/cevarr}/downloads/albums:/media/albums:ro
 
   # Optional: Audiobookshelf for ebooks and audiobooks. Add two libraries of type

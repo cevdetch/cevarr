@@ -47,16 +47,64 @@ docker run -d \
 # Open http://localhost:3000/setup and create the admin account.
 ```
 
-### With Docker Compose (Cevarr + qBittorrent)
+### With Docker Compose
 
-`compose.yaml` runs Cevarr next to qBittorrent and shares one media tree:
+`compose.yaml` runs Cevarr and, beside it, the services you pick, all on one media tree.
+Create the folders first; Docker creates a missing one as root, and then Cevarr cannot write to it:
 
 ```sh
-mkdir -p ~/cevarr/{data,qbittorrent,downloads/movies,downloads/tv,downloads/music,downloads/albums}
+mkdir -p ~/cevarr/{data,navidrome,audiobookshelf/{config,metadata}}
+mkdir -p ~/cevarr/downloads/{movies,tv,music,albums,ebooks,audiobooks}
 ln -sfn downloads/movies ~/cevarr/movies
 ln -sfn downloads/tv ~/cevarr/tv
+```
+
+Then choose a combination, put its two settings into a file named `.env` beside `compose.yaml`, and start:
+
+```sh
 docker compose up -d --build
 ```
+
+| For                       | `CEVARR_MODULES=`                 | `COMPOSE_PROFILES=`                           |
+| ------------------------- | --------------------------------- | --------------------------------------------- |
+| Movies, like Radarr       | `movies`                          | `qbittorrent,jackett,jellyfin`                |
+| Series, like Sonarr       | `tv`                              | `qbittorrent,jackett,jellyfin`                |
+| Music, like Lidarr        | `music`                           | `qbittorrent,jackett,navidrome`               |
+| Books, like Readarr       | `books`                           | `qbittorrent,jackett,audiobookshelf`          |
+| Subtitles, like Bazarr    | `movies,tv,subtitles`             | `jellyfin`                                    |
+| Movies, series, subtitles | `movies,tv,subtitles`             | `qbittorrent,jackett,jellyfin`                |
+| Everything                | `movies,tv,music,books,subtitles` | `qbittorrent,jackett,jellyfin,audiobookshelf` |
+
+Subtitles belong to a video in the movie or TV library, so they need those modules; a library scan
+takes in the videos you already have. Swap or drop services freely:
+
+| Profile          | Service                     | In the browser             | For Cevarr                |
+| ---------------- | --------------------------- | -------------------------- | ------------------------- |
+| `qbittorrent`    | Downloads                   | http://localhost:9999      | `http://qbittorrent:9999` |
+| `jackett`        | Indexers, with FlareSolverr | http://localhost:9117      | `http://jackett:9117`     |
+| `prowlarr`       | Indexers, with FlareSolverr | http://localhost:9696      | `http://prowlarr:9696`    |
+| `jellyfin`       | Movies, series and music    | http://localhost:8096      | `http://jellyfin:8096`    |
+| `emby`           | Movies, series and music    | http://localhost:8097      | not connected yet         |
+| `plex`           | Movies, series and music    | http://localhost:32400/web | not connected yet         |
+| `navidrome`      | Music                       | http://localhost:4533      | not connected yet         |
+| `audiobookshelf` | Ebooks and audiobooks       | http://localhost:13378     | `http://audiobookshelf`   |
+
+- Without `COMPOSE_PROFILES` only Cevarr starts. Without `CEVARR_MODULES` you choose the modules in setup.
+- Emby, Plex and Navidrome play what Cevarr imports, but Cevarr does not tell them about new files yet. Add the libraries `/media/movies`, `/media/tv` and `/media/albums` in Emby and Plex. Navidrome has its folder already and watches it.
+- Plex needs a token from https://plex.tv/claim on its first start. It lasts four minutes: add `PLEX_CLAIM=` with the token to `.env` right before starting, and remove it afterwards.
+- A service taken off the list keeps running until you stop it, for example with `docker compose stop jackett`.
+- Use `.env` and not `--profile`: Cevarr reads the list to know whether qBittorrent is there.
+
+#### Upgrading from an always-on qBittorrent
+
+qBittorrent has a profile now. Before updating `compose.yaml`, name it and every other service you
+use in `.env`, or updates pass them by:
+
+```sh
+COMPOSE_PROFILES=qbittorrent,jackett,jellyfin
+```
+
+#### Folders and qBittorrent
 
 Media layout: qBittorrent categories `movies` and `tv` save to
 `/downloads/movies` and `/downloads/tv` inside the shared `~/cevarr/downloads`
@@ -71,10 +119,8 @@ The stack tracks `ghcr.io/hotio/qbittorrent:latest`; run `docker compose pull` a
 `docker compose up -d` to pick up a newer qBittorrent. Cevarr is built on the
 `oven/bun` image of the same version as `packageManager` in `package.json`.
 
-| Service     | URL                   | Data                                         |
-| ----------- | --------------------- | -------------------------------------------- |
-| Cevarr      | http://localhost:3000 | `~/cevarr/data`                              |
-| qBittorrent | http://localhost:9999 | `~/cevarr/qbittorrent`, `~/cevarr/downloads` |
+Cevarr is at http://localhost:3000 and keeps its data in `~/cevarr/data`. Every service has a folder
+of its own beside it, such as `~/cevarr/qbittorrent`.
 
 qBittorrent writes to `~/cevarr/downloads` as `/downloads`; Cevarr sees the same
 directory as `/media`, and a path mapping translates between the two. Set
@@ -115,7 +161,7 @@ separately. A hardlink cannot cross mounts, so every import was a copy. In this 
 Library folders and Jellyfin's paths stay as they are. History says so when an import was
 copied although hardlinks are chosen, and the log has the reason.
 
-### Indexers and the optional Jackett service
+### Indexers, Jackett and Prowlarr
 
 Cevarr searches indexers over the Torznab protocol — an XML feed, not a website.
 Sites like The Pirate Bay or 1337x.to are HTML pages with no machine endpoint, so
@@ -129,14 +175,8 @@ have; the *arr stack solves it with a scraping proxy like Prowlarr or Jackett).
 | Jackett (per indexer)          | `http://jackett:9117/api/v2.0/indexers/{name}/results/torznab/api` | Jackett dashboard key    |
 | SearchMagnetLink               | `https://www.searchmagnetlink.com/api`                             | free key from their site |
 
-`compose.yaml` ships an optional Jackett service behind the `jackett` profile:
-
-```sh
-mkdir -p ~/cevarr/jackett
-docker compose --profile jackett up -d
-```
-
-Open http://localhost:9117, enable the sites you want (1337x, The Pirate Bay,
+`compose.yaml` has both, each behind a profile. Jackett is the simpler one here, because Cevarr
+takes over its trackers by itself. With `jackett` in `COMPOSE_PROFILES`, open http://localhost:9117, enable the sites you want (1337x, The Pirate Bay,
 TorrentGalaxy, YTS, EZTV…). Then enter `http://jackett:9117` and the API key shown in the
 Jackett dashboard under Settings → Indexers → Jackett, and choose **Sync from Jackett**. It adds
 one indexer for each tracker configured in Jackett, and Cevarr looks for new ones once a day.
@@ -165,6 +205,14 @@ Books ask for 3030 Audiobook, 7000 Books and 7020 EBook, for ebooks and audioboo
 Other is asked for everywhere because many sites file ordinary films, episodes, albums and books
 there. The title of a release decides whether it fits, not its category.
 
+#### Prowlarr
+
+With `prowlarr` in `COMPOSE_PROFILES`, open http://localhost:9696 and add your indexers. Then add each
+one in Cevarr by hand: `http://prowlarr:9696/1/api`, where 1 is the number of the indexer in
+Prowlarr, with the API key from Settings → General. For sites behind Cloudflare, add FlareSolverr in
+Prowlarr under Settings → Indexers as a proxy, with the address `http://flaresolverr:8191` and a tag,
+and give the indexer the same tag.
+
 #### Sites behind Cloudflare
 
 Some sites, 1337x among them, answer with a Cloudflare challenge, and Jackett reports
@@ -175,7 +223,7 @@ In the Jackett dashboard, under Jackett Configuration, set **FlareSolverr API UR
 
 The first search of such a site starts a browser and takes up to a minute; Jackett then reuses
 the solved challenge until it expires. Cloudflare changes its challenges, so this can stop working until FlareSolverr is
-updated: `docker compose --profile jackett pull flaresolverr`, then `up -d` as above. Keep a few
+updated: `docker compose pull flaresolverr`, then `docker compose up -d`. Keep a few
 sites without a challenge as well.
 
 Torlock works keyless as a direct Torznab feed, but its catalogue is small; Jackett is
@@ -298,6 +346,7 @@ A search sends the title, the year, the season of an episode, and the wanted lan
 | `CEVARR_HOST`            | `127.0.0.1` | Host the server binds to.                                                     |
 | `CEVARR_PORT`            | `3000`      | Port the server listens on.                                                   |
 | `CEVARR_LOG_LEVEL`       | `info`      | `debug`, `info`, `warn`, or `error`. JSON lines to stdout.                    |
+| `CEVARR_MODULES`         | empty       | Modules to run, separated by commas. When set, it wins over the config file.  |
 | `CEVARR_TRUSTED_PROXIES` | empty       | Reverse proxies in front of Cevarr: addresses or ranges, separated by commas. |
 
 ### Config file
@@ -310,7 +359,8 @@ A search sends the title, the year, the season of an episode, and the wanted lan
 
 - `modules` lists the activated module ids (`tv`, `movies`, `music`, `books`, `subtitles`). `jellyfin` and `audiobookshelf` were modules once; both are still accepted and do nothing.
 - First boot with no admin serves `/setup`; setup creates the admin and writes this file.
-- Changing modules means editing this file and restarting. Settings shows activation and the restart requirement.
+- While `CEVARR_MODULES` is set, this file is not used, and setup shows the modules without a choice.
+- Changing modules means editing this file, or `CEVARR_MODULES`, and restarting. Settings shows activation and the restart requirement.
 
 ## Media servers
 
@@ -334,7 +384,7 @@ Cevarr has [Audiobookshelf](https://www.audiobookshelf.org) scan a book library 
 `compose.yaml` has an Audiobookshelf service that starts only with its profile.
 
 1. Create the folders before the first start. Docker creates a missing one as root, and then it cannot be written to: `mkdir -p ~/cevarr/downloads/{ebooks,audiobooks} ~/cevarr/audiobookshelf/{config,metadata}`.
-2. Start it with `docker compose --profile audiobookshelf up -d`.
+2. Add `audiobookshelf` to `COMPOSE_PROFILES` in `.env` and run `docker compose up -d`.
 3. Open http://localhost:13378 and create the root user, which is the first login.
 4. Add two libraries of type Books, one for `/media/ebooks` and one for `/media/audiobooks`. Turn on "Audiobooks only" for the audio one.
 5. Under Settings → API Keys, create a key for an active user. With an admin's key Cevarr can ask for a scan. Another user's key can do less, and Audiobookshelf then finds new files by itself.

@@ -73,6 +73,21 @@ describe("loadConfig", () => {
     expect(config.modules).toEqual(["tv", "movies"]);
   });
 
+  test("lets CEVARR_MODULES overrule the config file", () => {
+    const cwd = tempDir();
+    writeConfig(path.join(cwd, "data"), { modules: ["tv", "jellyfin"] });
+    const read = (value: string): ReturnType<typeof loadConfig> =>
+      loadConfig({ cwd, env: { CEVARR_MODULES: value } });
+
+    expect(read("music, books,")).toMatchObject({
+      modules: ["music", "books"],
+      modulesFixed: true,
+      savedModules: ["tv", "jellyfin"],
+    });
+    expect(read(" ")).toMatchObject({ modules: ["tv", "jellyfin"], modulesFixed: false });
+    expect(() => read("tv,tv")).toThrow(/CEVARR_MODULES "tv,tv": duplicate/u);
+  });
+
   test("rejects an invalid port", () => {
     const cwd = tempDir();
 

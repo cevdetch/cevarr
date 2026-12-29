@@ -1818,7 +1818,7 @@ function blocklistSettings(db: Database, timezone: string, page = 1): string {
   );
 }
 
-function modulesSettings(modules: readonly ModuleManifest[]): string {
+function modulesSettings(modules: readonly ModuleManifest[], fixed: boolean): string {
   const items =
     modules.length === 0
       ? emptyState({
@@ -1854,7 +1854,8 @@ function modulesSettings(modules: readonly ModuleManifest[]): string {
       </div>
       <p class="text-muted">
         Modules are chosen when Cevarr is installed. Activation is applied at boot, so changing it
-        requires editing <code>cevarr.config.json</code> and restarting Cevarr.
+        requires editing {fixed ? <code>CEVARR_MODULES</code> : <code>cevarr.config.json</code>} and
+        restarting Cevarr.
       </p>
       <h3 class="card__title mt-4">Active modules</h3>
       {items}
@@ -1915,6 +1916,7 @@ function settingsSection(options: {
   readonly section: SectionId;
   readonly settings: SettingsService;
   readonly modules: readonly ModuleManifest[];
+  readonly modulesFixed?: boolean;
   readonly db: Database;
   readonly jobs?: JobsBridge;
   readonly backups?: Backups;
@@ -1964,7 +1966,7 @@ function settingsSection(options: {
       );
     }
     case "modules": {
-      return modulesSettings(options.modules);
+      return modulesSettings(options.modules, options.modulesFixed === true);
     }
     case "about": {
       return aboutSettings(options.settings);
@@ -1979,6 +1981,7 @@ export function settingsPage(options: {
   readonly section: SectionId;
   readonly settings: SettingsService;
   readonly modules: readonly ModuleManifest[];
+  readonly modulesFixed?: boolean;
   readonly db: Database;
   readonly jobs?: JobsBridge;
   readonly backups?: Backups;

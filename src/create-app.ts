@@ -126,6 +126,15 @@ function pathMappingFromEnv(
   return [{ remote, local }];
 }
 
+/**
+ * Whether the Compose file starts a service. It hands its profiles over; without
+ * them Cevarr runs some other way, and what the environment names is there.
+ */
+function composeStarts(service: string): boolean {
+  const profiles = Bun.env.COMPOSE_PROFILES?.split(",").map((profile) => profile.trim());
+  return profiles === undefined || profiles.includes(service) || profiles.includes("*");
+}
+
 export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   const { config, logger, db, version, publicDir } = deps;
 
@@ -134,7 +143,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   const activeIds =
     config.modules.length === 0 && !existsSync(config.configPath)
       ? ALL_MODULES.map((manifest) => manifest.id)
-      : config.modules.filter((id) => !FORMER_MODULE_IDS.includes(id));
+      : config.modules.filter((id) => config.modulesFixed || !FORMER_MODULE_IDS.includes(id));
   const appSettings = [...APP_SETTINGS, ...MEDIA_SERVER_SETTINGS];
   const registry = createModuleRegistry({
     manifests: ALL_MODULES,
@@ -168,6 +177,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   if (
     clientBaseUrl !== undefined &&
     clientBaseUrl !== "" &&
+    composeStarts("qbittorrent") &&
     downloads.listDownloadClients().length === 0
   ) {
     const categoryMap = LIBRARY_MODULES.map((module) => {
@@ -260,6 +270,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
         name: manifest.name,
       })),
       currentModules: () => config.modules,
+      modulesFixed: config.modulesFixed,
       writeModules: (modules) => {
         writeModules(config.configPath, modules);
       },
@@ -318,7 +329,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   connectModuleEvents({ bus: eventBus, modules: registry.modules, context: moduleContext });
 
   if (existsSync(config.configPath)) {
-    adoptFormerModules(settings, config.modules);
+    adoptFormerModules(settings, config.savedModules);
   }
   const mediaServers = createMediaServers({ db, settings, logger, bus: eventBus });
 
@@ -337,6 +348,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       metadata,
       nav: registry.nav,
       modules: registry.modules,
+      modulesFixed: config.modulesFixed,
       search: moduleContext,
       backups: createBackups({ db, config }),
       restore: createRestore({ db, config, moduleIds }),

@@ -19,6 +19,8 @@ export interface AuthRoutesDeps {
   readonly trustedProxies?: TrustedProxies;
   readonly availableModules: readonly { readonly id: string; readonly name: string }[];
   readonly currentModules: () => readonly string[];
+  /** The environment chose the modules, so setup only shows them. */
+  readonly modulesFixed?: boolean;
   readonly writeModules: (modules: readonly string[]) => void;
   readonly setupRequired: () => boolean;
   readonly createAdmin: (
@@ -41,10 +43,21 @@ function formValue(form: { readonly get: (name: string) => unknown }, name: stri
   return value;
 }
 
-function moduleSelection(
-  modules: readonly { readonly id: string; readonly name: string }[],
-  selected: readonly string[],
-): string {
+function moduleSelection(deps: AuthRoutesDeps, selected: readonly string[]): string {
+  if (deps.modulesFixed === true) {
+    const names = deps.availableModules
+      .filter((module) => selected.includes(module.id))
+      .map((module) => module.name);
+    return asString(
+      <div class="form__field">
+        <p class="form__label">Modules</p>
+        <p>{escapeHtml(names.join(", "))}</p>
+        <p class="form__hint">
+          Chosen with <code>CEVARR_MODULES</code>. Queue, history and settings are always available.
+        </p>
+      </div>,
+    );
+  }
   return asString(
     <fieldset class="form__field">
       <legend class="form__label">Modules</legend>
@@ -52,7 +65,7 @@ function moduleSelection(
         Choose the media areas to mount. Queue, history and settings are always available.
       </p>
       <div class="form__choices">
-        {modules.map((module) =>
+        {deps.availableModules.map((module) =>
           asString(
             <label class="checkbox">
               <input
@@ -195,7 +208,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
               autocomplete: "new-password",
               hint: passwordHint,
               recoveryHtml: setupRecovery,
-              modulesHtml: moduleSelection(deps.availableModules, selected),
+              modulesHtml: moduleSelection(deps, selected),
             })}
           </>,
         ),
@@ -209,8 +222,8 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
       const username = formValue(form, "username").trim();
       const password = formValue(form, "password");
       const availableIds = new Set(deps.availableModules.map((module) => module.id));
-      const selected = form
-        .getAll("modules")
+      const chosen = deps.modulesFixed === true ? deps.currentModules() : form.getAll("modules");
+      const selected = chosen
         .filter((value): value is string => typeof value === "string")
         .filter((value) => availableIds.has(value));
       const selectedUnique = [...new Set(selected)];
@@ -229,7 +242,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
             error: "Enter a username and a password of at least eight characters.",
             hint: passwordHint,
             recoveryHtml: setupRecovery,
-            modulesHtml: moduleSelection(deps.availableModules, selectedUnique),
+            modulesHtml: moduleSelection(deps, selectedUnique),
           }),
         });
       }
@@ -248,7 +261,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
             error: "Select at least one module.",
             hint: passwordHint,
             recoveryHtml: setupRecovery,
-            modulesHtml: moduleSelection(deps.availableModules, selectedUnique),
+            modulesHtml: moduleSelection(deps, selectedUnique),
           }),
         });
       }
@@ -270,7 +283,7 @@ export function withAuthRoutes(app: Elysia, deps: AuthRoutesDeps): AnyElysia {
             error: "The module configuration could not be saved. Check the data directory.",
             hint: passwordHint,
             recoveryHtml: setupRecovery,
-            modulesHtml: moduleSelection(deps.availableModules, selectedUnique),
+            modulesHtml: moduleSelection(deps, selectedUnique),
           }),
         });
       }
