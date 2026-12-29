@@ -339,7 +339,7 @@ async function submitPassword(
 ): Promise<Response> {
   const { token } = await accountPage(app, cookies);
   return app.handle(
-    new Request("http://localhost/settings/account/password", {
+    new Request("http://localhost/account/password", {
       method: "POST",
       headers: { cookie: cookies },
       body: new URLSearchParams({
@@ -418,7 +418,7 @@ describe("account", () => {
     const cookies = await login(app);
 
     const response = await app.handle(
-      new Request(`http://localhost/settings/account/${action}`, {
+      new Request(`http://localhost/account/${action}`, {
         method: "POST",
         headers: { cookie: cookies },
         body: new URLSearchParams(),
@@ -436,7 +436,7 @@ describe("account", () => {
     const { token } = await accountPage(app, cookies);
 
     const response = await app.handle(
-      new Request("http://localhost/settings/account/logout", {
+      new Request("http://localhost/account/logout", {
         method: "POST",
         headers: { cookie: cookies, "x-csrf-token": token },
       }),

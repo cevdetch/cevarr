@@ -2,17 +2,31 @@
 import type { AnyElysia, Elysia } from "elysia";
 import { changePassword, endSessions } from "../../core/auth/account";
 import { createAuthService } from "../../core/auth/auth";
+import type { Session } from "../../core/auth/auth";
 import { clientAddress } from "../../core/auth/client-address";
+import { MEMBER_HOME } from "../../core/auth/member-access";
 import { MIN_PASSWORD_LENGTH } from "../../core/auth/passwords";
 import { loginRateLimiter } from "../../core/auth/rate-limiter";
 import { parseSessionId, setSessionCookies } from "../../core/auth/sessions";
 import { redirectTo } from "../../core/errors";
 import { redirectWithFlash } from "../flash";
+import { memberPage } from "../member-layout";
+import { accountSettings } from "./account-settings";
 import { formValue, page } from "./responses";
 import { settingsPage } from "./settings";
 import type { SettingsRoutesDeps } from "./settings-routes";
 
-function rejected(deps: SettingsRoutesDeps, status: 400 | 429, error: string): Response {
+const ADMIN_ACCOUNT = "/settings?section=account";
+
+interface Rejection {
+  readonly status: 400 | 429;
+  readonly error: string;
+}
+
+function rejected(deps: SettingsRoutesDeps, session: Session, { status, error }: Rejection): Response {
+  if (session.role !== "admin") {
+    return memberPage(accountSettings(error), { title: "Your account", settings: deps.settings, status });
+  }
   const body = settingsPage({
     section: "account",
     settings: deps.settings,
@@ -27,45 +41,53 @@ function rejected(deps: SettingsRoutesDeps, status: 400 | 429, error: string): R
 
 export function withAccountRoutes(app: AnyElysia, deps: SettingsRoutesDeps): AnyElysia {
   const auth = createAuthService();
-  const userOf = (request: Request): string | null => {
+  const sessionOf = (request: Request): Session | null => {
     const sessionId = parseSessionId(request.headers.get("cookie"));
-    return sessionId === undefined ? null : (auth.getSession(deps.db, sessionId)?.userId ?? null);
+    return sessionId === undefined ? null : auth.getSession(deps.db, sessionId);
   };
   return (app as Elysia)
-    .post("/settings/account/password", async ({ request, server }): Promise<Response> => {
-      const userId = userOf(request);
-      if (userId === null) {
+    .get("/account", ({ request }): Response =>
+      sessionOf(request)?.role === "member"
+        ? memberPage(accountSettings(), { title: "Your account", settings: deps.settings })
+        : redirectTo(ADMIN_ACCOUNT),
+    )
+    .post("/account/password", async ({ request, server }): Promise<Response> => {
+      const session = sessionOf(request);
+      if (session === null) {
         return redirectTo("/login");
       }
       const form = await request.formData();
       const next = formValue(form, "newPassword") ?? "";
       if (next.length < MIN_PASSWORD_LENGTH) {
-        return rejected(deps, 400, "Enter a new password of at least eight characters.");
+        return rejected(deps, session, {
+          status: 400,
+          error: "Enter a new password of at least eight characters.",
+        });
       }
       if (next !== formValue(form, "repeatPassword")) {
-        return rejected(deps, 400, "The two new passwords are not the same.");
+        return rejected(deps, session, { status: 400, error: "The two new passwords are not the same." });
       }
       const current = formValue(form, "currentPassword") ?? "";
       const address = clientAddress(server, request, deps.trustedProxies);
       if (!loginRateLimiter.take(address)) {
-        return rejected(deps, 429, "Too many attempts. Try again in 15 minutes.");
+        return rejected(deps, session, { status: 429, error: "Too many attempts. Try again in 15 minutes." });
       }
-      const session = await changePassword(deps.db, userId, { current, next });
-      if (session === null) {
-        return rejected(deps, 400, "The current password is wrong.");
+      const renewed = await changePassword(deps.db, session.userId, { current, next });
+      if (renewed === null) {
+        return rejected(deps, session, { status: 400, error: "The current password is wrong." });
       }
       loginRateLimiter.clear(address);
       deps.logger.info("password changed", {});
-      const response = redirectWithFlash("/settings?section=account", {
+      const response = redirectWithFlash(session.role === "admin" ? ADMIN_ACCOUNT : MEMBER_HOME, {
         type: "success",
         message: "Password changed. Every other device is logged out.",
       });
-      return setSessionCookies(response, request, session);
+      return setSessionCookies(response, request, renewed);
     })
-    .post("/settings/account/logout", ({ request }): Response => {
-      const userId = userOf(request);
-      if (userId !== null) {
-        endSessions(deps.db, userId);
+    .post("/account/logout", ({ request }): Response => {
+      const session = sessionOf(request);
+      if (session !== null) {
+        endSessions(deps.db, session.userId);
         deps.logger.info("all sessions ended", {});
       }
       return setSessionCookies(redirectTo("/login"), request, null);

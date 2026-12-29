@@ -191,7 +191,7 @@ function start(): void {
     run();
     return;
   }
-  runResetPassword().catch((error: unknown) => {
+  runResetPassword(process.argv[3]).catch((error: unknown) => {
     fatal(createLogger({ level: "error" }), "resetting the password failed", { error });
   });
 }

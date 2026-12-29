@@ -2,6 +2,15 @@ import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { hashPassword, isHashCurrent, UNKNOWN_USER_HASH, verifyPassword } from "./passwords";
 import { newCsrfToken } from "./csrf";
 
+/** An admin runs Cevarr; a member reaches only the routes listed for members. */
+type UserRole = "admin" | "member";
+
+export interface Session {
+  readonly userId: string;
+  readonly role: UserRole;
+  readonly csrfToken: string;
+}
+
 export interface AuthService {
   readonly setupRequired: (db: Readonly<Database>) => boolean;
   readonly createAdmin: (
@@ -21,13 +30,7 @@ export interface AuthService {
     readonly sessionId: string;
     readonly csrfToken: string;
   };
-  readonly getSession: (
-    db: Readonly<Database>,
-    sessionId: string,
-  ) => {
-    readonly userId: string;
-    readonly csrfToken: string;
-  } | null;
+  readonly getSession: (db: Readonly<Database>, sessionId: string) => Session | null;
   readonly rotateSession: (
     db: Database,
     sessionId: string,
@@ -72,8 +75,8 @@ export function createAuthService(): AuthService {
       // Hashing yields, so two setup requests can get here: only one may win.
       const inserted = db
         .prepare(
-          `INSERT INTO users (id, username, password_hash, created_at)
-           SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)`,
+          `INSERT INTO users (id, username, password_hash, role, created_at)
+           SELECT ?, ?, ?, 'admin', ? WHERE NOT EXISTS (SELECT 1 FROM users)`,
         )
         .run(userId, username, passwordHash, now);
       if (inserted.changes === 0) {
@@ -125,16 +128,11 @@ export function createAuthService(): AuthService {
       return { sessionId, csrfToken };
     },
 
-    getSession(
-      db: Readonly<Database>,
-      sessionId: string,
-    ): {
-      readonly userId: string;
-      readonly csrfToken: string;
-    } | null {
+    getSession(db: Readonly<Database>, sessionId: string): Session | null {
       const row = db
-        .query<{ user_id: string; csrf_token: string; expires_at: string }, [string]>(
-          "SELECT user_id, csrf_token, expires_at FROM sessions WHERE id = ?",
+        .query<{ user_id: string; role: UserRole; csrf_token: string; expires_at: string }, [string]>(
+          `SELECT s.user_id, u.role, s.csrf_token, s.expires_at
+           FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`,
         )
         .get(sessionId);
       if (row === null) {
@@ -144,7 +142,7 @@ export function createAuthService(): AuthService {
         db.prepare("DELETE FROM sessions WHERE id = ?").run(sessionId);
         return null;
       }
-      return { userId: row.user_id, csrfToken: row.csrf_token };
+      return { userId: row.user_id, role: row.role, csrfToken: row.csrf_token };
     },
 
     rotateSession(

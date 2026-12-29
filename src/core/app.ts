@@ -4,6 +4,8 @@ import type { AnyElysia } from "elysia";
 import type { Logger } from "./logging";
 import { errorToStatus, redirectTo } from "./errors";
 import { errorPage } from "../ui/error";
+import type { Session } from "./auth/auth";
+import { MEMBER_HOME, memberMayOpen } from "./auth/member-access";
 import { clearCsrfCookie, clearSessionCookie, parseSessionId, requestUsesHttps } from "./auth/sessions";
 import { csrfFieldName, csrfHeaderName, injectCsrfFields, validateCsrfToken } from "./auth/csrf";
 import { clearFlashCookie, injectFlash, readFlash } from "../ui/flash";
@@ -14,11 +16,6 @@ export interface AppDependencies {
   readonly logger: Logger;
   readonly version: string;
   readonly publicDir?: string;
-}
-
-interface SessionInfo {
-  readonly userId: string;
-  readonly csrfToken: string;
 }
 
 export interface AuthAppDependencies extends AppDependencies {
@@ -36,7 +33,7 @@ export interface AuthAppDependencies extends AppDependencies {
     readonly sessionId: string;
     readonly csrfToken: string;
   };
-  readonly getSession: (sessionId: string) => SessionInfo | null;
+  readonly getSession: (sessionId: string) => Session | null;
   readonly rotateSession: (
     sessionId: string,
     userId: string,
@@ -166,7 +163,7 @@ export function createApp(deps: AppDependencies): AnyElysia {
 }
 
 export function withAuth(app: AnyElysia, deps: AuthAppDependencies): AnyElysia {
-  const sessions = new WeakMap<Request, SessionInfo>();
+  const sessions = new WeakMap<Request, Session>();
 
   return app
     .onRequest(({ request }): Response | undefined => {
@@ -186,6 +183,12 @@ export function withAuth(app: AnyElysia, deps: AuthAppDependencies): AnyElysia {
         const response = redirectTo(deps.setupRequired() ? "/setup" : "/login");
         const secure = requestUsesHttps(req);
         return clearSessionCookie(clearCsrfCookie(response, secure), secure);
+      }
+
+      if (session.role !== "admin" && !memberMayOpen(req.method, url.pathname)) {
+        return url.pathname === "/" && req.method === "GET"
+          ? redirectTo(MEMBER_HOME)
+          : htmlResponse(403, "Not for this account", "Only an admin can open this page.");
       }
 
       sessions.set(req, session);

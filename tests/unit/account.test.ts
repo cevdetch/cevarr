@@ -74,6 +74,27 @@ describe("resetting the password", () => {
     });
   });
 
+  test("means the first admin, or the account that is named", async () => {
+    await withAdmin(async (db, userId) => {
+      db.run(
+        `INSERT INTO users (id, username, password_hash, role, created_at)
+         VALUES ('older', 'member', '', 'member', '2000-01-01'), ('newer', 'second', '', 'admin', '2999-01-01')`,
+      );
+      const other = auth.createSession(db, "older");
+
+      expect(await resetPassword(db, "new-secret")).toEqual({ username: "admin" });
+      expect(await auth.authenticate(db, "admin", "new-secret")).toBe(userId);
+      expect(auth.getSession(db, other.sessionId)?.role).toBe("member");
+
+      expect(await resetPassword(db, "member-secret", "member")).toEqual({ username: "member" });
+      expect(await auth.authenticate(db, "member", "member-secret")).toBe("older");
+      expect(await auth.authenticate(db, "admin", "new-secret")).toBe(userId);
+      expect(auth.getSession(db, other.sessionId)).toBeNull();
+
+      expect(await resetPassword(db, "new-secret", "nobody")).toBeNull();
+    });
+  });
+
   test("says when there is no admin", async () => {
     const { db, close } = createTestDatabase("cevarr-account-");
     runMigrations(db, loadCoreMigrations());

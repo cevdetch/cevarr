@@ -173,7 +173,7 @@ function themeBootScript(): string {
   return `<script src="/js/theme.js"></script>`;
 }
 
-function documentPage(options: {
+export function documentPage(options: {
   readonly title: string;
   readonly appName: string;
   readonly bodyClass: string;
@@ -229,6 +229,31 @@ function breadcrumb(crumb: ShellOptions["crumb"]): string | undefined {
         ),
       )}
     </nav>,
+  );
+}
+
+export function themeToggle(): string {
+  return asString(
+    <button
+      type="button"
+      class="icon-button theme-toggle"
+      data-theme-toggle
+      aria-label="Switch to light theme"
+      title="Switch theme"
+    >
+      {icon("moon", "theme-toggle__moon")}
+      {icon("sun", "theme-toggle__sun")}
+    </button>,
+  );
+}
+
+export function logoutButton(): string {
+  return asString(
+    <form method="post" action="/logout" class="inline-form">
+      <button type="submit" class="icon-button" aria-label="Log out" title="Log out">
+        {icon("logout")}
+      </button>
+    </form>,
   );
 }
 
@@ -294,24 +319,11 @@ export function shellPage(body: string, options: ShellOptions): string {
         </form>
 
         <div class="topbar__actions">
-          <button
-            type="button"
-            class="icon-button theme-toggle"
-            data-theme-toggle
-            aria-label="Switch to light theme"
-            title="Switch theme"
-          >
-            {icon("moon", "theme-toggle__moon")}
-            {icon("sun", "theme-toggle__sun")}
-          </button>
+          {themeToggle()}
           <a class="icon-button" href="/settings" aria-label="Settings" title="Settings">
             {icon("settings")}
           </a>
-          <form method="post" action="/logout" class="inline-form">
-            <button type="submit" class="icon-button" aria-label="Log out" title="Log out">
-              {icon("logout")}
-            </button>
-          </form>
+          {logoutButton()}
         </div>
       </header>
 
@@ -480,9 +492,7 @@ export function authPage(options: {
         <h1 class="auth__title">{escapeHtml(options.title)}</h1>
         {options.body}
       </main>
-      <p class="auth__footer">
-        One admin. One library. Runs locally. Indexers and TMDB are external services you configure.
-      </p>
+      <p class="auth__footer">Runs locally. Indexers and TMDB are external services you configure.</p>
     </div>,
   );
   return new Response(
