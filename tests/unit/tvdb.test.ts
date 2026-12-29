@@ -160,6 +160,29 @@ describe("TVDB client", () => {
     expect(requests[2]?.auth).toBe(`Bearer ${token}`);
   });
 
+  test("answers the second time from the cache, with the same episodes", async () => {
+    const { client, requests } = clientWith((url) =>
+      url.endsWith("/login")
+        ? json({ data: { token: fakeJwt(3600) }, status: "success" })
+        : json({
+            data: {
+              episodes: [
+                { id: 11, seasonNumber: 1, number: 1, absoluteNumber: 1, name: "Pilot", aired: "2020-01-01" },
+                { id: 12, seasonNumber: 1, number: 2, absoluteNumber: 0, name: "Second", aired: null },
+              ],
+            },
+            links: { next: null },
+          }),
+    );
+    const first = await client.getSeriesEpisodes(5);
+    const sent = requests.length;
+
+    expect(await client.getSeriesEpisodes(5)).toEqual(first);
+    expect(requests).toHaveLength(sent);
+    // 0 stands for no absolute number.
+    expect(first.map((episode) => episode.absoluteNumber)).toEqual([1, null]);
+  });
+
   test("returns [] without credentials and never calls the network", async () => {
     const { client, requests } = clientWith(() => json({ status: "unreachable" }), {
       tvdbApiKey: "",

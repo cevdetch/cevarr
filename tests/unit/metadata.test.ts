@@ -385,7 +385,6 @@ describe("TMDB client", () => {
       {
         seasonNumber: 1,
         episodeNumber: 1,
-        absoluteNumber: null,
         title: "Winter Is Coming",
         airDate: "2011-04-17",
         runtime: 62,
@@ -395,7 +394,6 @@ describe("TMDB client", () => {
       {
         seasonNumber: 1,
         episodeNumber: 2,
-        absoluteNumber: null,
         title: "The Kingsroad",
         airDate: "2011-04-24",
         runtime: null,

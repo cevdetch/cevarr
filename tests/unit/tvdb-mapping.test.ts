@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { TvdbEpisode } from "../../src/core/metadata/tvdb";
 import type { EpisodeDetails } from "../../src/core/metadata/types";
-import { matchTvdbEpisodes, translateEpisode } from "../../src/core/metadata/mapping";
+import { absoluteNumbers, matchTvdbEpisodes, translateEpisode } from "../../src/core/metadata/mapping";
 import type { EpisodeRow } from "../../src/core/library/repository";
 
 function tmdbEpisode(options: {
@@ -12,7 +12,6 @@ function tmdbEpisode(options: {
   return {
     seasonNumber: options.season,
     episodeNumber: options.episode,
-    absoluteNumber: null,
     title: `S${options.season}E${options.episode}`,
     airDate: options.airDate,
     runtime: null,
@@ -124,6 +123,59 @@ describe("matchTvdbEpisodes", () => {
     const mapping = matchTvdbEpisodes(tmdb, tvdb);
     expect(mapping.get("1:1")?.id).toBe(601);
     expect(mapping.has("1:2")).toBe(false);
+  });
+});
+
+function regular(season: number, ...episodes: readonly number[]): EpisodeDetails[] {
+  return episodes.map((episode) => tmdbEpisode({ season, episode, airDate: null }));
+}
+
+describe("absoluteNumbers", () => {
+  test("counts on across seasons that are numbered from 1", () => {
+    const numbers = absoluteNumbers([...regular(2, 1, 2), ...regular(0, 1), ...regular(1, 1, 2, 3)], new Map());
+    expect([...numbers]).toEqual([
+      ["1:1", 1],
+      ["1:2", 2],
+      ["1:3", 3],
+      ["2:1", 4],
+      ["2:2", 5],
+    ]);
+  });
+
+  test("keeps the numbers of seasons that are numbered straight through", () => {
+    const numbers = absoluteNumbers([...regular(1, 1, 2, 3), ...regular(2, 4, 5)], new Map());
+    expect([...numbers]).toEqual([
+      ["1:1", 1],
+      ["1:2", 2],
+      ["1:3", 3],
+      ["2:4", 4],
+      ["2:5", 5],
+    ]);
+  });
+
+  test("a given number wins, and the episodes after it count on from there", () => {
+    const numbers = absoluteNumbers(
+      regular(1, 1, 2, 3, 4),
+      new Map([
+        ["1:1", 1],
+        ["1:2", 3],
+      ]),
+    );
+    expect([...numbers.values()]).toEqual([1, 3, 4, 5]);
+  });
+
+  test("never gives one number to two episodes", () => {
+    const numbers = absoluteNumbers(
+      regular(1, 1, 2, 3),
+      new Map([
+        ["1:1", 1],
+        ["1:3", 2],
+      ]),
+    );
+    expect([...numbers]).toEqual([
+      ["1:1", 1],
+      ["1:3", 2],
+    ]);
   });
 });
 

@@ -16,7 +16,7 @@ export { translateEpisode } from "../releases/matcher";
  * season 0 in the library.
  */
 
-function coordinateKey(season: number, episode: number): string {
+export function coordinateKey(season: number, episode: number): string {
   return `${season}:${episode}`;
 }
 
@@ -88,4 +88,34 @@ export function matchTvdbEpisodes(
   }
 
   return mapping;
+}
+
+/**
+ * The absolute number of each regular episode, by its "season:episode".
+ * `given` holds the numbers already known, by the same key. An episode
+ * without one takes the number after the episode before it, so with nothing
+ * given the episodes are counted in order. It gets none when that number
+ * belongs to another episode.
+ */
+export function absoluteNumbers(
+  episodes: readonly EpisodeDetails[],
+  given: ReadonlyMap<string, number>,
+): Map<string, number> {
+  const ordered = episodes
+    .filter((episode) => episode.seasonNumber > 0)
+    .toSorted((a, b) => a.seasonNumber - b.seasonNumber || a.episodeNumber - b.episodeNumber);
+  const taken = new Set(given.values());
+  const numbers = new Map<string, number>();
+  let last = 0;
+  for (const { seasonNumber, episodeNumber } of ordered) {
+    const key = coordinateKey(seasonNumber, episodeNumber);
+    const known = given.get(key);
+    if (known === undefined && taken.has(last + 1)) {
+      continue;
+    }
+    last = known ?? last + 1;
+    taken.add(last);
+    numbers.set(key, last);
+  }
+  return numbers;
 }

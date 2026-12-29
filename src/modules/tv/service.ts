@@ -1,7 +1,8 @@
 import type { LibraryModule } from "../../core/libraries";
 import type { TvDeps } from "../../core/modules";
-import { matchTvdbEpisodes, translateEpisode } from "../../core/metadata/mapping";
+import { absoluteNumbers, coordinateKey, matchTvdbEpisodes, translateEpisode } from "../../core/metadata/mapping";
 import { parseRelease } from "../../core/releases/parser";
+import type { TvdbEpisode } from "../../core/metadata/tvdb";
 import type { EpisodeDetails, ItemTitle } from "../../core/metadata/types";
 import { episodeState } from "../../core/releases/episode-state";
 import type { EpisodeState } from "../../core/releases/episode-state";
@@ -204,15 +205,45 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
   const mediaFiles = createMediaFilesRepository(db);
 
   /**
+   * TheTVDB's episodes by the "season:episode" of the TMDB episode they match,
+   * empty when it is not set up, does not know the series or does not answer.
+   * TMDB's external ids carry the TVDB series id.
+   */
+  async function tvdbOverlay(
+    providerId: string,
+    episodes: readonly EpisodeDetails[],
+  ): Promise<{ readonly tvdbId: number | null; readonly mapping: ReadonlyMap<string, TvdbEpisode> }> {
+    let tvdbId: number | null = null;
+    if (tvdb?.configured === true) {
+      try {
+        ({ tvdbId } = await metadata.getSeriesExternalIds(providerId));
+        if (tvdbId !== null) {
+          return { tvdbId, mapping: matchTvdbEpisodes(episodes, await tvdb.getSeriesEpisodes(tvdbId)) };
+        }
+      } catch (error) {
+        // The overlay only refines numbering; TMDB data stands without it.
+        context.logger.warn("tvdb overlay unavailable", {
+          providerId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    return { tvdbId, mapping: new Map() };
+  }
+
+  /**
    * Build the season/episode inputs for a series from TMDB, applying the
    * TVDB numbering overlay when a TVDB client is configured and TMDB knows
    * the series' TVDB id. Season 0 (specials) is skipped, as before.
    * Episodes stay monitored in an unmonitored season, which keeps them from
    * being searched, so that monitoring the season later is enough.
+   * `earlierNumbers` are absolute numbers TheTVDB gave before, by
+   * "season:episode"; they stand while it does not answer.
    */
   async function buildSeriesSeasons(
     providerId: string,
     seasonMonitored: ReadonlyMap<number, boolean> = new Map(),
+    earlierNumbers: ReadonlyMap<string, number> = new Map(),
   ): Promise<{
     readonly tvdbId: number | null;
     readonly seasons: {
@@ -247,26 +278,14 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
       activeSeasons.map((season) => fetchSeason(season.seasonNumber)),
     );
 
-    // Resolve the TVDB overlay: TMDB external ids carry the TVDB series id;
-    // when TVDB is configured, match its aired-order episodes onto TMDB's.
-    let tvdbId: number | null = null;
-    let tvdbMapping: ReadonlyMap<string, { id: number; seasonNumber: number; episodeNumber: number }> = new Map();
-    if (tvdb?.configured === true) {
-      try {
-        const { tvdbId: resolvedTvdbId } = await metadata.getSeriesExternalIds(providerId);
-        tvdbId = resolvedTvdbId;
-        if (tvdbId !== null) {
-          const tvdbEpisodes = await tvdb.getSeriesEpisodes(tvdbId);
-          tvdbMapping = matchTvdbEpisodes(episodesBySeason.flat(), tvdbEpisodes);
-        }
-      } catch (error) {
-        // The overlay only refines numbering; TMDB data stands without it.
-        context.logger.warn("tvdb overlay unavailable", {
-          providerId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
+    const { tvdbId, mapping: tvdbMapping } = await tvdbOverlay(providerId, episodesBySeason.flat());
+    const tvdbNumbers = new Map(
+      [...tvdbMapping].flatMap(([key, { absoluteNumber }]) =>
+        absoluteNumber === null ? [] : [[key, absoluteNumber] as const],
+      ),
+    );
+    const unanswered = tvdb?.configured === true && tvdbMapping.size === 0;
+    const absolute = absoluteNumbers(episodesBySeason.flat(), unanswered ? earlierNumbers : tvdbNumbers);
 
     const seasons = activeSeasons.map((season, index) => {
       const episodeDetails = episodesBySeason[index] ?? [];
@@ -277,10 +296,11 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
         posterPath: season.posterPath ?? "",
         monitored: seasonMonitored.get(season.seasonNumber) ?? true,
         episodes: episodeDetails.map((episode) => {
-          const mapped = tvdbMapping.get(`${episode.seasonNumber}:${episode.episodeNumber}`);
+          const key = coordinateKey(episode.seasonNumber, episode.episodeNumber);
+          const mapped = tvdbMapping.get(key);
           return {
             episodeNumber: episode.episodeNumber,
-            absoluteNumber: episode.absoluteNumber,
+            absoluteNumber: absolute.get(key) ?? null,
             title: episode.title,
             airDate: episode.airDate,
             runtime: episode.runtime,
@@ -611,6 +631,21 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
     return episode.seasonId;
   }
 
+  /** The stored absolute numbers of the episodes TheTVDB knows, by "season:episode". */
+  function storedTvdbNumbers(itemId: number): Map<string, number> {
+    const seasonNumbers = new Map(
+      library.findSeasonsBySeries(itemId).map((season) => [season.id, season.seasonNumber]),
+    );
+    return new Map(
+      library.findEpisodesBySeries(itemId).flatMap((episode) => {
+        const seasonNumber = seasonNumbers.get(episode.seasonId);
+        return seasonNumber === undefined || episode.tvdbEpisodeId === null || episode.absoluteNumber === null
+          ? []
+          : [[coordinateKey(seasonNumber, episode.episodeNumber), episode.absoluteNumber] as const];
+      }),
+    );
+  }
+
   async function refreshSeriesMetadata(itemId: number): Promise<void> {
     const item = findSeries(itemId);
     if (item === null) {
@@ -637,7 +672,7 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
 
     // Seasons + episodes (with the TVDB overlay when configured) come from
     // the shared builder so add and refresh store the same shape.
-    const { tvdbId, seasons } = await buildSeriesSeasons(item.providerId);
+    const { tvdbId, seasons } = await buildSeriesSeasons(item.providerId, undefined, storedTvdbNumbers(itemId));
 
     library.upsertSeries(itemId, {
       itemId,

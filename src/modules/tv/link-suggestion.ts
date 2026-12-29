@@ -63,5 +63,10 @@ export function suggestedEpisodes(input: SuggestionInput): readonly number[] {
 
   const dashed = ABSOLUTE_NUMBER.exec(stem)?.groups?.number;
   const absolute = dashed === undefined ? (named?.episodes ?? []) : [Number(dashed)];
-  return ids((episode) => episode.absoluteNumber !== null && absolute.includes(episode.absoluteNumber));
+  // Names that count straight through keep season 1 or give the real season; any other season is a different episode.
+  const seasonFits = (episode: EpisodeRow): boolean =>
+    dashed !== undefined || named?.season === 1 || seasonNumbers.get(episode.seasonId) === named?.season;
+  return ids(
+    (episode) => episode.absoluteNumber !== null && absolute.includes(episode.absoluteNumber) && seasonFits(episode),
+  );
 }

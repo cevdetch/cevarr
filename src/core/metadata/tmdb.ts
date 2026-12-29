@@ -147,8 +147,6 @@ function mapEpisode(episode: unknown, seasonNumber: number): EpisodeDetails {
   return {
     seasonNumber,
     episodeNumber: optionalNumber(item.episode_number) ?? 0,
-    // TMDB carries no absolute numbering; the TVDB overlay supplies it.
-    absoluteNumber: null,
     title: stringValue(item.name),
     airDate: optionalString(item.air_date),
     runtime: optionalNumber(item.runtime),
