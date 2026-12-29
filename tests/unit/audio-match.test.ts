@@ -115,6 +115,28 @@ describe("matching files to tracks", () => {
     expect(result.clear).toBe(true);
   });
 
+  test.each([
+    "Halo (2017 Remastered)",
+    "Halo [Remastered 2017]",
+    "Halo - 2017 Remaster",
+    "Halo (Digitally Remastered)",
+    "Halo (Explicit)",
+    "Halo [Explicit]",
+    "Halo (Bonus Track)",
+    "Halo (bonus)",
+  ])("a note about the release does not make another title: %s", (title) => {
+    const tracks = [track(4)];
+    expect(matchTracks([file("a.flac", { title, track: 4 }, 300_000)], tracks).clear).toBe(true);
+    expect(matchTracks([file(`04. Depeche Mode - ${title}.flac`, { track: 4 }, 300_000)], tracks).clear).toBe(true);
+  });
+
+  test.each(["Halo (Live)", "Halo (Goldfrapp Remix)", "Halo (Acoustic Version)", "Halo (Live) [2017 Remastered]"])(
+    "another recording keeps its own title: %s",
+    (title) => {
+      expect(matchTracks([file("a.flac", { title, track: 4 }, 300_000)], [track(4)]).clear).toBe(false);
+    },
+  );
+
   test("swapped numbers without titles are not clear", () => {
     const files = [file("a.flac", { track: 2 }, 210_000), file("b.flac", { track: 1 }, 240_000)];
     expect(matchTracks(files, album.slice(0, 2)).clear).toBe(false);
