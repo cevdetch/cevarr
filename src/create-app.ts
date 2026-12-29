@@ -34,7 +34,7 @@ import { createScheduler } from "./core/scheduler";
 import type { JobRegistry } from "./core/scheduler";
 import { indexersHealth, jobsCleanup, sessionsCleanup } from "./core/job-handlers";
 import { jackettSyncJob } from "./core/indexers/jackett-sync";
-import { LIBRARY_MODULES, libraryFor } from "./core/libraries";
+import { activeLibraries, LIBRARY_MODULES, libraryFor } from "./core/libraries";
 import { createCoverArt } from "./core/metadata/cover-art";
 import { createMusicBrainz } from "./core/music/client";
 import { bookSourceUserAgent, createBookSources } from "./core/books/client";
@@ -44,6 +44,7 @@ import { createBookImporter } from "./core/import/books/importer";
 import { createBooksRepository } from "./core/books/repository";
 import { createMusicRepository } from "./core/music/repository";
 import type { JobDefinition } from "./core/modules";
+import { goneFilesJob } from "./core/library/gone-files";
 import { createItemRefresh } from "./core/library/refresh-item";
 import { createScanners } from "./core/library/scan/scanner";
 import { createRestore } from "./core/restore";
@@ -355,7 +356,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   const mediaServers = mediaServersFor({ db, settings, logger, bus: eventBus, modules: activeIds }, config);
 
   const scheduler = createScheduler({ db, logger });
-  for (const job of [...registry.jobs, ...CORE_JOBS]) {
+  for (const job of [...registry.jobs, ...CORE_JOBS, goneFilesJob(activeLibraries(registry.modules))]) {
     scheduler.register(job);
   }
 

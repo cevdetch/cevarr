@@ -9,6 +9,8 @@ import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
 import type { ModuleManifest } from "../../core/modules";
+import { absentFolders } from "../../core/library/gone-files";
+import type { AbsentFolder } from "../../core/library/gone-files";
 import { withStatus } from "../../core/library/listing";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createWanted } from "../../core/releases/wanted";
@@ -51,6 +53,17 @@ function indexerMessage(indexer: IndexerRow): string {
   return indexer.consecutiveFailures > 1
     ? `Indexer ${indexer.name} has failed ${String(indexer.consecutiveFailures)} times in a row.`
     : `Indexer ${indexer.name} failed its last test.`;
+}
+
+function absentProblem({ path, files }: AbsentFolder): Problem {
+  const still = files === 1 ? "Its file is" : `Its ${String(files)} files are`;
+  return {
+    status: "failed",
+    label: "Not found",
+    message: `The files in ${path} cannot be found. Check that its disk is connected. ${still} still listed.`,
+    href: "/settings?section=root-folders",
+    action: "Open root folders",
+  };
 }
 
 /** What the last checks of the enabled indexers came to; unknown until one has run. */
@@ -309,6 +322,11 @@ export function dashboardPage(options: DashboardPageOptions): string {
       href: "/settings?section=indexers",
       action: "Open indexers",
     });
+  }
+  for (const folder of absentFolders(deps.db)) {
+    if (activeModules.includes(folder.module)) {
+      problems.push(absentProblem(folder));
+    }
   }
   const backupError = dailyBackupError(deps.db);
   if (backupError !== null) {
