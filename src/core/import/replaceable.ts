@@ -19,7 +19,7 @@ export function isPresent(fs: Pick<ImportFs, "stat">, file: string): boolean {
 
 /** What an import may overwrite or remove. */
 export interface ReplaceRule {
-  /** Whether the import covers every episode the file holds. */
+  /** Whether the file is of the same version and the import covers every episode it holds. */
   readonly mayReplace: (file: MediaFileRow) => boolean;
   /** Whether a file that must be kept is at the destination. */
   readonly isTaken: (destination: string, sourcePath: string) => boolean;
@@ -27,20 +27,31 @@ export interface ReplaceRule {
 
 export function replaceRule(context: {
   readonly itemId: number;
+  /** The version the import is for; files of any other stay. */
+  readonly versionId: number | null;
   readonly module: LibraryModule;
   readonly library: LibraryRepository;
   readonly mediaFiles: MediaFilesRepository;
   readonly placements: readonly Placement[];
   readonly exists: (file: string) => boolean;
 }): ReplaceRule {
-  const { itemId, module, library, mediaFiles, placements, exists } = context;
+  const { itemId, versionId, module, library, mediaFiles, placements, exists } = context;
   // An item wanted as a whole is replaced as a whole.
   if (libraryFor(module).wantedAs === "item") {
-    return { mayReplace: () => true, isTaken: () => false };
+    return {
+      mayReplace: (file) => file.versionId === versionId,
+      isTaken: (destination) => {
+        const row = mediaFiles.findMediaFileByPath(destination);
+        return row !== null && row.versionId !== versionId;
+      },
+    };
   }
   const series = loadSeries(library, itemId);
   const imported = new Set(placements.flatMap((placement) => placement.episodeIds));
   const mayReplace = (file: MediaFileRow): boolean => {
+    if (file.versionId !== versionId) {
+      return false;
+    }
     const held = fileEpisodes({ ...file, episodeIds: mediaFiles.findEpisodeIds(file.id) }, series);
     // A file that holds no known episode is never covered.
     return held.length > 0 && held.every((id) => imported.has(id));

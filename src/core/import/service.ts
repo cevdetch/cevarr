@@ -2,6 +2,7 @@
 import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../core-settings";
 import type { ItemRow, LibraryRepository } from "../library/repository";
+import { createVersionsRepository } from "../library/versions";
 import type { ParsedRelease } from "../releases/types";
 import { countedIn } from "../releases/numbered-episodes";
 import { parseRelease } from "../releases/parser";
@@ -298,6 +299,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
     readonly mode: ImportMode;
   }): PlacementPlan {
     const { item, module, download, sourcePath, rootFolder, template, mode } = input;
+    const { versionId } = download;
     const candidates = readVideoFiles(sourcePath, item.title);
     if (candidates.length === 0) {
       throw new Error(`No importable video files found in ${sourcePath}`);
@@ -322,6 +324,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       mode,
       template,
       releaseTitle: download.releaseTitle,
+      version: versionId === null ? null : (createVersionsRepository(db).byId(versionId)?.name ?? null),
       exists: (destination) => isPresent(fs, destination),
     });
   }
@@ -437,6 +440,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
     const mediaFiles = createMediaFilesRepository(db);
     const rule = replaceRule({
       itemId: item.id,
+      versionId: download.versionId,
       module,
       library,
       mediaFiles,
@@ -453,6 +457,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       module,
       mode: importSettings.mode,
       downloadId,
+      versionId: download.versionId,
       releaseTitle: download.releaseTitle,
       episodeId: download.episodeId ?? null,
       settings: { template },

@@ -89,6 +89,8 @@ export interface DownloadRow {
   readonly savePath: string;
   /** The admin took this release knowing that a file on disk is better. */
   readonly replaceBetter: boolean;
+  /** Null for the item's own version. */
+  readonly versionId: number | null;
 }
 
 export interface CreateDownloadInput {
@@ -104,6 +106,7 @@ export interface CreateDownloadInput {
   /** Where the torrent's files live on the download client (remote path). */
   readonly savePath?: string;
   readonly replaceBetter?: boolean;
+  readonly versionId?: number | null;
 }
 
 export interface HistoryRow {

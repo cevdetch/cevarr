@@ -104,6 +104,7 @@ function mapDownloadRow(row: DownloadDbRow): DownloadRow {
     importedAt: row.imported_at ?? null,
     savePath: row.save_path ?? "",
     replaceBetter: row.replace_better !== 0,
+    versionId: row.version_id,
   };
 }
 
@@ -126,6 +127,7 @@ interface DownloadDbRow {
   readonly imported_at: string | null;
   readonly save_path: string;
   readonly replace_better: number;
+  readonly version_id: number | null;
   readonly updated_at: string;
 }
 
@@ -326,8 +328,8 @@ export function createDownloadRepository(db: Database): DownloadRepository {
       const result = db
         .prepare(
           // The indexer may have been removed since the release was found.
-          `INSERT INTO downloads (item_id, episode_id, indexer_id, download_client_id, release_title, client_id, category, status, size, progress, error, grabbed_at, save_path, updated_at, replace_better)
-           VALUES (?, ?, (SELECT id FROM indexers WHERE id = ?), ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?)`,
+          `INSERT INTO downloads (item_id, episode_id, indexer_id, download_client_id, release_title, client_id, category, status, size, progress, error, grabbed_at, save_path, updated_at, replace_better, version_id)
+           VALUES (?, ?, (SELECT id FROM indexers WHERE id = ?), ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?)`,
         )
         .run(
           input.itemId ?? null,
@@ -343,6 +345,7 @@ export function createDownloadRepository(db: Database): DownloadRepository {
           input.savePath ?? "",
           now,
           input.replaceBetter === true ? 1 : 0,
+          input.versionId ?? null,
         );
       const row = this.findDownload(Number(result.lastInsertRowid));
       if (row === null) {

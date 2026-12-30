@@ -12,6 +12,8 @@ export interface MediaFileRow {
   readonly language: string | null;
   readonly releaseGroup: string | null;
   readonly sourceDownloadId: number | null;
+  /** Null for the item's own version. */
+  readonly versionId: number | null;
   readonly importedAt: string;
   /** Set by hand: only the links say which episodes it holds, never its name. */
   readonly episodesByHand: boolean;
