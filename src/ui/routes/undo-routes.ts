@@ -11,6 +11,7 @@ import { undoRefusal } from "../../core/downloads/undo-rule";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createLibraryRepository } from "../../core/library/repository";
+import { createVersionsRepository } from "../../core/library/versions";
 import { createReleasesRepository } from "../../core/releases";
 import { restoreRows } from "../../core/removed-rows";
 import { registerSnapshot, takeSnapshot } from "../../core/undo";
@@ -200,6 +201,27 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
           message: `Restored "${snapshot.title}".`,
         });
       }
+      case "version": {
+        const result = restoreRows(deps.db, snapshot.removed);
+        const { basePath, noun } = libraryFor(snapshot.module);
+        if ("refused" in result) {
+          return errorPage(
+            deps,
+            "Undo unavailable",
+            result.refused === "taken"
+              ? `"${snapshot.title}" cannot come back, because a version with this name was added meanwhile.`
+              : `"${snapshot.title}" cannot come back, because the ${noun} was removed as well.`,
+            result.refused === "taken" ? 409 : 410,
+            { href: basePath, label: "Open the library" },
+          );
+        }
+        const itemId = createVersionsRepository(deps.db).byId(result.id)?.itemId ?? null;
+        recordUndone(deps.db, { what: "the removal of the version", title: snapshot.title, itemId });
+        return redirectWithFlash(itemId === null ? basePath : itemPath(snapshot.module, itemId), {
+          type: "success",
+          message: `Restored "${snapshot.title}".`,
+        });
+      }
       case "indexer": {
         const result = restoreRows(deps.db, snapshot.removed);
         if ("refused" in result) {
@@ -284,6 +306,7 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
       }
       case "monitor": {
         const library = createLibraryRepository(deps.db);
+        const versions = createVersionsRepository(deps.db);
         deps.db.transaction(() => {
           for (const [itemId, monitored] of snapshot.previous) {
             library.updateItemMonitor(itemId, monitored);
@@ -291,8 +314,11 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
           for (const episodeId of snapshot.episodes ?? []) {
             library.updateEpisodeMonitor(episodeId, true);
           }
+          for (const [versionId, monitored] of snapshot.versions ?? []) {
+            versions.update(versionId, { monitor: monitored });
+          }
         })();
-        recordUndone(deps.db, monitorUndone(library, snapshot));
+        recordUndone(deps.db, monitorUndone(deps.db, snapshot));
         const path = snapshot.module === "both" ? "/" : libraryFor(snapshot.module).basePath;
         return redirectWithFlash(snapshot.backHref ?? path, {
           type: "success",

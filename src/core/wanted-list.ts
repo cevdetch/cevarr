@@ -1,6 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { isLibraryModule } from "./libraries";
 import type { LibraryModule } from "./libraries";
+import { createVersionsRepository } from "./library/versions";
+import type { ItemVersion } from "./library/versions";
 import { VARIOUS_ARTISTS_ID, yearOf } from "./music/repository";
 import { episodeWords } from "./releases/episode-words";
 import { videoQuery } from "./releases/matching";
@@ -27,6 +29,8 @@ export interface WantedEntry {
   readonly sortTitle: string;
   /** Null for a movie or album. */
   readonly episode: EpisodePlace | null;
+  /** The further version it is wanted for; null for the title's own. */
+  readonly version: Pick<ItemVersion, "id" | "name"> | null;
   /** Air or release date; empty when none is known. */
   readonly date: string;
   /** The words a manual search starts with. */
@@ -68,7 +72,7 @@ function searchWords(item: ItemName, episode: EpisodePlace | null): string {
 export function wantedEntries(
   { db, settings }: { readonly db: Database; readonly settings: SettingsService },
   modules: readonly LibraryModule[],
-  targets: readonly Pick<MissingTarget, "itemId" | "episodeId">[] = createWanted({ db, settings }).missing(),
+  targets: readonly MissingTarget[] = createWanted({ db, settings }).missing(),
 ): readonly WantedEntry[] {
   const itemIds = JSON.stringify(targets.map((target) => target.itemId));
   const episodeIds = JSON.stringify(targets.flatMap(({ episodeId }) => episodeId ?? []));
@@ -99,7 +103,12 @@ export function wantedEntries(
       .all(episodeIds)
       .map((episode) => [episode.id, episode]),
   );
-  return targets.flatMap(({ itemId, episodeId }): readonly WantedEntry[] => {
+  const versions = new Map(
+    createVersionsRepository(db)
+      .ofItems([...items.keys()])
+      .map(({ id, name }) => [id, { id, name }]),
+  );
+  return targets.flatMap(({ itemId, episodeId, versionId }): readonly WantedEntry[] => {
     const item = items.get(itemId);
     const episode = episodeId === null ? null : episodes.get(episodeId);
     if (item === undefined || episode === undefined) {
@@ -111,7 +120,8 @@ export function wantedEntries(
     }
     const date = episode === null ? item.releaseDate : episode.airDate;
     const query = searchWords(item, episode);
-    return [{ itemId, module, title, sortTitle, episode, date: date ?? "", query }];
+    const version = versionId === null ? null : (versions.get(versionId) ?? null);
+    return [{ itemId, module, title, sortTitle, episode, version, date: date ?? "", query }];
   });
 }
 

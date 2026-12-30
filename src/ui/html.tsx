@@ -106,18 +106,22 @@ export function episodeCode(seasonNumber: number, episodeNumber: number): string
   return `S${two(seasonNumber)}E${two(episodeNumber)}`;
 }
 
-/** The series page with the season open, at the episode. */
-/** The manual search page of an item, or of one season or episode, with its words. */
+/** The manual search page of an item, or of one season, episode or version, with its words. */
 export function manualSearchHref(
   itemHref: string,
   query: string,
-  part?: readonly ["episode" | "season", number],
+  ...parts: readonly (readonly ["episode" | "season" | "version", number] | undefined)[]
 ): string {
-  const params = new URLSearchParams(part === undefined ? [] : [[part[0], String(part[1])]]);
+  const named = parts.filter((part) => part !== undefined);
+  const params = new URLSearchParams();
+  for (const [field, id] of named) {
+    params.append(field, String(id));
+  }
   params.append("query", query);
   return `${itemHref}/search?${params.toString()}`;
 }
 
+/** The series page with the season open, at the episode. */
 export function episodeHref(seriesHref: string, seasonId: number, episodeId: number): string {
   return `${seriesHref}?season=${String(seasonId)}#episode-${String(episodeId)}`;
 }

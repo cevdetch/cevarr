@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import { createLibraryRepository } from "../../core/library/repository";
-import type { LibraryRepository } from "../../core/library/repository";
+import { createVersionsRepository } from "../../core/library/versions";
 import type { UndoMonitorPayload } from "../../core/undo";
 
 export interface Undone {
@@ -34,21 +34,33 @@ function counted(count: number, noun: string): string {
 }
 
 /** A monitoring change, naming the movie or series when it was the only one. */
-export function monitorUndone(library: LibraryRepository, snapshot: UndoMonitorPayload): Undone {
+export function monitorUndone(db: Database, snapshot: UndoMonitorPayload): Undone {
+  const library = createLibraryRepository(db);
+  const repository = createVersionsRepository(db);
+  const versions = [...(snapshot.versions ?? new Map<number, boolean>()).keys()];
   const items = [...snapshot.previous.keys()];
   const episodes = snapshot.episodes ?? [];
   const places = library.findEpisodePlaces(episodes);
-  const owners = new Set([...items, ...[...places.values()].map((place) => place.itemId)]);
+  const owners = new Set([
+    ...items,
+    ...[...places.values()].map((place) => place.itemId),
+    ...versions.flatMap((id) => repository.byId(id)?.itemId ?? []),
+  ]);
   const [itemId] = owners;
   if (owners.size !== 1 || itemId === undefined) {
     const changed = [
       items.length === 0 ? "" : counted(items.length, "item"),
       episodes.length === 0 ? "" : counted(episodes.length, "episode"),
+      versions.length === 0 ? "" : counted(versions.length, "version"),
     ].filter((part) => part !== "");
     return { what: `a monitoring change for ${changed.join(" and ")}` };
   }
   const [episodeId] = episodes;
-  const of = episodes.length === 0 ? "" : ` ${counted(episodes.length, "episode")} of`;
+  const parts = [
+    ...(episodes.length === 0 ? [] : [counted(episodes.length, "episode")]),
+    ...(versions.length === 0 ? [] : [counted(versions.length, "version")]),
+  ];
+  const of = parts.length === 0 ? "" : ` ${parts.join(" and ")} of`;
   return {
     what: `a monitoring change for${of}`,
     title: library.findItemById(itemId)?.title,

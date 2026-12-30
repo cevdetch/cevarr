@@ -16,6 +16,7 @@ import type { Crumb } from "./layout";
 import { releaseFactFields } from "./release-facts";
 import { holdsSeries, itemPath, libraryFor } from "../core/libraries";
 import type { LibraryModule } from "../core/libraries";
+import type { ItemVersion } from "../core/library/versions";
 import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "./client-notice";
 import { NO_CLIENT, noClientReason } from "../core/downloads/types";
 import type { DownloadClientRow } from "../core/downloads/types";
@@ -180,6 +181,8 @@ export interface LibraryListPageItem {
   readonly monitor: boolean;
   readonly quality: string | null;
   readonly mediaFileId: number | null;
+  /** Names of its further versions. */
+  readonly versions?: readonly string[];
   /** Wanted episodes, shown beside the status; series only. */
   readonly missing?: number;
   /** A failed download is still the latest word on it. */
@@ -435,7 +438,12 @@ export function libraryListPage(options: LibraryListPageOptions): string {
               </a>
             ) : undefined}
           </td>
-          <td>{escapeHtml(item.quality ?? "—")}</td>
+          <td>
+            {escapeHtml(item.quality ?? "—")}
+            {item.versions === undefined || item.versions.length === 0 ? undefined : (
+              <span class="table__sub">+ {escapeHtml(item.versions.join(", "))}</span>
+            )}
+          </td>
           <td class="table__num table__actions">
             <a href={itemPath(module, item.id)} class="button button--small">
               Open
@@ -756,6 +764,46 @@ export interface SearchScope {
   readonly season: Crumb;
 }
 
+/** A further version of an item. */
+type NamedVersion = Pick<ItemVersion, "id" | "name">;
+
+interface FormPart {
+  readonly scope?: SearchScope | undefined;
+  /** Null or absent for the item's own version. */
+  readonly version?: NamedVersion | null | undefined;
+}
+
+/** The fields that carry the part of an item a search is for. */
+export function partFields({ scope, version }: FormPart): [string, string][] {
+  return [
+    ...(scope === undefined ? [] : [[scope.field, String(scope.id)] satisfies [string, string]]),
+    ...(version === undefined || version === null ? [] : [["version", String(version.id)] satisfies [string, string]]),
+  ];
+}
+
+/** Names that part above a form. */
+export function partLines({ scope, version }: FormPart): string {
+  const lines = [
+    ...(scope === undefined ? [] : [scope.label]),
+    ...(version === undefined || version === null ? [] : [`Version: ${version.name}`]),
+  ];
+  return lines
+    .map((line) =>
+      asString(
+        <p class="mt-4">
+          <strong>{escapeHtml(line)}</strong>
+        </p>,
+      ),
+    )
+    .join("");
+}
+
+function hiddenFields(fields: readonly (readonly [string, string])[]): string {
+  return fields
+    .map(([name, value]) => asString(<input name={name} value={escapeHtml(value)} type="hidden" />))
+    .join("");
+}
+
 export interface LibraryManualSearchPageOptions {
   readonly module: LibraryModule;
   readonly itemId: number;
@@ -821,6 +869,7 @@ export interface LibraryManualSearchPageOptions {
   /** What the item's files are now, in a sentence. */
   readonly onDisk: string;
   readonly scope?: SearchScope;
+  readonly version?: NamedVersion | null;
 }
 
 const SORT_CHOICES: readonly (readonly [string, string])[] = [
@@ -1102,24 +1151,22 @@ function languageLine(language: string | null, maybe: readonly string[]): string
 }
 
 /** What a release form carries back to the server, every value escaped. */
-export function releaseFields(release: {
-  readonly itemId: number;
-  readonly title: string;
-  readonly link: string | null;
-  readonly indexerId?: number | null;
-  readonly scope?: SearchScope | undefined;
-}): string {
-  const { itemId, title, link, indexerId, scope } = release;
-  const fields = [
+export function releaseFields(
+  release: FormPart & {
+    readonly itemId: number;
+    readonly title: string;
+    readonly link: string | null;
+    readonly indexerId?: number | null;
+  },
+): string {
+  const { itemId, title, link, indexerId } = release;
+  return hiddenFields([
     ["itemId", String(itemId)],
-    ...(scope === undefined ? [] : [[scope.field, String(scope.id)]]),
+    ...partFields(release),
     ["title", title],
     ["link", link ?? ""],
     ["indexerId", indexerId === undefined || indexerId === null ? "" : String(indexerId)],
-  ];
-  return fields
-    .map(([name = "", value = ""]) => asString(<input name={name} value={escapeHtml(value)} type="hidden" />))
-    .join("");
+  ]);
 }
 
 /** Carries the wanted list to come back to. */
@@ -1131,7 +1178,7 @@ export function returnField(back: string | null | undefined): string {
 
 /** Grab for an accepted release; for a rejected one, grab anyway where that is possible. */
 function releaseAction(
-  { module, itemId, scope, query, clients, wantedBack }: LibraryManualSearchPageOptions,
+  { module, itemId, scope, version, query, clients, wantedBack }: LibraryManualSearchPageOptions,
   release: LibraryManualSearchPageOptions["results"][number],
 ): string {
   const { accepted, override } = release;
@@ -1157,7 +1204,7 @@ function releaseAction(
       method="post"
       action={direct ? `${libraryFor(module).basePath}/grab` : `${libraryFor(module).basePath}/grab/anyway`}
     >
-      {releaseFields({ ...release, itemId, scope })}
+      {releaseFields({ ...release, itemId, scope, version })}
       {releaseFactFields(release)}
       {returnField(wantedBack)}
       <input name="query" value={escapeHtml(query ?? "")} type="hidden" />
@@ -1169,7 +1216,7 @@ function releaseAction(
 }
 
 export function libraryManualSearchPage(options: LibraryManualSearchPageOptions): string {
-  const { module, itemId, itemTitle, query, suggestion, results, error, scope } = options;
+  const { module, itemId, itemTitle, query, suggestion, results, error } = options;
   const { searchedAt, failed } = options;
   const failedAt = results.findIndex(({ title, link }) => failed?.title === title && failed.link === (link ?? ""));
 
@@ -1242,18 +1289,14 @@ export function libraryManualSearchPage(options: LibraryManualSearchPageOptions)
           {escapeHtml(error)}
         </p>
       )}
-      {scope === undefined ? undefined : (
-        <p class="mt-4">
-          <strong>{escapeHtml(scope.label)}</strong>
-        </p>
-      )}
+      {partLines(options)}
       <form
         method="get"
         action={`${itemPath(module, itemId)}/search`}
         class="form form--wide release-search mt-4"
         role="search"
       >
-        {scope === undefined ? undefined : <input name={scope.field} value={String(scope.id)} type="hidden" />}
+        {hiddenFields(partFields(options))}
         {returnField(options.wantedBack)}
         <div class="form__field">
           <label class="form__label" for="query">

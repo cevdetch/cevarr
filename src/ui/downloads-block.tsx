@@ -31,16 +31,23 @@ function progressBar({ status, progress, releaseTitle }: ItemDownload, lastKnown
   );
 }
 
-function entry(download: ItemDownload, states: ClientStates): string {
+type VersionNames = ReadonlyMap<number | null, string>;
+
+function entry(
+  download: ItemDownload,
+  { versionNames, ...states }: ClientStates & { readonly versionNames: VersionNames | undefined },
+): string {
   const lastKnown = isLastKnown(download, states);
   const { id, status, releaseTitle, error } = download;
   const scope = scopeWords(download.scope);
+  const version = versionNames?.get(download.versionId);
   return asString(
     <li class="downloads__item">
       <p class="release-name">{escapeHtml(releaseTitle)}</p>
       <p class="downloads__state">
         {badge(status, status === "completed" ? "waiting for import" : undefined)}
         {scope === null ? undefined : <span class="table__mono">{escapeHtml(scope)}</span>}
+        {version === undefined ? undefined : <span>{escapeHtml(version)}</span>}
         <a
           class="button button--small downloads__link"
           href={`/queue#download-${String(id)}`}
@@ -59,12 +66,14 @@ function entry(download: ItemDownload, states: ClientStates): string {
 export interface DownloadsBlockOptions extends ClientStates {
   readonly timezone: string;
   readonly limit?: number;
+  /** What to call the version each download is for, for an item with several. */
+  readonly versionNames?: VersionNames;
 }
 
 /** What an item's downloads are doing; nothing when there is nothing to say. */
 export function downloadsBlock(
   downloads: readonly ItemDownload[],
-  { clients, silent, timezone, limit = Number.POSITIVE_INFINITY }: DownloadsBlockOptions,
+  { clients, silent, timezone, limit = Number.POSITIVE_INFINITY, versionNames }: DownloadsBlockOptions,
 ): string {
   if (downloads.length === 0) {
     return "";
@@ -75,7 +84,9 @@ export function downloadsBlock(
       {silentClientNotice(holding, timezone)}
       <article class="card">
         {librarySectionHead("Downloads", countOf(downloads.length, "download"))}
-        <ul class="downloads">{downloads.slice(0, limit).map((download) => entry(download, { clients, silent }))}</ul>
+        <ul class="downloads">
+          {downloads.slice(0, limit).map((download) => entry(download, { clients, silent, versionNames }))}
+        </ul>
         {downloads.length > limit ? (
           <a class="button button--small downloads__all" href="/queue">
             Show all in queue
