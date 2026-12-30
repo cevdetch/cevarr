@@ -7,11 +7,8 @@ import { todayFor } from "../day";
 import { isLibraryModule, libraryFor } from "../libraries";
 import type { LibraryModule } from "../libraries";
 import type { ItemRow, LibraryRepository } from "../library/repository";
-import { createVersionsRepository } from "../library/versions";
-import { contentsOf } from "../releases/grab-decision";
-import { defaultProfileFor } from "../releases/quality";
-import { createReleasesRepository } from "../releases/repository";
-import type { QualityProfile } from "../releases/types";
+import { contentsOf } from "../releases/release-contents";
+import { versionProfile } from "../releases/version-choice";
 import { createWanted, isWorse, loadSeries, lossOf } from "../releases/wanted";
 import type { ComparedFile, Loss } from "../releases/wanted";
 import type { SettingsService } from "../settings";
@@ -71,19 +68,6 @@ export function leftOutSentence(leftOut: number, sourcePath: string): string {
   return ` ${what} still in ${sourcePath}.`;
 }
 
-/** The profile that judges one version of an item. */
-function profileFor(
-  { db, item, module }: { readonly db: Database; readonly item: ItemRow; readonly module: LibraryModule },
-  versionId: number | null,
-): QualityProfile {
-  const releases = createReleasesRepository(db);
-  if (versionId === null) {
-    return releases.findItemQualityProfile(item.id) ?? defaultProfileFor(module);
-  }
-  const profileId = createVersionsRepository(db).byId(versionId)?.qualityProfileId ?? null;
-  return (profileId === null ? null : releases.findQualityProfile(profileId)) ?? defaultProfileFor(module);
-}
-
 function onDisk(downloads: Pick<DownloadRepository, "findDownload">, file: MediaFileRow): ComparedFile {
   return {
     quality: file.quality,
@@ -116,7 +100,7 @@ export async function worsePlacements(
   if (present().length === 0) {
     return new Map();
   }
-  const profile = profileFor(context, download.versionId);
+  const profile = versionProfile(db, { id: item.id, module }, download.versionId);
   const hears = profile.languages.length > 0;
   if (hears) {
     await readFileLanguages(db, item.id);
@@ -175,7 +159,7 @@ export async function worsePlacements(
 }
 
 /**
- * The file on disk a release would be worse than, or null when importing it
+ * The file on disk a release for a version would be worse than, or null when importing it
  * would bring something. A pack is only worse when nothing in it would be taken.
  */
 export function betterFileOnDisk(
@@ -186,7 +170,7 @@ export function betterFileOnDisk(
     readonly settings: SettingsService;
   },
   item: ItemRow,
-  releaseTitle: string,
+  { title: releaseTitle, versionId = null }: { readonly title: string; readonly versionId?: number | null },
 ): MediaFileRow | null {
   const { db, downloads, library, settings } = context;
   const { module } = item;
@@ -194,11 +178,13 @@ export function betterFileOnDisk(
     return null;
   }
   const mediaFiles = createMediaFilesRepository(db);
-  const files = mediaFiles.findMediaFilesByItem(item.id).filter((file) => existsSync(file.path));
+  const files = mediaFiles
+    .findMediaFilesByItem(item.id)
+    .filter((file) => file.versionId === versionId && existsSync(file.path));
   if (files.length === 0) {
     return null;
   }
-  const profile = profileFor({ db, item, module }, null);
+  const profile = versionProfile(db, { id: item.id, module }, versionId);
   const release: ComparedFile = {
     quality: null,
     relativePath: path.basename(releaseTitle),
@@ -216,7 +202,7 @@ export function betterFileOnDisk(
   }
 
   const today = todayFor(settings, new Date());
-  const states = createWanted({ db, settings }).releaseStates([item.id], today).episodes;
+  const states = createWanted({ db, settings }).releaseStates([item.id], today, versionId).episodes;
   const held = contentsOf(loadSeries(library, item.id), releaseTitle)
     .map((episode) => episode.id)
     .filter((id) => states.get(id) !== "upcoming");

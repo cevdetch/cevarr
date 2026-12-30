@@ -77,6 +77,21 @@ function tally(ranked: readonly RankedRelease[], held: GrabPlan["held"], release
   };
 }
 
+/**
+ * The releases of a search as the versions it was for see them: one that any of
+ * them accepts counts as accepted.
+ */
+export function rankedFor(
+  { grabDecision }: Pick<ModuleContext, "grabDecision">,
+  { itemId, targets }: Pick<SearchRun, "itemId" | "targets">,
+  found: readonly Release[],
+): readonly RankedRelease[] {
+  const versionIds = new Set(targets.map(({ versionId }) => versionId));
+  const [first = [], ...others] = [...versionIds].map((versionId) => grabDecision.rank(itemId, found, { versionId }));
+  const accepted = new Map(others.flat().flatMap((entry) => (entry.accepted ? [[entry.release, entry] as const] : [])));
+  return first.map((entry) => (entry.accepted ? entry : (accepted.get(entry.release) ?? entry)));
+}
+
 function save(context: RecordContext, run: SearchRun): void {
   const { db } = context;
   const failedIndexers = [...run.failedIndexers];
@@ -109,7 +124,7 @@ function save(context: RecordContext, run: SearchRun): void {
       rows.push({ episodeId, releases });
     }
   }
-  const ranked = context.grabDecision.rank(run.itemId, unique);
+  const ranked = rankedFor(context, run, unique);
   db.transaction((): void => {
     for (const { episodeId, releases } of rows) {
       const counts = tally(ranked, run.held, releases);

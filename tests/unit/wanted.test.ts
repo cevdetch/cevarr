@@ -230,7 +230,7 @@ describe("a series", () => {
     addFile(id, "Show - S01E01.mkv", first);
 
     expect(statusOf(id)).toBe("wanted");
-    expect(wantedFor(db).missing("tv")).toEqual([{ itemId: id, episodeId: second }]);
+    expect(wantedFor(db).missing("tv")).toEqual([{ itemId: id, episodeId: second, versionId: null }]);
 
     library.updateEpisodeMonitor(second, false);
     expect(statusOf(id)).toBe("available");
@@ -314,10 +314,10 @@ test("one library's missing leaves the others out", () => {
   const movie = addMovie("Film");
   const { id, episodeIds } = addSeries(library, "Show", [AIRED]);
 
-  expect(wantedFor(db).missing("movies")).toEqual([{ itemId: movie, episodeId: null }]);
+  expect(wantedFor(db).missing("movies")).toEqual([{ itemId: movie, episodeId: null, versionId: null }]);
   expect(wantedFor(db).missing()).toEqual([
-    { itemId: movie, episodeId: null },
-    { itemId: id, episodeId: episodeIds[0] ?? 0 },
+    { itemId: movie, episodeId: null, versionId: null },
+    { itemId: id, episodeId: episodeIds[0] ?? 0, versionId: null },
   ]);
 });
 

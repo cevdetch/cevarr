@@ -7,6 +7,7 @@ import type { DownloadRepository, DownloadRow } from "../downloads/types";
 import type { MediaFileRow } from "../import/types";
 import { isLibraryModule, LIBRARY_MODULES, libraryFor } from "../libraries";
 import type { LibraryModule } from "../libraries";
+import { createVersionsRepository } from "../library/versions";
 import type { EpisodeRow, ItemRow, LibraryRepository } from "../library/repository";
 import type { Logger } from "../logging";
 import type { SettingsService } from "../settings";
@@ -15,10 +16,10 @@ import { countedIn, countedSeries, findNumbered, numberedEpisodes } from "./numb
 import type { NumberedEpisode, NumberedSeries } from "./numbered-episodes";
 import { qualityOf } from "./parser";
 import { isUnstated } from "./video-file";
-import { absoluteRank, defaultProfileFor, findQuality, resolutionRank } from "./quality";
-import { createReleasesRepository } from "./repository";
+import { absoluteRank, findQuality, resolutionRank } from "./quality";
 import { parseQualityFor, parseReleaseFor, rulesFor } from "./rules";
 import type { Quality, QualityProfile, RankedRelease } from "./types";
+import { versionProfile } from "./version-choice";
 
 /**
  * Wanted: monitored and missing. Missing: aired or released, and without a
@@ -47,6 +48,8 @@ export interface StoppedSeries {
 export interface MissingTarget {
   readonly itemId: number;
   readonly episodeId: number | null;
+  /** The version of the item it is wanted for; null for the item's own. */
+  readonly versionId: number | null;
 }
 
 export interface WantedOverview {
@@ -331,8 +334,11 @@ export interface Wanted {
   readonly standings: (itemIds: readonly number[]) => ReadonlyMap<number, ItemStanding>;
   /** What these libraries are missing and which series are stopped, read once for a page. */
   readonly overview: (modules: readonly LibraryModule[]) => WantedOverview;
-  /** State of every episode and whole item, monitored or not, as of the given day. */
-  readonly releaseStates: (itemIds: readonly number[], today: string) => ReleaseStates;
+  /**
+   * State of every episode and whole item, monitored or not, as of the given day:
+   * that of the items' own version, or of the one asked for.
+   */
+  readonly releaseStates: (itemIds: readonly number[], today: string, versionId?: number | null) => ReleaseStates;
   /** Which files each episode of a series has. */
   readonly seriesFiles: (itemId: number) => SeriesFiles;
   /**
@@ -351,7 +357,10 @@ export interface Series extends NumberedSeries<Episode> {
   readonly monitoredSeasons: ReadonlySet<number>;
 }
 
-interface LibraryFile extends Pick<MediaFileRow, "id" | "relativePath" | "quality" | "language" | "sourceDownloadId"> {
+interface LibraryFile extends Pick<
+  MediaFileRow,
+  "id" | "relativePath" | "quality" | "language" | "sourceDownloadId" | "versionId"
+> {
   readonly episodeIds: readonly number[];
   /** Set by hand: the name adds nothing to the links. */
   readonly episodesByHand: boolean;
@@ -359,11 +368,13 @@ interface LibraryFile extends Pick<MediaFileRow, "id" | "relativePath" | "qualit
 
 type NamedFile = Pick<LibraryFile, "relativePath" | "episodeIds" | "episodesByHand">;
 
-type InFlight = Pick<DownloadRow, "episodeId" | "releaseTitle">;
+type InFlight = Pick<DownloadRow, "episodeId" | "releaseTitle" | "versionId">;
 
-/** An item with everything the rule looks at. */
-interface LoadedItem {
+/** One version of an item with everything the rule looks at. */
+interface LoadedVersion {
   readonly id: number;
+  /** Null for the item's own version. */
+  readonly versionId: number | null;
   readonly module: LibraryModule;
   readonly monitor: boolean;
   readonly originalLanguage: string | null;
@@ -374,6 +385,15 @@ interface LoadedItem {
   /** Files of a series set to hold no episode; they count for nothing. */
   readonly aside: readonly LibraryFile[];
   readonly inFlight: readonly InFlight[];
+}
+
+/** The item's own version, with the further ones beside it. */
+interface LoadedItem extends LoadedVersion {
+  readonly versions: readonly LoadedVersion[];
+}
+
+function everyVersion(item: LoadedItem): readonly LoadedVersion[] {
+  return [item, ...item.versions];
 }
 
 /** Whether the item is of the type its library holds. */
@@ -488,7 +508,7 @@ function coveredEpisodes(rows: readonly InFlight[], series: Series): ReadonlySet
   return covered;
 }
 
-/** Whether another download in flight is for the same movie or episodes. */
+/** Whether another download in flight is for the same movie or episodes, in the same version. */
 export function hasOtherDownloadInFlight(
   context: { readonly library: LibraryRepository; readonly downloads: DownloadRepository },
   download: DownloadRow,
@@ -500,7 +520,9 @@ export function hasOtherDownloadInFlight(
   }
   const others = downloads
     .listDownloadsByItem(itemId)
-    .filter((row) => row.id !== download.id && IN_FLIGHT_STATUSES.has(row.status));
+    .filter(
+      (row) => row.id !== download.id && row.versionId === download.versionId && IN_FLIGHT_STATUSES.has(row.status),
+    );
   if (others.length === 0) {
     return false;
   }
@@ -586,11 +608,11 @@ const NOTHING: Standing = {
 };
 
 /** Whether it comes out after the given day; an unknown date does not count. */
-function comesLater({ releaseDate }: LoadedItem, today: string): boolean {
+function comesLater({ releaseDate }: LoadedVersion, today: string): boolean {
   return releaseDate > today.slice(0, releaseDate.length);
 }
 
-function standingOfWhole(item: LoadedItem, today: string): Standing {
+function standingOfWhole(item: LoadedVersion, today: string): Standing {
   const { files, inFlight, monitor, module } = item;
   if (inFlight.length > 0) {
     return { ...NOTHING, arriving: files.length === 0 };
@@ -605,11 +627,11 @@ function standingOfWhole(item: LoadedItem, today: string): Standing {
 }
 
 /** Whether the series, the season and the episode are all monitored. */
-function isWatched(item: LoadedItem, series: Series, episode: Episode): boolean {
+function isWatched(item: LoadedVersion, series: Series, episode: Episode): boolean {
   return item.monitor && episode.monitored && series.monitoredSeasons.has(episode.seasonId);
 }
 
-function standingOfSeries(item: LoadedItem, series: Series, today: string): Standing {
+function standingOfSeries(item: LoadedVersion, series: Series, today: string): Standing {
   const { files, inFlight } = item;
   const isAired = ({ airDate }: Episode): boolean => airDate !== null && airDate !== "" && airDate <= today;
 
@@ -638,11 +660,11 @@ function standingOfSeries(item: LoadedItem, series: Series, today: string): Stan
   return { missing, arriving, replaceable, unplaced: null };
 }
 
-function isStopped(item: LoadedItem, { unplaced }: Standing): boolean {
+function isStopped(item: LoadedVersion, { unplaced }: Standing): boolean {
   return item.monitor && unplaced !== null;
 }
 
-function wholeState(item: LoadedItem, today: string): ReleaseState {
+function wholeState(item: LoadedVersion, today: string): ReleaseState {
   const { files, inFlight } = item;
   if (files.length > 0) {
     return "have";
@@ -653,7 +675,11 @@ function wholeState(item: LoadedItem, today: string): ReleaseState {
   return comesLater(item, today) ? "upcoming" : "missing";
 }
 
-function episodeStates(item: LoadedItem, series: Series, today: string): readonly (readonly [number, ReleaseState])[] {
+function episodeStates(
+  item: LoadedVersion,
+  series: Series,
+  today: string,
+): readonly (readonly [number, ReleaseState])[] {
   const { byEpisode, unplaced } = heldFiles(item.files, series);
   const busy = coveredEpisodes(item.inFlight, series);
   return series.episodes.flatMap(({ id, airDate }): (readonly [number, ReleaseState])[] => {
@@ -672,14 +698,15 @@ function episodeStates(item: LoadedItem, series: Series, today: string): readonl
   });
 }
 
-function statusOf(item: LoadedItem, standing: Standing, today: string): ItemStatus {
-  if (standing.missing.length > 0) {
+/** Where an item stands with all its versions together. */
+function statusOf(item: LoadedItem, standings: readonly Standing[], today: string): ItemStatus {
+  if (standings.some(({ missing }) => missing.length > 0)) {
     return "wanted";
   }
-  if (standing.arriving) {
+  if (standings.some(({ arriving }) => arriving)) {
     return "downloading";
   }
-  if (item.files.length > 0) {
+  if (everyVersion(item).some(({ files }) => files.length > 0)) {
     return "available";
   }
   const unreleased = libraryFor(item.module).media !== "audio" && comesLater(item, today);
@@ -752,12 +779,14 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
           quality: string | null;
           language: string | null;
           sourceDownloadId: number | null;
+          versionId: number | null;
           episodesByHand: number;
         },
         [string]
       >(
         `SELECT id, item_id AS itemId, relative_path AS relativePath, quality, language,
-                source_download_id AS sourceDownloadId, episodes_by_hand AS episodesByHand
+                source_download_id AS sourceDownloadId, version_id AS versionId,
+                episodes_by_hand AS episodesByHand
          FROM media_files WHERE item_id IN ${LISTED} ORDER BY path`,
       )
       .all(ids),
@@ -770,14 +799,20 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
   );
   const inFlight = groupBy(
     db
-      .query<{ itemId: number; episodeId: number | null; releaseTitle: string; status: string }, [string]>(
-        `SELECT item_id AS itemId, episode_id AS episodeId, release_title AS releaseTitle, status
+      .query<InFlight & { itemId: number; status: string }, [string]>(
+        `SELECT item_id AS itemId, episode_id AS episodeId, release_title AS releaseTitle, status,
+                version_id AS versionId
          FROM downloads WHERE item_id IN ${LISTED}`,
       )
       .all(ids)
       .filter((row) => IN_FLIGHT_STATUSES.has(row.status)),
     (row) => row.itemId,
     (row): InFlight => row,
+  );
+  const versions = groupBy(
+    createVersionsRepository(db).ofItems(itemIds),
+    (version) => version.itemId,
+    (version) => version,
   );
   const seasons = groupBy(
     db
@@ -822,12 +857,13 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
     }
     const ofSeries = seasons.get(id) ?? [];
     const byEpisode = libraryFor(module).wantedAs === "episodes";
-    const ofItem = files.get(id) ?? [];
-    return [
-      {
+    const load = (versionId: number | null, monitored: boolean): LoadedVersion => {
+      const ofVersion = (files.get(id) ?? []).filter((file) => file.versionId === versionId);
+      return {
         id,
+        versionId,
         module,
-        monitor: monitor !== 0,
+        monitor: monitor !== 0 && monitored,
         originalLanguage,
         releaseDate: releaseDate ?? "",
         series: byEpisode
@@ -838,11 +874,13 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
               monitoredSeasons: new Set(ofSeries.filter((season) => season.monitored !== 0).map((season) => season.id)),
             }
           : null,
-        files: byEpisode ? ofItem.filter((file) => !holdsNothing(file)) : ofItem,
-        aside: byEpisode ? ofItem.filter((file) => holdsNothing(file)) : [],
-        inFlight: inFlight.get(id) ?? [],
-      },
-    ];
+        files: byEpisode ? ofVersion.filter((file) => !holdsNothing(file)) : ofVersion,
+        aside: byEpisode ? ofVersion.filter((file) => holdsNothing(file)) : [],
+        inFlight: (inFlight.get(id) ?? []).filter((row) => row.versionId === versionId),
+      };
+    };
+    const further = libraryFor(module).keepsVersions ? (versions.get(id) ?? []) : [];
+    return [{ ...load(null, true), versions: further.map((version) => load(version.id, version.monitor)) }];
   });
 }
 
@@ -901,7 +939,7 @@ export function downloadScopes(
 
 /** Whether nothing has answered a failure: a newer row, a download in flight or a file. */
 function stillFailed(
-  { files, series }: LoadedItem,
+  { files, series }: LoadedVersion,
   { failed, answers }: { readonly failed: DownloadStanding; readonly answers: readonly DownloadStanding[] },
   today: string,
 ): boolean {
@@ -933,7 +971,7 @@ function itemDownloads(
     db
       .query<DownloadStanding, [string]>(
         `SELECT id, item_id AS itemId, episode_id AS episodeId, release_title AS releaseTitle,
-                status, progress, COALESCE(error, '') AS error,
+                version_id AS versionId, status, progress, COALESCE(error, '') AS error,
                 download_client_id AS downloadClientId
          FROM downloads WHERE item_id IN ${LISTED} ORDER BY id DESC`,
       )
@@ -946,11 +984,14 @@ function itemDownloads(
     const relevant = ofItem.filter((row, index) =>
       row.status === "failed"
         ? stillFailed(
-            item,
+            everyVersion(item).find(({ versionId }) => versionId === row.versionId) ?? item,
             {
               failed: row,
               // A retry keeps the row, so one in flight can be older than the failure.
-              answers: ofItem.filter((other, at) => at < index || IN_FLIGHT_STATUSES.has(other.status)),
+              answers: ofItem.filter(
+                (other, at) =>
+                  other.versionId === row.versionId && (at < index || IN_FLIGHT_STATUSES.has(other.status)),
+              ),
             },
             today,
           )
@@ -1000,11 +1041,10 @@ export function createWanted(options: {
 }): Wanted {
   const { db, settings, logger } = options;
   const now = options.now ?? ((): Date => new Date());
-  const releases = createReleasesRepository(db);
   const downloads = createDownloadRepository(db);
   const reportedSeries = new Set<number>();
 
-  function standing(item: LoadedItem, today: string): Standing {
+  function standing(item: LoadedVersion, today: string): Standing {
     const result = item.series === null ? standingOfWhole(item, today) : standingOfSeries(item, item.series, today);
     if (result.unplaced !== null && !reportedSeries.has(item.id)) {
       reportedSeries.add(item.id);
@@ -1020,13 +1060,13 @@ export function createWanted(options: {
     const today = todayFor(settings, now());
     return new Map(
       loadItems(db, itemIds).map((item) => {
-        const current = standing(item, today);
+        const current = everyVersion(item).map((version) => standing(version, today));
         return [
           item.id,
           {
             status: statusOf(item, current, today),
-            missing: current.missing.length,
-            stopped: isStopped(item, current),
+            missing: current.reduce((total, { missing }) => total + missing.length, 0),
+            stopped: current.some((stands) => isStopped(item, stands)),
           },
         ];
       }),
@@ -1045,7 +1085,7 @@ export function createWanted(options: {
 
   /** The target that replaces these files, or null when they must be kept. */
   function upgradeOf(
-    { id: itemId, originalLanguage }: LoadedItem,
+    { id: itemId, versionId, originalLanguage }: LoadedVersion,
     [episodeId, files]: readonly [number | null, readonly LibraryFile[]],
     profile: QualityProfile,
   ): GrabTarget | null {
@@ -1064,8 +1104,31 @@ export function createWanted(options: {
       })),
     );
     return upgradeFrom > profile.cutoff || (languageFrom ?? 0) > 0
-      ? { itemId, episodeId, upgradeFrom, languageFrom }
+      ? { itemId, episodeId, versionId, upgradeFrom, languageFrom }
       : null;
+  }
+
+  /** What every version of an item is missing. */
+  function missingOf(item: LoadedItem, today: string): readonly MissingTarget[] {
+    return everyVersion(item).flatMap((version) =>
+      standing(version, today).missing.map((episodeId) => ({
+        itemId: item.id,
+        episodeId,
+        versionId: version.versionId,
+      })),
+    );
+  }
+
+  /** What may be grabbed for one version of an item. */
+  function targetsOf(item: LoadedVersion, today: string): readonly GrabTarget[] {
+    const { id: itemId, versionId } = item;
+    const { missing, replaceable } = standing(item, today);
+    const profile = versionProfile(db, item, versionId);
+    const upgrades = [...replaceable].flatMap((files) => upgradeOf(item, files, profile) ?? []);
+    return [
+      ...missing.map((episodeId) => ({ itemId, episodeId, versionId, upgradeFrom: null, languageFrom: null })),
+      ...upgrades,
+    ];
   }
 
   return {
@@ -1085,7 +1148,9 @@ export function createWanted(options: {
       )) {
         const { id: itemId, module, series } = item;
         const stands = standing(item, today);
-        missing.push(...stands.missing.map((episodeId) => ({ itemId, episodeId, module })));
+        for (const target of missingOf(item, today)) {
+          missing.push({ ...target, module });
+        }
         if (series !== null && stands.unplaced !== null) {
           const { unplaced } = heldFiles(item.files, series);
           stoppedFiles.set(itemId, { module, files: unplaced.map((file) => file.id) });
@@ -1119,21 +1184,8 @@ export function createWanted(options: {
       if (item === undefined || !item.monitor) {
         return [];
       }
-      const { missing, replaceable } = standing(item, todayFor(settings, now()));
-      const profile = releases.findItemQualityProfile(itemId) ?? defaultProfileFor(item.module);
-      const upgrades = [...replaceable].flatMap((files) => {
-        const upgrade = upgradeOf(item, files, profile);
-        return upgrade === null ? [] : [upgrade];
-      });
-      return [
-        ...missing.map((episodeId) => ({
-          itemId,
-          episodeId,
-          upgradeFrom: null,
-          languageFrom: null,
-        })),
-        ...upgrades,
-      ];
+      const today = todayFor(settings, now());
+      return everyVersion(item).flatMap((version) => targetsOf(version, today));
     },
 
     missing(module): readonly MissingTarget[] {
@@ -1142,13 +1194,13 @@ export function createWanted(options: {
         .all(JSON.stringify(module === undefined ? LIBRARY_MODULES : [module]))
         .map((row) => row.id);
       const today = todayFor(settings, now());
-      return loadItems(db, ids).flatMap((item) =>
-        standing(item, today).missing.map((episodeId) => ({ itemId: item.id, episodeId })),
-      );
+      return loadItems(db, ids).flatMap((item) => missingOf(item, today));
     },
 
-    releaseStates(itemIds, today): ReleaseStates {
-      const loaded = loadItems(db, itemIds);
+    releaseStates(itemIds, today, versionId = null): ReleaseStates {
+      const loaded = loadItems(db, itemIds).flatMap((item) =>
+        everyVersion(item).filter((version) => version.versionId === versionId),
+      );
       return {
         watched: new Set(
           loaded.flatMap((item) => {

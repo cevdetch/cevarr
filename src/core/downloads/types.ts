@@ -163,6 +163,8 @@ export interface DownloadRepository {
       readonly savePath?: string;
       /** The new id of a download that the client started again. */
       readonly clientId?: string;
+      /** The version its files are imported for. */
+      readonly versionId?: number | null;
     },
   ) => DownloadRow | null;
   readonly markImported: (id: number) => DownloadRow | null;

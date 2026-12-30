@@ -19,7 +19,7 @@ import { releaseGuid } from "./releases/grab-decision";
 import type { GrabPlan, PlannedGrab } from "./releases/grab-decision";
 import { createWanted } from "./releases/wanted";
 import type { GrabTarget, ReleaseState } from "./releases/wanted";
-import { recordSearch } from "./search-outcomes";
+import { rankedFor, recordSearch } from "./search-outcomes";
 
 /** Series with more wanted episodes are searched once by title. */
 const EPISODE_QUERY_LIMIT = 5;
@@ -294,8 +294,12 @@ function nothingFound(context: SearchAndGrabDeps, module: LibraryModule, run: Se
 }
 
 /** Why none of the releases found is planned or held. */
-function turnedDownSentence(context: SearchAndGrabDeps, itemId: number, found: readonly Release[]): string {
-  const ranked = context.grabDecision.rank(itemId, found);
+function turnedDownSentence(
+  context: SearchAndGrabDeps,
+  run: Parameters<typeof rankedFor>[1],
+  found: readonly Release[],
+): string {
+  const ranked = rankedFor(context, run, found);
   if (ranked.some((entry) => entry.accepted)) {
     return "None can be grabbed automatically for what is wanted here. Manual search lists them.";
   }
@@ -565,7 +569,9 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
     grabbedSentence(titles),
     held,
     problem?.message ?? null,
-    plan.grabs.length === 0 && held === null ? turnedDownSentence(context, item.id, searched.found) : null,
+    plan.grabs.length === 0 && held === null
+      ? turnedDownSentence(context, { itemId: item.id, targets }, searched.found)
+      : null,
     plan.grabs.length > 0 && titles.length === 0 && problem === null
       ? "Nothing was grabbed: it is no longer wanted or another grab is in progress."
       : null,

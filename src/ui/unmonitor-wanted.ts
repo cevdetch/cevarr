@@ -16,7 +16,7 @@ export interface Unmonitored {
 /** Stops searching for these, with a snapshot to undo it. */
 export function unmonitorTargets(
   db: Database,
-  targets: readonly MissingTarget[],
+  targets: readonly Pick<MissingTarget, "itemId" | "episodeId">[],
   undo: { readonly module: LibraryModule | "both"; readonly backHref?: string },
 ): Unmonitored {
   const library = createLibraryRepository(db);

@@ -339,7 +339,7 @@ function overrideOf(
 
 /** Why a release the profile accepts still has to be confirmed, or null. */
 function worseThanOnDisk(deps: ItemPagesDeps, item: ItemRow, releaseTitle: string): string | null {
-  const file = betterFileOnDisk(deps, item, releaseTitle);
+  const file = betterFileOnDisk(deps, item, { title: releaseTitle });
   if (file === null) {
     return null;
   }
@@ -356,7 +356,7 @@ function rankedResults(
   const { indexers, grabDecision, releases } = deps;
   // Disabled ones too: the results can be from before that.
   const rows = indexers.list();
-  const ranked = grabDecision.rank(id, found, scope);
+  const ranked = grabDecision.rank(id, found, { part: scope });
   const filter = audioFilter(
     {
       languages: releases.findItemQualityProfile(id)?.languages ?? [],
@@ -422,7 +422,7 @@ function verdictOn(
     publishDate: null,
     ...known,
   };
-  return grabDecision.rank(itemId, [posted], scope)[0];
+  return grabDecision.rank(itemId, [posted], { part: scope })[0];
 }
 
 const SERIES_REPLACE_NOTE =

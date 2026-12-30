@@ -141,6 +141,7 @@ describe("grabbing albums", () => {
       grabDecision: testGrabDecision(db),
       item,
       currentTitle: "Depeche Mode - Violator (1990) FLAC failed",
+      versionId: null,
       excludeTitles: new Set(),
     });
     expect(queries).toEqual(["music: Depeche Mode Violator"]);

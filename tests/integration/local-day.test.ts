@@ -159,7 +159,7 @@ describe.each(CLOCKS)("the day in $zone", ({ zone, now, day }) => {
     const [aired = 0, coming = 0] = show.episodeIds;
     const wanted = createWanted({ db: app.db, settings: app.settings });
 
-    expect(wanted.missing("tv")).toEqual([{ itemId: show.id, episodeId: aired }]);
+    expect(wanted.missing("tv")).toEqual([{ itemId: show.id, episodeId: aired, versionId: null }]);
     expect(wanted.targets(show.id).map((target) => target.episodeId)).toEqual([aired]);
     expect(app.grabDecision.wantedTargets(show.id).map((target) => target.episodeId)).toEqual([aired]);
 
@@ -240,7 +240,7 @@ describe("a time zone setting that names no zone", () => {
     const [aired = 0] = show.episodeIds;
     const wanted = createWanted({ db: app.db, settings: app.settings });
 
-    expect(wanted.missing("tv")).toEqual([{ itemId: show.id, episodeId: aired }]);
+    expect(wanted.missing("tv")).toEqual([{ itemId: show.id, episodeId: aired, versionId: null }]);
     expect(upcomingIds(await app.html(app.shell, "/"))).toEqual([...show.episodeIds]);
   });
 });

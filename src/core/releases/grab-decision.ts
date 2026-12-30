@@ -9,6 +9,8 @@ import { indexerOf } from "../indexers/release-protocol";
 import type { IndexerRow, Release } from "../indexers/types";
 import { findMonitoredItems } from "../library/repository";
 import type { ItemRow, LibraryRepository } from "../library/repository";
+import { createVersionsRepository } from "../library/versions";
+import type { ItemVersion } from "../library/versions";
 import type { Logger } from "../logging";
 import type { SeenReleases } from "../seen-releases";
 import type { SettingsService } from "../settings";
@@ -16,15 +18,17 @@ import { createMusicRepository } from "../music/repository";
 import { createReleaseMatcher } from "./matching";
 import type { ReleaseMatcher } from "./matching";
 import { createBooksRepository } from "../books/repository";
-import { episodeIdFor, findNumbered, numberedEpisodes, seasonsSpanned } from "./numbered-episodes";
-import type { NumberedEpisodes } from "./numbered-episodes";
+import { episodeIdFor, numberedEpisodes } from "./numbered-episodes";
 import { namedEpisodes, parseRelease } from "./parser";
-import { defaultProfileFor, effectiveDelayMinutes } from "./quality";
+import { effectiveDelayMinutes } from "./quality";
 import { rankReleases, REASON_BELOW_CUTOFF, REASON_NO_QUALITY } from "./ranking";
 import { REASON_NO_FORMAT } from "./books/match";
+import { contentsOf, episodesHeld, fitsPart, holdsTheSame } from "./release-contents";
+import type { ItemPart } from "./release-contents";
 import type { ReleasesRepository } from "./repository";
 import { hasSizeLimit, minutesAired } from "./size-limits";
 import type { QualityProfile, RankedRelease } from "./types";
+import { versionProfile, wordRefusal } from "./version-choice";
 import { createWanted, improves, isByEpisode, loadSeries } from "./wanted";
 import type { GrabTarget, Series } from "./wanted";
 import { isLibraryModule, libraryFor } from "../libraries";
@@ -48,6 +52,8 @@ export interface GrabPlan {
 
 export interface ReplacementOptions {
   readonly currentTitle: string;
+  /** The version of the item the failed download was for; its own without one. */
+  readonly versionId?: number | null;
   readonly releases: readonly Release[];
   readonly excludeTitles: ReadonlySet<string>;
 }
@@ -58,10 +64,10 @@ export interface PlanOptions {
   readonly episodeIds?: ReadonlySet<number>;
 }
 
-/** One season or episode of a series. */
-export interface ItemPart {
-  readonly field: "season" | "episode";
-  readonly id: number;
+/** What a search is for: the whole item in its own version, unless said otherwise. */
+export interface RankOptions {
+  readonly part?: ItemPart;
+  readonly versionId?: number | null;
 }
 
 export interface GrabDecision {
@@ -70,11 +76,11 @@ export interface GrabDecision {
   /** Best release per wanted target, over all monitored items or only `itemId`. */
   readonly plan: (module: LibraryModule, releases: readonly Release[], options?: PlanOptions) => GrabPlan;
   /**
-   * All releases ranked under the item's profile, for manual search. No wanted
-   * check. A release for another title, or for another season or episode than
+   * All releases ranked under the profile of the item or of one of its versions,
+   * for manual search. No wanted check. A release for another title, or for another season or episode than
    * the asked one, is turned down whatever its quality.
    */
-  readonly rank: (itemId: number, releases: readonly Release[], part?: ItemPart) => readonly RankedRelease[];
+  readonly rank: (itemId: number, releases: readonly Release[], options?: RankOptions) => readonly RankedRelease[];
   /** The releases of one episode each, by the episode of a series they name. */
   readonly releasesByEpisode: (itemId: number, releases: readonly Release[]) => ReadonlyMap<number, readonly Release[]>;
   /** The episodes a release of a series holds; empty when they are not known. */
@@ -133,78 +139,6 @@ function turnedDown(
   return entry.refusal === "blocklisted" ? entry : { ...entry, accepted: false, reason, refusal };
 }
 
-/** The episodes of a season, by TVDB numbering where the series has it. */
-function seasonEpisodes(series: Series, season: number): Series["episodes"] {
-  const byTvdb = series.episodes.filter((episode) => episode.tvdbSeasonNumber === season);
-  return byTvdb.length > 0
-    ? byTvdb
-    : series.episodes.filter((episode) => series.seasonNumbers.get(episode.seasonId) === season);
-}
-
-/** The episodes a season pack or an episode release holds; empty when any of them is unknown. */
-function episodesHeld(series: Series, named: NumberedEpisodes | null): Series["episodes"] {
-  if (named === null) {
-    return [];
-  }
-  const { season, episodes } = named;
-  if (season !== null && episodes.length === 0) {
-    return seasonEpisodes(series, season);
-  }
-  const held = episodes.flatMap((number) => findNumbered(series, season, number) ?? []);
-  return held.length === episodes.length ? held : [];
-}
-
-/** What a release title names, with "Season.2" read as "Season 2". */
-function namedIn(series: Series, title: string): NumberedEpisodes | null {
-  return numberedEpisodes(title, series.counted) ?? namedEpisodes(title.replaceAll(/[._]+/gu, " "));
-}
-
-/** The episodes a release holds, a span of seasons included; empty when not known. */
-export function contentsOf(series: Series, title: string): Series["episodes"] {
-  const span = seasonsSpanned(title, series.counted);
-  if (span === null) {
-    return episodesHeld(series, namedIn(series, title));
-  }
-  const [first, last] = span;
-  return Array.from({ length: last - first + 1 }, (_, index) => seasonEpisodes(series, first + index)).flat();
-}
-
-/**
- * Whether a release is for the season or episode asked for; null when its name
- * tells neither.
- */
-function fitsPart(series: Series, title: string, part: ItemPart): boolean | null {
-  const asked = series.episodes.filter(
-    (episode) => (part.field === "episode" ? episode.id : episode.seasonId) === part.id,
-  );
-  const isAsked = (episode: Series["episodes"][number] | null): boolean =>
-    episode !== null && asked.some((entry) => entry.id === episode.id);
-  const span = seasonsSpanned(title, series.counted);
-  if (span !== null) {
-    const [first, last] = span;
-    return asked
-      .flatMap((episode) => [episode.tvdbSeasonNumber, series.seasonNumbers.get(episode.seasonId)])
-      .some((season) => typeof season === "number" && season >= first && season <= last);
-  }
-  const named = namedIn(series, title);
-  if (named === null) {
-    return null;
-  }
-  if (named.episodes.length === 0) {
-    return episodesHeld(series, named).some((episode) => isAsked(episode));
-  }
-  return named.episodes.some((number) => isAsked(findNumbered(series, named.season, number)));
-}
-
-/** Whether two releases of a series with absolute numbers hold the same; null when neither says what. */
-function holdsTheSame(series: Series, current: string, other: string): boolean | null {
-  const [held, inOther] = [current, other].map((title) => {
-    const known = contentsOf(series, title).map(({ id }) => id);
-    return JSON.stringify(known.length > 0 ? known : namedIn(series, title));
-  });
-  return held === inOther && held === "null" ? null : held === inOther;
-}
-
 /** Lifts a refusal that does not hold for the item. */
 type Allowed = (entry: RankedRelease) => RankedRelease;
 
@@ -227,6 +161,12 @@ function isBelowCutoff({ reason, audio }: RankedRelease): boolean {
   return reason === REASON_BELOW_CUTOFF && audio !== null;
 }
 
+/** A release as a version sees it that asks for words in its name. */
+function suited(entry: RankedRelease, version: ItemVersion): RankedRelease {
+  const reason = entry.accepted || isBelowCutoff(entry) ? wordRefusal(entry.release.title, version) : null;
+  return reason === null ? entry : { ...entry, accepted: false, reason, refusal: "profile" };
+}
+
 /** A sort keeps the order of equals: a wrong year only comes last. */
 function yearFirst(matcher: ReleaseMatcher, item: ItemRow, found: readonly Release[]): readonly Release[] {
   return found.toSorted((left, right) => Number(matcher.yearFits(item, right)) - Number(matcher.yearFits(item, left)));
@@ -239,10 +179,10 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
   const music = createMusicRepository(db);
   const books = createBooksRepository(db);
 
-  function profileFor(item: ItemRow): QualityProfile {
-    return (
-      releases.findItemQualityProfile(item.id) ?? defaultProfileFor(isLibraryModule(item.module) ? item.module : "tv")
-    );
+  const versions = createVersionsRepository(db);
+
+  function profileFor({ id, module }: ItemRow, versionId: number | null): QualityProfile {
+    return versionProfile(db, { id, module: isLibraryModule(module) ? module : "tv" }, versionId);
   }
 
   function blocklist(): Set<string> {
@@ -266,10 +206,15 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
   function rankUnder(
     item: ItemRow,
     found: readonly Release[],
-    ranking: { readonly blocklisted: Set<string>; readonly rows: readonly IndexerRow[] },
+    ranking: {
+      readonly blocklisted: Set<string>;
+      readonly rows: readonly IndexerRow[];
+      readonly versionId: number | null;
+    },
   ): readonly RankedRelease[] {
-    const profile = profileFor(item);
-    return rankReleases(found, {
+    const { versionId } = ranking;
+    const profile = profileFor(item, versionId);
+    const ranked = rankReleases(found, {
       profile,
       minutesOf: minutesFor(item, profile),
       originalLanguage: item.originalLanguage,
@@ -278,6 +223,8 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       preferredProtocol: readCoreSettings(settings).preferredProtocol,
       now,
     });
+    const version = versionId === null ? null : versions.byId(versionId);
+    return version === null ? ranked : ranked.map((entry) => suited(entry, version));
   }
 
   /** What one plan needs to know about an item, loaded once. */
@@ -292,9 +239,14 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     const series = isByEpisode(item) ? loadSeries(library, item.id) : null;
     const lost = downloads.lostImports(item.id);
     const rows = downloads.listDownloadsByItem(item.id).filter((row) => !lost.has(row.id));
+    // A release goes to one version. Those that need a word in its name choose first:
+    // the others can take what is left, but not the other way round.
+    const picky = new Set(versions.ofItems([item.id]).flatMap(({ id, mustHave }) => (mustHave.length > 0 ? [id] : [])));
+    const isPicky = ({ versionId }: GrabTarget): boolean => versionId !== null && picky.has(versionId);
+    const targets = wanted.targets(item.id);
     return {
       series,
-      targets: wanted.targets(item.id),
+      targets: [...targets.filter((target) => isPicky(target)), ...targets.filter((target) => !isPicky(target))],
       used: new Set(rows.map((row) => row.releaseTitle)),
       usedHashes: new Set(rows.map((row) => row.clientId.toLowerCase())),
     };
@@ -324,14 +276,15 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
         continue;
       }
       const episodeId = state.series === null ? null : episodeIdFor(state.series, release.title);
-      const target = state.targets.find((entry) => entry.episodeId === episodeId);
-      if (target === undefined || context.episodeIds?.has(target.episodeId ?? 0) === false) {
+      if (context.episodeIds?.has(episodeId ?? 0) === false) {
         continue;
       }
-      const key = `${String(item.id)}:${String(episodeId)}`;
-      const group = groups.get(key) ?? { item, target, found: [] };
-      group.found.push(release);
-      groups.set(key, group);
+      for (const target of state.targets.filter((entry) => entry.episodeId === episodeId)) {
+        const key = [item.id, episodeId, target.versionId].join(":");
+        const group = groups.get(key) ?? { item, target, found: [] };
+        group.found.push(release);
+        groups.set(key, group);
+      }
     }
     return groups.values();
   }
@@ -377,9 +330,9 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
   function lacksFile(
     item: ItemRow,
     series: Series | null,
-    { title, part }: { readonly title: string; readonly part: ItemPart | undefined },
+    { title, part, versionId = null }: RankOptions & { readonly title: string },
   ): boolean {
-    const states = wanted.releaseStates([item.id], todayFor(settings, now()));
+    const states = wanted.releaseStates([item.id], todayFor(settings, now()), versionId);
     if (series === null) {
       const state = states.items.get(item.id);
       return state !== undefined && state !== "have";
@@ -409,6 +362,8 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     const rows = indexers.enabled();
     const grabs: PlannedGrab[] = [];
     const held: { release: Release; delayMinutes: number }[] = [];
+    /** Titles planned for one version, which another cannot have. */
+    const taken = new Set<string>();
     /** Plans the first release, with the rest as fallbacks; false without any. */
     const grab = (target: GrabTarget, inOrder: readonly Release[]): boolean => {
       const [first, ...fallbacks] = inOrder
@@ -416,6 +371,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
         .map((release) => ({ release, indexerId: indexerOf(rows, release)?.id ?? null }));
       if (first !== undefined) {
         grabs.push({ target, ...first, fallbacks });
+        taken.add(first.release.title);
       }
       return first !== undefined;
     };
@@ -423,8 +379,10 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     const scope = { candidates, matcher, episodeIds: planOptions.episodeIds };
     for (const group of groupByTarget(module, usable, scope)) {
       const { item, target } = group;
-      const profile = profileFor(item);
-      const ranked = rankUnder(item, group.found, { blocklisted, rows });
+      const { versionId } = target;
+      const profile = profileFor(item, versionId);
+      const left = group.found.filter((release) => !taken.has(release.title));
+      const ranked = rankUnder(item, left, { blocklisted, rows, versionId });
       const acceptable = ranked.filter((entry) => entry.accepted && improves(entry, target, profile));
       const planned = grab(
         target,
@@ -448,7 +406,11 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     return { grabs, held };
   }
 
-  function rank(itemId: number, found: readonly Release[], part?: ItemPart): readonly RankedRelease[] {
+  function rank(
+    itemId: number,
+    found: readonly Release[],
+    { part, versionId = null }: RankOptions = {},
+  ): readonly RankedRelease[] {
     const item = library.findItemById(itemId);
     if (item === null) {
       return [];
@@ -457,12 +419,13 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     const series = isByEpisode(item) ? loadSeries(library, item.id) : null;
     /** Below the cutoff is no reason to refuse what there is no file of. */
     const allowed = (entry: RankedRelease): RankedRelease =>
-      isBelowCutoff(entry) && lacksFile(item, series, { title: entry.release.title, part })
+      isBelowCutoff(entry) && lacksFile(item, series, { title: entry.release.title, part, versionId })
         ? { ...entry, accepted: true, reason: null, refusal: null }
         : entry;
     return rankUnder(item, found, {
       blocklisted: blocklist(),
       rows: indexers.enabled(),
+      versionId,
     })
       .map((entry): RankedRelease => {
         const refusal = matcher.refusal(item, entry.release);
@@ -522,7 +485,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
   }
 
   function replacement(itemId: number, replacementOptions: ReplacementOptions): Release | null {
-    const { currentTitle, releases: found, excludeTitles } = replacementOptions;
+    const { currentTitle, versionId = null, releases: found, excludeTitles } = replacementOptions;
     const item = library.findItemById(itemId);
     if (item === null) {
       return null;
@@ -537,12 +500,14 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     const ranked = rankUnder(
       item,
       found.filter((release) => !(series !== null && isMultiEpisode(release.title)) && standsIn(release)),
-      { blocklisted: excluded, rows: indexers.enabled() },
+      { blocklisted: excluded, rows: indexers.enabled(), versionId },
     );
     // A failed upgrade has a file that the stand-in must improve on as well.
-    const profile = profileFor(item);
+    const profile = profileFor(item, versionId);
     const episodeId = series === null ? null : episodeIdFor(series, currentTitle);
-    const target = wanted.targets(item.id).find((entry) => entry.episodeId === episodeId);
+    const target = wanted
+      .targets(item.id)
+      .find((entry) => entry.episodeId === episodeId && entry.versionId === versionId);
     const linked = ranked.filter((entry) => (entry.release.link ?? "") !== "");
     const best = linked.find((entry) => entry.accepted && (target === undefined || improves(entry, target, profile)));
     if (best !== undefined) {
