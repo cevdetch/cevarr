@@ -79,7 +79,8 @@ export function documentPage(options: {
   <meta name="color-scheme" content="dark light" />
   <meta name="theme-color" content="#0d0f0e" />
   <title>${escapeHtml(title)} — ${escapeHtml(appName)}</title>
-  <link rel="icon" href="/favicon.ico" type="image/svg+xml" sizes="any" />
+  <link rel="icon" href="/favicon.ico" sizes="48x48" />
+  <link rel="icon" href="/img/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/img/apple-touch-icon.png" />
   <link rel="manifest" href="/img/site.webmanifest" />
   <link rel="stylesheet" href="/css/app.css" />
@@ -173,7 +174,7 @@ export function shellPage(body: string, options: ShellOptions): string {
           {icon("menu")}
         </button>
         <a class="brand" href="/" aria-label={`${escapeHtml(appName)} dashboard`}>
-          <span class="brand__mark" aria-hidden="true"></span>
+          <img class="brand__mark" src="/img/icon.svg" alt="" width="16" height="16" />
           <span class="brand__name">{escapeHtml(appName)}</span>
         </a>
 
@@ -391,7 +392,7 @@ export function authPage(options: {
     <div class="auth">
       <main class="auth__panel" id="content" tabindex={-1}>
         <div class="auth__brand">
-          <span class="brand__mark" aria-hidden="true"></span>
+          <img class="brand__mark" src="/img/icon.svg" alt="" width="16" height="16" />
           <span>{escapeHtml(appName)}</span>
         </div>
         {kicker === "" ? undefined : <p class="auth__kicker">{escapeHtml(kicker)}</p>}

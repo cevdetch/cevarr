@@ -157,6 +157,7 @@ test("a member lands on the requests, and no page leads anywhere closed", async 
     "/css/app.css",
     "/favicon.ico",
     "/img/apple-touch-icon.png",
+    "/img/icon.svg",
     "/img/site.webmanifest",
     "/logout",
     "/requests",
