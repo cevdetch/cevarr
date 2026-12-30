@@ -13,6 +13,7 @@ interface MediaFileDbRow {
   readonly language: string | null;
   readonly release_group: string | null;
   readonly source_download_id: number | null;
+  readonly version_id: number | null;
   readonly imported_at: string;
   readonly episodes_by_hand: number;
 }
@@ -30,6 +31,7 @@ function mapMediaFileRow(row: MediaFileDbRow): MediaFileRow {
     language: row.language,
     releaseGroup: row.release_group,
     sourceDownloadId: row.source_download_id,
+    versionId: row.version_id,
     importedAt: row.imported_at,
     episodesByHand: row.episodes_by_hand !== 0,
   };
@@ -47,6 +49,7 @@ export interface MediaFilesRepository {
     readonly language: string | null;
     readonly releaseGroup: string | null;
     readonly sourceDownloadId: number | null;
+    readonly versionId?: number | null;
   }) => MediaFileRow;
   readonly linkEpisode: (input: { readonly mediaFileId: number; readonly episodeId: number }) => void;
   /** Removes one link; the file and its row stay. */
@@ -66,8 +69,8 @@ export function createMediaFilesRepository(db: Database): MediaFilesRepository {
       const now = new Date().toISOString();
       const result = db
         .prepare(
-          `INSERT INTO media_files (item_id, path, relative_path, size, quality, codec, hdr, language, release_group, source_download_id, imported_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO media_files (item_id, path, relative_path, size, quality, codec, hdr, language, release_group, source_download_id, version_id, imported_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           input.itemId,
@@ -80,6 +83,7 @@ export function createMediaFilesRepository(db: Database): MediaFilesRepository {
           input.language ?? null,
           input.releaseGroup ?? null,
           input.sourceDownloadId ?? null,
+          input.versionId ?? null,
           now,
         );
       const id = Number(result.lastInsertRowid);
@@ -122,10 +126,7 @@ export function createMediaFilesRepository(db: Database): MediaFilesRepository {
       const row: MediaFileDbRow | null = db
         .prepare<MediaFileDbRow, [string]>("SELECT * FROM media_files WHERE path = ? LIMIT 1")
         .get(path);
-      if (row === null || row === undefined) {
-        return null;
-      }
-      return mapMediaFileRow(row);
+      return row === null ? null : mapMediaFileRow(row);
     },
 
     findEpisodeIds(mediaFileId: number): readonly number[] {

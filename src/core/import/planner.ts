@@ -4,7 +4,7 @@ import { qualityName } from "../releases/known-qualities";
 import { findNumbered, numberedEpisodes } from "../releases/numbered-episodes";
 import type { CountedSeries } from "../releases/numbered-episodes";
 import { videoFileQuality } from "../releases/video-file";
-import { buildDestinationPath, renderName, sanitizeComponent } from "./naming";
+import { buildDestinationPath, renderName, sanitizeComponent, withVersion } from "./naming";
 import type { ImportMode } from "./types";
 import type { LibraryModule } from "../libraries";
 
@@ -65,6 +65,8 @@ interface PlanOptions {
   readonly mode: ImportMode;
   readonly template: string | null;
   readonly releaseTitle: string;
+  /** The name of a further version, null for the item's own. */
+  readonly version: string | null;
   /** Whether a file is already at a path. */
   readonly exists: (destination: string) => boolean;
 }
@@ -99,13 +101,14 @@ function planMovie(options: PlanOptions): Placement[] {
   }
 
   const quality = qualityText(best.parsed, options.releaseTitle);
-  const relative = renderName({
+  const rendered = renderName({
     item,
     module: "movies",
     quality,
     extension: extensionOf(best.name),
     template,
   });
+  const relative = withVersion(rendered, options.version);
   const destination = buildDestinationPath(rootFolder, relative);
   return [
     {
@@ -153,7 +156,7 @@ function episodePlacement(
       (episode, index) => episode.seasonId === first.seasonId && episode.episodeNumber === first.episodeNumber + index,
     );
   const quality = qualityText(candidate.parsed, options.releaseTitle);
-  const relative = renderName({
+  const rendered = renderName({
     item,
     module: options.module,
     season: { seasonNumber: seasonNumbers.get(first.seasonId) ?? candidate.parsed.season ?? 0 },
@@ -166,6 +169,7 @@ function episodePlacement(
     extension: extensionOf(candidate.name),
     template,
   });
+  const relative = withVersion(rendered, options.version);
   return {
     sourcePath: candidate.path,
     destinationPath: buildDestinationPath(rootFolder, relative),

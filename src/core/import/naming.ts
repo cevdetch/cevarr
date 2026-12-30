@@ -1,3 +1,4 @@
+import path from "node:path";
 import { libraryFor } from "../libraries";
 import type { LibraryModule } from "../libraries";
 import type { ItemRow } from "../library/repository";
@@ -109,6 +110,16 @@ export function renderName(options: NamingOptions): string {
       ? `${text}-E${formatToken(name, { ...context, episodeNumber: lastEpisodeNumber })}`
       : text;
   });
+}
+
+/** The name with that of a further version at its end, where media servers look for it. */
+export function withVersion(relativeName: string, version: string | null): string {
+  if (version === null) {
+    return relativeName;
+  }
+  const extension = path.extname(relativeName);
+  const stem = relativeName.slice(0, relativeName.length - extension.length);
+  return `${stem} - ${sanitizeComponent(version)}${extension}`;
 }
 
 export function buildDestinationPath(rootFolder: string, relativeName: string): string {

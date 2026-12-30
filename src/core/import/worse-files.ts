@@ -7,6 +7,7 @@ import { todayFor } from "../day";
 import { isLibraryModule, libraryFor } from "../libraries";
 import type { LibraryModule } from "../libraries";
 import type { ItemRow, LibraryRepository } from "../library/repository";
+import { createVersionsRepository } from "../library/versions";
 import { contentsOf } from "../releases/grab-decision";
 import { defaultProfileFor } from "../releases/quality";
 import { createReleasesRepository } from "../releases/repository";
@@ -70,8 +71,17 @@ export function leftOutSentence(leftOut: number, sourcePath: string): string {
   return ` ${what} still in ${sourcePath}.`;
 }
 
-function profileFor(db: Database, itemId: number, module: LibraryModule): QualityProfile {
-  return createReleasesRepository(db).findItemQualityProfile(itemId) ?? defaultProfileFor(module);
+/** The profile that judges one version of an item. */
+function profileFor(
+  { db, item, module }: { readonly db: Database; readonly item: ItemRow; readonly module: LibraryModule },
+  versionId: number | null,
+): QualityProfile {
+  const releases = createReleasesRepository(db);
+  if (versionId === null) {
+    return releases.findItemQualityProfile(item.id) ?? defaultProfileFor(module);
+  }
+  const profileId = createVersionsRepository(db).byId(versionId)?.qualityProfileId ?? null;
+  return (profileId === null ? null : releases.findQualityProfile(profileId)) ?? defaultProfileFor(module);
 }
 
 function onDisk(downloads: Pick<DownloadRepository, "findDownload">, file: MediaFileRow): ComparedFile {
@@ -100,11 +110,13 @@ export async function worsePlacements(
   const { db, downloads, library, item, module, download, exists } = context;
   const mediaFiles = createMediaFilesRepository(db);
   const present = (): readonly MediaFileRow[] =>
-    mediaFiles.findMediaFilesByItem(item.id).filter((file) => exists(file.path));
+    mediaFiles
+      .findMediaFilesByItem(item.id)
+      .filter((file) => file.versionId === download.versionId && exists(file.path));
   if (present().length === 0) {
     return new Map();
   }
-  const profile = profileFor(db, item.id, module);
+  const profile = profileFor(context, download.versionId);
   const hears = profile.languages.length > 0;
   if (hears) {
     await readFileLanguages(db, item.id);
@@ -135,6 +147,7 @@ export async function worsePlacements(
   const placedPaths = new Set(placements.map((placement) => placement.destinationPath));
   const rule = replaceRule({
     itemId: item.id,
+    versionId: download.versionId,
     module,
     library,
     mediaFiles,
@@ -185,7 +198,7 @@ export function betterFileOnDisk(
   if (files.length === 0) {
     return null;
   }
-  const profile = profileFor(db, item.id, module);
+  const profile = profileFor({ db, item, module }, null);
   const release: ComparedFile = {
     quality: null,
     relativePath: path.basename(releaseTitle),

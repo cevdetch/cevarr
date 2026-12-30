@@ -256,6 +256,8 @@ export interface ExecutePlanOptions {
   readonly module: LibraryModule;
   readonly mode: "hardlink" | "copy" | "move";
   readonly downloadId: number;
+  /** The version the download is for, null for the item's own. */
+  readonly versionId: number | null;
   readonly releaseTitle: string;
   readonly episodeId: number | null;
   readonly settings: { readonly template: string | null };
@@ -311,10 +313,10 @@ function ownerOf(downloads: DownloadRepository, item: number, download: number):
 
 /** Copying takes time, in which the download or its item can be removed. */
 function assertStillWanted(options: ExecutePlanOptions): void {
-  const { downloads, library, item, downloadId } = options;
-  const status = downloads.findDownload(downloadId)?.status;
+  const { downloads, library, item, downloadId, versionId } = options;
+  const download = downloads.findDownload(downloadId);
   const current = library.findItemById(item.id);
-  if (status === undefined || status === "deleted" || current === null) {
+  if (download === null || download.status === "deleted" || download.versionId !== versionId || current === null) {
     throw new Error(`Download ${String(downloadId)} was removed during its import`);
   }
   if (current.module !== item.module) {
@@ -327,10 +329,11 @@ function assertStillWanted(options: ExecutePlanOptions): void {
  * the committed rows nothing else runs, so the library never shows half an import.
  */
 export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptions): Promise<ExecutePlanResult> {
-  const { fs, db, downloads, library, item, module, mode, downloadId, releaseTitle, episodeId } = options;
+  const { fs, db, downloads, library, item, module, mode, downloadId, versionId, releaseTitle, episodeId } = options;
   const mediaFiles = createMediaFilesRepository(db);
   const rule = replaceRule({
     itemId: item.id,
+    versionId,
     module,
     library,
     mediaFiles,
@@ -366,12 +369,14 @@ export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptio
   const placedPaths = new Set(plan.placements.map((placement) => placement.destinationPath));
 
   /**
-   * An item wanted as a whole is imported as a whole, so every earlier file is
-   * superseded. A series file is superseded only when this import covers all its episodes.
+   * An item wanted as a whole is imported as a whole, so every earlier file of its
+   * version is superseded. A series file is superseded only when this import covers all its episodes.
    */
   const isSuperseded = (file: MediaFileRow): boolean =>
-    libraryFor(module).wantedAs === "item" ||
-    (rule.mayReplace(file) && (placedPaths.has(file.path) || mediaFiles.findEpisodeIds(file.id).length > 0));
+    rule.mayReplace(file) &&
+    (libraryFor(module).wantedAs === "item" ||
+      placedPaths.has(file.path) ||
+      mediaFiles.findEpisodeIds(file.id).length > 0);
 
   const correctedCount = plan.placements.filter((file) => file.correct !== undefined).length;
 
@@ -394,6 +399,7 @@ export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptio
         language: null,
         releaseGroup: null,
         sourceDownloadId: downloadId,
+        versionId,
       });
       for (const linkedEpisodeId of placement.episodeIds) {
         mediaFiles.linkEpisode({ mediaFileId: mediaFile.id, episodeId: linkedEpisodeId });
