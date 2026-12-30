@@ -65,6 +65,52 @@ describe("credits", () => {
   });
 });
 
+describe("installing Cevarr on a phone", () => {
+  test("every page points to the manifest and to an icon for iOS", async () => {
+    const { app } = shellApp();
+    const response = await app.handle(new Request("http://localhost/"));
+    const html = await response.text();
+
+    expect(html).toContain('<link rel="manifest" href="/img/site.webmanifest" />');
+    expect(html).toContain('<link rel="apple-touch-icon" href="/img/apple-touch-icon.png" />');
+    expect(html).toContain("viewport-fit=cover");
+  });
+
+  test("the manifest and its icons are served without a login", async () => {
+    const { db } = createTestDatabase("cevarr-shell-");
+    databases.push(db);
+    const app = createApp({ db, logger: quietLogger(), version: "0.1.0", publicDir: "public" });
+    const response = await app.handle(new Request("http://localhost/img/site.webmanifest"));
+
+    expect(response.headers.get("content-type")).toBe("application/manifest+json");
+    const manifest: unknown = await response.json();
+    expect(manifest).toMatchObject({ start_url: "/", display: "standalone" });
+    const icons = [...JSON.stringify(manifest).matchAll(/"src":"(?<src>[^"]+)"/gu)].map((match) => match.groups?.src);
+    expect(icons).toHaveLength(3);
+    const served = await Promise.all(
+      [...icons, "/img/apple-touch-icon.png"].map(async (icon) =>
+        app.handle(new Request(`http://localhost${String(icon)}`)),
+      ),
+    );
+    expect(served.map((icon) => icon.headers.get("content-type"))).toEqual(served.map(() => "image/png"));
+  });
+});
+
+describe("settings on a phone", () => {
+  test("are a list first, and a section leads back to it", async () => {
+    const { app } = shellApp();
+    const list = await app.handle(new Request("http://localhost/settings"));
+    const section = await app.handle(new Request("http://localhost/settings?section=indexers"));
+    const listHtml = await list.text();
+    const sectionHtml = await section.text();
+
+    expect(listHtml).toContain('class="settings settings--listed"');
+    expect(listHtml).not.toContain("All settings");
+    expect(sectionHtml).toContain('class="settings"');
+    expect(sectionHtml).toMatch(/href="\/settings">\s*All settings/u);
+  });
+});
+
 describe("shell routes", () => {
   test("GET / renders dashboard in the shell", async () => {
     const { app } = shellApp();

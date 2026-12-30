@@ -18,7 +18,7 @@ import { createReleasesRepository } from "../../core/releases/repository";
 import { qualityName } from "../../core/releases/known-qualities";
 import type { QualityProfile } from "../../core/releases/types";
 import { blockedReleasesTable } from "./blocked-releases";
-import { asString, badge, emptyState, escapeHtml, formatDateTime } from "../html";
+import { asString, badge, cx, emptyState, escapeHtml, formatDateTime } from "../html";
 import { activeLibraries, categoryField, isLibraryModule, LIBRARY_MODULES, libraryFor } from "../../core/libraries";
 import type { LibraryModule } from "../../core/libraries";
 import { metadataLanguageForm } from "./metadata-language";
@@ -1902,6 +1902,8 @@ function settingsSection(options: {
 
 export function settingsPage(options: {
   readonly section: SectionId;
+  /** No section was asked for: a phone shows the list of sections alone. */
+  readonly listed?: boolean;
   readonly settings: SettingsService;
   /** Not known in some tests; every library is offered then. */
   readonly modules: Modules;
@@ -1918,11 +1920,18 @@ export function settingsPage(options: {
   readonly page?: number;
   readonly attempt?: AddAttempt;
 }): string {
-  const { section } = options;
+  const { section, listed = false } = options;
   return asString(
-    <div class="settings">
+    <div class={cx("settings", listed && "settings--listed")}>
       {sectionNav(section)}
-      <div class="settings__panel">{settingsSection(options)}</div>
+      <div class="settings__panel">
+        {listed ? undefined : (
+          <a class="back-link settings__back" href="/settings">
+            All settings
+          </a>
+        )}
+        {settingsSection(options)}
+      </div>
     </div>,
   );
 }
