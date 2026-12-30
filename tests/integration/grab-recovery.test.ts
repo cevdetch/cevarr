@@ -572,6 +572,11 @@ async function failedDownload(harness: Harness): Promise<{ itemId: number; id: n
   return { itemId, id };
 }
 
+/** Where a release for a failed download is chosen by hand. */
+function manualSearchOf(harness: Harness, { itemId, id }: { readonly itemId: number; readonly id: number }): string {
+  return `/tv/${String(itemId)}/search?episode=${String(harness.downloads.findDownload(id)?.episodeId)}`;
+}
+
 function queueDeps(harness: Harness): DownloadsDeps {
   return {
     logger: createLogger({ level: "error", sink: discardLogLine }),
@@ -672,11 +677,11 @@ describe("a retry that cannot go ahead", () => {
   });
 
   test.each([
-    ["refused", "the download client refused"],
-    ["broken", "answered with an error"],
-  ] as const)("keeps the failure when the client is %s", async (state, cause) => {
+    ["refused", "the download client refused", true],
+    ["broken", "answered with an error", false],
+  ] as const)("keeps the failure when the client is %s", async (state, cause, byHand) => {
     const harness = boot([release(REPLACEMENT, "b")]);
-    const { id } = await failedDownload(harness);
+    const { itemId, id } = await failedDownload(harness);
     harness.client[state].add(hashOf("b"));
 
     const flash = await postQueue(harness, `/queue/${String(id)}/retry`);
@@ -684,6 +689,8 @@ describe("a retry that cannot go ahead", () => {
     expect(flash).toContain('"type":"error"');
     expect(flash).toContain(cause);
     expect(flash).not.toContain("Could not grab the replacement release");
+    // Another release helps after a refusal; an unclear answer is checked in the client first.
+    expect(flash.includes(`"href":"${manualSearchOf(harness, { itemId, id })}"`)).toBe(byHand);
     expect(harness.downloads.findDownload(id)).toMatchObject(unchanged);
   });
 
@@ -711,12 +718,12 @@ describe("a retry that cannot go ahead", () => {
 
   test("keeps the failure when there is no replacement", async () => {
     const harness = boot([]);
-    const { id } = await failedDownload(harness);
+    const { itemId, id } = await failedDownload(harness);
 
     const flash = await postQueue(harness, `/queue/${String(id)}/retry`);
 
     expect(flash).toContain("no replacement release was found");
-    expect(flash).toContain("Manual search");
+    expect(flash).toContain(`{"href":"${manualSearchOf(harness, { itemId, id })}","label":"Manual search"}`);
     expect(harness.downloads.findDownload(id)).toMatchObject(unchanged);
   });
 
@@ -885,6 +892,59 @@ describe.each(NOTHING_TO_GRAB)("a retry when $name", (miss) => {
     expect(result.failure).toBe("unreachable");
     expect(result.reason).toContain("the download client could not be reached");
     expect(harness.downloads.findDownload(id)).toMatchObject(failed);
+  });
+});
+
+/** Posts to the queue or to Undo; tells where that leads and what it says. */
+async function send(harness: Harness, route: string): Promise<{ location: string | null; flash: string }> {
+  const app = withUndoRoutes(new Elysia(), { ...queueDeps(harness), db: harness.db }).use(
+    downloadsRoutes(queueDeps(harness)),
+  );
+  const response = await app.handle(new Request(`http://localhost${route}`, { method: "POST" }));
+  return {
+    location: response.headers.get("location"),
+    flash: decodeURIComponent(response.headers.get("set-cookie")?.split(";")[0] ?? ""),
+  };
+}
+
+describe("the filter of the queue", () => {
+  const FILTERED = "/queue?status=failed";
+
+  test("is in every form of a row, and a failed one leads to its manual search", async () => {
+    const harness = boot();
+    const { itemId, id } = await failedDownload(harness);
+
+    const response = await downloadsRoutes(queueDeps(harness)).handle(new Request(`http://localhost${FILTERED}`));
+    const html = await response.text();
+
+    for (const action of ["retry", "resume", "delete"]) {
+      expect(html).toContain(`action="/queue/${String(id)}/${action}?status=failed"`);
+    }
+    expect(html).toContain(`href="${manualSearchOf(harness, { itemId, id })}"`);
+  });
+
+  test.each(["retry", "resume", "delete"])("is kept by %s and by its undo", async (action) => {
+    const harness = boot([release(REPLACEMENT, "b")]);
+    const { id } = await failedDownload(harness);
+    harness.client.torrents.set(hashOf("a"), { hash: hashOf("a") });
+
+    const changed = await send(harness, `/queue/${String(id)}/${action}?status=failed`);
+    const undo = /\/undo\/[\w-]+\?status=failed/u.exec(changed.flash)?.[0] ?? "";
+    const undone = await send(harness, undo);
+
+    expect(changed.location).toBe(FILTERED);
+    expect(undone.location).toBe(FILTERED);
+    expect(harness.downloads.findDownload(id)?.status).toBe("failed");
+  });
+
+  test("is left out when it is no filter", async () => {
+    const harness = boot();
+    const { id } = await failedDownload(harness);
+    const query = new URLSearchParams({ status: "failed&next=//elsewhere" });
+
+    const { location } = await send(harness, `/queue/${String(id)}/pause?${query.toString()}`);
+
+    expect(location).toBe("/queue");
   });
 });
 

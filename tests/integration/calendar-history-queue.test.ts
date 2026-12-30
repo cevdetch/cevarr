@@ -3132,12 +3132,14 @@ describe("queue rows", () => {
     const html = await pageText(app, "http://localhost/queue?status=failed");
 
     expect(html).toContain('button--primary queue__action">Find another release</button>');
+    // Nothing to search for by hand without a library item.
+    expect(html).not.toContain(">Manual search</a>");
     expect(html).toContain('button--danger-ghost queue__action">Remove</button>');
     const [shown = "", more = ""] = html.split('<details class="queue__more">');
     expect(more).toContain('<summary class="button button--small button--ghost queue__action">');
-    expect(more).toContain('action="/queue/2/resume"');
+    expect(more).toContain('action="/queue/2/resume?status=failed"');
     expect(more).toContain(">Resume in the client</button>");
-    expect(shown).not.toContain('action="/queue/2/resume"');
+    expect(shown).not.toContain('action="/queue/2/resume');
     expect(html.indexOf("/queue/2/retry")).toBeLessThan(html.indexOf('class="queue__more"'));
     expect(html).toContain("Find another release: ");
     expect(html).toContain("keeps the same download if there is none");

@@ -21,6 +21,9 @@ describe("flash", () => {
   test("offers a posting button only for an undo or a queue action", () => {
     expect(action("/undo/0b-1c", "post")).toBe("/undo/0b-1c");
     expect(action("/queue/7/pause", "post")).toBe("/queue/7/pause");
+    expect(action("/undo/0b-1c?status=failed", "post")).toBe("/undo/0b-1c?status=failed");
+    expect(action("/queue/7/pause?status=failed", "post")).toBe("/queue/7/pause?status=failed");
+    expect(action("/queue/7/pause?next=/settings", "post")).toBeUndefined();
     expect(action("/settings/users/1/delete", "post")).toBeUndefined();
     expect(action("/undo/../settings", "post")).toBeUndefined();
     expect(action("/settings?section=indexers")).toBe("/settings?section=indexers");

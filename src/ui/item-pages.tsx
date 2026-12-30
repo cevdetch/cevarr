@@ -342,17 +342,21 @@ function canOverride(refusal: RankedRelease["refusal"] | undefined): boolean {
   return refusal === "profile" || refusal === "unsureTitle";
 }
 
-/** Whether a rejected release can be grabbed anyway. */
+/** Whether a release is grabbed already or, turned down for this, can be grabbed anyway. */
 function overrideOf(
   { downloads }: Pick<ItemPagesDeps, "downloads">,
   itemId: number,
-  { release, refusal, worse }: Pick<RankedRelease, "release" | "refusal"> & { readonly worse: boolean },
+  { release, accepted, refusal, worse }: RankedRelease & { readonly worse: boolean },
 ): "offer" | "queued" | null {
   const link = release.link ?? "";
-  if ((!canOverride(refusal) && !worse) || link === "") {
+  const confirmable = canOverride(refusal) || worse;
+  if ((!accepted && !confirmable) || link === "") {
     return null;
   }
-  return isAlreadyGrabbed(downloads, { itemId, releaseTitle: release.title, link }) ? "queued" : "offer";
+  if (isAlreadyGrabbed(downloads, { itemId, releaseTitle: release.title, link })) {
+    return "queued";
+  }
+  return confirmable ? "offer" : null;
 }
 
 /** Why a release the profile accepts still has to be confirmed, or null. */
@@ -390,7 +394,7 @@ function rankedResults(
     const { release, parsed } = entry;
     const worse = entry.accepted ? worseThanOnDisk(deps, { item, version }, release.title) : null;
     return {
-      override: overrideOf(deps, id, { release, refusal: entry.refusal, worse: worse !== null }),
+      override: overrideOf(deps, id, { ...entry, worse: worse !== null }),
       title: release.title,
       resolution: parsed.resolution,
       source: parsed.source,
@@ -569,8 +573,7 @@ interface GrabForm extends SearchPart {
   readonly known: ReleaseSize | null;
   /** The wanted list the search was opened from. */
   readonly wantedBack: string | null;
-  /** The search page of the item or its part, without and with the words searched for. */
-  readonly searchHref: string;
+  /** The search page of the item or its part, searching for the words again. */
   readonly resultsHref: string;
   /** The search page with the words filled in and nothing searched. */
   readonly wordsHref: string;
@@ -582,6 +585,8 @@ interface GrabForm extends SearchPart {
    */
   readonly remembered: (outcome?: "failed" | "grabbed") => string | null;
 }
+
+const OPEN_QUEUE = { href: "/queue", label: "Open queue" };
 
 function memoryKey(itemId: number, part: SearchPart, query: string): string {
   return JSON.stringify([itemId, partFields(part), query]);
@@ -686,7 +691,6 @@ async function readGrabForm(
     override: formValue(form, "override") === "1",
     facts: readReleaseFacts(form),
     wantedBack,
-    searchHref,
     remembered,
     resultsHref: hrefWith(query === "" ? part : [...part, ["query", query]]),
     wordsHref: hrefWith(query === "" ? part : [...part, ["words", query]]),
@@ -733,7 +737,7 @@ function grabFailed(
   let action: { href: string; label: string } | undefined;
   if (queued) {
     message = `"${title}" is already in the queue. Nothing was sent twice.`;
-    action = { href: "/queue", label: "Open queue" };
+    action = OPEN_QUEUE;
   } else if (noClient === null) {
     message = handOverFailure(title, error);
     action = handOverProblem(error, title).kind === "noLink" ? undefined : clientSettings;
@@ -1019,8 +1023,7 @@ export function itemPages(
       if (form instanceof Response) {
         return form;
       }
-      const { item, release, override, backHref, ...hrefs } = form;
-      const { searchHref, wordsHref } = hrefs;
+      const { item, release, override, backHref, wordsHref } = form;
       const { releaseTitle: title } = release;
       const verdict = verdictOn(context, form);
       const rejected = verdict?.accepted !== true;
@@ -1047,11 +1050,11 @@ export function itemPages(
         const remembered = form.remembered("failed");
         return grabFailed(context, { error, title, searchHref: wordsHref, remembered });
       }
-      const results = form.remembered("grabbed");
-      // Grab anyway was pressed among the results, which are shown again without a new search.
-      return redirectWithFlash(override ? (results ?? wordsHref) : searchHref, {
+      // Back among the results, shown again without a new search.
+      return redirectWithFlash(form.remembered("grabbed") ?? wordsHref, {
         type: "success",
         message: `Grabbed "${title}".`,
+        action: OPEN_QUEUE,
       });
     });
 }
