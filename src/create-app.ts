@@ -41,6 +41,8 @@ import { sourceSyncJob } from "./core/indexers/source-sync";
 import { searchAfterRemoval } from "./core/downloads/after-removal";
 import { activeLibraries, LIBRARY_MODULES, libraryFor } from "./core/libraries";
 import { createCoverArt } from "./core/metadata/cover-art";
+import { createPosters, postersCleanupJob } from "./core/metadata/posters";
+import type { Posters } from "./core/metadata/posters";
 import { createMusicBrainz } from "./core/music/client";
 import { bookSourceUserAgent, createBookSources } from "./core/books/client";
 import { createBookCovers } from "./core/books/covers";
@@ -57,6 +59,7 @@ import { createRequestSources } from "./core/requests/sources";
 import type { RequestSources } from "./core/requests/types";
 import { createRestore } from "./core/restore";
 import { ALL_MODULES } from "./modules";
+import { posterRoutes } from "./ui/routes/poster-routes";
 import { mediaServerRoutes } from "./ui/routes/media-server-routes";
 import { downloadsRoutes } from "./modules/downloads/routes";
 import { connectModuleEvents, createEventBus } from "./core/events";
@@ -198,56 +201,40 @@ function schedulerFor({
   logger,
   registry,
   notifier,
+  posters,
 }: {
   readonly db: Database;
   readonly logger: Logger;
   readonly registry: ReturnType<typeof createModuleRegistry>;
   readonly notifier: Notifier;
+  readonly posters: Posters;
 }): JobRegistry {
   const scheduler = createScheduler({ db, logger });
   const libraries = activeLibraries(registry.modules);
   for (const job of [...registry.jobs, ...CORE_JOBS, goneFilesJob(libraries), healthJob(notifier, libraries)]) {
     scheduler.register(job);
   }
+  if (libraries.some((module) => libraryFor(module).media === "video")) {
+    scheduler.register(postersCleanupJob(posters));
+  }
   return scheduler;
 }
 
-export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
-  const { config, logger, db, version, publicDir } = deps;
-
-  // A fresh install has no config file yet. Mount every module that setup
-  // selects by default, so that it works without a restart; the selected ids are
-  // written by /setup.
-  const activeIds =
-    config.modules.length === 0 && !existsSync(config.configPath)
-      ? ALL_MODULES.filter((manifest) => manifest.offByDefault !== true).map((manifest) => manifest.id)
-      : config.modules.filter((id) => config.modulesSetBy !== null || !FORMER_MODULE_IDS.includes(id));
-  const appSettings = [...APP_SETTINGS, ...MEDIA_SERVER_SETTINGS, ...NOTIFICATION_SETTINGS];
-  const registry = createModuleRegistry({
-    manifests: ALL_MODULES,
-    activeIds,
-    appSettings,
-  });
-
-  const auth = createAuthService();
-  const settings = createSettingsService(db, [...appSettings, ...registry.settings]);
-
-  const metadata = createTmdbClient({ db, settings, logger });
-  const tvdb = createTvdbClient({ db, settings, logger });
-  const musicbrainz = createMusicBrainz({ settings, version });
-  const coverArt = createCoverArt({ directory: path.join(config.dataDir, "covers") });
-  const bookSources = createBookSources({ settings, version });
-  const bookCovers = createBookCovers({
-    directory: path.join(config.dataDir, "covers", "books"),
-    userAgent: () => bookSourceUserAgent(version, readCoreSettings(settings).openLibraryContact),
-  });
-  const library = createLibraryRepository(db);
-  const indexers = createIndexerRegistry(db, logger, settings);
-  const releases = createReleasesRepository(db);
-  const downloads = createDownloadRepository(db);
-
-  // Seed a default qBittorrent download client from env vars on a fresh
-  // install, so the stack works out of the box without visiting Settings.
+/**
+ * Seeds a default qBittorrent download client from env vars on a fresh install,
+ * so the stack works out of the box without visiting Settings.
+ */
+function seedDownloadClient({
+  config,
+  downloads,
+  settings,
+  logger,
+}: {
+  readonly config: AppConfig;
+  readonly downloads: ReturnType<typeof createDownloadRepository>;
+  readonly settings: SettingsService;
+  readonly logger: Logger;
+}): void {
   const clientName = Bun.env.CEVARR_DOWNLOAD_CLIENT_NAME ?? "qBittorrent";
   const clientBaseUrl = Bun.env.CEVARR_DOWNLOAD_CLIENT_BASE_URL;
   const clientUsername = Bun.env.CEVARR_DOWNLOAD_CLIENT_USERNAME ?? "admin";
@@ -283,6 +270,44 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       logger.error("failed to seed default download client", { error, name: clientName });
     }
   }
+}
+
+export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
+  const { config, logger, db, version, publicDir } = deps;
+
+  // A fresh install has no config file yet. Mount every module that setup
+  // selects by default, so that it works without a restart; the selected ids are
+  // written by /setup.
+  const activeIds =
+    config.modules.length === 0 && !existsSync(config.configPath)
+      ? ALL_MODULES.filter((manifest) => manifest.offByDefault !== true).map((manifest) => manifest.id)
+      : config.modules.filter((id) => config.modulesSetBy !== null || !FORMER_MODULE_IDS.includes(id));
+  const appSettings = [...APP_SETTINGS, ...MEDIA_SERVER_SETTINGS, ...NOTIFICATION_SETTINGS];
+  const registry = createModuleRegistry({
+    manifests: ALL_MODULES,
+    activeIds,
+    appSettings,
+  });
+
+  const auth = createAuthService();
+  const settings = createSettingsService(db, [...appSettings, ...registry.settings]);
+
+  const metadata = createTmdbClient({ db, settings, logger });
+  const tvdb = createTvdbClient({ db, settings, logger });
+  const musicbrainz = createMusicBrainz({ settings, version });
+  const coverArt = createCoverArt({ directory: path.join(config.dataDir, "covers") });
+  const bookSources = createBookSources({ settings, version });
+  const bookCovers = createBookCovers({
+    directory: path.join(config.dataDir, "covers", "books"),
+    userAgent: () => bookSourceUserAgent(version, readCoreSettings(settings).openLibraryContact),
+  });
+  const posters = createPosters({ directory: path.join(config.dataDir, "posters") });
+  const library = createLibraryRepository(db);
+  const indexers = createIndexerRegistry(db, logger, settings);
+  const releases = createReleasesRepository(db);
+  const downloads = createDownloadRepository(db);
+
+  seedDownloadClient({ config, downloads, settings, logger });
 
   const eventBus = createEventBus();
   const importPipeline = createImportPipeline({
@@ -421,7 +446,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
 
   const requestSources = createRequestSources(registry.modules, moduleContext);
   const notifier = notifierFor({ db, settings, logger, bus: eventBus, sources: requestSources });
-  const scheduler = schedulerFor({ db, logger, registry, notifier });
+  const scheduler = schedulerFor({ db, logger, registry, notifier, posters });
 
   app.use(
     withShellRoutes(app, {
@@ -459,7 +484,9 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     }),
   );
 
-  app.use(mediaServerRoutes({ settings, composeProfiles: config.composeProfiles }, mediaServers.list));
+  app
+    .use(posterRoutes(posters, logger))
+    .use(mediaServerRoutes({ settings, composeProfiles: config.composeProfiles }, mediaServers.list));
 
   for (const manifest of registry.modules) {
     app.use(manifest.routes(moduleContext));
