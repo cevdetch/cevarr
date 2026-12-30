@@ -29,6 +29,7 @@ import type { DownloadClientRow } from "../../core/downloads/types";
 import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "../../ui/client-notice";
 import { tvdbCredit } from "../../ui/credits";
 import { titlePoster } from "../../ui/poster";
+import { dateFact, fact, foldedFacts, menuForm, menuLink, moreMenu } from "../../ui/title-parts";
 import { downloadsBlock, SERIES_DOWNLOAD_LIMIT } from "../../ui/downloads-block";
 import type { LastSearch } from "../../core/search-outcomes";
 import { EPISODE_STATE_WORDS } from "../../core/releases/episode-state";
@@ -910,28 +911,17 @@ export function seriesDetailPage(options: {
             <a href={manualSearchHref(href, videoQuery(item.title, ""))} class="button">
               Manual search
             </a>
-            <form method="post" action={`${href}/refresh`}>
-              <button type="submit" class="button">
-                Refresh metadata
-              </button>
-            </form>
             <a href={`${href}/edit`} class="button">
               Edit
             </a>
-            <a href={`${href}/versions/new`} class="button">
-              Add version
-            </a>
-            {options.moveTo.map((module) =>
-              asString(
-                <a href={`${href}/move/${module}`} class="button">
-                  Move to {libraryFor(module).longLabel}
-                </a>,
+            {moreMenu(
+              menuForm(`${href}/refresh`, "Refresh metadata"),
+              menuLink(`${href}/versions/new`, "Add version"),
+              ...options.moveTo.map((module) =>
+                menuLink(`${href}/move/${module}`, `Move to ${libraryFor(module).longLabel}`),
               ),
+              menuLink(`${href}/delete`, "Delete", { danger: true }),
             )}
-            <span class="detail__actions--divider" aria-hidden="true"></span>
-            <a href={`${href}/delete`} class="button button--danger-ghost">
-              Delete
-            </a>
           </div>
           {downloadsBlock(downloads, { clients, silent, timezone, limit: SERIES_DOWNLOAD_LIMIT, versionNames })}
         </div>
@@ -943,19 +933,14 @@ export function seriesDetailPage(options: {
             {blockedImportFacts(options.blocked, `${href}/import`)}
             <span class="facts__label">Monitoring</span>
             <span class="facts__value">{item.monitor ? "Monitored" : "Unmonitored"}</span>
-            <span class="facts__label">Network</span>
-            <span class="facts__value">{escapeHtml(series?.network ?? "—")}</span>
-            <span class="facts__label">First air date</span>
-            <span class="facts__value">{timeElement(firstAirDate)}</span>
-            <span class="facts__label">Quality profile</span>
-            <span class="facts__value">{escapeHtml(qualityProfile?.name ?? "None")}</span>
-            <span class="facts__label">Root folder</span>
-            <span class="facts__value mono">{escapeHtml(item.rootFolder ?? "—")}</span>
-            <span class="facts__label">Provider</span>
-            <span class="facts__value mono">
-              {escapeHtml(item.provider.toUpperCase())} {escapeHtml(item.providerId)}
-            </span>
+            {fact("Network", series?.network)}
+            {dateFact("First air date", firstAirDate)}
+            {fact("Quality profile", qualityProfile?.name ?? "None")}
           </div>
+          {foldedFacts(
+            fact("Root folder", item.rootFolder ?? "None", { mono: true }),
+            fact("Provider", `${item.provider.toUpperCase()} ${item.providerId}`, { mono: true }),
+          )}
         </div>
       </article>
       {versionsCard(options.versions, { href, query: videoQuery(item.title, ""), noClient })}

@@ -96,7 +96,7 @@ export function scanPage(deps: ScanPageOptions, sources: readonly string[], impo
       </article>
       <article class="card card--quiet">
         <h2 class="card__title">How scanning works</h2>
-        <ol class="list">
+        <ol class="list steps">
           <li class="list__item">
             <span class="list__meta">01</span>
             <span>List the files in the folder, without samples and other extras.</span>

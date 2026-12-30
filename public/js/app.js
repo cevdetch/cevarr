@@ -394,7 +394,7 @@ for (const field of document.querySelectorAll("[data-help-filter]")) {
 
 /* Queue bulk select-all + Apply guard ---------------------------------- */
 
-for (const form of document.querySelectorAll('form[action="/queue/bulk"]')) {
+for (const form of document.querySelectorAll("#queue-bulk")) {
   const selectAll = document.querySelector('input[name="select-all"][form="queue-bulk"]');
   const boxes = document.querySelectorAll('input[name="ids"][form="queue-bulk"]');
   const action = form.querySelector('select[name="action"]');
@@ -1276,7 +1276,7 @@ globalThis.addEventListener("pageshow", () => {
     // mirroring normalizeStatusFilter on the server.
     const statusSets = {
       all: ["grabbed", "downloading", "paused", "failed", "completed"],
-      active: ["grabbed", "downloading", "paused", "failed"],
+      active: ["grabbed", "downloading", "paused"],
       downloading: ["grabbed", "downloading"],
       paused: ["paused"],
       failed: ["failed"],

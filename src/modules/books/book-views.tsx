@@ -10,6 +10,7 @@ import type { DownloadsBlockOptions } from "../../ui/downloads-block";
 import { asString, badge, escapeHtml, formatBytes, manualSearchHref } from "../../ui/html";
 import { librarySectionHead } from "../../ui/library-views";
 import { waitingImports } from "../../ui/search-outcome";
+import { menuLink, moreMenu } from "../../ui/title-parts";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { WaitingImport } from "../../ui/search-outcome";
 import {
@@ -146,18 +147,20 @@ function actions(book: BookRow, entry: AddedFormat): string {
       <a class="button" href={escapeHtml(manualSearchHref(base, entry.query))}>
         Manual search
       </a>
-      <form method="post" action={`/books/${String(book.id)}/formats/${String(item.id)}/monitor`}>
-        <input type="hidden" name="monitor" value={String(!item.monitor)} />
-        <button type="submit" class="button">
-          {item.monitor ? "Stop monitoring" : "Monitor"}
-        </button>
-      </form>
       <a class="button" href={`${base}/edit`}>
         Edit
       </a>
-      <a class="button button--ghost" href={`${base}/delete`}>
-        Remove {name}
-      </a>
+      {moreMenu(
+        asString(
+          <form method="post" action={`/books/${String(book.id)}/formats/${String(item.id)}/monitor`}>
+            <input type="hidden" name="monitor" value={String(!item.monitor)} />
+            <button type="submit" class="button">
+              {item.monitor ? "Stop monitoring" : "Monitor"}
+            </button>
+          </form>,
+        ),
+        menuLink(`${base}/delete`, `Remove ${name}`, { danger: true }),
+      )}
     </div>,
   );
 }

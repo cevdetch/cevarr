@@ -175,7 +175,6 @@ export function shellPage(body: string, options: ShellOptions): string {
         <a class="brand" href="/" aria-label={`${escapeHtml(appName)} dashboard`}>
           <span class="brand__mark" aria-hidden="true"></span>
           <span class="brand__name">{escapeHtml(appName)}</span>
-          <span class="brand__meta">Contact desk</span>
         </a>
 
         <form class="search" role="search" action="/search" method="get" data-search-form>

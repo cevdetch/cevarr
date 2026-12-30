@@ -480,7 +480,7 @@ describe("dashboard problems", () => {
     expect(band).not.toContain("Switched Off");
   });
 
-  test("the queue card keeps failed downloads ahead of newer ones", async () => {
+  test("the queue card leaves failed downloads to the list of problems", async () => {
     const harness = bootDashboard();
     seedClient(harness.downloads, true);
     seedDownload(harness.downloads, "Old Failure", "failed");
@@ -492,8 +492,9 @@ describe("dashboard problems", () => {
     const html = await getDashboard(harness.app);
     const card = html.slice(html.indexOf('id="queue-title"'), html.indexOf('id="upcoming-title"'));
 
-    expect(card).toContain("Old Failure");
-    expectOrder(card, ["Old Failure", "Newer"]);
+    expect(card).toContain("Newer");
+    expect(card).not.toContain("Old Failure");
+    expect(html).toContain(`<span class="attention__message">Old Failure: `);
   });
 
   test("an air date keeps its day in a time zone west of UTC", async () => {
@@ -544,7 +545,7 @@ describe("dashboard words", () => {
     seedClient(downloads, true);
     seedWantedItem(library, "movies", "Film", "1");
     const itemId = library.findItems({ module: "movies", limit: 1, offset: 0 }).items[0]?.id ?? 0;
-    for (const releaseTitle of ["Film.2020.1080p", "Silent.2020.1080p"]) {
+    const fail = (releaseTitle: string): void => {
       downloads.createDownload({
         itemId,
         episodeId: null,
@@ -556,19 +557,20 @@ describe("dashboard words", () => {
         status: "failed",
         size: 0,
       });
-    }
+    };
+    fail("Film.2020.1080p");
+    expect(await getDashboard(app)).toContain("Film (2020): No reason recorded");
+
     downloads.createHistory({
       itemId,
       episodeId: null,
       eventType: "failure",
       data: { releaseTitle: "Film.2020.1080p", reason: "connect ECONNREFUSED" },
     });
+    expect(await getDashboard(app)).toContain("Film (2020): Connection refused. Check that the service is running");
 
-    const html = await getDashboard(app);
-
-    expect(html).toContain("Connection refused. Check that the service is running");
-    expect(html).toContain("No reason recorded");
-    expect(html).toContain('<p class="release-name release-name--line" title="Film.2020.1080p">Film.2020.1080p</p>');
+    fail("Silent.2020.1080p");
+    expect(await getDashboard(app)).toContain("2 downloads failed.");
   });
 
   test("an entry without an item reads as on the History page", async () => {

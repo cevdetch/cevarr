@@ -25,6 +25,6 @@ test.each(["movies", "tv"] as const)("a page of %s names the root folder of the 
   app.library.updateItemRootFolder(id, chosen);
   const after = await app.get(`/${module}/${String(id)}`);
 
-  expect(rootFolderIn(before.html)).toBe("—");
+  expect(rootFolderIn(before.html)).toBe("None");
   expect(rootFolderIn(after.html)).toBe("/media/second");
 });

@@ -112,7 +112,7 @@ function howCard(): string {
   return asString(
     <article class="card card--quiet">
       <h2 class="card__title">How importing works</h2>
-      <ol class="list">
+      <ol class="list steps">
         {[
           "Read the titles, files and quality profiles of the old app.",
           "Show what comes in and what does not. Nothing is added yet.",

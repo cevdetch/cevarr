@@ -334,6 +334,8 @@ export interface Wanted {
   /** Everything wanted that has no file, of one library or of all. */
   readonly missing: (module?: LibraryModule) => readonly MissingTarget[];
   readonly statuses: (itemIds: readonly number[]) => ReadonlyMap<number, ItemStatus>;
+  /** The items whose own version is complete, also while a further version is still looked for. */
+  readonly complete: (itemIds: readonly number[]) => ReadonlySet<number>;
   /** The status of each item with the number of episodes, or whole items, it is missing. */
   readonly standings: (itemIds: readonly number[]) => ReadonlyMap<number, ItemStanding>;
   /** What these libraries are missing and which series are stopped, read once for a page. */
@@ -1245,6 +1247,15 @@ export function createWanted(options: {
 
     statuses(itemIds): ReadonlyMap<number, ItemStatus> {
       return new Map([...standings(itemIds)].map(([id, { status }]) => [id, status]));
+    },
+
+    complete(itemIds): ReadonlySet<number> {
+      const today = todayFor(settings, now());
+      const ready = loadItems(db, itemIds).filter((item) => {
+        const { missing, arriving } = standing(item, today);
+        return item.files.length > 0 && missing.length === 0 && !arriving;
+      });
+      return new Set(ready.map(({ id }) => id));
     },
 
     standings,

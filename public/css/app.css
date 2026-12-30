@@ -160,7 +160,7 @@
     --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
     --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, Consolas, monospace;
 
-    --text-2xs: 0.6875rem;
+    --text-2xs: 0.75rem;
     --text-xs: 0.75rem;
     --text-sm: 0.8125rem;
     --text-base: 0.875rem;
@@ -509,14 +509,6 @@
     font-size: var(--text-md);
     font-weight: 700;
     letter-spacing: -0.02em;
-  }
-
-  .brand__meta {
-    font-family: var(--font-mono);
-    font-size: var(--text-2xs);
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    color: var(--color-text-subtle);
   }
 
   .sidebar {
@@ -907,10 +899,6 @@
 
     html:not(.js) .nav__link--current::before {
       left: -6px;
-    }
-
-    .brand__meta {
-      display: none;
     }
 
     /* With JS the sidebar becomes an off-canvas panel. */
@@ -2221,6 +2209,10 @@
     list-style: disc;
   }
 
+  .queue__all {
+    margin-bottom: var(--space-3);
+  }
+
   .queue__tools {
     display: flex;
     align-items: flex-end;
@@ -2532,32 +2524,32 @@
     white-space: normal;
   }
 
-  .queue__more summary,
-  #queue-details .queue__more summary {
+  .more summary,
+  #queue-details .more summary {
     white-space: nowrap;
   }
 
-  .queue__more {
+  .more {
     display: inline-block;
     vertical-align: middle;
   }
 
-  .queue__more summary,
+  .more summary,
   .settings-add__toggle {
     cursor: pointer;
   }
 
-  .queue__more summary::before,
+  .more summary::before,
   .settings-add__toggle::before {
     content: "▸";
   }
 
-  .queue__more[open] summary::before,
+  .more[open] summary::before,
   .settings-add[open] .settings-add__toggle::before {
     content: "▾";
   }
 
-  .queue__more-actions {
+  .more__actions {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -4822,6 +4814,16 @@
     overflow-wrap: anywhere;
   }
 
+  /* The number stands beside its step, however long that is. */
+  .steps .list__item {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+  }
+
+  .steps .list__meta {
+    flex: none;
+  }
+
   .list__title {
     overflow-wrap: break-word;
     font-weight: 560;
@@ -5565,33 +5567,17 @@
     flex-wrap: wrap;
     gap: var(--space-2);
     margin-top: var(--space-4);
-    align-items: center;
+    align-items: flex-start;
   }
 
-  .detail__actions--divider {
-    flex: 0 0 auto;
-    width: 1px;
-    height: 20px;
-    background: var(--color-border);
-    margin: var(--space-2) 0;
+  .facts-more {
+    margin-top: var(--space-3);
+    font-size: var(--text-sm);
   }
 
-  /* A divider means nothing once the actions wrap, so it goes where the column
-     is too narrow for one line: sooner when there are more actions. */
-  .detail__body {
-    container-type: inline-size;
-  }
-
-  @container (max-width: 419px) {
-    .detail__actions--divider {
-      display: none;
-    }
-  }
-
-  @container (max-width: 779px) {
-    .detail__actions:has(> :nth-child(6)) .detail__actions--divider {
-      display: none;
-    }
+  .facts-more summary {
+    color: var(--color-text-muted);
+    cursor: pointer;
   }
 
   .facts {
@@ -6179,7 +6165,7 @@
 }
 
 .sort-arrow {
-  font-size: 0.75em;
+  font-size: var(--text-xs);
 }
 
 @media (max-width: 760px) {

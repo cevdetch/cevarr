@@ -1,3 +1,5 @@
+import { libraryFor } from "../../core/libraries";
+import { needsVideo } from "../../core/releases/rules";
 import type { CustomFormat, QualityProfile } from "../../core/releases/types";
 import { asString, escapeHtml } from "../html";
 import { audioLanguageFields } from "./audio-languages";
@@ -19,6 +21,20 @@ export interface ProfileDraft {
 
 export interface ProfileErrors extends LadderErrors {
   readonly name?: string;
+}
+
+/** Formats only a video can match are left out elsewhere; one with a score stays, so it can be taken off. */
+function formatsFor(
+  profile: QualityProfile,
+  formats: readonly CustomFormat[],
+  scores: ReadonlyMap<number, string>,
+): readonly CustomFormat[] {
+  if (libraryFor(profile.mediaType).media === "video") {
+    return formats;
+  }
+  return formats.filter(
+    ({ id, conditions }) => (scores.get(id) ?? "0") !== "0" || !conditions.some((condition) => needsVideo(condition)),
+  );
 }
 
 function formatRows(formats: readonly CustomFormat[], scores: ReadonlyMap<number, string>): readonly string[] {
@@ -62,7 +78,7 @@ export function profileEditor(options: {
   const { profile, formats, draft, errors = {}, moved, globalDelay } = options;
   const unsaved = options.unsaved === true ? true : undefined;
   const action = `/settings/quality-profiles/${String(profile.id)}`;
-  const rows = formatRows(formats, draft.scores);
+  const rows = formatRows(formatsFor(profile, formats, draft.scores), draft.scores);
   return asString(
     <div class="settings">
       {sectionNav("quality-profiles")}
@@ -117,7 +133,9 @@ export function profileEditor(options: {
                   {rows.length === 0 ? (
                     <tr>
                       <td colspan="2" class="text-muted">
-                        No custom formats yet. Create some under Custom formats.
+                        {formats.length === 0
+                          ? "No custom formats yet. Create some under Custom formats."
+                          : "The custom formats are all about video."}
                       </td>
                     </tr>
                   ) : (

@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { SettingsService } from "../../core/settings";
 import { listSnapshots } from "../../core/undo";
-import { asString, escapeHtml, formatDateTime } from "../html";
+import { asString, emptyState, escapeHtml, formatDateTime } from "../html";
 import { isOvertaken } from "./undo-overtaken";
 
 /** Kinds whose stored name is not the words to show. */
@@ -74,41 +74,40 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
     })
     .join("");
 
-  const empty =
-    entries.length === 0
-      ? asString(
-          <tr>
-            <td colspan="5" class="text-muted">
-              Nothing to undo. Changes can be undone for up to 15 minutes, until restart.
-            </td>
-          </tr>,
-        )
-      : rows;
-
   return {
     body: asString(
       <article class="card">
         <div class="section-head">
           <h2 class="card__title visually-hidden">Undo history</h2>
         </div>
-        <p class="text-muted">
-          Changes made in the last 15 minutes can be undone here until restart: deletions, queue changes, monitoring,
-          unblocks, file links and moves to another library.
-        </p>
-        <div class="table-wrap table-wrap--undo">
-          <table class="table mt-4">
-            <thead>
-              <tr>
-                <th>Kind</th>
-                <th>Item</th>
-                <th>Changed</th>
-                <th>Expires</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>{empty}</tbody>
-          </table>
-        </div>
+        {entries.length === 0
+          ? emptyState({
+              title: "Nothing to undo",
+              description:
+                "Deletions, queue changes, monitoring, unblocks, file links and moves to another library can be undone here for 15 minutes, until restart.",
+            })
+          : asString(
+              <>
+                <p class="text-muted">
+                  Changes made in the last 15 minutes can be undone here until restart: deletions, queue changes,
+                  monitoring, unblocks, file links and moves to another library.
+                </p>
+                <div class="table-wrap table-wrap--undo">
+                  <table class="table mt-4">
+                    <thead>
+                      <tr>
+                        <th>Kind</th>
+                        <th>Item</th>
+                        <th>Changed</th>
+                        <th>Expires</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody>{rows}</tbody>
+                  </table>
+                </div>
+              </>,
+            )}
       </article>,
     ),
     title: "Undo history",
