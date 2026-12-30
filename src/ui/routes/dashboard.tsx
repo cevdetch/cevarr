@@ -13,8 +13,10 @@ import { absentFolders } from "../../core/library/gone-files";
 import type { AbsentFolder } from "../../core/library/gone-files";
 import { withStatus } from "../../core/library/listing";
 import { createLibraryRepository } from "../../core/library/repository";
+import type { LibraryRepository } from "../../core/library/repository";
 import { createWanted } from "../../core/releases/wanted";
 import { createDownloadRepository } from "../../core/downloads/repository";
+import type { DownloadRow } from "../../core/downloads/types";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import type { IndexerRow } from "../../core/indexers/types";
 import { asString, badge, escapeHtml, moduleHref, statusTone, statusWords } from "../html";
@@ -63,6 +65,23 @@ function absentProblem({ path, files }: AbsentFolder): Problem {
     message: `The files in ${path} cannot be found. Check that its disk is connected. ${still} still listed.`,
     href: "/settings?section=root-folders",
     action: "Open root folders",
+  };
+}
+
+/** One failed download is named with its reason; several are counted. */
+function failedProblem(failed: readonly DownloadRow[], library: LibraryRepository): Problem | null {
+  const [first] = failed;
+  if (first === undefined) {
+    return null;
+  }
+  const alone = failed.length === 1;
+  const name = downloadSubjects(library, [first]).get(first.id)?.name ?? first.releaseTitle;
+  return {
+    status: "failed",
+    label: "Failed",
+    message: alone ? `${name}: ${failureWords(first.error)}` : `${String(failed.length)} downloads failed.`,
+    href: alone ? `/queue?status=failed#download-${String(first.id)}` : "/queue?status=failed",
+    action: alone ? "Show in queue" : "Show failed downloads",
   };
 }
 
@@ -134,13 +153,6 @@ export function dashboardPage(options: DashboardPageOptions): string {
     downloads.filter((row) => ACTIVE_QUEUE_STATUSES.has(row.status)),
   );
   const downloading = queue.filter((row) => row.status === "grabbed" || row.status === "downloading").length;
-  const queueCounts = {
-    active: queue.length,
-    downloading,
-    paused: queue.filter((row) => row.status === "paused").length,
-    failed: queue.filter((row) => row.status === "failed").length,
-    completed: queue.filter((row) => row.status === "completed").length,
-  };
 
   // Air dates are calendar dates, so the days are counted in UTC from today.
   const today = todayIn(timezone);
@@ -273,24 +285,23 @@ export function dashboardPage(options: DashboardPageOptions): string {
       <a class="stat" href="/queue">
         <span class="stat__label">Downloading</span>
         <span class="stat__value" data-queue-count="downloading">
-          {String(queueCounts.downloading)}
+          {String(downloading)}
         </span>
       </a>
     </div>,
   );
 
   const silent = deps.downloadsService.silentClients();
-  const failedFirst = queue.toSorted((a, b) => Number(b.status === "failed") - Number(a.status === "failed"));
+  // The failed ones are named above, where something can be done about them.
+  const running = queue.filter(({ status }) => status !== "failed");
 
   const problems: Problem[] = [];
-  if (queueCounts.failed > 0) {
-    problems.push({
-      status: "failed",
-      label: "Failed",
-      message: `${String(queueCounts.failed)} ${queueCounts.failed === 1 ? "download" : "downloads"} failed.`,
-      href: "/queue?status=failed",
-      action: "Show failed downloads",
-    });
+  const failed = failedProblem(
+    queue.filter(({ status }) => status === "failed"),
+    library,
+  );
+  if (failed !== null) {
+    problems.push(failed);
   }
   const stopped = stoppedProblem(wanted.stopped);
   if (stopped !== null) {
@@ -339,11 +350,13 @@ export function dashboardPage(options: DashboardPageOptions): string {
     });
   }
 
-  const shownQueue = failedFirst.slice(0, 5);
+  const shownQueue = running.slice(0, 5);
   const subjects = downloadSubjects(library, shownQueue);
   const queueItems =
-    queue.length === 0
-      ? asString(<p class="text-muted">Nothing is in the queue.</p>)
+    running.length === 0
+      ? asString(
+          <p class="text-muted">{queue.length === 0 ? "Nothing is in the queue." : "Nothing else is in the queue."}</p>,
+        )
       : asString(
           <ul class="list">
             {shownQueue.map((row) => {
@@ -373,12 +386,6 @@ export function dashboardPage(options: DashboardPageOptions): string {
                       <span class="progress__bar" style={`width:${String(percent)}%`}></span>
                     </div>
                     {lastKnown ? <p class="table__sub">{LAST_KNOWN}</p> : undefined}
-                    {row.status === "failed" ? (
-                      <p class="list__reason">
-                        {escapeHtml(failureWords(row.error))}{" "}
-                        <a href={`/queue?status=failed#download-${String(row.id)}`}>Show in queue</a>
-                      </p>
-                    ) : undefined}
                   </div>
                   <span>{badge(row.status)}</span>
                 </li>,

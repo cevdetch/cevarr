@@ -9,7 +9,6 @@ import {
   formatBytes,
   formatDateTime,
   manualSearchHref,
-  timeElement,
 } from "../../ui/html";
 import { eventLabel, historyDetails, rawEventData } from "../../ui/history-details";
 import {
@@ -27,6 +26,7 @@ import { noClientReason } from "../../core/downloads/types";
 import type { DownloadClientRow } from "../../core/downloads/types";
 import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "../../ui/client-notice";
 import { titlePoster } from "../../ui/poster";
+import { dateFact, fact, foldedFacts, menuForm, menuLink, moreMenu } from "../../ui/title-parts";
 import { downloadsBlock } from "../../ui/downloads-block";
 import type { LastSearch } from "../../core/search-outcomes";
 import { versionsCard } from "../../ui/versions-card";
@@ -343,21 +343,14 @@ export function movieDetailPage(options: {
             <a href={manualSearchHref(href, query)} class="button">
               Manual search
             </a>
-            <form method="post" action={`/movies/${String(item.id)}/refresh`}>
-              <button type="submit" class="button">
-                Refresh metadata
-              </button>
-            </form>
-            <a href={`/movies/${String(item.id)}/edit`} class="button">
+            <a href={`${href}/edit`} class="button">
               Edit
             </a>
-            <a href={`${href}/versions/new`} class="button">
-              Add version
-            </a>
-            <span class="detail__actions--divider" aria-hidden="true"></span>
-            <a href={`/movies/${String(item.id)}/delete`} class="button button--danger-ghost">
-              Delete
-            </a>
+            {moreMenu(
+              menuForm(`${href}/refresh`, "Refresh metadata"),
+              menuLink(`${href}/versions/new`, "Add version"),
+              menuLink(`${href}/delete`, "Delete", { danger: true }),
+            )}
           </div>
           {downloadsBlock(downloads, { clients, silent, timezone, versionNames })}
         </div>
@@ -369,25 +362,16 @@ export function movieDetailPage(options: {
             {blockedImportFacts(options.blocked, `/movies/${String(item.id)}/import`)}
             <span class="facts__label">Monitoring</span>
             <span class="facts__value">{item.monitor ? "Monitored" : "Unmonitored"}</span>
-            <span class="facts__label">Studio</span>
-            <span class="facts__value">{escapeHtml(movie?.studio ?? "—")}</span>
-            <span class="facts__label">Release date</span>
-            <span class="facts__value">{timeElement(movie?.releaseDate)}</span>
-            <span class="facts__label">Runtime</span>
-            <span class="facts__value">
-              {movie === null || movie.runtime === null ? "—" : `${String(movie.runtime)} min`}
-            </span>
-            <span class="facts__label">Certification</span>
-            <span class="facts__value">{escapeHtml(movie?.certification ?? "—")}</span>
-            <span class="facts__label">Quality profile</span>
-            <span class="facts__value">{escapeHtml(qualityProfile?.name ?? "None")}</span>
-            <span class="facts__label">Root folder</span>
-            <span class="facts__value mono">{escapeHtml(item.rootFolder ?? "—")}</span>
-            <span class="facts__label">Provider</span>
-            <span class="facts__value mono">
-              {escapeHtml(item.provider.toUpperCase())} {escapeHtml(item.providerId)}
-            </span>
+            {fact("Studio", movie?.studio)}
+            {dateFact("Release date", movie?.releaseDate)}
+            {fact("Runtime", movie === null || movie.runtime === null ? null : `${String(movie.runtime)} min`)}
+            {fact("Certification", movie?.certification)}
+            {fact("Quality profile", qualityProfile?.name ?? "None")}
           </div>
+          {foldedFacts(
+            fact("Root folder", item.rootFolder ?? "None", { mono: true }),
+            fact("Provider", `${item.provider.toUpperCase()} ${item.providerId}`, { mono: true }),
+          )}
         </div>
       </article>
       {versionsCard(versions, { href, query, noClient })}

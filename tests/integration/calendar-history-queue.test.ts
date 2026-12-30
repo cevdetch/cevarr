@@ -1203,7 +1203,7 @@ describe("calendar, history, and queue retry", () => {
     expect(source).toContain("submit.disabled = checked === 0");
     const restore = source.indexOf('sessionStorage.getItem("cevarr:queue:selection")');
     expect(restore).toBeGreaterThan(-1);
-    expect(restore).toBeLessThan(source.indexOf('form[action="/queue/bulk"]'));
+    expect(restore).toBeLessThan(source.indexOf('querySelectorAll("#queue-bulk")'));
   });
 
   test("GET /queue shows client name, not raw hash, with unknown-client fallback", async () => {
@@ -1262,7 +1262,7 @@ describe("calendar, history, and queue retry", () => {
     expect(html).toContain("Unknown Client Release");
   });
 
-  test("GET /queue counts are honest: Active excludes completed and deleted", async () => {
+  test("GET /queue counts are honest: Active excludes failed, completed and deleted", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
     seedQueueClients(downloads);
@@ -1330,8 +1330,8 @@ describe("calendar, history, and queue retry", () => {
     // Counts live only on the filter chips now — no stat cards on the queue page.
     expect(html).not.toContain("stat__value");
     expect(html).not.toContain('class="stat"');
-    // Active = downloading + paused + failed = 3; completed and deleted excluded.
-    expect(html).toContain(`chip__count" data-queue-count="active">3`);
+    // Active = downloading + paused = 2; what has ended is not active.
+    expect(html).toContain(`chip__count" data-queue-count="active">2`);
     expect(html).toContain(`chip__count" data-queue-count="downloading">1`);
     expect(html).toContain(`chip__count" data-queue-count="paused">1`);
     expect(html).toContain(`chip__count" data-queue-count="failed">1`);
@@ -3131,16 +3131,16 @@ describe("queue rows", () => {
 
     const html = await pageText(app, "http://localhost/queue?status=failed");
 
-    expect(html).toContain('button--primary queue__action">Find another release</button>');
+    expect(html).toContain('class="button button--small queue__action">Find another release</button>');
     // Nothing to search for by hand without a library item.
     expect(html).not.toContain(">Manual search</a>");
     expect(html).toContain('button--danger-ghost queue__action">Remove</button>');
-    const [shown = "", more = ""] = html.split('<details class="queue__more">');
+    const [shown = "", more = ""] = html.split('<details class="more">');
     expect(more).toContain('<summary class="button button--small button--ghost queue__action">');
     expect(more).toContain('action="/queue/2/resume?status=failed"');
     expect(more).toContain(">Resume in the client</button>");
     expect(shown).not.toContain('action="/queue/2/resume');
-    expect(html.indexOf("/queue/2/retry")).toBeLessThan(html.indexOf('class="queue__more"'));
+    expect(html.indexOf("/queue/2/retry")).toBeLessThan(html.indexOf('class="more"'));
     expect(html).toContain("Find another release: ");
     expect(html).toContain("keeps the same download if there is none");
     expect(html).toContain("Resume in the client: ");
@@ -3182,6 +3182,21 @@ describe("queue rows", () => {
     expect(html).not.toContain("one in Settings");
   });
 
+  test("several failed rows can be searched for again at once", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedRunningAndFailed(downloads);
+    expect(await pageText(app, "http://localhost/queue")).not.toContain("Find another release for all");
+
+    downloads.updateDownload(1, { status: "failed" });
+    const html = await pageText(app, "http://localhost/queue?status=failed");
+    const form = /<form[^>]*data-confirm="Find another release for all 2[\s\S]*?<\/form>/u.exec(html)?.[0] ?? "";
+    expect(form).toContain('action="/queue/bulk"');
+    expect(form).toContain('name="action" value="retry"');
+    expect(form).toContain('name="status" value="failed"');
+    expect(form.match(/name="ids" value="(?:1|2)"/gu)).toHaveLength(2);
+  });
+
   test("the dashboard gives a failed download's reason and links to it", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);
@@ -3192,6 +3207,15 @@ describe("queue rows", () => {
 
     expect(html).toContain("The download client cannot find the files on disk");
     expect(html).toContain('href="/queue?status=failed#download-2"');
+    // Named under "Needs attention" only; the queue card keeps to what is under way.
+    expect(html.match(/missingFiles|cannot find the files on disk/gu)).toHaveLength(1);
+    expect(html).toContain('aria-label="Progress for Running.Release"');
+    expect(html).not.toContain('aria-label="Progress for Broken.Release"');
+
+    downloads.updateDownload(1, { status: "failed" });
+    const both = await pageText(app, "http://localhost/");
+    expect(both).toContain("2 downloads failed.");
+    expect(both).toContain("Nothing else is in the queue.");
   });
 });
 

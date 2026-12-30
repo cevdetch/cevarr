@@ -4,8 +4,16 @@ import type { LibraryDefinition, LibraryModule } from "../libraries";
 import { AUDIOBOOK_QUALITIES, EBOOK_QUALITIES, parseBookQuality, parseBookRelease } from "./books";
 import { MUSIC_QUALITIES, parseMusicQuality } from "./music-quality";
 import { parseMusicRelease } from "./music-title";
-import { parseQuality, parseRelease, PRE_RELEASE, qualityOf, UNSTATED, videoReleaseQuality } from "./parser";
-import type { ParsedRelease, Quality } from "./types";
+import {
+  parseQuality,
+  parseRelease,
+  PRE_RELEASE,
+  qualityOf,
+  UNSTATED,
+  VIDEO_CODECS,
+  videoReleaseQuality,
+} from "./parser";
+import type { CustomFormatCondition, CustomFormatField, ParsedRelease, Quality } from "./types";
 import { PRE_RELEASE_SOURCES } from "./video-source";
 
 const HIGH = ["REMUX", "BluRay", "WEB-DL", "WEB", "WEB-Rip", "HDTV"];
@@ -44,6 +52,20 @@ function readBook(title: string, details?: ReleaseDetails): ParsedRelease {
     size: details?.size ?? 0,
     categories: details?.categories ?? [],
   });
+}
+
+const VIDEO_TERMS: Readonly<Partial<Record<CustomFormatField, ReadonlySet<string>>>> = {
+  resolution: new Set(VIDEO_QUALITIES.map(({ resolution }) => resolution.toLowerCase())),
+  source: new Set(VIDEO_QUALITIES.map(({ source }) => source.toLowerCase())),
+  codec: new Set(VIDEO_CODECS.map((codec) => codec.toLowerCase())),
+};
+
+/** A condition that only the release of a video can meet. */
+export function needsVideo({ field, operator, value }: CustomFormatCondition): boolean {
+  if (operator === "isNot" || operator === "notContains") {
+    return false;
+  }
+  return field === "hdr" || VIDEO_TERMS[field]?.has(value.trim().toLowerCase()) === true;
 }
 
 const MEDIA_RULES: Readonly<Record<LibraryDefinition["media"], MediaRules>> = {

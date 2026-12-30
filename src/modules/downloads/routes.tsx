@@ -66,12 +66,10 @@ interface QueueRow {
 const QUEUE_STATUSES = new Set(["grabbed", "downloading", "paused", "failed", "completed"]);
 
 /**
- * "Active" = still in flight: everything on the queue that is not finished.
- * Completed downloads await import and are not active; deleted/imported rows
- * never reach the queue (QUEUE_STATUSES). So Active = grabbing/downloading
- * + paused + failed — the app's own queue statuses minus completed.
+ * "Active" = still in flight. Completed downloads wait for their import, and
+ * a failed one has ended: each has a filter of its own.
  */
-const ACTIVE_STATUSES = new Set(["grabbed", "downloading", "paused", "failed"]);
+const ACTIVE_STATUSES = new Set(["grabbed", "downloading", "paused"]);
 
 /** Filter-chip values mapped to the statuses they select. */
 const STATUS_FILTERS: readonly {
@@ -247,26 +245,48 @@ function actionForm({
   action,
   label,
   describedBy,
-  primary = false,
   reason,
 }: {
   readonly action: string;
   readonly label: string;
   readonly describedBy: string | undefined;
-  readonly primary?: boolean;
   readonly reason?: string;
 }): string {
   return asString(
     <form method="post" action={action}>
       <button
         type="submit"
-        class={`button button--small${primary ? " button--primary" : ""} queue__action`}
+        class="button button--small queue__action"
         disabled={describedBy === undefined ? undefined : true}
         aria-describedby={describedBy}
       >
         {label}
       </button>
       {reason}
+    </form>,
+  );
+}
+
+/** One search for every failed download shown; for a single one its own button does. */
+function retryAllForm(downloads: readonly QueueRow[], filter: string): string | undefined {
+  const failed = downloads.filter(({ status }) => status === "failed");
+  if (failed.length < 2) {
+    return undefined;
+  }
+  const count = String(failed.length);
+  return asString(
+    <form
+      method="post"
+      action="/queue/bulk"
+      class="queue__all"
+      data-confirm={`Find another release for all ${count} failed downloads? This searches the indexers for each one in turn.`}
+    >
+      <input type="hidden" name="action" value="retry" />
+      <input type="hidden" name="status" value={escapeHtml(filter)} />
+      {failed.map(({ id }) => asString(<input type="hidden" name="ids" value={String(id)} />))}
+      <button type="submit" class="button button--small queue__action">
+        Find another release for all {count} failed
+      </button>
     </form>,
   );
 }
@@ -310,9 +330,9 @@ function moreActions(
       )
     : "";
   return asString(
-    <details class="queue__more">
+    <details class="more">
       <summary class="button button--small button--ghost queue__action">More</summary>
-      <div class="queue__more-actions">
+      <div class="more__actions">
         {download.searchHref === null ? undefined : (
           <a class="button button--small queue__action" href={escapeHtml(download.searchHref)}>
             Manual search
@@ -363,7 +383,6 @@ function actionButtons(download: QueueRow, { canBlock, noClient, kept }: ActionO
         action: `${base}/retry${kept}`,
         label: "Find another release",
         describedBy,
-        primary: true,
         reason: why("search"),
       }),
     );
@@ -556,6 +575,7 @@ function queueTable(options: {
         </p>
       </div>
       <p class="visually-hidden" role="status" aria-live="polite" data-queue-announcer></p>
+      {options.noClient ? undefined : retryAllForm(downloads, filter)}
       <div class="queue__tools bulk-bar">
         <form
           id="queue-bulk"
@@ -1033,7 +1053,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       const response = await changeInClient(Number(params.id), "resume", keptQueueFilter(request));
       return response;
     })
-    .post("/queue/bulk", async ({ request }): Promise<Response> => {
+    .post("/queue/bulk", async ({ request, server }): Promise<Response> => {
       const url = new URL(request.url);
       // eslint-disable-next-line typescript/no-deprecated -- trusted same-origin form parsing
       const form = await request.formData();
@@ -1053,6 +1073,10 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
           type: "info",
           message: "Choose an action and at least one download, then Apply.",
         });
+      }
+      if (action === "retry") {
+        // Each download is a search of its own; together they outlast the server's idle timeout.
+        server?.timeout(request, 0);
       }
       const {
         message,
@@ -1141,7 +1165,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
         ...queueUndo(undoToken, kept),
       });
     })
-    .post("/queue/:id/retry", async ({ params, request }): Promise<Response> => {
+    .post("/queue/:id/retry", async ({ params, request, server }): Promise<Response> => {
       const kept = keptQueueFilter(request);
       const id = Number(params.id);
       const download = context.downloads.findDownload(id);
@@ -1155,6 +1179,8 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
           message: `${download.releaseTitle} was left as it was: ${stale}.`,
         });
       }
+      // Indexers can take longer than the server's idle timeout.
+      server?.timeout(request, 0);
       try {
         const { retry, undoToken } = await applyAction(context.downloadsService, "retry", {
           download,

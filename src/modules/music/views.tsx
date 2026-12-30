@@ -20,6 +20,7 @@ import {
 } from "../../ui/html";
 import type { Choice, Choices } from "../../ui/library-choices";
 import { librarySectionHead } from "../../ui/library-views";
+import { dateFact, fact, foldedFacts, menuForm, menuLink, moreMenu } from "../../ui/title-parts";
 import { lastSearchFact, waitingImports } from "../../ui/search-outcome";
 import type { WaitingImport } from "../../ui/search-outcome";
 import type { BlockedImport } from "../../core/downloads/blocked-import";
@@ -574,18 +575,13 @@ export function albumPage(options: AlbumPageOptions): string {
             <a href={`${base}/search?query=${encodeURIComponent(options.query)}`} class="button">
               Manual search
             </a>
-            <form method="post" action={`${base}/refresh`}>
-              <button type="submit" class="button">
-                Refresh metadata
-              </button>
-            </form>
             <a href={`${base}/edit`} class="button">
               Edit
             </a>
-            <span class="detail__actions--divider" aria-hidden="true"></span>
-            <a href={`${base}/delete`} class="button button--danger-ghost">
-              Delete
-            </a>
+            {moreMenu(
+              menuForm(`${base}/refresh`, "Refresh metadata"),
+              menuLink(`${base}/delete`, "Delete", { danger: true }),
+            )}
           </div>
           {downloadsBlock(downloads, { clients, silent, timezone })}
         </div>
@@ -600,24 +596,27 @@ export function albumPage(options: AlbumPageOptions): string {
             <span class="facts__value">{item.monitor ? "Monitored" : "Unmonitored"}</span>
             <span class="facts__label">Type</span>
             <span class="facts__value">{escapeHtml(kind)}</span>
-            <span class="facts__label">Released</span>
-            <span class="facts__value">{timeElement(album.releaseDate)}</span>
+            {dateFact("Released", album.releaseDate)}
             <span class="facts__label">Edition</span>
             <span class="facts__value">
               {escapeHtml(album.editionLabel === "" ? "Not read yet" : album.editionLabel)}
               {album.editionPinned ? " (chosen by you)" : ""} <a href={`${base}/editions`}>Change</a>
             </span>
-            <span class="facts__label">Quality profile</span>
-            <span class="facts__value">{escapeHtml(options.profileName ?? "None")}</span>
-            <span class="facts__label">Root folder</span>
-            <span class="facts__value mono">{escapeHtml(options.folder ?? "—")}</span>
-            <span class="facts__label">MusicBrainz</span>
-            <span class="facts__value">
-              <a href={`https://musicbrainz.org/release-group/${item.providerId}`} rel="noreferrer noopener">
-                Open
-              </a>
-            </span>
+            {fact("Quality profile", options.profileName ?? "None")}
           </div>
+          {foldedFacts(
+            fact("Root folder", options.folder ?? "None", { mono: true }),
+            asString(
+              <>
+                <span class="facts__label">MusicBrainz</span>
+                <span class="facts__value">
+                  <a href={`https://musicbrainz.org/release-group/${item.providerId}`} rel="noreferrer noopener">
+                    Open
+                  </a>
+                </span>
+              </>,
+            ),
+          )}
         </div>
       </article>
       {waitingImports(options.waiting, options.blocked, `${base}/import`)}

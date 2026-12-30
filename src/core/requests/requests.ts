@@ -5,7 +5,7 @@ import type { LibraryModule } from "../libraries";
 import { createLibraryRepository } from "../library/repository";
 import type { LibraryRepository } from "../library/repository";
 import { createWanted } from "../releases/wanted";
-import type { ItemStatus } from "../releases/wanted";
+import type { ItemStatus, Wanted } from "../releases/wanted";
 import type { SettingsService } from "../settings";
 import type { RequestSources, RequestTitle } from "./types";
 
@@ -81,6 +81,12 @@ const REQUEST_ROWS = `SELECT r.id, r.library, r.provider_id, r.title, r.year, r.
 
 type StateOf = (itemId: number | null, statuses: ReadonlyMap<number, ItemStatus>) => LibraryState | null;
 
+/** How each item is doing for a member: a further version still looked for does not hold it back. */
+function statusesOf(wanted: Wanted, itemIds: readonly number[]): ReadonlyMap<number, ItemStatus> {
+  const complete = wanted.complete(itemIds);
+  return new Map([...wanted.statuses(itemIds)].map(([id, status]) => [id, complete.has(id) ? "available" : status]));
+}
+
 function createStateOf(items: Pick<LibraryRepository, "findItemById">): StateOf {
   return (itemId, statuses) => {
     const status = itemId === null ? undefined : statuses.get(itemId);
@@ -123,7 +129,8 @@ function createReader({ db, settings, sources }: RequestsDeps): ReadRows {
         ? [{ row, library, itemId: source.itemId(row.provider_id) }]
         : [];
     });
-    const statuses = wanted.statuses(known.flatMap(({ itemId }) => (itemId === null ? [] : [itemId])));
+    const itemIds = known.flatMap(({ itemId }) => (itemId === null ? [] : [itemId]));
+    const statuses = statusesOf(wanted, itemIds);
     return known.map(({ row, library, itemId }) => ({
       id: row.id,
       library,
@@ -168,7 +175,7 @@ export function createRequests(options: RequestsDeps): Requests {
 
   function taken(userId: string, library: LibraryModule, providerId: string): Taken | null {
     const itemId = sources.get(library)?.itemId(providerId) ?? null;
-    const state = stateOf(itemId, wanted.statuses(itemId === null ? [] : [itemId]));
+    const state = stateOf(itemId, statusesOf(wanted, itemId === null ? [] : [itemId]));
     if (state !== null) {
       return state;
     }

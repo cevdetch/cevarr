@@ -1,7 +1,7 @@
 import type { BookTitle } from "../../core/books/merge";
 import type { BookFormat } from "../../core/books/repository";
 import type { ItemStatus } from "../../core/releases/wanted";
-import { languageName, LANGUAGES } from "../../core/languages";
+import { languageName, LANGUAGES, toLanguageCode } from "../../core/languages";
 import { asString, badge, cx, escapeHtml } from "../../ui/html";
 import type { Choice, Choices } from "../../ui/library-choices";
 import { formValue } from "../../ui/routes/responses";
@@ -18,7 +18,7 @@ export const FORMAT_NAMES: Readonly<Record<BookFormat, string>> = {
 const ROOT_FOLDERS_HREF = "/settings?section=root-folders";
 
 export function languageLabel(code: string): string {
-  return languageName(code) ?? code;
+  return languageName(toLanguageCode(code) ?? code) ?? code;
 }
 
 /** The two lists of the module: books and authors. */

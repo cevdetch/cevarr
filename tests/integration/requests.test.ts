@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { removeMember } from "../../src/core/auth/members";
+import { createVersionsRepository } from "../../src/core/library/versions";
 import { bookSources, TITLE } from "../fixtures/book-sources";
 import { flashOf } from "../fixtures/library-app";
 import type { AppOptions, LibraryApp } from "../fixtures/library-app";
@@ -140,6 +141,19 @@ describe("what is in the library", () => {
 
     app.addFile(id, "alien.mkv");
     expect(await sam.read("/requests")).toContain(">ready</span>");
+  });
+
+  test("a further version that is still looked for does not take it back", async () => {
+    const { app, sam } = await boot();
+    await sam.ask("movies", "11");
+    const id = app.addMovie("Alien");
+    setNumber(app, id, "11");
+    createVersionsRepository(app.db).add({ itemId: id, name: "4K", qualityProfileId: null });
+    expect(await sam.read("/requests")).toContain("being looked for");
+
+    app.addFile(id, "alien.mkv");
+    expect(await sam.read("/requests")).toContain(">ready</span>");
+    expect(await sam.ask("movies", "11")).toContain("It is in the library already.");
   });
 });
 

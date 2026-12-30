@@ -120,7 +120,6 @@ describe("page head", () => {
     expect(html).toMatch(/<header class="page-head">\s*<h1 class="page-head__title">History<\/h1>/u);
     expect(html).not.toContain("page-head__code");
     expect(html).not.toContain("CEV / 01");
-    expect(html).toContain("Contact desk");
   });
 
   test("several breadcrumb links stand in one trail, apart and escaped", () => {
