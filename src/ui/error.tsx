@@ -5,7 +5,7 @@ export function errorPage(title: string, message: string, status: number): strin
     <main class="auth" id="content" tabindex="-1">
       <div class="auth__panel">
         <div class="auth__brand">
-          <span class="brand__mark" aria-hidden="true"></span>
+          <img class="brand__mark" src="/img/icon.svg" alt="" width="16" height="16" />
           <span>Cevarr</span>
         </div>
         <h1 class="auth__title">{escapeHtml(title)}</h1>

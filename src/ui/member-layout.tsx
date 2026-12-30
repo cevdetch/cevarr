@@ -24,7 +24,7 @@ export function memberPage(body: string, options: MemberPageOptions): Response {
     <div class="member-shell">
       <header class="topbar">
         <a class="brand" href="/" aria-label={`${escapeHtml(appName)} start page`}>
-          <span class="brand__mark" aria-hidden="true"></span>
+          <img class="brand__mark" src="/img/icon.svg" alt="" width="16" height="16" />
           <span class="brand__name">{escapeHtml(appName)}</span>
         </a>
         <nav class="member-nav" aria-label="Main">

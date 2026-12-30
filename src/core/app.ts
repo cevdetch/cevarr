@@ -145,7 +145,7 @@ export function createApp(deps: AppDependencies): AnyElysia {
       // eslint-disable-next-line eslint/require-await -- returns a promise; no await needed
       .get("/img/*", async ({ params }) => staticFileResponse(publicDir, `img/${params["*"]}`))
       // eslint-disable-next-line eslint/require-await -- returns a promise; no await needed
-      .get("/favicon.ico", async () => staticFileResponse(publicDir, "favicon.svg"));
+      .get("/favicon.ico", async () => staticFileResponse(publicDir, "favicon.ico"));
     app = app.use(staticRoutes);
   }
 

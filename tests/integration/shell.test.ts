@@ -73,6 +73,7 @@ describe("installing Cevarr on a phone", () => {
 
     expect(html).toContain('<link rel="manifest" href="/img/site.webmanifest" />');
     expect(html).toContain('<link rel="apple-touch-icon" href="/img/apple-touch-icon.png" />');
+    expect(html).toContain('<link rel="icon" href="/img/icon.svg" type="image/svg+xml" />');
     expect(html).toContain("viewport-fit=cover");
   });
 
