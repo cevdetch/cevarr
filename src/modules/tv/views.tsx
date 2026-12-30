@@ -917,6 +917,7 @@ export function seriesDetailPage(options: {
             {moreMenu(
               menuForm(`${href}/refresh`, "Refresh metadata"),
               menuLink(`${href}/versions/new`, "Add version"),
+              menuLink(`${href}/rename`, "Rename files"),
               ...options.moveTo.map((module) =>
                 menuLink(`${href}/move/${module}`, `Move to ${libraryFor(module).longLabel}`),
               ),

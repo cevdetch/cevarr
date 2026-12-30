@@ -18,6 +18,7 @@ import type { RootFolderRow } from "./library/repository";
 import { libraryFor } from "./libraries";
 import type { LibraryModule } from "./libraries";
 import type { ItemEdit } from "./library/bulk-edit";
+import type { RenamedTitle } from "./library/rename";
 import type { RemovedRows } from "./removed-rows";
 
 export const UNDO_TTL_MINUTES = 15;
@@ -159,6 +160,13 @@ export interface UndoMovePayload {
   readonly places: ReadonlyMap<string, string>;
 }
 
+/** Files that got the names an import would give them. */
+export interface UndoRenamePayload {
+  readonly kind: "rename";
+  readonly module: LibraryModule;
+  readonly titles: readonly RenamedTitle[];
+}
+
 export type UndoSnapshot =
   | UndoItemPayload
   | UndoItemsPayload
@@ -174,6 +182,7 @@ export type UndoSnapshot =
   | UndoDownloadPayload
   | UndoFileLinkPayload
   | UndoMovePayload
+  | UndoRenamePayload
   | UndoEnabledPayload;
 
 interface StoredSnapshot {
@@ -248,16 +257,28 @@ function blocklistTitle(entries: readonly { readonly releaseTitle: string }[]): 
   return first !== undefined && entries.length === 1 ? first.releaseTitle : `${entries.length} blocked releases`;
 }
 
-type GroupSnapshot = UndoItemsPayload | UndoEditPayload;
+type GroupSnapshot = UndoItemsPayload | UndoEditPayload | UndoRenamePayload;
+
+const GROUP_KINDS: ReadonlySet<string> = new Set(["items", "edit", "rename"]);
 
 function isGroup(snapshot: UndoSnapshot): snapshot is GroupSnapshot {
-  return snapshot.kind === "items" || snapshot.kind === "edit";
+  return GROUP_KINDS.has(snapshot.kind);
+}
+
+function groupSize(snapshot: GroupSnapshot): number {
+  if (snapshot.kind === "items") {
+    return snapshot.items.length;
+  }
+  return snapshot.kind === "edit" ? snapshot.before.length : snapshot.titles.length;
 }
 
 /** Titles changed together, by how many they were. */
 function groupTitle(snapshot: GroupSnapshot): string {
   const { noun, pluralNoun } = libraryFor(snapshot.module);
-  const { length: count } = snapshot.kind === "items" ? snapshot.items : snapshot.before;
+  if (snapshot.kind === "rename" && snapshot.titles.length === 1) {
+    return snapshot.titles[0]?.title ?? "";
+  }
+  const count = groupSize(snapshot);
   return `${String(count)} ${count === 1 ? noun : pluralNoun}`;
 }
 

@@ -40,6 +40,7 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = {
   file_unlinked: "File unlinked",
   file_gone: "File gone",
   moved: "Moved",
+  renamed: "Renamed",
   removed: "Removed from queue",
   undone: "Undone",
 };
@@ -115,6 +116,11 @@ export function historyDetails(
       summary.push(
         `Moved from ${dataString(data, "from") ?? "a library"} to ${dataString(data, "to") ?? "another"}${carried}`,
       );
+      break;
+    }
+    case "renamed": {
+      const files = Number(data.files ?? 0);
+      summary.push(`Renamed ${String(files)} ${files === 1 ? "file" : "files"}`);
       break;
     }
     case "removed": {

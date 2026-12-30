@@ -2569,6 +2569,50 @@
     margin-top: var(--space-2);
   }
 
+  /* a file and its new name, one above the other so that long names fit a phone */
+
+  .renames {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .rename {
+    display: grid;
+    gap: var(--space-1);
+    padding-block: var(--space-3);
+    overflow-wrap: anywhere;
+  }
+
+  .rename + .rename {
+    border-top: 1px solid var(--color-border);
+  }
+
+  .rename__from,
+  .rename__to,
+  .rename__file {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+  }
+
+  .rename__from,
+  .rename__reason {
+    color: var(--color-text-muted);
+  }
+
+  .rename__reason {
+    font-size: var(--text-sm);
+  }
+
+  .rename-group {
+    margin-top: var(--space-6);
+  }
+
+  .rename-title {
+    font-size: var(--text-md);
+  }
+
   .more__actions {
     display: flex;
     flex-direction: column;

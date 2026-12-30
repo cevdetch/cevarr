@@ -612,6 +612,17 @@ export function libraryListPage(options: LibraryListPageOptions): string {
                   Edit
                   <span class="bulk-bar__word"> selected</span>
                 </button>
+                {libraryFor(module).media === "video" ? (
+                  <button
+                    type="submit"
+                    class="button button--small"
+                    formaction={`${libraryFor(module).basePath}/rename-selected`}
+                    data-bulk-action
+                  >
+                    Rename
+                    <span class="bulk-bar__word"> selected</span>
+                  </button>
+                ) : undefined}
                 <button
                   type="submit"
                   class="button button--small button--danger-ghost"

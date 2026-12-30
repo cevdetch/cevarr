@@ -28,6 +28,7 @@ import { monitorUndone, recordUndone } from "./undo-history";
 import { enabledRefusal, fileLinkRefusal } from "./undo-overtaken";
 import { undoEditResponse, undoItemsResponse } from "./undo-bulk";
 import { undoMoveResponse } from "./undo-move";
+import { undoRenameResponse } from "./undo-rename";
 import { SWITCH_TARGETS } from "./enabled-switch";
 
 export interface UndoRoutesDeps {
@@ -426,6 +427,9 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
       }
       case "move": {
         return undoMoveResponse(deps, snapshot);
+      }
+      case "rename": {
+        return undoRenameResponse(deps, snapshot);
       }
       case "enabled": {
         const { target, id, name, before } = snapshot;

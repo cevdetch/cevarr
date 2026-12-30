@@ -16,7 +16,7 @@ import type { Flash } from "./flash";
 import { STALE_SELECTION } from "./html";
 import { chosenId, libraryChoices } from "./library-choices";
 import type { Choices } from "./library-choices";
-import { listFields, listHref, selectedItems } from "./library-selection";
+import { listFields, listHref, namedIds, NOTHING_SELECTED, selectedItems, tickedHref } from "./library-selection";
 import { deletedFilesNote, waitingDays } from "./recycle-words";
 import { formValue, page } from "./routes/responses";
 
@@ -26,17 +26,6 @@ type BulkDeps = Pick<
 >;
 
 type PostedForm = Awaited<ReturnType<Request["formData"]>>;
-
-/** More ticked rows than this are not handed back in an address. */
-const MAX_TICKED = 100;
-
-const NOTHING_SELECTED: Flash = { type: "info", message: "Nothing was selected." };
-
-/** The items the page named, as it named them; what matched the list may have changed since. */
-function namedIds(form: PostedForm): readonly number[] {
-  const ids = (formValue(form, "items") ?? "").split(",").map(Number);
-  return [...new Set(ids)].filter((id) => Number.isSafeInteger(id) && id > 0);
-}
 
 function chosenChange(form: PostedForm, { folders, profiles }: Choices): ItemChange {
   const monitor = formValue(form, "monitor");
@@ -98,8 +87,7 @@ export function bulkRoutes(context: BulkDeps, module: LibraryModule): AnyElysia 
     if (items.length === 0) {
       return redirectWithFlash(listHref(module, form), NOTHING_SELECTED);
     }
-    const isTicked = form.get("match") !== "all" && items.length <= MAX_TICKED;
-    const backHref = listHref(module, form, isTicked ? items.map(({ id }) => id) : []);
+    const backHref = tickedHref(module, form, items);
     const { body, verb } = view({
       module,
       items,
