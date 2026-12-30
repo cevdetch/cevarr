@@ -11,6 +11,7 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   fileLink: "file link",
   enabled: "enabled or disabled",
   move: "moved to another library",
+  rename: "renamed files",
   items: "deleted together",
   edit: "edited together",
 };

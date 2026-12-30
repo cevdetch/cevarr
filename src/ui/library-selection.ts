@@ -3,7 +3,13 @@ import type { LibraryModule } from "../core/libraries";
 import { libraryFilter, listLibrary } from "../core/library/listing";
 import type { ItemRow } from "../core/library/repository";
 import type { ModuleContext } from "../core/modules";
+import type { Flash } from "./flash";
 import { formValue } from "./routes/responses";
+
+/** More ticked rows than this are not handed back in an address. */
+const MAX_TICKED = 100;
+
+export const NOTHING_SELECTED: Flash = { type: "info", message: "Nothing was selected." };
 
 interface SelectionForm {
   readonly get: (name: string) => unknown;
@@ -56,4 +62,20 @@ export function listHref(
     view.append(name, value);
   }
   return view.size === 0 ? basePath : `${basePath}?${view.toString()}`;
+}
+
+/** The list as it was, with the selection ticked again unless it was everything or too long for an address. */
+export function tickedHref(
+  module: LibraryModule,
+  form: Pick<SelectionForm, "get">,
+  items: readonly Pick<ItemRow, "id">[],
+): string {
+  const isTicked = form.get("match") !== "all" && items.length <= MAX_TICKED;
+  return listHref(module, form, isTicked ? items.map(({ id }) => id) : []);
+}
+
+/** The items a page named, as it named them; what matched the list may have changed since. */
+export function namedIds(form: Pick<SelectionForm, "get">): readonly number[] {
+  const ids = (formValue(form, "items") ?? "").split(",").map(Number);
+  return [...new Set(ids)].filter((id) => Number.isSafeInteger(id) && id > 0);
 }

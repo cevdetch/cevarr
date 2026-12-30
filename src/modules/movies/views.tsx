@@ -349,6 +349,7 @@ export function movieDetailPage(options: {
             {moreMenu(
               menuForm(`${href}/refresh`, "Refresh metadata"),
               menuLink(`${href}/versions/new`, "Add version"),
+              menuLink(`${href}/rename`, "Rename files"),
               menuLink(`${href}/delete`, "Delete", { danger: true }),
             )}
           </div>

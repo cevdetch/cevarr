@@ -44,25 +44,26 @@ export interface MovePlan {
   readonly folders: readonly { readonly path: string; readonly root: string }[];
 }
 
-function rootsOf(db: Database, modules: readonly LibraryModule[]): readonly string[] {
+export function rootsOf(db: Database, modules: readonly LibraryModule[]): readonly string[] {
   const library = createLibraryRepository(db);
   return modules.flatMap((module) => library.findRootFolders(module).map((folder) => withoutSlash(folder.path)));
 }
 
-function rootOf(roots: readonly string[], file: string): string | null {
+export function rootOf(roots: readonly string[], file: string): string | null {
   const holding = roots.filter((root) => isBelow(root, file));
   return holding.toSorted((a, b) => b.length - a.length)[0] ?? null;
 }
 
 /** Whether everything in the folder belongs to the item, as far as Cevarr knows. */
-function ownFolders(db: Database, item: ItemRow): (folder: string) => boolean {
-  const others = db
-    .query<{ path: string }, [number]>("SELECT path FROM media_files WHERE item_id <> ?")
-    .all(item.id)
-    .map((row) => row.path);
+export function ownFolders(db: Database, item: ItemRow): (folder: string) => boolean {
+  // "0" is the character after "/", so this is everything below the folder, by the index.
+  const others = db.query<{ found: number }, [number, string, string]>(
+    "SELECT 1 AS found FROM media_files WHERE item_id <> ? AND path > ? AND path < ? LIMIT 1",
+  );
   const roots = rootsOf(db, LIBRARY_MODULES);
   return (folder) =>
-    !others.some((file) => isBelow(folder, file)) && !roots.some((root) => root === folder || isBelow(folder, root));
+    others.get(item.id, `${folder}/`, `${folder}0`) === null &&
+    !roots.some((root) => root === folder || isBelow(folder, root));
 }
 
 interface Found {

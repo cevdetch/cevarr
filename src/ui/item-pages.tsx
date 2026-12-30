@@ -29,6 +29,7 @@ import { putBackAction, redirectWithFlash, undoAction } from "./flash";
 import { deletedFilesNote, notRecycled, waitingNote } from "./recycle-words";
 import { asString, escapeHtml, formatBytes, STALE_SELECTION } from "./html";
 import { bulkRoutes } from "./bulk-routes";
+import { renameRoutes } from "./rename-routes";
 import { chosenId, libraryChoices } from "./library-choices";
 import type { Choice, Choices } from "./library-choices";
 import { listHref, selectedItems } from "./library-selection";
@@ -1028,7 +1029,8 @@ export function itemPages(
         action: OPEN_QUEUE,
       });
     })
-    .use(bulkRoutes(context, module));
+    .use(bulkRoutes(context, module))
+    .use(renameRoutes(context, module));
 }
 
 /** "Search and grab" for one item, or for the season, episode or version the form names. */

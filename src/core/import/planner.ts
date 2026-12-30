@@ -4,8 +4,9 @@ import { qualityName } from "../releases/known-qualities";
 import { findNumbered, numberedEpisodes } from "../releases/numbered-episodes";
 import type { CountedSeries } from "../releases/numbered-episodes";
 import { videoFileQuality } from "../releases/video-file";
-import { buildDestinationPath, renderName, sanitizeComponent, withVersion } from "./naming";
+import { buildDestinationPath, sanitizeComponent } from "./naming";
 import type { ImportMode } from "./types";
+import { inOrder, videoName } from "./video-name";
 import type { LibraryModule } from "../libraries";
 
 export interface PlacementCandidate {
@@ -101,14 +102,15 @@ function planMovie(options: PlanOptions): Placement[] {
   }
 
   const quality = qualityText(best.parsed, options.releaseTitle);
-  const rendered = renderName({
+  const relative = videoName({
     item,
-    module: "movies",
+    module: options.module,
+    episodes: null,
     quality,
     extension: extensionOf(best.name),
     template,
+    version: options.version,
   });
-  const relative = withVersion(rendered, options.version);
   const destination = buildDestinationPath(rootFolder, relative);
   return [
     {
@@ -124,7 +126,6 @@ function planMovie(options: PlanOptions): Placement[] {
 
 /** The library episodes a release or file name stands for, in order. */
 function mappedEpisodes(name: string, options: PlanOptions): EpisodeRow[] {
-  const { seasonNumbers } = options;
   const named = numberedEpisodes(name, options.counted);
   const mapped = new Map<number, EpisodeRow>();
   // Release filenames use TVDB numbering; translate to the mapped TMDB episode
@@ -135,10 +136,7 @@ function mappedEpisodes(name: string, options: PlanOptions): EpisodeRow[] {
       mapped.set(episode.id, episode);
     }
   }
-  const seasonOf = (episode: EpisodeRow): number => seasonNumbers.get(episode.seasonId) ?? 0;
-  return [...mapped.values()].toSorted(
-    (left, right) => seasonOf(left) - seasonOf(right) || left.episodeNumber - right.episodeNumber,
-  );
+  return inOrder(mapped.values(), options.seasonNumbers);
 }
 
 /** One file holding the given episodes, named by the first or by their run. */
@@ -149,27 +147,16 @@ function episodePlacement(
 ): Placement {
   const { item, seasonNumbers, rootFolder, mode, template } = options;
   const [first] = linked;
-  const last = linked.at(-1) ?? first;
-  const isRun =
-    linked.length > 1 &&
-    linked.every(
-      (episode, index) => episode.seasonId === first.seasonId && episode.episodeNumber === first.episodeNumber + index,
-    );
   const quality = qualityText(candidate.parsed, options.releaseTitle);
-  const rendered = renderName({
+  const relative = videoName({
     item,
     module: options.module,
-    season: { seasonNumber: seasonNumbers.get(first.seasonId) ?? candidate.parsed.season ?? 0 },
-    episode: {
-      episodeNumber: first.episodeNumber,
-      ...(isRun ? { lastEpisodeNumber: last.episodeNumber } : {}),
-      title: first.title ?? "",
-    },
+    episodes: { linked, seasonNumber: seasonNumbers.get(first.seasonId) ?? candidate.parsed.season ?? 0 },
     quality,
     extension: extensionOf(candidate.name),
     template,
+    version: options.version,
   });
-  const relative = withVersion(rendered, options.version);
   return {
     sourcePath: candidate.path,
     destinationPath: buildDestinationPath(rootFolder, relative),
