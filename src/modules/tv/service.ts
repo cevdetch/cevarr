@@ -4,53 +4,11 @@ import { absoluteNumbers, coordinateKey, matchTvdbEpisodes } from "../../core/me
 import { episodeIdFor } from "../../core/releases/numbered-episodes";
 import type { TvdbEpisode } from "../../core/metadata/tvdb";
 import type { EpisodeDetails, ItemTitle } from "../../core/metadata/types";
-import { episodeState } from "../../core/releases/episode-state";
-import type { EpisodeState } from "../../core/releases/episode-state";
 import { createWanted, loadSeries } from "../../core/releases/wanted";
-import type { Wanted } from "../../core/releases/wanted";
 import type { ItemRow } from "../../core/library/repository";
-import type { MediaFileRow } from "../../core/import/types";
 import { createMediaFilesRepository } from "../../core/import/repository";
-
-export interface SeasonDetail {
-  readonly id: number;
-  readonly seasonNumber: number;
-  readonly title: string;
-  readonly overview: string;
-  readonly posterPath: string;
-  readonly monitored: boolean;
-  readonly episodes: readonly EpisodeDetail[];
-  readonly onDiskCount: number;
-  readonly missingCount: number;
-  /** Whether the episode list starts out open. */
-  readonly open: boolean;
-}
-
-export interface EpisodeDetail {
-  readonly id: number;
-  readonly seasonId: number;
-  readonly episodeNumber: number;
-  readonly absoluteNumber: number | null;
-  readonly title: string;
-  readonly airDate: string | null;
-  readonly overview: string;
-  readonly stillPath: string;
-  readonly monitored: boolean;
-  readonly state: EpisodeState;
-  readonly files: readonly {
-    readonly id: number;
-    readonly relativePath: string;
-    readonly quality: string | null;
-    readonly size: number;
-  }[];
-}
-
-export interface UnplacedFile {
-  readonly id: number;
-  readonly relativePath: string;
-  readonly size: number;
-  readonly quality: string | null;
-}
+import { seasonDetails } from "./seasons";
+import type { SeasonDetail, UnplacedFile } from "./seasons";
 
 export interface SeriesDetail {
   readonly item: {
@@ -95,6 +53,8 @@ export interface SeriesDetail {
     readonly quality: string | null;
     readonly importedAt: string;
     readonly episodeIds: readonly number[];
+    /** Null for a file of the series' own version. */
+    readonly versionId: number | null;
   }[];
   readonly history: readonly {
     readonly id: number;
@@ -160,6 +120,8 @@ export interface TvService {
     readonly releaseTitle: string;
     readonly link: string;
     readonly indexerId?: number | null;
+    /** Absent or null for the series' own version. */
+    readonly versionId?: number | null;
     readonly against?: string;
     readonly replaceBetter?: boolean;
   }) => Promise<void>;
@@ -194,10 +156,6 @@ export interface TvService {
       }[];
     }[];
   }>;
-}
-
-function needsAction({ state }: EpisodeDetail): boolean {
-  return state === "missing" || state === "downloading";
 }
 
 /** The series of one library. */
@@ -319,84 +277,6 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
     return { tvdbId, seasons };
   }
 
-  /** The seasons with their episodes, in the order the page lists them. */
-  function seasonDetails({
-    item,
-    today,
-    wanted,
-    files,
-  }: {
-    readonly item: ItemRow;
-    readonly today: string;
-    readonly wanted: Wanted;
-    readonly files: readonly MediaFileRow[];
-  }): {
-    readonly seasons: readonly SeasonDetail[];
-    readonly unplacedFiles: readonly UnplacedFile[];
-    readonly asideFiles: readonly UnplacedFile[];
-  } {
-    const states = wanted.releaseStates([item.id], today);
-    const held = wanted.seriesFiles(item.id);
-    const filesById = new Map(files.map((file) => [file.id, file]));
-    const rows = library.findSeasonsBySeries(item.id);
-    const episodeRows = library.findEpisodesBySeries(item.id);
-    const listed = [
-      ...rows.filter((season) => season.seasonNumber !== 0),
-      ...rows.filter((season) => season.seasonNumber === 0),
-    ].map((season) => {
-      const episodes = episodeRows
-        .filter((episode) => episode.seasonId === season.id)
-        .map((episode): EpisodeDetail => ({
-          id: episode.id,
-          seasonId: episode.seasonId,
-          episodeNumber: episode.episodeNumber,
-          absoluteNumber: episode.absoluteNumber,
-          title: episode.title,
-          airDate: episode.airDate,
-          overview: episode.overview,
-          stillPath: episode.stillPath,
-          monitored: episode.monitored,
-          state: episodeState(states.episodes.get(episode.id), states.watched.has(episode.id), episode.airDate),
-          files: (held.episodes.get(episode.id) ?? []).flatMap((id) => {
-            const file = filesById.get(id);
-            return file === undefined
-              ? []
-              : [{ id, relativePath: file.relativePath, quality: file.quality, size: file.size }];
-          }),
-        }));
-      return { season, episodes };
-    });
-
-    // With nothing to act on, the newest season that has aired is shown; specials last.
-    const aired = listed.filter(({ episodes }) =>
-      episodes.some(({ airDate }) => airDate !== null && airDate !== "" && airDate <= today),
-    );
-    const newest = aired.findLast(({ season }) => season.seasonNumber !== 0) ?? aired.at(-1);
-    const anyNeedsAction = listed.some(({ episodes }) => episodes.some((episode) => needsAction(episode)));
-
-    const shown = (group: readonly { readonly id: number }[]): readonly UnplacedFile[] =>
-      files
-        .filter((file) => group.some(({ id }) => id === file.id))
-        .map(({ id, relativePath, size, quality }) => ({ id, relativePath, size, quality }));
-
-    return {
-      seasons: listed.map(({ season, episodes }) => ({
-        id: season.id,
-        seasonNumber: season.seasonNumber,
-        title: season.title,
-        overview: season.overview,
-        posterPath: season.posterPath,
-        monitored: season.monitored,
-        episodes,
-        onDiskCount: episodes.filter((episode) => episode.state === "onDisk").length,
-        missingCount: episodes.filter((episode) => episode.state === "missing").length,
-        open: anyNeedsAction ? episodes.some((episode) => needsAction(episode)) : season.id === newest?.season.id,
-      })),
-      unplacedFiles: shown(held.unplaced),
-      asideFiles: shown(held.aside),
-    };
-  }
-
   function findSeries(itemId: number): ItemRow | null {
     const item = library.findItemById(itemId);
     return item?.module === module && item.type === "series" ? item : null;
@@ -431,12 +311,6 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
     const qualityProfile = releases.findItemQualityProfile(itemId);
     const mediaFileRows = mediaFiles.findMediaFilesByItem(itemId);
     const wanted = createWanted({ db, settings: context.settings });
-    const { seasons, unplacedFiles, asideFiles } = seasonDetails({
-      item,
-      today,
-      wanted,
-      files: mediaFileRows,
-    });
 
     return {
       item: {
@@ -455,9 +329,7 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
         qualityProfileId: qualityProfile === null ? null : qualityProfile.id,
       },
       series,
-      seasons,
-      unplacedFiles,
-      asideFiles,
+      ...seasonDetails(context, { item, today, wanted, files: mediaFileRows }),
       qualityProfile:
         qualityProfile === null
           ? null
@@ -475,6 +347,7 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
         quality: file.quality,
         importedAt: file.importedAt,
         episodeIds: [],
+        versionId: file.versionId,
       })),
       history: downloads.listHistory({ itemId }).map((event) => ({
         id: event.id,
@@ -690,6 +563,7 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
     readonly releaseTitle: string;
     readonly link: string;
     readonly indexerId?: number | null;
+    readonly versionId?: number | null;
     readonly against?: string;
     readonly replaceBetter?: boolean;
   }): Promise<void> {

@@ -14,9 +14,10 @@ function linkingPlace({ module, itemId, files }: StoppedSeries): {
     : { href: seriesHref, action: "Open the series" };
 }
 
-function stoppedWords({ title, files }: StoppedSeries): string {
+function stoppedWords({ title, files, partly }: StoppedSeries): string {
   const held = files.length === 1 ? "a file is not linked to its episodes" : "files are not linked to their episodes";
-  return `${title}: ${held}, so Cevarr does not search for this series on its own.`;
+  const kept = partly ? "every version of this series" : "this series";
+  return `${title}: ${held}, so Cevarr does not search for ${kept} on its own.`;
 }
 
 /** The dashboard's one line for all of them; null when there are none. */

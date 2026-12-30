@@ -400,7 +400,8 @@ function table(options: WantedListOptions): string {
       const [first] = group;
       if (grouped && first !== undefined) {
         const wanted = episodeTotals.get(first.itemId) ?? group.length;
-        lines.unshift(seriesHeading(first, group.length, wanted));
+        const shown = new Set(group.map(({ episode }) => episode?.id)).size;
+        lines.unshift(seriesHeading(first, shown, wanted));
       }
       return lines;
     })

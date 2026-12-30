@@ -384,7 +384,7 @@ export function movieDetailPage(options: {
           </div>
         </div>
       </article>
-      {versionsCard(versions, { module: "movies", itemId: item.id, query, noClient })}
+      {versionsCard(versions, { href, query, noClient })}
       <article class="card">
         {librarySectionHead("Media files", `${String(mediaFiles.length)} imported`)}
         {fileRows === ""

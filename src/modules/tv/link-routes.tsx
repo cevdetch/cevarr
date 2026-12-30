@@ -7,6 +7,7 @@ import type { MediaFileRow } from "../../core/import/types";
 import { itemPath, libraryFor } from "../../core/libraries";
 import type { LibraryModule } from "../../core/libraries";
 import type { ItemRow } from "../../core/library/repository";
+import { createVersionsRepository } from "../../core/library/versions";
 import { createWanted, fileEpisodes, loadSeries } from "../../core/releases/wanted";
 import { registerSnapshot } from "../../core/undo";
 import { redirectWithFlash, undoAction } from "../../ui/flash";
@@ -31,7 +32,7 @@ interface Found {
   readonly links: readonly number[];
   /** The episodes it holds now: as set by hand, or else by link or by name. */
   readonly current: readonly number[];
-  /** Episodes that have another file. */
+  /** Episodes that have another file in the same version. */
   readonly filled: ReadonlySet<number>;
 }
 
@@ -61,6 +62,7 @@ export function linkRoutes(context: TvDeps, module: LibraryModule): AnyElysia {
   const { db, library } = context;
   const mediaFiles = createMediaFilesRepository(db);
   const wanted = createWanted({ db, settings: context.settings });
+  const versions = createVersionsRepository(db);
 
   /** The file of the series, or the answer to give instead. */
   function find(params: Params): Found | Response {
@@ -78,14 +80,15 @@ export function linkRoutes(context: TvDeps, module: LibraryModule): AnyElysia {
       fileEpisodes({ ...row, episodeIds: mediaFiles.findEpisodeIds(row.id) }, series);
     const links = mediaFiles.findEpisodeIds(file.id);
     const current = episodesOf(file);
-    const unplaced = wanted.seriesFiles(item.id).unplaced.some(({ id }) => id === file.id);
+    const unplaced = wanted.seriesFiles(item.id, file.versionId).unplaced.some(({ id }) => id === file.id);
     if (current.length === 0 && !unplaced && !file.episodesByHand) {
       return redirectWithFlash(itemPath(module, item.id), {
         type: "info",
         message: `${file.relativePath} does not need to be linked.`,
       });
     }
-    const filled = new Set(files.filter((row) => row.id !== file.id).flatMap((row) => episodesOf(row)));
+    const others = files.filter((row) => row.id !== file.id && row.versionId === file.versionId);
+    const filled = new Set(others.flatMap((row) => episodesOf(row)));
     return { itemId: item.id, title: item.title, item, file, links, current, filled };
   }
 
@@ -133,6 +136,7 @@ export function linkRoutes(context: TvDeps, module: LibraryModule): AnyElysia {
     const body = linkEpisodesPage({
       seriesHref: itemPath(module, found.itemId),
       file: found.file,
+      version: found.file.versionId === null ? null : (versions.byId(found.file.versionId)?.name ?? null),
       suggested: all.filter((episode) => likely.has(episode.id)),
       seasons,
       linked: hasChoice(found),

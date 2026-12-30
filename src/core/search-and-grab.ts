@@ -19,7 +19,7 @@ import { episodeSearches, seasonWords } from "./releases/episode-words";
 import { releaseGuid } from "./releases/grab-decision";
 import type { GrabPlan, PlannedGrab } from "./releases/grab-decision";
 import { createWanted } from "./releases/wanted";
-import type { GrabTarget, ReleaseState } from "./releases/wanted";
+import type { GrabTarget, ReleaseState, Wanted } from "./releases/wanted";
 import { rankedFor, recordSearch } from "./search-outcomes";
 
 /** Series with more wanted episodes are searched once by title. */
@@ -187,10 +187,48 @@ function because(reason: string): PressResult {
   return nothing("info", `Nothing wanted here: ${reason}.`);
 }
 
-/** The versions a press is for, null being the item's own. */
-function pressedVersions(db: Database, { module, item, versionIds }: Press): readonly (number | null)[] {
+interface PressedVersion {
+  /** Null for the item's own. */
+  readonly id: number | null;
+  /** What to call it beside the others; absent when the item has only its own. */
+  readonly called?: string;
+}
+
+/** The versions a press is for. */
+function pressedVersions(db: Database, { module, item, versionIds }: Press): readonly PressedVersion[] {
   const further = libraryFor(module).keepsVersions ? createVersionsRepository(db).ofItems([item.id]) : [];
-  return [null, ...further.map(({ id }) => id)].filter((id) => versionIds?.has(id) !== false);
+  const own = further.length === 0 ? { id: null } : { id: null, called: "the main version" };
+  return [own, ...further.map(({ id, name }) => ({ id, called: `the version "${name}"` }))].filter(
+    ({ id }) => versionIds?.has(id) !== false,
+  );
+}
+
+/** Says which file keeps a series, or a version of it, from being searched; null when there is none. */
+function unplacedFile(
+  wanted: Wanted,
+  { module, item }: Press,
+  versions: readonly PressedVersion[],
+): PressResult | null {
+  if (libraryFor(module).wantedAs !== "episodes") {
+    return null;
+  }
+  for (const { id, called } of versions) {
+    const [unplaced] = wanted.seriesFiles(item.id, id).unplaced;
+    if (unplaced !== undefined) {
+      const kept = called === undefined ? "this series" : `${called} of this series`;
+      return {
+        ...nothing(
+          "info",
+          `Nothing was searched for. ${unplaced.relativePath} names no known episode. Until it is linked to its episodes, Cevarr does not search for or grab any episode of ${kept} on its own.`,
+        ),
+        action: {
+          href: `${itemPath(module, item.id)}/files/${String(unplaced.id)}/episodes`,
+          label: "Link to episodes",
+        },
+      };
+    }
+  }
+  return null;
 }
 
 /** Why the wanted rule names nothing in the scope of a press. */
@@ -198,25 +236,15 @@ function nothingWanted(context: SearchAndGrabDeps, press: Press): PressResult {
   const { module, item, episodeIds } = press;
   const { noun, wantedAs } = libraryFor(module);
   const wanted = createWanted({ db: context.db, settings: context.settings });
-  const [unplaced] = wantedAs === "episodes" ? wanted.seriesFiles(item.id).unplaced : [];
-  if (unplaced !== undefined) {
-    return {
-      ...nothing(
-        "info",
-        `Nothing was searched for. ${unplaced.relativePath} names no known episode. Until it is linked to its episodes, Cevarr does not search for or grab any episode of this series on its own.`,
-      ),
-      action: {
-        href: `${itemPath(module, item.id)}/files/${String(unplaced.id)}/episodes`,
-        label: "Link to episodes",
-      },
-    };
+  const versions = pressedVersions(context.db, press);
+  const unplaced = unplacedFile(wanted, press, versions);
+  if (unplaced !== null) {
+    return unplaced;
   }
   if (!item.monitor) {
     return because(`the ${noun} is not monitored`);
   }
-  const states = pressedVersions(context.db, press).map((versionId) =>
-    wanted.releaseStates([item.id], todayFor(context.settings), versionId),
-  );
+  const states = versions.map(({ id }) => wanted.releaseStates([item.id], todayFor(context.settings), id));
   const inScope: readonly (ReleaseState | undefined)[] = states.flatMap(({ items, episodes }) =>
     wantedAs === "item"
       ? [items.get(item.id)]
@@ -454,22 +482,48 @@ interface Run {
   /** The problem would fail every item after this one. */
   readonly stopped: boolean;
   /** What the limits of a press kept from being asked for or taken. */
-  readonly left: Press | null;
+  readonly left: readonly Press[];
   /** Some titles were not searched, and `left` does not say which. */
   readonly partly: boolean;
 }
 
-/** What a press cut short has left: all but the episodes, or versions, it grabbed. */
-function stillWanted(press: Press, grabs: Grabs["grabbed"]): Press {
-  if (press.episodeIds === undefined) {
-    const { versionIds } = press;
-    const had = new Set(grabs.map(({ versionId }) => versionId));
-    return versionIds === undefined
-      ? press
-      : { ...press, versionIds: new Set([...versionIds].filter((id) => !had.has(id))) };
+/** One thing to search for: a version of an item, or of one of its episodes. */
+type Part = Pick<GrabTarget, "episodeId" | "versionId">;
+
+/**
+ * The fewest presses that ask for exactly these parts of an item. Versions that
+ * want the same episodes share one, as the same searches serve them.
+ */
+export function pressesFor({ module, item }: Pick<Press, "module" | "item">, parts: readonly Part[]): readonly Press[] {
+  const { keepsVersions } = libraryFor(module);
+  const versions = [...Map.groupBy(parts, ({ versionId }) => versionId)].map(([versionId, group]) => ({
+    versionId,
+    episodeIds: group.flatMap(({ episodeId }) => episodeId ?? []).toSorted((left, right) => left - right),
+  }));
+  return [...Map.groupBy(versions, ({ episodeIds }) => JSON.stringify(episodeIds)).values()].map((group) => {
+    const episodeIds = new Set(group[0]?.episodeIds);
+    return {
+      module,
+      item,
+      episodeIds: episodeIds.size === 0 ? undefined : episodeIds,
+      versionIds: keepsVersions ? new Set(group.map(({ versionId }) => versionId)) : undefined,
+    };
+  });
+}
+
+/** What a press cut short has left: all but what it grabbed. */
+function stillWanted(press: Press, grabs: Grabs["grabbed"]): readonly Press[] {
+  const { episodeIds, versionIds } = press;
+  if (episodeIds === undefined && versionIds === undefined) {
+    return [press];
   }
-  const taken = new Set(grabs.map(({ episodeId }) => episodeId));
-  return { ...press, episodeIds: new Set([...press.episodeIds].filter((id) => !taken.has(id))) };
+  const parts = [...(versionIds ?? [null])].flatMap((versionId) =>
+    [...(episodeIds ?? [null])].map((episodeId) => ({ episodeId, versionId })),
+  );
+  return pressesFor(
+    press,
+    parts.filter((part) => !grabs.some((had) => had.episodeId === part.episodeId && had.versionId === part.versionId)),
+  );
 }
 
 /**
@@ -509,7 +563,7 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
       held: [],
       problem: null,
       stopped: false,
-      left: null,
+      left: [],
       partly: false,
     };
   }
@@ -524,7 +578,7 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
       held: [],
       problem: { message: unable, action: CLIENT_SETTINGS },
       stopped: true,
-      left: null,
+      left: [],
       partly: false,
     };
   }
@@ -535,11 +589,11 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
   const short = asked.length < Math.min(queries.length, PRESS_QUERY_LIMIT);
   const searched = await search(context, press, asked);
   const missed = unasked(context, press, { targets, asked: asked.length });
-  let unsearched: Press | null = short ? press : null;
+  let unsearched: readonly Press[] = short ? [press] : [];
   if (missed !== null) {
-    unsearched = missed.size === 0 ? null : { ...press, episodeIds: missed };
+    unsearched = missed.size === 0 ? [] : [{ ...press, episodeIds: missed }];
   }
-  const partly = unsearched === null && queries.length > asked.length;
+  const partly = unsearched.length === 0 && queries.length > asked.length;
   /** Kept after the grabs, so that it never delays or stops one. */
   const record = (grabbed: Grabs["grabbed"], held: GrabPlan["held"], notTaken: Grabs["notTaken"] = []): void => {
     recordSearch(context, {
@@ -671,7 +725,7 @@ export interface SelectionResult extends Problem {
 
 /** The selected rows a press stands for. */
 function selectedCount(presses: readonly Press[]): number {
-  return presses.reduce((sum, press) => sum + (press.episodeIds?.size ?? press.versionIds?.size ?? 1), 0);
+  return presses.reduce((sum, press) => sum + (press.episodeIds?.size ?? 1) * (press.versionIds?.size ?? 1), 0);
 }
 
 interface Tally {
@@ -738,7 +792,7 @@ function selectionResult(presses: readonly Press[], tally: Tally, kept: boolean)
     failedIndexers: new Set(searches.flatMap(({ failedIndexers }) => [...failedIndexers])),
     threw: searches.some(({ threw }) => threw),
   });
-  const cutShort = runs.flatMap(({ run }) => run.left ?? []);
+  const cutShort = runs.flatMap(({ run }) => run.left);
   const unreached = [...cutShort, ...limited];
   const attempted = runs.filter(({ run }) => run.searched !== null).map(({ press }) => press);
   const searched = selectedCount(attempted) - selectedCount(cutShort);

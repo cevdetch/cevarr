@@ -9,7 +9,7 @@ import { noClientReason } from "../../core/downloads/types";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { activeLibraries, libraryFor } from "../../core/libraries";
 import type { LibraryModule } from "../../core/libraries";
-import { searchSelected } from "../../core/search-and-grab";
+import { pressesFor, searchSelected } from "../../core/search-and-grab";
 import type { Press, SearchAndGrabDeps } from "../../core/search-and-grab";
 import { lastSearchesFor } from "../../core/search-outcomes";
 import { hasItems, wantedEntries } from "../../core/wanted-list";
@@ -135,7 +135,7 @@ function nothing(deps: ShellRoutesDeps, modules: readonly LibraryModule[], stopp
 function episodeTotals(entries: readonly WantedEntry[]): ReadonlyMap<number, number> {
   const episodes = entries.filter((entry) => entry.episode !== null);
   const series = [...Map.groupBy(episodes, (entry) => entry.itemId)];
-  return new Map(series.map(([itemId, group]) => [itemId, group.length]));
+  return new Map(series.map(([itemId, group]) => [itemId, new Set(group.map(({ episode }) => episode?.id)).size]));
 }
 
 function wantedBody(deps: ShellRoutesDeps, params: URLSearchParams): string {
@@ -207,24 +207,18 @@ function selectedEntries(deps: ShellRoutesDeps, form: PostedForm): readonly Want
   return [...new Set(form.getAll("ids"))].flatMap((id) => (typeof id === "string" ? (wanted.get(id) ?? []) : []));
 }
 
-/** One press per item: the selected episodes or versions of it are searched together. */
+/** The selected episodes and versions of an item are searched together where one search serves them all. */
 function pressesOf(search: SearchAndGrabDeps, entries: readonly WantedEntry[]): readonly Press[] {
-  return [...Map.groupBy(entries, (entry) => entry.itemId)].flatMap(([itemId, group]): Press[] => {
+  return [...Map.groupBy(entries, (entry) => entry.itemId)].flatMap(([itemId, group]): readonly Press[] => {
     const item = search.library.findItemById(itemId);
     const [first] = group;
     if (item === null || first === undefined) {
       return [];
     }
-    const episodeIds = group.flatMap(({ episode }) => episode?.id ?? []);
-    const { keepsVersions } = libraryFor(first.module);
-    return [
-      {
-        module: first.module,
-        item,
-        episodeIds: episodeIds.length > 0 ? new Set(episodeIds) : undefined,
-        versionIds: keepsVersions ? new Set(group.map(({ version }) => version?.id ?? null)) : undefined,
-      },
-    ];
+    return pressesFor(
+      { module: first.module, item },
+      group.map(({ episode, version }) => ({ episodeId: episode?.id ?? null, versionId: version?.id ?? null })),
+    );
   });
 }
 

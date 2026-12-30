@@ -32,7 +32,10 @@ import { downloadsBlock, SERIES_DOWNLOAD_LIMIT } from "../../ui/downloads-block"
 import type { LastSearch } from "../../core/search-outcomes";
 import { EPISODE_STATE_WORDS } from "../../core/releases/episode-state";
 import type { EpisodeState } from "../../core/releases/episode-state";
-import type { EpisodeDetail, SeasonDetail, UnplacedFile } from "./service";
+import { OWN_VERSION_NAME, versionsCard } from "../../ui/versions-card";
+import type { VersionLine } from "../../ui/versions-card";
+import { inAnyVersion } from "./seasons";
+import type { EpisodeDetail, EpisodeFile, SeasonDetail, UnplacedFile } from "./seasons";
 import type { EpisodeRow } from "../../core/library/repository";
 import { itemPath, libraryFor } from "../../core/libraries";
 import type { LibraryModule } from "../../core/libraries";
@@ -238,6 +241,8 @@ export interface SeriesListPageItem {
   readonly missing?: number;
   /** A failed download is still the latest word on it. */
   readonly failed?: boolean;
+  /** Names of its further versions. */
+  readonly versions?: readonly string[];
 }
 
 export function seriesListPage(options: {
@@ -311,6 +316,7 @@ export interface SeriesDetailPage {
     readonly quality: string | null;
     readonly importedAt: string;
     readonly episodeIds: readonly number[];
+    readonly versionId: number | null;
   }[];
   readonly history: readonly {
     readonly id: number;
@@ -335,8 +341,17 @@ function twoDigits(value: number): string {
   return String(value).padStart(2, "0");
 }
 
+/** What to call the versions of a series, by id; empty while it has only its own. */
+type VersionNames = ReadonlyMap<number | null, string>;
+
+/** Names the version of a file beside it, for a series with several. */
+function versionNote(names: VersionNames, { versionId }: UnplacedFile): string | undefined {
+  const name = names.get(versionId);
+  return name === undefined ? undefined : asString(<span>Version {escapeHtml(name)}</span>);
+}
+
 /** The files set to hold no episode, such as extras and trailers. */
-function asideList(seriesHref: string, files: readonly UnplacedFile[]): string {
+function asideList(seriesHref: string, files: readonly UnplacedFile[], names: VersionNames): string {
   return asString(
     <div class="series-aside">
       <p>Holds no episode</p>
@@ -346,6 +361,7 @@ function asideList(seriesHref: string, files: readonly UnplacedFile[]): string {
             asString(
               <li>
                 <span class="series-notice__file">{escapeHtml(file.relativePath)}</span>
+                {versionNote(names, file)}
                 <a
                   class="button button--small button--ghost"
                   href={`${seriesHref}/files/${String(file.id)}/episodes`}
@@ -362,8 +378,9 @@ function asideList(seriesHref: string, files: readonly UnplacedFile[]): string {
   );
 }
 
-function unplacedNotice(seriesHref: string, files: readonly UnplacedFile[]): string {
+function unplacedNotice(seriesHref: string, files: readonly UnplacedFile[], names: VersionNames): string {
   const one = files.length === 1;
+  const kept = names.size === 0 ? "this series" : "that version of this series";
   return asString(
     <div class="series-notice">
       <p>Cevarr cannot tell which episodes {one ? "this file holds" : "these files hold"}:</p>
@@ -376,6 +393,7 @@ function unplacedNotice(seriesHref: string, files: readonly UnplacedFile[]): str
                 <span>
                   {formatBytes(file.size)} · {escapeHtml(file.quality ?? "Quality unknown")}
                 </span>
+                {versionNote(names, file)}
                 <a
                   class="button button--small"
                   href={`${seriesHref}/files/${String(file.id)}/episodes`}
@@ -390,7 +408,7 @@ function unplacedNotice(seriesHref: string, files: readonly UnplacedFile[]): str
       </ul>
       <p>
         Until {one ? "it is linked to its" : "they are linked to their"} episodes, Cevarr does not search for or grab
-        any episode of this series on its own.
+        any episode of {kept} on its own.
       </p>
     </div>,
   );
@@ -458,27 +476,23 @@ interface ListedSeries {
 /** The manual search of one season or episode of a series, with the words naming it. */
 function partSearchHref(
   { href, item }: ListedSeries,
-  part: readonly ["episode" | "season", number],
   about: string,
+  ...part: readonly (readonly ["episode" | "season" | "version", number])[]
 ): string {
-  return manualSearchHref(href, videoQuery(item.title, about), part);
+  return manualSearchHref(href, videoQuery(item.title, about), ...part);
 }
 
-function episodeRow(series: ListedSeries, season: SeasonDetail, episode: EpisodeDetail): string {
-  const { item } = series;
-  const search = episode.state === "missing" ? series.searches.get(episode.id) : undefined;
-  const code = episodeCode(season.seasonNumber, episode.episodeNumber);
-  const title = episode.title === "" ? `Episode ${String(episode.episodeNumber)}` : episode.title;
-  const state = badge(STATE_TONES[episode.state], EPISODE_STATE_WORDS[episode.state]);
-  const explained = episode.state === "notMonitored" && episode.monitored;
-  const files = episode.files
+/** The files an episode has in one version, which is named when there are several. */
+function episodeFiles(href: string, files: readonly EpisodeFile[], version?: string): string {
+  return files
     .map((held) =>
       asString(
         <span class="episodes__file">
+          {version === undefined ? undefined : `${escapeHtml(version)}: `}
           {escapeHtml(held.quality ?? "Quality unknown")}, {formatBytes(held.size)}
           <a
             class="episodes__change"
-            href={`${series.href}/files/${String(held.id)}/episodes`}
+            href={`${href}/files/${String(held.id)}/episodes`}
             aria-label={`Change episodes for ${escapeHtml(held.relativePath)}`}
           >
             Change episodes
@@ -487,6 +501,25 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
       ),
     )
     .join("");
+}
+
+function episodeRow(series: ListedSeries, season: SeasonDetail, episode: EpisodeDetail): string {
+  const { item } = series;
+  const missing = inAnyVersion(episode, "missing");
+  const search = missing ? series.searches.get(episode.id) : undefined;
+  const code = episodeCode(season.seasonNumber, episode.episodeNumber);
+  const title = episode.title === "" ? `Episode ${String(episode.episodeNumber)}` : episode.title;
+  const state = badge(STATE_TONES[episode.state], EPISODE_STATE_WORDS[episode.state]);
+  const explained = episode.state === "notMonitored" && episode.monitored;
+  const own = episode.versions.length === 0 ? undefined : OWN_VERSION_NAME;
+  const files = [
+    episodeFiles(series.href, episode.files, own),
+    ...episode.versions.map((version) => episodeFiles(series.href, version.files, version.name)),
+  ].join("");
+  const about = episodeWords(
+    series.numbered.get(episode.id) ?? { ...episode, tvdbSeasonNumber: null, tvdbEpisodeNumber: null },
+    season.seasonNumber,
+  );
 
   return asString(
     <tr id={`episode-${String(episode.id)}`}>
@@ -495,34 +528,35 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
       </td>
       <td class="episodes__date">{timeElement(episode.airDate)}</td>
       <td class="episodes__state">
+        {own === undefined ? undefined : <span class="table__sub">{own}</span>}
         {episode.state === "downloading" ? <a href="/queue">{state}</a> : state}
         {explained ? <span class="table__sub">{unwatchedReason(item.monitor, season.monitored)}</span> : undefined}
+        {episode.versions.map(({ id, name, state: standing }) =>
+          asString(
+            <span class="table__sub">
+              {escapeHtml(name)}: {EPISODE_STATE_WORDS[standing]}.{" "}
+              <a
+                href={partSearchHref(series, about, ["episode", episode.id], ["version", id])}
+                aria-label={`Manual search ${code} for the version ${escapeHtml(name)}`}
+              >
+                Manual search
+              </a>
+            </span>,
+          ),
+        )}
         {search === undefined ? undefined : episodeSearchNote(search, series.timezone)}
-        {episode.state === "missing" && search === undefined ? (
-          <span class="table__sub">Not searched on its own yet</span>
-        ) : undefined}
+        {missing && search === undefined ? <span class="table__sub">Not searched on its own yet</span> : undefined}
       </td>
       <td class={files === "" ? "episodes__files episodes__files--none" : "episodes__files"}>
         {files === "" ? "—" : files}
       </td>
       <td class="table__actions episodes__action">
-        {episode.state === "missing"
+        {missing
           ? searchAndGrabForm(series.href, { name: "episode", value: episode.id, spoken: code }, series.noClient)
           : undefined}
         <a
           class="button button--small"
-          href={partSearchHref(
-            series,
-            ["episode", episode.id],
-            episodeWords(
-              series.numbered.get(episode.id) ?? {
-                ...episode,
-                tvdbSeasonNumber: null,
-                tvdbEpisodeNumber: null,
-              },
-              season.seasonNumber,
-            ),
-          )}
+          href={partSearchHref(series, about, ["episode", episode.id])}
           aria-label={`Manual search ${code}`}
         >
           Manual search
@@ -559,7 +593,18 @@ export function seasonCounts({ episodes, onDiskCount }: SeasonDetail): string {
   return [`${String(onDiskCount)} of ${String(episodes.length)} on disk`, ...rest].join(", ");
 }
 
-/** The form is outside the details so that no control sits inside the summary. */
+/** The counts of a season, with how much of it each further version has. */
+function allCounts(season: SeasonDetail): string {
+  const { episodes } = season;
+  const further = (episodes[0]?.versions ?? []).map(({ id, name }) => {
+    const held = episodes.filter(({ versions }) =>
+      versions.some((version) => version.id === id && version.state === "onDisk"),
+    );
+    return `${name}: ${String(held.length)} of ${String(episodes.length)} on disk`;
+  });
+  return [seasonCounts(season), ...further].join("; ");
+}
+
 /** The longest list of media files shown with every season open. */
 const SHORT_FILE_LIST = 20;
 
@@ -570,10 +615,13 @@ function seasonName({ seasonNumber, title }: SeasonDetail): string {
   return title === "" ? `Season ${String(seasonNumber)}` : title;
 }
 
-function fileTable(
-  files: SeriesDetailPage["mediaFiles"],
-  { subtitles, timezone }: { readonly subtitles: boolean; readonly timezone: string },
-): string {
+interface ShownFiles {
+  readonly subtitles: boolean;
+  readonly timezone: string;
+  readonly versionNames: VersionNames;
+}
+
+function fileTable(files: SeriesDetailPage["mediaFiles"], { subtitles, timezone, versionNames }: ShownFiles): string {
   const rows = files
     .map((file) =>
       asString(
@@ -581,6 +629,7 @@ function fileTable(
           <td class="table__mono">
             <div class="table__long">{escapeHtml(file.relativePath)}</div>
           </td>
+          {versionNames.size === 0 ? undefined : <td>{escapeHtml(versionNames.get(file.versionId) ?? "")}</td>}
           <td>{escapeHtml(file.quality ?? "Quality unknown")}</td>
           <td class="table__num table__mono">{formatBytes(file.size)}</td>
           <td>{escapeHtml(formatDateTime(file.importedAt, timezone))}</td>
@@ -595,6 +644,7 @@ function fileTable(
         <thead>
           <tr>
             <th>Path</th>
+            {versionNames.size === 0 ? undefined : <th>Version</th>}
             <th>Quality</th>
             <th class="table__num">Size</th>
             <th>Imported</th>
@@ -613,12 +663,16 @@ function fileTable(
  */
 function fileList(
   { seasons, mediaFiles }: Pick<SeriesDetailPage, "seasons" | "mediaFiles">,
-  shown: { readonly subtitles: boolean; readonly timezone: string },
+  shown: ShownFiles,
 ): string {
   const open = mediaFiles.length <= SHORT_FILE_LIST;
   let rest = mediaFiles;
   const groups = seasons.map((season) => {
-    const ids = new Set(season.episodes.flatMap(({ files }) => files.map(({ id }) => id)));
+    const ids = new Set(
+      season.episodes.flatMap(({ files, versions }) =>
+        [...files, ...versions.flatMap((version) => version.files)].map(({ id }) => id),
+      ),
+    );
     const held = rest.filter((file) => ids.has(file.id));
     rest = rest.filter((file) => !held.includes(file));
     if (held.length === 0) {
@@ -654,11 +708,11 @@ function seasonBlock(series: ListedSeries, season: SeasonDetail, open: boolean):
           class="button button--small"
           href={partSearchHref(
             series,
-            ["season", season.id],
             seasonWords(
               season.episodes.flatMap(({ id }) => series.numbered.get(id) ?? []),
               season.seasonNumber,
             ),
+            ["season", season.id],
           )}
           aria-label={`Manual search ${spoken}`}
         >
@@ -675,7 +729,7 @@ function seasonBlock(series: ListedSeries, season: SeasonDetail, open: boolean):
         <summary class="season__summary">
           <span class="table__mono">S{twoDigits(season.seasonNumber)}</span>{" "}
           <span class="season__title">{escapeHtml(title)}</span>
-          <span class="season__counts">{seasonCounts(season)}</span>
+          <span class="season__counts">{escapeHtml(allCounts(season))}</span>
           {season.monitored ? undefined : badge("skipped", "Unmonitored")}
         </summary>
         {season.episodes.length === 0 ? undefined : (
@@ -705,7 +759,7 @@ function seasonBlock(series: ListedSeries, season: SeasonDetail, open: boolean):
 function missingLine(seasons: readonly SeasonDetail[]): string | undefined {
   const missing = seasons.flatMap((season) =>
     season.episodes
-      .filter((episode) => episode.state === "missing")
+      .filter((episode) => inAnyVersion(episode, "missing"))
       .map(({ id, episodeNumber }) => ({
         id,
         code: episodeCode(season.seasonNumber, episodeNumber),
@@ -766,7 +820,10 @@ export function seriesDetailPage(options: {
   readonly downloads: readonly ItemDownload[];
   readonly clients: readonly Pick<DownloadClientRow, "id" | "enabled">[];
   readonly silent: readonly SilentClient[];
+  /** Empty when the series has only its own version. */
+  readonly versions: readonly VersionLine[];
 }): string {
+  const versionNames = new Map(options.versions.map(({ id, name }) => [id, name]));
   const { detail, error, subtitles = false, timezone, downloads, clients, silent } = options;
   const noClient = noClientReason(clients) !== null;
   const { item, series, seasons, qualityProfile, mediaFiles, history } = detail;
@@ -853,6 +910,9 @@ export function seriesDetailPage(options: {
             <a href={`${href}/edit`} class="button">
               Edit
             </a>
+            <a href={`${href}/versions/new`} class="button">
+              Add version
+            </a>
             {options.moveTo.map((module) =>
               asString(
                 <a href={`${href}/move/${module}`} class="button">
@@ -865,7 +925,7 @@ export function seriesDetailPage(options: {
               Delete
             </a>
           </div>
-          {downloadsBlock(downloads, { clients, silent, timezone, limit: SERIES_DOWNLOAD_LIMIT })}
+          {downloadsBlock(downloads, { clients, silent, timezone, limit: SERIES_DOWNLOAD_LIMIT, versionNames })}
         </div>
         <div class="card card--quiet">
           <div class="facts">
@@ -890,10 +950,11 @@ export function seriesDetailPage(options: {
           </div>
         </div>
       </article>
+      {versionsCard(options.versions, { href, query: videoQuery(item.title, ""), noClient })}
       <article class="card">
         {librarySectionHead("Seasons", `${String(seasons.length)} recorded`)}
-        {detail.unplacedFiles.length === 0 ? undefined : unplacedNotice(href, detail.unplacedFiles)}
-        {detail.asideFiles.length === 0 ? undefined : asideList(href, detail.asideFiles)}
+        {detail.unplacedFiles.length === 0 ? undefined : unplacedNotice(href, detail.unplacedFiles, versionNames)}
+        {detail.asideFiles.length === 0 ? undefined : asideList(href, detail.asideFiles, versionNames)}
         {seasonJumps(listedSeasons)}
         {seasonList === ""
           ? emptyState({
@@ -912,7 +973,7 @@ export function seriesDetailPage(options: {
               title: "No media files",
               description: "Search for a release, or run a library scan to match existing files.",
             })
-          : fileList(detail, { subtitles, timezone })}
+          : fileList(detail, { subtitles, timezone, versionNames })}
       </article>
       <article class="card">
         {librarySectionHead("History", countOf(history.length, "event"))}
