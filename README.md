@@ -468,6 +468,19 @@ The two library folders are mounted read-only, so uploading and deleting files i
 6. Add a root folder and a quality profile.
 7. Add a movie or series via TMDB search, monitor it, and let search/grab/import run.
 
+## Several versions of one title
+
+A movie or a series can be kept more than once, such as in 1080p for every device and in 4K for the television. Choose "Add version" on its page, name the version and give it a quality profile. Words that a release name must or must not have can narrow it further.
+
+- Each version has its own files and downloads, and is searched for, upgraded and paused on its own. What the title has by itself is called Main. A title without further versions looks and works as before.
+- A version of a series covers all its episodes. Which episodes are monitored counts for every version.
+- The file names of a version end in its name: `Sintel (2010) - 2160p WEB-DL - 4K.mkv`. Jellyfin shows such files as one movie or episode with a choice of version. This was checked with Jellyfin 12.4.
+- Files that are there already belong to a version when their names end like this. They are found by a library scan and when the version is added.
+- Renaming a version renames its files. Removing one deletes its files and downloads, after a question that lists them.
+- A release that one version has is not taken for another one as well.
+
+Music and books have no versions.
+
 ## Coming from Radarr, Sonarr or Lidarr
 
 Cevarr can take over the library of Radarr when the Movies module is on, that of Sonarr when TV or Anime is, and that of Lidarr when Music is: every title with its files, quality profile and what is monitored. The old app itself is only read, over its API.
@@ -478,6 +491,8 @@ Cevarr can take over the library of Radarr when the Movies module is on, that of
 4. Import. The files stay where they are and keep their names. A report shows what was added and what was not, with the reason.
 
 Turn the old app off before Cevarr takes over, or both look for the same titles. Cevarr looks for what is monitored and has no file. A title with a file that is not found at the new place is left out, so it is not downloaded again by mistake; solve the reason and import again. History, tags and custom formats do not come along.
+
+A second Radarr or Sonarr, such as one for 4K, can come in after the first: enter a version name in its preview. Its files are then added as that version to the titles that are there already.
 
 From Sonarr:
 

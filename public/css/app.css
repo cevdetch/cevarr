@@ -2314,6 +2314,13 @@
     white-space: nowrap;
   }
 
+  /* All that can be done with a version stands in one row where there is room. */
+  @media (min-width: 1200px) {
+    #versions .table__actions > form {
+      display: inline-block;
+    }
+  }
+
   .table__actions .queue__reason {
     max-width: 16rem;
     margin-top: var(--space-1);
