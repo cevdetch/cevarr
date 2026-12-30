@@ -78,12 +78,14 @@ export function createMediaServers(options: {
       tell(() => [...pathsOf(mediaFileIds), ...removedPaths]);
     },
   });
-  bus.subscribe({
-    event: "media.deleted",
-    handler: ({ paths }) => {
-      tell(() => paths);
-    },
-  });
+  for (const event of ["media.deleted", "media.restored"] as const) {
+    bus.subscribe({
+      event,
+      handler: ({ paths }) => {
+        tell(() => paths);
+      },
+    });
+  }
   bus.subscribe({
     event: "media.moved",
     handler: ({ files }) => {

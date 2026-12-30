@@ -32,6 +32,7 @@ import { withImportRoutes } from "./routes/import-routes";
 import { withScanRoutes } from "./routes/scan-routes";
 import type { ScanRoutesDeps } from "./routes/scan-routes";
 import { withSearchRoutes } from "./routes/search-routes";
+import { withRecycleRoutes } from "./routes/recycle-routes";
 import { withUndoRoutes } from "./routes/undo-routes";
 import { withWantedRoutes } from "./routes/wanted";
 import { helpPage } from "./routes/help";
@@ -164,6 +165,6 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
   const withAccounts = withJellyfinMemberRoutes(withMemberRoutes(withAccountRoutes(withSettings, deps), deps), deps);
   const withPhone = withMemberNotificationRoutes(withNotificationRoutes(withAccounts, deps), deps);
   const withRequests = withRequestRoutes(withPhone, deps);
-  const withUndo = withUndoRoutes(withBackupRoutes(withRequests, deps), deps);
+  const withUndo = withRecycleRoutes(withUndoRoutes(withBackupRoutes(withRequests, deps), deps), deps);
   return withWantedRoutes(withImportRoutes(withScanRoutes(withUndo, deps), deps), deps);
 }

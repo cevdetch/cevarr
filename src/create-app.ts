@@ -52,6 +52,7 @@ import { createBooksRepository } from "./core/books/repository";
 import { createMusicRepository } from "./core/music/repository";
 import type { JobDefinition } from "./core/modules";
 import { goneFilesJob } from "./core/library/gone-files";
+import { RECYCLE_JOB } from "./core/library/recycle";
 import { createItemRefresh } from "./core/library/refresh-item";
 import { createScanners } from "./core/library/scan/scanner";
 import { createRequests } from "./core/requests/requests";
@@ -77,6 +78,7 @@ const moduleIds = [...ALL_MODULES.map((manifest) => manifest.id), ...FORMER_MODU
 
 /** The scheduled jobs that run whatever modules are active. */
 const CORE_JOBS: readonly JobDefinition[] = [
+  RECYCLE_JOB,
   {
     name: "downloads.poll",
     label: "Downloads: check progress",

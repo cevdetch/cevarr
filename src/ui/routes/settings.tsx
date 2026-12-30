@@ -21,6 +21,7 @@ import { blockedReleasesTable } from "./blocked-releases";
 import { asString, badge, cx, emptyState, escapeHtml, formatDateTime } from "../html";
 import { activeLibraries, categoryField, isLibraryModule, LIBRARY_MODULES, libraryFor } from "../../core/libraries";
 import type { LibraryModule } from "../../core/libraries";
+import { recycleSettings } from "./recycle-settings";
 import { metadataLanguageForm } from "./metadata-language";
 import { accountSettings } from "./account-settings";
 import { createJellyfinUsers } from "../../core/media-servers/jellyfin-users";
@@ -1883,7 +1884,8 @@ function settingsSection(options: {
       return customFormatsSettings(options.db, options.attempt);
     }
     case "root-folders": {
-      return rootFoldersSettings(options.db, options.modules, options.attempt);
+      const folders = rootFoldersSettings(options.db, options.modules, options.attempt);
+      return `${folders}${recycleSettings(options.settings)}`;
     }
     case "jobs": {
       return jobsSettings(options.jobs, readCoreSettings(options.settings).timezone);

@@ -13,13 +13,16 @@ export function unlinkIfThere(file: string): void {
   }
 }
 
+/** Takes a file off the disk, for good unless told otherwise. */
+type TakeFile = (file: string) => unknown;
+
 /** Removes a folder with nothing but the cover left, and the artist folder once it is empty. */
-export function removeAlbumFolder(folder: string): void {
+export function removeAlbumFolder(folder: string, take: TakeFile = unlinkSync): void {
   try {
     const names = readdirSync(folder);
     if (names.every((name) => /^cover\.\w+$/u.test(name))) {
       for (const name of names) {
-        unlinkSync(path.join(folder, name));
+        take(path.join(folder, name));
       }
       rmdirSync(folder);
       rmdirSync(path.dirname(folder));
@@ -37,7 +40,7 @@ const BOOK_SIDECAR = /^(?:cover\.\w+|metadata\.opf)$/u;
  * folders in it, and then the series and author folders that are empty. Only
  * sidecars known to be Cevarr's are deleted; the folder stays with any other.
  */
-export function removeBookFolder(folder: string, root: string): void {
+export function removeBookFolder(folder: string, root: string, take: TakeFile = unlinkSync): void {
   let current = folder;
   let sidecarsTaken = false;
   try {
@@ -51,7 +54,7 @@ export function removeBookFolder(folder: string, root: string): void {
         }
         const own = ownSidecars(current).names;
         for (const name of own) {
-          unlinkSync(path.join(current, name));
+          take(path.join(current, name));
         }
         sidecarsTaken = true;
         if (names.some((name) => !own.includes(name))) {

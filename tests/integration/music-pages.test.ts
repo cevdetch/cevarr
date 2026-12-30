@@ -66,6 +66,7 @@ function boot(): Boot {
   const settings = createSettingsService(db, [
     { key: "app.name", default: "Cevarr" },
     { key: "general.timezone", default: "UTC" },
+    { key: "library.recycleDays", default: "0" },
     { key: "metadata.tmdbApiKey", default: "", secret: true },
     { key: "indexers.maxConcurrentSearches", default: "3" },
     { key: "indexers.searchTimeoutMs", default: "15000" },

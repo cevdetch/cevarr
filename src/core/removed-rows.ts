@@ -36,6 +36,50 @@ export interface RemovedRows {
   readonly outside: ReadonlyMap<string, Value>;
 }
 
+interface PackedRows extends Omit<RemovedRows, "outside"> {
+  readonly outside: readonly (readonly [string, Value])[];
+}
+
+/** As text, to be kept in the database. */
+export function packRows(removed: readonly RemovedRows[]): string {
+  return JSON.stringify(removed.map((entry): PackedRows => ({ ...entry, outside: [...entry.outside] })));
+}
+
+function isPacked(value: unknown): value is PackedRows {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "table" in value &&
+    "id" in value &&
+    "rows" in value &&
+    Array.isArray(value.rows) &&
+    "links" in value &&
+    Array.isArray(value.links) &&
+    "outside" in value &&
+    Array.isArray(value.outside)
+  );
+}
+
+export function unpackRows(text: string): readonly RemovedRows[] {
+  const parsed: unknown = JSON.parse(text);
+  return Array.isArray(parsed)
+    ? parsed
+        .filter((value: unknown) => isPacked(value))
+        .map(({ id, table, rows, links, outside }): RemovedRows => ({
+          id,
+          table,
+          rows,
+          links,
+          outside: new Map(outside),
+        }))
+    : [];
+}
+
+/** The values of one column in the removed rows of a table. */
+export function removedValues(removed: RemovedRows, table: string, column: string): readonly Value[] {
+  return removed.rows.filter((entry) => entry.table === table).map(({ row }) => row[column] ?? null);
+}
+
 /**
  * "taken": something in its place meanwhile. "orphaned": a row it cannot be
  * without, such as the artist of an album, was removed as well.
@@ -211,7 +255,7 @@ function extendsParent(table: Table, foreignKey: ForeignKey, root: string): bool
   );
 }
 
-function isConstraintError(error: unknown): boolean {
+export function isConstraintError(error: unknown): boolean {
   return (
     error instanceof Error &&
     "code" in error &&

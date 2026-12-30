@@ -99,14 +99,15 @@ describe("runMigrations", () => {
       "core:42:item_versions",
       "core:43:version_choice",
       "core:44:request_pictures",
+      "core:45:recycled",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(44);
+    expect(firstRun).toHaveLength(45);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(44);
+    expect(migrationCount(db)).toBe(45);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);
