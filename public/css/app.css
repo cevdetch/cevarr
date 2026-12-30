@@ -2732,12 +2732,11 @@
     display: block;
   }
 
+  /* On a phone a row is a few short lines: its name, then its values one after
+     another, then what can be done with it. */
   @media (max-width: 760px) {
     .js .table,
-    .js .table tbody,
-    .js .table tr,
-    .js .table td,
-    .js .table th {
+    .js .table tbody {
       display: block;
       width: 100%;
     }
@@ -2746,106 +2745,147 @@
       position: absolute;
       width: 1px;
       height: 1px;
-      padding: 0;
-      margin: -1px;
       overflow: hidden;
-      clip: rect(0, 0, 0, 0);
-      white-space: nowrap;
-      border: 0;
+      clip-path: inset(50%);
     }
 
-    .js .table tr {
-      margin-bottom: var(--space-3);
-      padding: var(--space-2) var(--space-3);
-      background: var(--color-surface);
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius);
+    .js .table tbody tr {
+      position: relative;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-1) var(--space-3);
+      padding: var(--space-3) 0;
+      border-bottom: 1px solid var(--color-border);
     }
 
     .js .table tbody tr:hover {
-      background: var(--color-surface);
+      background: none;
     }
 
-    .js .table td {
-      display: grid;
-      grid-template-columns: minmax(5.5rem, 36%) minmax(0, 1fr);
-      gap: var(--space-3);
-      padding: var(--space-2) 0;
-      border-bottom: 1px dashed var(--color-border);
-      white-space: normal;
-    }
-
-    .js .table td:last-child {
+    .js .table tbody tr:last-child {
       border-bottom: 0;
     }
 
-    .js .table .table__long,
-    .js .table .table__break,
-    .js .table .table__item {
+    .js .table tbody :is(td, th) {
+      display: block;
+      width: auto;
       min-width: 0;
+      max-width: 100%;
+      padding: 0;
+      text-align: left;
+      white-space: normal;
+      background: none;
+      border: 0;
     }
 
     .js .table td::before {
       content: attr(data-label);
+      margin-right: var(--space-2);
       font-family: var(--font-mono);
       font-size: var(--text-2xs);
       font-weight: 560;
       letter-spacing: 0.06em;
       text-transform: uppercase;
       color: var(--color-text-subtle);
-      padding-top: 1px;
     }
 
-    .js .table td > .table__sub {
-      grid-column: 2;
-      margin-top: calc(2px - var(--space-3));
+    /* The name of the row has a line of its own, and so do its actions. */
+    .js .table tr:not(:has(> .table__primary)) > td:first-child,
+    .js .table td:is(.table__primary, .table__title, .table__actions, [colspan]),
+    .js .table td:has(> .request-decision, .form__control) {
+      flex: 1 0 100%;
     }
 
-    .js .table td[data-label=""],
-    .js .table td[colspan] {
-      display: block;
+    .js .table tr:where(:not(:has(> .table__primary))) > td:first-child {
+      font-weight: 560;
     }
 
-    .js .table td[colspan]::before,
-    .js .table td[data-label=""]::before {
+    .js .table td.table__primary {
+      order: -1;
+    }
+
+    /* These say what they are without a label. */
+    .js .table tr:not(:has(> .table__primary)) > td:first-child::before,
+    .js
+      .table
+      td:is(
+        .table__primary,
+        .table__title,
+        .table__actions,
+        [colspan],
+        [data-label=""],
+        [data-label="Status"],
+        [data-label="State"],
+        [data-label="Kind"],
+        [data-label="Event"],
+        [data-label="Quality"],
+        [data-label="Size"],
+        [data-label="Date"],
+        [data-label="Year"],
+        [data-label="Module"],
+        [data-label="Cadence"],
+        [data-label="Media type"]
+      )::before {
       content: none;
     }
 
-    .js .table tr:has(> th) {
+    /* A field stands under its label. */
+    .js .table td:has(.form__control)::before {
+      display: block;
+      margin: 0 0 var(--space-1);
+    }
+
+    .js .table td.table__actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2);
+      margin-top: var(--space-1);
+    }
+
+    .js .table td.table__actions > * {
+      margin: 0;
+    }
+
+    /* A single action needs no line of its own. */
+    .js .table td.table__actions:not(:has(> :nth-child(2))) {
+      flex: 0 0 auto;
+      margin: 0 0 0 auto;
+    }
+
+    /* The box to choose a row stands beside all of its lines. */
+    .js .table tbody tr:where(:has(> td:first-child input:is([type="checkbox"], [type="radio"]))) {
+      min-height: 44px;
+      padding-left: calc(44px + var(--space-1));
+    }
+
+    .js .table tbody tr > :where(td:first-child:has(input:is([type="checkbox"], [type="radio"]))) {
+      position: absolute;
+      top: 0;
+      left: 0;
+    }
+
+    .js .table tbody tr > td:first-child:has(input:is([type="checkbox"], [type="radio"])) + td {
+      flex: 1 0 100%;
+    }
+
+    /* Rows that are a name and a value. */
+    .js .table tbody tr:has(> th) {
       display: grid;
       grid-template-columns: minmax(5.5rem, 36%) minmax(0, 1fr);
-      gap: var(--space-3);
-    }
-
-    .js .table tr:has(> th) th,
-    .js .table tr:has(> th) td {
-      display: block;
-      padding: var(--space-2) 0;
-      border-bottom: 1px dashed var(--color-border);
-    }
-
-    .js .table tr:has(> th) th {
-      font-family: var(--font-mono);
-      font-size: var(--text-2xs);
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--color-text-subtle);
-      background: transparent;
+      padding-block: var(--space-2);
     }
 
     .js .table tr:has(> th) td::before {
       content: none;
     }
 
-    .js .table .table__detail {
+    .js .table tbody :is(td[data-blank], .table__detail) {
       display: none;
     }
 
-    .js .table.table--details td.table__detail {
-      display: grid;
-    }
-
-    .js .table.table--details th.table__detail {
+    .js .table.table--details tbody .table__detail:not([data-blank]) {
       display: block;
     }
   }
@@ -2869,7 +2909,7 @@
       clip-path: inset(50%);
     }
 
-    .table.history-table tr {
+    .table.history-table tbody tr {
       display: grid;
       grid-template-columns: auto minmax(0, 1fr);
       grid-template-areas:
@@ -2877,7 +2917,7 @@
         "item item"
         "detail detail";
       align-items: center;
-      column-gap: var(--space-2);
+      gap: 0 var(--space-2);
       margin: 0;
       padding: var(--space-2) 0;
       background: none;
@@ -2905,9 +2945,10 @@
       grid-area: event;
     }
 
-    .history__when {
+    .table.history-table tbody td.history__when {
       grid-area: when;
       justify-self: end;
+      font-weight: 400;
       font-size: var(--text-xs);
       color: var(--color-text-muted);
     }
@@ -2992,8 +3033,8 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      column-gap: var(--space-3);
-      padding-left: calc(44px + var(--space-3) * 2);
+      gap: 0 var(--space-3);
+      padding: var(--space-1) 0 var(--space-3) calc(44px + var(--space-1));
     }
 
     .js .table-wrap--library td {
@@ -3007,11 +3048,13 @@
 
     .js .table-wrap--library td:nth-child(1) {
       position: absolute;
-      top: var(--space-2);
-      left: var(--space-2);
+      top: var(--space-1);
+      left: 0;
+      padding: 0;
     }
 
     .js .table-wrap--library td.table__primary {
+      padding: 0;
       display: block;
       order: -1;
       width: 100%;
@@ -3041,80 +3084,84 @@
     container: cards / inline-size;
   }
 
+  @media (min-width: 761px) {
+    @container cards (max-width: 849px) {
+      .js .table-wrap--cards .table,
+      .js .table-wrap--cards .table :is(tbody, tr, th, td) {
+        display: block;
+        width: 100%;
+      }
+
+      .js .table-wrap--cards .table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+
+      .js .table-wrap--cards .table tr {
+        margin-bottom: var(--space-3);
+        padding: var(--space-2) var(--space-3);
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius);
+      }
+
+      .js .table-wrap--cards .table tr[hidden] {
+        display: none;
+      }
+
+      .js .table-wrap--cards .table td {
+        display: grid;
+        grid-template-columns: minmax(5.5rem, 36%) minmax(0, 1fr);
+        gap: var(--space-3);
+        padding: var(--space-2) 0;
+        border-bottom: 1px dashed var(--color-border);
+        text-align: left;
+        white-space: normal;
+      }
+
+      .js .table-wrap--cards .table td:last-child {
+        border-bottom: 0;
+      }
+
+      .js .table-wrap--cards .table :is(.table__long, .table__break, .table__reason) {
+        min-width: 0;
+        max-width: none;
+      }
+
+      .js .table-wrap--cards .table td::before {
+        content: attr(data-label);
+        font-family: var(--font-mono);
+        font-size: var(--text-2xs);
+        font-weight: 560;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--color-text-subtle);
+        padding-top: 1px;
+      }
+
+      .js .table-wrap--cards .table td > .table__sub {
+        grid-column: 2;
+        margin-top: calc(2px - var(--space-3));
+      }
+
+      .js .table-wrap--cards .table td:is(.table__title, [data-label=""], [colspan]) {
+        display: block;
+      }
+
+      .js .table-wrap--cards .table td:is(.table__title, [data-label=""], [colspan])::before {
+        content: none;
+      }
+
+      .js .table-wrap--cards .table td > .badge {
+        justify-self: start;
+      }
+    }
+  }
+
   @container cards (max-width: 849px) {
-    .js .table-wrap--cards .table,
-    .js .table-wrap--cards .table :is(tbody, tr, th, td) {
-      display: block;
-      width: 100%;
-    }
-
-    .js .table-wrap--cards .table thead {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
-
-    .js .table-wrap--cards .table tr {
-      margin-bottom: var(--space-3);
-      padding: var(--space-2) var(--space-3);
-      background: var(--color-surface);
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius);
-    }
-
-    .js .table-wrap--cards .table tr[hidden] {
-      display: none;
-    }
-
-    .js .table-wrap--cards .table td {
-      display: grid;
-      grid-template-columns: minmax(5.5rem, 36%) minmax(0, 1fr);
-      gap: var(--space-3);
-      padding: var(--space-2) 0;
-      border-bottom: 1px dashed var(--color-border);
-      text-align: left;
-      white-space: normal;
-    }
-
-    .js .table-wrap--cards .table td:last-child {
-      border-bottom: 0;
-    }
-
-    .js .table-wrap--cards .table :is(.table__long, .table__break, .table__reason) {
-      min-width: 0;
-      max-width: none;
-    }
-
-    .js .table-wrap--cards .table td::before {
-      content: attr(data-label);
-      font-family: var(--font-mono);
-      font-size: var(--text-2xs);
-      font-weight: 560;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--color-text-subtle);
-      padding-top: 1px;
-    }
-
-    .js .table-wrap--cards .table td > .table__sub {
-      grid-column: 2;
-      margin-top: calc(2px - var(--space-3));
-    }
-
-    .js .table-wrap--cards .table td:is(.table__title, [data-label=""], [colspan]) {
-      display: block;
-    }
-
-    .js .table-wrap--cards .table td:is(.table__title, [data-label=""], [colspan])::before {
-      content: none;
-    }
-
-    .js .table-wrap--cards .table td > .badge {
-      justify-self: start;
-    }
-
     /* The episode title sits under a link that may wrap, so it is not pulled up. */
     .js .table-wrap--wanted .table td.table__title > .table__sub {
       margin-top: 2px;
@@ -4866,71 +4913,73 @@
 
   /* A panel too narrow for its columns shows each row as a card, as on a phone,
      so the row actions stay in view. */
-  @container (max-width: 699px) {
-    .js .settings__panel .table,
-    .js .settings__panel .table :is(tbody, tr, th, td) {
-      display: block;
-      width: 100%;
-    }
+  @media (min-width: 761px) {
+    @container (max-width: 699px) {
+      .js .settings__panel .table,
+      .js .settings__panel .table :is(tbody, tr, th, td) {
+        display: block;
+        width: 100%;
+      }
 
-    .js .settings__panel .table thead {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
+      .js .settings__panel .table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
 
-    .js .settings__panel .table tr {
-      margin-bottom: var(--space-3);
-      padding: var(--space-2) var(--space-3);
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius);
-    }
+      .js .settings__panel .table tr {
+        margin-bottom: var(--space-3);
+        padding: var(--space-2) var(--space-3);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius);
+      }
 
-    .js .settings__panel .table td {
-      display: grid;
-      grid-template-columns: minmax(5.5rem, 36%) minmax(0, 1fr);
-      gap: var(--space-3);
-      padding: var(--space-2) 0;
-      border-bottom: 1px dashed var(--color-border);
-      white-space: normal;
-    }
+      .js .settings__panel .table td {
+        display: grid;
+        grid-template-columns: minmax(5.5rem, 36%) minmax(0, 1fr);
+        gap: var(--space-3);
+        padding: var(--space-2) 0;
+        border-bottom: 1px dashed var(--color-border);
+        white-space: normal;
+      }
 
-    .js .settings__panel .table td:last-child {
-      border-bottom: 0;
-    }
+      .js .settings__panel .table td:last-child {
+        border-bottom: 0;
+      }
 
-    .js .settings__panel .table :is(.table__long, .table__break) {
-      min-width: 0;
-    }
+      .js .settings__panel .table :is(.table__long, .table__break) {
+        min-width: 0;
+      }
 
-    .js .settings__panel .table td::before {
-      content: attr(data-label);
-      font-family: var(--font-mono);
-      font-size: var(--text-2xs);
-      font-weight: 560;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--color-text-subtle);
-      padding-top: 1px;
-    }
+      .js .settings__panel .table td::before {
+        content: attr(data-label);
+        font-family: var(--font-mono);
+        font-size: var(--text-2xs);
+        font-weight: 560;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--color-text-subtle);
+        padding-top: 1px;
+      }
 
-    .js .settings__panel .table td > .table__sub {
-      grid-column: 2;
-      margin-top: calc(2px - var(--space-3));
-    }
+      .js .settings__panel .table td > .table__sub {
+        grid-column: 2;
+        margin-top: calc(2px - var(--space-3));
+      }
 
-    .js .settings__panel .table td:is([data-label=""], [colspan]) {
-      display: block;
-    }
+      .js .settings__panel .table td:is([data-label=""], [colspan]) {
+        display: block;
+      }
 
-    .js .settings__panel .table td:is([data-label=""], [colspan])::before {
-      content: none;
-    }
+      .js .settings__panel .table td:is([data-label=""], [colspan])::before {
+        content: none;
+      }
 
-    .js .settings__panel .table td > .badge {
-      justify-self: start;
+      .js .settings__panel .table td > .badge {
+        justify-self: start;
+      }
     }
   }
 
@@ -5853,6 +5902,158 @@
 
     .topbar .brand {
       min-width: 40px;
+    }
+  }
+
+  /* Rows on a phone that differ from the plain pattern, and the rest that only a
+     phone needs. */
+  @media (max-width: 760px) {
+    /* iOS zooms into a field with smaller text, and stays zoomed. */
+    .js :is(input, select, textarea),
+    :is(.form__control, .search__input, .queue-bulk__controls select) {
+      font-size: 1rem;
+    }
+
+    .js .wide-only {
+      display: none;
+    }
+
+    /* The box over a poster stays small, and what reacts to a finger does not. */
+    .frame .table__check::after {
+      content: "";
+      position: absolute;
+      inset: 0 -12px -12px 0;
+    }
+
+    /* Wanted: the date stands opposite the name. */
+    .js .table-wrap--wanted .table tbody tr:not(.table__group) {
+      grid-template-columns: 2.75rem minmax(0, 1fr) auto;
+      grid-template-areas:
+        "check title date"
+        "check kind kind"
+        "last last last"
+        "actions actions actions";
+      gap: 0 var(--space-3);
+      align-items: start;
+      padding: var(--space-2) 0;
+    }
+
+    .js .table-wrap--wanted .table tbody tr.table__grouped {
+      margin-left: 0;
+    }
+
+    .js .table-wrap--wanted .table td:nth-child(1) {
+      position: static;
+      padding: 0;
+    }
+
+    .js .table-wrap--wanted .table td.table__title {
+      padding: 0;
+    }
+
+    .js .table-wrap--wanted .table td:nth-child(3) {
+      font-size: var(--text-xs);
+      color: var(--color-text-muted);
+    }
+
+    /* The code of an episode is short, so its title may run under the date. */
+    .js .table-wrap--wanted .table tr.table__grouped td.table__title {
+      grid-column: 2 / -1;
+    }
+
+    /* The heading says that these are episodes. */
+    .js .table-wrap--wanted .table tr.table__grouped td:nth-child(3),
+    .js .table-wrap--wanted .table td.wide-only {
+      display: none;
+    }
+
+    .js .table-wrap--wanted .table td:nth-child(4) {
+      padding-top: 13px;
+    }
+
+    .js .table-wrap--wanted .table td.table__actions {
+      margin-top: var(--space-2);
+    }
+
+    /* Queue: the share that is done stands beside its bar. */
+    .js #queue-details tbody tr {
+      gap: var(--space-1) var(--space-1);
+      padding: var(--space-2) 0 var(--space-3);
+    }
+
+    .js #queue-details tbody td:nth-child(1) {
+      position: static;
+      align-self: start;
+    }
+
+    .js #queue-details tbody td[data-label="Progress"] .progress {
+      flex: 1 1 60%;
+      width: auto;
+    }
+
+    .js #queue-details tbody td.table__actions {
+      margin: 0;
+    }
+
+    /* Releases: grab stands beside the decision. */
+    .js #release-details td:not(.table__title) > .table__sub {
+      display: inline;
+      margin-left: var(--space-1);
+    }
+
+    .js #release-details td:is([data-label="Published"], [data-label="Decision"])::before {
+      content: none;
+    }
+
+    /* The decision always begins a line. */
+    .js #release-details tbody tr::after {
+      content: "";
+      flex: 0 0 100%;
+      order: 1;
+    }
+
+    .js #release-details td[data-label="Decision"] {
+      flex: 1 1 60%;
+      order: 2;
+    }
+
+    .js #release-details td.table__actions {
+      flex: 0 0 auto;
+      order: 3;
+      margin: 0 0 0 auto;
+    }
+
+    /* Episodes: all that can be done with one stands in one row. */
+    .table.episodes tbody tr {
+      margin-bottom: 0;
+      padding: var(--space-3) 0;
+      border: 0;
+      border-bottom: 1px solid var(--color-border);
+      border-radius: 0;
+    }
+
+    .season .table.episodes tbody td.episodes__action {
+      display: flex;
+      justify-content: flex-start;
+    }
+
+    .episodes__state > .table__sub:first-child {
+      display: inline;
+      margin-right: var(--space-1);
+    }
+
+    .episodes__action .button {
+      width: auto;
+    }
+
+    .episodes__action .inline-form .button {
+      min-width: 0;
+    }
+
+    .table.episodes .episodes__date {
+      align-self: start;
+      font-size: var(--text-xs);
+      color: var(--color-text-muted);
     }
   }
 }

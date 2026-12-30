@@ -1447,7 +1447,7 @@ function rootFoldersSettings(db: Database, modules: Modules, attempt?: AddAttemp
             <span class="table__mono">{String(folder.id)}</span>
           </td>
           <td>{escapeHtml(isLibraryModule(folder.module) ? libraryFor(folder.module).longLabel : "TV")}</td>
-          <td class="table__mono">
+          <td class="table__primary table__mono">
             <div class="table__long">{escapeHtml(folder.path)}</div>
           </td>
           <td class="table__actions">

@@ -2508,7 +2508,8 @@ describe("the queue on a narrow screen", () => {
 
   test("uses the compact card wherever the table turns into cards", async () => {
     const styles = await Bun.file("public/css/app.css").text();
-    const cards = /@container cards \(max-width: 849px\) \{[\s\S]*?\n {2}\}\n/u.exec(styles)?.[0] ?? "";
+    const blocks = styles.match(/^ {2}@container cards \(max-width: 849px\) \{[\s\S]*?\n {2}\}\n/gmu) ?? [];
+    const cards = blocks.join("");
 
     expect(cards).toContain(".js #queue-details tbody tr {");
     expect(cards).toContain(".js #queue-details:not(.table--details) .queue__extra");

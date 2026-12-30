@@ -111,6 +111,22 @@ const replaceActions = (cell, fresh) => {
   next?.focus({ preventScroll: true });
 };
 
+/** A phone leaves out what holds nothing. A cell that updates itself may fill later. */
+const isBlankCell = (cell) =>
+  ["", "—"].includes((cell.textContent || "").trim()) &&
+  !cell.dataset.field &&
+  !cell.querySelector("[data-field], input, button, img, svg");
+
+const labelCell = (cell, headers) => {
+  if (isBlankCell(cell)) {
+    cell.dataset.blank = "";
+  }
+  if (Object.hasOwn(cell.dataset, "label")) {
+    return;
+  }
+  cell.dataset.label = cell.hasAttribute("colspan") ? "" : headers[cell.cellIndex] || "";
+};
+
 const labelTables = (scope) => {
   const tables = (scope || document).querySelectorAll("table.table");
   for (const table of tables) {
@@ -128,14 +144,7 @@ const labelTables = (scope) => {
           continue;
         }
         for (const cell of row.cells) {
-          if (Object.hasOwn(cell.dataset, "label")) {
-            continue;
-          }
-          if (cell.hasAttribute("colspan")) {
-            cell.dataset.label = "";
-            continue;
-          }
-          cell.dataset.label = headers[cell.cellIndex] || "";
+          labelCell(cell, headers);
         }
       }
     }
