@@ -11,11 +11,14 @@ export function deletedFilesNote(settings: SettingsService): string {
     : `Deleted files wait in the recycle folder for ${countOf(days, "day")} and can be put back until then.`;
 }
 
+/** How long deleted files wait. */
+export function waitingDays(settings: SettingsService): string {
+  return countOf(recycleDays(settings), "day");
+}
+
 /** The sentence a message ends with once files are in the recycle folder. */
 export function waitingNote(settings: SettingsService, recycledId: number | null): string {
-  return recycledId === null
-    ? ""
-    : ` Its files wait in the recycle folder for ${countOf(recycleDays(settings), "day")}.`;
+  return recycledId === null ? "" : ` Its files wait in the recycle folder for ${waitingDays(settings)}.`;
 }
 
 /** Says why files could not go to the recycle folder; any other error goes on. */

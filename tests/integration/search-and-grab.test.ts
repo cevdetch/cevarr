@@ -953,7 +953,7 @@ describe("search selected on a library list", () => {
     const html = await h.page(`/movies?filter=all&selected=${String(movie)}`);
 
     expect(html).toContain('formaction="/movies/search-selected"');
-    expect(html).toContain("Search selected");
+    expect(html).toMatch(/Search\s*<span class="bulk-bar__word"> selected<\/span>/u);
     expect(html).toContain('<input type="hidden" name="filter" value="all"/>');
     expect(html).toMatch(new RegExp(`value="${String(movie)}" type="checkbox"[^>]*checked`, "u"));
     expect(html).not.toMatch(new RegExp(`value="${String(other)}" type="checkbox"[^>]*checked`, "u"));

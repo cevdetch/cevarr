@@ -5,6 +5,7 @@ import type { DownloadRepository } from "../../core/downloads/types";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createVersionsRepository } from "../../core/library/versions";
+import { isEditOvertaken } from "../../core/library/bulk-edit";
 import { moveUndoRefusal } from "../../core/library/move";
 import { createReleasesRepository } from "../../core/releases";
 import type {
@@ -83,6 +84,9 @@ export function isOvertaken(db: Database): (snapshot: UndoSnapshot) => boolean {
     }
     if (snapshot.kind === "move") {
       return moveUndoRefusal(db, snapshot) !== null;
+    }
+    if (snapshot.kind === "edit") {
+      return isEditOvertaken(db, snapshot);
     }
     if (snapshot.kind === "enabled") {
       return enabledRefusal(db, snapshot) !== null;

@@ -15,7 +15,9 @@ import type { DownloadChange } from "./downloads/service";
 import type { DownloadClientRow } from "./downloads/types";
 import type { CustomFormat } from "./releases/types";
 import type { RootFolderRow } from "./library/repository";
+import { libraryFor } from "./libraries";
 import type { LibraryModule } from "./libraries";
+import type { ItemEdit } from "./library/bulk-edit";
 import type { RemovedRows } from "./removed-rows";
 
 export const UNDO_TTL_MINUTES = 15;
@@ -26,6 +28,18 @@ export interface UndoItemPayload {
   readonly module: LibraryModule;
   readonly title: string;
   readonly removed: RemovedRows;
+}
+
+/** Titles deleted together. */
+export interface UndoItemsPayload {
+  readonly kind: "items";
+  readonly module: LibraryModule;
+  readonly items: readonly { readonly title: string; readonly removed: RemovedRows }[];
+}
+
+/** Titles edited together. */
+export interface UndoEditPayload extends ItemEdit {
+  readonly kind: "edit";
 }
 
 /** A further version of a title that had neither files nor downloads. */
@@ -147,6 +161,8 @@ export interface UndoMovePayload {
 
 export type UndoSnapshot =
   | UndoItemPayload
+  | UndoItemsPayload
+  | UndoEditPayload
   | UndoVersionPayload
   | UndoIndexerPayload
   | UndoDownloadClientPayload
@@ -232,7 +248,20 @@ function blocklistTitle(entries: readonly { readonly releaseTitle: string }[]): 
   return first !== undefined && entries.length === 1 ? first.releaseTitle : `${entries.length} blocked releases`;
 }
 
-function snapshotTitle(snapshot: UndoSnapshot): string {
+type GroupSnapshot = UndoItemsPayload | UndoEditPayload;
+
+function isGroup(snapshot: UndoSnapshot): snapshot is GroupSnapshot {
+  return snapshot.kind === "items" || snapshot.kind === "edit";
+}
+
+/** Titles changed together, by how many they were. */
+function groupTitle(snapshot: GroupSnapshot): string {
+  const { noun, pluralNoun } = libraryFor(snapshot.module);
+  const { length: count } = snapshot.kind === "items" ? snapshot.items : snapshot.before;
+  return `${String(count)} ${count === 1 ? noun : pluralNoun}`;
+}
+
+function snapshotTitle(snapshot: Exclude<UndoSnapshot, GroupSnapshot>): string {
   switch (snapshot.kind) {
     case "item":
     case "version":
@@ -280,7 +309,7 @@ export function listSnapshots(isOvertaken: (snapshot: UndoSnapshot) => boolean =
     return {
       token,
       kind: snapshot.kind,
-      title: snapshotTitle(snapshot),
+      title: isGroup(snapshot) ? groupTitle(snapshot) : snapshotTitle(snapshot),
       action: snapshot.kind === "download" ? snapshot.action : undefined,
       createdAt: stored.createdAt,
       ageMs,

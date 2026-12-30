@@ -2549,6 +2549,26 @@
     content: "▾";
   }
 
+  .picked {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-2);
+    max-width: 65ch;
+  }
+
+  .picked__list {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-wrap: anywhere;
+  }
+
+  .picked .more[open] .picked__list {
+    margin-top: var(--space-2);
+  }
+
   .more__actions {
     display: flex;
     flex-direction: column;
@@ -4309,6 +4329,10 @@
     background: var(--color-surface);
   }
 
+  .bulk-bar .button {
+    gap: 0.3em;
+  }
+
   .bulk-list:has(input[name="ids"]:checked) .bulk-bar {
     position: sticky;
     top: var(--topbar-height);
@@ -4345,6 +4369,16 @@
 
     .bulk-bar__select {
       display: none;
+    }
+
+    /* The count beside the buttons says it; the full name stays for assistive technology. */
+    .bulk-bar__word {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
 
     .bulk-bar [data-search-limit] {

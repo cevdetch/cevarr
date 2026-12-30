@@ -26,6 +26,7 @@ import type { LibraryModule } from "../../core/libraries";
 import { BLOCKED_ON_REMOVAL, recordBlockEvent } from "../../core/releases/block-events";
 import { monitorUndone, recordUndone } from "./undo-history";
 import { enabledRefusal, fileLinkRefusal } from "./undo-overtaken";
+import { undoEditResponse, undoItemsResponse } from "./undo-bulk";
 import { undoMoveResponse } from "./undo-move";
 import { SWITCH_TARGETS } from "./enabled-switch";
 
@@ -201,6 +202,12 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
           type: "success",
           message: `Restored "${snapshot.title}".`,
         });
+      }
+      case "items": {
+        return undoItemsResponse(deps.db, snapshot);
+      }
+      case "edit": {
+        return undoEditResponse(deps.db, snapshot);
       }
       case "version": {
         const result = restoreRows(deps.db, snapshot.removed);

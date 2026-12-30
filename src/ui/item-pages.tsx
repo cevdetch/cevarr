@@ -12,7 +12,6 @@ import { indexerOf, releaseProtocol } from "../core/indexers/release-protocol";
 import type { Release } from "../core/indexers/types";
 import { holdsSeries, itemPath, libraryFor } from "../core/libraries";
 import type { LibraryModule } from "../core/libraries";
-import { libraryFilter, listLibrary } from "../core/library/listing";
 import { removeItem } from "../core/library/removal";
 import type { ItemRow } from "../core/library/repository";
 import type { ItemVersion } from "../core/library/versions";
@@ -29,8 +28,10 @@ import { confirmImportPage } from "./confirm-import";
 import { putBackAction, redirectWithFlash, undoAction } from "./flash";
 import { deletedFilesNote, notRecycled, waitingNote } from "./recycle-words";
 import { asString, escapeHtml, formatBytes, STALE_SELECTION } from "./html";
+import { bulkRoutes } from "./bulk-routes";
 import { chosenId, libraryChoices } from "./library-choices";
 import type { Choice, Choices } from "./library-choices";
+import { listHref, selectedItems } from "./library-selection";
 import {
   libraryImportFormPage,
   libraryManualSearchPage,
@@ -106,26 +107,6 @@ function rememberedSize(
   }
   const { size, category, categories } = known;
   return { size, category, ...(categories === undefined ? {} : { categories }) };
-}
-
-/**
- * Everything the list's filter and search match now, when the form asks for all
- * of it; the posted ids are then not read. Null when the filter is not one the
- * list has, which must not widen to the whole library.
- */
-function matchedItems(
-  { db, settings }: Pick<ItemPagesDeps, "db" | "settings">,
-  module: LibraryModule,
-  form: Awaited<ReturnType<Request["formData"]>>,
-): readonly ItemRow[] | null {
-  const posted = formValue(form, "filter");
-  const filter = libraryFilter(posted);
-  if (posted !== filter) {
-    return null;
-  }
-  const query = formValue(form, "query");
-  const every = { module, filter, query, limit: Number.MAX_SAFE_INTEGER, offset: 0 };
-  return listLibrary(db, settings, every).items;
 }
 
 interface ItemPageOptions {
@@ -798,19 +779,13 @@ export function itemPages(
     .post(`${basePath}/:id/monitor`, async ({ request, params }): Promise<Response> => {
       const form = await request.formData();
       const monitor = form.get("monitor") === "true";
-      let targets: readonly ItemRow[] | null = null;
-      if (form.get("match") === "all") {
-        targets = matchedItems(context, module, form);
-        if (targets === null) {
-          return redirectWithFlash(basePath, { type: "error", message: STALE_SELECTION });
-        }
-        if (targets.length === 0) {
-          return redirectWithFlash(basePath, { type: "info", message: "Nothing was selected." });
-        }
-      } else {
-        const selected = form.getAll("ids").map(String);
-        const ids = selected.length === 0 ? [params.id] : selected;
-        targets = ids.flatMap((id) => find(id) ?? []);
+      const named = form.get("match") !== "all" && !form.has("ids");
+      const targets = named ? [params.id].flatMap((id) => find(id) ?? []) : selectedItems(context, module, form);
+      if (targets === null) {
+        return redirectWithFlash(basePath, { type: "error", message: STALE_SELECTION });
+      }
+      if (targets.length === 0) {
+        return redirectWithFlash(listHref(module, form), { type: "info", message: "Nothing was selected." });
       }
       const previous = new Map<number, boolean>();
       context.db.transaction(() => {
@@ -821,7 +796,7 @@ export function itemPages(
       })();
       const count = previous.size;
       const token = registerSnapshot({ kind: "monitor", module, previous });
-      return redirectWithFlash(basePath, {
+      return redirectWithFlash(listHref(module, form), {
         type: "success",
         message: `Monitoring ${monitor ? "enabled" : "disabled"} for ${String(count)} ${count === 1 ? noun : pluralNoun}.`,
         ...undoAction(token),
@@ -832,22 +807,12 @@ export function itemPages(
       server?.timeout(request, 0);
       const form = await request.formData();
       const all = form.get("match") === "all";
-      const items = all
-        ? matchedItems(context, module, form)
-        : [...new Set(form.getAll("ids"))].flatMap((id) => (typeof id === "string" ? find(id) : null) ?? []);
+      const items = selectedItems(context, module, form);
       if (items === null) {
         return redirectWithFlash(basePath, { type: "error", message: STALE_SELECTION });
       }
-      const view = new URLSearchParams();
-      for (const name of ["filter", "query", "offset"]) {
-        const value = formValue(form, name);
-        if (value !== null) {
-          view.set(name, value);
-        }
-      }
-      const back = (): string => (view.size === 0 ? basePath : `${basePath}?${view.toString()}`);
       if (items.length === 0) {
-        return redirectWithFlash(back(), { type: "info", message: "Nothing was selected." });
+        return redirectWithFlash(listHref(module, form), { type: "info", message: "Nothing was selected." });
       }
       const { type, message, action, unreached } = await searchSelected(
         context,
@@ -856,10 +821,8 @@ export function itemPages(
       );
       logger.info("library items searched", { selected: items.length, message });
       // Rows nobody ticked are not handed back ticked.
-      for (const { item } of all ? [] : unreached) {
-        view.append("selected", String(item.id));
-      }
-      return redirectWithFlash(back(), { type, message, action });
+      const ticked = all ? [] : unreached.map(({ item }) => item.id);
+      return redirectWithFlash(listHref(module, form, ticked), { type, message, action });
     })
     .get(`${basePath}/:id/edit`, ({ params }): Response => {
       const item = find(params.id);
@@ -1064,7 +1027,8 @@ export function itemPages(
         message: `Grabbed "${title}".`,
         action: OPEN_QUEUE,
       });
-    });
+    })
+    .use(bulkRoutes(context, module));
 }
 
 /** "Search and grab" for one item, or for the season, episode or version the form names. */
