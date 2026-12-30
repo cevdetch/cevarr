@@ -11,6 +11,8 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   fileLink: "file link",
   enabled: "enabled or disabled",
   move: "moved to another library",
+  items: "deleted together",
+  edit: "edited together",
 };
 
 /** A download's stored action as the words to show. */
@@ -84,13 +86,13 @@ export function recentlyDeletedPage(options: RecentlyDeletedOptions): {
         ? emptyState({
             title: "Nothing to undo",
             description:
-              "Deletions, queue changes, monitoring, unblocks, file links and moves to another library can be undone here for 15 minutes, until restart.",
+              "Deletions, edits of several titles, queue changes, monitoring, unblocks, file links and moves to another library can be undone here for 15 minutes, until restart.",
           })
         : asString(
             <>
               <p class="text-muted">
-                Changes made in the last 15 minutes can be undone here until restart: deletions, queue changes,
-                monitoring, unblocks, file links and moves to another library.
+                Changes made in the last 15 minutes can be undone here until restart: deletions, edits of several
+                titles, queue changes, monitoring, unblocks, file links and moves to another library.
               </p>
               <div class="table-wrap table-wrap--undo">
                 <table class="table mt-4">

@@ -579,7 +579,8 @@ export function libraryListPage(options: LibraryListPageOptions): string {
                   data-confirm-matching={`Monitor all ${String(total)} ${itemLabelPlural} that match?`}
                   data-confirm-label={`Monitor ${String(total)} items`}
                 >
-                  Monitor selected
+                  Monitor
+                  <span class="bulk-bar__word"> selected</span>
                 </button>
                 <button
                   type="submit"
@@ -589,7 +590,8 @@ export function libraryListPage(options: LibraryListPageOptions): string {
                   data-confirm-matching={`Unmonitor all ${String(total)} ${itemLabelPlural} that match?`}
                   data-confirm-label={`Unmonitor ${String(total)} items`}
                 >
-                  Unmonitor selected
+                  Unmonitor
+                  <span class="bulk-bar__word"> selected</span>
                 </button>
                 <button
                   type="submit"
@@ -598,7 +600,26 @@ export function libraryListPage(options: LibraryListPageOptions): string {
                   data-bulk-action={noClient ? undefined : true}
                   {...withoutClient(noClient)}
                 >
-                  Search selected
+                  Search
+                  <span class="bulk-bar__word"> selected</span>
+                </button>
+                <button
+                  type="submit"
+                  class="button button--small"
+                  formaction={`${libraryFor(module).basePath}/edit-selected`}
+                  data-bulk-action
+                >
+                  Edit
+                  <span class="bulk-bar__word"> selected</span>
+                </button>
+                <button
+                  type="submit"
+                  class="button button--small button--danger-ghost"
+                  formaction={`${libraryFor(module).basePath}/delete-selected`}
+                  data-bulk-action
+                >
+                  Delete
+                  <span class="bulk-bar__word"> selected</span>
                 </button>
                 {noClient ? undefined : searchLimitNote()}
                 {selectMatching({ total, pageSize: limit })}

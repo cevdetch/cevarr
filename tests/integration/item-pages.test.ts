@@ -177,7 +177,7 @@ describe.each(["movies", "tv", "anime", "music"] as const)("item pages of %s", (
     const refused = await post(`${basePath}/${String(foreign)}/monitor`, { monitor: "false" });
 
     expect(flashOf(changed)).toBe(`Monitoring disabled for 1 ${noun}.`);
-    expect(flashOf(refused)).toContain("for 0 ");
+    expect(flashOf(refused)).toContain("Nothing was selected.");
     expect(context.library.findItemById(own)?.monitor).toBe(false);
     expect(context.library.findItemById(foreign)?.monitor).toBe(true);
   });
