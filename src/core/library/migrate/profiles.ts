@@ -10,7 +10,7 @@ function likeness(left: ReadonlySet<string>, right: ReadonlySet<string>): number
 
 /** The profile most like the old one: of the same name, or else with the most qualities in common. */
 export function closestProfile(
-  old: OldProfile,
+  old: Pick<OldProfile, "name" | "qualities">,
   profiles: readonly QualityProfile[],
   usualId: number | null,
 ): number | null {

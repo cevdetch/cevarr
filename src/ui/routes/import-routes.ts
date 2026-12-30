@@ -1,6 +1,7 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { AnyElysia, Elysia } from "elysia";
 import type { Database } from "bun:sqlite";
+import { nameRefusal, tidyName } from "../version-name";
 import { parseBaseUrl } from "../../core/base-url";
 import type { LibraryModule } from "../../core/libraries";
 import { createLibraryImport } from "../../core/library/migrate/service";
@@ -52,16 +53,25 @@ function importsFor({ db, logger, metadata, refreshItem, scanners, modules }: Im
   });
 }
 
-/** The choices of a sent preview; a folder can be left out. */
-function choicesIn(form: Parameters<typeof formValue>[0], imports: LibraryImport): ImportChoices | null {
+/** The choices of a sent preview, where a folder can be left out, or what is wrong with them. */
+function choicesIn(form: Parameters<typeof formValue>[0], imports: LibraryImport): ImportChoices | string {
   const state = imports.state();
   if (state.phase !== "preview") {
-    return null;
+    return "This preview is gone. Connect again to get a new one.";
+  }
+  const version = tidyName(formValue(form, "version"));
+  const refusal = version === "" ? null : nameRefusal(version, []);
+  if (refusal !== null) {
+    return refusal;
   }
   const { roots, profiles } = state.preview;
   const numbers = (name: string, count: number): (number | null)[] =>
     Array.from({ length: count }, (_, index) => Number(formValue(form, `${name}${String(index)}`) ?? "") || null);
-  return { roots: numbers("root", roots.length), profiles: numbers("profile", profiles.length) };
+  return {
+    roots: numbers("root", roots.length),
+    profiles: numbers("profile", profiles.length),
+    version: version === "" ? null : version,
+  };
 }
 
 /** Importing the library of another app; there are no such pages when no active module stands in for one. */
@@ -89,11 +99,8 @@ export function withImportRoutes(app: AnyElysia, deps: ImportRoutesDeps): AnyEly
 
   async function withChoices(request: Request, act: (choices: ImportChoices) => void): Promise<Response> {
     const choices = choicesIn(await request.formData(), imports);
-    if (choices === null) {
-      return redirectWithFlash(IMPORT_PATH, {
-        type: "error",
-        message: "This preview is gone. Connect again to get a new one.",
-      });
+    if (typeof choices === "string") {
+      return redirectWithFlash(IMPORT_PATH, { type: "error", message: choices });
     }
     act(choices);
     return Response.redirect(IMPORT_PATH, 303);

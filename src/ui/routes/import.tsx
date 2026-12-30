@@ -14,6 +14,7 @@ import { createLibraryRepository } from "../../core/library/repository";
 import { MediaServerError } from "../../core/media-servers/types";
 import { qualityName } from "../../core/releases/known-qualities";
 import { createReleasesRepository } from "../../core/releases/repository";
+import { NAME_LIMIT } from "../version-name";
 import { asString, badge, countOf, escapeHtml, moduleHref } from "../html";
 
 /** Titles shown at once, what needs a look before the rest. */
@@ -239,6 +240,7 @@ const OUTCOMES: Readonly<Record<PlannedAs, { readonly status: string; readonly l
   out: { status: "failed", label: "Left out" },
   add: { status: "available", label: "Add" },
   fill: { status: "available", label: "Add file" },
+  version: { status: "available", label: "Add version" },
   "add-empty": { status: "pending", label: "Add, no file" },
   known: { status: "missing", label: "There already" },
 };
@@ -247,11 +249,12 @@ const RESULTS: typeof OUTCOMES = {
   ...OUTCOMES,
   add: { status: "available", label: "Added" },
   fill: { status: "available", label: "File added" },
+  version: { status: "available", label: "Version added" },
   "add-empty": { status: "pending", label: "Added, no file" },
 };
 
 /** What needs a look first. */
-const ORDER: readonly PlannedAs[] = ["out", "add-empty", "fill", "add", "known"];
+const ORDER: readonly PlannedAs[] = ["out", "add-empty", "version", "fill", "add", "known"];
 
 /** What a title is, in a few words. */
 function aboutOf({ year, monitored, music }: ImportedTitle["old"]): string {
@@ -330,7 +333,7 @@ function titleTable(titles: readonly ImportedTitle[], outcomes: typeof OUTCOMES)
 }
 
 function countsOf(titles: readonly ImportedTitle[]): Readonly<Record<PlannedAs, number>> {
-  const counts: Record<PlannedAs, number> = { out: 0, add: 0, fill: 0, "add-empty": 0, known: 0 };
+  const counts: Record<PlannedAs, number> = { out: 0, add: 0, fill: 0, version: 0, "add-empty": 0, known: 0 };
   for (const { as, failure } of titles) {
     counts[failure === null ? as : "out"] += 1;
   }
@@ -341,7 +344,7 @@ function facts(titles: readonly ImportedTitle[], outcomes: typeof OUTCOMES): str
   const counts = countsOf(titles);
   return asString(
     <div class="facts">
-      {(["add", "add-empty", "fill", "known", "out"] as const)
+      {(["add", "add-empty", "fill", "version", "known", "out"] as const)
         .filter((as) => counts[as] > 0)
         .map((as) =>
           asString(
@@ -365,10 +368,40 @@ function startOver(label: string): string {
   );
 }
 
+/** Asks for a version for titles that are there already, when there are any. */
+function versionField({ name }: OldApp, titles: readonly ImportedTitle[], chosen: string | null): string {
+  const isThere = titles.some(({ old, itemId }) => itemId !== null && libraryFor(old.library).keepsVersions);
+  if (!isThere && chosen === null) {
+    return "";
+  }
+  return asString(
+    <div class="form__field">
+      <label class="form__label" for="import-version">
+        Version for titles that are in Cevarr already
+      </label>
+      <input
+        id="import-version"
+        name="version"
+        class="form__control"
+        type="text"
+        maxlength={String(NAME_LIMIT)}
+        autocomplete="off"
+        value={escapeHtml(chosen ?? "")}
+        aria-describedby="import-version-hint"
+      />
+      <p class="form__hint" id="import-version-hint">
+        For a second {name}, such as one for 4K: enter a name, and its titles become a version of that name beside the
+        one you have. Leave it empty to keep those titles as they are. Jellyfin shows both as one title only when the
+        files are in the same folder.
+      </p>
+    </div>,
+  );
+}
+
 function previewCards(db: Database, { app, roots, profiles, choices, titles }: ImportPreview): string {
   const planned = titles.map((title) => ({ ...title, failure: null }));
-  const { add, fill, "add-empty": empty } = countsOf(planned);
-  const total = add + fill + empty;
+  const { add, fill, version, "add-empty": empty } = countsOf(planned);
+  const total = add + fill + version + empty;
   const split = new Set(profiles.map(({ library }) => library)).size > 1;
   return asString(
     <>
@@ -383,6 +416,7 @@ function previewCards(db: Database, { app, roots, profiles, choices, titles }: I
           {profiles
             .map((used, index) => profileField(db, used, { index, chosen: choices.profiles[index] ?? null, split }))
             .join("")}
+          {versionField(app, planned, choices.version)}
           <p class="form__hint">
             After a change, check again to see what it does. Titles that are in Cevarr already keep their settings.
           </p>

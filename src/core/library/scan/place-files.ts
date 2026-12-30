@@ -6,6 +6,8 @@ import { parseRelease } from "../../releases/parser";
 import { videoFileQuality } from "../../releases/video-file";
 import { loadSeries } from "../../releases/wanted";
 import type { ItemRow, LibraryRepository } from "../repository";
+import { versionOfFile } from "../version-names";
+import { createVersionsRepository } from "../versions";
 import type { FoundFile } from "./files";
 import { titleIn } from "./titles";
 import type { ScannedType } from "./titles";
@@ -14,6 +16,8 @@ export interface FilesToPlace {
   readonly type: ScannedType;
   readonly year: number | null;
   readonly files: readonly FoundFile[];
+  /** The further version all the files are of; by their names when left out. */
+  readonly versionId?: number;
 }
 
 interface StoredFile {
@@ -65,10 +69,11 @@ export function fileFacts(
   };
 }
 
-function addFiles({ db, stored }: FileDeps, itemId: number, { files, type }: FilesToPlace): void {
+function addFiles({ db, stored }: FileDeps, itemId: number, { files, type, versionId }: FilesToPlace): void {
+  const versions = createVersionsRepository(db).ofItems([itemId]);
   const insert = db.prepare(
-    `INSERT INTO media_files (item_id, path, relative_path, size, quality, codec, hdr, release_group, imported_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO media_files (item_id, path, relative_path, size, quality, codec, hdr, release_group, version_id, imported_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const now = new Date().toISOString();
   for (const { path: place, relativePath, size, told } of files) {
@@ -83,6 +88,7 @@ function addFiles({ db, stored }: FileDeps, itemId: number, { files, type }: Fil
         codec,
         hdr,
         told?.releaseGroup ?? releaseGroup,
+        versionId ?? versionOfFile(place, versions)?.id ?? null,
         now,
       );
     }
