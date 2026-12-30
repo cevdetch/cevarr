@@ -14,12 +14,15 @@ import { loadCoreMigrations } from "../fixtures/migrations";
 const OPEN_TO_MEMBERS = [
   "GET /",
   "GET /account",
+  "GET /books/covers/:coverId",
   "GET /css/*",
   "GET /favicon.ico",
   "GET /health",
   "GET /img/*",
   "GET /js/*",
   "GET /login",
+  "GET /music/covers/:groupId",
+  "GET /posters/:size/:file",
   "GET /requests",
   "GET /requests/search",
   "GET /setup",
@@ -120,6 +123,9 @@ test.each([
   "GET /Settings",
   "HEAD /settings",
   "GET /nothing",
+  "GET /posters/w92/../../settings",
+  "GET /books/covers/1/remove",
+  "POST /posters/w92/a.jpg",
 ])("%s is no way around", async (route) => {
   const { send } = await boot();
   const response = await send(route);

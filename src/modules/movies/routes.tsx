@@ -15,6 +15,7 @@ import { downloadClientNames, importPages, itemNotFound, itemPages, searchAndGra
 import { asString, countOf, escapeHtml } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
 import { listView, rememberView } from "../../ui/list-view";
+import { pictured } from "../../ui/poster";
 import { posterHref } from "../../core/metadata/posters";
 import { versionPages } from "../../ui/version-pages";
 import { furtherVersionNames, versionLines } from "../../ui/versions-card";
@@ -137,9 +138,16 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         .map((result) =>
           asString(
             <tr>
-              <td>
-                <strong>{escapeHtml(result.title)}</strong>
-                <span class="table__sub">{escapeHtml(result.overview)}</span>
+              <td data-label="">
+                {pictured(
+                  posterHref(result.posterPath ?? "", "w92"),
+                  asString(
+                    <>
+                      <strong>{escapeHtml(result.title)}</strong>
+                      <span class="table__sub">{escapeHtml(result.overview)}</span>
+                    </>,
+                  ),
+                )}
               </td>
               <td>{result.year === null ? "—" : String(result.year)}</td>
               <td class="table__num table__actions">

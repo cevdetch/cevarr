@@ -18,7 +18,13 @@ function unasked(): never {
 }
 
 function movie(id: string): MovieSearchResult {
-  return { id, title: MOVIES.get(id) ?? unasked(), year: 1979, overview: "In space <no one> hears", posterPath: null };
+  return {
+    id,
+    title: MOVIES.get(id) ?? unasked(),
+    year: 1979,
+    overview: "In space <no one> hears",
+    posterPath: id === "11" ? "/alien11.jpg" : null,
+  };
 }
 
 function season(seasonNumber: number): SeriesDetails["seasons"][number] {

@@ -7,6 +7,8 @@ export interface RequestTitle {
   readonly year: number | null;
   /** Who made it, where a title alone does not tell; empty otherwise. */
   readonly detail: string;
+  /** The address of its small picture in Cevarr; null without one. */
+  readonly picture: string | null;
 }
 
 export interface RequestHit extends RequestTitle {

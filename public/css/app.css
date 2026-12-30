@@ -5244,20 +5244,29 @@
     aspect-ratio: 2 / 3;
   }
 
-  /* A list row's cover stands before the title. */
-  .book-title {
+  /* A row's small picture stands before the title. */
+  .pictured {
     display: flex;
     align-items: flex-start;
     gap: var(--space-3);
     min-width: 0;
   }
 
-  .book-thumb {
+  .pictured__text {
+    min-width: 0;
+  }
+
+  .thumb {
     flex: 0 0 auto;
     width: 40px;
     height: 60px;
     object-fit: cover;
+    background: var(--color-canvas);
     border: 1px solid var(--color-border);
+  }
+
+  .thumb--square {
+    height: 40px;
   }
 
   /* The one button of a row stands at its end, however short the titles are. */

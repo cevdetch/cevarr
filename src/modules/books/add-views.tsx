@@ -1,9 +1,11 @@
 import type { BookFormat } from "../../core/books/repository";
 import { asString, emptyState, escapeHtml } from "../../ui/html";
 import { librarySectionHead } from "../../ui/library-views";
+import { pictured } from "../../ui/poster";
 import type { BookHit } from "./lookup";
 import {
   cover,
+  coverSrc,
   description,
   errorLine,
   folderNotice,
@@ -37,13 +39,15 @@ function hitRow({ hit, bookId }: SearchHit): string {
   return asString(
     <tr>
       <td class="table__title">
-        <span class="book-title">
-          {cover(hit.coverId, "thumb")}
-          <span>
-            <span class="table__primary">{escapeHtml(hit.title)}</span>
-            <span class="table__sub">{escapeHtml(byline(hit))}</span>
-          </span>
-        </span>
+        {pictured(
+          coverSrc(hit.coverId),
+          asString(
+            <>
+              <span class="table__primary">{escapeHtml(hit.title)}</span>
+              <span class="table__sub">{escapeHtml(byline(hit))}</span>
+            </>,
+          ),
+        )}
       </td>
       <td class="table__num table__actions" data-label="">
         {bookId === null ? (
@@ -154,7 +158,7 @@ export function chosenBookPage(
   const facts = [book.author, book.year === null ? "" : String(book.year), book.series].filter((part) => part !== "");
   return asString(
     <article class="card">
-      {cover(book.coverId, "cover")}
+      {cover(book.coverId)}
       {librarySectionHead(book.title, undefined, { repeatsPageTitle: true })}
       {book.subtitle === "" ? undefined : <p>{escapeHtml(book.subtitle)}</p>}
       <p class="text-muted">{escapeHtml(facts.join(" · "))}</p>

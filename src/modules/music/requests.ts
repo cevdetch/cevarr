@@ -15,7 +15,7 @@ function sameName(a: string, b: string): boolean {
 function toHit(group: ReleaseGroup, artist: string): RequestHit {
   const { id, title, firstReleaseDate, disambiguation } = group;
   const year = Number(firstReleaseDate?.slice(0, 4) ?? "") || null;
-  return { providerId: id, title, year, detail: artist, overview: disambiguation };
+  return { providerId: id, title, year, detail: artist, picture: `/music/covers/${id}`, overview: disambiguation };
 }
 
 /** Studio albums first, then EPs, then live records, compilations and the like. */
@@ -86,8 +86,8 @@ export function albumRequests(context: MusicDeps): RequestSource {
         return null;
       }
       const group = await client().getReleaseGroup(providerId, URGENT);
-      const { title, year, detail } = toHit(group, group.artistCredit);
-      return { providerId, title, year, detail };
+      const { title, year, detail, picture } = toHit(group, group.artistCredit);
+      return { providerId, title, year, detail, picture };
     },
     itemId: (providerId) => library.findItemByProvider(MUSIC_PROVIDER, providerId)?.id ?? null,
     add: addAlbum(context, client),

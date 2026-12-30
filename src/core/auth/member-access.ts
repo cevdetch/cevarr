@@ -12,9 +12,12 @@ const MEMBER_ROUTES: ReadonlySet<string> = new Set([
   "POST /logout",
 ]);
 
+/** The pictures beside the titles a member finds or asked for. */
+const MEMBER_PICTURES = /^\/(?:posters\/w\d+\/[\dA-Za-z]+\.(?:jpg|png)|books\/covers\/\d+|music\/covers\/[\da-f-]+)$/u;
+
 /** Where a member lands after signing in. */
 export const MEMBER_HOME = "/requests";
 
 export function memberMayOpen(method: string, pathname: string): boolean {
-  return MEMBER_ROUTES.has(`${method} ${pathname}`);
+  return MEMBER_ROUTES.has(`${method} ${pathname}`) || (method === "GET" && MEMBER_PICTURES.test(pathname));
 }

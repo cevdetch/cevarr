@@ -50,16 +50,9 @@ export function coverSrc(coverId: number | null): string | null {
 }
 
 /** A cover served by Cevarr; a plain mark stands in for one that is not there. */
-export function cover(coverId: number | null, className: "cover" | "thumb"): string {
+export function cover(coverId: number | null): string {
   return asString(
-    <img
-      class={className === "cover" ? "cover cover--book" : "book-thumb"}
-      src={coverSrc(coverId ?? 0) ?? ""}
-      alt=""
-      width={className === "cover" ? "220" : "40"}
-      height={className === "cover" ? "330" : "60"}
-      loading="lazy"
-    />,
+    <img class="cover cover--book" src={coverSrc(coverId ?? 0) ?? ""} alt="" width="220" height="330" loading="lazy" />,
   );
 }
 

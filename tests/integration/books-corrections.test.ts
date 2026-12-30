@@ -335,6 +335,16 @@ describe("the cover route", () => {
     expect(others).toEqual(others.map(() => "image/svg+xml"));
   });
 
+  test("is where the cover of a format leads", async () => {
+    const app = await boot();
+    const { bookId, itemId } = await addBook(app);
+    app.db.run("UPDATE books SET cover_id = 7 WHERE id = ?", [bookId]);
+    const held = await app.get(`/ebooks/${String(itemId)}/cover`);
+    const none = await app.get("/ebooks/9999/cover");
+    expect(held.response.headers.get("location")).toBe("/books/covers/7");
+    expect(none.response.headers.get("location")).toBe("/books/covers/0");
+  });
+
   test("and the removal of an author are closed to the signed out", async () => {
     const app = await boot({}, { auth: true, bookCovers: covers() });
     const author = createBooksRepository(app.db).addAuthor({

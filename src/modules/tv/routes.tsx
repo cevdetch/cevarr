@@ -13,6 +13,8 @@ import { errorPage } from "../../ui/routes/responses";
 import { downloadClientNames, importPages, itemNotFound, itemPages, searchAndGrabPages } from "../../ui/item-pages";
 import { asString, countOf, escapeHtml, formatDate } from "../../ui/html";
 import { todayFor } from "../../core/day";
+import { pictured } from "../../ui/poster";
+import { posterHref } from "../../core/metadata/posters";
 import { redirectWithFlash } from "../../ui/flash";
 import { versionPages } from "../../ui/version-pages";
 import { versionLines } from "../../ui/versions-card";
@@ -113,9 +115,16 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
         .map((result) =>
           asString(
             <tr>
-              <td>
-                <strong>{escapeHtml(result.name)}</strong>
-                <span class="table__sub">{escapeHtml(result.overview)}</span>
+              <td data-label="">
+                {pictured(
+                  posterHref(result.posterPath ?? "", "w92"),
+                  asString(
+                    <>
+                      <strong>{escapeHtml(result.name)}</strong>
+                      <span class="table__sub">{escapeHtml(result.overview)}</span>
+                    </>,
+                  ),
+                )}
               </td>
               <td>{escapeHtml(formatDate(result.firstAirDate))}</td>
               <td class="table__num table__actions">

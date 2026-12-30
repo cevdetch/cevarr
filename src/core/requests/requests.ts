@@ -58,6 +58,7 @@ interface RequestRow {
   readonly title: string;
   readonly year: number | null;
   readonly detail: string;
+  readonly picture: string | null;
   readonly created_at: string;
   readonly decided_at: string | null;
   readonly refusal: string | null;
@@ -74,8 +75,8 @@ const STATES: Readonly<Record<Exclude<ItemStatus, "missing">, LibraryState>> = {
 
 export const WITHDRAWABLE: ReadonlySet<RequestState> = new Set(["waiting", "refused", "dropped"]);
 
-const REQUEST_ROWS = `SELECT r.id, r.library, r.provider_id, r.title, r.year, r.detail, r.created_at, r.decided_at,
-    r.refusal, r.user_id, u.username
+const REQUEST_ROWS = `SELECT r.id, r.library, r.provider_id, r.title, r.year, r.detail, r.picture, r.created_at,
+    r.decided_at, r.refusal, r.user_id, u.username
   FROM requests r JOIN users u ON u.id = r.user_id`;
 
 type StateOf = (itemId: number | null, statuses: ReadonlyMap<number, ItemStatus>) => LibraryState | null;
@@ -130,6 +131,7 @@ function createReader({ db, settings, sources }: RequestsDeps): ReadRows {
       title: row.title,
       year: row.year,
       detail: row.detail,
+      picture: row.picture,
       createdAt: row.created_at,
       state: stateOf(itemId, statuses) ?? decisionOn(row),
       refusal: row.refusal ?? "",
@@ -185,7 +187,7 @@ export function createRequests(options: RequestsDeps): Requests {
     listOf,
     taken,
     // Nothing waits in between, so two requests at once cannot both pass the checks.
-    ask: (userId, library, { providerId, title, year, detail }): AskResult => {
+    ask: (userId, library, { providerId, title, year, detail, picture }): AskResult => {
       const reason = taken(userId, library, providerId);
       if (reason !== null) {
         return reason;
@@ -201,9 +203,19 @@ export function createRequests(options: RequestsDeps): Requests {
         providerId,
       );
       db.prepare(
-        `INSERT INTO requests (user_id, library, type, provider_id, title, year, detail, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(userId, library, libraryFor(library).itemType, providerId, title, year, detail, new Date().toISOString());
+        `INSERT INTO requests (user_id, library, type, provider_id, title, year, detail, picture, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        userId,
+        library,
+        libraryFor(library).itemType,
+        providerId,
+        title,
+        year,
+        detail,
+        picture,
+        new Date().toISOString(),
+      );
       return "added";
     },
     withdraw: (userId, id): boolean => {
