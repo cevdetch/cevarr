@@ -12,7 +12,10 @@ import {
   timeElement,
   UNDO_NOTE,
 } from "./html";
+import { frames } from "./frames";
 import type { Crumb } from "./layout";
+import { viewSwitch } from "./list-view";
+import type { ListView } from "./list-view";
 import { releaseFactFields } from "./release-facts";
 import { holdsSeries, itemPath, libraryFor } from "../core/libraries";
 import type { LibraryModule } from "../core/libraries";
@@ -189,9 +192,12 @@ export interface LibraryListPageItem {
   readonly failed?: boolean;
   /** A series that is not searched until a file of it is linked. */
   readonly stopped?: boolean;
+  /** The address of its poster or cover, for the grid. */
+  readonly picture?: string | null;
 }
 
 export interface LibraryListPageOptions {
+  readonly view: ListView;
   readonly title: string;
   readonly itemLabel: string;
   readonly itemLabelPlural: string;
@@ -369,6 +375,70 @@ function libraryEmptyState(options: LibraryListPageOptions, addLabel: string): s
   });
 }
 
+function selectBox(item: LibraryListPageItem, checked: boolean): string {
+  return asString(
+    <label class="table__check">
+      <input
+        name="ids"
+        value={String(item.id)}
+        type="checkbox"
+        aria-label={`Select ${escapeHtml(item.title)}`}
+        checked={checked ? true : undefined}
+      />
+    </label>,
+  );
+}
+
+/** What stands beside a title: its status, and what needs a look. */
+function itemMarks(module: LibraryModule, item: LibraryListPageItem): string {
+  return asString(
+    <>
+      {badge(item.status)}
+      {item.missing === undefined || item.missing === 0 ? undefined : (
+        <span class="table__count">· {countOf(item.missing, "episode")}</span>
+      )}
+      {item.stopped === true ? (
+        <a
+          class="table__failed"
+          href={itemPath(module, item.id)}
+          aria-label={`${FILE_NOT_LINKED}: ${escapeHtml(item.title)}`}
+        >
+          {stoppedBadge()}
+        </a>
+      ) : undefined}
+      {item.failed === true ? (
+        <a
+          class="table__failed"
+          href={itemPath(module, item.id)}
+          aria-label={`Download failed: ${escapeHtml(item.title)}`}
+        >
+          {badge("failed", "Download failed")}
+        </a>
+      ) : undefined}
+    </>,
+  );
+}
+
+function libraryFrames(module: LibraryModule, items: readonly LibraryListPageItem[], checked: Set<string>): string {
+  return frames(
+    items.map((item) => ({
+      href: itemPath(module, item.id),
+      title: item.title,
+      picture: item.picture ?? null,
+      icon: module,
+      square: libraryFor(module).media === "audio",
+      facts: [
+        item.by ?? "",
+        item.year === null ? "Year unknown" : String(item.year),
+        [item.quality ?? "", ...(item.versions ?? [])].filter((part) => part !== "").join(" + "),
+        item.monitor ? "" : "unmonitored",
+      ],
+      marks: itemMarks(module, item),
+      select: selectBox(item, checked.has(String(item.id))),
+    })),
+  );
+}
+
 export function libraryListPage(options: LibraryListPageOptions): string {
   const {
     title,
@@ -395,17 +465,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
     .map((item) =>
       asString(
         <tr>
-          <td class="table__num">
-            <label class="table__check">
-              <input
-                name="ids"
-                value={String(item.id)}
-                type="checkbox"
-                aria-label={`Select ${escapeHtml(item.title)}`}
-                checked={checked.has(String(item.id)) ? true : undefined}
-              />
-            </label>
-          </td>
+          <td class="table__num">{selectBox(item, checked.has(String(item.id)))}</td>
           <td class="table__primary">
             <a href={itemPath(module, item.id)}>{escapeHtml(item.title)}</a>
             <span class="table__sub">
@@ -414,30 +474,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
               {item.monitor ? undefined : " · unmonitored"}{" "}
             </span>
           </td>
-          <td>
-            {badge(item.status)}
-            {item.missing === undefined || item.missing === 0 ? undefined : (
-              <span class="table__count">· {countOf(item.missing, "episode")}</span>
-            )}
-            {item.stopped === true ? (
-              <a
-                class="table__failed"
-                href={itemPath(module, item.id)}
-                aria-label={`${FILE_NOT_LINKED}: ${escapeHtml(item.title)}`}
-              >
-                {stoppedBadge()}
-              </a>
-            ) : undefined}
-            {item.failed === true ? (
-              <a
-                class="table__failed"
-                href={itemPath(module, item.id)}
-                aria-label={`Download failed: ${escapeHtml(item.title)}`}
-              >
-                {badge("failed", "Download failed")}
-              </a>
-            ) : undefined}
-          </td>
+          <td>{itemMarks(module, item)}</td>
           <td>
             {escapeHtml(item.quality ?? "—")}
             {item.versions === undefined || item.versions.length === 0 ? undefined : (
@@ -502,16 +539,17 @@ export function libraryListPage(options: LibraryListPageOptions): string {
             </>,
           ),
         })}
-        {addable ? (
-          <div class="toolbar__actions">
+        <div class="toolbar__actions">
+          {rows === "" ? undefined : viewSwitch(options.view, libraryFilterUrl({ module, filter, query, offset }))}
+          {addable ? (
             <a
               class="button button--primary"
               href={`${libraryFor(module).basePath}/add?query=${encodeURIComponent(query ?? "")}&filter=${encodeURIComponent(filter)}`}
             >
               {addLabel}
             </a>
-          </div>
-        ) : undefined}
+          ) : undefined}
+        </div>
       </div>
       {rows === "" || clients === undefined || noClientReason(clients) === null ? undefined : (
         <div class="mt-4">{noDownloadClientNotice(clients, NO_CLIENT_ID)}</div>
@@ -565,20 +603,24 @@ export function libraryListPage(options: LibraryListPageOptions): string {
                 {noClient ? undefined : searchLimitNote()}
                 {selectMatching({ total, pageSize: limit })}
               </div>
-              <div class="table-wrap table-wrap--library">
-                <table class="table">
-                  <thead>
-                    <tr>
-                      <th class="table__num">Select</th>
-                      <th class="table__primary">{itemLabelTitle}</th>
-                      <th>Status</th>
-                      <th>Quality</th>
-                      <th class="table__num">Detail</th>
-                    </tr>
-                  </thead>
-                  <tbody>{rows}</tbody>
-                </table>
-              </div>
+              {options.view === "grid" ? (
+                libraryFrames(module, items, checked)
+              ) : (
+                <div class="table-wrap table-wrap--library">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th class="table__num">Select</th>
+                        <th class="table__primary">{itemLabelTitle}</th>
+                        <th>Status</th>
+                        <th>Quality</th>
+                        <th class="table__num">Detail</th>
+                      </tr>
+                    </thead>
+                    <tbody>{rows}</tbody>
+                  </table>
+                </div>
+              )}
             </form>,
           )}
       {rows === "" && offset > 0 ? undefined : libraryPagination({ module, filter, query, offset, limit, total })}

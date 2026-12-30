@@ -44,12 +44,17 @@ export function bookTabs(current: "books" | "authors"): string {
   );
 }
 
+/** The address of a cover, or null when the book has none. */
+export function coverSrc(coverId: number | null): string | null {
+  return coverId === null ? null : `/books/covers/${String(coverId)}`;
+}
+
 /** A cover served by Cevarr; a plain mark stands in for one that is not there. */
 export function cover(coverId: number | null, className: "cover" | "thumb"): string {
   return asString(
     <img
       class={className === "cover" ? "cover cover--book" : "book-thumb"}
-      src={`/books/covers/${String(coverId ?? 0)}`}
+      src={coverSrc(coverId ?? 0) ?? ""}
       alt=""
       width={className === "cover" ? "220" : "40"}
       height={className === "cover" ? "330" : "60"}

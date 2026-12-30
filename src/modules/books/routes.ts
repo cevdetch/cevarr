@@ -16,6 +16,7 @@ import { addRoutes } from "./add-routes";
 import { authorRoutes } from "./author-routes";
 import { bookRoutes } from "./book-routes";
 import { MODULE_OF } from "./library";
+import { listView, rememberView } from "../../ui/list-view";
 import { booksListPage } from "./list-views";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { FormatState, ListedBook } from "./list-views";
@@ -25,7 +26,8 @@ import { BOOKS_CRUMB, show } from "./shared";
 import type { BookRoutesDeps } from "./shared";
 import { FORMATS } from "./views";
 
-const PAGE_SIZE = 25;
+/** Fills whole rows of the grid at most widths. */
+const PAGE_SIZE = 24;
 const COVER_AGE_SECONDS = 24 * 60 * 60;
 const NO_COVER =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 36" fill="none" stroke="#888" stroke-width="0.8"><path d="M7 11h10v14H7zM9.500 11v14"/></svg>';
@@ -90,8 +92,8 @@ function listedBook(book: BookRow, states: States): ListedBook {
   };
 }
 
-function listResponse({ context, service }: BookRoutesDeps, url: URL): Response {
-  const { searchParams } = url;
+function listResponse({ context, service }: BookRoutesDeps, request: Request): Response {
+  const { searchParams } = new URL(request.url);
   const format = FORMATS.find((entry) => entry === searchParams.get("format")) ?? null;
   const filter = libraryFilter(searchParams.get("filter"));
   const query = searchParams.get("query")?.trim() ?? "";
@@ -121,8 +123,9 @@ function listResponse({ context, service }: BookRoutesDeps, url: URL): Response 
     format,
     filter,
     query,
+    view: listView(request),
   });
-  return show(context, body, { title: "Books" });
+  return rememberView(show(context, body, { title: "Books" }), request);
 }
 
 /** The book of an item of either library. */
@@ -183,7 +186,7 @@ async function coverResponse({ bookCovers, logger }: BooksDeps, id: number): Pro
 export function booksRoutes(context: BooksDeps): AnyElysia {
   const deps: BookRoutesDeps = { context, service: createBooksService(context) };
   return new Elysia()
-    .get("/books", ({ request }) => listResponse(deps, new URL(request.url)))
+    .get("/books", ({ request }) => listResponse(deps, request))
     .get("/books/covers/:coverId", async ({ params }): Promise<Response> => {
       const response = await coverResponse(context, Number(params.coverId));
       return response;

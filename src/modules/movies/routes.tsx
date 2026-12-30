@@ -14,6 +14,8 @@ import { errorPage } from "../../ui/routes/responses";
 import { downloadClientNames, importPages, itemNotFound, itemPages, searchAndGrabPages } from "../../ui/item-pages";
 import { asString, countOf, escapeHtml } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
+import { listView, rememberView } from "../../ui/list-view";
+import { posterHref } from "../../core/metadata/posters";
 import { versionPages } from "../../ui/version-pages";
 import { furtherVersionNames, versionLines } from "../../ui/versions-card";
 import { Elysia } from "elysia";
@@ -24,7 +26,8 @@ import { addErrorPage, movieAddPage, movieConfigurePage, movieDetailPage, movieL
 const ADD_TRAIL = [{ href: libraryFor("movies").basePath, label: libraryFor("movies").longLabel }];
 const CONFIGURE_TRAIL = [...ADD_TRAIL, { href: "/movies/add", label: "Add movie" }];
 
-const PAGE_SIZE = 25;
+/** Fills whole rows of the grid at most widths. */
+const PAGE_SIZE = 24;
 
 export function moviesRoutes(context: MoviesDeps): AnyElysia {
   const service = createMovieService(context);
@@ -51,6 +54,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         );
         const body = movieListPage({
           title: "Movies",
+          view: listView(request),
           filter,
           query,
           items: result.items.map((item) => ({
@@ -63,6 +67,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
             quality: item.quality,
             mediaFileId: item.mediaFileId,
             versions: versions.get(item.id),
+            picture: posterHref(item.posterPath, "w342"),
           })),
           total: result.total,
           librarySize: result.size,
@@ -72,17 +77,21 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           clients: context.downloads.listDownloadClients(),
           selected: url.searchParams.getAll("selected"),
         });
-        return htmlPage(body, {
-          title: "Movies",
-          active: "/movies",
-          settings: context.settings,
-        });
+        return rememberView(
+          htmlPage(body, {
+            title: "Movies",
+            active: "/movies",
+            settings: context.settings,
+          }),
+          request,
+        );
       } catch (error) {
         context.logger.error("movie library load failed", {
           error: error instanceof Error ? error.message : String(error),
         });
         const body = movieListPage({
           title: "Movies",
+          view: listView(request),
           filter,
           query,
           items: [],

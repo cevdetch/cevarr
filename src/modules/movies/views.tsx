@@ -181,6 +181,8 @@ export interface MovieListPageItem {
   readonly failed?: boolean;
   /** Names of its further versions. */
   readonly versions?: readonly string[];
+  /** The address of its poster. */
+  readonly picture?: string | null;
 }
 
 export function movieListPage(options: {
@@ -195,6 +197,7 @@ export function movieListPage(options: {
   readonly error: string | null;
   readonly clients?: LibraryListPageOptions["clients"];
   readonly selected?: LibraryListPageOptions["selected"];
+  readonly view: LibraryListPageOptions["view"];
 }): string {
   return libraryListPage({
     title: options.title,
@@ -211,6 +214,7 @@ export function movieListPage(options: {
     error: options.error,
     clients: options.clients,
     selected: options.selected,
+    view: options.view,
   });
 }
 

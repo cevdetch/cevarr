@@ -192,7 +192,7 @@ describe("bulk monitor / unmonitor", () => {
     const { app, db } = bootTv();
     seedSeries(db);
 
-    const response = await app.handle(new Request("http://localhost/tv"));
+    const response = await app.handle(new Request("http://localhost/tv?view=list"));
     expect(response.status).toBe(200);
     const html = await response.text();
 

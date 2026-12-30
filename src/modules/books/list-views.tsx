@@ -5,7 +5,10 @@ import type { LibraryFilter } from "../../core/library/listing";
 import type { ItemStatus } from "../../core/releases/wanted";
 import { asString, countOf, cx, emptyState, escapeHtml } from "../../ui/html";
 import { FILTER_LABELS, librarySectionHead } from "../../ui/library-views";
-import { bookTabs, cover, formatBadge, languageLabel } from "./views";
+import { frames } from "../../ui/frames";
+import { viewSwitch } from "../../ui/list-view";
+import type { ListView } from "../../ui/list-view";
+import { bookTabs, cover, coverSrc, formatBadge, FORMATS, languageLabel } from "./views";
 
 export interface FormatState {
   readonly status: ItemStatus;
@@ -35,6 +38,7 @@ export interface BooksListOptions extends ListAddress {
   readonly librarySize: number;
   readonly offset: number;
   readonly limit: number;
+  readonly view: ListView;
 }
 
 function booksHref({ format, filter, query }: ListAddress, offset = 0): string {
@@ -104,7 +108,7 @@ function filters(address: ListAddress): string {
 
 function searchForm({ format, filter, query }: ListAddress): string {
   return asString(
-    <form method="get" action="/books" class="form form--inline mb-4" role="search">
+    <form method="get" action="/books" class="form form--inline" role="search">
       <div class="form__field">
         <label class="visually-hidden" for="query">
           Search books
@@ -152,6 +156,32 @@ function row(book: ListedBook): string {
   );
 }
 
+/** The formats a book has or wants, each with its status. */
+function formatMarks({ formats }: ListedBook): string {
+  return FORMATS.filter((format) => formats[format] !== null)
+    .map((format) =>
+      asString(
+        <span class="frame__mark">
+          {format === "ebook" ? "Ebook" : "Audiobook"} {formatBadge(formats[format])}
+        </span>,
+      ),
+    )
+    .join("");
+}
+
+function bookFrames(books: readonly ListedBook[]): string {
+  return frames(
+    books.map((book) => ({
+      href: `/books/${String(book.id)}`,
+      title: book.title,
+      picture: coverSrc(book.coverId),
+      icon: "books",
+      facts: [book.author, book.series],
+      marks: formatMarks(book),
+    })),
+  );
+}
+
 function pagination(options: BooksListOptions): string {
   const { total, offset, limit } = options;
   if (total <= limit) {
@@ -195,20 +225,24 @@ function listBody(options: BooksListOptions): string {
   }
   return asString(
     <>
-      <div class="table-wrap table-wrap--cards">
-        <table class="table">
-          <thead>
-            <tr>
-              <th>Title</th>
-              <th>Author</th>
-              <th>Language</th>
-              <th>Ebook</th>
-              <th>Audiobook</th>
-            </tr>
-          </thead>
-          <tbody>{options.books.map((book) => row(book))}</tbody>
-        </table>
-      </div>
+      {options.view === "grid" ? (
+        bookFrames(options.books)
+      ) : (
+        <div class="table-wrap table-wrap--cards">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Title</th>
+                <th>Author</th>
+                <th>Language</th>
+                <th>Ebook</th>
+                <th>Audiobook</th>
+              </tr>
+            </thead>
+            <tbody>{options.books.map((book) => row(book))}</tbody>
+          </table>
+        </div>
+      )}
       {pagination(options)}
     </>,
   );
@@ -228,7 +262,12 @@ export function booksListPage(options: BooksListOptions): string {
       </div>
       {bookTabs("books")}
       {options.librarySize === 0 ? undefined : filters(options)}
-      {options.librarySize === 0 ? undefined : searchForm(options)}
+      {options.librarySize === 0 ? undefined : (
+        <div class="toolbar toolbar--centered mb-4">
+          {searchForm(options)}
+          {options.books.length === 0 ? undefined : viewSwitch(options.view, booksHref(options, options.offset))}
+        </div>
+      )}
       {listBody(options)}
     </article>,
   );

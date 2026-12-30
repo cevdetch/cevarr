@@ -3693,6 +3693,26 @@
     border-color: var(--color-accent);
   }
 
+  /* Amber marks what is shown; how it is shown stays quiet. */
+  .view-switch {
+    gap: 0;
+    margin-right: auto;
+  }
+
+  .view-switch .chip + .chip {
+    margin-left: -1px;
+  }
+
+  .view-switch .chip--current {
+    color: var(--color-text);
+    background: var(--color-raised);
+    border-color: var(--color-input-border);
+  }
+
+  .toolbar__actions:has(> .view-switch) {
+    flex: 1 1 auto;
+  }
+
   .chip__count {
     font-variant-numeric: tabular-nums;
   }
@@ -3903,6 +3923,125 @@
       max-width: none;
       margin-top: 0;
     }
+  }
+
+  /* frames: a library as pictures, the title under each */
+
+  .frames {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(9rem, 28vw), 1fr));
+    gap: var(--space-5) var(--space-4);
+    padding: 0;
+    margin: var(--space-4) 0 0;
+    list-style: none;
+  }
+
+  .frame {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+
+  .frame__picture {
+    position: relative;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 2 / 3;
+    margin-bottom: var(--space-1);
+    overflow: hidden;
+    background: var(--color-canvas);
+    border: 1px solid var(--color-border);
+  }
+
+  .frame__picture--square {
+    aspect-ratio: 1;
+  }
+
+  .frame__picture img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .frame__blank {
+    width: 2rem;
+    height: 2rem;
+    color: var(--color-text-subtle);
+  }
+
+  .frame__title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--color-text);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  /* The whole frame opens the title. */
+  .frame__title::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+  }
+
+  .frame__title:focus-visible {
+    outline: none;
+  }
+
+  .frame:has(.frame__title:focus-visible) {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 4px;
+  }
+
+  .frame:hover .frame__title {
+    text-decoration: underline;
+  }
+
+  .frame:hover .frame__picture {
+    border-color: var(--color-input-border);
+  }
+
+  .frame__facts {
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .frame__marks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+  }
+
+  /* What can be pressed on its own lies above the link over the frame. */
+  .frame .table__check,
+  .frame__marks a {
+    position: relative;
+    z-index: 1;
+  }
+
+  .frame .table__check {
+    position: absolute;
+    top: 0;
+    left: 0;
+    min-width: 32px;
+    min-height: 32px;
+    background: var(--color-surface);
+  }
+
+  .frame:has(input[name="ids"]:checked) .frame__picture {
+    border-color: var(--color-accent);
+    box-shadow: inset 0 0 0 1px var(--color-accent);
   }
 
   /* bulk bar: the count and actions for selected rows stay in reach */

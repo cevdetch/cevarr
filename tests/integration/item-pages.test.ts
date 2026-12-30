@@ -276,6 +276,7 @@ describe("library list", () => {
   test("gives the table the whole card and keeps the search on one row", () => {
     const html = libraryListPage({
       title: "Movies",
+      view: "list",
       itemLabel: "movie",
       itemLabelPlural: "movies",
       module: "movies",

@@ -244,6 +244,8 @@ export interface SeriesListPageItem {
   readonly failed?: boolean;
   /** Names of its further versions. */
   readonly versions?: readonly string[];
+  /** The address of its poster. */
+  readonly picture?: string | null;
 }
 
 export function seriesListPage(options: {
@@ -259,6 +261,7 @@ export function seriesListPage(options: {
   readonly error: string | null;
   readonly clients?: LibraryListPageOptions["clients"];
   readonly selected?: LibraryListPageOptions["selected"];
+  readonly view: LibraryListPageOptions["view"];
 }): string {
   return libraryListPage({
     title: options.title,
@@ -275,6 +278,7 @@ export function seriesListPage(options: {
     error: options.error,
     clients: options.clients,
     selected: options.selected,
+    view: options.view,
   });
 }
 

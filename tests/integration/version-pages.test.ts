@@ -415,7 +415,7 @@ describe("the movie page", () => {
     app.add4k();
     app.addFile(HD);
     app.addFile(UHD, app.versions.ofItems([app.film])[0]?.id ?? null);
-    const { html } = await app.get("/movies");
+    const { html } = await app.get("/movies?view=list");
     expect(html).toContain("+ 4K");
     expect(html).toContain("1080p WEB-DL");
   });
