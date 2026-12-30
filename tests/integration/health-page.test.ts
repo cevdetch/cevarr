@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { createLogger, createTmdbClient } from "../../src/core";
 import type { MetadataProvider } from "../../src/core";
+import type { MediaServerStatus } from "../../src/core/media-servers/service";
+import { MEDIA_SERVERS } from "../../src/core/media-servers/settings";
 import { bootLibraryApp } from "../fixtures/library-app";
 import type { AppOptions, LibraryApp } from "../fixtures/library-app";
 import { discardLogLine } from "../fixtures/logs";
@@ -34,6 +36,20 @@ async function card(app: LibraryApp, title: string): Promise<string> {
 async function dashboard(app: LibraryApp): Promise<string> {
   const { html } = await app.get("/");
   return html;
+}
+
+function idle(): undefined {
+  return undefined;
+}
+
+async function done(): Promise<{ ok: boolean; message: string }> {
+  await Promise.resolve();
+  return { ok: true, message: "" };
+}
+
+async function nowhere(): Promise<null> {
+  await Promise.resolve();
+  return null;
 }
 
 function addIndexer(app: LibraryApp): number {
@@ -153,5 +169,36 @@ describe("the health page", () => {
 
     expect(await card(app, "Connected services")).toBe("");
     expect(await dashboard(app)).not.toContain("TMDB metadata");
+  });
+
+  test("lists the media servers that are on, with what went wrong", async () => {
+    const service = { configured: true, on: true, pending: false, watcherOnly: false, report: null, lastScan: null };
+    const base = {
+      changed: idle,
+      listens: (): boolean => true,
+      scanAll: done,
+      connect: done,
+      itemPage: nowhere,
+      stop: idle,
+    };
+    const mediaServers = MEDIA_SERVERS.slice(0, 3).map((adapter, index) => ({
+      adapter,
+      service: {
+        ...base,
+        switchOn: done,
+        status: (): MediaServerStatus => ({
+          ...service,
+          on: index < 2,
+          error: index === 0 ? "It refuses the <key>." : null,
+        }),
+      },
+    }));
+    const app = await boot({ modules: ["music"], mediaServers });
+    const text = await card(app, "Connected services");
+    const [failing, unasked, off] = MEDIA_SERVERS;
+
+    expect(text).toContain(`${failing?.name ?? ""} It refuses the &lt;key&gt;. Failing`);
+    expect(text).toContain(`${unasked?.name ?? ""} Not asked since Cevarr started.`);
+    expect(text).not.toContain(off?.name ?? "none");
   });
 });
