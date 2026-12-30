@@ -43,6 +43,18 @@ describe("the view of the libraries", () => {
   });
 });
 
+test("the search over all libraries shows small pictures", async () => {
+  const app = await boot();
+  const film = app.addMovie("Record of a film", "2000-01-01", true);
+  app.addSeries("Record without a poster", true);
+  const album = app.addAlbum("Record", "2000-01-01", true);
+  app.db.run("UPDATE items SET poster_path = '/aB1.jpg' WHERE id = ?", [film]);
+  const { html } = await app.get("/search?q=record");
+  expect(html).toContain('class="thumb" src="/posters/w92/aB1.jpg"');
+  expect(html).toContain(`class="thumb thumb--square" src="/music/${String(album)}/cover"`);
+  expect(html).toContain('<span class="thumb"></span>');
+});
+
 describe("a library as a grid", () => {
   test("shows a poster, or a mark without one, with the box that selects the title", async () => {
     const app = await boot();

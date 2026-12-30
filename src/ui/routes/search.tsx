@@ -1,10 +1,20 @@
 import type { ListedItem } from "../../core/library/listing";
 import { asString, badge, countOf, emptyState, escapeHtml, moduleHref } from "../html";
-import { LIBRARY_MODULES, libraryFor } from "../../core/libraries";
+import { itemPath, LIBRARY_MODULES, libraryFor } from "../../core/libraries";
+import type { LibraryModule } from "../../core/libraries";
+import { posterHref } from "../../core/metadata/posters";
+import { pictured, pictureShape } from "../poster";
 
 export interface SearchPageOptions {
   readonly query: string;
   readonly results: readonly ListedItem[];
+}
+
+/** Films and series have a poster from TMDB; albums and books a cover at their own address. */
+function smallPicture(module: LibraryModule, item: ListedItem): string | null {
+  return libraryFor(module).media === "video"
+    ? posterHref(item.posterPath, "w92")
+    : `${itemPath(module, item.id)}/cover`;
 }
 
 export function searchPage(options: SearchPageOptions): string {
@@ -76,8 +86,12 @@ export function searchPage(options: SearchPageOptions): string {
               {items.map((item) =>
                 asString(
                   <tr>
-                    <td>
-                      <a href={moduleHref(item.module, item.id) ?? "/"}>{escapeHtml(item.title)}</a>
+                    <td data-label="">
+                      {pictured(
+                        smallPicture(module, item),
+                        asString(<a href={moduleHref(item.module, item.id) ?? "/"}>{escapeHtml(item.title)}</a>),
+                        pictureShape(module),
+                      )}
                     </td>
                     <td>{item.year === null ? "—" : String(item.year)}</td>
                     <td>{badge(item.status)}</td>

@@ -1,6 +1,7 @@
 import { libraryFor } from "../libraries";
 import type { LibraryModule } from "../libraries";
 import { elsewhereReason, itemElsewhere } from "../library/elsewhere";
+import { posterHref } from "../metadata/posters";
 import type { ModuleContext } from "../modules";
 import type { SearchAndGrabDeps } from "../search-and-grab";
 import { createLaterSearch, monitorAgain } from "./adding";
@@ -58,6 +59,10 @@ function addTo(context: TmdbContext, { module, prepare }: TmdbLibrary): RequestS
   };
 }
 
+function pictureOf(posterPath: string | null): string | null {
+  return posterHref(posterPath ?? "", "w92");
+}
+
 export function yearOf(date: string | null): number | null {
   return Number(date?.slice(0, 4) ?? "") || null;
 }
@@ -67,14 +72,21 @@ export function movieRequests(context: TmdbContext, target: TmdbLibrary): Reques
     hint: "The name of a movie.",
     search: async (query): Promise<readonly RequestHit[]> => {
       const found = await context.metadata.searchMovies(query);
-      return found.map(({ id, title, year, overview }) => ({ providerId: id, title, year, detail: "", overview }));
+      return found.map(({ id, title, year, overview, posterPath }) => ({
+        providerId: id,
+        title,
+        year,
+        detail: "",
+        picture: pictureOf(posterPath),
+        overview,
+      }));
     },
     lookup: async (providerId): Promise<RequestTitle | null> => {
       if (!TMDB_NUMBER.test(providerId)) {
         return null;
       }
-      const { title, year } = await context.metadata.getMovie(providerId);
-      return { providerId, title, year, detail: "" };
+      const { title, year, posterPath } = await context.metadata.getMovie(providerId);
+      return { providerId, title, year, detail: "", picture: pictureOf(posterPath) };
     },
     itemId: itemIdOf(context, target.module),
     add: addTo(context, target),
@@ -86,11 +98,12 @@ export function seriesRequests(context: TmdbContext, target: TmdbLibrary): Reque
     hint: "The name of a series.",
     search: async (query): Promise<readonly RequestHit[]> => {
       const found = await context.metadata.searchSeries(query);
-      return found.map(({ id, name, firstAirDate, overview }) => ({
+      return found.map(({ id, name, firstAirDate, overview, posterPath }) => ({
         providerId: id,
         title: name,
         year: yearOf(firstAirDate),
         detail: "",
+        picture: pictureOf(posterPath),
         overview,
       }));
     },
@@ -98,8 +111,8 @@ export function seriesRequests(context: TmdbContext, target: TmdbLibrary): Reque
       if (!TMDB_NUMBER.test(providerId)) {
         return null;
       }
-      const { name, firstAirDate } = await context.metadata.getSeries(providerId);
-      return { providerId, title: name, year: yearOf(firstAirDate), detail: "" };
+      const { name, firstAirDate, posterPath } = await context.metadata.getSeries(providerId);
+      return { providerId, title: name, year: yearOf(firstAirDate), detail: "", picture: pictureOf(posterPath) };
     },
     itemId: itemIdOf(context, target.module),
     add: addTo(context, target),

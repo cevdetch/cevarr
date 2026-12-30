@@ -4,6 +4,7 @@ import { WITHDRAWABLE } from "../../core/requests/requests";
 import type { MemberRequest, RequestState, Taken } from "../../core/requests/requests";
 import type { RequestHit, RequestSources, RequestTitle } from "../../core/requests/types";
 import { asString, badge, emptyState, escapeHtml, formatDate } from "../html";
+import { pictured, pictureShape } from "../poster";
 
 /** Longer searches are cut: no title needs more. */
 export const MAX_QUERY_LENGTH = 100;
@@ -39,13 +40,21 @@ function takenBadge(taken: Taken): string {
   return taken === "ready" ? badge("available", "in the library") : badge(...STATE_BADGES[taken]);
 }
 
-export function titleCell({ title, year, detail }: RequestTitle, more = ""): string {
+export function titleCell(library: LibraryModule, { title, year, detail, picture }: RequestTitle, more = ""): string {
   const facts = [detail, year === null ? "" : String(year)].filter((fact) => fact !== "").join(" · ");
   return asString(
-    <td class="table__break">
-      <strong>{escapeHtml(title)}</strong>
-      {facts === "" ? undefined : <span class="table__sub">{escapeHtml(facts)}</span>}
-      {more === "" ? undefined : <span class="table__sub member-overview">{escapeHtml(more)}</span>}
+    <td class="table__break" data-label="">
+      {pictured(
+        picture,
+        asString(
+          <>
+            <strong>{escapeHtml(title)}</strong>
+            {facts === "" ? undefined : <span class="table__sub">{escapeHtml(facts)}</span>}
+            {more === "" ? undefined : <span class="table__sub member-overview">{escapeHtml(more)}</span>}
+          </>,
+        ),
+        pictureShape(library),
+      )}
     </td>,
   );
 }
@@ -160,7 +169,7 @@ export function resultsCard({ library, query }: RequestSearch, found: readonly F
               .map(({ hit, taken }) =>
                 asString(
                   <tr>
-                    {titleCell(hit, hit.overview)}
+                    {titleCell(library, hit, hit.overview)}
                     <td class="table__actions">{taken === null ? askForm(library, hit) : takenBadge(taken)}</td>
                   </tr>,
                 ),
@@ -200,7 +209,7 @@ function requestRow(request: MemberRequest, timezone: string): string {
   const { library, state, refusal, createdAt } = request;
   return asString(
     <tr>
-      {titleCell(request)}
+      {titleCell(library, request)}
       <td>{libraryFor(library).shortLabel}</td>
       <td class="table__break">
         {badge(...STATE_BADGES[state])}

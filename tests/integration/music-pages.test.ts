@@ -338,6 +338,8 @@ describe("music pages", () => {
     expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200, 200, 200]);
     const cover = await app.get(`${base}/cover`);
     expect(cover.headers.get("content-type")).toBe("image/svg+xml");
+    const found = await app.get("/music/covers/not-an-album");
+    expect(found.headers.get("content-type")).toBe("image/svg+xml");
     const search = await app.post(`${base}/auto-search`);
     expect(search.headers.get("location")).toBe(base);
   });

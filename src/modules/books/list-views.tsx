@@ -6,9 +6,10 @@ import type { ItemStatus } from "../../core/releases/wanted";
 import { asString, countOf, cx, emptyState, escapeHtml } from "../../ui/html";
 import { FILTER_LABELS, librarySectionHead } from "../../ui/library-views";
 import { frames } from "../../ui/frames";
+import { pictured } from "../../ui/poster";
 import { viewSwitch } from "../../ui/list-view";
 import type { ListView } from "../../ui/list-view";
-import { bookTabs, cover, coverSrc, formatBadge, FORMATS, languageLabel } from "./views";
+import { bookTabs, coverSrc, formatBadge, FORMATS, languageLabel } from "./views";
 
 export interface FormatState {
   readonly status: ItemStatus;
@@ -136,15 +137,17 @@ function row(book: ListedBook): string {
   return asString(
     <tr>
       <td class="table__title">
-        <span class="book-title">
-          {cover(book.coverId, "thumb")}
-          <span>
-            <a class="table__primary" href={href}>
-              {escapeHtml(book.title)}
-            </a>
-            {book.series === "" ? undefined : <span class="table__sub">{escapeHtml(book.series)}</span>}
-          </span>
-        </span>
+        {pictured(
+          coverSrc(book.coverId),
+          asString(
+            <>
+              <a class="table__primary" href={href}>
+                {escapeHtml(book.title)}
+              </a>
+              {book.series === "" ? undefined : <span class="table__sub">{escapeHtml(book.series)}</span>}
+            </>,
+          ),
+        )}
       </td>
       <td data-label="Author">
         <a href={`/books/authors/${String(book.authorId)}`}>{escapeHtml(book.author)}</a>

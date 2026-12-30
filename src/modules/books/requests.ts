@@ -7,6 +7,7 @@ import { createLaterSearch, monitorAgain } from "../../core/requests/adding";
 import type { AddOutcome, RequestHit, RequestSource, RequestTitle } from "../../core/requests/types";
 import { createLookup } from "./lookup";
 import { createBooksService } from "./service";
+import { coverSrc } from "./views";
 
 const WORK_ID = /^OL\d+W$/u;
 
@@ -36,11 +37,12 @@ export function bookRequests(context: BooksDeps, format: BookFormat): RequestSou
     hint: "The name of a book or of an author.",
     search: async (query): Promise<readonly RequestHit[]> => {
       const hits = await searchBooks(query);
-      return hits.map(({ providerId, title, subtitle, authors, year }) => ({
+      return hits.map(({ providerId, title, subtitle, authors, year, coverId }) => ({
         providerId,
         title,
         year,
         detail: namesOf(authors),
+        picture: coverSrc(coverId),
         overview: subtitle,
       }));
     },
@@ -48,7 +50,13 @@ export function bookRequests(context: BooksDeps, format: BookFormat): RequestSou
       const work = WORK_ID.test(providerId) ? await sources().openLibrary.findWork(providerId, { urgent: true }) : null;
       return work === null
         ? null
-        : { providerId, title: work.title, year: work.firstPublished, detail: namesOf(work.authors) };
+        : {
+            providerId,
+            title: work.title,
+            year: work.firstPublished,
+            detail: namesOf(work.authors),
+            picture: coverSrc(work.coverId),
+          };
     },
     itemId,
     add: async (providerId, choice): Promise<AddOutcome> => {

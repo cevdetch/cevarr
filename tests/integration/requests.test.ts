@@ -37,6 +37,22 @@ describe("asking for a title", () => {
     expect(html).toContain("Withdraw");
   });
 
+  test("shows its small picture in the search and on both lists", async () => {
+    const { app, sam } = await boot();
+    const picture = 'src="/posters/w92/alien11.jpg"';
+    const results = await sam.read(SEARCH);
+    expect(results.split(picture)).toHaveLength(2);
+    // A title without one keeps an empty frame, so the names stay in line.
+    expect(results.split('<span class="thumb"></span>')).toHaveLength(3);
+
+    await sam.ask("movies", "11");
+    expect(await sam.read("/requests")).toContain(picture);
+    const forAdmin = await app.get("/requests");
+    expect(forAdmin.html).toContain(picture);
+    const adding = await app.get("/movies/add?query=alien");
+    expect(adding.html).toContain(picture);
+  });
+
   test("shows nobody else's requests, and takes a title once", async () => {
     const { app, sam, kim } = await boot();
     await sam.ask("movies", "11");

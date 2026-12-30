@@ -72,7 +72,7 @@ function details({ book, refreshable }: BookPageOptions): string {
   const id = String(book.id);
   return asString(
     <article class="card">
-      {cover(book.coverId, "cover")}
+      {cover(book.coverId)}
       {librarySectionHead(book.title, undefined, { repeatsPageTitle: true })}
       {book.subtitle === "" ? undefined : <p>{escapeHtml(book.subtitle)}</p>}
       <dl class="facts">

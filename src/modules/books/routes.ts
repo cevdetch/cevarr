@@ -24,7 +24,7 @@ import { createBooksService } from "./service";
 import { BOOKS_CRUMB, show } from "./shared";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { BookRoutesDeps } from "./shared";
-import { FORMATS } from "./views";
+import { coverSrc, FORMATS } from "./views";
 
 /** Fills whole rows of the grid at most widths. */
 const PAGE_SIZE = 24;
@@ -153,6 +153,10 @@ function formatRoutes(deps: BookRoutesDeps, format: BookFormat): AnyElysia {
     .get(`${basePath}/:id`, ({ params, redirect }) => {
       const href = bookHref(deps, Number(params.id));
       return href === null ? itemNotFound(context, module) : redirect(href);
+    })
+    .get(`${basePath}/:id/cover`, ({ params, redirect }) => {
+      const bookId = deps.service.books.findFormat(Number(params.id))?.bookId ?? 0;
+      return redirect(coverSrc(deps.service.books.findBook(bookId)?.coverId ?? 0) ?? "");
     })
     .use(searchAndGrabPages(context, module))
     .use(

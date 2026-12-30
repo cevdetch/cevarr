@@ -109,7 +109,7 @@ function openRow(request: OpenRequest, { timezone, choicesFor }: OpenRequestsVie
   const { library, member, createdAt } = request;
   return asString(
     <tr>
-      {titleCell(request)}
+      {titleCell(library, request)}
       <td data-label="Kind">{libraryFor(library).shortLabel}</td>
       <td data-label="Asked by" class="table__break">
         {escapeHtml(member)}
