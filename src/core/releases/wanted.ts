@@ -313,6 +313,8 @@ export type DownloadScope =
 export interface ItemDownload {
   readonly id: number;
   readonly downloadClientId: number | null;
+  /** Null for the item's own version. */
+  readonly versionId: number | null;
   readonly status: string;
   readonly releaseTitle: string;
   readonly progress: number;
@@ -1017,6 +1019,7 @@ function itemDownloads(
         id: row.id,
         status: row.status,
         downloadClientId: row.downloadClientId,
+        versionId: row.versionId,
         releaseTitle: row.releaseTitle,
         progress: row.progress,
         error: explained.get(row.id) ?? row.error,

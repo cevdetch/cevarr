@@ -1138,13 +1138,13 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const from = formValue(form, "from") ?? "";
       const back = isLibraryModule(from) ? from : (scope ?? "movies");
       const missing = createWanted({ db: deps.db, settings: deps.settings }).missing(scope);
-      const { items, episodes, token, counted } = unmonitorTargets(deps.db, missing, {
+      const { token, message, ...counts } = unmonitorTargets(deps.db, missing, {
         module: scope ?? "both",
       });
-      deps.logger.info("wanted items unmonitored", { module: scope ?? "both", items, episodes });
+      deps.logger.info("wanted items unmonitored", { module: scope ?? "both", ...counts });
       return redirectWithFlash(`${libraryFor(back).basePath}?filter=wanted`, {
         type: missing.length === 0 ? "info" : "success",
-        message: missing.length === 0 ? "Nothing is wanted, so nothing was unmonitored." : `Unmonitored ${counted}.`,
+        message: missing.length === 0 ? "Nothing is wanted, so nothing was unmonitored." : message,
         ...undoAction(token),
       });
     })

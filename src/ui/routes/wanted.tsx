@@ -41,12 +41,18 @@ function readView(params: URLSearchParams, modules: readonly LibraryModule[]): W
   };
 }
 
+function byEpisode({ episode: left }: WantedEntry, { episode: right }: WantedEntry): number {
+  return (
+    (left?.seasonNumber ?? 0) - (right?.seasonNumber ?? 0) || (left?.episodeNumber ?? 0) - (right?.episodeNumber ?? 0)
+  );
+}
+
 function byTitle(left: WantedEntry, right: WantedEntry): number {
   return (
     left.sortTitle.localeCompare(right.sortTitle) ||
     left.itemId - right.itemId ||
-    (left.episode?.seasonNumber ?? 0) - (right.episode?.seasonNumber ?? 0) ||
-    (left.episode?.episodeNumber ?? 0) - (right.episode?.episodeNumber ?? 0)
+    byEpisode(left, right) ||
+    (left.version?.id ?? 0) - (right.version?.id ?? 0)
   );
 }
 
@@ -201,7 +207,7 @@ function selectedEntries(deps: ShellRoutesDeps, form: PostedForm): readonly Want
   return [...new Set(form.getAll("ids"))].flatMap((id) => (typeof id === "string" ? (wanted.get(id) ?? []) : []));
 }
 
-/** One press per item: the selected episodes of a series are searched together. */
+/** One press per item: the selected episodes or versions of it are searched together. */
 function pressesOf(search: SearchAndGrabDeps, entries: readonly WantedEntry[]): readonly Press[] {
   return [...Map.groupBy(entries, (entry) => entry.itemId)].flatMap(([itemId, group]): Press[] => {
     const item = search.library.findItemById(itemId);
@@ -210,11 +216,13 @@ function pressesOf(search: SearchAndGrabDeps, entries: readonly WantedEntry[]): 
       return [];
     }
     const episodeIds = group.flatMap(({ episode }) => episode?.id ?? []);
+    const { keepsVersions } = libraryFor(first.module);
     return [
       {
         module: first.module,
         item,
         episodeIds: episodeIds.length > 0 ? new Set(episodeIds) : undefined,
+        versionIds: keepsVersions ? new Set(group.map(({ version }) => version?.id ?? null)) : undefined,
       },
     ];
   });
@@ -248,9 +256,12 @@ async function searchSelectedRows(
   });
   deps.logger.info("wanted items searched", { selected: entries.length, message });
   // Rows nobody ticked are not handed back ticked.
-  const again = (all ? [] : entries).filter(({ itemId, episode }) =>
+  const again = (all ? [] : entries).filter(({ itemId, episode, version }) =>
     unreached.some(
-      ({ item, episodeIds }) => item.id === itemId && (episode === null || episodeIds?.has(episode.id) === true),
+      ({ item, episodeIds, versionIds }) =>
+        item.id === itemId &&
+        (episode === null || episodeIds?.has(episode.id) === true) &&
+        versionIds?.has(version?.id ?? null) !== false,
     ),
   );
   return redirectWithFlash(
@@ -268,18 +279,19 @@ function unmonitorSelected(deps: ShellRoutesDeps, form: PostedForm): Response {
   if (entries === null) {
     return redirectWithFlash(back, { type: "error", message: STALE_SELECTION });
   }
-  const targets = entries.map(({ itemId, episode }) => ({
+  const targets = entries.map(({ itemId, episode, version }) => ({
     itemId,
     episodeId: episode?.id ?? null,
+    versionId: version?.id ?? null,
   }));
-  const { items, episodes, token, counted } = unmonitorTargets(deps.db, targets, {
+  const { token, message, ...counts } = unmonitorTargets(deps.db, targets, {
     module: "both",
     backHref: back,
   });
-  deps.logger.info("wanted items unmonitored", { items, episodes });
+  deps.logger.info("wanted items unmonitored", counts);
   return redirectWithFlash(back, {
     type: token === null ? "info" : "success",
-    message: token === null ? "Nothing was selected." : `Unmonitored ${counted}.`,
+    message: token === null ? "Nothing was selected." : message,
     ...undoAction(token),
   });
 }

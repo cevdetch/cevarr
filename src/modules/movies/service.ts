@@ -39,6 +39,8 @@ export interface MovieDetail {
     readonly size: number;
     readonly quality: string | null;
     readonly importedAt: string;
+    /** Null for a file of the movie's own version. */
+    readonly versionId: number | null;
   }[];
   readonly history: readonly {
     readonly id: number;
@@ -116,7 +118,10 @@ export function createMovieService(context: MoviesDeps): MovieService {
           };
 
     const qualityProfile = releases.findItemQualityProfile(itemId);
-    const mediaFileRows = mediaFiles.findMediaFilesByItem(itemId);
+    // The movie's own version first, then the further ones as they were added.
+    const mediaFileRows = mediaFiles
+      .findMediaFilesByItem(itemId)
+      .toSorted((left, right) => (left.versionId ?? 0) - (right.versionId ?? 0));
     const historyRows = downloads.listHistory({ itemId });
 
     return {
@@ -151,6 +156,7 @@ export function createMovieService(context: MoviesDeps): MovieService {
         size: file.size,
         quality: file.quality,
         importedAt: file.importedAt,
+        versionId: file.versionId,
       })),
       history: historyRows.map((event) => ({
         id: event.id,

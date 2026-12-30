@@ -549,7 +549,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
            ) i
            LEFT JOIN media_files mf ON mf.id = (
              SELECT id FROM media_files WHERE item_id = i.id
-             ORDER BY imported_at DESC, id LIMIT 1
+             ORDER BY version_id IS NOT NULL, imported_at DESC, id LIMIT 1
            )
            ORDER BY i.title COLLATE NOCASE, i.id`,
         )

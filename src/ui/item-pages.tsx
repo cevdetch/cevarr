@@ -6,6 +6,7 @@ import { AlreadyGrabbedError } from "../core/downloads/already-grabbed-error";
 import { isAlreadyGrabbed } from "../core/downloads/service";
 import { ConfirmableImportError } from "../core/import/audio/confirmable-import-error";
 import { createMediaFilesRepository } from "../core/import/repository";
+import type { MediaFileRow } from "../core/import/types";
 import { betterFileOnDisk, BetterFilesError, leftOutSentence } from "../core/import/worse-files";
 import { indexerOf, releaseProtocol } from "../core/indexers/release-protocol";
 import type { Release } from "../core/indexers/types";
@@ -14,11 +15,12 @@ import type { LibraryModule } from "../core/libraries";
 import { libraryFilter, listLibrary } from "../core/library/listing";
 import { removeItem } from "../core/library/removal";
 import type { ItemRow } from "../core/library/repository";
+import type { ItemVersion } from "../core/library/versions";
 import type { ModuleContext } from "../core/modules";
 import { handOverProblem } from "../core/downloads/hand-over";
 import { audioFilter } from "../core/releases/audio-filter";
 import { releaseAudioLabel } from "../core/releases/release-audio";
-import type { RankedRelease } from "../core/releases/types";
+import type { QualityProfile, RankedRelease } from "../core/releases/types";
 import { CLIENT_SETTINGS, handOverFailure, searchAndGrab, searchSelected } from "../core/search-and-grab";
 import type { SearchAndGrabDeps } from "../core/search-and-grab";
 import { noClientReason } from "../core/downloads/types";
@@ -32,6 +34,8 @@ import {
   libraryImportFormPage,
   libraryManualSearchPage,
   librarySectionHead,
+  partFields,
+  partLines,
   releaseFields,
   returnField,
 } from "./library-views";
@@ -39,6 +43,8 @@ import type { LibraryManualSearchPageOptions, SearchScope } from "./library-view
 import { readReleaseFacts, releaseFactList } from "./release-facts";
 import type { ReleaseFacts } from "./release-facts";
 import { replaceBetterPage } from "./replace-better";
+import { searchPart } from "./search-part";
+import type { SearchPart, SearchScopeResolver } from "./search-part";
 import { createSearchMemory } from "./search-memory";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { RememberedSearch, SearchMemory } from "./search-memory";
@@ -73,6 +79,8 @@ interface ChosenRelease {
   readonly against?: string;
   /** Confirmed although a file on disk may be better. */
   readonly replaceBetter?: boolean;
+  /** The further version it is for; absent for the item's own. */
+  readonly versionId?: number;
 }
 
 /** What only the search itself says about a release; a grab form is not believed on it. */
@@ -118,15 +126,6 @@ function matchedItems(
   const every = { module, filter, query, limit: Number.MAX_SAFE_INTEGER, offset: 0 };
   return listLibrary(db, settings, every).items;
 }
-
-/**
- * The part of an item named by the address or the grab form: undefined for the
- * whole item, null when what it names is not part of the item.
- */
-export type SearchScopeResolver = (
-  item: ItemRow,
-  field: (name: string) => string | null,
-) => SearchScope | null | undefined;
 
 interface ItemPageOptions {
   readonly grab?: (release: ChosenRelease) => Promise<void>;
@@ -299,8 +298,15 @@ function deletePage(module: LibraryModule, item: ItemRow): string {
   );
 }
 
-function onDiskSentence(db: ItemPagesDeps["db"], { id, module }: ItemRow): string {
-  const files = createMediaFilesRepository(db).findMediaFilesByItem(id);
+/** The files of one version of an item. */
+function filesOf(db: ItemPagesDeps["db"], itemId: number, version: ItemVersion | null): readonly MediaFileRow[] {
+  return createMediaFilesRepository(db)
+    .findMediaFilesByItem(itemId)
+    .filter(({ versionId }) => versionId === (version?.id ?? null));
+}
+
+function onDiskSentence(db: ItemPagesDeps["db"], { id, module }: ItemRow, version: ItemVersion | null): string {
+  const files = filesOf(db, id, version);
   if (files.length === 0) {
     return "Nothing on disk yet.";
   }
@@ -317,6 +323,18 @@ function onDiskSentence(db: ItemPagesDeps["db"], { id, module }: ItemRow): strin
   }
   const described = files.map((entry) => `${entry.quality ?? "Quality unknown"}, ${formatBytes(entry.size)}`);
   return `On disk: ${described.join("; ")}.`;
+}
+
+/** The profile a version is judged by, or null when the library's default one is used. */
+function profileOf(
+  { releases }: Pick<ItemPagesDeps, "releases">,
+  itemId: number,
+  version: ItemVersion | null,
+): QualityProfile | null {
+  if (version === null) {
+    return releases.findItemQualityProfile(itemId);
+  }
+  return version.qualityProfileId === null ? null : releases.findQualityProfile(version.qualityProfileId);
 }
 
 /** Whether the admin may grab a release all the same that was turned down for this. */
@@ -338,8 +356,12 @@ function overrideOf(
 }
 
 /** Why a release the profile accepts still has to be confirmed, or null. */
-function worseThanOnDisk(deps: ItemPagesDeps, item: ItemRow, releaseTitle: string): string | null {
-  const file = betterFileOnDisk(deps, item, { title: releaseTitle });
+function worseThanOnDisk(
+  deps: ItemPagesDeps,
+  { item, version }: { readonly item: ItemRow; readonly version: ItemVersion | null },
+  releaseTitle: string,
+): string | null {
+  const file = betterFileOnDisk(deps, item, { title: releaseTitle, versionId: version?.id ?? null });
   if (file === null) {
     return null;
   }
@@ -350,23 +372,23 @@ function worseThanOnDisk(deps: ItemPagesDeps, item: ItemRow, releaseTitle: strin
 function rankedResults(
   deps: ItemPagesDeps,
   item: ItemRow,
-  { found, scope }: { readonly found: readonly Release[]; readonly scope: SearchScope | undefined },
+  { found, scope, version }: SearchPart & { readonly found: readonly Release[] },
 ): Pick<LibraryManualSearchPageOptions, "results" | "languages"> {
   const { id, module, originalLanguage } = item;
-  const { indexers, grabDecision, releases } = deps;
+  const { indexers, grabDecision } = deps;
   // Disabled ones too: the results can be from before that.
   const rows = indexers.list();
-  const ranked = grabDecision.rank(id, found, { part: scope });
+  const ranked = grabDecision.rank(id, found, { part: scope, versionId: version?.id ?? null });
   const filter = audioFilter(
     {
-      languages: releases.findItemQualityProfile(id)?.languages ?? [],
+      languages: profileOf(deps, id, version)?.languages ?? [],
       original: originalLanguage,
     },
     ranked.map(({ parsed }) => parsed.audio),
   );
   const results = ranked.map((entry, index) => {
     const { release, parsed } = entry;
-    const worse = entry.accepted ? worseThanOnDisk(deps, item, release.title) : null;
+    const worse = entry.accepted ? worseThanOnDisk(deps, { item, version }, release.title) : null;
     return {
       override: overrideOf(deps, id, { release, refusal: entry.refusal, worse: worse !== null }),
       title: release.title,
@@ -406,7 +428,7 @@ function rankedResults(
  */
 function verdictOn(
   { grabDecision }: Pick<ItemPagesDeps, "grabDecision">,
-  { release: { itemId, releaseTitle, link }, scope, known }: GrabForm,
+  { release: { itemId, releaseTitle, link }, scope, version, known }: GrabForm,
 ): RankedRelease | undefined {
   const posted: Release = {
     title: releaseTitle,
@@ -422,7 +444,7 @@ function verdictOn(
     publishDate: null,
     ...known,
   };
-  return grabDecision.rank(itemId, [posted], { part: scope })[0];
+  return grabDecision.rank(itemId, [posted], { part: scope, versionId: version?.id ?? null })[0];
 }
 
 const SERIES_REPLACE_NOTE =
@@ -442,11 +464,10 @@ const REPLACE_NOTES: Readonly<Record<LibraryModule, string>> = {
     "Importing it replaces the audiobook's files on disk, even if they are better. The old files are deleted.",
 };
 
-interface Confirmation {
+interface Confirmation extends SearchPart {
   readonly module: LibraryModule;
   readonly item: ItemRow;
   readonly release: ChosenRelease;
-  readonly scope: SearchScope | undefined;
   readonly reason: string;
   /** Whether the profile turns it down; otherwise it is only worse than the file on disk. */
   readonly rejected: boolean;
@@ -473,14 +494,14 @@ function scopedEpisodes(
   );
 }
 
-/** Whether the item, or the season or episode of the scope, has a file on disk. */
+/** Whether this version of the item, or of the season or episode of the scope, has a file on disk. */
 function hasFile(
   { db, library }: Pick<ItemPagesDeps, "db" | "library">,
   itemId: number,
-  scope: SearchScope | undefined,
+  { scope, version }: SearchPart,
 ): boolean {
   const mediaFiles = createMediaFilesRepository(db);
-  const files = mediaFiles.findMediaFilesByItem(itemId);
+  const files = filesOf(db, itemId, version);
   if (scope === undefined) {
     return files.length > 0;
   }
@@ -490,15 +511,11 @@ function hasFile(
 
 /** Asks before grabbing a release the profile turns down. */
 function grabAnywayPage(confirmation: Confirmation): string {
-  const { module, item, release, scope, reason, backHref, query } = confirmation;
+  const { module, item, release, scope, version, reason, backHref, query } = confirmation;
   return asString(
     <article class="card">
       {librarySectionHead(item.title, undefined, { repeatsPageTitle: true })}
-      {scope === undefined ? undefined : (
-        <p class="mt-4">
-          <strong>{escapeHtml(scope.label)}</strong>
-        </p>
-      )}
+      {partLines(confirmation)}
       <p class="release-name mt-4">{escapeHtml(release.releaseTitle)}</p>
       <p class="confirm__text mt-4">
         {confirmation.rejected ? "Rejected: " : ""}
@@ -514,6 +531,7 @@ function grabAnywayPage(confirmation: Confirmation): string {
           link: release.link,
           indexerId: release.indexerId,
           scope,
+          version,
         })}
         <input name="query" value={escapeHtml(query)} type="hidden" />
         <input name="override" value="1" type="hidden" />
@@ -541,9 +559,8 @@ function finder(
   };
 }
 
-interface GrabForm {
+interface GrabForm extends SearchPart {
   readonly item: ItemRow;
-  readonly scope: SearchScope | undefined;
   readonly release: ChosenRelease;
   readonly query: string;
   readonly override: boolean;
@@ -566,9 +583,8 @@ interface GrabForm {
   readonly remembered: (outcome?: "failed" | "grabbed") => string | null;
 }
 
-function memoryKey(itemId: number, scope: SearchScope | undefined, query: string): string {
-  const part = scope === undefined ? "" : `${scope.field}=${String(scope.id)}`;
-  return JSON.stringify([itemId, part, query]);
+function memoryKey(itemId: number, part: SearchPart, query: string): string {
+  return JSON.stringify([itemId, partFields(part), query]);
 }
 
 /** The words an automatic search starts with. */
@@ -623,14 +639,15 @@ async function readGrabForm(
   if (item === null) {
     return itemNotFound(deps, module);
   }
-  const scope = scopeOf?.(item, (name) => formValue(form, name));
-  if (scope === null) {
+  const chosen = searchPart({ db: deps.db, scopeOf }, item, (name) => formValue(form, name));
+  if (chosen === null) {
     return itemNotFound(deps, module);
   }
+  const { scope, version } = chosen;
   const searchPath = `${itemPath(module, item.id)}/search`;
   const wantedBack = wantedReturn(formValue(form, "return"));
   // Every way back to the search page keeps the part and the list it came from.
-  const part: [string, string][] = scope === undefined ? [] : [[scope.field, String(scope.id)]];
+  const part = partFields(chosen);
   if (wantedBack !== null) {
     part.push(["return", wantedBack]);
   }
@@ -641,7 +658,7 @@ async function readGrabForm(
   const releaseTitle = formValue(form, "title") ?? "";
   const link = formValue(form, "link") ?? "";
   const remembered = rememberedResults(
-    () => memory.get(memoryKey(item.id, scope, query)),
+    () => memory.get(memoryKey(item.id, chosen, query)),
     { title: releaseTitle, link },
     hrefWith([...part, ["results", query]]),
   );
@@ -657,12 +674,14 @@ async function readGrabForm(
     releaseTitle,
     link,
     indexerId: indexerId > 0 ? indexerId : null,
+    ...(version === null ? {} : { versionId: version.id }),
   };
   return {
     item,
     scope,
+    version,
     release,
-    known: rememberedSize(memory.get(memoryKey(item.id, scope, query)), release, deps.indexers),
+    known: rememberedSize(memory.get(memoryKey(item.id, chosen, query)), release, deps.indexers),
     query,
     override: formValue(form, "override") === "1",
     facts: readReleaseFacts(form),
@@ -744,26 +763,27 @@ export function itemPages(
   const notFound = (): Response => itemNotFound(context, module);
   const trailOf = (item: ItemRow, scope?: SearchScope): Crumb[] => trail?.(item) ?? itemTrail(module, item, scope);
   const askBeforeGrab = (form: GrabForm, { reason, rejected }: Pick<Confirmation, "reason" | "rejected">): Response => {
-    const { item, scope, release, query, resultsHref, facts, wantedBack } = form;
+    const { item, scope, version, release, query, resultsHref, facts, wantedBack } = form;
     const backHref = form.remembered() ?? resultsHref;
     const body = grabAnywayPage({
       module,
       item,
       release,
       scope,
+      version,
       reason,
       rejected,
       backHref,
       query,
       wantedBack,
-      replaces: hasFile(context, item.id, scope),
+      replaces: hasFile(context, item.id, form),
       facts: releaseFactList({
         facts,
         parsed: verdictOn(context, form)?.parsed,
-        profile: releases.findItemQualityProfile(item.id),
+        profile: profileOf(context, item.id, version),
         timezone: timezoneOf(settings),
         module,
-        onDisk: scope?.onDisk ?? onDiskSentence(context.db, item),
+        onDisk: scope?.onDisk ?? onDiskSentence(context.db, item, version),
       }),
     });
     return show(body, "Grab anyway", [...trailOf(item, scope), { href: backHref, label: "Manual search" }]);
@@ -892,21 +912,22 @@ export function itemPages(
       }
       const { id, title } = item;
       const { searchParams } = new URL(request.url);
-      const scope = scopeOf?.(item, (name) => searchParams.get(name));
-      if (scope === null) {
+      const part = searchPart({ db: context.db, scopeOf }, item, (name) => searchParams.get(name));
+      if (part === null) {
         return notFound();
       }
+      const { scope, version } = part;
       const asked = searchParams.get("query")?.trim() ?? "";
       // `results` names a search to show again; unlike `query` it never asks the indexers.
       const shown = asked === "" ? (searchParams.get("results") ?? "") : "";
-      const kept = shown === "" ? null : memory.get(memoryKey(id, scope, shown));
+      const kept = shown === "" ? null : memory.get(memoryKey(id, part, shown));
       const query = kept === null ? asked : shown;
       let ranked: ReturnType<typeof rankedResults> = { results: [], languages: [] };
       let error: string | null = null;
       const failedIndexers: string[] = [...(kept?.failedIndexers ?? [])];
       const pendingIndexers: string[] = [...(kept?.pendingIndexers ?? [])];
       if (kept !== null) {
-        ranked = rankedResults(context, item, { found: kept.found, scope });
+        ranked = rankedResults(context, item, { ...part, found: kept.found });
       } else if (query !== "") {
         try {
           const found = await context.indexers.search({
@@ -920,8 +941,8 @@ export function itemPages(
               pendingIndexers.push(name);
             },
           });
-          ranked = rankedResults(context, item, { found, scope });
-          memory.keep(memoryKey(id, scope, query), { found, failedIndexers, pendingIndexers });
+          ranked = rankedResults(context, item, { ...part, found });
+          memory.keep(memoryKey(id, part, query), { found, failedIndexers, pendingIndexers });
         } catch (searchError) {
           logger.error("manual search failed", {
             module,
@@ -949,9 +970,10 @@ export function itemPages(
         unanswered:
           error !== null ||
           (failedIndexers.length > 0 && failedIndexers.length >= context.indexers.select(module).length),
-        onDisk: scope?.onDisk ?? onDiskSentence(context.db, item),
+        onDisk: scope?.onDisk ?? onDiskSentence(context.db, item, version),
         scope,
-        profile: releases.findItemQualityProfile(id),
+        version,
+        profile: profileOf(context, id, version),
         clients: context.downloads.listDownloadClients(),
         timezone: timezoneOf(context.settings),
         wantedBack: wantedReturn(searchParams.get("return")),
@@ -963,11 +985,11 @@ export function itemPages(
       if (form instanceof Response) {
         return form;
       }
-      const { item, release, resultsHref, wordsHref } = form;
+      const { release, resultsHref, wordsHref } = form;
       const { releaseTitle: title } = release;
       const verdict = verdictOn(context, form);
       const accepted = verdict?.accepted === true;
-      const worse = accepted ? worseThanOnDisk(context, item, title) : null;
+      const worse = accepted ? worseThanOnDisk(context, form, title) : null;
       if (accepted && worse === null) {
         return redirectWithFlash(form.remembered() ?? wordsHref, {
           type: "success",
@@ -997,7 +1019,7 @@ export function itemPages(
       if (form instanceof Response) {
         return form;
       }
-      const { item, scope, release, override, backHref, ...hrefs } = form;
+      const { item, release, override, backHref, ...hrefs } = form;
       const { searchHref, wordsHref } = hrefs;
       const { releaseTitle: title } = release;
       const verdict = verdictOn(context, form);
@@ -1010,7 +1032,7 @@ export function itemPages(
         });
       }
       // The import would refuse a worse file, so the choice is made before the download.
-      const worse = rejected || override ? null : worseThanOnDisk(context, item, title);
+      const worse = rejected || override ? null : worseThanOnDisk(context, form, title);
       if (worse !== null) {
         return askBeforeGrab(form, { reason: worse, rejected: false });
       }
@@ -1018,7 +1040,7 @@ export function itemPages(
         await grab({
           ...release,
           ...(rejected && typeof verdict?.reason === "string" ? { against: verdict.reason } : {}),
-          ...(override && hasFile(context, item.id, scope) ? { replaceBetter: true } : {}),
+          ...(override && hasFile(context, item.id, form) ? { replaceBetter: true } : {}),
         });
       } catch (error) {
         logger.error("grab failed", { module, itemId: item.id, title, error: messageOf(error) });
@@ -1034,7 +1056,7 @@ export function itemPages(
     });
 }
 
-/** "Search and grab" for one item, or for the season or episode the form names. */
+/** "Search and grab" for one item, or for the season, episode or version the form names. */
 export function searchAndGrabPages(
   context: SearchAndGrabDeps & Pick<ItemPagesDeps, "settings">,
   module: LibraryModule,
@@ -1047,16 +1069,19 @@ export function searchAndGrabPages(
     // A press without a scope has no body.
     const form = request.headers.has("content-type") ? await request.formData() : new FormData();
     const item = find(params.id);
-    const scope = item === null ? null : scopeOf?.(item, (name) => formValue(form, name));
-    if (item === null || scope === null) {
+    const field = (name: string): string | null => formValue(form, name);
+    const part = item === null ? null : searchPart({ db: context.db, scopeOf }, item, field);
+    if (item === null || part === null) {
       return itemNotFound(context, module);
     }
+    const { scope, version } = part;
     // Several searches can take longer than the server keeps a silent request open.
     server?.timeout(request, 0);
     const { type, message, action, grabbed } = await searchAndGrab(context, {
       module,
       item,
       episodeIds: scope === undefined ? undefined : scopedEpisodes(context, item.id, scope),
+      versionIds: field("version") === null ? undefined : new Set([version?.id ?? null]),
     });
     if (!grabbed) {
       context.logger.info("search and grab grabbed nothing", {

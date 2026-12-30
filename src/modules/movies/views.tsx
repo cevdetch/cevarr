@@ -28,6 +28,8 @@ import type { DownloadClientRow } from "../../core/downloads/types";
 import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "../../ui/client-notice";
 import { downloadsBlock } from "../../ui/downloads-block";
 import type { LastSearch } from "../../core/search-outcomes";
+import { versionsCard } from "../../ui/versions-card";
+import type { VersionLine } from "../../ui/versions-card";
 import { videoQuery } from "../../core/releases/matching";
 
 export function movieAddPage(tmdbApiKeyMasked: string, query?: string | null): string {
@@ -176,6 +178,8 @@ export interface MovieListPageItem {
   readonly mediaFileId: number | null;
   /** A failed download is still the latest word on it. */
   readonly failed?: boolean;
+  /** Names of its further versions. */
+  readonly versions?: readonly string[];
 }
 
 export function movieListPage(options: {
@@ -243,6 +247,7 @@ export interface MovieDetailPage {
     readonly size: number;
     readonly quality: string | null;
     readonly importedAt: string;
+    readonly versionId: number | null;
   }[];
   readonly history: readonly {
     readonly id: number;
@@ -264,10 +269,16 @@ export function movieDetailPage(options: {
   readonly downloads: readonly ItemDownload[];
   readonly clients: readonly Pick<DownloadClientRow, "id" | "enabled">[];
   readonly silent: readonly SilentClient[];
+  /** Empty when the movie has only its own version. */
+  readonly versions: readonly VersionLine[];
 }): string {
+  const { versions } = options;
   const { detail, error, subtitles = false, timezone, downloads, clients, silent } = options;
   const noClient = noClientReason(clients) !== null;
   const { item, movie, qualityProfile, mediaFiles, history } = detail;
+  const href = `/movies/${String(item.id)}`;
+  const query = videoQuery(item.title, String(item.year ?? ""));
+  const versionNames = new Map(versions.map(({ id, name }) => [id, name]));
 
   const fileRows = mediaFiles
     .map((file) =>
@@ -276,6 +287,7 @@ export function movieDetailPage(options: {
           <td class="table__mono">
             <div class="table__long">{escapeHtml(file.relativePath)}</div>
           </td>
+          {versions.length === 0 ? undefined : <td>{escapeHtml(versionNames.get(file.versionId) ?? "")}</td>}
           <td>{escapeHtml(file.quality ?? "Quality unknown")}</td>
           <td class="table__num table__mono">{formatBytes(file.size)}</td>
           <td>{escapeHtml(formatDateTime(file.importedAt, timezone))}</td>
@@ -322,10 +334,7 @@ export function movieDetailPage(options: {
                 Search and grab
               </button>
             </form>
-            <a
-              href={manualSearchHref(`/movies/${String(item.id)}`, videoQuery(item.title, String(item.year ?? "")))}
-              class="button"
-            >
+            <a href={manualSearchHref(href, query)} class="button">
               Manual search
             </a>
             <form method="post" action={`/movies/${String(item.id)}/refresh`}>
@@ -336,12 +345,15 @@ export function movieDetailPage(options: {
             <a href={`/movies/${String(item.id)}/edit`} class="button">
               Edit
             </a>
+            <a href={`${href}/versions/new`} class="button">
+              Add version
+            </a>
             <span class="detail__actions--divider" aria-hidden="true"></span>
             <a href={`/movies/${String(item.id)}/delete`} class="button button--danger-ghost">
               Delete
             </a>
           </div>
-          {downloadsBlock(downloads, { clients, silent, timezone })}
+          {downloadsBlock(downloads, { clients, silent, timezone, versionNames })}
         </div>
         <div class="card card--quiet">
           <div class="facts">
@@ -372,6 +384,7 @@ export function movieDetailPage(options: {
           </div>
         </div>
       </article>
+      {versionsCard(versions, { module: "movies", itemId: item.id, query, noClient })}
       <article class="card">
         {librarySectionHead("Media files", `${String(mediaFiles.length)} imported`)}
         {fileRows === ""
@@ -385,6 +398,7 @@ export function movieDetailPage(options: {
                   <thead>
                     <tr>
                       <th>Path</th>
+                      {versions.length === 0 ? undefined : <th>Version</th>}
                       <th>Quality</th>
                       <th class="table__num">Size</th>
                       <th>Imported</th>

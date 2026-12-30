@@ -4,6 +4,7 @@ import { undoRefusal } from "../../core/downloads/undo-rule";
 import type { DownloadRepository } from "../../core/downloads/types";
 import { createMediaFilesRepository } from "../../core/import/repository";
 import { createLibraryRepository } from "../../core/library/repository";
+import { createVersionsRepository } from "../../core/library/versions";
 import { moveUndoRefusal } from "../../core/library/move";
 import { createReleasesRepository } from "../../core/releases";
 import type {
@@ -51,9 +52,10 @@ export function downloadOvertaken(downloads: DownloadRepository, snapshot: UndoD
   return undoRefusal(downloads, snapshot) !== null;
 }
 
-/** Every item and episode is monitored as it was before the change. */
+/** Every item, episode and version is monitored as it was before the change. */
 function monitorRestored(db: Database, snapshot: UndoMonitorPayload): boolean {
   const library = createLibraryRepository(db);
+  const versions = createVersionsRepository(db);
   const unmonitored = db
     .query<{ total: number }, [string]>(
       "SELECT COUNT(*) AS total FROM episodes WHERE monitored = 0 AND id IN (SELECT value FROM json_each(?))",
@@ -61,7 +63,8 @@ function monitorRestored(db: Database, snapshot: UndoMonitorPayload): boolean {
     .get(JSON.stringify(snapshot.episodes ?? []));
   return (
     unmonitored?.total === 0 &&
-    [...snapshot.previous].every(([itemId, monitored]) => library.findItemById(itemId)?.monitor === monitored)
+    [...snapshot.previous].every(([itemId, monitored]) => library.findItemById(itemId)?.monitor === monitored) &&
+    [...(snapshot.versions ?? [])].every(([versionId, monitored]) => versions.byId(versionId)?.monitor === monitored)
   );
 }
 

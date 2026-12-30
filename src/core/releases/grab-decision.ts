@@ -58,10 +58,12 @@ export interface ReplacementOptions {
   readonly excludeTitles: ReadonlySet<string>;
 }
 
-/** Narrows a plan to one item, and within it to some of its episodes. */
+/** Narrows a plan to one item, and within it to some of its episodes and versions. */
 export interface PlanOptions {
   readonly itemId?: number;
   readonly episodeIds?: ReadonlySet<number>;
+  /** Null stands for the item's own version. */
+  readonly versionIds?: ReadonlySet<number | null>;
 }
 
 /** What a search is for: the whole item in its own version, unless said otherwise. */
@@ -259,8 +261,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     context: {
       readonly candidates: readonly ItemRow[];
       readonly matcher: ReleaseMatcher;
-      readonly episodeIds: ReadonlySet<number> | undefined;
-    },
+    } & Pick<PlanOptions, "episodeIds" | "versionIds">,
   ): Iterable<{ readonly item: ItemRow; readonly target: GrabTarget; readonly found: Release[] }> {
     const loaded = new Map<number, ReturnType<typeof loadItem>>();
     const groups = new Map<string, { item: ItemRow; target: GrabTarget; found: Release[] }>();
@@ -279,7 +280,10 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       if (context.episodeIds?.has(episodeId ?? 0) === false) {
         continue;
       }
-      for (const target of state.targets.filter((entry) => entry.episodeId === episodeId)) {
+      const targets = state.targets.filter(
+        (entry) => entry.episodeId === episodeId && context.versionIds?.has(entry.versionId) !== false,
+      );
+      for (const target of targets) {
         const key = [item.id, episodeId, target.versionId].join(":");
         const group = groups.get(key) ?? { item, target, found: [] };
         group.found.push(release);
@@ -345,7 +349,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
   }
 
   function plan(module: LibraryModule, found: readonly Release[], planOptions: PlanOptions = {}): GrabPlan {
-    const { itemId } = planOptions;
+    const { itemId, episodeIds, versionIds } = planOptions;
     const candidates = findMonitoredItems(library, module).filter((item) => itemId === undefined || item.id === itemId);
     const blocklisted = blocklist();
     const matcher = createReleaseMatcher({ music, books, library, releases });
@@ -376,7 +380,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       return first !== undefined;
     };
 
-    const scope = { candidates, matcher, episodeIds: planOptions.episodeIds };
+    const scope = { candidates, matcher, episodeIds, versionIds };
     for (const group of groupByTarget(module, usable, scope)) {
       const { item, target } = group;
       const { versionId } = target;

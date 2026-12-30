@@ -198,8 +198,9 @@ export interface DownloadService {
    * Remove every torrent belonging to an item from its download client.
    * With deleteFiles=true qBittorrent also deletes the torrent's files;
    * the item-delete flow calls this before unlinking library hardlinks.
+   * With a version, only the torrents of that one.
    */
-  readonly deleteForItem: (itemId: number, deleteFiles: boolean) => Promise<void>;
+  readonly deleteForItem: (itemId: number, deleteFiles: boolean, versionId?: number) => Promise<void>;
   /** Returns the downloads it removed on its own, for which nothing was searched yet. */
   readonly poll: () => Promise<readonly number[]>;
   /** Seeds and peers by lowercase torrent hash, from the clients that answer. */
@@ -992,11 +993,13 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     return found;
   }
 
-  async function deleteForItem(itemId: number, deleteFiles: boolean): Promise<void> {
+  async function deleteForItem(itemId: number, deleteFiles: boolean, versionId?: number): Promise<void> {
     await Promise.all(
       downloads
         .listDownloadsByItem(itemId)
-        .filter((download) => download.status !== "deleted")
+        .filter(
+          (download) => download.status !== "deleted" && (versionId === undefined || download.versionId === versionId),
+        )
         .map(async (download) => {
           await del(download, deleteFiles);
         }),

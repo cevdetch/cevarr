@@ -20,6 +20,8 @@ type NewVersion = Pick<ItemVersion, "itemId" | "name" | "qualityProfileId"> &
 
 export interface VersionsRepository {
   readonly add: (input: NewVersion) => ItemVersion;
+  /** Changes a version; what is absent stays as it is. */
+  readonly update: (id: number, changes: Partial<Omit<ItemVersion, "id" | "itemId">>) => void;
   readonly byId: (id: number) => ItemVersion | null;
   /** The further versions of these items, in the order they were added. */
   readonly ofItems: (itemIds: readonly number[]) => readonly ItemVersion[];
@@ -49,6 +51,11 @@ function versionOf(row: VersionRow): ItemVersion {
 }
 
 export function createVersionsRepository(db: Database): VersionsRepository {
+  function byId(id: number): ItemVersion | null {
+    const row = db.query<VersionRow, [number]>(`SELECT ${COLUMNS} FROM item_versions WHERE id = ?`).get(id);
+    return row === null ? null : versionOf(row);
+  }
+
   return {
     add({ itemId, name, qualityProfileId, mustHave = [], mustNotHave = [], monitor = true }): ItemVersion {
       const added = db
@@ -71,10 +78,19 @@ export function createVersionsRepository(db: Database): VersionsRepository {
       return versionOf(added);
     },
 
-    byId(id): ItemVersion | null {
-      const row = db.query<VersionRow, [number]>(`SELECT ${COLUMNS} FROM item_versions WHERE id = ?`).get(id);
-      return row === null ? null : versionOf(row);
+    update(id, changes): void {
+      const current = byId(id);
+      if (current === null) {
+        return;
+      }
+      const { name, qualityProfileId, mustHave, mustNotHave, monitor } = { ...current, ...changes };
+      db.query(
+        `UPDATE item_versions SET name = ?, quality_profile_id = ?, must_have = ?, must_not_have = ?, monitor = ?
+         WHERE id = ?`,
+      ).run(name, qualityProfileId, JSON.stringify(mustHave), JSON.stringify(mustNotHave), monitor ? 1 : 0, id);
     },
+
+    byId,
 
     ofItems(itemIds): readonly ItemVersion[] {
       return db

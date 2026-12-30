@@ -46,7 +46,14 @@ export type RestoreRowsResult = { readonly id: number } | { readonly refused: "t
  * Rows that go with their parent although the column may be empty. Any other
  * row with an optional reference stays and only loses the reference.
  */
-const OWNED: ReadonlySet<string> = new Set(["downloads.item_id", "history.item_id", "blocklist.item_id"]);
+const OWNED: ReadonlySet<string> = new Set([
+  "downloads.item_id",
+  "history.item_id",
+  "blocklist.item_id",
+  // Without its version, a file or download would count as one of the item's own.
+  "downloads.version_id",
+  "media_files.version_id",
+]);
 
 function readTables(db: Database): ReadonlyMap<string, Table> {
   const names = db.query<{ name: string }, []>("SELECT name FROM sqlite_schema WHERE type = 'table'").all();

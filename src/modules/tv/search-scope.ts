@@ -3,8 +3,8 @@ import type { LibraryRepository } from "../../core/library/repository";
 import { episodeWords, seasonWords } from "../../core/releases/episode-words";
 import { episodeHref, formatBytes } from "../../ui/html";
 import type { Crumb } from "../../ui/layout";
-import type { SearchScopeResolver } from "../../ui/item-pages";
 import type { SearchScope } from "../../ui/library-views";
+import type { SearchScopeResolver } from "../../ui/search-part";
 import type { EpisodeDetail, SeasonDetail, SeriesDetail } from "./service";
 import { seasonCounts } from "./views";
 

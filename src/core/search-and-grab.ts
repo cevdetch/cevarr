@@ -13,6 +13,7 @@ import type { Release } from "./indexers/types";
 import { isLibraryModule, itemPath, libraryFor } from "./libraries";
 import type { LibraryModule } from "./libraries";
 import type { ItemRow } from "./library/repository";
+import { createVersionsRepository } from "./library/versions";
 import type { ModuleContext } from "./modules";
 import { episodeSearches, seasonWords } from "./releases/episode-words";
 import { releaseGuid } from "./releases/grab-decision";
@@ -153,6 +154,8 @@ export interface Press {
   readonly item: ItemRow;
   /** Limits a series to these episodes; absent for the whole item. */
   readonly episodeIds?: ReadonlySet<number>;
+  /** Limits it to these versions, null being the item's own; absent for all of them. */
+  readonly versionIds?: ReadonlySet<number | null>;
 }
 
 export interface PressResult {
@@ -184,8 +187,15 @@ function because(reason: string): PressResult {
   return nothing("info", `Nothing wanted here: ${reason}.`);
 }
 
+/** The versions a press is for, null being the item's own. */
+function pressedVersions(db: Database, { module, item, versionIds }: Press): readonly (number | null)[] {
+  const further = libraryFor(module).keepsVersions ? createVersionsRepository(db).ofItems([item.id]) : [];
+  return [null, ...further.map(({ id }) => id)].filter((id) => versionIds?.has(id) !== false);
+}
+
 /** Why the wanted rule names nothing in the scope of a press. */
-function nothingWanted(context: SearchAndGrabDeps, { module, item, episodeIds }: Press): PressResult {
+function nothingWanted(context: SearchAndGrabDeps, press: Press): PressResult {
+  const { module, item, episodeIds } = press;
   const { noun, wantedAs } = libraryFor(module);
   const wanted = createWanted({ db: context.db, settings: context.settings });
   const [unplaced] = wantedAs === "episodes" ? wanted.seriesFiles(item.id).unplaced : [];
@@ -204,11 +214,14 @@ function nothingWanted(context: SearchAndGrabDeps, { module, item, episodeIds }:
   if (!item.monitor) {
     return because(`the ${noun} is not monitored`);
   }
-  const states = wanted.releaseStates([item.id], todayFor(context.settings));
-  const inScope: readonly (ReleaseState | undefined)[] =
+  const states = pressedVersions(context.db, press).map((versionId) =>
+    wanted.releaseStates([item.id], todayFor(context.settings), versionId),
+  );
+  const inScope: readonly (ReleaseState | undefined)[] = states.flatMap(({ items, episodes }) =>
     wantedAs === "item"
-      ? [states.items.get(item.id)]
-      : [...states.episodes].filter(([id]) => episodeIds?.has(id) !== false).map(([, state]) => state);
+      ? [items.get(item.id)]
+      : [...episodes].filter(([id]) => episodeIds?.has(id) !== false).map(([, state]) => state),
+  );
   // A missing one that is not a target is one nobody watches.
   const reasons: readonly (readonly [ReleaseState, string, string])[] = [
     ["have", "on disk", "already on disk"],
@@ -216,9 +229,9 @@ function nothingWanted(context: SearchAndGrabDeps, { module, item, episodeIds }:
     ["missing", "not monitored", "not monitored"],
     ["upcoming", wantedAs === "item" ? "not released" : "not aired", ""],
   ];
-  const releaseDate = states.releaseDates.get(item.id);
+  const releaseDate = states[0]?.releaseDates.get(item.id);
   const { media } = libraryFor(module);
-  if (media !== "audio" && states.items.get(item.id) === "upcoming") {
+  if (media !== "audio" && wantedAs === "item" && inScope.every((state) => state === "upcoming")) {
     return because(`not released until ${releaseDate ?? ""}`);
   }
   const tallies = reasons.flatMap(([state, short, alone]) => {
@@ -345,7 +358,7 @@ function fullBudget(): Budget {
 }
 
 interface Grabs {
-  readonly grabbed: readonly { readonly episodeId: number | null; readonly title: string }[];
+  readonly grabbed: readonly (Pick<GrabTarget, "episodeId" | "versionId"> & { readonly title: string })[];
   /** Why a planned release was not grabbed. */
   readonly problem: Problem | null;
   /** The rest would fail the same way. */
@@ -376,7 +389,7 @@ async function grabAll(
   module: LibraryModule,
   { planned, budget }: { readonly planned: readonly PlannedGrab[]; readonly budget: Budget },
 ): Promise<Grabs> {
-  const grabbed: { episodeId: number | null; title: string }[] = [];
+  const grabbed: Grabs["grabbed"][number][] = [];
   let problem: Grabs["problem"] = null;
   let stopped = false;
   const notTaken: { episodeId: number | null }[] = [];
@@ -391,7 +404,8 @@ async function grabAll(
       },
     });
     if (release !== null) {
-      grabbed.push({ episodeId: next.target.episodeId, title: release.title });
+      const { episodeId, versionId } = next.target;
+      grabbed.push({ episodeId, versionId, title: release.title });
     } else if (failure !== null) {
       problem = grabProblem(context, failure, next.release.title);
       if (!(failure instanceof AlreadyGrabbedError)) {
@@ -445,10 +459,14 @@ interface Run {
   readonly partly: boolean;
 }
 
-/** What a press cut short has left: all but the episodes it grabbed. */
+/** What a press cut short has left: all but the episodes, or versions, it grabbed. */
 function stillWanted(press: Press, grabs: Grabs["grabbed"]): Press {
   if (press.episodeIds === undefined) {
-    return press;
+    const { versionIds } = press;
+    const had = new Set(grabs.map(({ versionId }) => versionId));
+    return versionIds === undefined
+      ? press
+      : { ...press, versionIds: new Set([...versionIds].filter((id) => !had.has(id))) };
   }
   const taken = new Set(grabs.map(({ episodeId }) => episodeId));
   return { ...press, episodeIds: new Set([...press.episodeIds].filter((id) => !taken.has(id))) };
@@ -476,12 +494,13 @@ function unasked(
 }
 
 async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budget): Promise<Run> {
-  const { module, item, episodeIds } = press;
+  const { module, item, episodeIds, versionIds } = press;
   const { grabDecision } = context;
   await readFileLanguages(context.db, item.id);
-  const targets = grabDecision
-    .wantedTargets(item.id)
-    .filter((target) => episodeIds?.has(target.episodeId ?? 0) !== false);
+  const everything = grabDecision.wantedTargets(item.id);
+  const targets = everything.filter(
+    ({ episodeId, versionId }) => episodeIds?.has(episodeId ?? 0) !== false && versionIds?.has(versionId) !== false,
+  );
   if (targets.length === 0) {
     return {
       result: nothingWanted(context, press),
@@ -536,7 +555,11 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
       failedIndexers: searched.failedIndexers,
       truncated: searchedByTitle(targets) || queries.length > asked.length,
       // A search cut short cannot say that the item has no releases.
-      partial: episodeIds !== undefined || (short && searched.found.length === 0),
+      // What one version found does not stand for another that is wanted too.
+      partial:
+        episodeIds !== undefined ||
+        everything.some(({ versionId }) => versionIds?.has(versionId) === false) ||
+        (short && searched.found.length === 0),
     });
   };
   if (searched.found.length === 0) {
@@ -553,7 +576,7 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
     };
   }
   markSeen(context, searched.found);
-  const plan = grabDecision.plan(module, searched.found, { itemId: item.id, episodeIds });
+  const plan = grabDecision.plan(module, searched.found, { itemId: item.id, episodeIds, versionIds });
   const allowed = budget.grabs;
   const { grabbed, problem, stopped, notTaken } = await grabAll(context, module, {
     planned: plan.grabs,
@@ -648,7 +671,7 @@ export interface SelectionResult extends Problem {
 
 /** The selected rows a press stands for. */
 function selectedCount(presses: readonly Press[]): number {
-  return presses.reduce((sum, press) => sum + (press.episodeIds?.size ?? 1), 0);
+  return presses.reduce((sum, press) => sum + (press.episodeIds?.size ?? press.versionIds?.size ?? 1), 0);
 }
 
 interface Tally {

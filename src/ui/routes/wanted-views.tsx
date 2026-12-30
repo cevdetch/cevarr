@@ -16,6 +16,7 @@ import {
   manualSearchHref,
   UNDO_NOTE,
 } from "../html";
+import { OWN_VERSION } from "../search-part";
 import { episodeSearchText, lastSearchText } from "../search-outcome";
 
 export const WANTED_PAGE_SIZE = 25;
@@ -67,8 +68,12 @@ function wantedHref({ kind, query, sort, offset }: WantedView): string {
   return search === "" ? "/wanted" : `/wanted?${search}`;
 }
 
-export function entryName({ title, episode }: WantedEntry): string {
+function placeName({ title, episode }: WantedEntry): string {
   return episode === null ? title : `${title} ${episodeCode(episode.seasonNumber, episode.episodeNumber)}`;
+}
+
+export function entryName(entry: WantedEntry): string {
+  return entry.version === null ? placeName(entry) : `${placeName(entry)} (${entry.version.name})`;
 }
 
 /** The episode under the name of its series, which screen readers still hear. */
@@ -83,12 +88,14 @@ function shortName({ title, episode }: WantedEntry): string {
       );
 }
 
-function rowId({ itemId, episode }: WantedEntry): string {
-  return episode === null ? `wanted-${String(itemId)}` : `wanted-${String(itemId)}-${String(episode.id)}`;
+function rowId({ itemId, episode, version }: WantedEntry): string {
+  const id = episode === null ? `wanted-${String(itemId)}` : `wanted-${String(itemId)}-${String(episode.id)}`;
+  return version === null ? id : `${id}-v${String(version.id)}`;
 }
 
-export function entryKey({ itemId, episode }: WantedEntry): string {
-  return episode === null ? `item:${String(itemId)}` : `episode:${String(episode.id)}`;
+export function entryKey({ itemId, episode, version }: WantedEntry): string {
+  const key = episode === null ? `item:${String(itemId)}` : `episode:${String(episode.id)}`;
+  return version === null ? key : `${key}:${String(version.id)}`;
 }
 
 function searchCell(
@@ -119,10 +126,15 @@ interface RowOptions {
 /** The anchor is the row to come back to: one that is searched for may leave the list. */
 function row(entry: WantedEntry, anchor: string, options: RowOptions): string {
   const { grouped, searches, timeZone, here, selected, noClient } = options;
-  const { itemId, module, episode } = entry;
+  const { itemId, module, episode, version } = entry;
   const itemHref = itemPath(module, itemId);
   const href = episode === null ? itemHref : episodeHref(itemHref, episode.seasonId, episode.id);
-  const search = manualSearchHref(itemHref, entry.query, episode === null ? undefined : ["episode", episode.id]);
+  const search = manualSearchHref(
+    itemHref,
+    entry.query,
+    episode === null ? undefined : ["episode", episode.id],
+    version === null ? undefined : ["version", version.id],
+  );
   const manual = `${search}&${new URLSearchParams({ return: `${here}#${anchor}` }).toString()}`;
   const name = entryName(entry);
   return asString(
@@ -141,7 +153,8 @@ function row(entry: WantedEntry, anchor: string, options: RowOptions): string {
         </label>
       </td>
       <td class="table__title" role="cell">
-        <a href={href}>{grouped ? shortName(entry) : escapeHtml(name)}</a>
+        <a href={href}>{grouped ? shortName(entry) : escapeHtml(placeName(entry))}</a>
+        {version === null ? undefined : <span class="table__sub">Version: {escapeHtml(version.name)}</span>}
         {episode === null || episode.title === "" ? undefined : (
           <span class="table__sub">{escapeHtml(episode.title)}</span>
         )}
@@ -156,6 +169,9 @@ function row(entry: WantedEntry, anchor: string, options: RowOptions): string {
       <td class="table__actions" role="cell">
         <form method="post" action={`${itemHref}/auto-search`}>
           {episode === null ? undefined : <input type="hidden" name="episode" value={String(episode.id)} />}
+          {libraryFor(module).keepsVersions ? (
+            <input type="hidden" name="version" value={version === null ? OWN_VERSION : String(version.id)} />
+          ) : undefined}
           <input type="hidden" name="return" value={escapeHtml(`${here}#${anchor}`)} />
           <button
             type="submit"

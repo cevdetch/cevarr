@@ -28,6 +28,15 @@ export interface UndoItemPayload {
   readonly removed: RemovedRows;
 }
 
+/** A further version of a title that had neither files nor downloads. */
+export interface UndoVersionPayload {
+  readonly kind: "version";
+  readonly module: LibraryModule;
+  /** The title with the name of the version. */
+  readonly title: string;
+  readonly removed: RemovedRows;
+}
+
 export interface UndoIndexerPayload {
   readonly kind: "indexer";
   readonly name: string;
@@ -64,6 +73,8 @@ export interface UndoMonitorPayload {
   readonly previous: ReadonlyMap<number, boolean>;
   /** Episodes that were monitored. */
   readonly episodes?: readonly number[];
+  /** Further version id => previous monitor state. */
+  readonly versions?: ReadonlyMap<number, boolean>;
   /** Where to return to, when not the library. */
   readonly backHref?: string;
 }
@@ -134,6 +145,7 @@ export interface UndoMovePayload {
 
 export type UndoSnapshot =
   | UndoItemPayload
+  | UndoVersionPayload
   | UndoIndexerPayload
   | UndoDownloadClientPayload
   | UndoQualityProfilePayload
@@ -213,19 +225,26 @@ export interface UndoListingEntry {
   readonly remainingMs: number;
 }
 
+function blocklistTitle(entries: readonly { readonly releaseTitle: string }[]): string {
+  const [first] = entries;
+  return first !== undefined && entries.length === 1 ? first.releaseTitle : `${entries.length} blocked releases`;
+}
+
 function snapshotTitle(snapshot: UndoSnapshot): string {
   switch (snapshot.kind) {
-    case "item": {
+    case "item":
+    case "version":
+    case "fileLink":
+    case "move": {
       return snapshot.title;
     }
-    case "indexer": {
+    case "indexer":
+    case "enabled":
+    case "qualityProfile": {
       return snapshot.name;
     }
     case "downloadClient": {
       return snapshot.client.name;
-    }
-    case "qualityProfile": {
-      return snapshot.name;
     }
     case "customFormat": {
       return snapshot.format.name;
@@ -237,21 +256,10 @@ function snapshotTitle(snapshot: UndoSnapshot): string {
       return `${snapshot.module} monitoring`;
     }
     case "blocklist": {
-      if (snapshot.entries.length === 1) {
-        const [first] = snapshot.entries;
-        return first === undefined ? "Blocked release" : first.releaseTitle;
-      }
-      return `${snapshot.entries.length} blocked releases`;
+      return blocklistTitle(snapshot.entries);
     }
     case "download": {
       return snapshot.releaseTitle;
-    }
-    case "fileLink":
-    case "move": {
-      return snapshot.title;
-    }
-    case "enabled": {
-      return snapshot.name;
     }
     default: {
       return "Unknown";
