@@ -177,7 +177,7 @@ describe("matching by absolute number", () => {
       release(`[Group] ${name} [1080p]`),
     );
 
-    const ranked = decision.rank(id, found, { field: "episode", id: episodes[2] ?? 0 });
+    const ranked = decision.rank(id, found, { part: { field: "episode", id: episodes[2] ?? 0 } });
     const reasons = Object.fromEntries(ranked.map((entry) => [entry.release.title, entry.reason]));
 
     expect(reasons["[Group] Frieren - 03 [1080p]"]).toBeNull();

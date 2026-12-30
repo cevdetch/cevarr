@@ -23,6 +23,7 @@ export async function grabIfStillWanted(context: GrabContext, planned: PlannedGr
     .some(
       (entry) =>
         entry.episodeId === target.episodeId &&
+        entry.versionId === target.versionId &&
         entry.upgradeFrom === target.upgradeFrom &&
         entry.languageFrom === target.languageFrom,
     );
@@ -37,6 +38,7 @@ export async function grabIfStillWanted(context: GrabContext, planned: PlannedGr
       link: release.link ?? "",
       indexerId,
       ...(target.episodeId === null ? {} : { episodeId: target.episodeId }),
+      versionId: target.versionId,
       automatic: true,
     });
     return release;

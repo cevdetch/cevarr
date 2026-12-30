@@ -114,7 +114,7 @@ describe("what a file of an import is taken to be", () => {
           };
           const qualityIndex = findQuality(profile, qualityOf(parseRelease(release)) ?? never());
           const upgradeFrom = findQuality(profile, qualityOf(parseRelease(onDisk.releaseTitle)) ?? never());
-          const target = { itemId: 1, episodeId: null, upgradeFrom, languageFrom: null };
+          const target = { itemId: 1, episodeId: null, versionId: null, upgradeFrom, languageFrom: null };
           if (!improves({ qualityIndex, audio: null }, target, profile)) {
             continue;
           }
@@ -200,7 +200,7 @@ describe("files whose audio cannot be judged", () => {
     const current = [{ ...remux, language: "en" }];
     const turkish = { ...arriving("Film.2020.TURKISH.720p.WEB-DL-GRP"), language: null };
     const upgrade = { qualityIndex: -1, audio: { best: 0, proven: 0 } };
-    const target = { itemId: 1, episodeId: null, upgradeFrom: 0, languageFrom: 2 };
+    const target = { itemId: 1, episodeId: null, versionId: null, upgradeFrom: 0, languageFrom: 2 };
 
     expect(improves(upgrade, target, profile)).toBe(true);
     expect(loses([turkish], current, profile)).toBe(false);

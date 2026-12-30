@@ -15,11 +15,12 @@ export interface FindNextReleaseOptions {
   readonly grabDecision: GrabDecision;
   readonly item: ItemRow;
   readonly currentTitle: string;
+  readonly versionId: number | null;
   readonly excludeTitles: ReadonlySet<string>;
 }
 
 export async function findNextRelease(options: FindNextReleaseOptions): Promise<NextRelease | null> {
-  const { indexers, grabDecision, item, currentTitle, excludeTitles } = options;
+  const { indexers, grabDecision, item, currentTitle, versionId, excludeTitles } = options;
   if (!isLibraryModule(item.module)) {
     return null;
   }
@@ -35,6 +36,7 @@ export async function findNextRelease(options: FindNextReleaseOptions): Promise<
   );
   const best = grabDecision.replacement(item.id, {
     currentTitle,
+    versionId,
     releases: found.flat(),
     excludeTitles,
   });

@@ -68,7 +68,7 @@ function searchWords(item: ItemName, episode: EpisodePlace | null): string {
 export function wantedEntries(
   { db, settings }: { readonly db: Database; readonly settings: SettingsService },
   modules: readonly LibraryModule[],
-  targets: readonly MissingTarget[] = createWanted({ db, settings }).missing(),
+  targets: readonly Pick<MissingTarget, "itemId" | "episodeId">[] = createWanted({ db, settings }).missing(),
 ): readonly WantedEntry[] {
   const itemIds = JSON.stringify(targets.map((target) => target.itemId));
   const episodeIds = JSON.stringify(targets.flatMap(({ episodeId }) => episodeId ?? []));

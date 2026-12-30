@@ -14,6 +14,7 @@ import type { LibraryRepository } from "../library/repository";
 import type { ReleasesRepository } from "../releases/repository";
 import type { GrabDecision } from "../releases/grab-decision";
 import { hasOtherDownloadInFlight } from "../releases/wanted";
+import type { MissingTarget } from "../releases/wanted";
 import { createClientHealth } from "./client-health";
 import type { SilentClient } from "./client-health";
 import { badReleaseReason, createStallClock, stalledReason } from "./stall-clock";
@@ -85,7 +86,9 @@ const RETRY_GONE: Readonly<Record<RetryMiss, RetryResult>> = {
 
 /**
  * Whether a release is already in the queue or in the library, by its torrent or
- * its name. One whose files were deleted since is neither.
+ * its name. One whose files were deleted since is neither. Another version of the
+ * item cannot take it as well: the client has a torrent only once, and the same
+ * files a second time would add nothing.
  */
 export function isAlreadyGrabbed(
   downloads: Pick<DownloadRepository, "findDownloadByClientId" | "listDownloadsByItem" | "lostImports">,
@@ -168,6 +171,8 @@ export interface DownloadService {
     readonly link: string;
     readonly indexerId?: number | null;
     readonly episodeId?: number | null;
+    /** The version of the item it is for; the item's own without one. */
+    readonly versionId?: number | null;
     /** Set by automatic searches, which never grab a target another grab holds. */
     readonly automatic?: boolean;
     /** The reason the profile turned the release down, when it is grabbed anyway. */
@@ -368,7 +373,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   }
 
   async function send(input: Parameters<DownloadService["grab"]>[0]): Promise<void> {
-    const { itemId, releaseTitle, link, indexerId = null, episodeId = null, against } = input;
+    const { itemId, releaseTitle, link, indexerId = null, episodeId = null, versionId = null, against } = input;
     const replaceBetter = input.replaceBetter === true;
     const item = library.findItemById(itemId);
     if (item === null || !isLibraryModule(item.module)) {
@@ -435,6 +440,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       size: 0,
       savePath: "",
       replaceBetter,
+      versionId,
     });
 
     downloads.createHistory({
@@ -479,7 +485,13 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       throw new AlreadyGrabbedError();
     }
     // The next poll finds the torrent finished and imports it.
-    downloads.updateDownload(lost.id, { status: "grabbed", error: "", completedAt: null, importedAt: null });
+    downloads.updateDownload(lost.id, {
+      status: "grabbed",
+      error: "",
+      completedAt: null,
+      importedAt: null,
+      versionId: input.versionId ?? null,
+    });
     downloads.createHistory({
       itemId: lost.itemId,
       episodeId: lost.episodeId,
@@ -491,18 +503,20 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   }
 
   /** Grabs under way. */
-  const reserved = new Set<{ readonly itemId: number; readonly episodeId: number | null }>();
+  const reserved = new Set<MissingTarget>();
 
-  function isReserved(itemId: number, episodeId: number | null): boolean {
-    return [...reserved].some((held) => held.itemId === itemId && sharesTarget(held.episodeId, episodeId));
+  function isReserved({ itemId, episodeId, versionId }: MissingTarget): boolean {
+    return [...reserved].some(
+      (held) => held.itemId === itemId && held.versionId === versionId && sharesTarget(held.episodeId, episodeId),
+    );
   }
 
   async function grab(input: Parameters<DownloadService["grab"]>[0]): Promise<void> {
-    const { itemId, episodeId = null } = input;
-    if (input.automatic === true && isReserved(itemId, episodeId)) {
+    const { itemId, episodeId = null, versionId = null } = input;
+    const entry = { itemId, episodeId, versionId };
+    if (input.automatic === true && isReserved(entry)) {
       throw new GrabReservedError();
     }
-    const entry = { itemId, episodeId };
     reserved.add(entry);
     try {
       if (!(await importAgain(input))) {
@@ -524,7 +538,8 @@ export function createDownloadService(options: DownloadServiceOptions): Download
       if (downloads.findDownload(downloadId)?.status !== download.status) {
         return failedRetry("changed", "it was changed while the search was running.");
       }
-      return (download.itemId !== null && isReserved(download.itemId, download.episodeId ?? null)) ||
+      const { itemId: ofItem, episodeId, versionId } = download;
+      return (ofItem !== null && isReserved({ itemId: ofItem, episodeId, versionId })) ||
         hasOtherDownloadInFlight({ library, downloads }, download)
         ? { grabbed: false, releaseTitle: null, reason: RETRY_REFUSED_REASON }
         : null;
@@ -595,6 +610,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         grabDecision,
         item,
         currentTitle: download.releaseTitle,
+        versionId: download.versionId,
         excludeTitles: activeTitles,
       });
     } catch (error) {
@@ -621,6 +637,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         link: next.link,
         indexerId: next.indexerId,
         episodeId: download.episodeId,
+        versionId: download.versionId,
       });
     } catch (error) {
       logger.error("retry grab failed", {

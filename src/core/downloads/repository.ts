@@ -410,28 +410,16 @@ export function createDownloadRepository(db: Database): DownloadRepository {
            WHERE d.item_id = ? AND d.status = 'imported'
              AND NOT EXISTS (SELECT 1 FROM media_files WHERE source_download_id = d.id)
              AND CASE WHEN d.episode_id IS NULL
-               THEN NOT EXISTS (SELECT 1 FROM media_files WHERE item_id = d.item_id)
-               ELSE NOT EXISTS (SELECT 1 FROM episode_files WHERE episode_id = d.episode_id)
+               THEN NOT EXISTS (SELECT 1 FROM media_files WHERE item_id = d.item_id AND version_id IS d.version_id)
+               ELSE NOT EXISTS (SELECT 1 FROM episode_files ef JOIN media_files mf ON mf.id = ef.media_file_id
+                               WHERE ef.episode_id = d.episode_id AND mf.version_id IS d.version_id)
              END`,
         )
         .all(itemId);
       return new Set(rows.map((row) => row.id));
     },
 
-    updateDownload(
-      id: number,
-      input: {
-        readonly status?: string;
-        readonly progress?: number;
-        readonly size?: number;
-        readonly error?: string;
-        readonly attempts?: number;
-        readonly completedAt?: string | null;
-        readonly importedAt?: string | null;
-        readonly savePath?: string;
-        readonly clientId?: string;
-      },
-    ): DownloadRow | null {
+    updateDownload(id: number, input: Parameters<DownloadRepository["updateDownload"]>[1]): DownloadRow | null {
       const existing = this.findDownload(id);
       if (existing === null) {
         return null;
@@ -478,6 +466,10 @@ export function createDownloadRepository(db: Database): DownloadRepository {
       if (input.clientId !== undefined) {
         fields.push("client_id = ?");
         values.push(input.clientId);
+      }
+      if (input.versionId !== undefined) {
+        fields.push("version_id = ?");
+        values.push(input.versionId);
       }
 
       if (fields.length > 0) {

@@ -6,6 +6,7 @@ import type { JobHandlerDeps } from "./modules";
 import type { Release } from "./indexers/types";
 import { findMonitoredItems } from "./library/repository";
 import { releaseGuid } from "./releases/grab-decision";
+import { asksForLanguages } from "./releases/version-choice";
 import { grabPlanned, markSeen, searchAll, searchedByTitle, wantedQueries } from "./search-and-grab";
 import { recordSearch } from "./search-outcomes";
 
@@ -77,7 +78,7 @@ async function backlogSearch(
   module: LibraryModule,
   cursor: { lastItemId: number },
 ): Promise<Record<string, unknown>> {
-  const { db, library, releases, grabDecision } = context;
+  const { db, library, grabDecision } = context;
   let itemsSearched = 0;
   let releasesFound = 0;
   let grabbed = 0;
@@ -92,7 +93,7 @@ async function backlogSearch(
     if (itemsSearched >= BACKLOG_ITEM_LIMIT || grabbed >= BACKLOG_GRAB_LIMIT) {
       break;
     }
-    if ((releases.findItemQualityProfile(item.id)?.languages.length ?? 0) > 0) {
+    if (asksForLanguages(db, { id: item.id, module })) {
       await readFileLanguages(db, item.id);
     }
     const targets = grabDecision.wantedTargets(item.id);

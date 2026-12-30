@@ -777,14 +777,14 @@ describe("grab decision: translated titles", () => {
 });
 
 function refused(
-  { h, part }: { readonly h: Harness; readonly part?: Parameters<GrabDecision["rank"]>[2] },
+  { h, part }: { readonly h: Harness; readonly part?: NonNullable<Parameters<GrabDecision["rank"]>[2]>["part"] },
   itemId: number,
   names: readonly string[],
 ): string[] {
   const ranked = h.decision.rank(
     itemId,
     names.map((name) => release(name)),
-    part,
+    { part },
   );
   return names.filter((name) => ranked.find((entry) => entry.release.title === name)?.refusal === "otherItem");
 }
@@ -1044,9 +1044,9 @@ describe("grab decision: below the cutoff with nothing on disk", () => {
     const span = "The.Show.S02-S03.720p.WEB-DL";
     const unknown = "The.Show.Complete.720p.WEB-DL";
     const found = [held, lacking, partly, complete, span, unknown].map((name) => release(name));
-    const accepted = (part?: Parameters<GrabDecision["rank"]>[2]): string[] =>
+    const accepted = (part?: NonNullable<Parameters<GrabDecision["rank"]>[2]>["part"]): string[] =>
       h.decision
-        .rank(id, found, part)
+        .rank(id, found, { part })
         .flatMap((entry) => (entry.accepted ? [entry.release.title] : []))
         .toSorted();
 

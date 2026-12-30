@@ -470,7 +470,7 @@ describe("unmonitoring selected rows", () => {
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/wanted?sort=title");
     expect(flashOf(response)).toContain("Unmonitored 1 wanted item and 1 wanted episode.");
-    expect(wanted.missing("tv")).toEqual([{ itemId: show, episodeId: second }]);
+    expect(wanted.missing("tv")).toEqual([{ itemId: show, episodeId: second, versionId: null }]);
     expect(wanted.missing("movies")).toHaveLength(1);
     expect(app.library.findItemById(show)?.monitor).toBe(true);
 

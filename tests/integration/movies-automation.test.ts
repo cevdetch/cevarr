@@ -39,6 +39,7 @@ interface GrabCall {
   readonly indexerId?: number | null;
   readonly episodeId?: number | null;
   readonly automatic?: boolean;
+  readonly versionId?: number | null;
 }
 
 interface Harness {
@@ -289,6 +290,7 @@ describe("movie auto-search", () => {
         releaseTitle: release.title,
         link: release.link,
         indexerId: harness.indexerId,
+        versionId: null,
         automatic: true,
       },
     ]);

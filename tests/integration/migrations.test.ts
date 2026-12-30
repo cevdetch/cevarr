@@ -97,14 +97,15 @@ describe("runMigrations", () => {
       "core:40:member_notifications",
       "core:41:jellyfin_members",
       "core:42:item_versions",
+      "core:43:version_choice",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(42);
+    expect(firstRun).toHaveLength(43);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(42);
+    expect(migrationCount(db)).toBe(43);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);

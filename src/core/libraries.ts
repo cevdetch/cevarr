@@ -38,6 +38,8 @@ export interface LibraryDefinition {
   /** "text" is read, "speech" is a read-aloud book; "audio" is music. */
   readonly media: "video" | "audio" | "text" | "speech";
   readonly wantedAs: WantedAs;
+  /** A title can have further versions, such as one in 4K beside its own. */
+  readonly keepsVersions: boolean;
   /** Releases may number episodes straight through, seasons aside. */
   readonly absoluteNumbers: boolean;
   /** Releases may go by the original title in Latin letters, whatever the profile asks for. */
@@ -68,6 +70,7 @@ const movies: LibraryDefinition = Object.freeze({
   qualityLabels: { resolution: "Resolution", source: "Source" },
   media: "video",
   wantedAs: "item",
+  keepsVersions: true,
   absoluteNumbers: false,
   originalTitles: false,
   // 5070: animated films are often filed under anime, which is a kind of TV.
@@ -110,6 +113,7 @@ const tv: LibraryDefinition = Object.freeze({
   qualityLabels: { resolution: "Resolution", source: "Source" },
   media: "video",
   wantedAs: "episodes",
+  keepsVersions: false,
   absoluteNumbers: false,
   originalTitles: false,
   searchCategories: ["5000", "8000"],
@@ -147,6 +151,7 @@ const anime: LibraryDefinition = Object.freeze({
   qualityLabels: { resolution: "Resolution", source: "Source" },
   media: "video",
   wantedAs: "episodes",
+  keepsVersions: false,
   absoluteNumbers: true,
   originalTitles: true,
   searchCategories: ["5070", "8000"],
@@ -187,6 +192,7 @@ const music: LibraryDefinition = Object.freeze({
   qualityLabels: { resolution: "Format", source: "Grade" },
   media: "audio",
   wantedAs: "item",
+  keepsVersions: false,
   absoluteNumbers: false,
   originalTitles: false,
   searchCategories: ["3000", "8000"],
@@ -224,6 +230,7 @@ const ebooks: LibraryDefinition = Object.freeze({
   qualityLabels: { resolution: "Format", source: "Kind" },
   media: "text",
   wantedAs: "item",
+  keepsVersions: false,
   absoluteNumbers: false,
   originalTitles: false,
   // Indexers file ebooks and audiobooks under one another's categories.
@@ -263,6 +270,7 @@ const audiobooks: LibraryDefinition = Object.freeze({
   qualityLabels: { resolution: "Format", source: "Kind" },
   media: "speech",
   wantedAs: "item",
+  keepsVersions: false,
   absoluteNumbers: false,
   originalTitles: false,
   // Indexers file ebooks and audiobooks under one another's categories.

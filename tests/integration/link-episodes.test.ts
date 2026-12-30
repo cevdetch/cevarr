@@ -312,7 +312,7 @@ describe("changing the episodes of a file", () => {
     expect(app.linked(app.one)).toEqual([app.pilot]);
     expect(app.byHand(app.one)).toBe(true);
     const wanted = createWanted({ db: app.db, settings: app.settings });
-    expect(wanted.missing("tv")).toEqual([{ itemId: app.show, episodeId: app.second }]);
+    expect(wanted.missing("tv")).toEqual([{ itemId: app.show, episodeId: app.second, versionId: null }]);
     expect(wanted.seriesFiles(app.show).episodes.has(app.second)).toBe(false);
   });
 
@@ -501,7 +501,7 @@ describe("saving the link", () => {
 
     await app.save([app.pilot]);
 
-    expect(wanted.missing("tv")).toEqual([{ itemId: app.show, episodeId: app.second }]);
+    expect(wanted.missing("tv")).toEqual([{ itemId: app.show, episodeId: app.second, versionId: null }]);
     expect(wanted.seriesFiles(app.show).episodes.get(app.pilot)).toEqual([app.file]);
     const { html } = await app.get(`/tv/${String(app.show)}`);
     expect(html).not.toContain("to episodes");

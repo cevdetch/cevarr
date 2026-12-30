@@ -106,7 +106,7 @@ describe("ebook import", () => {
     await t.importOf({ "b.epub": epub(OWN) });
 
     expect(t.onDisk()).toEqual([`${FOLDER}/${TITLE}.epub`, `${FOLDER}/metadata.opf`]);
-    expect(betterFileOnDisk(t, t.item, "Sabahattin Ali Kürk Mantolu Madonna PDF")).not.toBeNull();
+    expect(betterFileOnDisk(t, t.item, { title: "Sabahattin Ali Kürk Mantolu Madonna PDF" })).not.toBeNull();
     await expect(t.importOf({ "c.pdf": pdf() })).rejects.toBeInstanceOf(BetterFilesError);
     expect(t.onDisk()).toEqual([`${FOLDER}/${TITLE}.epub`, `${FOLDER}/metadata.opf`]);
     await t.importOf({ "d.pdf": pdf() }, { replaceBetter: true });
