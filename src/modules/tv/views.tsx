@@ -550,7 +550,9 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
           ),
         )}
         {search === undefined ? undefined : episodeSearchNote(search, series.timezone)}
-        {missing && search === undefined ? <span class="table__sub">Not searched on its own yet</span> : undefined}
+        {missing && search === undefined ? (
+          <span class="table__sub wide-only">Not searched on its own yet</span>
+        ) : undefined}
       </td>
       <td class={files === "" ? "episodes__files episodes__files--none" : "episodes__files"}>
         {files === "" ? "—" : files}

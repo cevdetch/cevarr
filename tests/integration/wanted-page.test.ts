@@ -89,7 +89,7 @@ describe("the wanted page", () => {
     expect(html).toContain(`href="/tv/${String(show)}?season=${String(season)}#episode-${String(pilot)}"`);
     expect(html).toContain(`href="/movies/${String(film)}"`);
     expect(html).toContain("4 Mar 2022");
-    expect(html).toContain("No search recorded yet.");
+    expect(html).toMatch(/<td class="table__long wide-only"[^>]*>\s*No search recorded yet\./u);
   });
 
   test("sorts by title", async () => {

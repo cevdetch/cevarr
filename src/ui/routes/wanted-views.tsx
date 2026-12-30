@@ -137,6 +137,8 @@ function row(entry: WantedEntry, anchor: string, options: RowOptions): string {
   );
   const manual = `${search}&${new URLSearchParams({ return: `${here}#${anchor}` }).toString()}`;
   const name = entryName(entry);
+  const searched = searchCell(entry, searches, timeZone);
+  const never = searched === lastSearchText(null, timeZone);
   return asString(
     <tr id={rowId(entry)} class={grouped ? "table__grouped" : undefined} role="row">
       <td class="table__num" role="cell">
@@ -163,8 +165,8 @@ function row(entry: WantedEntry, anchor: string, options: RowOptions): string {
       <td class="table__mono" role="cell">
         {escapeHtml(formatDate(entry.date))}
       </td>
-      <td class="table__long" role="cell">
-        {escapeHtml(searchCell(entry, searches, timeZone))}
+      <td class={cx("table__long", never && "wide-only")} role="cell">
+        {escapeHtml(searched)}
       </td>
       <td class="table__actions" role="cell">
         <form method="post" action={`${itemHref}/auto-search`}>
