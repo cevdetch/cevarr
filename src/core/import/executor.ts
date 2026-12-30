@@ -1,4 +1,6 @@
+import { lstatSync } from "node:fs";
 import { libraryFor } from "../libraries";
+import type { Logger } from "../logging";
 import type { LibraryModule } from "../libraries";
 import type { Database } from "bun:sqlite";
 import type { ItemRow, LibraryRepository } from "../library/repository";
@@ -11,6 +13,9 @@ import { createMediaFilesRepository } from "./repository";
 import type { MediaFilesRepository } from "./repository";
 import { isPresent, replaceRule } from "./replaceable";
 import type { ReplaceRule } from "./replaceable";
+import type { RecycleBatch } from "../library/recycle";
+import { removeRows } from "../removed-rows";
+import type { RemovedRows } from "../removed-rows";
 
 /**
  * Minimal filesystem interface used by the import executor. In production it
@@ -188,11 +193,13 @@ function placeStaged(fs: ImportFs, file: StagedFile): void {
 }
 
 /** Puts every file in place, or takes back the ones that had nothing to replace. */
-function placeAll(fs: ImportFs, files: readonly StagedFile[]): void {
+function placeAll(fs: ImportFs, files: readonly StagedFile[], beforeReplacing: (file: StagedFile) => void): void {
   const added: StagedFile[] = [];
   try {
     for (const file of files) {
-      if (!isPresent(fs, file.destinationPath)) {
+      if (isPresent(fs, file.destinationPath)) {
+        beforeReplacing(file);
+      } else {
         added.push(file);
       }
       placeStaged(fs, file);
@@ -209,6 +216,12 @@ function placeAll(fs: ImportFs, files: readonly StagedFile[]): void {
   }
 }
 
+function isSameFile(a: string, b: string): boolean {
+  const left = lstatSync(a, { throwIfNoEntry: false });
+  const right = lstatSync(b, { throwIfNoEntry: false });
+  return left !== undefined && left.dev === right?.dev && left.ino === right.ino;
+}
+
 /** Nothing is awaited from the plan's last look to the placed files. */
 function placePlan(
   fs: ImportFs,
@@ -217,12 +230,20 @@ function placePlan(
     sidecars,
     staged,
     owner,
+    recycle,
   }: {
     readonly sidecars: readonly StagedFile[];
     readonly staged: readonly StagedFile[];
     readonly owner: Owner;
+    readonly recycle: RecycleBatch | null;
   },
 ): void {
+  /** What is written over is kept, unless it is the same file under another name. */
+  const beforeReplacing = ({ sourcePath, destinationPath, tempPath }: StagedFile): void => {
+    if (!sidecars.some((file) => file.tempPath === tempPath) && !isSameFile(tempPath ?? sourcePath, destinationPath)) {
+      recycle?.keep(destinationPath);
+    }
+  };
   const kept = plan.recheck?.() ?? new Set<string>();
   discardStaged(
     fs,
@@ -231,7 +252,7 @@ function placePlan(
   const placing = [...sidecars.filter((file) => !kept.has(file.destinationPath)), ...staged];
   const { journal } = plan;
   if (journal === undefined) {
-    placeAll(fs, placing);
+    placeAll(fs, placing, beforeReplacing);
     return;
   }
   noteStaged(
@@ -240,7 +261,7 @@ function placePlan(
     placing.flatMap(({ tempPath, destinationPath }) => (tempPath === null ? [] : [{ tempPath, destinationPath }])),
   );
   try {
-    placeAll(fs, placing);
+    placeAll(fs, placing, beforeReplacing);
   } catch (error) {
     pruneJournal(journal);
     throw error;
@@ -265,6 +286,9 @@ export interface ExecutePlanOptions {
   readonly leftOut?: number;
   /** Where the files of the download are, and so where those left out stay. */
   readonly sourcePath: string;
+  /** Where the files it replaces go; null deletes them. */
+  readonly recycle: RecycleBatch | null;
+  readonly logger?: Logger | undefined;
 }
 
 export interface ExecutePlanResult {
@@ -324,12 +348,54 @@ function assertStillWanted(options: ExecutePlanOptions): void {
   }
 }
 
+/** Takes the files that made way off the disk, or to the recycle folder. */
+function removeSuperseded(paths: readonly string[], { fs, recycle, logger }: ExecutePlanOptions): void {
+  for (const path of paths) {
+    try {
+      if (recycle === null) {
+        fs.unlink(path);
+      } else {
+        recycle.take(path);
+      }
+    } catch (error) {
+      // Missing already, or it cannot be moved and stays where it is.
+      logger?.warn("replaced file not removed", { path, error });
+    }
+  }
+  recycle?.finish();
+}
+
+/** Removes the rows of the files that made way, keeping them with the files. */
+function removeReplaced(replaced: readonly MediaFileRow[], options: ExecutePlanOptions): void {
+  const { db, recycle } = options;
+  if (recycle === null) {
+    const mediaFiles = createMediaFilesRepository(db);
+    for (const file of replaced) {
+      mediaFiles.deleteMediaFile(file.id);
+    }
+    return;
+  }
+  const removed = replaced.map((file): RemovedRows | null => removeRows(db, "media_files", file.id));
+  recycle.note(removed.filter((rows) => rows !== null));
+}
+
+/** Rows that were not stored leave the earlier files as they were. */
+function orPutBack<Result>(recycle: RecycleBatch | null, store: () => Result): Result {
+  try {
+    return store();
+  } catch (error) {
+    recycle?.putBack();
+    throw error;
+  }
+}
+
 /**
  * Everything slow happens on temporary names first. From the last check to
  * the committed rows nothing else runs, so the library never shows half an import.
  */
 export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptions): Promise<ExecutePlanResult> {
   const { fs, db, downloads, library, item, module, mode, downloadId, versionId, releaseTitle, episodeId } = options;
+  const { recycle } = options;
   const mediaFiles = createMediaFilesRepository(db);
   const rule = replaceRule({
     itemId: item.id,
@@ -356,8 +422,9 @@ export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptio
     });
     assertStillWanted(options);
     assertDestinationsFree(plan, item.id, { mediaFiles, rule });
-    placePlan(fs, plan, { sidecars, staged, owner });
+    placePlan(fs, plan, { sidecars, staged, owner, recycle });
   } catch (error) {
+    recycle?.putBack();
     discardStaged(fs, [...sidecars, ...staged]);
     plan.discard?.();
     throw error;
@@ -380,11 +447,9 @@ export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptio
 
   const correctedCount = plan.placements.filter((file) => file.correct !== undefined).length;
 
-  const { createdMediaFiles, superseded } = db.transaction(() => {
+  const store = db.transaction(() => {
     const replaced = mediaFiles.findMediaFilesByItem(item.id).filter((file) => isSuperseded(file));
-    for (const file of replaced) {
-      mediaFiles.deleteMediaFile(file.id);
-    }
+    removeReplaced(replaced, options);
 
     const fileIds = new Map<Placement, number>();
     const created = plan.placements.map((placement) => {
@@ -436,7 +501,8 @@ export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptio
       });
     }
     return { createdMediaFiles: created, superseded: replaced };
-  })();
+  });
+  const { createdMediaFiles, superseded } = orPutBack(recycle, store);
 
   // The rows say now whose the files are.
   if (plan.journal !== undefined) {
@@ -452,13 +518,7 @@ export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptio
 
   // Old versions leave the disk last, once the new rows are committed.
   const removedPaths = superseded.map((file) => file.path).filter((path) => !placedPaths.has(path));
-  for (const path of removedPaths) {
-    try {
-      fs.unlink(path);
-    } catch {
-      // Already missing.
-    }
-  }
+  removeSuperseded(removedPaths, options);
 
   const importResult = {
     downloadId,

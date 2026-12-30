@@ -21,6 +21,7 @@ import type { BookImporter } from "./books/importer";
 import { planPlacements } from "./planner";
 import type { PlacementPlan } from "./planner";
 import { readFileLanguages } from "./file-languages";
+import { openRecycle } from "../library/recycle";
 import { executePlan, isTemporaryFile } from "./executor";
 import type { ImportFs } from "./executor";
 import { BetterFilesError, worsePlacements } from "./worse-files";
@@ -463,6 +464,11 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       settings: { template },
       leftOut,
       sourcePath: input.sourcePath,
+      recycle: openRecycle(
+        { db, settings, logger },
+        { module, itemId: item.id, title: item.title, reason: "replaced" },
+      ),
+      logger,
     });
 
     if (copyReason !== null) {

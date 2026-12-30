@@ -22,6 +22,8 @@ export interface CoreSettings {
   readonly metadataLanguage: string;
   readonly musicbrainzContact: string;
   readonly openLibraryContact: string;
+  /** How long deleted and replaced files wait in the recycle folder; 0 deletes them at once. */
+  readonly recycleDays: number;
   readonly importMode: ImportMode;
   /** Null for the built-in naming. */
   readonly importTemplate: string | null;
@@ -64,6 +66,7 @@ export function readCoreSettings(settings: SettingsService): CoreSettings {
     return stored !== "" && isUsable(stored) ? stored : (DEFAULTS.get(key) ?? "");
   }
   const count = (key: string): number => Number(text(key, isPositiveInteger));
+  const countOrNone = (key: string): number => Number(text(key, (value) => value === "0" || isPositiveInteger(value)));
   const isOn = (key: string): boolean => text(key, (value) => value === "true" || value === "false") === "true";
 
   const importMode = settings.get("imports.mode");
@@ -73,13 +76,14 @@ export function readCoreSettings(settings: SettingsService): CoreSettings {
     metadataLanguage: text("metadata.language", isMetadataLanguage),
     musicbrainzContact: text("metadata.musicbrainzContact"),
     openLibraryContact: text("metadata.openLibraryContact"),
+    recycleDays: countOrNone("library.recycleDays"),
     importMode: IMPORT_MODES.find((mode) => mode === importMode) ?? "hardlink",
     importTemplate: text("imports.template") || null,
     autoImport: isOn("downloads.autoImport"),
     removeTorrent: REMOVE_TORRENT.get(settings.get("imports.removeTorrentAfterImport") ?? "") ?? "never",
     defaultClientId: count("downloads.defaultClient") || null,
     delayMinutes: count("downloads.delayMinutes"),
-    stalledHours: Number(text("downloads.stalledHours", (value) => value === "0" || isPositiveInteger(value))),
+    stalledHours: countOrNone("downloads.stalledHours"),
     preferredProtocol: settings.get("downloads.preferredProtocol") === "torrent" ? "torrent" : "usenet",
     openRequests: count("requests.openLimit"),
     maxConcurrentSearches: count("indexers.maxConcurrentSearches"),

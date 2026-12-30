@@ -42,7 +42,7 @@ function isSafeActionHref(href: string): boolean {
 
 /** The cookie is not signed, so a button of a message reaches only what messages offer. */
 function isPostAction(href: string): boolean {
-  return /^\/(?:undo\/[\w-]+|queue\/\d+\/[a-z]+)(?:\?status=[a-z]+)?$/u.test(href);
+  return /^\/(?:undo\/[\w-]+|recycled\/\d+\/restore|queue\/\d+\/[a-z]+)(?:\?status=[a-z]+)?$/u.test(href);
 }
 
 export function readFlash(cookieHeader: string | null): Flash | undefined {
@@ -148,6 +148,13 @@ function flashCookie(flash: Flash): string {
 /** The Undo button of a message, when the change can be undone. */
 export function undoAction(token: string | null, label = "Undo"): Pick<Flash, "action"> {
   return token === null ? {} : { action: { href: `/undo/${token}`, label, method: "post" } };
+}
+
+/** A button that brings back what a removal put in the recycle folder; none when nothing went there. */
+export function putBackAction(recycledId: number | null): Pick<Flash, "action"> {
+  return recycledId === null
+    ? {}
+    : { action: { href: `/recycled/${String(recycledId)}/restore`, label: "Put back", method: "post" } };
 }
 
 export function clearFlashCookie(): string {

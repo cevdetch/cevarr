@@ -91,7 +91,8 @@ const SECTIONS: readonly Section[] = [
       "Many changes offer Undo in the message that follows. Undo history, reached from History, lists what can still be put back.",
       "This covers removed titles, indexers, download clients, quality profiles, custom formats and root folders, and changes such as unmonitoring, disabling, queue actions and episode links.",
       "An undo lasts 15 minutes and is lost when Cevarr restarts. It can be refused when things have changed since, for example when the title was added again.",
-      "Files deleted from disk cannot be restored, so removing a title together with its files cannot be undone.",
+      "Files that are deleted or replaced by a better release wait in the recycle folder, for 7 days unless Settings, Root folders says otherwise. Until then Undo history can put them back, also after a restart.",
+      "After that, or with the recycle folder turned off, deleted files cannot be restored.",
     ),
   },
   {

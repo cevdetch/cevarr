@@ -12,7 +12,8 @@ import { createVersionsRepository } from "../core/library/versions";
 import type { ItemVersion } from "../core/library/versions";
 import type { ModuleContext } from "../core/modules";
 import { registerSnapshot } from "../core/undo";
-import { redirectWithFlash, undoAction } from "./flash";
+import { putBackAction, redirectWithFlash, undoAction } from "./flash";
+import { deletedFilesNote, notRecycled, waitingNote } from "./recycle-words";
 import { asString, countOf, escapeHtml } from "./html";
 import { choiceField, itemCrumb, itemNotFound } from "./item-pages";
 import { chosenId, defaultProfileId, libraryChoices } from "./library-choices";
@@ -188,7 +189,7 @@ function heldWords({ files, downloads }: VersionHoldings): string {
 
 function removePage(
   { item, module, version }: Pick<VersionForm, "item" | "module"> & { readonly version: ItemVersion },
-  holdings: VersionHoldings,
+  { holdings, filesNote }: { readonly holdings: VersionHoldings; readonly filesNote: string },
 ): string {
   const back = itemPath(module, item.id);
   const held = heldWords(holdings);
@@ -201,7 +202,7 @@ function removePage(
       </p>
       {held === "" ? undefined : (
         <p class="form__error mt-4">
-          It has {held}. They are deleted from the disk and the download client with it. This cannot be undone.
+          It has {held}. They are deleted from the disk and the download client with it. {filesNote}
         </p>
       )}
       {holdings.files.length === 0 ? undefined : (
@@ -447,12 +448,16 @@ function monitorPages({ context, module, find }: VersionPage): AnyElysia {
 
 function removalPages({ context, module, find, show }: VersionPage): AnyElysia {
   const { basePath } = libraryFor(module);
+  const heldBy = (version: ItemVersion): Parameters<typeof removePage>[1] => ({
+    holdings: versionHoldings(context, version),
+    filesNote: deletedFilesNote(context.settings),
+  });
   return new Elysia()
     .get(`${basePath}/:id/versions/:versionId/delete`, ({ params }): Response => {
       const target = find(params);
       return target === null
         ? itemNotFound(context, module)
-        : show(removePage({ ...target, module }, versionHoldings(context, target.version)), {
+        : show(removePage({ ...target, module }, heldBy(target.version)), {
             title: "Remove version",
             item: target.item,
           });
@@ -464,21 +469,28 @@ function removalPages({ context, module, find, show }: VersionPage): AnyElysia {
         return itemNotFound(context, module);
       }
       const { item, version } = target;
-      const removal = await removeVersion(context, version, { deleteFiles });
+      const back = `${itemPath(module, item.id)}/versions/${String(version.id)}/delete`;
+      const removal = await removeVersion(context, version, { deleteFiles, module, title: item.title }).catch(
+        (error: unknown) => notRecycled(error, back),
+      );
+      if (removal instanceof Response) {
+        return removal;
+      }
       if (removal === null) {
         return itemNotFound(context, module);
       }
       if (removal === "held") {
         // It got a file or a download after the page was opened, so it is asked again.
-        const body = removePage({ item, module, version }, versionHoldings(context, version));
+        const body = removePage({ item, module, version }, heldBy(version));
         return show(body, { title: "Remove version", item, status: 409 });
       }
-      const { removed, final } = removal;
+      const { removed, final, recycledId } = removal;
       const title = `${item.title} (${version.name})`;
       return redirectWithFlash(itemPath(module, item.id), {
         type: "success",
-        message: `Removed the version "${version.name}"${final ? " with its files and downloads" : ""}.`,
+        message: `Removed the version "${version.name}"${final ? " with its files and downloads" : ""}.${waitingNote(context.settings, recycledId)}`,
         ...undoAction(final ? null : registerSnapshot({ kind: "version", module, title, removed })),
+        ...putBackAction(recycledId),
       });
     });
 }

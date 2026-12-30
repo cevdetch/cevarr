@@ -68,6 +68,11 @@ export interface AppEvents {
     readonly itemId: number;
     readonly paths: readonly string[];
   };
+  /** Files are back in the library from the recycle folder. */
+  readonly "media.restored": {
+    readonly itemId: number;
+    readonly paths: readonly string[];
+  };
   /** Library files got another path, each with everything that is known of it. */
   readonly "media.moved": {
     readonly itemId: number;

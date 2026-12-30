@@ -3,6 +3,9 @@ import path from "node:path";
 
 const VIDEO_EXTENSIONS = [".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts", ".mpg", ".mpeg"];
 
+/** Where deleted and replaced files wait, in each root folder. No scan looks inside. */
+export const RECYCLE_FOLDER = ".cevarr-recycled";
+
 /** Names media servers give to what comes with a movie or an episode. */
 const EXTRAS_FOLDER = /^(?:extras|featurettes|trailers|behind the scenes|deleted scenes|interviews|samples?)$/iu;
 const EXTRA_NAME = /(?:^|-)(?:trailer|sample)$/iu;
@@ -75,6 +78,9 @@ export async function findFiles(root: string, { isWanted, isExtra }: FileKinds):
     const entries = await readdir(folder, { withFileTypes: true });
     for (const entry of entries) {
       const target = path.join(folder, entry.name);
+      if (entry.name === RECYCLE_FOLDER) {
+        continue;
+      }
       if (!entry.isDirectory() && !entry.isSymbolicLink() && !isWanted(entry.name)) {
         continue;
       }

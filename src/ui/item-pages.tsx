@@ -26,7 +26,8 @@ import type { SearchAndGrabDeps } from "../core/search-and-grab";
 import { noClientReason } from "../core/downloads/types";
 import { registerSnapshot } from "../core/undo";
 import { confirmImportPage } from "./confirm-import";
-import { redirectWithFlash, undoAction } from "./flash";
+import { putBackAction, redirectWithFlash, undoAction } from "./flash";
+import { deletedFilesNote, notRecycled, waitingNote } from "./recycle-words";
 import { asString, escapeHtml, formatBytes, STALE_SELECTION } from "./html";
 import { chosenId, libraryChoices } from "./library-choices";
 import type { Choice, Choices } from "./library-choices";
@@ -271,14 +272,14 @@ function editPage(
   );
 }
 
-function deletePage(module: LibraryModule, item: ItemRow): string {
+function deletePage(module: LibraryModule, item: ItemRow, filesNote: string): string {
   const { noun } = libraryFor(module);
   const back = itemPath(module, item.id);
   return asString(
     <article class="card">
       {librarySectionHead(item.title, undefined, { repeatsPageTitle: true })}
       <p class="text-muted">
-        {DELETE_NOTES[module]} Files on disk are kept unless you tick the box below. Deleted files cannot be restored.
+        {DELETE_NOTES[module]} Files on disk are kept unless you tick the box below. {filesNote}
       </p>
       <form method="post" action={`${back}/delete`} class="form mt-4">
         <label class="checkbox">
@@ -890,24 +891,31 @@ export function itemPages(
     })
     .get(`${basePath}/:id/delete`, ({ params }): Response => {
       const item = find(params.id);
-      return item === null ? notFound() : show(deletePage(module, item), `Delete ${noun}`, trailOf(item));
+      return item === null
+        ? notFound()
+        : show(deletePage(module, item, deletedFilesNote(context.settings)), `Delete ${noun}`, trailOf(item));
     })
     .post(`${basePath}/:id/delete`, async ({ request, params }): Promise<Response> => {
       const form = await request.formData();
       // Asked before the item is gone.
       const after = deletedHref?.(Number(params.id)) ?? basePath;
-      const removed = await removeItem(context, {
-        module,
-        itemId: Number(params.id),
-        deleteFiles: form.get("deleteFiles") === "on",
-      });
-      return removed === null
-        ? notFound()
-        : redirectWithFlash(after, {
-            type: "success",
-            message: `Deleted "${removed.title}".`,
-            ...undoAction(removed.undoToken),
-          });
+      try {
+        const removed = await removeItem(context, {
+          module,
+          itemId: Number(params.id),
+          deleteFiles: form.get("deleteFiles") === "on",
+        });
+        return removed === null
+          ? notFound()
+          : redirectWithFlash(after, {
+              type: "success",
+              message: `Deleted "${removed.title}".${waitingNote(context.settings, removed.recycledId)}`,
+              ...undoAction(removed.undoToken),
+              ...putBackAction(removed.recycledId),
+            });
+      } catch (error) {
+        return notRecycled(error, `${itemPath(module, Number(params.id))}/delete`);
+      }
     })
     .get(`${basePath}/:id/search`, async ({ request, params }): Promise<Response> => {
       const item = find(params.id);

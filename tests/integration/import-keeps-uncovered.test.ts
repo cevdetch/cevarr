@@ -165,7 +165,7 @@ async function boot(): Promise<Booted> {
     }
     return Object.fromEntries(
       readdirSync(base, { recursive: true, encoding: "utf8" })
-        .filter((name) => statSync(path.join(base, name)).isFile())
+        .filter((name) => !name.startsWith(".cevarr-recycled") && statSync(path.join(base, name)).isFile())
         .map((name) => [name, readFileSync(path.join(base, name), "utf8")]),
     );
   }

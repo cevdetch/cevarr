@@ -2,6 +2,7 @@
 import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  APP_SETTINGS,
   createDownloadRepository,
   createImportPipeline,
   createLibraryRepository,
@@ -86,11 +87,14 @@ export interface OtherItem {
   readonly firstPublished?: number | null;
 }
 
-/** Removal without a download client to clean up. */
+/** Removal for good, without a download client to clean up. */
 export function removal({ db, library }: Readonly<Pick<Setup, "db" | "library">>): RemoveItemDeps {
+  const settings = createSettingsService(db, APP_SETTINGS);
+  settings.set("library.recycleDays", "0");
   return {
     db,
     library,
+    settings,
     downloadsService: {
       deleteForItem: async () => {
         await Promise.resolve();
@@ -178,6 +182,7 @@ export async function setup(options: Readonly<Options> = {}): Promise<Setup> {
   });
   const settings = createSettingsService(db, [
     { key: "imports.mode", default: "hardlink" },
+    { key: "library.recycleDays", default: "0" },
     // Written for videos; books must not follow it.
     { key: "imports.template", default: "{{title}}.{{ext}}" },
   ]);
