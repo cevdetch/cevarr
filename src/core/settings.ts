@@ -9,6 +9,8 @@ export interface SettingDefinition {
 export const APP_SETTINGS: readonly SettingDefinition[] = [
   { key: "app.name", default: "Cevarr" },
   { key: "general.timezone", default: "UTC" },
+  { key: "access.api", default: "", secret: true },
+  { key: "access.calendar", default: "", secret: true },
   { key: "metadata.language", default: "en-US" },
   { key: "metadata.tmdbApiKey", default: "", secret: true },
   { key: "metadata.tvdbApiKey", default: "", secret: true },

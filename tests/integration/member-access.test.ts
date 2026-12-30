@@ -57,6 +57,9 @@ interface Booted {
 }
 
 /** The whole app with every module, one admin and one member. */
+/** A session does not count there, whoever holds it: only the key does. */
+const OPENED_BY_KEY: readonly string[] = ["GET /api/v1/*", "GET /calendar.ics"];
+
 async function boot(): Promise<Booted> {
   const { db, directory, close } = createTestDatabase("cevarr-member-access-");
   cleanups.push(close);
@@ -104,7 +107,7 @@ test("a member reaches the listed routes and no other", async () => {
   expect(routes.length).toBeGreaterThan(100);
 
   // Signing out would refuse every later request for another reason.
-  const closed = routes.filter((route) => !OPEN_TO_MEMBERS.includes(route));
+  const closed = routes.filter((route) => !OPEN_TO_MEMBERS.includes(route) && !OPENED_BY_KEY.includes(route));
   const answers = await Promise.all(
     closed.map(async (route) => {
       const response = await send(route.replaceAll(/:\w+\??/gu, "1"));
@@ -113,6 +116,8 @@ test("a member reaches the listed routes and no other", async () => {
   );
 
   expect(answers.filter(({ status }) => status !== 403)).toEqual([]);
+  const byKey = await Promise.all(OPENED_BY_KEY.map(async (route) => send(route)));
+  expect(byKey.map(({ status }) => status)).toEqual([401, 401]);
   expect(OPEN_TO_MEMBERS.filter((route) => route !== "GET /" && !routes.includes(route))).toEqual([]);
 });
 

@@ -519,6 +519,28 @@ When a root folder is missing or empty, or when all files in it are gone and the
 
 `GET /health` returns `{ ok: true, db: true, version: "0.1.0" }` when the database is reachable. Use it for container healthchecks and load-balancer checks.
 
+## API and calendar
+
+Other programs can read Cevarr without an account, each with a key of its own. Both keys are off until an admin makes them under Settings → API and calendar. A key is shown once and only a fingerprint of it is stored: when it is lost, replace it, which ends the old one. Nothing can be changed through either.
+
+### API
+
+Send the key in the header `X-Api-Key`, or as `Authorization: Bearer <key>`. The answers are JSON:
+
+```sh
+curl -H "X-Api-Key: $KEY" http://localhost:3000/api/v1/status
+```
+
+- `/api/v1/status`: the version, what needs attention with the `area`, `name` and `state` of each, the space on the disks in bytes, and how many downloads are in the queue.
+- `/api/v1/queue`: the downloads with their `title`, `status` (`grabbed`, `downloading`, `paused`, `failed` or `waitingForImport`), `percent` and `secondsLeft`. The time is as of the last look at the download client, and null when the client gives none. `lastKnown` is true while the client does not answer.
+- `/api/v1/calendar`: the monitored episodes, movies and albums that come out in the next 30 days, each with a `state` (`onDisk`, `downloading`, `missing`, `upcoming` or `notMonitored`). `?from=2027-01-01&to=2027-02-01` chooses the days, at most 366 apart, and `all=true` adds what is not monitored.
+
+File paths and the addresses of indexers and download clients are in none of them. A field can be added to version 1; one is not renamed or removed.
+
+### Calendar address
+
+Add the address in a calendar app as a subscription. It holds the monitored releases of the last 30 days and the year ahead, each as a whole-day entry that leads to its page in Cevarr. The app has to reach Cevarr: Google Calendar reads such addresses from the servers of Google, so one inside your own network does not work there. The key is part of the address, so a proxy in front of Cevarr may write it to its log.
+
 ## Backup and restore
 
 Cevarr makes a backup once a day while it runs, and one before an update changes the database; when the one before an update fails, Cevarr does not start and leaves the database as it is. Settings → Backups lists, downloads, restores and deletes them, and makes one on request. The last 7 of each kind are kept in `$CEVARR_DATA_DIR/backups`. A failed daily backup shows on the dashboard.
@@ -646,6 +668,7 @@ Behind a proxy, set `CEVARR_TRUSTED_PROXIES` to its address or range, for exampl
 - Lost password: a member gets a new one from the admin, under Settings → Members. For the admin, run `docker compose exec cevarr ./cevarr reset-password`, or without Docker `bun run src/index.ts reset-password` with the same `CEVARR_DATA_DIR` as the server. It asks for a new password and ends all sessions of that account; Cevarr can keep running. It means the first admin, unless you add an account name after `reset-password`.
 - The session cookie is `HttpOnly`, `SameSite=Lax`, 30-day expiry.
 - Five wrong passwords from one address (IPv6: one /64) block further tries from there for 15 minutes. Behind a proxy, see above.
+- The keys for the API and the calendar address are stored as fingerprints only. Restoring a backup brings back the ones it was made with.
 - Secrets live in SQLite and are masked in the UI; never log cookie values or session IDs.
 - Passwords and API keys are stored in readable form in the database, and so in every backup. Keep backups private, and encrypt the copies you store elsewhere.
 

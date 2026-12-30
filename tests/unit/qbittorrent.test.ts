@@ -198,7 +198,9 @@ describe("qBittorrent adapter", () => {
               save_path: "/downloads",
               category: "cevarr",
               completed_on: 0,
+              eta: 754,
             },
+            { hash: "hash-2", name: "No Peers", state: "stalledDL", progress: 0, eta: 8_640_000 },
           ]),
           { headers: { "content-type": "application/json" } },
         );
@@ -213,7 +215,8 @@ describe("qBittorrent adapter", () => {
     });
 
     const torrents = await adapter.list();
-    expect(torrents).toHaveLength(1);
+    expect(torrents).toHaveLength(2);
+    expect(torrents.map(({ secondsLeft }) => secondsLeft)).toEqual([754, undefined]);
     expect(torrents.at(0)?.id).toBe("hash-1");
     expect(torrents.at(0)?.name).toBe("Test Release");
     expect(torrents.at(0)?.progress).toBe(0.5);

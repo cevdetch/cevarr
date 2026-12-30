@@ -14,6 +14,8 @@ import type { MetadataProvider } from "../core/metadata/types";
 import { todayIn } from "../core/day";
 import { registerModuleNavigation } from "./layout";
 import { errorPage, page } from "./routes/responses";
+import { withAccessRoutes } from "./routes/access-routes";
+import { withApiRoutes } from "./routes/api-routes";
 import { withAccountRoutes } from "./routes/account-routes";
 import { withBackupRoutes } from "./routes/backup-routes";
 import { withJellyfinMemberRoutes } from "./routes/jellyfin-member-routes";
@@ -42,12 +44,13 @@ import { historyPage } from "./routes/history";
 import { recentlyDeletedPage } from "./routes/recently-deleted";
 
 export interface ShellRoutesDeps {
+  readonly version?: string;
   readonly db: Database;
   readonly logger: Logger;
   readonly trustedProxies?: TrustedProxies;
   readonly settings: SettingsService;
   readonly downloadsService: Parameters<typeof withUndoRoutes>[1]["downloadsService"] &
-    Pick<DownloadService, "silentClients" | "lastAnswer">;
+    Pick<DownloadService, "silentClients" | "lastAnswer" | "secondsLeft">;
   readonly metadata: MetadataProvider;
   readonly nav?: readonly NavEntry[];
   readonly modules?: readonly ModuleManifest[];
@@ -171,7 +174,8 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
 
   const withSearch = withSearchRoutes(shell, deps);
   const withSettings = withSettingsRoutes(withSearch, deps);
-  const withAccounts = withJellyfinMemberRoutes(withMemberRoutes(withAccountRoutes(withSettings, deps), deps), deps);
+  const withAccess = withApiRoutes(withAccessRoutes(withSettings, deps), deps);
+  const withAccounts = withJellyfinMemberRoutes(withMemberRoutes(withAccountRoutes(withAccess, deps), deps), deps);
   const withPhone = withMemberNotificationRoutes(withNotificationRoutes(withAccounts, deps), deps);
   const withRequests = withRequestRoutes(withPhone, deps);
   const withUndo = withRecycleRoutes(withUndoRoutes(withBackupRoutes(withRequests, deps), deps), deps);

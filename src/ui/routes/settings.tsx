@@ -23,6 +23,8 @@ import { activeLibraries, categoryField, isLibraryModule, LIBRARY_MODULES, libra
 import type { LibraryModule } from "../../core/libraries";
 import { recycleSettings } from "./recycle-settings";
 import { metadataLanguageForm } from "./metadata-language";
+import { accessSettings } from "./access-settings";
+import type { NewKey } from "./access-settings";
 import { accountSettings } from "./account-settings";
 import { createJellyfinUsers } from "../../core/media-servers/jellyfin-users";
 import { memberSettings } from "./member-settings";
@@ -101,6 +103,7 @@ const SECTIONS = [
   { id: "account", label: "Account", group: "System" },
   { id: "members", label: "Members", group: "System" },
   { id: "notifications", label: "Notifications", group: "System" },
+  { id: "access", label: "API and calendar", group: "System" },
   { id: "backups", label: "Backups", group: "System" },
   { id: "metadata", label: "Metadata", group: "System" },
   { id: "jobs", label: "Jobs", group: "System" },
@@ -1821,10 +1824,18 @@ export function aboutSettings(settings: SettingsService): string {
 /** Sections that show little more than the settings. */
 const SETTINGS_ONLY: Readonly<
   Record<
-    "general" | "about" | "notifications",
-    (settings: SettingsService, notifier?: NotificationRoutesDeps["notifier"]) => string
+    "general" | "about" | "notifications" | "access",
+    (
+      settings: SettingsService,
+      shown: { readonly notifier?: NotificationRoutesDeps["notifier"]; readonly newKey?: NewKey },
+    ) => string
   >
-> = { general: generalSettings, about: aboutSettings, notifications: notificationSettings };
+> = {
+  general: generalSettings,
+  about: aboutSettings,
+  notifications: (settings, { notifier }) => notificationSettings(settings, notifier),
+  access: (settings, { newKey }) => accessSettings(settings, newKey),
+};
 
 function showsSettingsOnly(section: SectionId): section is keyof typeof SETTINGS_ONLY {
   return Object.hasOwn(SETTINGS_ONLY, section);
@@ -1848,10 +1859,11 @@ function settingsSection(options: {
   /** The page of a section that has a long list. */
   readonly page?: number;
   readonly attempt?: AddAttempt;
+  readonly newKey?: NewKey;
 }): string {
   const { section } = options;
   if (showsSettingsOnly(section)) {
-    return SETTINGS_ONLY[section](options.settings, options.notifier);
+    return SETTINGS_ONLY[section](options.settings, options);
   }
   switch (section) {
     case "account": {
@@ -1921,6 +1933,7 @@ export function settingsPage(options: {
   readonly silent: readonly SilentClient[];
   readonly page?: number;
   readonly attempt?: AddAttempt;
+  readonly newKey?: NewKey;
 }): string {
   const { section, listed = false } = options;
   return asString(

@@ -18,6 +18,8 @@ export interface ClientItem {
   readonly warning?: string;
   /** From 0 to 1. */
   readonly progress: number;
+  /** How long it still takes; absent when the client cannot say. */
+  readonly secondsLeft?: number;
   readonly numSeeders: number;
   readonly numPeers: number;
   readonly savePath: string;

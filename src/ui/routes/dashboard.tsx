@@ -15,6 +15,7 @@ import { withStatus } from "../../core/library/listing";
 import { createLibraryRepository } from "../../core/library/repository";
 import type { LibraryRepository } from "../../core/library/repository";
 import { createWanted } from "../../core/releases/wanted";
+import { QUEUE_STATUSES } from "../../core/downloads/queue-statuses";
 import { createDownloadRepository } from "../../core/downloads/repository";
 import type { DownloadRow } from "../../core/downloads/types";
 import { createIndexerRegistry } from "../../core/indexers/registry";
@@ -45,8 +46,6 @@ export interface DashboardPageOptions {
   readonly formatDay: (date: string | null) => string;
   readonly formatDateTime: (createdAt: string, timezone: string) => string;
 }
-
-const ACTIVE_QUEUE_STATUSES = new Set(["grabbed", "downloading", "paused", "failed", "completed"]);
 
 interface Problem {
   readonly status: string;
@@ -160,9 +159,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
   const libraryTotal = libraries.reduce((sum, entry) => sum + entry.total, 0);
 
   const downloads = downloadRepository.listDownloads();
-  const queue = downloadRepository.withRecordedReasons(
-    downloads.filter((row) => ACTIVE_QUEUE_STATUSES.has(row.status)),
-  );
+  const queue = downloadRepository.withRecordedReasons(downloads.filter((row) => QUEUE_STATUSES.has(row.status)));
   const downloading = queue.filter((row) => row.status === "grabbed" || row.status === "downloading").length;
 
   // Air dates are calendar dates, so the days are counted in UTC from today.
