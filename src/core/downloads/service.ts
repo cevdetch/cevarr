@@ -207,6 +207,8 @@ export interface DownloadService {
   readonly peers: () => Promise<ReadonlyMap<string, TorrentPeers>>;
   /** Enabled clients whose last polls failed. */
   readonly silentClients: () => readonly SilentClient[];
+  /** When a client last answered a poll; null when it has not since the start. */
+  readonly lastAnswer: (clientId: number) => string | null;
 }
 
 interface DownloadServiceOptions {
@@ -1350,5 +1352,6 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     peers,
     poll,
     silentClients: () => health.silent(downloads.listDownloadClients()),
+    lastAnswer: health.lastAnswer,
   };
 }

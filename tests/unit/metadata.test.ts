@@ -538,3 +538,38 @@ describe("TMDB client", () => {
     expect(String(thrown)).toMatch(/invalid or missing/iu);
   });
 });
+
+describe("the state of the TMDB key", () => {
+  test("follows the last answer, and ends with the key", async () => {
+    const { db } = createTestDatabase("cevarr-tmdb-key-");
+    databases.push(db);
+    runMigrations(db, loadCoreMigrations());
+    const settings = createSettingsService(db, [
+      { key: "metadata.language", default: "en-US" },
+      { key: "metadata.tmdbApiKey", default: "first-key", secret: true },
+    ]);
+    let status = 200;
+    const client = createTmdbClient({
+      db,
+      settings,
+      logger: makeLogger().logger,
+      fetch: ((): Response => Response.json({ results: [] }, { status })) as unknown as typeof globalThis.fetch,
+    });
+    expect(client.keyState?.()).toBeNull();
+
+    await client.searchMovies("one");
+    expect(client.keyState?.()).toBe("accepted");
+
+    status = 401;
+    expect(await client.searchMovies("two").catch(String)).toContain("invalid");
+    expect(client.keyState?.()).toBe("refused");
+
+    // An outage says nothing of the key.
+    status = 500;
+    expect(await client.searchMovies("three").catch(String)).toContain("500");
+    expect(client.keyState?.()).toBe("refused");
+
+    settings.set("metadata.tmdbApiKey", "second-key");
+    expect(client.keyState?.()).toBeNull();
+  });
+});

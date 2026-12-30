@@ -155,7 +155,7 @@ const COMBINATIONS: readonly (readonly [string, Readonly<Record<string, string>>
   ["subtitles for videos that are there", { COMPOSE_PROFILES: "jellyfin", CEVARR_MODULES: "movies,tv,subtitles" }],
 ];
 
-const CORE_PAGES = ["/", "/wanted", "/calendar", "/queue", "/history", "/scan", "/media-servers"];
+const CORE_PAGES = ["/", "/wanted", "/calendar", "/queue", "/history", "/scan", "/media-servers", "/system"];
 
 test("the README's ready lines are found", () => {
   expect(README_LINES).toContain("music,jackett,navidrome");

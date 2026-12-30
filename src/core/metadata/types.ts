@@ -92,6 +92,8 @@ export interface MetadataProvider {
   readonly getMovieExternalIds: (id: string) => Promise<MovieExternalIds>;
   readonly getSeriesExternalIds: (id: string) => Promise<SeriesExternalIds>;
   readonly findById: (provider: "tvdb" | "imdb", id: string) => Promise<FindResult>;
+  /** What the last answer said of the saved key; null when it has not been used since the start. */
+  readonly keyState?: () => "accepted" | "refused" | null;
 }
 
 export class TmdbError extends Error {

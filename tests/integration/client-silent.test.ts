@@ -96,6 +96,20 @@ async function apiQueue(app: LibraryApp): Promise<{ clientNotice: string; downlo
 }
 
 describe("a download client that does not answer", () => {
+  test("is told from one that answers on the health page", async () => {
+    const { app, fake, poll } = await setup();
+    const before = await app.get("/system");
+    expect(before.html).toContain("Not asked since Cevarr started.");
+    await poll(1);
+    const answering = await app.get("/system");
+    expect(answering.html).toContain("Last answered");
+    fake.reachable = false;
+    await poll(2);
+    const silent = await app.get("/system");
+    expect(silent.html).toContain(WORDS);
+    expect(silent.html).not.toContain("Last answered");
+  });
+
   test("says nothing after one failed poll", async () => {
     const { app, fake, movieId, poll } = await setup();
     await poll(1);

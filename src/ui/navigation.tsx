@@ -20,6 +20,7 @@ const ACTIVITY_NAV: readonly IconEntry[] = [QUEUE, { href: "/history", label: "H
 const SYSTEM_NAV: readonly IconEntry[] = [
   { href: "/scan", label: "Scan", icon: "scan" },
   { href: "/media-servers", label: "Media servers", icon: "server" },
+  { href: "/system", label: "Health", icon: "health" },
   { href: "/settings", label: "Settings", icon: "settings" },
 ];
 

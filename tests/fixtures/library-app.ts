@@ -61,6 +61,7 @@ export interface AppOptions {
   /** With sign-in and the CSRF check in front of every page. */
   readonly auth?: boolean;
   readonly jobs?: JobsBridge;
+  readonly mediaServers?: Parameters<typeof withShellRoutes>[1]["mediaServers"];
   readonly musicbrainz?: MusicBrainzClient;
   readonly bookSources?: BookSources;
   readonly bookCovers?: BookCovers;
@@ -254,6 +255,7 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
       nav: registry.nav,
       modules: registry.modules,
       jobs: options.jobs,
+      mediaServers: options.mediaServers,
       search: context,
       refreshItem: createItemRefresh(registry.modules, context),
       scanners: createScanners(registry.modules, context),
