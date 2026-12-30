@@ -9,6 +9,7 @@ const STATIC_CONTENT_TYPES: Record<string, string> = {
   ".webp": "image/webp",
   ".ico": "image/x-icon",
   ".woff2": "font/woff2",
+  ".webmanifest": "application/manifest+json",
 };
 
 function resolveStaticPath(publicDir: string, relative: string): string | null {

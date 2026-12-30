@@ -717,18 +717,20 @@ globalThis.addEventListener("pageshow", () => {
     }
   };
 
+  const themeToggles = document.querySelectorAll("[data-theme-toggle]");
+
   const syncThemeToggle = () => {
-    const toggle = document.querySelector("[data-theme-toggle]");
-    if (!toggle) {
-      return;
-    }
     const light = root.dataset.colorScheme === "light";
-    toggle.setAttribute("aria-label", light ? "Switch to dark theme" : "Switch to light theme");
-    toggle.setAttribute("aria-pressed", String(light));
+    for (const toggle of themeToggles) {
+      // A toggle with visible text keeps that as its name.
+      if (toggle.hasAttribute("aria-label")) {
+        toggle.setAttribute("aria-label", light ? "Switch to dark theme" : "Switch to light theme");
+        toggle.setAttribute("aria-pressed", String(light));
+      }
+    }
   };
 
-  const themeToggle = document.querySelector("[data-theme-toggle]");
-  if (themeToggle) {
+  for (const themeToggle of themeToggles) {
     themeToggle.addEventListener("click", () => {
       applyTheme(root.dataset.colorScheme === "light" ? "dark" : "light");
       syncThemeToggle();
@@ -738,9 +740,10 @@ globalThis.addEventListener("pageshow", () => {
 
   /* Off-canvas navigation ---------------------------------------------- */
 
-  const navToggle = document.querySelector("[data-nav-toggle]");
+  // One in the top bar, one in the bar at the bottom of a phone.
+  const navToggles = [...document.querySelectorAll("[data-nav-toggle]")];
   const shell = document.querySelector(".shell");
-  if (navToggle && shell) {
+  if (navToggles.length > 0 && shell) {
     const navBackdrop = document.querySelector("[data-nav-backdrop]");
     const desktop = globalThis.matchMedia("(min-width: 900px)");
     const drawer = document.querySelector("#site-nav");
@@ -752,8 +755,12 @@ globalThis.addEventListener("pageshow", () => {
       );
     const setNavOpen = (open, restoreFocus = false) => {
       shell.dataset.navOpen = open ? "true" : "false";
-      navToggle.setAttribute("aria-expanded", String(open));
-      navToggle.setAttribute("aria-label", open ? "Close navigation" : "Open navigation");
+      for (const toggle of navToggles) {
+        toggle.setAttribute("aria-expanded", String(open));
+        if (toggle.hasAttribute("aria-label")) {
+          toggle.setAttribute("aria-label", open ? "Close navigation" : "Open navigation");
+        }
+      }
       document.body.classList.toggle("shell-nav-open", open);
       for (const element of behindDrawer) {
         element.inert = open && !desktop.matches;
@@ -761,13 +768,15 @@ globalThis.addEventListener("pageshow", () => {
       if (open) {
         drawerControls()[0]?.focus();
       } else if (restoreFocus) {
-        navToggle.focus();
+        navToggles.find((toggle) => toggle.checkVisibility())?.focus();
       }
     };
 
-    navToggle.addEventListener("click", () => {
-      setNavOpen(!navOpen(), true);
-    });
+    for (const toggle of navToggles) {
+      toggle.addEventListener("click", () => {
+        setNavOpen(!navOpen(), true);
+      });
+    }
     navBackdrop?.addEventListener("click", () => {
       setNavOpen(false, true);
     });
@@ -795,15 +804,6 @@ globalThis.addEventListener("pageshow", () => {
       }
     });
     setNavOpen(false);
-  }
-
-  /* Settings sections: show the current one without moving the page ---- */
-
-  const settingsNav = document.querySelector(".settings__nav");
-  const currentSection = settingsNav?.querySelector('[aria-current="page"]');
-  if (currentSection) {
-    settingsNav.scrollLeft +=
-      currentSection.getBoundingClientRect().left - settingsNav.getBoundingClientRect().left - 8;
   }
 
   /* Short search placeholder where the field is narrow ----------------- */

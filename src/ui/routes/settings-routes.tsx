@@ -316,6 +316,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const section = url.searchParams.get("section");
       const body = settingsPage({
         section: isSectionId(section) ? section : "general",
+        listed: !isSectionId(section),
         settings: deps.settings,
         modules: deps.modules,
         modulesSetBy: deps.modulesSetBy,

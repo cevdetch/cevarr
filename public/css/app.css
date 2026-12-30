@@ -188,7 +188,13 @@
     --radius: 3px;
     --radius-lg: 6px;
 
-    --topbar-height: 60px;
+    /* Zero except on screens with a notch or a system bar over the page. */
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+    --topbar-height: calc(60px + var(--safe-top));
+    /* The bar at the bottom of a phone; zero where it is not shown. */
+    --tabbar-height: 0px;
     --sidebar-width: 232px;
     --sidebar-rail-width: 64px;
     --content-max: 1500px;
@@ -249,8 +255,13 @@
 /* ------------------------------------------------------------------- base */
 
 @layer base {
+  html {
+    scroll-padding-bottom: var(--tabbar-height);
+  }
+
   body {
-    min-height: 100vh;
+    min-height: 100dvh;
+    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
     font-family: var(--font-sans);
     font-size: var(--text-base);
     line-height: var(--leading-base);
@@ -409,7 +420,7 @@
     grid-template-areas:
       "topbar topbar"
       "sidebar content";
-    min-height: 100vh;
+    min-height: 100dvh;
   }
 
   .member-shell {
@@ -419,7 +430,7 @@
     grid-template-areas:
       "topbar"
       "content";
-    min-height: 100vh;
+    min-height: 100dvh;
   }
 
   .member-shell .topbar__actions {
@@ -465,7 +476,7 @@
     align-items: center;
     gap: var(--space-5);
     height: var(--topbar-height);
-    padding: 0 var(--space-5);
+    padding: var(--safe-top) var(--space-5) 0;
     background: color-mix(in srgb, var(--color-canvas) 88%, transparent);
     border-bottom: 1px solid var(--color-border);
     backdrop-filter: blur(12px);
@@ -515,7 +526,7 @@
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    height: calc(100vh - var(--topbar-height));
+    height: calc(100dvh - var(--topbar-height));
     padding: var(--space-4) var(--space-3);
     overflow-y: auto;
     background: var(--color-canvas);
@@ -667,6 +678,13 @@
   a.sidebar__hint[aria-current="page"] {
     color: var(--color-text);
     background: var(--color-raised);
+  }
+
+  /* The bar and what moves into its panel belong to phones. */
+  .tabbar,
+  .library-strip,
+  .sidebar__hint--phone {
+    display: none;
   }
 
   .shell__backdrop {
@@ -952,6 +970,186 @@
     }
   }
 
+  /* On a phone the pages in daily use sit under the thumb. The rest opens above
+     the bar. Without script there is no panel, so the icon rail stays. */
+  @media (max-width: 760px) {
+    .js:has(.tabbar) {
+      --tabbar-height: calc(56px + env(safe-area-inset-bottom, 0px));
+      --safe-bottom: 0px;
+    }
+
+    .js .shell .content {
+      padding-bottom: calc(var(--space-10) + var(--tabbar-height));
+    }
+
+    .js .tabbar {
+      position: fixed;
+      inset: auto 0 0;
+      z-index: var(--z-popover);
+      display: block;
+      height: var(--tabbar-height);
+      padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+      background: var(--color-canvas);
+      border-top: 1px solid var(--color-border);
+    }
+
+    .tabbar__list {
+      display: grid;
+      grid-auto-columns: minmax(0, 1fr);
+      grid-auto-flow: column;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .tabbar__link {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      width: 100%;
+      height: 55px;
+      padding: 0;
+      font: inherit;
+      font-size: var(--text-xs);
+      line-height: 1.2;
+      color: var(--color-text-muted);
+      text-decoration: none;
+      background: transparent;
+      border: 0;
+    }
+
+    .tabbar__link:hover {
+      color: var(--color-text);
+      text-decoration: none;
+    }
+
+    .tabbar__link:focus-visible {
+      outline-offset: -3px;
+    }
+
+    .tabbar__link--current,
+    .tabbar__link[aria-expanded="true"] {
+      font-weight: 600;
+      color: var(--color-text);
+    }
+
+    .tabbar__link--current::before {
+      content: "";
+      position: absolute;
+      top: -1px;
+      left: 50%;
+      width: 28px;
+      height: 2px;
+      background: var(--color-accent);
+      transform: translateX(-50%);
+    }
+
+    :is(.tabbar__link--current, .tabbar__link[aria-expanded="true"]) .icon {
+      color: var(--color-accent-text);
+    }
+
+    .tabbar__count {
+      position: absolute;
+      top: 3px;
+      left: calc(50% + 8px);
+      min-width: 1.125rem;
+      padding: 0 4px;
+      font-size: var(--text-2xs);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.125rem;
+      color: var(--color-accent-ink);
+      text-align: center;
+      background: var(--color-accent);
+      border-radius: var(--radius);
+    }
+
+    .js .sidebar {
+      inset: auto 0 var(--tabbar-height);
+      width: auto;
+      max-height: calc(100dvh - var(--topbar-height) - var(--tabbar-height));
+      gap: var(--space-4);
+      padding: var(--space-4) var(--space-3) var(--space-3);
+      border-top: 1px solid var(--color-border);
+      border-right: 0;
+      overscroll-behavior: contain;
+      transform: translateY(100%);
+    }
+
+    .js .shell[data-nav-open="true"] .sidebar {
+      transform: none;
+    }
+
+    .js .shell__backdrop {
+      inset: var(--topbar-height) 0 var(--tabbar-height);
+    }
+
+    .js .nav {
+      gap: var(--space-4);
+    }
+
+    .js :is(.nav__list, .sidebar__foot) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 2px var(--space-2);
+    }
+
+    /* There is no keyboard to use them with. */
+    .js .sidebar__hint[data-shortcuts-open] {
+      display: none;
+    }
+
+    .js .sidebar__hint {
+      gap: var(--space-3);
+      font-size: var(--text-base);
+    }
+
+    /* In line with the entries that have an icon. */
+    .js a.sidebar__hint {
+      padding-left: calc(var(--space-3) * 2 + 18px);
+    }
+
+    .js form.sidebar__hint--phone {
+      display: block;
+    }
+
+    .js button.sidebar__hint--phone {
+      display: inline-flex;
+    }
+
+    .js .library-strip {
+      display: flex;
+      gap: var(--space-1);
+      margin-bottom: var(--space-4);
+      overflow-x: auto;
+      border-bottom: 1px solid var(--color-border);
+    }
+
+    .library-strip__link {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0 var(--space-3);
+      color: var(--color-text-muted);
+      text-decoration: none;
+      border-bottom: 2px solid transparent;
+    }
+
+    .library-strip__link:focus-visible {
+      outline-offset: -3px;
+    }
+
+    .library-strip__link[aria-current="page"] {
+      font-weight: 600;
+      color: var(--color-text);
+      border-bottom-color: var(--color-accent);
+    }
+  }
+
   @media (max-width: 360px) {
     /* At 360px viewports there must be no horizontal scroll and tap targets
        must stay reachable. Narrower than the 640px breakpoint: collapse
@@ -962,7 +1160,7 @@
 
     .topbar {
       gap: var(--space-2);
-      padding: 0 var(--space-2);
+      padding-inline: var(--space-2);
     }
 
     .brand__name {
@@ -1007,7 +1205,7 @@
   @media (max-width: 640px) {
     .topbar {
       gap: var(--space-3);
-      padding: 0 var(--space-3);
+      padding-inline: var(--space-3);
     }
 
     .brand__name {
@@ -1439,6 +1637,13 @@
     }
   }
 
+  /* The bar at the bottom has them on a phone. */
+  @media (max-width: 760px) {
+    .js .shell .topbar :is(.nav-toggle, .topbar__actions) {
+      display: none;
+    }
+  }
+
   .theme-toggle__sun {
     display: none;
   }
@@ -1754,9 +1959,9 @@
   /* Stays at the bottom of the screen while the form is longer than it. */
   .form__actions--sticky {
     position: sticky;
-    bottom: 0;
+    bottom: var(--tabbar-height);
     z-index: calc(var(--z-sticky) - 1);
-    padding: var(--space-3) 0 max(var(--space-3), env(safe-area-inset-bottom));
+    padding: var(--space-3) 0 max(var(--space-3), var(--safe-bottom));
     background: var(--color-surface);
     border-top: 1px solid var(--color-border);
   }
@@ -1764,7 +1969,7 @@
   /* A field that takes focus is scrolled clear of both bars. */
   html:has(.form__actions--sticky) {
     scroll-padding-top: calc(var(--topbar-height) + var(--space-4));
-    scroll-padding-bottom: 6rem;
+    scroll-padding-bottom: calc(6rem + var(--tabbar-height));
   }
 
   .order {
@@ -4143,14 +4348,14 @@
 
     .bulk-list:has(input[name="ids"]:checked) .queue__tools > form {
       position: sticky;
-      bottom: 0;
+      bottom: var(--tabbar-height);
       z-index: calc(var(--z-sticky) - 1);
     }
 
     .bulk-list:has(input[name="ids"]:checked) .bulk-bar {
       top: auto;
-      bottom: 0;
-      padding-bottom: max(var(--space-2), env(safe-area-inset-bottom));
+      bottom: var(--tabbar-height);
+      padding-bottom: max(var(--space-2), var(--safe-bottom));
       border-top: 1px solid var(--color-border);
     }
 
@@ -4160,7 +4365,7 @@
 
     html:has(.bulk-list input[name="ids"]:checked) {
       scroll-padding-top: calc(var(--topbar-height) + var(--space-4));
-      scroll-padding-bottom: 10rem;
+      scroll-padding-bottom: calc(10rem + var(--tabbar-height));
     }
 
     .attention--notice {
@@ -4646,8 +4851,13 @@
     min-width: 0;
   }
 
-  .settings__panel > .card:first-child {
+  .settings__panel > :is(.card:first-child, .settings__back + .card) {
     margin-top: 0;
+  }
+
+  /* Only a phone shows a section without the others beside it. */
+  .settings__back {
+    display: none;
   }
 
   .settings__panel .table-wrap {
@@ -5553,18 +5763,73 @@
       white-space: nowrap;
     }
 
-    /* One row that scrolls; the script brings the current section into view. */
-    .settings__nav {
-      flex-wrap: nowrap;
-      min-width: 0;
-      overflow-x: auto;
+    /* The sections are a page of their own, and each section is one below it. */
+    .settings__nav,
+    .settings--listed .settings__panel {
+      display: none;
     }
 
-    .settings__group,
-    .settings__list {
+    .settings--listed .settings__nav {
       display: flex;
-      flex-direction: row;
-      flex: 0 0 auto;
+      flex-direction: column;
+      flex-wrap: nowrap;
+      gap: var(--space-5);
+      padding: 0;
+      border: 0;
+    }
+
+    .settings--listed .settings__group {
+      display: block;
+    }
+
+    .settings--listed .settings__group__label {
+      position: static;
+      width: auto;
+      height: auto;
+      padding: 0 0 var(--space-2);
+      clip-path: none;
+      border: 0;
+    }
+
+    .settings--listed .settings__list {
+      display: block;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius);
+    }
+
+    .settings--listed .settings__link {
+      justify-content: space-between;
+      min-height: 48px;
+      padding: var(--space-2) var(--space-4);
+      font-family: inherit;
+      font-size: var(--text-base);
+      font-weight: 400;
+      letter-spacing: normal;
+      text-transform: none;
+      color: var(--color-text);
+      background: transparent;
+      border: 0;
+      border-bottom: 1px solid var(--color-border);
+      border-radius: 0;
+    }
+
+    .settings--listed li:last-child > .settings__link {
+      border-bottom: 0;
+    }
+
+    .settings--listed .settings__link::after {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border: solid var(--color-text-subtle);
+      border-width: 1.5px 1.5px 0 0;
+      transform: rotate(45deg);
+    }
+
+    .settings__back {
+      display: inline-flex;
+      margin-bottom: var(--space-3);
     }
 
     summary {
@@ -5725,6 +5990,8 @@
 @media print {
   .topbar,
   .sidebar,
+  .tabbar,
+  .library-strip,
   .skip-link,
   .button,
   .icon-button {
