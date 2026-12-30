@@ -26,6 +26,7 @@ import type { ItemDownload } from "../../core/releases/wanted";
 import { noClientReason } from "../../core/downloads/types";
 import type { DownloadClientRow } from "../../core/downloads/types";
 import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "../../ui/client-notice";
+import { titlePoster } from "../../ui/poster";
 import { downloadsBlock } from "../../ui/downloads-block";
 import type { LastSearch } from "../../core/search-outcomes";
 import { versionsCard } from "../../ui/versions-card";
@@ -322,6 +323,7 @@ export function movieDetailPage(options: {
       {noDownloadClientNotice(clients, NO_CLIENT_ID)}
       <article class="detail">
         <div class="detail__body">
+          {titlePoster(item.posterPath)}
           {error === null ? undefined : (
             <p class="form__error" role="alert">
               {escapeHtml(error)}

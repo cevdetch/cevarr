@@ -28,6 +28,7 @@ import { noClientReason } from "../../core/downloads/types";
 import type { DownloadClientRow } from "../../core/downloads/types";
 import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "../../ui/client-notice";
 import { tvdbCredit } from "../../ui/credits";
+import { titlePoster } from "../../ui/poster";
 import { downloadsBlock, SERIES_DOWNLOAD_LIMIT } from "../../ui/downloads-block";
 import type { LastSearch } from "../../core/search-outcomes";
 import { EPISODE_STATE_WORDS } from "../../core/releases/episode-state";
@@ -886,6 +887,7 @@ export function seriesDetailPage(options: {
       {noDownloadClientNotice(clients, NO_CLIENT_ID)}
       <article class="detail">
         <div class="detail__body">
+          {titlePoster(item.posterPath)}
           {error === null ? undefined : (
             <p class="form__error" role="alert">
               {escapeHtml(error)}

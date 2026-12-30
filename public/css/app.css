@@ -5100,7 +5100,8 @@
     border: 1px solid var(--color-border);
   }
 
-  .cover--book {
+  .cover--book,
+  .cover--poster {
     aspect-ratio: 2 / 3;
   }
 
