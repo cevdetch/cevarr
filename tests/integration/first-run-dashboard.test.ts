@@ -228,7 +228,7 @@ describe("first-run dashboard", () => {
 
     const html = await getDashboard(harness.app);
 
-    expect(html).toContain('<a class="health__value--link" href="/settings?section=metadata">configured</a>');
+    expect(html).toContain('<a class="health__value--link" href="/settings?section=metadata">key saved</a>');
     expect(html).toContain('<a class="health__value--link" href="/settings?section=root-folders">1</a>');
     expect(html).toContain('<a class="health__value--link" href="/settings?section=download-clients">1</a>');
     expect(html).toContain('<a class="health__value--link" href="/settings?section=indexers">1, not checked yet</a>');

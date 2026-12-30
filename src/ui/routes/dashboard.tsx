@@ -19,6 +19,10 @@ import { createDownloadRepository } from "../../core/downloads/repository";
 import type { DownloadRow } from "../../core/downloads/types";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import type { IndexerRow } from "../../core/indexers/types";
+import { absentFolderWords } from "../absent-folder";
+import { TMDB_REFUSED, tmdbKeyState } from "../tmdb-key";
+import type { TmdbKeyState } from "../tmdb-key";
+import type { MetadataProvider } from "../../core/metadata/types";
 import { asString, badge, escapeHtml, moduleHref, statusTone, statusWords } from "../html";
 import { downloadSubjects } from "../download-subject";
 import { RELEASE_KINDS, releasesBetween } from "./calendar";
@@ -32,6 +36,7 @@ export interface DashboardDeps {
   readonly db: Database;
   readonly logger: Logger;
   readonly settings: SettingsService;
+  readonly metadata: MetadataProvider;
   readonly modules?: readonly ModuleManifest[];
 }
 
@@ -57,12 +62,11 @@ function indexerMessage(indexer: IndexerRow): string {
     : `Indexer ${indexer.name} failed its last test.`;
 }
 
-function absentProblem({ path, files }: AbsentFolder): Problem {
-  const still = files === 1 ? "Its file is" : `Its ${String(files)} files are`;
+function absentProblem(folder: AbsentFolder): Problem {
   return {
     status: "failed",
     label: "Not found",
-    message: `The files in ${path} cannot be found. Check that its disk is connected. ${still} still listed.`,
+    message: absentFolderWords(folder),
     href: "/settings?section=root-folders",
     action: "Open root folders",
   };
@@ -101,6 +105,13 @@ function indexerCheck(
     ? { dot: "ok", words: `${count}, last check worked` }
     : { dot: "unknown", words: `${count}, not checked yet` };
 }
+
+const TMDB_CHECK: Readonly<Record<TmdbKeyState, { readonly dot: string; readonly words: string }>> = {
+  missing: { dot: "warn", words: "key missing" },
+  refused: { dot: "danger", words: "key refused" },
+  accepted: { dot: "ok", words: "key works" },
+  unused: { dot: "unknown", words: "key saved" },
+};
 
 function attentionBand(problems: readonly Problem[]): string {
   if (problems.length === 0) {
@@ -215,7 +226,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
   const indexers = indexerRegistry.enabled();
   const indexerCount = indexers.length;
   const failingIndexers = indexers.filter((indexer) => indexer.lastTestOk === false || indexer.consecutiveFailures > 0);
-  const tmdbConfigured = (deps.settings.getSecret("metadata.tmdbApiKey") ?? "") !== "";
+  const tmdbKey = tmdbKeyState(deps, activeModules);
   const indexerHealth = indexerCheck(indexers, failingIndexers.length);
 
   const needsRootFolder = rootFolderCount === 0;
@@ -334,11 +345,17 @@ export function dashboardPage(options: DashboardPageOptions): string {
       action: "Open indexers",
     });
   }
-  for (const folder of absentFolders(deps.db)) {
-    if (activeModules.includes(folder.module)) {
-      problems.push(absentProblem(folder));
-    }
+  if (tmdbKey === "refused") {
+    problems.push({
+      status: "failed",
+      label: "Key refused",
+      message: TMDB_REFUSED,
+      href: "/settings?section=metadata",
+      action: "Open metadata",
+    });
   }
+  const absent = absentFolders(deps.db).filter(({ module }) => activeModules.includes(module));
+  problems.push(...absent.map((folder) => absentProblem(folder)));
   const backupError = dailyBackupError(deps.db);
   if (backupError !== null) {
     problems.push({
@@ -465,17 +482,22 @@ export function dashboardPage(options: DashboardPageOptions): string {
 
   const health = asString(
     <div class="health">
+      {tmdbKey === null ? undefined : (
+        <div class="health__item">
+          <span class={`health__dot health__dot--${TMDB_CHECK[tmdbKey].dot}`} aria-hidden="true"></span>
+          <span class="health__label">TMDB metadata</span>
+          <span class="health__value">
+            <a class="health__value--link" href="/settings?section=metadata">
+              {TMDB_CHECK[tmdbKey].words}
+            </a>
+          </span>
+        </div>
+      )}
       <div class="health__item">
-        <span class={`health__dot health__dot--${tmdbConfigured ? "unknown" : "warn"}`} aria-hidden="true"></span>
-        <span class="health__label">TMDB metadata</span>
-        <span class="health__value">
-          <a class="health__value--link" href="/settings?section=metadata">
-            {tmdbConfigured ? "configured" : "key missing"}
-          </a>
-        </span>
-      </div>
-      <div class="health__item">
-        <span class={`health__dot health__dot--${rootFolderCount > 0 ? "ok" : "warn"}`} aria-hidden="true"></span>
+        <span
+          class={`health__dot health__dot--${rootFolderCount > 0 && absent.length === 0 ? "ok" : "warn"}`}
+          aria-hidden="true"
+        ></span>
         <span class="health__label">Root folders</span>
         <span class="health__value">
           <a class="health__value--link" href="/settings?section=root-folders">
@@ -550,8 +572,8 @@ export function dashboardPage(options: DashboardPageOptions): string {
             <h2 class="card__title" id="health-title">
               System
             </h2>
-            <a class="section-head__meta" href="/settings">
-              Settings
+            <a class="section-head__meta" href="/system">
+              Health
             </a>
           </div>
           {health}

@@ -35,6 +35,8 @@ import { withSearchRoutes } from "./routes/search-routes";
 import { withRecycleRoutes } from "./routes/recycle-routes";
 import { withUndoRoutes } from "./routes/undo-routes";
 import { withWantedRoutes } from "./routes/wanted";
+import { healthPage } from "./routes/health";
+import type { HealthPageDeps } from "./routes/health";
 import { helpPage } from "./routes/help";
 import { historyPage } from "./routes/history";
 import { recentlyDeletedPage } from "./routes/recently-deleted";
@@ -45,7 +47,7 @@ export interface ShellRoutesDeps {
   readonly trustedProxies?: TrustedProxies;
   readonly settings: SettingsService;
   readonly downloadsService: Parameters<typeof withUndoRoutes>[1]["downloadsService"] &
-    Pick<DownloadService, "silentClients">;
+    Pick<DownloadService, "silentClients" | "lastAnswer">;
   readonly metadata: MetadataProvider;
   readonly nav?: readonly NavEntry[];
   readonly modules?: readonly ModuleManifest[];
@@ -54,6 +56,8 @@ export interface ShellRoutesDeps {
   readonly suggestedProfiles?: () => readonly string[] | null;
   readonly publish?: PublishEvent;
   readonly jobs?: JobsBridge;
+  readonly mediaServers?: HealthPageDeps["mediaServers"];
+  readonly dataDir?: string;
   readonly backups?: Backups;
   readonly restore?: Restore;
   readonly notifier?: NotificationRoutesDeps["notifier"];
@@ -139,6 +143,11 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
         200,
         view === "week" ? "What comes out, week by week" : "Month at a glance",
       );
+    })
+    // `/health` answers container health checks.
+    .get("/system", async (): Promise<Response> => {
+      const { body, subtitle } = await healthPage(deps);
+      return page(deps, body, "Health", "/system", 200, subtitle);
     })
     .get("/help", (): Response => page(deps, helpPage(), "Help", "/help"))
     .get("/history", ({ request }): Response => {

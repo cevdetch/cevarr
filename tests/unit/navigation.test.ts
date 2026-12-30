@@ -38,7 +38,7 @@ describe("navigation groups", () => {
     expect(Object.entries(groups(html))).toEqual([
       ["Library", ["Dashboard", "Movies", "TV", "Anime", "Music", "Books", "Wanted", "Calendar", "Subtitles"]],
       ["Activity", ["Queue", "History"]],
-      ["System", ["Scan", "Media servers", "Settings"]],
+      ["System", ["Scan", "Media servers", "Health", "Settings"]],
     ]);
     expect(navHtml(html)).not.toContain("/recently-deleted");
   });
@@ -53,7 +53,7 @@ describe("navigation groups", () => {
     expect(groups(html)).toEqual({
       Library: ["Dashboard", "TV", "Wanted", "Calendar"],
       Activity: ["Queue", "History"],
-      System: ["Scan", "Media servers", "Settings", "Extra"],
+      System: ["Scan", "Media servers", "Health", "Settings", "Extra"],
     });
   });
 
@@ -63,7 +63,7 @@ describe("navigation groups", () => {
     expect(groups(html)).toEqual({
       Library: ["Dashboard", "Calendar"],
       Activity: ["Queue", "History"],
-      System: ["Scan", "Media servers", "Settings"],
+      System: ["Scan", "Media servers", "Health", "Settings"],
     });
   });
 
@@ -87,6 +87,7 @@ describe("navigation groups", () => {
     ["/settings", "/settings"],
     ["/subtitles", "/subtitles"],
     ["/media-servers", "/media-servers"],
+    ["/system", "/system"],
   ])("a page under %s marks one entry", (active, href) => {
     const html = shellPage("", { title: "Page", active, nav: allNav });
 

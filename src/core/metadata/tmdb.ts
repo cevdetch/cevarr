@@ -249,6 +249,17 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
   const { db, settings, logger: _logger, fetch: providedFetch, now: providedNow } = options;
   const fetch = providedFetch ?? globalThis.fetch;
   const now = providedNow ?? Date.now;
+  /** What TMDB last said, and of which key, so that it ends with that key. */
+  let judged: { readonly key: string; readonly state: "accepted" | "refused" } | null = null;
+
+  function judgeKey(url: string, { ok, status }: Response): void {
+    const key = new URL(url).searchParams.get("api_key") ?? "";
+    if (status === 401 || status === 403) {
+      judged = { key, state: "refused" };
+    } else if (ok) {
+      judged = { key, state: "accepted" };
+    }
+  }
 
   // Background refresh for stale cache entries — fires once per stale entry
   // and ignores its result so the UI never blocks on it.
@@ -257,6 +268,7 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
       const response = await fetch(url, {
         headers: { Accept: "application/json", "Accept-Language": "en-US" },
       });
+      judgeKey(url, response);
       if (!response.ok) {
         return;
       }
@@ -310,6 +322,7 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
           signal: controller.signal,
         });
         clearTimeout(timeoutId);
+        judgeKey(url, response);
 
         if (response.status === 401 || response.status === 403) {
           throw new TmdbError("TMDB API key is invalid or missing", response.status, true);
@@ -457,5 +470,7 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
       }
       throw new TmdbError(`No TMDB match for ${provider} id ${id}`, 404);
     },
+
+    keyState: () => (judged?.key === (settings.getSecret("metadata.tmdbApiKey") ?? "") ? judged.state : null),
   };
 }

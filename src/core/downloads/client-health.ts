@@ -44,6 +44,8 @@ export interface ClientHealth {
   /** Runs a poll's requests and remembers whether the client answered them. */
   readonly watch: <Answer>(clientId: number, ask: () => Promise<Answer>) => Promise<Answer>;
   readonly silent: (clients: readonly DownloadClientRow[]) => readonly SilentClient[];
+  /** The last poll that worked; null when none has since the start or the last edit. */
+  readonly lastAnswer: (clientId: number) => string | null;
 }
 
 export function createClientHealth(revisionOf: (clientId: number) => number): ClientHealth {
@@ -80,6 +82,10 @@ export function createClientHealth(revisionOf: (clientId: number) => number): Cl
         });
         throw error;
       }
+    },
+
+    lastAnswer(clientId: number): string | null {
+      return current(clientId)?.lastAnswer ?? null;
     },
 
     silent(clients: readonly DownloadClientRow[]): readonly SilentClient[] {

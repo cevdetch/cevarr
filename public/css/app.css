@@ -5077,6 +5077,53 @@
     font-size: var(--text-xs);
   }
 
+  .ops-grid--health {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  @media (min-width: 1000px) {
+    .ops-grid--health {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
+  }
+
+  .ops-grid__column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+
+  .ops-grid__column > .card + .card {
+    margin-top: 0;
+  }
+
+  .health-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--space-3);
+    padding: var(--space-3) 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .health-line:last-child {
+    padding-bottom: 0;
+  }
+
+  .health-lines + .text-muted {
+    margin-top: var(--space-3);
+  }
+
+  .health-line__text {
+    overflow-wrap: anywhere;
+
+    .progress {
+      margin-bottom: var(--space-2);
+    }
+  }
+
   .health__value--link:hover {
     color: var(--color-link);
     text-decoration: underline;
@@ -5377,6 +5424,15 @@
 
   .progress--danger .progress__bar {
     background: var(--color-danger);
+  }
+
+  /* A disk's used space is a level, not something under way. */
+  .progress--level .progress__bar {
+    background: var(--color-text-subtle);
+  }
+
+  .progress--low .progress__bar {
+    background: var(--color-warning);
   }
 
   /* Only as last seen: flat and still, so it does not read as moving. */
