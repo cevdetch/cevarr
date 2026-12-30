@@ -4,7 +4,6 @@ import { tmdbSearchFailure } from "../../core/metadata/tmdb-failure";
 import type { MoviesDeps } from "../../core/modules";
 import { libraryFor } from "../../core/libraries";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
-import { createVersionsRepository } from "../../core/library/versions";
 import { blockedImports } from "../../core/downloads/blocked-import";
 import { todayFor } from "../../core/day";
 import { createWanted } from "../../core/releases/wanted";
@@ -16,7 +15,7 @@ import { downloadClientNames, importPages, itemNotFound, itemPages, searchAndGra
 import { asString, countOf, escapeHtml } from "../../ui/html";
 import { redirectWithFlash } from "../../ui/flash";
 import { versionPages } from "../../ui/version-pages";
-import { versionLines } from "../../ui/versions-card";
+import { furtherVersionNames, versionLines } from "../../ui/versions-card";
 import { Elysia } from "elysia";
 import type { AnyElysia } from "elysia";
 import { createMovieService } from "./service";
@@ -46,9 +45,9 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
           limit: PAGE_SIZE,
           offset,
         });
-        const versions = Map.groupBy(
-          createVersionsRepository(context.db).ofItems(result.items.map(({ id }) => id)),
-          ({ itemId }) => itemId,
+        const versions = furtherVersionNames(
+          context.db,
+          result.items.map(({ id }) => id),
         );
         const body = movieListPage({
           title: "Movies",
@@ -63,7 +62,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
             monitor: item.monitor,
             quality: item.quality,
             mediaFileId: item.mediaFileId,
-            versions: versions.get(item.id)?.map(({ name }) => name),
+            versions: versions.get(item.id),
           })),
           total: result.total,
           librarySize: result.size,
@@ -389,7 +388,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         downloads: createWanted({ db: context.db, settings: context.settings }).downloads([itemId]).get(itemId) ?? [],
         clients: context.downloads.listDownloadClients(),
         silent: context.downloadsService.silentClients(),
-        versions: versionLines(context, detail.item, detail.mediaFiles),
+        versions: versionLines(context, { ...detail.item, module: "movies" }, detail.mediaFiles),
       });
       return htmlPage(body, {
         title: detail.item.year === null ? detail.item.title : `${detail.item.title} (${String(detail.item.year)})`,

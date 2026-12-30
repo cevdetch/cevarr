@@ -15,6 +15,8 @@ import { downloadClientNames, importPages, itemNotFound, itemPages, searchAndGra
 import { asString, countOf, escapeHtml, formatDate } from "../../ui/html";
 import { todayFor } from "../../core/day";
 import { redirectWithFlash } from "../../ui/flash";
+import { versionPages } from "../../ui/version-pages";
+import { furtherVersionNames, versionLines } from "../../ui/versions-card";
 import { Elysia } from "elysia";
 import type { AnyElysia } from "elysia";
 import { seriesSearchScope } from "./search-scope";
@@ -97,6 +99,7 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
       const query = url.searchParams.get("query") ?? null;
       const offsetRaw = url.searchParams.get("offset");
       const offset = offsetRaw === null ? 0 : Math.max(0, Number(offsetRaw) || 0);
+      const listed = { module, title: longLabel, filter, query, limit: PAGE_SIZE, offset };
 
       try {
         const result = listLibrary(context.db, context.settings, {
@@ -106,12 +109,14 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
           limit: PAGE_SIZE,
           offset,
         });
+        const versions = furtherVersionNames(
+          context.db,
+          result.items.map(({ id }) => id),
+        );
         const body = seriesListPage({
-          module,
-          title: longLabel,
-          filter,
-          query,
+          ...listed,
           items: result.items.map((item) => ({
+            versions: versions.get(item.id),
             missing: item.missing,
             id: item.id,
             title: item.title,
@@ -125,8 +130,6 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
           })),
           total: result.total,
           librarySize: result.size,
-          limit: PAGE_SIZE,
-          offset,
           error: null,
           clients: context.downloads.listDownloadClients(),
           selected: url.searchParams.getAll("selected"),
@@ -141,15 +144,10 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
           error: error instanceof Error ? error.message : String(error),
         });
         const body = seriesListPage({
-          module,
-          title: longLabel,
-          filter,
-          query,
+          ...listed,
           items: [],
           total: 0,
           librarySize: 0,
-          limit: PAGE_SIZE,
-          offset,
           error: "Failed to load library.",
         });
         return htmlPage(body, {
@@ -478,6 +476,7 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
         subtitles: hasModulePage(context.settings, "/subtitles"),
         moveTo: moveTargets(context.settings, module),
         timezone,
+        versions: versionLines(context, detail.item, detail.mediaFiles),
         openSeasonId: Number(new URL(request.url).searchParams.get("season")),
       });
       return htmlPage(body, {
@@ -515,6 +514,7 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
     .post(`${basePath}/:id/episodes/:episodeId/unmonitor`, ({ params }): Response => setEpisodeMonitor(params, false))
     .use(searchAndGrabPages(context, module, { scope }))
     .use(itemPages(context, module, { grab: service.grabSeries, scope }))
+    .use(versionPages(context, module))
     .use(importPages(context, module))
     .use(linkRoutes(context, module))
     .use(moveRoutes(context, module));

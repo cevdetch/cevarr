@@ -42,6 +42,8 @@ export interface StoppedSeries {
   readonly title: string;
   /** The files that cannot be placed. */
   readonly files: readonly number[];
+  /** Another version of the series is still searched for. */
+  readonly partly: boolean;
 }
 
 /** A movie or album (episodeId null), or an episode. */
@@ -341,8 +343,8 @@ export interface Wanted {
    * that of the items' own version, or of the one asked for.
    */
   readonly releaseStates: (itemIds: readonly number[], today: string, versionId?: number | null) => ReleaseStates;
-  /** Which files each episode of a series has. */
-  readonly seriesFiles: (itemId: number) => SeriesFiles;
+  /** Which files each episode of a series has in its own version, or in the one asked for. */
+  readonly seriesFiles: (itemId: number, versionId?: number | null) => SeriesFiles;
   /**
    * Downloads in flight, and failures that are still the latest word: nothing
    * newer was grabbed for the same thing and it is not on disk. Failures come
@@ -1059,17 +1061,34 @@ export function createWanted(options: {
     return result;
   }
 
+  /** The files that keep versions of a series from being searched; null when there are none. */
+  function stoppedBy(item: LoadedItem, today: string): Pick<StoppedSeries, "files" | "partly"> | null {
+    const { series } = item;
+    if (series === null) {
+      return null;
+    }
+    const searched = everyVersion(item).filter(({ monitor }) => monitor);
+    const stopped = searched.filter((version) => isStopped(version, standing(version, today)));
+    return stopped.length === 0
+      ? null
+      : {
+          files: stopped.flatMap(({ files }) => heldFiles(files, series).unplaced.map(({ id }) => id)),
+          partly: stopped.length < searched.length,
+        };
+  }
+
   function standings(itemIds: readonly number[]): ReadonlyMap<number, ItemStanding> {
     const today = todayFor(settings, now());
     return new Map(
       loadItems(db, itemIds).map((item) => {
-        const current = everyVersion(item).map((version) => standing(version, today));
+        const versions = everyVersion(item);
+        const current = versions.map((version) => standing(version, today));
         return [
           item.id,
           {
             status: statusOf(item, current, today),
             missing: current.reduce((total, { missing }) => total + missing.length, 0),
-            stopped: current.some((stands) => isStopped(item, stands)),
+            stopped: versions.some((version, index) => isStopped(version, current[index] ?? NOTHING)),
           },
         ];
       }),
@@ -1144,33 +1163,34 @@ export function createWanted(options: {
         .all(JSON.stringify(modules));
       const today = todayFor(settings, now());
       const missing: (MissingTarget & { readonly module: LibraryModule })[] = [];
-      const stoppedFiles = new Map<number, Pick<StoppedSeries, "module" | "files">>();
+      const stopped = new Map<number, Omit<StoppedSeries, "itemId" | "title">>();
       for (const item of loadItems(
         db,
         rows.map((row) => row.id),
       )) {
-        const { id: itemId, module, series } = item;
-        const stands = standing(item, today);
+        const { id, module } = item;
         for (const target of missingOf(item, today)) {
           missing.push({ ...target, module });
         }
-        if (series !== null && stands.unplaced !== null) {
-          const { unplaced } = heldFiles(item.files, series);
-          stoppedFiles.set(itemId, { module, files: unplaced.map((file) => file.id) });
+        const held = stoppedBy(item, today);
+        if (held !== null) {
+          stopped.set(id, { module, ...held });
         }
       }
       return {
         missing,
         stopped: rows.flatMap(({ id, title }) => {
-          const held = stoppedFiles.get(id);
+          const held = stopped.get(id);
           return held === undefined ? [] : [{ itemId: id, title, ...held }];
         }),
       };
     },
 
     downloads: (itemIds) => itemDownloads({ db, downloads }, itemIds, todayFor(settings, now())),
-    seriesFiles(itemId): SeriesFiles {
-      const [item] = loadItems(db, [itemId]);
+    seriesFiles(itemId, versionId = null): SeriesFiles {
+      const item = loadItems(db, [itemId])
+        .flatMap((loaded) => everyVersion(loaded))
+        .find((version) => version.versionId === versionId);
       if (item === undefined || item.series === null) {
         return { episodes: new Map(), unplaced: [], aside: [] };
       }

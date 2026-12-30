@@ -1,12 +1,12 @@
 import type { Database } from "bun:sqlite";
 import { todayFor } from "../core/day";
-import type { LibraryModule } from "../core/libraries";
-import { itemPath } from "../core/libraries";
+import { isLibraryModule, libraryFor } from "../core/libraries";
 import type { ItemRow } from "../core/library/repository";
 import { createVersionsRepository } from "../core/library/versions";
 import type { ItemVersion } from "../core/library/versions";
 import { createReleasesRepository } from "../core/releases";
 import { createWanted } from "../core/releases/wanted";
+import type { ReleaseState, ReleaseStates } from "../core/releases/wanted";
 import type { SettingsService } from "../core/settings";
 import { withoutClient } from "./client-notice";
 import { asString, badge, countOf, escapeHtml, manualSearchHref } from "./html";
@@ -42,7 +42,12 @@ function ownVersion({ id, monitor }: Pick<ItemRow, "id" | "monitor">): Omit<Item
   };
 }
 
-function statusOf(state: string | undefined, { watched, paused }: { watched: boolean; paused: boolean }): string {
+interface Watch {
+  readonly watched: boolean;
+  readonly paused: boolean;
+}
+
+function statusOfWhole(state: ReleaseState | undefined, { watched, paused }: Watch): string {
   if (state === "have") {
     return "available";
   }
@@ -55,10 +60,31 @@ function statusOf(state: string | undefined, { watched, paused }: { watched: boo
   return watched ? "wanted" : "missing";
 }
 
+/** Where a version of a series stands with all its episodes together. */
+function statusOfSeries({ episodes, watched }: ReleaseStates, { paused }: Watch): string {
+  const states = new Set(episodes.values());
+  if ([...episodes].some(([id, state]) => state === "missing" && watched.has(id))) {
+    return "wanted";
+  }
+  if (states.has("downloading")) {
+    return "downloading";
+  }
+  if (paused && (states.has("missing") || !states.has("have"))) {
+    return "paused";
+  }
+  return states.has("have") ? "available" : "missing";
+}
+
+/** The names of the further versions of these titles, by title. */
+export function furtherVersionNames(db: Database, itemIds: readonly number[]): ReadonlyMap<number, readonly string[]> {
+  const versions = Map.groupBy(createVersionsRepository(db).ofItems(itemIds), ({ itemId }) => itemId);
+  return new Map([...versions].map(([itemId, group]) => [itemId, group.map(({ name }) => name)]));
+}
+
 /** Every version of a title that has further ones, its own first; none for any other title. */
 export function versionLines(
   { db, settings }: { readonly db: Database; readonly settings: SettingsService },
-  item: Pick<ItemRow, "id" | "monitor">,
+  item: Pick<ItemRow, "id" | "module" | "monitor">,
   files: readonly { readonly versionId: number | null }[],
 ): readonly VersionLine[] {
   const further = createVersionsRepository(db).ofItems([item.id]);
@@ -68,17 +94,19 @@ export function versionLines(
   const releases = createReleasesRepository(db);
   const wanted = createWanted({ db, settings });
   const today = todayFor(settings);
+  const byEpisode = isLibraryModule(item.module) && libraryFor(item.module).wantedAs === "episodes";
   const line = (version: ItemVersion | ReturnType<typeof ownVersion>): VersionLine => {
     const { id, name, monitor, mustHave, mustNotHave } = version;
     const profile =
       id === null
         ? releases.findItemQualityProfile(item.id)
         : releases.findQualityProfile(version.qualityProfileId ?? 0);
-    const state = wanted.releaseStates([item.id], today, id).items.get(item.id);
+    const states = wanted.releaseStates([item.id], today, id);
+    const watch = { watched: item.monitor && monitor, paused: id !== null && !monitor };
     return {
       id,
       name,
-      status: statusOf(state, { watched: item.monitor && monitor, paused: id !== null && !monitor }),
+      status: byEpisode ? statusOfSeries(states, watch) : statusOfWhole(states.items.get(item.id), watch),
       profile: profile?.name ?? null,
       mustHave,
       mustNotHave,
@@ -101,15 +129,14 @@ function wordsLine({ mustHave, mustNotHave }: VersionLine): string | undefined {
 }
 
 interface VersionsCardOptions {
-  readonly module: LibraryModule;
-  readonly itemId: number;
+  /** The page of the title. */
+  readonly href: string;
   /** The words a manual search starts with. */
   readonly query: string;
   readonly noClient: boolean;
 }
 
-function versionActions(version: VersionLine, { module, itemId, query, noClient }: VersionsCardOptions): string {
-  const base = itemPath(module, itemId);
+function versionActions(version: VersionLine, { href: base, query, noClient }: VersionsCardOptions): string {
   const { id } = version;
   const name = escapeHtml(version.name);
   const search = asString(

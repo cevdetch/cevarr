@@ -61,7 +61,7 @@ function release(title: string): Release {
 
 // eslint-disable-next-line typescript/explicit-function-return-type -- the fixture's shape is its return
 async function boot() {
-  const app = await bootLibraryApp({ modules: ["movies", "tv"] });
+  const app = await bootLibraryApp({ modules: ["movies", "music"] });
   opened.push(app);
   const directory = mkdtempSync(path.join(tmpdir(), "cevarr-version-pages-"));
   directories.push(directory);
@@ -231,12 +231,12 @@ describe("adding a version", () => {
     expect(flashOf(added)).toContain("Nothing is searched for until the movie is monitored.");
   });
 
-  test("is not there for a series or an unknown movie", async () => {
+  test("is not there for an album or an unknown movie", async () => {
     const app = await boot();
-    const show = app.addSeries();
+    const album = app.addAlbum("Album");
     const pages = await Promise.all([
-      app.get(`/movies/${String(show)}/versions/new`),
-      app.get(`/tv/${String(show)}/versions/new`),
+      app.get(`/movies/${String(album)}/versions/new`),
+      app.get(`/music/${String(album)}/versions/new`),
       app.get("/movies/999/versions/new"),
     ]);
     expect(pages.map(({ status }) => status)).toEqual([404, 404, 404]);

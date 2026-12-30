@@ -1,5 +1,5 @@
 import { asString, episodeCode, escapeHtml, formatBytes, formatDate } from "../../ui/html";
-import type { UnplacedFile } from "./service";
+import type { UnplacedFile } from "./seasons";
 
 export interface LinkChoice {
   readonly id: number;
@@ -15,6 +15,8 @@ export interface LinkPage {
   /** The page of the series. */
   readonly seriesHref: string;
   readonly file: UnplacedFile;
+  /** The further version it belongs to; null for the series' own. */
+  readonly version: string | null;
   readonly suggested: readonly LinkChoice[];
   /** The other episodes, by season, specials last. */
   readonly seasons: readonly {
@@ -84,6 +86,7 @@ export function linkEpisodesPage(page: LinkPage): string {
         <span class="series-notice__file">{breakable(file.relativePath)}</span>
         <br />
         {formatBytes(file.size)} · {escapeHtml(file.quality ?? "Quality unknown")}
+        {page.version === null ? undefined : <> · Version {escapeHtml(page.version)}</>}
       </p>
       {total === 0 ? (
         <p>This series has no episodes yet. Refresh the series, then link the file.</p>

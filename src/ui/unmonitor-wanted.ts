@@ -25,7 +25,9 @@ export function unmonitorTargets(
   const library = createLibraryRepository(db);
   const versions = createVersionsRepository(db);
   const items = targets.filter((target) => target.episodeId === null && target.versionId === null);
-  const episodes = targets.flatMap(({ episodeId }) => (episodeId === null ? [] : [episodeId]));
+  const ofEpisodes = targets.filter(({ episodeId }) => episodeId !== null);
+  // An episode is monitored for all versions of its series at once.
+  const episodes = [...new Set(ofEpisodes.flatMap(({ episodeId }) => episodeId ?? []))];
   const paused = targets.flatMap(({ episodeId, versionId }) =>
     episodeId === null && versionId !== null ? [versionId] : [],
   );
@@ -59,8 +61,12 @@ export function unmonitorTargets(
     .map(({ count, noun }) => countOf(count, `wanted ${noun}`));
   const last = counted.pop() ?? "";
   // The state of a title governs all of its versions.
-  const stopped = versions.ofItems(items.map(({ itemId }) => itemId)).some(({ monitor }) => monitor);
-  const note = stopped ? " Their further versions are not searched for either." : "";
+  const goesOn = (of: readonly { readonly itemId: number }[]): boolean =>
+    versions.ofItems(of.map(({ itemId }) => itemId)).some(({ monitor }) => monitor);
+  const note = [
+    goesOn(items) ? " Their further versions are not searched for either." : "",
+    goesOn(ofEpisodes) ? " An episode that is not monitored is not searched for in any version." : "",
+  ].join("");
   return {
     items: items.length,
     episodes: episodes.length,
