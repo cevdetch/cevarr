@@ -1,5 +1,5 @@
 import { parseBaseUrl } from "../../core/base-url";
-import { requestUsesHttps } from "../../core/auth/sessions";
+import { requestOrigin } from "../../core/auth/sessions";
 import type { ActionResult } from "../../core/media-servers/service";
 import type { MediaServer } from "../../core/media-servers/servers";
 import { mediaServerKeys } from "../../core/media-servers/settings";
@@ -57,8 +57,7 @@ export function createSignIns(deps: { readonly settings: SettingsService }): Sig
       if (signIn === undefined) {
         return { ok: false, message: `${name} has no sign-in.` };
       }
-      const host = request.headers.get("host") ?? new URL(request.url).host;
-      const origin = `${requestUsesHttps(request) ? "https" : "http"}://${host}`;
+      const origin = requestOrigin(request);
       try {
         const { id, page: address } = await signIn.start(
           clientId(serverId),

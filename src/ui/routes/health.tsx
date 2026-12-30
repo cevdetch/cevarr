@@ -88,6 +88,10 @@ const UNREAD: Readonly<
   unreadable: { label: "Not readable", detail: "Cevarr cannot read the folder. Check its permissions." },
 };
 
+export function usesOf({ folders }: Disk): readonly string[] {
+  return [...new Set(folders.map(({ label }) => label))];
+}
+
 function diskLine(disk: Disk): Line {
   return {
     name: `${formatBytes(disk.free)} free of ${formatBytes(disk.total)}`,
@@ -349,16 +353,43 @@ function cardSection({ id, title, href, action, lines, note }: Card): string {
   );
 }
 
-export async function healthPage(deps: HealthPageDeps): Promise<{ readonly body: string; readonly subtitle: string }> {
+async function healthColumns(deps: HealthPageDeps): Promise<readonly (readonly Card[])[]> {
   const { timezone } = readCoreSettings(deps.settings);
   const modules = activeLibraries(deps.modules ?? []);
   const clients = createDownloadRepository(deps.db)
     .listDownloadClients()
     .filter((client) => client.enabled);
-  const columns = [
+  return [
     [await diskCard(deps, modules, clients), deps.jobs === undefined ? null : jobsCard(deps.jobs, timezone)],
     [indexersCard(deps, timezone), clientsCard(deps, clients, timezone), servicesCard(deps, modules, timezone)],
   ].map((column) => column.filter((card) => card !== null));
+}
+
+/** What the health page says, for other programs. */
+export async function healthFacts(deps: HealthPageDeps): Promise<{
+  /** The area is the id of a card. */
+  readonly problems: readonly (Pick<Line, "name" | "label"> & { readonly area: string })[];
+  readonly disks: readonly Disk[];
+}> {
+  const columns = await healthColumns(deps);
+  const cards = columns.flat();
+  return {
+    problems: cards.flatMap(({ id, lines }) =>
+      lines
+        .filter(({ trouble }) => trouble)
+        // The line of a disk has its space for a name, which is another one each time.
+        .map(({ name, label, disk }) => ({
+          area: id,
+          name: disk === undefined ? name : usesOf(disk).join(", "),
+          label,
+        })),
+    ),
+    disks: cards.flatMap(({ lines }) => lines.flatMap(({ disk }) => (disk === undefined ? [] : [disk]))),
+  };
+}
+
+export async function healthPage(deps: HealthPageDeps): Promise<{ readonly body: string; readonly subtitle: string }> {
+  const columns = await healthColumns(deps);
   const troubles = columns.flat().flatMap(({ lines }) => lines.filter(({ trouble }) => trouble)).length;
   return {
     body: asString(

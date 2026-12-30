@@ -9,6 +9,12 @@ export function requestUsesHttps(request: Request): boolean {
   return new URL(request.url).protocol === "https:";
 }
 
+/** The address the browser or program used to get here. */
+export function requestOrigin(request: Request): string {
+  const host = request.headers.get("host") ?? new URL(request.url).host;
+  return `${requestUsesHttps(request) ? "https" : "http"}://${host}`;
+}
+
 function authCookie(
   name: string,
   value: string,

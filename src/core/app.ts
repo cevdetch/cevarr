@@ -5,6 +5,7 @@ import type { Logger } from "./logging";
 import { errorToStatus, redirectTo } from "./errors";
 import { errorPage } from "../ui/error";
 import type { Session } from "./auth/auth";
+import { opensWithKey } from "./auth/access-keys";
 import { MEMBER_HOME, memberMayOpen } from "./auth/member-access";
 import { clearCsrfCookie, clearSessionCookie, parseSessionId, requestUsesHttps } from "./auth/sessions";
 import { csrfFieldName, csrfHeaderName, injectCsrfFields, validateCsrfToken } from "./auth/csrf";
@@ -171,6 +172,12 @@ export function withAuth(app: AnyElysia, deps: AuthAppDependencies): AnyElysia {
       const url = new URL(req.url);
       if (isPublicPath(url.pathname)) {
         return undefined;
+      }
+      if (opensWithKey(url.pathname)) {
+        // The route asks for the key. It never sees a request that could change something.
+        return req.method === "GET"
+          ? undefined
+          : new Response("This address can only be read.", { status: 405, headers: { allow: "GET" } });
       }
 
       const sessionId = parseSessionId(req.headers.get("cookie"));

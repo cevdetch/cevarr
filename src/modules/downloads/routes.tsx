@@ -5,6 +5,7 @@ import { libraryFor } from "../../core/modules";
 import type { DownloadsDeps } from "../../core/modules";
 import { missingClientReason, noClientReason } from "../../core/downloads/types";
 import { clientProtocol } from "../../core/downloads/client-protocol";
+import { QUEUE_STATUSES } from "../../core/downloads/queue-statuses";
 import type { DownloadClientRow, DownloadRow } from "../../core/downloads/types";
 import { errorDetail, failureWords, isConnectionError, queueErrorCategory, sinceLabel } from "./display";
 import type { RetryFailure, RetryMiss, RetryResult } from "../../core/downloads/service";
@@ -62,8 +63,6 @@ interface QueueRow {
   /** Its client does not answer, so the progress is only as last seen. */
   readonly lastKnown: boolean;
 }
-
-const QUEUE_STATUSES = new Set(["grabbed", "downloading", "paused", "failed", "completed"]);
 
 /**
  * "Active" = still in flight. Completed downloads wait for their import, and

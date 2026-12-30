@@ -247,6 +247,7 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
   }
   app.use(
     withShellRoutes(app, {
+      version: "0.1.0",
       db,
       logger,
       settings,

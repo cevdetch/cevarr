@@ -7,6 +7,13 @@ import { ReleaseRejectedError } from "./release-rejected-error";
 import { hasFinishedSeeding } from "./seeding-limit";
 import { TorrentUnmatchedError } from "./torrent-unmatched-error";
 
+/** What qBittorrent gives as the time left when it cannot tell: a hundred days. */
+const NO_ETA = 8_640_000;
+
+function secondsLeft(eta: unknown): number | undefined {
+  return typeof eta === "number" && eta > 0 && eta < NO_ETA ? Math.round(eta) : undefined;
+}
+
 export interface QbittorrentAdapterOptions {
   readonly baseUrl: string;
   readonly username: string;
@@ -203,6 +210,7 @@ export function createQbittorrentAdapter(adapterOptions: QbittorrentAdapterOptio
         // Kept as it is: stored errors start with it.
         error: state === "failed" ? `qBittorrent state: ${reported}` : "",
         progress,
+        secondsLeft: secondsLeft(record.eta),
         numSeeders: typeof record.num_seeds === "number" ? record.num_seeds : Number(record.num_seeds ?? 0),
         numPeers: typeof record.num_peers === "number" ? record.num_peers : Number(record.num_peers ?? 0),
         savePath: typeof record.save_path === "string" ? record.save_path : "",

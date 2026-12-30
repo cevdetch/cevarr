@@ -452,6 +452,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
 
   app.use(
     withShellRoutes(app, {
+      version,
       db,
       logger,
       trustedProxies: config.trustedProxies,

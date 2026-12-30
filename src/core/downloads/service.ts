@@ -18,6 +18,8 @@ import type { MissingTarget } from "../releases/wanted";
 import { createClientHealth } from "./client-health";
 import type { SilentClient } from "./client-health";
 import { badReleaseReason, createStallClock, stalledReason } from "./stall-clock";
+import { createTimeLeft } from "./time-left";
+import type { TimeLeft } from "./time-left";
 import { areWithin, importedFiles, libraryUses, rememberImportedFiles } from "./imported-files";
 import { clientRevision } from "./repository";
 import type { ClientItem, DownloadClient, RemovedTorrent } from "./client";
@@ -209,6 +211,8 @@ export interface DownloadService {
   readonly silentClients: () => readonly SilentClient[];
   /** When a client last answered a poll; null when it has not since the start. */
   readonly lastAnswer: (clientId: number) => string | null;
+  /** How long a download still took at the last poll; null when its client gave no time. */
+  readonly secondsLeft: TimeLeft["of"];
 }
 
 interface DownloadServiceOptions {
@@ -339,6 +343,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
   const importFailures = new Map<number, string>();
   const health = createClientHealth((id) => clientRevision(options.db, id));
   const stallClock = createStallClock(options.db);
+  const timeLeft = createTimeLeft();
 
   function adapterFor(client: DownloadClientRow, signal?: AbortSignal): DownloadClient {
     return createClientAdapter(client, {
@@ -1211,8 +1216,10 @@ export function createDownloadService(options: DownloadServiceOptions): Download
         await adapter.login();
         return adapter.list();
       });
+      timeLeft.note(client.id, torrents);
       return { torrents, watchedMs: stallClock.answered(client.id) };
     } catch (error) {
+      timeLeft.forget(client.id);
       stallClock.silent(client.id);
       throw error;
     }
@@ -1353,5 +1360,6 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     poll,
     silentClients: () => health.silent(downloads.listDownloadClients()),
     lastAnswer: health.lastAnswer,
+    secondsLeft: timeLeft.of,
   };
 }

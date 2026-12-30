@@ -78,14 +78,16 @@ const MONTH_DAY_ENTRIES = 3;
 
 const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+export type StateTone = "have" | "downloading" | "missing" | "upcoming" | "not-monitored";
+
 interface StateText {
   /** The class suffix that colours the state. */
-  readonly tone: string;
+  readonly tone: StateTone;
   readonly mark: string;
   readonly label: string;
 }
 
-function episodeText(state: EpisodeState, tone: string, mark: string): StateText {
+function episodeText(state: EpisodeState, tone: StateTone, mark: string): StateText {
   return { tone, mark, label: EPISODE_STATE_WORDS[state] };
 }
 
@@ -162,7 +164,7 @@ export function releasesBetween(
   return [...episodes, ...movies, ...albums].toSorted((a, b) => a.day.localeCompare(b.day));
 }
 
-interface CalendarEntry extends Release {
+export interface CalendarEntry extends Release {
   /** Absent when the files do not say. */
   readonly state: StateText | undefined;
 }
@@ -235,13 +237,12 @@ function monthLegend(): string {
   );
 }
 
-/** The releases between two days with where each stands, by day. */
-function entriesByDay(
-  context: CalendarContext,
-  range: { readonly from: string; readonly to: string },
-): Map<string, CalendarEntry[]> {
+/** The releases between two days with where each stands, in day order. */
+export function calendarEntries(
+  context: Pick<CalendarContext, "deps" | "from" | "to" | "monitored" | "timezone">,
+): readonly CalendarEntry[] {
   const { db, settings } = context.deps;
-  const releases = releasesBetween(db, { ...range, monitored: context.monitored });
+  const releases = releasesBetween(db, context);
   const itemIds = new Set(releases.map((release) => release.itemId));
   const states = createWanted({ db, settings }).releaseStates([...itemIds], todayIn(context.timezone));
   const stateOf = ({ episode, itemId }: Release): StateText | undefined => {
@@ -252,8 +253,14 @@ function entriesByDay(
     const watched = states.watched.has(episode.id);
     return episodeStateText(episodeState(state, watched, episode.airDate));
   };
-  const entries: CalendarEntry[] = releases.map((release) => Object.assign(release, { state: stateOf(release) }));
-  return Map.groupBy(entries, (entry) => entry.day);
+  return releases.map((release) => Object.assign(release, { state: stateOf(release) }));
+}
+
+function entriesByDay(
+  context: CalendarContext,
+  range: { readonly from: string; readonly to: string },
+): Map<string, CalendarEntry[]> {
+  return Map.groupBy(calendarEntries({ ...context, ...range }), (entry) => entry.day);
 }
 
 export function weekView(context: CalendarContext): string {

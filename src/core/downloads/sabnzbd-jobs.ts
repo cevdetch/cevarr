@@ -63,12 +63,23 @@ function pausedWarning(queue: Fields): string | undefined {
     : "SABnzbd is paused. Resume it there";
 }
 
+/** SABnzbd writes the time left as 0:16:44, with the days in front, and as zero while it is unknown. */
+function secondsLeft(value: unknown): Pick<ClientItem, "secondsLeft"> {
+  if (!/^(?:\d+:)?\d+:\d{2}:\d{2}$/u.test(text(value))) {
+    return {};
+  }
+  const [seconds = 0, minutes = 0, hours = 0, days = 0] = text(value).split(":").map(Number).toReversed();
+  const total = seconds + 60 * (minutes + 60 * (hours + 24 * days));
+  return total === 0 ? {} : { secondsLeft: total };
+}
+
 function queuedJob(slot: Fields, words: SabnzbdWords, warning: string | undefined): ClientItem {
   const labels: readonly unknown[] = Array.isArray(slot.labels) ? slot.labels : [];
   const shared = {
     ...job(slot, text(slot.filename)),
     category: text(slot.cat),
     progress: Math.min(Math.max(Number(slot.percentage) || 0, 0), 100) / 100,
+    ...secondsLeft(slot.timeleft),
   };
   if (slot.status !== "Paused") {
     return { ...shared, state: "waiting", ...(warning === undefined ? {} : { warning }) };

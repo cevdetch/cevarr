@@ -227,7 +227,7 @@ describe("a usenet release that is grabbed", () => {
 
 describe("a usenet download in the queue", () => {
   test("follows SABnzbd, and never stalls", async () => {
-    const { app, fake, add, row, poll } = await setup();
+    const { app, fake, add, row, poll, service, clientId } = await setup();
     app.settings.set("downloads.stalledHours", "1");
     const id = add("grabbed");
     fake.queue.push(queued());
@@ -236,6 +236,13 @@ describe("a usenet download in the queue", () => {
     app.db.run("UPDATE downloads SET idle_ms = 3000000 WHERE id = ?", [id]);
     await poll();
     expect(row(id)?.status).toBe("downloading");
+
+    fake.queue[0] = queued({ timeleft: "1:02:03:04" });
+    await poll();
+    expect(service.secondsLeft({ downloadClientId: clientId, clientId: "JOB" })).toBe(93_784);
+    fake.queue[0] = queued({ timeleft: "0:00:00" });
+    await poll();
+    expect(service.secondsLeft({ downloadClientId: clientId, clientId: "job" })).toBeNull();
 
     fake.queue[0] = queued({ status: "Paused", labels: ["DUPLICATE"] });
     await poll();
