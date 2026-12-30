@@ -57,6 +57,11 @@ export function readTree(folder: string): Tree {
   return { files, folders };
 }
 
+/** Whether an import is writing in this folder. */
+export function hasTemporaryFile(folder: string): boolean {
+  return readdirSync(folder).some((name) => isTemporaryFile(name));
+}
+
 function stemOf(name: string): string {
   return path.parse(name).name;
 }

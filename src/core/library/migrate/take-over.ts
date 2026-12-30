@@ -7,6 +7,8 @@ export interface TitleToTake {
   readonly files: readonly FoundFile[];
   readonly rootFolderId: number | null;
   readonly qualityProfileId: number | undefined;
+  /** The further version the files are of; left out for the title's own. */
+  readonly versionId?: number | undefined;
 }
 
 export interface TakenTitle {

@@ -5,6 +5,8 @@ import type { ReleasesRepository } from "../../releases/repository";
 import { addTitle, usualProfileId } from "../scan/add";
 import type { AddTitleDeps } from "../scan/add";
 import { ScanMatchError } from "../scan/scanner";
+import { findVersion } from "../version-names";
+import { createVersionsRepository } from "../versions";
 import { findNumbers } from "./numbers";
 import type { NumberDeps } from "./numbers";
 import { planImport, rootsOf, suggestRoots } from "./plan";
@@ -29,6 +31,8 @@ export interface ImportChoices {
   readonly roots: RootChoices;
   /** The profile of Cevarr by the place in `profiles`. */
   readonly profiles: readonly (number | null)[];
+  /** The version that titles already there get with the old files; null to leave them as they are. */
+  readonly version: string | null;
 }
 
 export interface ImportPreview {
@@ -100,7 +104,7 @@ function isBusy({ phase }: ImportState): boolean {
 }
 
 function isToAdd({ as }: PlannedTitle): boolean {
-  return as === "add" || as === "add-empty" || as === "fill";
+  return as !== "known" && as !== "out";
 }
 
 async function previewOf(deps: LibraryImportDeps, { app, old }: Source, asked?: ImportChoices): Promise<ImportPreview> {
@@ -112,8 +116,9 @@ async function previewOf(deps: LibraryImportDeps, { app, old }: Source, asked?: 
     profiles: profiles.map(({ old: profile, library }) =>
       closestProfile(profile, releases.listQualityProfilesByMediaType(library), usualProfileId(releases, library)),
     ),
+    version: null,
   };
-  return { app, roots, profiles, choices, titles: await planImport(deps, old, choices.roots) };
+  return { app, roots, profiles, choices, titles: await planImport(deps, old, choices) };
 }
 
 function profileFor({ profiles, choices }: ImportPreview, { old }: PlannedTitle): number | undefined {
@@ -122,7 +127,7 @@ function profileFor({ profiles, choices }: ImportPreview, { old }: PlannedTitle)
 }
 
 async function addVideo(deps: LibraryImportDeps, title: TitleToTake, withMonitoring: boolean): Promise<TakenTitle> {
-  const { old, files, rootFolderId, qualityProfileId } = title;
+  const { old, files, rootFolderId, qualityProfileId, versionId } = title;
   const itemId = await addTitle(deps, {
     module: old.library,
     type: libraryFor(old.library).itemType === "movie" ? "movie" : "series",
@@ -133,6 +138,7 @@ async function addVideo(deps: LibraryImportDeps, title: TitleToTake, withMonitor
     monitor: old.monitored && old.series === undefined,
     rootFolderId,
     files,
+    versionId,
     qualityProfileId,
   });
   const { series } = old;
@@ -140,18 +146,39 @@ async function addVideo(deps: LibraryImportDeps, title: TitleToTake, withMonitor
   return { itemId, note };
 }
 
+/** The version an old title goes to, added when the title does not have it. */
+function versionFor(
+  { db }: LibraryImportDeps,
+  { itemId, old }: PlannedTitle,
+  { name, qualityProfileId }: { readonly name: string | null; readonly qualityProfileId: number | undefined },
+): number | undefined {
+  if (itemId === null || name === null) {
+    return undefined;
+  }
+  const version =
+    findVersion(db, itemId, name) ??
+    createVersionsRepository(db).add({
+      itemId,
+      name,
+      qualityProfileId: qualityProfileId ?? null,
+      monitor: old.monitored,
+    });
+  return version.id;
+}
+
 /** Adds a title; what comes back says why when it could not be. */
 async function add(
   deps: LibraryImportDeps,
   planned: PlannedTitle,
-  qualityProfileId: number | undefined,
+  { qualityProfileId, version }: { readonly qualityProfileId: number | undefined; readonly version: string | null },
 ): Promise<ImportedTitle> {
-  const { old, files, rootFolderId } = planned;
-  const title: TitleToTake = { old, files, rootFolderId, qualityProfileId };
+  const { old, files, rootFolderId, as } = planned;
+  const isNew = as === "add" || as === "add-empty";
   const takeOver = deps.scanners?.(old.library)?.takeOver;
   try {
-    const { itemId, note } =
-      takeOver === undefined ? await addVideo(deps, title, planned.as !== "fill") : await takeOver.add(title);
+    const versionId = as === "version" ? versionFor(deps, planned, { name: version, qualityProfileId }) : undefined;
+    const title: TitleToTake = { old, files, rootFolderId, qualityProfileId, versionId };
+    const { itemId, note } = takeOver === undefined ? await addVideo(deps, title, isNew) : await takeOver.add(title);
     return { ...planned, itemId, reason: note, failure: null };
   } catch (error) {
     if (error instanceof ScanMatchError) {
@@ -175,7 +202,10 @@ async function takeIn(
   const isOwn = wanted.some(({ old }) => deps.scanners?.(old.library)?.takeOver !== undefined);
   progress(0, wanted.length);
   await forEachLimited(wanted, isOwn ? 1 : ADDITIONS, async (planned) => {
-    results.set(planned, await add(deps, planned, profileFor(plan, planned)));
+    results.set(
+      planned,
+      await add(deps, planned, { qualityProfileId: profileFor(plan, planned), version: plan.choices.version }),
+    );
     progress(results.size, wanted.length);
   });
   deps.logger.info("library imported", { app: app.id, titles: results.size });

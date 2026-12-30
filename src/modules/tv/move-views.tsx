@@ -20,6 +20,8 @@ export interface MovePage {
   readonly listing: string;
   readonly profiles: readonly Choice[];
   readonly profileId: number | null;
+  /** The names of its further versions. */
+  readonly versions: readonly string[];
 }
 
 function folderField(folders: readonly Choice[]): string {
@@ -72,7 +74,7 @@ function fileTable(files: readonly MovedFile[], several: boolean): string {
 
 /** Shows what a move to another library does, and asks for it. */
 export function movePage(options: MovePage): string {
-  const { item, folders, refused, files, profiles, profileId } = options;
+  const { item, folders, refused, files, profiles, profileId, versions } = options;
   const back = itemPath(options.from, item.id);
   const target = libraryFor(options.to).longLabel;
   return asString(
@@ -103,6 +105,12 @@ export function movePage(options: MovePage): string {
           <input type="hidden" name="listing" value={options.listing} />
           {folderField(folders)}
           {choiceField({ name: "qualityProfileId", label: "Quality profile", choices: profiles, selected: profileId })}
+          {versions.length === 0 ? undefined : (
+            <p class="form__hint">
+              {escapeHtml(new Intl.ListFormat("en-GB").format(versions))}: moves along, with the profile of {target}{" "}
+              that has the same name or is the most like its own.
+            </p>
+          )}
           <div class="form__actions">
             <button type="submit" class="button button--primary">
               Move to {target}

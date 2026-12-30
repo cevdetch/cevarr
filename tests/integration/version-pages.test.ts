@@ -268,16 +268,17 @@ describe("changing a version", () => {
     });
   });
 
-  test("keeps the name its files carry", async () => {
+  test("asks for another name while the files cannot follow", async () => {
     const app = await boot();
     const { id } = app.add4k();
-    app.addFile("Film (2020) - 4K", id);
+    rmSync(app.addFile("Film (2020) - 4K", id));
     const address = `${app.base}/versions/${String(id)}/edit`;
     const form = await app.get(address);
-    expect(form.html).toContain("readonly");
+    expect(form.html).toContain("The files of this version are renamed together with it.");
 
     const refused = await app.post(address, [["name", "UHD"]]);
     expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("is not on disk.");
     expect(app.versions.byId(id)?.name).toBe("4K");
 
     const saved = await app.post(address, [

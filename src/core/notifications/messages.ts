@@ -20,8 +20,16 @@ interface Lookups {
   readonly itemName: (itemId: number | null) => string | null;
   readonly episodes: (mediaFileIds: readonly number[]) => string;
   readonly qualities: (mediaFileIds: readonly number[]) => string;
-  readonly download: (id: number) => { readonly item_id: number | null; readonly release_title: string } | null;
+  /** The further version these files are of, as a line; "" for the title's own. */
+  readonly version: (mediaFileIds: readonly number[]) => string;
+  readonly download: (
+    id: number,
+  ) => { readonly item_id: number | null; readonly release_title: string; readonly version: string | null } | null;
   readonly failure: (id: number) => string;
+}
+
+function versionLine(name: string): string {
+  return `Version: ${name}`;
 }
 
 function lookups(db: Database): Lookups {
@@ -53,10 +61,20 @@ function lookups(db: Database): Lookups {
         .all(JSON.stringify(mediaFileIds))
         .map(({ quality }) => quality)
         .join(", "),
+    version: (mediaFileIds) =>
+      db
+        .query<{ name: string }, [string]>(
+          `SELECT DISTINCT v.name FROM media_files f JOIN item_versions v ON v.id = f.version_id
+           WHERE f.id IN (SELECT value FROM json_each(?)) ORDER BY v.name`,
+        )
+        .all(JSON.stringify(mediaFileIds))
+        .map(({ name }) => versionLine(name))
+        .join("\n"),
     download: (id) =>
       db
-        .query<{ item_id: number | null; release_title: string }, [number]>(
-          "SELECT item_id, release_title FROM downloads WHERE id = ?",
+        .query<{ item_id: number | null; release_title: string; version: string | null }, [number]>(
+          `SELECT d.item_id, d.release_title, v.name AS version
+           FROM downloads d LEFT JOIN item_versions v ON v.id = d.version_id WHERE d.id = ?`,
         )
         .get(id),
     failure: (id) =>
@@ -96,7 +114,11 @@ export function connectNotifications(options: {
       ? null
       : {
           title: title(find.itemName(download.item_id) ?? download.release_title),
-          message: lines(reason, `Release: ${download.release_title}`),
+          message: lines(
+            reason,
+            download.version === null ? "" : versionLine(download.version),
+            `Release: ${download.release_title}`,
+          ),
         };
   }
 
@@ -120,6 +142,7 @@ export function connectNotifications(options: {
               title: `${name} is in the library`,
               message:
                 lines(
+                  find.version(mediaFileIds),
                   find.episodes(mediaFileIds),
                   find.qualities(mediaFileIds),
                   removedPaths.length === 0 ? "" : "It takes the place of an older file.",

@@ -139,6 +139,8 @@ export interface UndoMovePayload {
   readonly to: LibraryModule;
   readonly rootFolderId: number | null;
   readonly qualityProfileId: number | null;
+  /** The profiles of the further versions, by version. */
+  readonly versionProfiles: ReadonlyMap<number, number | null>;
   /** Where each moved file was, by the path it has now. */
   readonly places: ReadonlyMap<string, string>;
 }

@@ -1,10 +1,11 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import { Elysia } from "elysia";
 import type { AnyElysia } from "elysia";
-import { sanitizeComponent } from "../core/import/naming";
 import { itemPath, libraryFor } from "../core/libraries";
 import type { LibraryModule } from "../core/libraries";
+import { MoveRefusedError } from "../core/library/move-files";
 import type { ItemRow } from "../core/library/repository";
+import { changeVersion, claimFiles } from "../core/library/version-files";
 import { removeVersion, versionHoldings } from "../core/library/version-removal";
 import type { VersionHoldings } from "../core/library/version-removal";
 import { createVersionsRepository } from "../core/library/versions";
@@ -19,17 +20,15 @@ import type { Choice } from "./library-choices";
 import { librarySectionHead } from "./library-views";
 import { formValue, page } from "./routes/responses";
 import { versionOfItem } from "./search-part";
-import { OWN_VERSION_NAME } from "./versions-card";
+import { NAME_LIMIT, nameRefusal, tidyName } from "./version-name";
 
 type VersionPagesDeps = Pick<
   ModuleContext,
-  "db" | "settings" | "library" | "releases" | "downloads" | "downloadsService" | "publish"
+  "db" | "settings" | "library" | "releases" | "downloads" | "downloadsService" | "logger" | "publish"
 >;
 
 type VersionFields = Omit<ItemVersion, "id" | "itemId">;
 type PostedForm = Awaited<ReturnType<Request["formData"]>>;
-
-const NAME_LIMIT = 40;
 
 /** Words between commas, each once. */
 function readWords(value: string | null): readonly string[] {
@@ -43,28 +42,6 @@ function unusableWord({ mustHave, mustNotHave }: VersionFields): string | undefi
   return [...mustHave, ...mustNotHave].find((word) => !/[\p{L}\p{N}+]/u.test(word));
 }
 
-/** Two names that make the same file name are the same. */
-function onDisk(name: string): string {
-  return sanitizeComponent(name).normalize("NFC").toLowerCase();
-}
-
-function nameRefusal(name: string, others: readonly ItemVersion[]): string | null {
-  if (name === "") {
-    return "Enter a name, such as 4K.";
-  }
-  if (name.length > NAME_LIMIT) {
-    return `Use at most ${String(NAME_LIMIT)} characters.`;
-  }
-  if (!/[\p{L}\p{N}]/u.test(name)) {
-    return "Use at least one letter or digit.";
-  }
-  if (onDisk(name) === onDisk(OWN_VERSION_NAME)) {
-    return `${OWN_VERSION_NAME} is the version every title has. Choose another name.`;
-  }
-  const taken = others.find((other) => onDisk(other.name) === onDisk(name));
-  return taken === undefined ? null : `There is already a version "${taken.name}".`;
-}
-
 interface VersionForm {
   readonly item: ItemRow;
   readonly module: LibraryModule;
@@ -72,7 +49,7 @@ interface VersionForm {
   readonly version: ItemVersion | null;
   readonly fields: VersionFields;
   readonly profiles: readonly Choice[];
-  /** The files carry the name, so it stays while there are any. */
+  /** Whether it has files, which are renamed with it. */
   readonly named: boolean;
   readonly error: string | null;
 }
@@ -120,12 +97,11 @@ function nameField({ fields, named, error }: Pick<VersionForm, "fields" | "named
         maxlength={String(NAME_LIMIT)}
         autocomplete="off"
         required
-        readonly={named ? true : undefined}
         aria-describedby={error === null ? "name-hint" : "version-error name-hint"}
       />
       <p class="form__hint" id="name-hint">
         {named
-          ? "The files of this version carry its name, so it cannot be changed while there are any."
+          ? "File names end in it. The files of this version are renamed together with it."
           : "Such as 4K or Extended. File names end in it, and Jellyfin shows it in its version picker."}
       </p>
     </div>,
@@ -337,7 +313,7 @@ function versionForms({ context, module, show }: VersionPage): {
     form: PostedForm,
     { item, version }: Pick<VersionForm, "item" | "version">,
   ): Pick<VersionForm, "fields" | "error"> {
-    const name = (formValue(form, "name") ?? "").replaceAll(/\s+/gu, " ").trim();
+    const name = tidyName(formValue(form, "name"));
     const fields: VersionFields = {
       name,
       qualityProfileId: chosenId(formValue(form, "qualityProfileId"), libraryChoices(context, module).profiles),
@@ -345,10 +321,6 @@ function versionForms({ context, module, show }: VersionPage): {
       mustNotHave: readWords(formValue(form, "mustNotHave")),
       monitor: formValue(form, "monitor") !== "false",
     };
-    if (version !== null && name !== version.name && hasFiles(version)) {
-      const error = "The files of this version carry its name, so it cannot be changed.";
-      return { fields: { ...fields, name: version.name }, error };
-    }
     const others = versions.ofItems([item.id]).filter(({ id }) => id !== version?.id);
     const word = unusableWord(fields);
     const wordError = word === undefined ? null : `"${word}" has no letter or digit to look for.`;
@@ -356,6 +328,28 @@ function versionForms({ context, module, show }: VersionPage): {
   }
 
   return { showForm, read };
+}
+
+/** Tells of files that were in the library under the name of the version. */
+function claimedNote(claimed: number): string {
+  return claimed === 0
+    ? ""
+    : ` ${countOf(claimed, "file")} with that name ${claimed === 1 ? "belongs" : "belong"} to it now.`;
+}
+
+/** Changes a version, or says why its files could not be renamed. */
+function tryChange(
+  context: VersionPagesDeps,
+  version: ItemVersion,
+  fields: VersionFields,
+): ReturnType<typeof changeVersion> | string {
+  try {
+    return changeVersion(context, version, fields);
+  } catch (error) {
+    context.logger.warn("version not changed", { version: version.id, error });
+    const reason = error instanceof MoveRefusedError ? error.message : "A file could not be renamed.";
+    return `${reason} Nothing was changed.`;
+  }
 }
 
 function formPages(pages: VersionPage): AnyElysia {
@@ -383,10 +377,13 @@ function formPages(pages: VersionPage): AnyElysia {
       if (error !== null) {
         return showForm({ item, version: null, fields, error });
       }
-      versions.add({ itemId: item.id, ...fields });
+      const claimed = context.db.transaction(() =>
+        claimFiles(context.db, versions.add({ itemId: item.id, ...fields })),
+      )();
+      const added = `Added the version "${fields.name}" to "${item.title}".`;
       return redirectWithFlash(`${itemPath(module, item.id)}#versions`, {
         type: "success",
-        message: `Added the version "${fields.name}" to "${item.title}".${searchNote(item, module, fields.monitor)}`,
+        message: `${added}${claimedNote(claimed)}${searchNote(item, module, fields.monitor)}`,
       });
     })
     .get(`${basePath}/:id/versions/:versionId/edit`, ({ params }): Response => {
@@ -406,10 +403,14 @@ function formPages(pages: VersionPage): AnyElysia {
       if (error !== null) {
         return showForm({ item, version, fields, error });
       }
-      versions.update(version.id, fields);
+      const change = tryChange(context, version, fields);
+      if (typeof change === "string") {
+        return showForm({ item, version, fields, error: change });
+      }
+      const renamed = change.renamed === 0 ? "" : ` ${countOf(change.renamed, "file")} renamed.`;
       return redirectWithFlash(`${itemPath(module, item.id)}#versions`, {
         type: "success",
-        message: `Updated the version "${fields.name}".`,
+        message: `Updated the version "${fields.name}".${renamed}${claimedNote(change.claimed)}`,
       });
     });
 }

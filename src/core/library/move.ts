@@ -22,6 +22,9 @@ import {
 import type { MovedFile } from "./move-files";
 import { createLibraryRepository } from "./repository";
 import type { ItemRow, RootFolderRow } from "./repository";
+import { closestProfile } from "./migrate/profiles";
+import { usualProfileId } from "./scan/add";
+import { createVersionsRepository } from "./versions";
 
 export interface MoveTarget {
   readonly module: LibraryModule;
@@ -142,8 +145,13 @@ export function planMove(db: Database, item: ItemRow, target: MoveTarget): MoveP
   };
 }
 
-/** Points the rows of the moved files at their new place. */
-function storePaths(db: Database, moves: readonly MovedFile[], roots: readonly string[]): void {
+/** Points the rows of the moved files at their new place, for files in the root folders of these libraries. */
+export function storeMoves(
+  db: Database,
+  moves: readonly MovedFile[],
+  modules: readonly LibraryModule[] = LIBRARY_MODULES,
+): void {
+  const roots = rootsOf(db, modules);
   const video = db.query("UPDATE media_files SET path = ?, relative_path = ? WHERE path = ?");
   const stale = db.query("DELETE FROM subtitle_files WHERE path = ?");
   const subtitle = db.query("UPDATE subtitle_files SET path = ? WHERE path = ?");
@@ -157,10 +165,39 @@ function storePaths(db: Database, moves: readonly MovedFile[], roots: readonly s
   }
 }
 
+/** Gives each further version a profile of the library it is in now: a known one, or the most like its own. */
+function adaptVersions(
+  db: Database,
+  {
+    itemId,
+    module,
+    known,
+  }: {
+    readonly itemId: number;
+    readonly module: LibraryModule;
+    readonly known: ReadonlyMap<number, number | null> | undefined;
+  },
+): void {
+  const versions = createVersionsRepository(db);
+  const releases = createReleasesRepository(db);
+  const profiles = releases.listQualityProfilesByMediaType(module);
+  for (const { id, qualityProfileId } of versions.ofItems([itemId])) {
+    const before = known?.get(id) ?? null;
+    const own = qualityProfileId === null ? null : releases.findQualityProfile(qualityProfileId);
+    if (profiles.some((profile) => profile.id === before)) {
+      versions.update(id, { qualityProfileId: before });
+    } else if (own !== null) {
+      versions.update(id, { qualityProfileId: closestProfile(own, profiles, usualProfileId(releases, module)) });
+    }
+  }
+}
+
 export interface MoveRequest {
   readonly item: ItemRow;
   readonly target: MoveTarget;
   readonly profileId: number | null;
+  /** The profiles the further versions had there before, by version. */
+  readonly versionProfiles?: ReadonlyMap<number, number | null>;
   /** Adds the history row. */
   readonly record: (moved: number) => void;
 }
@@ -168,13 +205,14 @@ export interface MoveRequest {
 /** Moves a series to another library with its files. Nothing is awaited, so no import comes in between. */
 export function moveItem(
   deps: { readonly db: Database; readonly publish?: PublishEvent | undefined },
-  { item, target, profileId, record }: MoveRequest,
+  { item, target, profileId, versionProfiles, record }: MoveRequest,
 ): readonly MovedFile[] {
   const { db, publish } = deps;
   const plan = planMove(db, item, target);
   const moves = [...plan.files, ...plan.arrived];
   const store = db.transaction(() => {
-    storePaths(db, moves, rootsOf(db, [target.module]));
+    storeMoves(db, moves, [target.module]);
+    adaptVersions(db, { itemId: item.id, module: target.module, known: versionProfiles });
     db.query(
       "UPDATE items SET module = ?, root_folder_id = ?, quality_profile_id = ?, updated_at = ? WHERE id = ?",
     ).run(target.module, target.folder?.id ?? null, profileId, new Date().toISOString(), item.id);
@@ -238,6 +276,7 @@ export function undoMove(
     item,
     target: { module: snapshot.from, folder, places: snapshot.places },
     profileId: profile?.id ?? null,
+    versionProfiles: snapshot.versionProfiles,
     record,
   });
 }

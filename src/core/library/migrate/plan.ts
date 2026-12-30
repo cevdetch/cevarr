@@ -8,6 +8,7 @@ import { elsewhereReason, itemElsewhere } from "../elsewhere";
 import type { LibraryRepository } from "../repository";
 import type { FoundFile } from "../scan/files";
 import type { FindScanner } from "../scan/scanner";
+import { findVersion } from "../version-names";
 import { movedPath } from "./paths";
 import type { TakeOver } from "./take-over";
 import type { OldFile, OldLibrary, OldTitle } from "./types";
@@ -25,6 +26,8 @@ export type PlannedAs =
   | "add-empty"
   /** In the library without a file, and gets the one of the old app. */
   | "fill"
+  /** In the library, and gets a further version with the files of the old app. */
+  | "version"
   /** In the library; nothing changes. */
   | "known"
   /** Left out, for a reason. */
@@ -172,27 +175,73 @@ function findKnown(deps: PlanDeps, old: OldTitle, providerId: string): ReturnTyp
   return item === null ? null : { itemId: item.id, hasFiles: hasFiles(deps.db, item.id) };
 }
 
-async function planTitle(deps: PlanDeps, old: OldTitle, rootFolderId: number | null): Promise<PlannedTitle> {
-  const { db, library } = deps;
-  const { providerId, library: module, title } = old;
-  const nothing = { old, reason: null, itemId: null, files: [], rootFolderId };
-  const out = (reason: string): PlannedTitle => ({ ...nothing, as: "out", reason });
-  if (old.leftOut !== undefined) {
-    return out(old.leftOut);
+/** The files the library does not list yet. */
+function unlisted(db: Database, files: readonly FoundFile[]): readonly FoundFile[] {
+  const find = db.query("SELECT 1 FROM media_files WHERE path = ?");
+  return files.filter((file) => find.get(file.path) === null);
+}
+
+/** Whether taking the old title in would add nothing to the version of this name. */
+function hasVersion(db: Database, itemId: number, { name, files }: { name: string; files: number }): boolean {
+  const version = findVersion(db, itemId, name);
+  return (
+    version !== null &&
+    (files === 0 || db.query("SELECT 1 FROM media_files WHERE version_id = ? LIMIT 1").get(version.id) !== null)
+  );
+}
+
+interface PlanChoice {
+  readonly rootFolderId: number | null;
+  /** The version titles that are there already get; null to leave those as they are. */
+  readonly version: string | null;
+}
+
+/** Why a title cannot come in, before its files are looked at. */
+function refusalOf(deps: PlanDeps, { leftOut, providerId, library: module }: OldTitle): string | null {
+  if (leftOut !== undefined) {
+    return leftOut;
   }
   if (providerId === null) {
-    return out(`It has no ${sourceOf(deps, module)} number.`);
+    return `It has no ${sourceOf(deps, module)} number.`;
   }
-  const elsewhere = itemElsewhere(library, module, providerId);
-  if (elsewhere !== null) {
-    return out(elsewhereReason(elsewhere, libraryFor(module).itemType === "movie" ? "movie" : "series"));
+  const elsewhere = itemElsewhere(deps.library, module, providerId);
+  return elsewhere === null
+    ? null
+    : elsewhereReason(elsewhere, libraryFor(module).itemType === "movie" ? "movie" : "series");
+}
+
+/** What is there of a title already, and what the old one would become. */
+interface Present {
+  readonly itemId: number | null;
+  readonly as: PlannedAs;
+}
+
+function presentOf(deps: PlanDeps, old: OldTitle, version: string | null): Present {
+  const files = old.files.length;
+  const known = findKnown(deps, old, old.providerId ?? "");
+  if (known === null) {
+    return { itemId: null, as: files === 0 ? "add-empty" : "add" };
   }
-  const known = findKnown(deps, old, providerId);
-  const itemId = known?.itemId ?? null;
-  if (known !== null && (old.files.length === 0 || known.hasFiles)) {
-    return { ...nothing, as: "known", itemId };
+  const { itemId, hasFiles: isFilled } = known;
+  if (version !== null && itemId !== null && libraryFor(old.library).keepsVersions) {
+    return { itemId, as: hasVersion(deps.db, itemId, { name: version, files }) ? "known" : "version" };
   }
-  const folder = library.findRootFolders(module).find(({ id }) => id === rootFolderId);
+  return { itemId, as: files === 0 || isFilled ? "known" : "fill" };
+}
+
+async function planTitle(deps: PlanDeps, old: OldTitle, { rootFolderId, version }: PlanChoice): Promise<PlannedTitle> {
+  const { db, library } = deps;
+  const nothing = { old, reason: null, itemId: null, files: [], rootFolderId };
+  const out = (reason: string): PlannedTitle => ({ ...nothing, as: "out", reason });
+  const refusal = refusalOf(deps, old);
+  if (refusal !== null) {
+    return out(refusal);
+  }
+  const { itemId, as } = presentOf(deps, old, version);
+  if (as === "known") {
+    return { ...nothing, as, itemId };
+  }
+  const folder = library.findRootFolders(old.library).find(({ id }) => id === rootFolderId);
   if (folder === undefined) {
     return out(`Its folder ${old.root} is left out.`);
   }
@@ -202,25 +251,27 @@ async function planTitle(deps: PlanDeps, old: OldTitle, rootFolderId: number | n
   }
   const owner = ownerOf(db, files, itemId);
   if (owner !== null) {
-    return out(`The file of "${title}" belongs to "${owner}" in Cevarr.`);
+    return out(`The file of "${old.title}" belongs to "${owner}" in Cevarr.`);
   }
-  if (itemId !== null) {
-    return { ...nothing, as: "fill", itemId, files };
+  if (as !== "version") {
+    return { ...nothing, as, itemId, files };
   }
-  return { ...nothing, as: files.length === 0 ? "add-empty" : "add", files };
+  const added = unlisted(db, files);
+  // The same library again has the files of the title itself.
+  return { ...nothing, as: files.length > 0 && added.length === 0 ? "known" : as, itemId, files: added };
 }
 
 /** What an import would do with every title, in the order of the old app. */
 export async function planImport(
   deps: PlanDeps,
   old: OldLibrary,
-  choices: RootChoices,
+  { roots: choices, version }: { readonly roots: RootChoices; readonly version: string | null },
 ): Promise<readonly PlannedTitle[]> {
   const roots = rootsOf(old);
   const planned = new Map<OldTitle, PlannedTitle>();
   await forEachLimited(old.titles, LOOKS, async (title) => {
     const place = roots.findIndex((root) => isIn(root, title));
-    planned.set(title, await planTitle(deps, title, choices[place] ?? null));
+    planned.set(title, await planTitle(deps, title, { rootFolderId: choices[place] ?? null, version }));
   });
   // The numbers of TheTVDB can split what is one series at TMDB.
   const taken = new Map<string, OldTitle>();

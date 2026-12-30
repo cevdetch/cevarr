@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { SilentClient } from "../../src/core/downloads/client-health";
+import { createVersionsRepository } from "../../src/core/library/versions";
 import { healthJob } from "../../src/core/notifications/health";
 import type { Notification } from "../../src/core/notifications/types";
 import type { ModuleContext } from "../../src/core/modules";
@@ -160,6 +161,28 @@ describe("a download", () => {
       title: "Not imported: Film (2020)",
       message: "No importable video files\nRelease: Film.2020.1080p-GROUP",
     });
+  });
+});
+
+describe("a further version of a title", () => {
+  test("is named in what is told about its files and downloads", async () => {
+    const app = await bootLibraryApp();
+    const receiver = receive(app);
+    const downloadId = addFailed(app);
+    const itemId = app.downloads.findDownload(downloadId)?.itemId ?? 0;
+    const { id } = createVersionsRepository(app.db).add({ itemId, name: "4K", qualityProfileId: null });
+    app.db.run("UPDATE downloads SET version_id = ? WHERE id = ?", [id, downloadId]);
+    const fileId = app.addFile(itemId, "Film - 4K.mkv");
+    app.db.run("UPDATE media_files SET version_id = ? WHERE id = ?", [id, fileId]);
+
+    app.publish("import.finished", { itemId, mediaFileIds: [fileId], removedPaths: [], sourcePath: "", sources: [] });
+    app.publish("download.failed", { downloadId });
+
+    const told = await receiver.arrived(2);
+    expect(told.map(({ body }) => (body as { message: string }).message).toSorted()).toEqual([
+      "No seeders\nVersion: 4K\nRelease: Film.2020.1080p-GROUP",
+      "Version: 4K\n1080p WEB-DL",
+    ]);
   });
 });
 

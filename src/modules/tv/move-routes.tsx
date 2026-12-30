@@ -8,6 +8,7 @@ import type { MovePlan, MoveTarget } from "../../core/library/move";
 import { MoveRefusedError } from "../../core/library/move-files";
 import type { MovedFile } from "../../core/library/move-files";
 import type { ItemRow } from "../../core/library/repository";
+import { createVersionsRepository } from "../../core/library/versions";
 import type { TvDeps } from "../../core/modules";
 import type { SettingsService } from "../../core/settings";
 import { registerSnapshot } from "../../core/undo";
@@ -83,6 +84,9 @@ function showMove(context: TvDeps, { item, from, to }: Subject): Response {
     listing: first === undefined ? "" : listing(first.plan),
     profiles: choices.profiles,
     profileId: defaultProfileId(to, choices),
+    versions: createVersionsRepository(context.db)
+      .ofItems([item.id])
+      .map(({ name }) => name),
   });
   const crumb = [{ href: basePath, label: longLabel }, itemCrumb(from, item)];
   return page(context, body, `Move to ${libraryFor(to).longLabel}`, basePath, 200, undefined, crumb);
@@ -115,6 +119,7 @@ function postMove(context: TvDeps, subject: Subject, form: Parameters<typeof for
   const { item, from, to } = subject;
   const pageHref = `${itemPath(from, item.id)}/move/${to}`;
   const profileId = context.releases.findItemQualityProfile(item.id)?.id ?? null;
+  const versions = createVersionsRepository(context.db).ofItems([item.id]);
   let moved: readonly MovedFile[] | null;
   try {
     moved = moveListed(context, subject, form);
@@ -141,6 +146,7 @@ function postMove(context: TvDeps, subject: Subject, form: Parameters<typeof for
     to,
     rootFolderId: item.rootFolderId,
     qualityProfileId: profileId,
+    versionProfiles: new Map(versions.map((version) => [version.id, version.qualityProfileId])),
     places: new Map(moved.map((file) => [file.to, file.from])),
   });
   return redirectWithFlash(itemPath(to, item.id), {
