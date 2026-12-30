@@ -24,8 +24,8 @@ const KEPT_FOR_MS = 10 * 60_000;
 const KEPT_SEARCHES = 20;
 
 /**
- * The last manual searches, so that a failed grab can show them again without
- * asking the indexers. Release links can hold keys, so they are kept only here.
+ * The last manual searches, so that a grab leads back to its results without
+ * asking the indexers again. Release links can hold keys, so they are kept only here.
  */
 export interface SearchMemory {
   readonly keep: (key: string, search: NewSearch) => void;

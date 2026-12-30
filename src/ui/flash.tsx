@@ -42,7 +42,7 @@ function isSafeActionHref(href: string): boolean {
 
 /** The cookie is not signed, so a button of a message reaches only what messages offer. */
 function isPostAction(href: string): boolean {
-  return /^\/(?:undo\/[\w-]+|queue\/\d+\/[a-z]+)$/u.test(href);
+  return /^\/(?:undo\/[\w-]+|queue\/\d+\/[a-z]+)(?:\?status=[a-z]+)?$/u.test(href);
 }
 
 export function readFlash(cookieHeader: string | null): Flash | undefined {

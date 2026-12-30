@@ -348,6 +348,22 @@ export function itemPath(module: string, itemId: number): string {
   return `${basePath}/${String(itemId)}`;
 }
 
+/** The manual search for an item, or for the episode or version a download of it is for. */
+export function manualSearchPath(
+  module: string,
+  part: { readonly itemId: number; readonly episodeId: number | null; readonly versionId?: number | null },
+): string {
+  const fields = new URLSearchParams();
+  if (part.episodeId !== null) {
+    fields.set("episode", String(part.episodeId));
+  }
+  if (typeof part.versionId === "number") {
+    fields.set("version", String(part.versionId));
+  }
+  const query = fields.toString();
+  return `${itemPath(module, part.itemId)}/search${query === "" ? "" : `?${query}`}`;
+}
+
 /** The libraries these modules own, in navigation order; all of them when the modules are not known. */
 export function activeLibraries(
   manifests?: readonly { readonly libraries?: readonly LibraryDefinition[] }[],

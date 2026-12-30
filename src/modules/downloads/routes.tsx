@@ -1,5 +1,5 @@
 /* eslint-disable import/max-dependencies -- the queue page draws on actions, undo and display text */
-import { activeLibraries } from "../../core/libraries";
+import { activeLibraries, manualSearchPath } from "../../core/libraries";
 import type { LibraryModule } from "../../core/libraries";
 import { libraryFor } from "../../core/modules";
 import type { DownloadsDeps } from "../../core/modules";
@@ -7,7 +7,7 @@ import { missingClientReason, noClientReason } from "../../core/downloads/types"
 import { clientProtocol } from "../../core/downloads/client-protocol";
 import type { DownloadClientRow, DownloadRow } from "../../core/downloads/types";
 import { errorDetail, failureWords, isConnectionError, queueErrorCategory, sinceLabel } from "./display";
-import type { RetryMiss, RetryResult } from "../../core/downloads/service";
+import type { RetryFailure, RetryMiss, RetryResult } from "../../core/downloads/service";
 import { listSnapshots } from "../../core/undo";
 import { downloadActionWords } from "../../ui/routes/recently-deleted";
 import { downloadOvertaken } from "../../ui/routes/undo-overtaken";
@@ -17,6 +17,7 @@ import { asString, badge, cx, emptyState, escapeHtml, formatDateTime, UNDO_NOTE 
 import { downloadSubjects } from "../../ui/download-subject";
 import type { DownloadSubject } from "../../ui/download-subject";
 import { shellPage, timezoneOf } from "../../ui/layout";
+import { keptQueueFilter } from "../../ui/queue-filter";
 import { errorPage } from "../../ui/routes/responses";
 import {
   isLastKnown,
@@ -26,7 +27,8 @@ import {
   silentClientNotice,
 } from "../../ui/client-notice";
 import type { SilentClient } from "../../core/downloads/client-health";
-import { readFlash, redirectWithFlash, undoAction } from "../../ui/flash";
+import { readFlash, redirectWithFlash } from "../../ui/flash";
+import type { Flash } from "../../ui/flash";
 import { icon } from "../../ui/icons";
 import { applyAction, applyToAll, CLIENT_SETTINGS, ineligibleReason, isQueueAction, retryFix } from "./actions";
 import type { AfterRemoval } from "./actions";
@@ -46,6 +48,8 @@ interface QueueRow {
   readonly itemId: number | null;
   readonly module: string | null;
   readonly href: string;
+  /** Where another release is chosen by hand; null without a library item. */
+  readonly searchHref: string | null;
   /** What the download is for; null without a library item. */
   readonly subject: string | null;
   readonly grabbedAt: string;
@@ -95,6 +99,11 @@ function normalizeStatusFilter(raw: string | null | undefined): string {
   return STATUS_FILTERS.some((filter) => filter.value === value) ? value : "all";
 }
 
+/** The query that opens the queue with this filter. */
+function filterQuery(filter: string): string {
+  return filter === "all" ? "" : `?status=${filter}`;
+}
+
 function statusFilterLabel(filter: string): string {
   return STATUS_FILTERS.find((entry) => entry.value === filter)?.label ?? "All";
 }
@@ -112,6 +121,11 @@ function failureReason(download: QueueRow): string | null {
 /** The stored error in words; only a failed row has to give a reason. */
 function errorWords(download: QueueRow): string {
   return failureReason(download) ?? queueErrorCategory(download.error);
+}
+
+function manualSearchOf(download: DownloadRow, module: string | null): string | null {
+  const { itemId, episodeId, versionId } = download;
+  return itemId === null || module === null ? null : manualSearchPath(module, { itemId, episodeId, versionId });
 }
 
 function toQueueRow(
@@ -138,6 +152,7 @@ function toQueueRow(
     itemId: download.itemId,
     module,
     href: options.subject?.href ?? "/queue",
+    searchHref: manualSearchOf(download, module),
     subject: options.subject?.name ?? null,
     grabbedAt: download.grabbedAt,
     numSeeders: options.torrentPeers?.numSeeders ?? null,
@@ -256,7 +271,69 @@ function actionForm({
   );
 }
 
-function actionButtons(download: QueueRow, canBlock: boolean, noClient: boolean): string {
+/** What else a failed download offers, folded away. */
+function moreActions(
+  download: QueueRow,
+  options: {
+    readonly remove: string;
+    readonly resume: string;
+    readonly describedBy: string | undefined;
+    readonly canBlock: boolean;
+    readonly note: string;
+  },
+): string {
+  const { describedBy } = options;
+  const resume = actionForm({
+    action: options.resume,
+    label: "Resume in the client",
+    describedBy,
+  });
+  const block = options.canBlock
+    ? asString(
+        <form
+          method="post"
+          action={options.remove}
+          data-confirm="Block and search again?"
+          data-confirm-release={escapeHtml(download.releaseTitle)}
+          {...confirmSubject(download, `${BLOCK_NOTE}\n${options.note}`)}
+        >
+          <input name="block" value="true" type="hidden" />
+          <button
+            type="submit"
+            class="button button--small queue__action"
+            disabled={describedBy === undefined ? undefined : true}
+            aria-describedby={describedBy}
+          >
+            Block and search again
+          </button>
+        </form>,
+      )
+    : "";
+  return asString(
+    <details class="queue__more">
+      <summary class="button button--small button--ghost queue__action">More</summary>
+      <div class="queue__more-actions">
+        {download.searchHref === null ? undefined : (
+          <a class="button button--small queue__action" href={escapeHtml(download.searchHref)}>
+            Manual search
+          </a>
+        )}
+        {resume}
+        {block}
+      </div>
+    </details>,
+  );
+}
+
+interface ActionOptions {
+  readonly canBlock: boolean;
+  /** No download client is enabled. */
+  readonly noClient: boolean;
+  /** The query that brings the reader back to the filter in use. */
+  readonly kept: string;
+}
+
+function actionButtons(download: QueueRow, { canBlock, noClient, kept }: ActionOptions): string {
   const parts: string[] = [];
   const module = download.module ?? "movies";
   const base = `/queue/${String(download.id)}`;
@@ -275,15 +352,15 @@ function actionButtons(download: QueueRow, canBlock: boolean, noClient: boolean)
           </p>,
         );
   if (status === "grabbed" || status === "downloading") {
-    parts.push(actionForm({ action: `${base}/pause`, label: "Pause", describedBy, reason: why("pause") }));
+    parts.push(actionForm({ action: `${base}/pause${kept}`, label: "Pause", describedBy, reason: why("pause") }));
   }
   if (status === "paused") {
-    parts.push(actionForm({ action: `${base}/resume`, label: "Resume", describedBy, reason: why("resume") }));
+    parts.push(actionForm({ action: `${base}/resume${kept}`, label: "Resume", describedBy, reason: why("resume") }));
   }
   if (failed) {
     parts.push(
       actionForm({
-        action: `${base}/retry`,
+        action: `${base}/retry${kept}`,
         label: "Find another release",
         describedBy,
         primary: true,
@@ -303,7 +380,7 @@ function actionButtons(download: QueueRow, canBlock: boolean, noClient: boolean)
     }
     return parts.join("");
   }
-  const remove = `${base}/delete`;
+  const remove = `${base}/delete${kept}`;
   const title = escapeHtml(download.releaseTitle);
   const note = removalNote(noClient || missing !== null, download.usenet);
   parts.push(
@@ -323,43 +400,7 @@ function actionButtons(download: QueueRow, canBlock: boolean, noClient: boolean)
     ),
   );
   if (failed) {
-    const resume = actionForm({
-      action: `${base}/resume`,
-      label: "Resume in the client",
-      describedBy,
-    });
-    const block = canBlock
-      ? asString(
-          <form
-            method="post"
-            action={remove}
-            data-confirm="Block and search again?"
-            data-confirm-release={title}
-            {...confirmSubject(download, `${BLOCK_NOTE}\n${note}`)}
-          >
-            <input name="block" value="true" type="hidden" />
-            <button
-              type="submit"
-              class="button button--small queue__action"
-              disabled={describedBy === undefined ? undefined : true}
-              aria-describedby={describedBy}
-            >
-              Block and search again
-            </button>
-          </form>,
-        )
-      : "";
-    parts.push(
-      asString(
-        <details class="queue__more">
-          <summary class="button button--small button--ghost queue__action">More</summary>
-          <div class="queue__more-actions">
-            {resume}
-            {block}
-          </div>
-        </details>,
-      ),
-    );
+    parts.push(moreActions(download, { remove, resume: `${base}/resume${kept}`, describedBy, canBlock, note }));
   }
   return parts.join("");
 }
@@ -668,7 +709,11 @@ function queueTable(options: {
                   </td>
                   <td class="table__actions">
                     <div class="flex gap-2 flex-wrap">
-                      {actionButtons(download, options.canBlock, options.noClient)}
+                      {actionButtons(download, {
+                        canBlock: options.canBlock,
+                        noClient: options.noClient,
+                        kept: filterQuery(filter),
+                      })}
                     </div>
                   </td>
                 </tr>,
@@ -724,10 +769,13 @@ function queueFilterChips(options: { readonly downloads: readonly QueueRow[]; re
 }
 
 /** What can still be undone, but for what the message above the page offers. */
-function queueUndoBand(downloads: DownloadsDeps["downloads"], offered?: string): string {
+function queueUndoBand(
+  downloads: DownloadsDeps["downloads"],
+  { offered, kept }: { readonly offered: string | undefined; readonly kept: string },
+): string {
   const entries = listSnapshots((snapshot) => snapshot.kind === "download" && downloadOvertaken(downloads, snapshot))
     .filter((entry) => entry.kind === "download")
-    .filter((entry) => `/undo/${entry.token}` !== offered);
+    .filter((entry) => `/undo/${entry.token}` !== offered?.split("?")[0]);
   if (entries.length === 0) {
     return "";
   }
@@ -741,7 +789,7 @@ function queueUndoBand(downloads: DownloadsDeps["downloads"], offered?: string):
           <span class="text-muted">
             expires in {String(remainingMinutes)} minute{remainingMinutes === 1 ? "" : "s"}
           </span>
-          <form method="post" action={`/undo/${entry.token}`}>
+          <form method="post" action={`/undo/${entry.token}${kept}`}>
             <button type="submit" class="button button--small">
               Undo
             </button>
@@ -808,7 +856,7 @@ function queuePage(options: {
       {queueFilterChips({ downloads: options.downloads, filter })}
       {noDownloadClientNotice(options.context.downloads.listDownloadClients(), NO_CLIENT_ID)}
       <div data-client-notice>{silentNotice(options.context)}</div>
-      {queueUndoBand(options.context.downloads, options.offeredUndo)}
+      {queueUndoBand(options.context.downloads, { offered: options.offeredUndo, kept: filterQuery(filter) })}
       <div class="queue__bar">
         {icon("queue")}
         <span class="section-head__meta" data-queue-total>
@@ -887,6 +935,18 @@ function retryMessage(retry: RetryResult | null): string {
   return category.endsWith(".") ? category : `${category}.`;
 }
 
+/** The Undo button of a message, leading back to the filter in use. */
+function queueUndo(token: string | null, kept: string): Pick<Flash, "action"> {
+  return token === null ? {} : { action: { href: `/undo/${token}${kept}`, label: "Undo", method: "post" } };
+}
+
+/** Where a failed retry is put right: the settings at fault, else the manual search of the item. */
+function retryNextStep(failure: RetryFailure, download: DownloadRow, module: string | null): Flash["action"] {
+  const searchHref = manualSearchOf(download, module);
+  const byHand = (failure === "rejected" || failure === "none") && searchHref !== null;
+  return retryFix([failure]) ?? (byHand ? { href: searchHref, label: "Manual search" } : undefined);
+}
+
 export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
   const findItemModule = (itemId: number): string | null => {
     const item = context.library.findItemById(itemId);
@@ -913,7 +973,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
   };
 
   /** Applies pause or resume to one download; the client has to agree. */
-  const changeInClient = async (id: number, action: "pause" | "resume"): Promise<Response> => {
+  const changeInClient = async (id: number, action: "pause" | "resume", kept: string): Promise<Response> => {
     const download = context.downloads.findDownload(id);
     if (download === null) {
       return new Response("Download not found.", { status: 404 });
@@ -921,30 +981,30 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
     const done = action === "pause" ? "paused" : "resumed";
     const stale = ineligibleReason(action, download.status);
     if (stale !== null) {
-      return redirectWithFlash("/queue", {
+      return redirectWithFlash(`/queue${kept}`, {
         type: "info",
         message: `${download.releaseTitle} was not ${done}: ${stale}.`,
       });
     }
     const { client, undoToken } = await applyAction(context.downloadsService, action, { download });
     if (client === "disabled") {
-      return redirectWithFlash("/queue", {
+      return redirectWithFlash(`/queue${kept}`, {
         type: "error",
         message: `${download.releaseTitle} was not ${done}: its download client is disabled. Enable it in Settings → Download clients, then try again.`,
         action: CLIENT_SETTINGS,
       });
     }
     if (client === "unreachable") {
-      return redirectWithFlash("/queue", {
+      return redirectWithFlash(`/queue${kept}`, {
         type: "error",
         message: `${download.releaseTitle} was not ${done}: the download client could not be reached. Check it in Settings → Download clients, then try again.`,
-        action: { href: `/queue/${String(id)}/${action}`, label: "Try again", method: "post" },
+        action: { href: `/queue/${String(id)}/${action}${kept}`, label: "Try again", method: "post" },
       });
     }
-    return redirectWithFlash("/queue", {
+    return redirectWithFlash(`/queue${kept}`, {
       type: action === "pause" ? "info" : "success",
       message: `Download ${done}.`,
-      ...undoAction(undoToken),
+      ...queueUndo(undoToken, kept),
     });
   };
 
@@ -965,12 +1025,12 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       });
       return response;
     })
-    .post("/queue/:id/pause", async ({ params }): Promise<Response> => {
-      const response = await changeInClient(Number(params.id), "pause");
+    .post("/queue/:id/pause", async ({ params, request }): Promise<Response> => {
+      const response = await changeInClient(Number(params.id), "pause", keptQueueFilter(request));
       return response;
     })
-    .post("/queue/:id/resume", async ({ params }): Promise<Response> => {
-      const response = await changeInClient(Number(params.id), "resume");
+    .post("/queue/:id/resume", async ({ params, request }): Promise<Response> => {
+      const response = await changeInClient(Number(params.id), "resume", keptQueueFilter(request));
       return response;
     })
     .post("/queue/bulk", async ({ request }): Promise<Response> => {
@@ -981,8 +1041,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       const rawFilter =
         typeof rawFormStatus === "string" && rawFormStatus !== "" ? rawFormStatus : url.searchParams.get("status");
       const normalizedFilter = rawFilter === null ? "all" : normalizeStatusFilter(rawFilter);
-      const statusFilter = normalizedFilter === "all" ? null : normalizedFilter;
-      const queuePath = statusFilter === null ? "/queue" : `/queue?status=${statusFilter}`;
+      const queuePath = `/queue${filterQuery(normalizedFilter)}`;
       const action = form.get("action");
       const ids = form
         .getAll("ids")
@@ -1010,6 +1069,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       });
     })
     .post("/queue/:id/delete", async ({ params, request, server }): Promise<Response> => {
+      const kept = keptQueueFilter(request);
       const download = context.downloads.findDownload(Number(params.id));
       if (download === null) {
         return new Response("Download not found.", { status: 404 });
@@ -1017,7 +1077,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       const notRemoved = (): Response => {
         const status = context.downloads.findDownload(download.id)?.status ?? "deleted";
         const stale = ineligibleReason("remove", status) ?? "it is being removed already";
-        return redirectWithFlash("/queue", {
+        return redirectWithFlash(`/queue${kept}`, {
           type: "info",
           message:
             status === "deleted"
@@ -1037,7 +1097,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       if (search !== undefined) {
         const noClient = missingClientReason(context.downloads.listDownloadClients(), download.downloadClientId);
         if (noClient !== null) {
-          return redirectWithFlash("/queue", {
+          return redirectWithFlash(`/queue${kept}`, {
             type: "error",
             message: `${download.releaseTitle} was not removed: ${noClient}`,
             action: retryFix(["noClient"]),
@@ -1070,18 +1130,19 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       if (outcome !== undefined) {
         message.push(outcome.message);
         if (outcome.snapshot.blocked !== undefined && undoToken !== null) {
-          const kept = typeof outcome.snapshot.replacedBy === "string" ? "; it does not remove the new download" : "";
-          message.push(`Undo restores the download and unblocks the release${kept}.`);
+          const limit = typeof outcome.snapshot.replacedBy === "string" ? "; it does not remove the new download" : "";
+          message.push(`Undo restores the download and unblocks the release${limit}.`);
         }
       }
       const failed = client !== "done" && outcome !== undefined;
-      return redirectWithFlash("/queue", {
+      return redirectWithFlash(`/queue${kept}`, {
         type: failed ? "error" : (outcome?.type ?? "info"),
         message: message.join(" "),
-        ...undoAction(undoToken),
+        ...queueUndo(undoToken, kept),
       });
     })
-    .post("/queue/:id/retry", async ({ params }): Promise<Response> => {
+    .post("/queue/:id/retry", async ({ params, request }): Promise<Response> => {
+      const kept = keptQueueFilter(request);
       const id = Number(params.id);
       const download = context.downloads.findDownload(id);
       if (download === null) {
@@ -1089,7 +1150,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
       }
       const stale = ineligibleReason("retry", download.status);
       if (stale !== null) {
-        return redirectWithFlash("/queue", {
+        return redirectWithFlash(`/queue${kept}`, {
           type: "info",
           message: `${download.releaseTitle} was left as it was: ${stale}.`,
         });
@@ -1099,18 +1160,22 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
           download,
         });
         if (retry?.failure !== undefined) {
-          return redirectWithFlash("/queue", {
+          return redirectWithFlash(`/queue${kept}`, {
             type: "error",
             message: `${download.releaseTitle} was left as it was: ${retry.reason ?? ""}`,
-            action: retryFix([retry.failure]),
+            action: retryNextStep(
+              retry.failure,
+              download,
+              download.itemId === null ? null : findItemModule(download.itemId),
+            ),
           });
         }
         const grabbed = retry?.grabbed === true;
         const note = retry?.note === undefined ? "" : ` ${retry.note}`;
-        return redirectWithFlash("/queue", {
+        return redirectWithFlash(`/queue${kept}`, {
           type: grabbed && note === "" ? "success" : "info",
           message: grabbed ? `Grabbed ${retry.releaseTitle ?? "a replacement release"}.${note}` : retryMessage(retry),
-          ...undoAction(undoToken),
+          ...queueUndo(undoToken, kept),
         });
       } catch (error) {
         context.logger.error("download retry failed", {
@@ -1123,7 +1188,7 @@ export function downloadsRoutes(context: DownloadsDeps): AnyElysia {
           "Could not find another release",
           `Cevarr could not grab a replacement for "${escapeHtml(download.releaseTitle)}". Check that your download client is reachable in Settings → Download clients, then try again from the queue.`,
           502,
-          { href: "/queue", label: "Back to queue" },
+          { href: `/queue${kept}`, label: "Back to queue" },
         );
       }
     });

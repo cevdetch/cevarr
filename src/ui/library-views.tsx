@@ -891,7 +891,7 @@ export interface LibraryManualSearchPageOptions {
     readonly indexerId?: number | null;
     readonly protocol?: IndexerProtocol;
     readonly link: string | null;
-    /** For a rejected release: whether it can be grabbed anyway, or is in the queue. */
+    /** Whether it is grabbed already or, for a rejected release, can be grabbed anyway. */
     readonly override?: "offer" | "queued" | null;
   }[];
   /** Languages to filter the results by, best first; empty for no filter. */

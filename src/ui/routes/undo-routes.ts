@@ -18,6 +18,7 @@ import { registerSnapshot, takeSnapshot } from "../../core/undo";
 import type { UndoDownloadPayload } from "../../core/undo";
 import { redirectWithFlash } from "../flash";
 import type { Flash } from "../flash";
+import { keptQueueFilter } from "../queue-filter";
 import { errorPage } from "./responses";
 import { itemPath, libraryFor } from "../../core/libraries";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
@@ -161,7 +162,7 @@ function parentGone(module: LibraryModule): {
 }
 
 export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
-  return app.post("/undo/:token", async ({ params }): Promise<Response> => {
+  return app.post("/undo/:token", async ({ params, request }): Promise<Response> => {
     const snapshot = takeSnapshot(params.token);
     if (snapshot === undefined) {
       return errorPage(
@@ -359,9 +360,10 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
       }
       case "download": {
         const result = await deps.downloadsService.restore(snapshot);
+        const queue = `/queue${keptQueueFilter(request)}`;
         if (result === "gone") {
           return errorPage(deps, "Undo unavailable", "That download no longer exists.", 410, {
-            href: "/queue",
+            href: queue,
             label: "Back to queue",
           });
         }
@@ -375,7 +377,7 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
           });
         }
         return redirectWithFlash(
-          "/queue",
+          queue,
           result === "restored"
             ? undoDownloadFlash(snapshot, unblockRemoved(deps.db, snapshot))
             : undoRefusedFlash(snapshot, result, createDownloadRepository(deps.db)),

@@ -662,8 +662,25 @@ describe("the results after a grab that did not happen", () => {
     expect(harness.asked).toEqual([WORDS]);
   });
 
+  test("are shown again after a grab, with the release marked and a way to the queue", async () => {
+    const { harness, base, fields } = await searched();
+
+    const response = await harness.post("/movies/grab", { ...fields, title: TITLE, link: LINK });
+    const location = response.headers.get("location") ?? "";
+    const cookie = decodeURIComponent(response.headers.get("set-cookie") ?? "");
+    const html = await harness.get(location);
+
+    expect(harness.grabbed()).toHaveLength(1);
+    expect(location).toBe(`${base}/search?results=${WORDS}`);
+    expect(cookie).toContain('"action":{"href":"/queue","label":"Open queue"}');
+    expect(rowOf(html, TITLE)).toContain("Already grabbed");
+    expect(rowOf(html, "One.2020.720p.WEB-DL")).not.toContain("Already grabbed");
+    expect(harness.asked).toEqual([WORDS]);
+  });
+
   test.each([
     ["Grab anyway", "/movies/grab", "One.2020"],
+    ["a grab", "/movies/grab", TITLE],
     ["a release accepted by now", "/movies/grab/anyway", TITLE],
   ])("that are gone leave the words after %s, unsearched", async (_, address, title) => {
     const harness = boot("movies", [release(TITLE)]);

@@ -10,7 +10,7 @@ import { noClientReason } from "./downloads/types";
 import { readFileLanguages } from "./import/file-languages";
 import { indexerOf } from "./indexers/release-protocol";
 import type { Release } from "./indexers/types";
-import { isLibraryModule, itemPath, libraryFor } from "./libraries";
+import { isLibraryModule, itemPath, libraryFor, manualSearchPath } from "./libraries";
 import type { LibraryModule } from "./libraries";
 import type { ItemRow } from "./library/repository";
 import { createVersionsRepository } from "./library/versions";
@@ -395,7 +395,12 @@ interface Grabs {
   readonly notTaken: readonly { readonly episodeId: number | null }[];
 }
 
-function grabProblem(context: SearchAndGrabDeps, error: unknown, title: string): Problem {
+function grabProblem(
+  context: SearchAndGrabDeps,
+  error: unknown,
+  { title, searchHref }: { readonly title: string; readonly searchHref: string },
+): Problem {
+  const manualSearch = { href: searchHref, label: "Manual search" };
   const unable = noClientReason(context.downloads.listDownloadClients());
   if (unable !== null) {
     return { message: unable, action: CLIENT_SETTINGS };
@@ -406,10 +411,15 @@ function grabProblem(context: SearchAndGrabDeps, error: unknown, title: string):
   if (error instanceof ReleaseRejectedError) {
     return {
       message: `The download client refused "${title}". Choose another release with Manual search on the item page.`,
+      action: manualSearch,
     };
   }
   const message = handOverFailure(title, error);
-  return handOverProblem(error, title).kind === "unreachable" ? { message, action: CLIENT_SETTINGS } : { message };
+  const { kind } = handOverProblem(error, title);
+  if (kind === "unreachable") {
+    return { message, action: CLIENT_SETTINGS };
+  }
+  return kind === "noLink" ? { message, action: manualSearch } : { message };
 }
 
 async function grabAll(
@@ -435,7 +445,10 @@ async function grabAll(
       const { episodeId, versionId } = next.target;
       grabbed.push({ episodeId, versionId, title: release.title });
     } else if (failure !== null) {
-      problem = grabProblem(context, failure, next.release.title);
+      problem = grabProblem(context, failure, {
+        title: next.release.title,
+        searchHref: manualSearchPath(module, next.target),
+      });
       if (!(failure instanceof AlreadyGrabbedError)) {
         notTaken.push({ episodeId: next.target.episodeId });
       }

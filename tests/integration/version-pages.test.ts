@@ -440,7 +440,7 @@ describe("searching for one version", () => {
       ["query", "Film"],
     ]);
     expect(flashOf(grabbed)).toContain("Grabbed");
-    expect(grabbed.headers.get("location")).toBe(`${app.base}/search?version=${String(id)}`);
+    expect(grabbed.headers.get("location")).toBe(`${app.base}/search?version=${String(id)}&results=Film`);
     expect(app.queue()).toEqual([[id, UHD]]);
   });
 
