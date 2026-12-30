@@ -91,6 +91,7 @@ describe("a list that failed to load", () => {
   test("the shared list page says only that loading failed", () => {
     const html = libraryListPage({
       module: "music",
+      view: "list",
       title: "Music",
       itemLabel: "album",
       itemLabelPlural: "albums",

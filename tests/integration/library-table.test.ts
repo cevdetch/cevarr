@@ -223,7 +223,7 @@ describe("library table header/body alignment", () => {
     const { app, db } = bootModule(module as "tv" | "movies");
     seedItem(db, module as "tv" | "movies");
 
-    const response = await app.handle(new Request(`http://localhost${path}`));
+    const response = await app.handle(new Request(`http://localhost${path}?view=list`));
     expect(response.status).toBe(200);
     const html = await response.text();
 
@@ -241,7 +241,7 @@ describe("library table header/body alignment", () => {
     const { app, db } = bootModule(module as "tv" | "movies");
     seedItem(db, module as "tv" | "movies");
 
-    const response = await app.handle(new Request(`http://localhost${path}`));
+    const response = await app.handle(new Request(`http://localhost${path}?view=list`));
     expect(response.status).toBe(200);
     const html = await response.text();
 

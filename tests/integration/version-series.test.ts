@@ -173,7 +173,7 @@ describe("a series with a further version", () => {
       ["monitor", "true"],
     ]);
     expect(added.headers.get("location")).toBe(`${app.base}#versions`);
-    const list = await app.get("/tv");
+    const list = await app.get("/tv?view=list");
     expect(list.html).toContain("+ 4K");
 
     app.db.query("UPDATE items SET module = 'anime' WHERE id = ?").run(app.show);

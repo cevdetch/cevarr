@@ -17,7 +17,7 @@ export interface Flash {
 const FLASH_COOKIE = "cevarr_flash";
 const FLASH_MAX_AGE_SECONDS = 5;
 
-function readCookie(cookieHeader: string | null, name: string): string | undefined {
+export function readCookie(cookieHeader: string | null, name: string): string | undefined {
   if (cookieHeader === null) {
     return undefined;
   }

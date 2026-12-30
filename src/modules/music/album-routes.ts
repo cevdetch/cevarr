@@ -18,13 +18,15 @@ import { downloadClientNames, itemCrumb, itemNotFound, itemPages } from "../../u
 import { htmlPage, timezoneOf } from "../../ui/layout";
 import type { ShellOptions } from "../../ui/layout";
 import { libraryListPage } from "../../ui/library-views";
+import { listView, rememberView } from "../../ui/list-view";
 import { errorPage, formValue } from "../../ui/routes/responses";
 import { wantedReturn } from "../../ui/wanted-return";
 import type { MusicService } from "./service";
 import { albumPage, editionsPage, musicTabs } from "./views";
 import { waitFor } from "./wait";
 
-const PAGE_SIZE = 25;
+/** Fills whole rows of the grid at most widths. */
+const PAGE_SIZE = 24;
 const COVER_AGE_SECONDS = 24 * 60 * 60;
 const NO_COVER =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#888" stroke-width="0.6"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/></svg>';
@@ -88,6 +90,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         itemLabelPlural: "albums",
         addLabel: "Add music",
         tabs: musicTabs("albums"),
+        view: listView(request),
         filter,
         query,
         items: items.map((item) => ({
@@ -100,6 +103,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
           monitor: item.monitor,
           quality: item.quality,
           mediaFileId: item.mediaFileId,
+          picture: `/music/${String(item.id)}/cover`,
         })),
         total,
         librarySize: size,
@@ -109,7 +113,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
         clients: downloads.listDownloadClients(),
         selected: searchParams.getAll("selected"),
       });
-      return show(body, "Music");
+      return rememberView(show(body, "Music"), request);
     })
     .get("/music/:id", ({ params }): Response => {
       const found = find(params.id);

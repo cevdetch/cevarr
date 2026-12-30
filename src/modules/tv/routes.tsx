@@ -4,7 +4,6 @@ import { tmdbSearchFailure } from "../../core/metadata/tmdb-failure";
 import type { TvDeps } from "../../core/modules";
 import { itemPath, libraryFor } from "../../core/libraries";
 import type { LibraryModule } from "../../core/libraries";
-import { libraryFilter, listLibrary } from "../../core/library/listing";
 import { createWanted } from "../../core/releases/wanted";
 import { blockedImports } from "../../core/downloads/blocked-import";
 import { lastSearches } from "../../core/search-outcomes";
@@ -16,23 +15,15 @@ import { asString, countOf, escapeHtml, formatDate } from "../../ui/html";
 import { todayFor } from "../../core/day";
 import { redirectWithFlash } from "../../ui/flash";
 import { versionPages } from "../../ui/version-pages";
-import { furtherVersionNames, versionLines } from "../../ui/versions-card";
+import { versionLines } from "../../ui/versions-card";
 import { Elysia } from "elysia";
 import type { AnyElysia } from "elysia";
 import { seriesSearchScope } from "./search-scope";
 import { createTvService } from "./service";
 import { linkRoutes } from "./link-routes";
+import { listRoute } from "./list-route";
 import { moveRoutes, moveTargets } from "./move-routes";
-import {
-  addErrorPage,
-  seasonMonitoredField,
-  seriesAddPage,
-  seriesConfigurePage,
-  seriesDetailPage,
-  seriesListPage,
-} from "./views";
-
-const PAGE_SIZE = 25;
+import { addErrorPage, seasonMonitoredField, seriesAddPage, seriesConfigurePage, seriesDetailPage } from "./views";
 
 /** Back to the series with the season open, at the row that changed. */
 function backTo(target: {
@@ -93,70 +84,6 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
   }
 
   return new Elysia()
-    .get(basePath, ({ request }): Response => {
-      const url = new URL(request.url);
-      const filter = libraryFilter(url.searchParams.get("filter"));
-      const query = url.searchParams.get("query") ?? null;
-      const offsetRaw = url.searchParams.get("offset");
-      const offset = offsetRaw === null ? 0 : Math.max(0, Number(offsetRaw) || 0);
-      const listed = { module, title: longLabel, filter, query, limit: PAGE_SIZE, offset };
-
-      try {
-        const result = listLibrary(context.db, context.settings, {
-          module,
-          filter,
-          query,
-          limit: PAGE_SIZE,
-          offset,
-        });
-        const versions = furtherVersionNames(
-          context.db,
-          result.items.map(({ id }) => id),
-        );
-        const body = seriesListPage({
-          ...listed,
-          items: result.items.map((item) => ({
-            versions: versions.get(item.id),
-            missing: item.missing,
-            id: item.id,
-            title: item.title,
-            year: item.year,
-            status: item.status,
-            failed: item.failed,
-            stopped: item.stopped,
-            monitor: item.monitor,
-            quality: item.quality,
-            mediaFileId: item.mediaFileId,
-          })),
-          total: result.total,
-          librarySize: result.size,
-          error: null,
-          clients: context.downloads.listDownloadClients(),
-          selected: url.searchParams.getAll("selected"),
-        });
-        return htmlPage(body, {
-          title: longLabel,
-          active: basePath,
-          settings: context.settings,
-        });
-      } catch (error) {
-        context.logger.error("tv library load failed", {
-          error: error instanceof Error ? error.message : String(error),
-        });
-        const body = seriesListPage({
-          ...listed,
-          items: [],
-          total: 0,
-          librarySize: 0,
-          error: "Failed to load library.",
-        });
-        return htmlPage(body, {
-          title: longLabel,
-          active: basePath,
-          settings: context.settings,
-        });
-      }
-    })
     .get(addPath, async ({ request }): Promise<Response> => {
       const url = new URL(request.url);
       const query = url.searchParams.get("query");
@@ -517,5 +444,6 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
     .use(versionPages(context, module))
     .use(importPages(context, module))
     .use(linkRoutes(context, module))
-    .use(moveRoutes(context, module));
+    .use(moveRoutes(context, module))
+    .use(listRoute(context, module));
 }
