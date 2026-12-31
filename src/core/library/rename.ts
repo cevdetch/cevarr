@@ -58,6 +58,7 @@ interface RenamedFile extends MovedFile {
 /** The files of a title as they were renamed. */
 export interface RenamedTitle {
   readonly itemId: number;
+  readonly module: string;
   /** Tells the title apart, since a row id can be used again. */
   readonly providerId: string;
   readonly title: string;
@@ -361,14 +362,16 @@ export function renameTitle({ db, publish }: RenameDeps, { item, parts }: Rename
     publish?.("media.moved", { itemId: item.id, files });
     done.push({ root, files: renamed });
   }
-  return { itemId: item.id, providerId: item.providerId, title: item.title, parts: done };
+  return { itemId: item.id, module: item.module, providerId: item.providerId, title: item.title, parts: done };
 }
 
 /** Whether the title and its listed files are still as the rename left them. */
 export function isRenameCurrent(db: Database, title: RenamedTitle): boolean {
   const mediaFiles = createMediaFilesRepository(db);
+  const current = createLibraryRepository(db).findItemById(title.itemId);
   return (
-    createLibraryRepository(db).findItemById(title.itemId)?.providerId === title.providerId &&
+    current?.module === title.module &&
+    current.providerId === title.providerId &&
     title.parts.every(({ files }) =>
       files.every(
         ({ to, importedAt }) => importedAt === null || mediaFiles.findMediaFileByPath(to)?.importedAt === importedAt,

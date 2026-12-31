@@ -84,14 +84,14 @@ describe("a series is in TV or in Anime", () => {
     expect(page.html).not.toContain('href="/tv');
   });
 
-  test("a movie with the same TMDB number is named as the reason", async () => {
+  test("a movie with the same TMDB number does not block an anime series", async () => {
     const { db, addMovie, get } = await boot(["anime", "movies"]);
     db.run("UPDATE items SET provider_id = '77' WHERE id = ?", [addMovie("Heat")]);
 
     const page = await get("/anime/add/77/configure");
 
-    expect(page.status).toBe(409);
-    expect(page.html).toContain("has the same TMDB number");
+    expect(page.status).not.toBe(409);
+    expect(page.html).not.toContain("has the same TMDB number");
   });
 });
 

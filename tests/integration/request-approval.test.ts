@@ -173,14 +173,18 @@ describe("approving", () => {
     expect(app.library.findSeasonsBySeries(id).map(({ monitored }) => monitored)).toEqual([true]);
   });
 
-  test("leaves the request waiting when the title cannot be added", async () => {
-    const { app, sam, approve, list } = await boot();
+  test("allows movie and series requests with the same TMDB number without duplicating a series", async () => {
+    const { app, sam, approve, list } = await boot({ modules: ["movies", "tv", "anime"] }, ["movies", "tv", "anime"]);
     await sam.ask("movies", "11");
+    await approve();
     await sam.ask("tv", "11");
-    setNumber(app, app.addMovie("Alien"), "11");
+    expect(await approve()).toContain("Alien Show is approved.");
 
-    expect(await approve()).toContain("has the same TMDB number");
-    expect(await list()).toContain("Alien Show");
+    expect(app.library.findItemByProvider("tmdb", "11", "movie")).toMatchObject({ module: "movies" });
+    expect(app.library.findItemByProvider("tmdb", "11", "series")).toMatchObject({ module: "tv" });
+    await sam.ask("anime", "11");
+    expect(await list()).toContain("No request is waiting");
+    expect(app.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM series").get()?.n).toBe(1);
   });
 
   test("needs a root folder, and a source that answers", async () => {

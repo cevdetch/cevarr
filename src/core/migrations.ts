@@ -133,24 +133,49 @@ export function pendingMigrations(
   };
 }
 
+function pragmaValue(db: Readonly<Database>, name: string): number {
+  const row = db.query<Record<string, unknown>, []>(`PRAGMA ${name}`).get();
+  return Number(row === null ? 0 : Object.values(row)[0]);
+}
+
 export function runMigrations(
   db: Readonly<Database>,
   migrations: readonly Migration[],
   options: RunMigrationsOptions = {},
 ): Migration[] {
-  const now = options.now ?? defaultNow;
-  const newlyApplied: Migration[] = [];
-  for (const migration of pendingMigrations(db, migrations).pending) {
-    const apply = db.transaction((): void => {
-      db.run(migration.sql);
-      db.query<unknown, [string, number, string, string]>(
-        "INSERT INTO schema_migrations (scope, version, name, applied_at) VALUES (?, ?, ?, ?)",
-      ).run(migration.scope, migration.version, migration.name, now().toISOString());
-    });
-
-    apply();
-    newlyApplied.push(migration);
+  if (db.inTransaction) {
+    throw new Error("runMigrations cannot run inside an open transaction");
   }
-
-  return newlyApplied;
+  const now = options.now ?? defaultNow;
+  const { pending } = pendingMigrations(db, migrations);
+  if (pending.length === 0) {
+    return [];
+  }
+  // PRAGMA foreign_keys is a no-op inside a transaction, so toggle it around the batch.
+  const foreignKeys = pragmaValue(db, "foreign_keys");
+  if (foreignKeys !== 0) {
+    db.run("PRAGMA foreign_keys = OFF");
+  }
+  try {
+    const applyAll = db.transaction((): Migration[] => {
+      const newlyApplied: Migration[] = [];
+      for (const migration of pending) {
+        db.run(migration.sql);
+        db.query<unknown, [string, number, string, string]>(
+          "INSERT INTO schema_migrations (scope, version, name, applied_at) VALUES (?, ?, ?, ?)",
+        ).run(migration.scope, migration.version, migration.name, now().toISOString());
+        newlyApplied.push(migration);
+      }
+      const broken = db.query<unknown, []>("PRAGMA foreign_key_check").all();
+      if (broken.length > 0) {
+        throw new Error(`Migration failed foreign key check: ${JSON.stringify(broken)}`);
+      }
+      return newlyApplied;
+    });
+    return applyAll();
+  } finally {
+    if (foreignKeys !== 0) {
+      db.run("PRAGMA foreign_keys = ON");
+    }
+  }
 }
