@@ -145,4 +145,6 @@ Cevarr contains no media and no indexers, and links to none. What you connect to
 
 ## License
 
-[AGPL-3.0](https://github.com/cevdetch/cevarr/blob/main/LICENSE). You may use, change and share Cevarr. Whoever runs a changed version for others has to offer them its source.
+Copyright © 2026 Cevdet Haran.
+
+Cevarr is free software under the [GNU AGPL](https://github.com/cevdetch/cevarr/blob/main/LICENSE), version 3 or later. You may use, change and share Cevarr. Whoever runs a changed version for others has to offer them its source.
