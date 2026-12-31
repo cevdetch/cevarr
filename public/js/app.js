@@ -1670,7 +1670,9 @@ globalThis.addEventListener("pageshow", () => {
     // The release in question and what happens to it, each on its own line.
     const showConfirmDetail = (form) => {
       const release = form.dataset.confirmRelease;
-      const lines = form.dataset.confirmDetail?.split("\n") ?? [];
+      // Where the action is chosen in a list, the choice says what it does.
+      const choice = form.querySelector('select[name="action"]')?.selectedOptions[0];
+      const lines = (choice?.dataset.confirmDetail ?? form.dataset.confirmDetail)?.split("\n") ?? [];
       if (confirmBody) {
         // A bulk action names what the checked rows are for, unless it goes past
         // the page, where the question's number is all that holds.

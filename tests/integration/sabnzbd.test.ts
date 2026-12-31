@@ -519,7 +519,9 @@ describe("SABnzbd in the pages", () => {
     fake.queue.push(queued());
     const pages = downloadsRoutes({ ...app, logger });
     const queue = await pages.handle(new Request("http://localhost/queue"));
-    expect(await queue.text()).toContain("with what was downloaded so far. You cannot undo this.");
+    const html = await queue.text();
+    expect(html).toContain("with what was downloaded so far. You cannot undo this.");
+    expect(html).toContain("They are removed with what was downloaded so far. You cannot undo that.");
 
     const address = `http://localhost/queue/${String(id)}/delete`;
     const removed = await pages.handle(new Request(address, { method: "POST" }));

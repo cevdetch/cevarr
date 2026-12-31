@@ -145,7 +145,7 @@ describe("the health page", () => {
     expect(text).toContain("1 job worked the last time. 1 has not run yet. Running now: First job. Next: Second job,");
   });
 
-  test("a key TMDB refuses is named here and on the dashboard", async () => {
+  test("a key TMDB refuses is named here, on the dashboard and beside the key", async () => {
     let state: "accepted" | "refused" = "refused";
     const base = await boot();
     const logger = createLogger({ level: "error", sink: discardLogLine });
@@ -159,7 +159,11 @@ describe("the health page", () => {
 
     expect(await card(app, "Connected services")).toContain("Key refused");
     expect(await dashboard(app)).toContain("TMDB refuses the saved key");
+    const refused = await app.get("/settings?section=metadata");
+    expect(refused.html).toContain("TMDB refuses the saved key");
     state = "accepted";
+    const accepted = await app.get("/settings?section=metadata");
+    expect(accepted.html).not.toContain("TMDB refuses the saved key");
     expect(await card(app, "Connected services")).toContain("Working");
     expect(await dashboard(app)).not.toContain("TMDB refuses the saved key");
   });

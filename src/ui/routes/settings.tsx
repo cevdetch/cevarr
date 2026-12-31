@@ -8,8 +8,10 @@ import type { Restore } from "../../core/restore";
 import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
 import type { SettingsService } from "../../core/settings";
+import type { MetadataProvider } from "../../core/metadata/types";
 import type { ModuleManifest } from "../../core/modules";
 import { composeLineNote } from "../compose-line";
+import { TMDB_REFUSED } from "../tmdb-key";
 import type { RunQuery } from "../../core/scheduler";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createDownloadRepository } from "../../core/downloads/repository";
@@ -203,7 +205,12 @@ function generalSettings(settings: SettingsService): string {
   );
 }
 
-function metadataSettings(settings: SettingsService, modules: readonly ModuleManifest[] = []): string {
+function metadataSettings(
+  settings: SettingsService,
+  modules: readonly ModuleManifest[] = [],
+  metadata?: MetadataProvider,
+): string {
+  const refused = metadata?.keyState?.() === "refused";
   const masked = settings.mask("metadata.tmdbApiKey");
   return asString(
     <article class="card">
@@ -225,6 +232,7 @@ function metadataSettings(settings: SettingsService, modules: readonly ModuleMan
             readonly
           />
           <p class="form__hint">Stored value is masked. Enter a new key below to replace it.</p>
+          {refused ? <p class="form__error">{TMDB_REFUSED}</p> : undefined}
         </div>
         <div class="form__field">
           <label class="form__label" for="tmdb-key-new">
@@ -1597,6 +1605,7 @@ function showsSettingsOnly(section: SectionId): section is keyof typeof SETTINGS
 function settingsSection(options: {
   readonly section: SectionId;
   readonly settings: SettingsService;
+  readonly metadata?: MetadataProvider;
   /** Not known in some tests; every library is offered then. */
   readonly modules: Modules;
   /** The variable that chose the modules. */
@@ -1634,7 +1643,7 @@ function settingsSection(options: {
       return backupSettings(options, readCoreSettings(options.settings).timezone);
     }
     case "metadata": {
-      return metadataSettings(options.settings, options.modules);
+      return metadataSettings(options.settings, options.modules, options.metadata);
     }
     case "indexers": {
       return indexersSettings(options);
@@ -1672,6 +1681,7 @@ export function settingsPage(options: {
   /** No section was asked for: a phone shows the list of sections alone. */
   readonly listed?: boolean;
   readonly settings: SettingsService;
+  readonly metadata?: MetadataProvider;
   /** Not known in some tests; every library is offered then. */
   readonly modules: Modules;
   /** The variable that chose the modules. */

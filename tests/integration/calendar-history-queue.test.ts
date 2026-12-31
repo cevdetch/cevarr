@@ -1856,7 +1856,10 @@ describe("calendar, history, and queue retry", () => {
     expect(html).toContain('<option value="" disabled selected>');
     expect(html).toContain("Choose action…");
     expect(html).toContain('class="button button--small queue__action"');
-    expect(html).toContain('<option value="pause">Pause</option>');
+    expect(html).toContain('data-confirm="{action}"');
+    expect(html).toContain('<option value="pause" data-confirm-name="Pause the selected downloads?">Pause</option>');
+    expect(html).toContain('data-confirm-name="Remove the selected downloads from the queue?"');
+    expect(html).toContain("They are removed from your download client. Downloaded files are kept.");
     expect(html).toContain('name="select-all"');
     expect(html).toContain('aria-label="Select all shown"');
     expect(html).toContain('<label class="queue__select"');
@@ -3144,7 +3147,9 @@ describe("queue rows", () => {
     expect(html).toContain("Find another release: ");
     expect(html).toContain("keeps the same download if there is none");
     expect(html).toContain("Resume in the client: ");
-    expect(html).toContain('<option value="retry">Find another release</option>');
+    expect(html).toContain(
+      '<option value="retry" data-confirm-name="Find another release for the selected downloads?"',
+    );
     // The question, the release and what happens, each on its own.
     expect(html).toContain('data-confirm="Remove from queue?"');
     expect(html).toContain('data-confirm-release="Broken.Release"');
