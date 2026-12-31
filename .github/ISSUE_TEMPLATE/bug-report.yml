@@ -1,0 +1,54 @@
+name: Bug report
+description: Something in Cevarr does not work as it says it does.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Leave out passwords, API keys, passkeys in indexer addresses and names of private trackers, in text, logs and screenshots.
+        For a security problem, follow the [security policy](https://github.com/cevdetch/cevarr/security/policy) instead.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: What you did, what you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again
+      placeholder: |
+        1. Open a series
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The image tag or the commit you run.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How does it run?
+      options:
+        - Docker Compose
+        - Docker without Compose
+        - From source or the built executable
+    validations:
+      required: true
+  - type: input
+    id: others
+    attributes:
+      label: Programs beside it
+      description: Download client, indexers and media server with their versions, if they matter here.
+      placeholder: qBittorrent 5.1, Prowlarr 2.0, Jellyfin 10.11
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: Around the moment it happened, for example from `docker logs cevarr`. Read them for private details first.
+      render: text

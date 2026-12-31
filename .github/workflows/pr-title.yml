@@ -1,0 +1,32 @@
+name: PR title
+
+# Squash merges use the PR title as the commit subject, and git-cliff builds the
+# changelog from those subjects, so the title must be a Conventional Commit. Its own
+# workflow, so that editing a title runs this check alone.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Conventional Commit subject
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|perf|refactor|docs|chore|ci|build|test|style|revert)(\([a-z0-9/-]+\))?!?: [^ ].*$'
+          if grep -Eq "$pattern" <<< "$TITLE"; then
+            echo "ok: $TITLE"
+          else
+            echo "::error::PR title must look like 'feat(music): what is new' or 'fix(queue): what works again' (types: feat fix perf refactor docs chore ci build test style revert)"
+            exit 1
+          fi
