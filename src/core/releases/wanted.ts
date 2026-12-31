@@ -355,7 +355,7 @@ export interface Wanted {
   readonly downloads: (itemIds: readonly number[]) => ReadonlyMap<number, readonly ItemDownload[]>;
 }
 
-const IN_FLIGHT_STATUSES = new Set(["grabbed", "downloading", "paused", "completed"]);
+export const IN_FLIGHT_STATUSES = new Set(["grabbed", "downloading", "paused", "completed"]);
 
 type Episode = NumberedEpisode & Pick<EpisodeRow, "airDate" | "runtime" | "monitored">;
 
@@ -485,7 +485,7 @@ export function loadSeries(library: LibraryRepository, itemId: number): Series {
 }
 
 /** Episodes these downloads cover; null when the whole series is. */
-function coveredEpisodes(rows: readonly InFlight[], series: Series): ReadonlySet<number> | null {
+export function coveredEpisodes(rows: readonly InFlight[], series: Series): ReadonlySet<number> | null {
   const { episodes, seasonNumbers } = series;
   const covered = new Set<number>();
   for (const row of rows) {

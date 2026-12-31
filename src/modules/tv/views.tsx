@@ -506,6 +506,28 @@ function episodeFiles(href: string, files: readonly EpisodeFile[], version?: str
     .join("");
 }
 
+function episodeHasFiles(episode: EpisodeDetail): boolean {
+  return episode.files.length > 0 || episode.versions.some((version) => version.files.length > 0);
+}
+
+function deleteFilesLink(
+  href: string,
+  options: { readonly show: boolean; readonly query: string; readonly spoken: string },
+): string | undefined {
+  if (!options.show) {
+    return undefined;
+  }
+  return asString(
+    <a
+      class="button button--small button--danger-ghost"
+      href={`${href}/files/delete?${options.query}`}
+      aria-label={`Delete files for ${options.spoken}`}
+    >
+      Delete files
+    </a>,
+  );
+}
+
 function episodeRow(series: ListedSeries, season: SeasonDetail, episode: EpisodeDetail): string {
   const missing = inAnyVersion(episode, "missing");
   const search = missing ? series.searches.get(episode.id) : undefined;
@@ -570,6 +592,11 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
           monitored: episode.monitored,
           name: code,
           class: "inline-form",
+        })}
+        {deleteFilesLink(series.href, {
+          show: episodeHasFiles(episode),
+          query: `episode=${String(episode.id)}`,
+          spoken: code,
         })}
       </td>
     </tr>,
@@ -727,6 +754,11 @@ function seasonBlock(series: ListedSeries, season: SeasonDetail, open: boolean):
           monitored: season.monitored,
           name: spoken,
           class: "season__monitor",
+        })}
+        {deleteFilesLink(series.href, {
+          show: season.episodes.some((episode) => episodeHasFiles(episode)),
+          query: `season=${String(season.id)}`,
+          spoken,
         })}
       </div>
       <details open={open}>

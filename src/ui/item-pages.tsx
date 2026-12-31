@@ -29,6 +29,7 @@ import { putBackAction, redirectWithFlash, undoAction } from "./flash";
 import { deletedFilesNote, notRecycled, waitingNote } from "./recycle-words";
 import { asString, escapeHtml, formatBytes, STALE_SELECTION } from "./html";
 import { bulkRoutes } from "./bulk-routes";
+import { partRemovalRoutes } from "./part-removal-routes";
 import { renameRoutes } from "./rename-routes";
 import { chosenId, libraryChoices } from "./library-choices";
 import type { Choice, Choices } from "./library-choices";
@@ -1030,6 +1031,7 @@ export function itemPages(
       });
     })
     .use(bulkRoutes(context, module))
+    .use(partRemovalRoutes(context, module))
     .use(renameRoutes(context, module));
 }
 

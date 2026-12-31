@@ -1,0 +1,142 @@
+/* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
+import { Elysia } from "elysia";
+import type { AnyElysia } from "elysia";
+import { itemPath, libraryFor } from "../core/libraries";
+import type { LibraryModule } from "../core/libraries";
+import { executePartRemoval } from "../core/library/part-removal";
+import type { PartRemovalOutcome } from "../core/library/part-removal";
+import { planPartRemoval } from "../core/library/part-removal-plan";
+import type { PartRemovalPlan, PartRemovalScope } from "../core/library/part-removal-plan";
+import { RecycleError } from "../core/library/recycle";
+import type { ModuleContext } from "../core/modules";
+import { putBackAction, redirectWithFlash } from "./flash";
+import { countOf } from "./html";
+import { partRemovalPage } from "./part-removal-views";
+import { errorPage, formValue, page } from "./routes/responses";
+
+type PartRemovalDeps = Pick<
+  ModuleContext,
+  "db" | "logger" | "settings" | "library" | "downloads" | "downloadsService" | "publish"
+>;
+
+const CHANGED_NOTICE =
+  "What would be deleted changed since this page was loaded. Check the list below and confirm again.";
+const BUSY_NOTICE = "Another removal for this title is already running. Try again in a moment.";
+
+function parseScope(read: (name: string) => string | null): PartRemovalScope {
+  const season = Number(read("season"));
+  if (Number.isInteger(season) && season > 0) {
+    return { kind: "season", seasonId: season };
+  }
+  const episode = Number(read("episode"));
+  if (Number.isInteger(episode) && episode > 0) {
+    return { kind: "episode", episodeId: episode };
+  }
+  return { kind: "item" };
+}
+
+function parseFileIds(values: readonly unknown[]): number[] {
+  return values.flatMap((entry) => {
+    const id = Number(typeof entry === "string" ? entry : "");
+    return Number.isInteger(id) && id > 0 ? [id] : [];
+  });
+}
+
+function backLink(module: LibraryModule, itemId: number, scope: PartRemovalScope): string {
+  const base = itemPath(module, itemId);
+  if (scope.kind === "season") {
+    return `${base}?season=${String(scope.seasonId)}#season-${String(scope.seasonId)}`;
+  }
+  return scope.kind === "episode" ? `${base}#episode-${String(scope.episodeId)}` : base;
+}
+
+function showPlan(
+  context: PartRemovalDeps,
+  plan: PartRemovalPlan,
+  options: { readonly notice: string | null; readonly status: number },
+): Response {
+  const { basePath, longLabel } = libraryFor(plan.module);
+  const backHref = backLink(plan.module, plan.itemId, plan.scope);
+  const body = partRemovalPage({
+    plan,
+    action: `${itemPath(plan.module, plan.itemId)}/files/delete`,
+    backHref,
+    notice: options.notice,
+  });
+  return page(context, body, "Delete files", basePath, options.status, undefined, [
+    { href: basePath, label: longLabel },
+    { href: itemPath(plan.module, plan.itemId), label: plan.itemTitle },
+  ]);
+}
+
+function deletedMessage(outcome: Extract<PartRemovalOutcome, { readonly kind: "deleted" }>): string {
+  const base = `Deleted ${countOf(outcome.plan.files.length, "file")} of "${outcome.plan.itemTitle}".`;
+  const leftovers =
+    outcome.leftoverTorrents.length === 0 ? "" : ` Left in client: ${outcome.leftoverTorrents.join(", ")}.`;
+  return `${base}${leftovers}`;
+}
+
+/** Dedicated admin page for deleting part of a title's files and unmonitoring them. */
+export function partRemovalRoutes(context: PartRemovalDeps, module: LibraryModule): AnyElysia {
+  const { basePath, longLabel, noun, wantedAs } = libraryFor(module);
+  if (wantedAs !== "episodes") {
+    return new Elysia();
+  }
+
+  function notFound(): Response {
+    return errorPage(context, "Not found", `This ${noun} is not in the library.`, 404, {
+      href: basePath,
+      label: `Back to ${longLabel}`,
+    });
+  }
+
+  return new Elysia()
+    .get(`${basePath}/:id/files/delete`, ({ params, request }): Response => {
+      const url = new URL(request.url);
+      const scope = parseScope((name) => url.searchParams.get(name));
+      const plan = planPartRemoval(context, { module, itemId: Number(params.id), scope });
+      return plan === null ? notFound() : showPlan(context, plan, { notice: null, status: 200 });
+    })
+    .post(`${basePath}/:id/files/delete`, async ({ params, request }): Promise<Response> => {
+      const form = await request.formData();
+      const itemId = Number(params.id);
+      const scope = parseScope((name) => formValue(form, name));
+      const selectedFileIds = parseFileIds(form.getAll("file"));
+      const intent = formValue(form, "intent") ?? "confirm";
+      if (intent === "preview") {
+        const plan = planPartRemoval(context, { module, itemId, scope, selectedFileIds });
+        return plan === null ? notFound() : showPlan(context, plan, { notice: null, status: 200 });
+      }
+      const signature = formValue(form, "signature") ?? "";
+      try {
+        const outcome = await executePartRemoval(context, { module, itemId, scope, selectedFileIds }, signature);
+        if (outcome.kind === "notFound") {
+          return notFound();
+        }
+        if (outcome.kind === "changed") {
+          return showPlan(context, outcome.plan, { notice: CHANGED_NOTICE, status: 409 });
+        }
+        if (outcome.kind === "busy") {
+          return outcome.plan === null
+            ? notFound()
+            : showPlan(context, outcome.plan, { notice: BUSY_NOTICE, status: 409 });
+        }
+        return redirectWithFlash(backLink(module, itemId, scope), {
+          type: outcome.leftoverTorrents.length === 0 ? "success" : "info",
+          message: deletedMessage(outcome),
+          ...putBackAction(outcome.recycledId),
+        });
+      } catch (error) {
+        context.logger.warn("part removal failed", { module, itemId, error });
+        const plan = planPartRemoval(context, { module, itemId, scope, selectedFileIds });
+        if (plan === null) {
+          return notFound();
+        }
+        const message =
+          error instanceof RecycleError
+            ? `${error.message} Nothing was changed.`
+            : "A file could not be deleted. Nothing was changed.";
+        return showPlan(context, plan, { notice: message, status: 500 });
+      }
+    });
+}

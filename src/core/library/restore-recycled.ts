@@ -11,6 +11,7 @@ import { createReleasesRepository } from "../releases/repository";
 import { isConstraintError, removedValues, removeRows, restoreRows, unpackRows } from "../removed-rows";
 import type { RemovedRows } from "../removed-rows";
 import { isThere, MoveRefusedError, renameAll } from "./move-files";
+import { parseFilesDeletedData } from "./part-removal-plan";
 import { openRecycle, tidyBatch } from "./recycle";
 import type { RecycleBatch, RecycleDeps, RecycleReason } from "./recycle";
 import { createLibraryRepository } from "./repository";
@@ -38,6 +39,8 @@ export interface RestoredBatch {
   readonly itemId: number;
   readonly title: string;
   readonly reason: RecycleReason;
+  /** True when files were removed while keeping the title in the library. */
+  readonly partOnly: boolean;
   readonly files: number;
   /** The releases the files came from that made way, now blocked. */
   readonly blocked: readonly string[];
@@ -72,7 +75,7 @@ function holdersNow(db: Database, batch: Batch, removed: readonly RemovedRows[])
 
 /** Refuses when the title the files belong to is gone or in another library. */
 function assertHome(db: Database, batch: Batch): void {
-  if (batch.reason === "deleted") {
+  if (batch.reason === "deleted" && batch.itemId === null) {
     return;
   }
   const item = batch.itemId === null ? null : createLibraryRepository(db).findItemById(batch.itemId);
@@ -200,6 +203,26 @@ function swapFor(deps: RecycleDeps, { batch, module }: Waiting, holders: readonl
   );
 }
 
+function restorePriorMonitoring(db: Database, recycledId: number, itemId: number): void {
+  const parsed = db
+    .query<{ data: string }, [number]>(
+      "SELECT data FROM history WHERE item_id = ? AND event_type = 'files_deleted' ORDER BY id DESC",
+    )
+    .all(itemId)
+    .map(({ data }) => parseFilesDeletedData(data))
+    .find((entry) => entry?.recycledId === recycledId);
+  if (parsed === null || parsed === undefined) {
+    return;
+  }
+  const library = createLibraryRepository(db);
+  for (const [id, monitored] of Object.entries(parsed.priorEpisodes)) {
+    library.updateEpisodeMonitor(Number(id), monitored);
+  }
+  for (const [id, monitored] of Object.entries(parsed.priorSeasons)) {
+    library.updateSeasonMonitor(Number(id), monitored);
+  }
+}
+
 /**
  * Puts a batch back, all or nothing. The files that replaced it go to the
  * recycle folder in turn. Throws a MoveRefusedError or RecycleError when it
@@ -228,9 +251,20 @@ export function restoreRecycled(
     swap?.note(making);
     const itemId = restoreAll(db, batch, removed) ?? refuse("These files belong to no title.");
     const blocked = blockReleases(db, holders);
+    if (reason === "deleted" && batch.itemId !== null) {
+      restorePriorMonitoring(db, id, itemId);
+    }
     createLibraryRepository(db).touchItem(itemId);
     db.query("DELETE FROM recycled WHERE id = ?").run(id);
-    const restored = { module, itemId, title, reason, files: files.length, blocked };
+    const restored: RestoredBatch = {
+      module,
+      itemId,
+      title,
+      reason,
+      partOnly: reason === "deleted" && batch.itemId !== null,
+      files: files.length,
+      blocked,
+    };
     record(restored);
     done.push(restored);
   });

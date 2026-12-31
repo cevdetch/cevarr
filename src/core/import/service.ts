@@ -22,6 +22,7 @@ import { planPlacements } from "./planner";
 import type { PlacementPlan } from "./planner";
 import { readFileLanguages } from "./file-languages";
 import { openRecycle } from "../library/recycle";
+import { withoutSkippedEpisodes } from "../library/part-removal-plan";
 import { executePlan, isTemporaryFile } from "./executor";
 import type { ImportFs } from "./executor";
 import { BetterFilesError, worsePlacements } from "./worse-files";
@@ -428,6 +429,21 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
         template,
         mode: importSettings.mode,
       });
+      if (libraryFor(module).wantedAs === "episodes") {
+        planned = withoutSkippedEpisodes({ db, library, downloadId, itemId: item.id, planned });
+        if (planned.placements.length === 0) {
+          downloads.updateDownload(downloadId, { status: "imported" });
+          return {
+            downloadId,
+            itemId: item.id,
+            module,
+            mode: importSettings.mode,
+            files: [],
+            sourceFiles: [],
+            leftOut: 0,
+          };
+        }
+      }
     }
     const { plan: taken, leftOut } =
       input.replaceBetter === true || download.replaceBetter

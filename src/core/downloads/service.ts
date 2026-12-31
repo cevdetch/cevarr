@@ -166,6 +166,12 @@ export interface TorrentPeers {
   readonly numPeers: number;
 }
 
+export interface DeletedDownloadOutcome {
+  readonly downloadId: number;
+  readonly releaseTitle: string;
+  readonly outcome: ClientOutcome;
+}
+
 export interface DownloadService {
   readonly grab: (options: {
     readonly itemId: number;
@@ -203,6 +209,11 @@ export interface DownloadService {
    * With a version, only the torrents of that one.
    */
   readonly deleteForItem: (itemId: number, deleteFiles: boolean, versionId?: number) => Promise<void>;
+  /** Remove the listed downloads (only Cevarr's own rows) and report what each client answered. */
+  readonly deleteDownloads: (
+    downloadIds: readonly number[],
+    deleteFiles: boolean,
+  ) => Promise<readonly DeletedDownloadOutcome[]>;
   /** Returns the downloads it removed on its own, for which nothing was searched yet. */
   readonly poll: () => Promise<readonly number[]>;
   /** Seeds and peers by lowercase torrent hash, from the clients that answer. */
@@ -1000,6 +1011,27 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     return found;
   }
 
+  async function deleteDownloads(
+    downloadIds: readonly number[],
+    deleteFiles: boolean,
+  ): Promise<readonly DeletedDownloadOutcome[]> {
+    const uniqueIds = [...new Set(downloadIds)];
+    const targets = uniqueIds.flatMap((id) => {
+      const download = downloads.findDownload(id);
+      return download === null || download.status === "deleted" ? [] : [download];
+    });
+    const outcomes = await Promise.all(
+      targets.map(async (download): Promise<DeletedDownloadOutcome> => {
+        if (clientDisabled(download)) {
+          return { downloadId: download.id, releaseTitle: download.releaseTitle, outcome: "disabled" };
+        }
+        const outcome = await del(download, deleteFiles);
+        return { downloadId: download.id, releaseTitle: download.releaseTitle, outcome };
+      }),
+    );
+    return outcomes;
+  }
+
   async function deleteForItem(itemId: number, deleteFiles: boolean, versionId?: number): Promise<void> {
     await Promise.all(
       downloads
@@ -1355,6 +1387,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     remove,
     restore,
     deleteForItem,
+    deleteDownloads,
     importDownload,
     peers,
     poll,
