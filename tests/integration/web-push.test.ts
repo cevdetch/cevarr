@@ -68,6 +68,32 @@ describe("web_push_devices repository", () => {
     expect(devices.findDeviceById(updated.id)?.lastUsedAt).toBe("2026-01-02T00:00:00.000Z");
     expect(devices.findDeviceByEndpoint(updated.endpoint)?.id).toBe(updated.id);
 
+    // Same user refreshing keys/label keeps lastUsedAt; switching owner clears it.
+    const sameOwner = devices.upsertDevice({
+      userId: "u2",
+      endpoint: "https://push.example.net/device-1",
+      p256dh: SUBSCRIPTION_KEYS.p256dh,
+      auth: SUBSCRIPTION_KEYS.auth,
+      label: "Tablet Updated",
+    });
+    expect(sameOwner.lastUsedAt).toBe("2026-01-02T00:00:00.000Z");
+    const newOwner = devices.upsertDevice({
+      userId: "u1",
+      endpoint: "https://push.example.net/device-1",
+      p256dh: SUBSCRIPTION_KEYS.p256dh,
+      auth: SUBSCRIPTION_KEYS.auth,
+      label: "Reassigned",
+    });
+    expect(newOwner.lastUsedAt).toBeNull();
+    // Move back to u2 so deleting u1 cascades only u1's device.
+    devices.upsertDevice({
+      userId: "u2",
+      endpoint: "https://push.example.net/device-1",
+      p256dh: SUBSCRIPTION_KEYS.p256dh,
+      auth: SUBSCRIPTION_KEYS.auth,
+      label: "Back to u2",
+    });
+
     const second = devices.upsertDevice({
       userId: "u1",
       endpoint: "https://push.example.net/device-2",
@@ -286,5 +312,110 @@ describe("sendWebPush and shared SSRF guard", () => {
     }
     expect(outcomes.map((outcome) => outcome.ok)).toEqual([false, true]);
     expect(calls).toBe(1);
+  });
+
+  test("rejects oversized payloads before encrypting or calling the push service", async () => {
+    const keys = await generateVapidKeys();
+    let calls = 0;
+    const bodies: number[] = [];
+    const fakeFetch = async (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      calls += 1;
+      if (init?.body instanceof Uint8Array) {
+        bodies.push(init.body.byteLength);
+      }
+      return new Response(null, { status: 201 });
+    };
+
+    const tooLarge = await sendWebPush({
+      subscription: { endpoint: "https://push.example.net/big", ...SUBSCRIPTION_KEYS },
+      payload: new Uint8Array(3994).fill(0x41),
+      keys,
+      subject: "mailto:admin@example.com",
+      fetch: fakeFetch,
+      resolveHost: PUBLIC_DNS,
+    });
+    expect(tooLarge).toEqual({
+      ok: false,
+      status: null,
+      gone: false,
+      passing: false,
+      reason: "The push message is too large.",
+    });
+    expect(calls).toBe(0);
+
+    const maxSize = await sendWebPush({
+      subscription: { endpoint: "https://push.example.net/max", ...SUBSCRIPTION_KEYS },
+      payload: new Uint8Array(3993).fill(0x41),
+      keys,
+      subject: "mailto:admin@example.com",
+      fetch: fakeFetch,
+      resolveHost: PUBLIC_DNS,
+    });
+    expect(maxSize).toEqual({ ok: true, status: 201 });
+    expect(bodies).toEqual([4096]);
+  });
+
+  test("returns permanent failure without throwing on invalid VAPID signing config and ignores cancel errors", async () => {
+    let calls = 0;
+    const fakeFetch = async (): Promise<Response> => {
+      calls += 1;
+      return new Response(null, { status: 201 });
+    };
+
+    const badKeys = await sendWebPush({
+      subscription: { endpoint: "https://push.example.net/sub", ...SUBSCRIPTION_KEYS },
+      payload: "hello",
+      keys: { publicKey: "not-a-key", privateKey: "not-a-key" },
+      subject: "mailto:admin@example.com",
+      fetch: fakeFetch,
+      resolveHost: PUBLIC_DNS,
+    });
+    expect(badKeys).toEqual({
+      ok: false,
+      status: null,
+      gone: false,
+      passing: false,
+      reason: "Push signing configuration is invalid.",
+    });
+
+    const keys = await generateVapidKeys();
+    const badSubject = await sendWebPush({
+      subscription: { endpoint: "https://push.example.net/sub", ...SUBSCRIPTION_KEYS },
+      payload: "hello",
+      keys,
+      subject: "HTTPS://cevarr.example.com",
+      fetch: fakeFetch,
+      resolveHost: PUBLIC_DNS,
+    });
+    expect(badSubject).toEqual({
+      ok: false,
+      status: null,
+      gone: false,
+      passing: false,
+      reason: "Push signing configuration is invalid.",
+    });
+    expect(calls).toBe(0);
+
+    const brokenCancel = await sendWebPush({
+      subscription: { endpoint: "https://push.example.net/sub", ...SUBSCRIPTION_KEYS },
+      payload: "hello",
+      keys,
+      subject: "mailto:admin@example.com",
+      fetch: async (): Promise<Response> => {
+        await Promise.resolve();
+        return {
+          ok: true,
+          status: 201,
+          body: {
+            cancel: async (): Promise<void> => {
+              await Promise.resolve();
+              throw new Error("stream broken");
+            },
+          },
+        } as unknown as Response;
+      },
+      resolveHost: PUBLIC_DNS,
+    });
+    expect(brokenCancel).toEqual({ ok: true, status: 201 });
   });
 });

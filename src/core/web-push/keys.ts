@@ -1,14 +1,44 @@
 import type { SettingDefinition, SettingsService } from "../settings";
 import { fromBase64Url, toBase64Url, toBytes } from "./base64";
 
-/** Setting keys for the server's P-256 VAPID key pair. */
+/** Setting keys for Web Push configuration and the server's P-256 VAPID key pair. */
+export const WEB_PUSH_ENABLED = "webPush.enabled";
+export const WEB_PUSH_SUBJECT = "webPush.subject";
 export const WEB_PUSH_PUBLIC_KEY = "webPush.publicKey";
 export const WEB_PUSH_PRIVATE_KEY = "webPush.privateKey";
 
 export const WEB_PUSH_SETTINGS: readonly SettingDefinition[] = [
+  { key: WEB_PUSH_ENABLED, default: "false" },
+  { key: WEB_PUSH_SUBJECT, default: "" },
   { key: WEB_PUSH_PUBLIC_KEY, default: "" },
   { key: WEB_PUSH_PRIVATE_KEY, default: "", secret: true },
 ];
+
+const MAILTO_SUBJECT = /^mailto:[^\s@]+@[^\s@]+\.[^\s@]+$/u;
+
+/** Validates a VAPID contact URI (`mailto:` address or credential-free `https://` URL). */
+export function parseVapidSubject(typed: string): string | null {
+  const value = typed.trim();
+  if (value === "" || /\s/u.test(value)) {
+    return null;
+  }
+  if (MAILTO_SUBJECT.test(value)) {
+    return value;
+  }
+  if (!value.toLowerCase().startsWith("https://")) {
+    return null;
+  }
+  const url = URL.parse(value);
+  if (url?.protocol !== "https:" || url.hostname === "" || url.username !== "" || url.password !== "") {
+    return null;
+  }
+  return url.href;
+}
+
+/** True only when the admin enabled Web Push and saved a valid VAPID contact address. */
+export function isWebPushEnabled(settings: SettingsService): boolean {
+  return settings.get(WEB_PUSH_ENABLED) === "true" && parseVapidSubject(settings.get(WEB_PUSH_SUBJECT) ?? "") !== null;
+}
 
 export const UNCOMPRESSED_P256_BYTES = 65;
 const SCALAR_P256_BYTES = 32;
@@ -65,9 +95,8 @@ export async function importVapidPrivateKey(keys: VapidKeyPair): Promise<CryptoK
   }
 }
 
-const pendingKeys = new WeakMap<SettingsService, Promise<VapidKeyPair>>();
-
-async function createAndStoreVapidKeys(settings: SettingsService): Promise<VapidKeyPair> {
+/** Returns the stored VAPID key pair, generating and persisting one if missing. */
+export async function loadOrCreateVapidKeys(settings: SettingsService): Promise<VapidKeyPair> {
   const publicKey = settings.get(WEB_PUSH_PUBLIC_KEY) ?? "";
   const privateKey = settings.getSecret(WEB_PUSH_PRIVATE_KEY) ?? "";
   if (publicKey !== "" && privateKey !== "") {
@@ -76,24 +105,13 @@ async function createAndStoreVapidKeys(settings: SettingsService): Promise<Vapid
     return existing;
   }
   const created = await generateVapidKeys();
+  // Synchronous re-read + write keeps the first saved pair when two calls race on keygen.
+  const storedPublic = settings.get(WEB_PUSH_PUBLIC_KEY) ?? "";
+  const storedPrivate = settings.getSecret(WEB_PUSH_PRIVATE_KEY) ?? "";
+  if (storedPublic !== "" && storedPrivate !== "") {
+    return { publicKey: storedPublic, privateKey: storedPrivate };
+  }
   settings.set(WEB_PUSH_PUBLIC_KEY, created.publicKey);
   settings.set(WEB_PUSH_PRIVATE_KEY, created.privateKey);
   return created;
-}
-
-/** Returns the stored VAPID key pair, generating and persisting one if missing. */
-export async function loadOrCreateVapidKeys(settings: SettingsService): Promise<VapidKeyPair> {
-  const pending = pendingKeys.get(settings);
-  if (pending !== undefined) {
-    const existing = await pending;
-    return existing;
-  }
-  const created = createAndStoreVapidKeys(settings);
-  pendingKeys.set(settings, created);
-  try {
-    const result = await created;
-    return result;
-  } finally {
-    pendingKeys.delete(settings);
-  }
 }
