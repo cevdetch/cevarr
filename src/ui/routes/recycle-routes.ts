@@ -31,9 +31,11 @@ const UNDONE: Readonly<Record<RestoredBatch["reason"], string>> = {
   replaced: "the replacement of files of",
 };
 
-function restoredMessage({ title, reason, files, blocked }: RestoredBatch): string {
+function restoredMessage({ title, reason, partOnly, files, blocked }: RestoredBatch): string {
   if (reason === "deleted") {
-    return `Put back "${title}" with ${countOf(files, "file")}.`;
+    return partOnly
+      ? `Put back ${countOf(files, "file")} of "${title}". The torrent does not come back.`
+      : `Put back "${title}" with ${countOf(files, "file")}.`;
   }
   const put = `Put back ${countOf(files, "file")} of "${title}".`;
   return blocked.length === 0

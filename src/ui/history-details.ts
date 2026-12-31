@@ -41,6 +41,7 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = {
   file_gone: "File gone",
   moved: "Moved",
   renamed: "Renamed",
+  files_deleted: "Files deleted",
   removed: "Removed from queue",
   undone: "Undone",
 };
@@ -192,6 +193,14 @@ export function historyDetails(
       const release = dataString(data, "releaseTitle");
       if (release !== undefined) {
         summary.push(`“${release}”`);
+      }
+      break;
+    }
+    case "files_deleted": {
+      const files = dataString(data, "files");
+      summary.push(files === undefined ? "Files deleted" : `Deleted ${files} file${files === "1" ? "" : "s"}`);
+      if (title !== "" && title !== "—" && !title.startsWith("Item ")) {
+        summary.push(`from “${title}”`);
       }
       break;
     }
