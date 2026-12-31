@@ -1,6 +1,6 @@
 # Cevarr
 
-Self-hosted media automation that replaces the arr stack (Sonarr/Radarr/Lidarr) for a single admin.
+Self-hosted media automation that replaces the arr stack (Sonarr, Radarr, Lidarr) for one household: an admin who runs it, and members who ask for titles.
 
 One Bun process, one SQLite database, server-rendered pages, no client framework. Tracks TV series, anime, movies, music albums and books, searches Torznab/Newznab indexers, grabs through qBittorrent and SABnzbd, imports and renames files, and upgrades to a quality cutoff — with one queue, history, and calendar. It keeps Jellyfin, Emby, Plex, Navidrome and Audiobookshelf up to date, and an optional module downloads subtitles.
 
@@ -468,6 +468,15 @@ The two library folders are mounted read-only, so uploading and deleting files i
 6. Add a root folder and a quality profile.
 7. Add a movie or series via TMDB search, monitor it, and let search/grab/import run.
 
+## On a phone
+
+Cevarr can be installed like an app, with its own icon and a bar at the bottom for the main pages.
+
+- **Android, Chrome:** open the menu, choose Add to Home screen, then Install. Chrome installs it as an app only from an `https` address, see [Reverse proxy / TLS](#reverse-proxy--tls); from an `http` address you get a shortcut that opens in the browser.
+- **iPhone, Safari:** open the share menu and choose Add to Home Screen.
+
+It needs a connection to the server; there is no offline mode.
+
 ## Custom formats
 
 A custom format is a set of conditions on a release: its source, resolution, group, audio language or any text in its name. Make them under Settings, Custom formats. A quality profile then gives a format a score, which decides between releases of the same quality, or sets it to Refuse. A refused release is never taken automatically; Search still offers it with Grab anyway.
@@ -605,27 +614,6 @@ bun run verify     # test + typecheck + lint + format check + knip (the gate)
 - **Modules**: install-time optional feature areas. TV, anime, movies, music, books and subtitles; each declares routes, nav, jobs, events, and settings through a typed manifest.
 - **Automation loop**: add item → search → grab → download → import → upgrade.
 - **Data**: single SQLite file; migrations are raw SQL, applied per `(scope, version)`, idempotent and additive.
-
-## Ticket map
-
-| #   | Ticket                                         | Status |
-| --- | ---------------------------------------------- | ------ |
-| 01  | Project skeleton, config, DB, migrations, gate | done   |
-| 02  | Auth and first-run setup                       | done   |
-| 03  | App shell, settings, CSS foundation            | done   |
-| 04  | Module registry and activation                 | done   |
-| 05  | TMDB metadata and item search                  | done   |
-| 06  | Indexer registry and Torznab adapter           | done   |
-| 07  | Release parsing and quality profiles           | done   |
-| 08  | qBittorrent and grab                           | done   |
-| 09  | Import pipeline                                | done   |
-| 10  | Movies module end-to-end                       | done   |
-| 11  | TV module end-to-end                           | done   |
-| 12  | RSS sync, backlog, scheduler                   | done   |
-| 13  | Calendar, queue, history                       | done   |
-| 14  | Library scan                                   | done   |
-| 15  | Blocklist and failures                         | done   |
-| 16  | Packaging and docs                             | done   |
 
 ## Production notes
 
