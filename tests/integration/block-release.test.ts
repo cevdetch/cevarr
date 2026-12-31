@@ -715,7 +715,7 @@ describe("blocked releases", () => {
     expect(first).not.toContain("Release.010.END");
     expect(second).toContain("Release.010.END");
     expect(beyond).toContain("Release.010.END");
-    expect(first).toContain(`href="${SECTION.replace("&", "&amp;")}&amp;page=2"`);
+    expect(first).toContain(`href="${SECTION.replaceAll("&", "&amp;")}&amp;page=2"`);
   });
 
   test("unblock grabs nothing and can be undone", async () => {
