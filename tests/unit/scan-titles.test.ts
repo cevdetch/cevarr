@@ -39,6 +39,8 @@ function provider(movies: readonly MovieSearchResult[], shows: readonly SeriesSe
     getSeasonEpisodes: unused,
     getSeriesExternalIds: unused,
     getMovieExternalIds: unused,
+    getList: unused,
+    getCollection: unused,
   };
 }
 

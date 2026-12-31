@@ -83,6 +83,23 @@ export interface SeriesExternalIds extends MovieExternalIds {
   readonly tvdbId: number | null;
 }
 
+export type TmdbListItemKind = "movie" | "series" | "other";
+
+export interface TmdbListEntry {
+  readonly id: string;
+  readonly type: TmdbListItemKind;
+  readonly title: string;
+  readonly year: number | null;
+  readonly posterPath: string | null;
+}
+
+export interface TmdbListResult {
+  readonly id: string;
+  readonly name: string;
+  readonly entries: readonly TmdbListEntry[];
+  readonly truncated: boolean;
+}
+
 export interface MetadataProvider {
   readonly searchMovies: (query: string, year?: number) => Promise<MovieSearchResult[]>;
   readonly getMovie: (id: string) => Promise<MovieDetails>;
@@ -92,6 +109,10 @@ export interface MetadataProvider {
   readonly getMovieExternalIds: (id: string) => Promise<MovieExternalIds>;
   readonly getSeriesExternalIds: (id: string) => Promise<SeriesExternalIds>;
   readonly findById: (provider: "tvdb" | "imdb", id: string) => Promise<FindResult>;
+  /** Live, uncached read of a public TMDB list (`/list/{id}`). */
+  readonly getList: (id: string) => Promise<TmdbListResult>;
+  /** Live, uncached read of a TMDB collection (`/collection/{id}`). */
+  readonly getCollection: (id: string) => Promise<TmdbListResult>;
   /** What the last answer said of the saved key; null when it has not been used since the start. */
   readonly keyState?: () => "accepted" | "refused" | null;
 }

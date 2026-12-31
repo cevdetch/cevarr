@@ -16,6 +16,7 @@ import type {
   SeriesSearchResult,
 } from "./types";
 import { TITLE_LANGUAGE } from "./languages";
+import { fetchTmdbCollection, fetchTmdbList } from "./tmdb-lists";
 import { mapTitles } from "./tmdb-titles";
 
 const BASE_URL = "https://api.themoviedb.org/3";
@@ -279,13 +280,7 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
     }
   }
 
-  async function tmdbGet(
-    path: string,
-    query: readonly [string, string][],
-    language = TITLE_LANGUAGE,
-  ): Promise<unknown> {
-    // Part of the cache key, so another language is another entry.
-    const params: readonly [string, string][] = [["language", language], ...query];
+  function buildUrl(path: string, params: readonly [string, string][]): string {
     const apiKey = settings.getSecret("metadata.tmdbApiKey") ?? "";
     const searchParams = new URLSearchParams();
     for (const [key, value] of params) {
@@ -294,20 +289,10 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
     if (apiKey !== "") {
       searchParams.set("api_key", apiKey);
     }
+    return `${BASE_URL}${path}?${searchParams.toString()}`;
+  }
 
-    const url = `${BASE_URL}${path}?${searchParams.toString()}`;
-    const cached = getCached({ db, endpoint: path, params, now });
-    if (cached !== null) {
-      // Serve fresh entries immediately. Serve stale entries immediately too
-      // and refresh them in the background so the UI never blocks on TMDB.
-      if (cached.stale) {
-        // Fire-and-forget background refresh; never block the UI on TMDB.
-        // eslint-disable-next-line typescript/no-floating-promises -- fire-and-forget
-        tmdbFetchAndCache(url, path, params);
-      }
-      return cached.payload;
-    }
-
+  async function requestTmdbJson(url: string): Promise<unknown> {
     let attempts = 0;
     let lastError: Error | null = null;
     while (attempts < 3) {
@@ -337,10 +322,7 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
         if (!response.ok) {
           throw new TmdbError(`TMDB request failed: ${response.status}`, response.status);
         }
-
-        const payload = await response.json();
-        setCached({ db, endpoint: path, params, payload });
-        return payload;
+        return await response.json();
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error));
         if (error instanceof TmdbError && error.isInvalidKey) {
@@ -354,6 +336,36 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
       }
     }
     throw lastError ?? new TmdbError("TMDB request failed after retries", 502);
+  }
+
+  async function tmdbGetLive(path: string, query: readonly [string, string][]): Promise<unknown> {
+    const url = buildUrl(path, [["language", TITLE_LANGUAGE], ...query]);
+    const payload = await requestTmdbJson(url);
+    return payload;
+  }
+
+  async function tmdbGet(
+    path: string,
+    query: readonly [string, string][],
+    language = TITLE_LANGUAGE,
+  ): Promise<unknown> {
+    // Part of the cache key, so another language is another entry.
+    const params: readonly [string, string][] = [["language", language], ...query];
+    const url = buildUrl(path, params);
+    const cached = getCached({ db, endpoint: path, params, now });
+    if (cached !== null) {
+      // Serve fresh entries immediately. Serve stale entries immediately too
+      // and refresh them in the background so the UI never blocks on TMDB.
+      if (cached.stale) {
+        // Fire-and-forget background refresh; never block the UI on TMDB.
+        // eslint-disable-next-line typescript/no-floating-promises -- fire-and-forget
+        tmdbFetchAndCache(url, path, params);
+      }
+      return cached.payload;
+    }
+    const payload = await requestTmdbJson(url);
+    setCached({ db, endpoint: path, params, payload });
+    return payload;
   }
 
   /** Null when texts are shown in English, which every request returns anyway. */
@@ -469,6 +481,16 @@ export function createTmdbClient(options: TmdbClientOptions): MetadataProvider {
         return findResultFromPayload(tvResults[0], "series");
       }
       throw new TmdbError(`No TMDB match for ${provider} id ${id}`, 404);
+    },
+
+    getList: async (id: string) => {
+      const result = await fetchTmdbList(tmdbGetLive, id);
+      return result;
+    },
+
+    getCollection: async (id: string) => {
+      const result = await fetchTmdbCollection(tmdbGetLive, id);
+      return result;
     },
 
     keyState: () => (judged?.key === (settings.getSecret("metadata.tmdbApiKey") ?? "") ? judged.state : null),

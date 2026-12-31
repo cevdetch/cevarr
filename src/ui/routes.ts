@@ -19,6 +19,7 @@ import { withCustomFormatRoutes } from "./routes/custom-format-routes";
 import { withApiRoutes } from "./routes/api-routes";
 import { withAccountRoutes } from "./routes/account-routes";
 import { withBackupRoutes } from "./routes/backup-routes";
+import { withListRoutes } from "./routes/list-routes";
 import { withJellyfinMemberRoutes } from "./routes/jellyfin-member-routes";
 import { withMemberRoutes } from "./routes/member-routes";
 import { withMemberNotificationRoutes } from "./routes/member-notification-routes";
@@ -179,6 +180,8 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
   const withAccounts = withJellyfinMemberRoutes(withMemberRoutes(withAccountRoutes(withAccess, deps), deps), deps);
   const withPhone = withMemberNotificationRoutes(withNotificationRoutes(withAccounts, deps), deps);
   const withRequests = withRequestRoutes(withPhone, deps);
-  const withUndo = withRecycleRoutes(withUndoRoutes(withBackupRoutes(withRequests, deps), deps), deps);
+  const withBackups = withBackupRoutes(withRequests, deps);
+  const withLists = withListRoutes(withBackups, deps);
+  const withUndo = withRecycleRoutes(withUndoRoutes(withLists, deps), deps);
   return withWantedRoutes(withImportRoutes(withScanRoutes(withUndo, deps), deps), deps);
 }

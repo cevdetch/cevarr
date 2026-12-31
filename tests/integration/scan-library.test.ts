@@ -117,6 +117,12 @@ function tmdb(world: Tmdb): MetadataProvider {
     },
     getSeriesExternalIds: async () => ({ tvdbId: null, imdbId: null }),
     getMovieExternalIds: async () => ({ imdbId: null }),
+    getList: async (): Promise<never> => {
+      throw new Error("not asked");
+    },
+    getCollection: async (): Promise<never> => {
+      throw new Error("not asked");
+    },
   };
 }
 
