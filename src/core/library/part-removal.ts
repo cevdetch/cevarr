@@ -35,6 +35,12 @@ export type PartRemovalOutcome =
   | { readonly kind: "busy"; readonly plan: PartRemovalPlan | null }
   | { readonly kind: "blockFailed"; readonly plan: PartRemovalPlan }
   | {
+      readonly kind: "replaced";
+      readonly plan: PartRemovalPlan;
+      readonly blocklistIds: readonly number[];
+      readonly replacementRequestIds: readonly number[];
+    }
+  | {
       readonly kind: "deleted";
       readonly plan: PartRemovalPlan;
       readonly recycledId: number | null;
@@ -257,19 +263,47 @@ function removePlannedFileRows(
   db: Database,
   files: readonly PlannedFile[],
   batch: RecycleBatch | null,
-): readonly RemovedRows[] {
-  const removed: RemovedRows[] = [];
+): { readonly removedRows: readonly RemovedRows[]; readonly removedFiles: readonly PlannedFile[] } {
+  const removedRows: RemovedRows[] = [];
+  const removedFiles: PlannedFile[] = [];
   for (const file of files) {
     if (isUnchangedFileRow(db, file)) {
       const rows = removeRows(db, "media_files", file.id);
       if (rows !== null) {
-        removed.push(rows);
+        removedRows.push(rows);
+        removedFiles.push(file);
       }
     } else {
       batch?.discard(file.path);
     }
   }
-  return removed;
+  return { removedRows, removedFiles };
+}
+
+function clearStoppedReplacementRequests(
+  db: Database,
+  plan: PartRemovalPlan,
+  removedFiles: readonly PlannedFile[],
+): void {
+  if (plan.after !== "stop") {
+    return;
+  }
+  if (plan.unmonitorItem) {
+    db.query("DELETE FROM replacement_requests WHERE item_id = ?").run(plan.itemId);
+    return;
+  }
+  const deletePair = db.query(
+    "DELETE FROM replacement_requests WHERE item_id = ? AND episode_id = ? AND version_id IS ?",
+  );
+  for (const file of removedFiles) {
+    for (const episodeId of file.episodeIds) {
+      deletePair.run(plan.itemId, episodeId, file.versionId);
+    }
+  }
+  const deleteEpisode = db.query("DELETE FROM replacement_requests WHERE item_id = ? AND episode_id = ?");
+  for (const episodeId of plan.episodesToUnmonitor) {
+    deleteEpisode.run(plan.itemId, episodeId);
+  }
 }
 
 function createOpenReplacementRequests(db: Database, plan: PartRemovalPlan): readonly CreatedReplacementEntry[] {
@@ -294,6 +328,27 @@ function createOpenReplacementRequests(db: Database, plan: PartRemovalPlan): rea
   return created;
 }
 
+function applyKeepFilesReplacement(
+  deps: ExecutePartRemovalDeps,
+  plan: PartRemovalPlan,
+  createdBlocks: readonly CreatedBlockEntry[],
+): number[] {
+  const { db, library } = deps;
+  const replacements = createReplacementRequestsRepository(db);
+  const replacementRequestIds: number[] = [];
+  db.transaction(() => {
+    applyMonitoringUpdates(db, library, plan);
+    for (const scope of plan.replacementScopes) {
+      const id = replacements.add({ itemId: plan.itemId, episodeId: scope.episodeId, versionId: scope.versionId });
+      if (id !== null) {
+        replacementRequestIds.push(id);
+      }
+    }
+    recordBlockedEvents(deps, plan, createdBlocks);
+  })();
+  return replacementRequestIds;
+}
+
 function applyRemovalRows(
   deps: ExecutePartRemovalDeps,
   plan: PartRemovalPlan,
@@ -309,10 +364,11 @@ function applyRemovalRows(
   let createdRequests: readonly CreatedReplacementEntry[] = [];
 
   db.transaction(() => {
-    const removed = removePlannedFileRows(db, plan.files, state.batch);
-    state.batch?.note(removed);
+    const { removedRows, removedFiles } = removePlannedFileRows(db, plan.files, state.batch);
+    state.batch?.note(removedRows);
     recycledId = state.batch?.finish() ?? null;
     applyMonitoringUpdates(db, library, plan);
+    clearStoppedReplacementRequests(db, plan, removedFiles);
     createdRequests = createOpenReplacementRequests(db, plan);
     recordBlockedEvents(deps, plan, state.createdBlocks);
     downloads.createHistory({
@@ -320,7 +376,7 @@ function applyRemovalRows(
       episodeId: recordedEpisodes.length === 1 ? (recordedEpisodes[0] ?? null) : null,
       eventType: "files_deleted",
       data: {
-        files: removed.length,
+        files: removedRows.length,
         episodes: recordedEpisodes,
         downloadIds: keptInFlightIds,
         recycledId,
@@ -334,6 +390,78 @@ function applyRemovalRows(
     });
   })();
   return { recycledId, replacementRequestIds: createdRequests.map(({ id }) => id) };
+}
+
+async function deleteAndRecord(
+  deps: ExecutePartRemovalDeps,
+  plan: PartRemovalPlan,
+  createdBlocks: readonly CreatedBlockEntry[],
+): Promise<PartRemovalOutcome> {
+  const filePaths = plan.files.map((file) => file.path);
+  const toRemoveIds = plan.downloadsToRemove.map((row) => row.id);
+  let outcomes: readonly DeletedDownloadOutcome[];
+  let applied: { readonly recycledId: number | null; readonly replacementRequestIds: readonly number[] };
+  try {
+    const batch = openRecycle(deps, {
+      module: plan.module,
+      itemId: plan.itemId,
+      title: plan.itemTitle,
+      reason: "deleted",
+    });
+    if (batch === null) {
+      // Recycle is off: remove torrents first so hardlinks don't vanish under a seeding client.
+      outcomes = await deps.downloadsService.deleteDownloads(toRemoveIds, true);
+      for (const file of plan.files.filter((entry) => isUnchangedFileRow(deps.db, entry))) {
+        unlinkIfThere(file.path);
+      }
+      applied = applyRemovalRows(deps, plan, { batch: null, createdBlocks });
+    } else {
+      // Rule 8: recycle files first; if any move, torrent call, or DB write fails, put all back.
+      takeFilesToRecycle(batch, filePaths);
+      try {
+        outcomes = await deps.downloadsService.deleteDownloads(toRemoveIds, true);
+        applied = applyRemovalRows(deps, plan, { batch, createdBlocks });
+      } catch (error) {
+        rollbackRecycleBatch(deps.db, plan.files, batch);
+        throw error;
+      }
+    }
+  } catch (error) {
+    rollbackBlocks(deps.db, createdBlocks);
+    throw error;
+  }
+  const leftoverTorrents = collectLeftovers(outcomes);
+  const ownedPaths = new Set(
+    deps.db
+      .query<{ path: string }, [number]>("SELECT path FROM media_files WHERE item_id = ?")
+      .all(plan.itemId)
+      .map(({ path }) => path),
+  );
+  const movedPaths = plan.files.filter((file) => file.exists && !ownedPaths.has(file.path)).map((file) => file.path);
+  if (movedPaths.length > 0) {
+    deps.publish?.("media.deleted", { itemId: plan.itemId, paths: movedPaths });
+  }
+  return {
+    kind: "deleted",
+    plan,
+    recycledId: applied.recycledId,
+    leftoverTorrents,
+    blocklistIds: createdBlocks.map(({ id }) => id),
+    replacementRequestIds: applied.replacementRequestIds,
+  };
+}
+
+function signatureMatches(confirmedSignature: string, plan: PartRemovalPlan): boolean {
+  if (plan.signature === confirmedSignature) {
+    return true;
+  }
+  // Confirming a keep-files swap (k:<base>) from a delete page (d:<base>:<torrents>) needs no extra round-trip.
+  return (
+    plan.after === "replace" &&
+    !plan.deleteNow &&
+    plan.signature.startsWith("k:") &&
+    confirmedSignature.startsWith(`d:${plan.signature.slice(2)}:`)
+  );
 }
 
 /**
@@ -355,7 +483,7 @@ export async function executePartRemoval(
     if (plan === null) {
       return { kind: "notFound" };
     }
-    if (plan.files.length === 0 || plan.signature !== confirmedSignature) {
+    if (plan.files.length === 0 || !signatureMatches(confirmedSignature, plan)) {
       return { kind: "changed", plan };
     }
 
@@ -366,61 +494,21 @@ export async function executePartRemoval(
       deps.logger?.warn("could not block release before removal", { itemId: plan.itemId, error });
       return { kind: "blockFailed", plan };
     }
-
-    const filePaths = plan.files.map((file) => file.path);
-    const toRemoveIds = plan.downloadsToRemove.map((row) => row.id);
-
-    let outcomes: readonly DeletedDownloadOutcome[];
-    let applied: { readonly recycledId: number | null; readonly replacementRequestIds: readonly number[] };
-    try {
-      const batch = openRecycle(deps, {
-        module: plan.module,
-        itemId: plan.itemId,
-        title: plan.itemTitle,
-        reason: "deleted",
-      });
-      if (batch === null) {
-        // Recycle is off: remove torrents first so hardlinks don't vanish under a seeding client.
-        outcomes = await deps.downloadsService.deleteDownloads(toRemoveIds, true);
-        for (const file of plan.files.filter((entry) => isUnchangedFileRow(deps.db, entry))) {
-          unlinkIfThere(file.path);
-        }
-        applied = applyRemovalRows(deps, plan, { batch: null, createdBlocks });
-      } else {
-        // Rule 8: recycle files first; if any move, torrent call, or DB write fails, put all back.
-        takeFilesToRecycle(batch, filePaths);
-        try {
-          outcomes = await deps.downloadsService.deleteDownloads(toRemoveIds, true);
-          applied = applyRemovalRows(deps, plan, { batch, createdBlocks });
-        } catch (error) {
-          rollbackRecycleBatch(deps.db, plan.files, batch);
-          throw error;
-        }
+    if (plan.after === "replace" && !plan.deleteNow) {
+      try {
+        const replacementRequestIds = applyKeepFilesReplacement(deps, plan, createdBlocks);
+        return {
+          kind: "replaced",
+          plan,
+          blocklistIds: createdBlocks.map(({ id }) => id),
+          replacementRequestIds,
+        };
+      } catch (error) {
+        rollbackBlocks(deps.db, createdBlocks);
+        throw error;
       }
-    } catch (error) {
-      rollbackBlocks(deps.db, createdBlocks);
-      throw error;
     }
-
-    const leftoverTorrents = collectLeftovers(outcomes);
-    const ownedPaths = new Set(
-      deps.db
-        .query<{ path: string }, [number]>("SELECT path FROM media_files WHERE item_id = ?")
-        .all(plan.itemId)
-        .map(({ path }) => path),
-    );
-    const movedPaths = plan.files.filter((file) => file.exists && !ownedPaths.has(file.path)).map((file) => file.path);
-    if (movedPaths.length > 0) {
-      deps.publish?.("media.deleted", { itemId: plan.itemId, paths: movedPaths });
-    }
-    return {
-      kind: "deleted",
-      plan,
-      recycledId: applied.recycledId,
-      leftoverTorrents,
-      blocklistIds: createdBlocks.map(({ id }) => id),
-      replacementRequestIds: applied.replacementRequestIds,
-    };
+    return await deleteAndRecord(deps, plan, createdBlocks);
   } finally {
     removingItems.delete(input.itemId);
   }

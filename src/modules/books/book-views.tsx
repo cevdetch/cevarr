@@ -9,6 +9,8 @@ import { downloadsBlock } from "../../ui/downloads-block";
 import type { DownloadsBlockOptions } from "../../ui/downloads-block";
 import { asString, badge, escapeHtml, formatBytes, manualSearchHref } from "../../ui/html";
 import { librarySectionHead } from "../../ui/library-views";
+import { replacementNoticeCard } from "../../ui/replacement-notice";
+import type { ReplacementNotice } from "../../ui/replacement-notice";
 import { waitingImports } from "../../ui/search-outcome";
 import { menuLink, moreMenu } from "../../ui/title-parts";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
@@ -48,6 +50,7 @@ export interface AddedFormat {
   readonly waiting: readonly WaitingImport[];
   /** Why the import of a finished download was refused. */
   readonly blocked: readonly BlockedImport[];
+  readonly replacements?: readonly ReplacementNotice[];
 }
 
 export interface BookPageOptions {
@@ -193,6 +196,7 @@ function addedSection(options: BookPageOptions, entry: AddedFormat): string {
         {actions(book, entry)}
       </article>,
     ),
+    replacementNoticeCard(entry.replacements ?? []),
     waitingImports(waiting, blocked, `/${item.module}/${String(item.id)}/import`),
     downloadsBlock(entry.downloads, { clients, silent, timezone }),
   ].join("");

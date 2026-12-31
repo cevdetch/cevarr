@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import type { Logger } from "../logging";
 
 export interface ReplacementRequestRow {
   readonly id: number;
@@ -20,12 +21,6 @@ export interface ReplacementRequestsRepository {
   readonly add: (input: ReplacementRequestInput) => number | null;
   readonly remove: (id: number) => boolean;
   readonly listForItem: (itemId: number) => readonly ReplacementRequestRow[];
-  /** Clears open requests covered by a finished import. */
-  readonly resolveForImport: (input: {
-    readonly itemId: number;
-    readonly episodeIds: readonly number[];
-    readonly versionId: number | null;
-  }) => number;
 }
 
 interface RawRow {
@@ -78,29 +73,41 @@ export function createReplacementRequestsRepository(db: Database): ReplacementRe
         .all(itemId)
         .map((row) => mapRow(row));
     },
-
-    resolveForImport({ itemId, episodeIds, versionId }): number {
-      if (episodeIds.length === 0) {
-        return (
-          db
-            .query(
-              `DELETE FROM replacement_requests
-               WHERE item_id = ? AND episode_id IS NULL AND version_id IS ?`,
-            )
-            .run(itemId, versionId).changes ?? 0
-        );
-      }
-      const placeholders = episodeIds.map(() => "?").join(", ");
-      return (
-        db
-          .query(
-            `DELETE FROM replacement_requests
-             WHERE item_id = ? AND episode_id IN (${placeholders}) AND version_id IS ?`,
-          )
-          .run(itemId, ...episodeIds, versionId).changes ?? 0
-      );
-    },
   };
+}
+
+/** Splits worse placements into those still blocked and those allowed only because of an open replacement request (Rule 17). */
+export function splitReplacedWorse<P extends { readonly episodeIds: readonly number[] }, V>(
+  db: Database,
+  target: { readonly item: { readonly id: number }; readonly download: { readonly versionId: number | null } },
+  worse: ReadonlyMap<P, V>,
+): { readonly remaining: Map<P, V>; readonly overridden: Map<P, V> } {
+  const open = createReplacementRequestsRepository(db)
+    .listForItem(target.item.id)
+    .filter((row) => row.versionId === target.download.versionId);
+  if (open.length === 0) {
+    return { remaining: new Map(worse), overridden: new Map() };
+  }
+  const covered = (placement: P): boolean =>
+    placement.episodeIds.length === 0
+      ? open.some((row) => row.episodeId === null)
+      : placement.episodeIds.every((epId) => open.some((row) => row.episodeId === epId));
+  const remaining = new Map<P, V>();
+  const overridden = new Map<P, V>();
+  for (const [placement, loss] of worse) {
+    if (covered(placement)) {
+      overridden.set(placement, loss);
+    } else {
+      remaining.set(placement, loss);
+    }
+  }
+  return { remaining, overridden };
+}
+
+export interface ResolvedReplacements {
+  readonly count: number;
+  readonly itemLevel: boolean;
+  readonly episodeIds: ReadonlySet<number>;
 }
 
 /** Resolves open replacement requests covered by all files of a finished import. */
@@ -108,14 +115,96 @@ export function resolveReplacementsForFiles(
   db: Database,
   importResult: { readonly itemId: number; readonly files: readonly { readonly episodeIds: readonly number[] }[] },
   versionId: number | null,
-): void {
+): ResolvedReplacements {
   if (importResult.files.length === 0) {
-    return;
+    return { count: 0, itemLevel: false, episodeIds: new Set() };
   }
   const episodeIds = [...new Set(importResult.files.flatMap((file) => file.episodeIds))];
-  createReplacementRequestsRepository(db).resolveForImport({
-    itemId: importResult.itemId,
-    episodeIds,
-    versionId,
-  });
+  if (episodeIds.length === 0) {
+    const deleted = db
+      .query<{ id: number }, [number, number | null]>(
+        `DELETE FROM replacement_requests
+         WHERE item_id = ? AND episode_id IS NULL AND version_id IS ?
+         RETURNING id`,
+      )
+      .all(importResult.itemId, versionId);
+    return { count: deleted.length, itemLevel: deleted.length > 0, episodeIds: new Set() };
+  }
+  const placeholders = episodeIds.map(() => "?").join(", ");
+  const deleted = db
+    .query<{ episode_id: number | null }, (number | null)[]>(
+      `DELETE FROM replacement_requests
+       WHERE item_id = ? AND episode_id IN (${placeholders}) AND version_id IS ?
+       RETURNING episode_id`,
+    )
+    .all(importResult.itemId, ...episodeIds, versionId);
+  return {
+    count: deleted.length,
+    itemLevel: false,
+    episodeIds: new Set(deleted.map((row) => row.episode_id).filter((id): id is number => id !== null)),
+  };
+}
+
+/** Collects source download IDs of superseded files that satisfied a resolved replacement request (Rule 10/19). */
+export function replacedDownloadIdsForSwap(
+  resolved: ResolvedReplacements,
+  superseded: readonly { readonly id: number; readonly sourceDownloadId: number | null }[],
+  supersededEpisodes: ReadonlyMap<number, readonly number[]>,
+): readonly number[] {
+  if (resolved.count === 0) {
+    return [];
+  }
+  return [
+    ...new Set(
+      superseded
+        .filter(
+          (file) =>
+            resolved.itemLevel || (supersededEpisodes.get(file.id) ?? []).some((epId) => resolved.episodeIds.has(epId)),
+        )
+        .flatMap((file) => file.sourceDownloadId ?? []),
+    ),
+  ];
+}
+
+/**
+ * Deletes any replaced source torrents that no longer hold any kept library file
+ * after an import resolved an open replacement request (Rule 10/11/19).
+ */
+export async function finishReplacementSwap(
+  db: Database,
+  swap: {
+    readonly itemId: number;
+    readonly resolvedReplacements: ResolvedReplacements;
+    readonly replacedDownloadIds: readonly number[];
+  },
+  deps: {
+    readonly removeDownloads?: ((downloadIds: readonly number[], deleteFiles: boolean) => Promise<unknown>) | undefined;
+    readonly logger?: Logger | undefined;
+  },
+): Promise<void> {
+  if (
+    swap.resolvedReplacements.count === 0 ||
+    swap.replacedDownloadIds.length === 0 ||
+    deps.removeDownloads === undefined
+  ) {
+    return;
+  }
+  const orphaned = [...new Set(swap.replacedDownloadIds)].filter(
+    (downloadId) =>
+      db
+        .query<{ id: number }, [number]>("SELECT id FROM media_files WHERE source_download_id = ? LIMIT 1")
+        .get(downloadId) === null,
+  );
+  if (orphaned.length === 0) {
+    return;
+  }
+  try {
+    await deps.removeDownloads(orphaned, true);
+  } catch (error) {
+    deps.logger?.warn("could not remove replaced torrent after swap import", {
+      itemId: swap.itemId,
+      downloadIds: orphaned,
+      error,
+    });
+  }
 }

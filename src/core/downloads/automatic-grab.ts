@@ -25,7 +25,8 @@ export async function grabIfStillWanted(context: GrabContext, planned: PlannedGr
         entry.episodeId === target.episodeId &&
         entry.versionId === target.versionId &&
         entry.upgradeFrom === target.upgradeFrom &&
-        entry.languageFrom === target.languageFrom,
+        entry.languageFrom === target.languageFrom &&
+        entry.replacement === target.replacement,
     );
   if (!wanted) {
     return null;

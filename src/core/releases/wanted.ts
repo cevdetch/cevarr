@@ -20,6 +20,7 @@ import { absoluteRank, findQuality, resolutionRank } from "./quality";
 import { parseQualityFor, parseReleaseFor, rulesFor } from "./rules";
 import type { Quality, QualityProfile, RankedRelease } from "./types";
 import { versionProfile } from "./version-choice";
+import { createReplacementRequestsRepository } from "./replacement-requests";
 
 /**
  * Wanted: monitored and missing. Missing: aired or released, and without a
@@ -65,15 +66,17 @@ export interface GrabTarget extends MissingTarget {
   readonly upgradeFrom: number | null;
   /** Standing of its audio languages; null when missing or unknown. */
   readonly languageFrom: number | null;
+  /** Set when an open "Get another release" request asks for any profile-passing release (Rule 17). */
+  readonly replacement?: true;
 }
 
 /** Whether a release is worth replacing what the target has. */
 export function improves(
   { qualityIndex, audio }: Pick<RankedRelease, "qualityIndex" | "audio">,
-  { upgradeFrom, languageFrom }: GrabTarget,
+  { upgradeFrom, languageFrom, replacement }: GrabTarget,
   { cutoff }: QualityProfile,
 ): boolean {
-  if (upgradeFrom === null) {
+  if (upgradeFrom === null || replacement === true) {
     return true;
   }
   // A language that is only possible is no reason: the file could turn out the same.
@@ -509,6 +512,24 @@ export function coveredEpisodes(rows: readonly InFlight[], series: Series): Read
     }
   }
   return covered;
+}
+
+/** Whether any in-flight download covers an open replacement request (Rule 18). */
+export function isReplacementDownloading(
+  inFlight: readonly InFlight[],
+  series: Series | null,
+  request: { readonly episodeId: number | null; readonly versionId: number | null },
+): boolean {
+  return inFlight.some((row) => {
+    if (row.versionId !== request.versionId) {
+      return false;
+    }
+    if (request.episodeId === null || series === null) {
+      return true;
+    }
+    const covered = coveredEpisodes([row], series);
+    return covered === null || covered.has(request.episodeId);
+  });
 }
 
 /** Whether another download in flight is for the same movie or episodes, in the same version. */
@@ -1031,6 +1052,25 @@ function itemDownloads(
   return byItem;
 }
 
+function isEligibleReplacement(
+  req: { readonly episodeId: number | null; readonly versionId: number | null },
+  state: {
+    readonly series: Series | null;
+    readonly versionsById: ReadonlyMap<number | null, LoadedVersion>;
+    readonly standingsByVersion: ReadonlyMap<number | null, Standing>;
+    readonly monitoredEpisodes: ReadonlySet<number> | null;
+  },
+): boolean {
+  const version = state.versionsById.get(req.versionId);
+  if (version === undefined || !version.monitor || state.standingsByVersion.get(req.versionId)?.unplaced !== null) {
+    return false;
+  }
+  if (state.monitoredEpisodes !== null && (req.episodeId === null || !state.monitoredEpisodes.has(req.episodeId))) {
+    return false;
+  }
+  return !isReplacementDownloading(version.inFlight, state.series, req);
+}
+
 /**
  * The one rule for what is wanted, for pages, bulk actions and the grab
  * decision. Calculated when asked, from files, downloads and air dates.
@@ -1140,15 +1180,60 @@ export function createWanted(options: {
   }
 
   /** What may be grabbed for one version of an item. */
-  function targetsOf(item: LoadedVersion, today: string): readonly GrabTarget[] {
+  function targetsOf(item: LoadedVersion, today: string, current = standing(item, today)): readonly GrabTarget[] {
     const { id: itemId, versionId } = item;
-    const { missing, replaceable } = standing(item, today);
+    const { missing, replaceable } = current;
     const profile = versionProfile(db, item, versionId);
     const upgrades = [...replaceable].flatMap((files) => upgradeOf(item, files, profile) ?? []);
     return [
       ...missing.map((episodeId) => ({ itemId, episodeId, versionId, upgradeFrom: null, languageFrom: null })),
       ...upgrades,
     ];
+  }
+
+  function withOpenReplacements(input: {
+    readonly item: LoadedItem;
+    readonly versions: readonly LoadedVersion[];
+    readonly standingsByVersion: ReadonlyMap<number | null, Standing>;
+    readonly base: readonly GrabTarget[];
+  }): readonly GrabTarget[] {
+    const { item, versions, standingsByVersion, base } = input;
+    const open = createReplacementRequestsRepository(db).listForItem(item.id);
+    if (open.length === 0) {
+      return base;
+    }
+    const versionsById = new Map(versions.map((version) => [version.versionId, version]));
+    const monitoredEpisodes =
+      item.series === null
+        ? null
+        : new Set(item.series.episodes.filter((episode) => episode.monitored).map((episode) => episode.id));
+    const state = { series: item.series, versionsById, standingsByVersion, monitoredEpisodes };
+    const result = [...base];
+    for (const req of open) {
+      if (!isEligibleReplacement(req, state)) {
+        continue;
+      }
+      const index = result.findIndex(
+        (target) => target.episodeId === req.episodeId && target.versionId === req.versionId,
+      );
+      if (index !== -1 && result[index]?.upgradeFrom === null) {
+        continue;
+      }
+      const replacement: GrabTarget = {
+        itemId: item.id,
+        episodeId: req.episodeId,
+        versionId: req.versionId,
+        upgradeFrom: null,
+        languageFrom: null,
+        replacement: true,
+      };
+      if (index === -1) {
+        result.push(replacement);
+      } else {
+        result[index] = replacement;
+      }
+    }
+    return result;
   }
 
   return {
@@ -1206,7 +1291,10 @@ export function createWanted(options: {
         return [];
       }
       const today = todayFor(settings, now());
-      return everyVersion(item).flatMap((version) => targetsOf(version, today));
+      const versions = everyVersion(item);
+      const standingsByVersion = new Map(versions.map((version) => [version.versionId, standing(version, today)]));
+      const base = versions.flatMap((version) => targetsOf(version, today, standingsByVersion.get(version.versionId)));
+      return withOpenReplacements({ item, versions, standingsByVersion, base });
     },
 
     missing(module): readonly MissingTarget[] {

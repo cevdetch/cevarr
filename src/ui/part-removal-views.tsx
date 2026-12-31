@@ -94,6 +94,17 @@ function downloadRow(download: PlannedDownload): string {
 }
 
 function torrentsCard(plan: PartRemovalPlan): string {
+  if (plan.after === "replace" && !plan.deleteNow) {
+    return asString(
+      <article class="card">
+        {librarySectionHead("Torrents", "Kept for now")}
+        <p class="form__hint">
+          Existing files and torrents stay until the replacement is imported. Old torrents are removed once no kept
+          library file comes from them.
+        </p>
+      </article>,
+    );
+  }
   const all = [...plan.downloadsToRemove, ...plan.downloadsToKeep];
   if (all.length === 0) {
     return asString(
@@ -142,9 +153,51 @@ function unmonitorSummary(plan: PartRemovalPlan): string {
 
 function replaceSummary(plan: PartRemovalPlan): string {
   const base =
-    "Get another release: blocks the current release, deletes the ticked files now, and looks for a different one.";
+    plan.after === "replace" && plan.deleteNow
+      ? "Get another release: blocks the current release, deletes the ticked files now, and looks for a different one."
+      : "Get another release: blocks the current release and looks for a different one. The files stay until it is imported.";
   const turnsOn = plan.monitorItem || plan.episodesToMonitor.length > 0 || plan.versionsToMonitor.length > 0;
   return turnsOn ? `${base} Monitoring is currently off and will be switched on so it can be searched for.` : base;
+}
+
+function thenFieldset(plan: PartRemovalPlan): string {
+  return asString(
+    <fieldset class="form__field mt-4">
+      <legend class="form__label">Then</legend>
+      <label class="checkbox" for="remove-after-stop">
+        <input
+          id="remove-after-stop"
+          type="radio"
+          name="after"
+          value="stop"
+          checked={plan.after === "stop" ? true : undefined}
+        />
+        <span>{escapeHtml(unmonitorSummary(plan))}</span>
+      </label>
+      <label class="checkbox mt-3" for="remove-after-replace">
+        <input
+          id="remove-after-replace"
+          type="radio"
+          name="after"
+          value="replace"
+          checked={plan.after === "replace" ? true : undefined}
+        />
+        <span>{escapeHtml(replaceSummary(plan))}</span>
+      </label>
+      <label class="checkbox mt-2" for="remove-delete-now">
+        <input
+          id="remove-delete-now"
+          type="checkbox"
+          name="deleteNow"
+          value="true"
+          checked={plan.after === "replace" && plan.deleteNow ? true : undefined}
+        />
+        <span>
+          Delete the current files now (when getting another release, otherwise they stay until it is imported).
+        </span>
+      </label>
+    </fieldset>,
+  );
 }
 
 /** Page for deleting part of a title's files and choosing what happens next. */
@@ -174,29 +227,7 @@ export function partRemovalPage(options: PartRemovalPageOptions): string {
                 <legend class="form__label">Files</legend>
                 {fileGroups(plan)}
               </fieldset>
-              <fieldset class="form__field mt-4">
-                <legend class="form__label">Then</legend>
-                <label class="checkbox" for="remove-after-stop">
-                  <input
-                    id="remove-after-stop"
-                    type="radio"
-                    name="after"
-                    value="stop"
-                    checked={plan.after === "stop" ? true : undefined}
-                  />
-                  <span>{escapeHtml(unmonitorSummary(plan))}</span>
-                </label>
-                <label class="checkbox mt-3" for="remove-after-replace">
-                  <input
-                    id="remove-after-replace"
-                    type="radio"
-                    name="after"
-                    value="replace"
-                    checked={plan.after === "replace" ? true : undefined}
-                  />
-                  <span>{escapeHtml(replaceSummary(plan))}</span>
-                </label>
-              </fieldset>
+              {thenFieldset(plan)}
             </>
           )}
           <div class="form__actions mt-4">

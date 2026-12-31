@@ -10,6 +10,7 @@ import type { PartRemovalIntent, PartRemovalPlan, PartRemovalScope } from "../co
 import { RecycleError } from "../core/library/recycle";
 import type { ItemRow } from "../core/library/repository";
 import type { ModuleContext } from "../core/modules";
+import { createReplacementRequestsRepository } from "../core/releases/replacement-requests";
 import { pressesFor, searchAndGrab, searchSelected } from "../core/search-and-grab";
 import { putBackAction, redirectWithFlash } from "./flash";
 import { countOf } from "./html";
@@ -154,6 +155,14 @@ async function outcomeResponse(
   if (outcome.kind === "blockFailed") {
     return showPlan(context, outcome.plan, { notice: BLOCK_FAILED_NOTICE, status: 500, trail: options.trail });
   }
+  if (outcome.kind === "replaced") {
+    const search = await searchReplacement(context, outcome.plan);
+    const { backHref } = trailAndBack(context, outcome.plan, options.trail);
+    return redirectWithFlash(backHref, {
+      type: search.type,
+      message: `Blocked the current release and started looking for another release of "${outcome.plan.itemTitle}". Current files stay until it is imported.${search.note}`,
+    });
+  }
   const search =
     outcome.plan.after === "replace"
       ? await searchReplacement(context, outcome.plan)
@@ -164,6 +173,33 @@ async function outcomeResponse(
     type,
     message: deletedMessage(outcome, search.note),
     ...putBackAction(outcome.recycledId),
+  });
+}
+
+function cancelReplacementResponse(
+  context: PartRemovalDeps,
+  target: { readonly module: LibraryModule; readonly itemId: number; readonly requestId: number },
+  options: { readonly notFound: () => Response; readonly trail?: PartRemovalRouteOptions["trail"] },
+): Response {
+  const { module, itemId, requestId } = target;
+  const item = context.library.findItemById(itemId);
+  if (item === null || item.module !== module) {
+    return options.notFound();
+  }
+  const requests = createReplacementRequestsRepository(context.db);
+  const found = requests.listForItem(itemId).find((row) => row.id === requestId);
+  const custom = options.trail?.(item) ?? null;
+  const backHref = custom?.at(-1)?.href ?? itemPath(module, itemId);
+  if (found === undefined) {
+    return redirectWithFlash(backHref, {
+      type: "info",
+      message: "That request for another release is no longer open.",
+    });
+  }
+  requests.remove(requestId);
+  return redirectWithFlash(backHref, {
+    type: "success",
+    message: "Cancelled the request for another release.",
   });
 }
 
@@ -190,7 +226,8 @@ export function partRemovalRoutes(
       const url = new URL(request.url);
       const scope = scopeOf((name) => url.searchParams.get(name));
       const after = parseAfter(url.searchParams.get("after"));
-      const plan = planPartRemoval(context, { module, itemId: Number(params.id), scope, after });
+      const deleteNow = url.searchParams.get("deleteNow") === "true";
+      const plan = planPartRemoval(context, { module, itemId: Number(params.id), scope, after, deleteNow });
       return plan === null ? notFound() : showPlan(context, plan, { notice: null, status: 200, trail: options.trail });
     })
     .post(`${basePath}/:id/files/delete`, async ({ params, request, server }): Promise<Response> => {
@@ -198,10 +235,11 @@ export function partRemovalRoutes(
       const itemId = Number(params.id);
       const scope = scopeOf((name) => formValue(form, name));
       const after = parseAfter(formValue(form, "after"));
+      const deleteNow = formValue(form, "deleteNow") === "true";
       const selectedFileIds = parseFileIds(form.getAll("file"));
       const intent = formValue(form, "intent") ?? "confirm";
       if (intent === "preview") {
-        const plan = planPartRemoval(context, { module, itemId, scope, selectedFileIds, after });
+        const plan = planPartRemoval(context, { module, itemId, scope, selectedFileIds, after, deleteNow });
         return plan === null
           ? notFound()
           : showPlan(context, plan, { notice: null, status: 200, trail: options.trail });
@@ -212,11 +250,15 @@ export function partRemovalRoutes(
       }
       const signature = formValue(form, "signature") ?? "";
       try {
-        const outcome = await executePartRemoval(context, { module, itemId, scope, selectedFileIds, after }, signature);
+        const outcome = await executePartRemoval(
+          context,
+          { module, itemId, scope, selectedFileIds, after, deleteNow },
+          signature,
+        );
         return await outcomeResponse(context, outcome, { notFound, trail: options.trail });
       } catch (error) {
         context.logger.warn("part removal failed", { module, itemId, error });
-        const plan = planPartRemoval(context, { module, itemId, scope, selectedFileIds, after });
+        const plan = planPartRemoval(context, { module, itemId, scope, selectedFileIds, after, deleteNow });
         if (plan === null) {
           return notFound();
         }
@@ -226,5 +268,12 @@ export function partRemovalRoutes(
             : "A file could not be deleted. Nothing was changed.";
         return showPlan(context, plan, { notice: message, status: 500, trail: options.trail });
       }
-    });
+    })
+    .post(`${basePath}/:id/replacements/:requestId/cancel`, ({ params }): Response =>
+      cancelReplacementResponse(
+        context,
+        { module, itemId: Number(params.id), requestId: Number(params.requestId) },
+        { notFound, trail: options.trail },
+      ),
+    );
 }

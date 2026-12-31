@@ -34,6 +34,8 @@ import { downloadsBlock, SERIES_DOWNLOAD_LIMIT } from "../../ui/downloads-block"
 import type { LastSearch } from "../../core/search-outcomes";
 import { EPISODE_STATE_WORDS } from "../../core/releases/episode-state";
 import type { EpisodeState } from "../../core/releases/episode-state";
+import { replacementNoticeCard } from "../../ui/replacement-notice";
+import type { ReplacementNotice } from "../../ui/replacement-notice";
 import { OWN_VERSION_NAME, versionsCard } from "../../ui/versions-card";
 import type { VersionLine } from "../../ui/versions-card";
 import { inAnyVersion } from "./seasons";
@@ -858,6 +860,7 @@ export function seriesDetailPage(options: {
   readonly silent: readonly SilentClient[];
   /** Empty when the series has only its own version. */
   readonly versions: readonly VersionLine[];
+  readonly replacements?: readonly ReplacementNotice[];
 }): string {
   const versionNames = new Map(options.versions.map(({ id, name }) => [id, name]));
   const { detail, error, subtitles = false, timezone, downloads, clients, silent } = options;
@@ -972,6 +975,7 @@ export function seriesDetailPage(options: {
           )}
         </div>
       </article>
+      {replacementNoticeCard(options.replacements ?? [])}
       {versionsCard(options.versions, { href, query: videoQuery(item.title, ""), noClient })}
       <article class="card">
         {librarySectionHead("Seasons", `${String(seasons.length)} recorded`)}

@@ -11,12 +11,19 @@ import { clearJournal, noteStaged, pruneJournal } from "./journal";
 import type { Owner } from "./journal";
 import { createMediaFilesRepository } from "./repository";
 import type { MediaFilesRepository } from "./repository";
-import { isPresent, replaceRule } from "./replaceable";
+import { isPresent, replaceableKeys, replaceRule } from "./replaceable";
 import type { ReplaceRule } from "./replaceable";
 import type { RecycleBatch } from "../library/recycle";
 import { removeRows } from "../removed-rows";
-import { resolveReplacementsForFiles } from "../releases/replacement-requests";
+import {
+  replacedDownloadIdsForSwap,
+  resolveReplacementsForFiles,
+  splitReplacedWorse,
+} from "../releases/replacement-requests";
+import type { ResolvedReplacements } from "../releases/replacement-requests";
+import type { Loss } from "../releases/wanted";
 import type { RemovedRows } from "../removed-rows";
+import { BetterFilesError } from "./worse-files";
 
 /**
  * Minimal filesystem interface used by the import executor. In production it
@@ -302,6 +309,8 @@ export interface ExecutePlanOptions {
   readonly sourcePath: string;
   /** Where the files it replaces go; null deletes them. */
   readonly recycle: RecycleBatch | null;
+  /** Placements allowed past the better-file guard only because an open replacement request covered them. */
+  readonly replacementOverrides?: ReadonlyMap<Placement, Loss> | undefined;
   readonly logger?: Logger | undefined;
 }
 
@@ -316,6 +325,10 @@ export interface ExecutePlanResult {
   };
   /** Earlier library files this import took off the disk. */
   readonly removedPaths: readonly string[];
+  /** Source downloads of superseded files that satisfied an open replacement request (Rule 10/19). */
+  readonly replacedDownloadIds: readonly number[];
+  /** Open replacement requests resolved atomically by this import. */
+  readonly resolvedReplacements: ResolvedReplacements;
   /** Why files were copied although hardlinks were asked for, else null. */
   readonly copyReason: string | null;
 }
@@ -359,6 +372,18 @@ function assertStillWanted(options: ExecutePlanOptions): void {
   }
   if (current.module !== item.module) {
     throw new Error(`"${item.title}" was moved to another library during the import. Import it again.`);
+  }
+}
+
+/** Re-checks after copying that any worse placement still has an open replacement request (Rule 17). */
+function assertReplacementOverridesOpen(plan: PlacementPlan, options: ExecutePlanOptions): void {
+  const { replacementOverrides, db, item, versionId } = options;
+  if (replacementOverrides === undefined || replacementOverrides.size === 0) {
+    return;
+  }
+  const { remaining } = splitReplacedWorse(db, { item, download: { versionId } }, replacementOverrides);
+  if (remaining.size > 0) {
+    throw new BetterFilesError([...remaining.values()], plan.placements.length);
   }
 }
 
@@ -411,15 +436,19 @@ export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptio
   const { fs, db, downloads, library, item, module, mode, downloadId, versionId, releaseTitle, episodeId } = options;
   const { recycle } = options;
   const mediaFiles = createMediaFilesRepository(db);
-  const rule = replaceRule({
-    itemId: item.id,
-    versionId,
-    module,
-    library,
-    mediaFiles,
-    placements: plan.placements,
-    exists: (file) => isPresent(fs, file),
-  });
+  const currentRule = (allowed?: ReadonlySet<string>): ReplaceRule =>
+    replaceRule({
+      itemId: item.id,
+      versionId,
+      module,
+      library,
+      mediaFiles,
+      placements: plan.placements,
+      exists: (file) => isPresent(fs, file),
+      ...(allowed === undefined ? {} : { allowed }),
+    });
+  let rule = currentRule();
+  const initialReplaceable = replaceableKeys(mediaFiles, item.id, rule);
   assertDestinationsFree(plan, item.id, { mediaFiles, rule });
 
   const owner = ownerOf(downloads, item.id, downloadId);
@@ -435,6 +464,10 @@ export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptio
       },
     });
     assertStillWanted(options);
+    assertReplacementOverridesOpen(plan, options);
+    // Recompute after staging so files deleted or re-linked during a slow copy are respected,
+    // without widening replacement to files that were not quality-checked before staging.
+    rule = currentRule(initialReplaceable);
     assertDestinationsFree(plan, item.id, { mediaFiles, rule });
     placePlan(fs, plan, { sidecars, staged, owner, recycle });
   } catch (error) {
@@ -463,6 +496,7 @@ export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptio
 
   const store = db.transaction(() => {
     const replaced = mediaFiles.findMediaFilesByItem(item.id).filter((file) => isSuperseded(file));
+    const supersededEpisodes = new Map(replaced.map((file) => [file.id, rule.episodesOf(file)]));
     removeReplaced(replaced, options);
 
     const fileIds = new Map<Placement, number>();
@@ -489,7 +523,11 @@ export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptio
     plan.record?.(fileIds);
 
     downloads.markImported(downloadId);
-    resolveReplacementsForFiles(db, { itemId: item.id, files: plan.placements }, versionId);
+    const resolvedReplacements = resolveReplacementsForFiles(
+      db,
+      { itemId: item.id, files: plan.placements },
+      versionId,
+    );
     library.touchItem(item.id);
     downloads.createHistory({
       itemId: item.id,
@@ -515,9 +553,9 @@ export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptio
         data: { downloadId, releaseTitle, mode: usedMode, replacedFileCount: replaced.length },
       });
     }
-    return { createdMediaFiles: created, superseded: replaced };
+    return { createdMediaFiles: created, superseded: replaced, supersededEpisodes, resolvedReplacements };
   });
-  const { createdMediaFiles, superseded } = orPutBack(recycle, store);
+  const { createdMediaFiles, superseded, supersededEpisodes, resolvedReplacements } = orPutBack(recycle, store);
 
   // The rows say now whose the files are.
   if (plan.journal !== undefined) {
@@ -551,5 +589,6 @@ export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptio
     sourceFiles,
   };
 
-  return { importResult, removedPaths, copyReason };
+  const replacedDownloadIds = replacedDownloadIdsForSwap(resolvedReplacements, superseded, supersededEpisodes);
+  return { importResult, removedPaths, replacedDownloadIds, resolvedReplacements, copyReason };
 }
