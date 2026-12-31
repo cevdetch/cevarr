@@ -309,6 +309,12 @@ export function isLibraryModule(value: unknown): value is LibraryModule {
   return typeof value === "string" && Object.hasOwn(LIBRARIES, value);
 }
 
+const LIBRARY_ITEM_TYPES: ReadonlySet<string> = new Set(Object.values(LIBRARIES).map(({ itemType }) => itemType));
+
+export function isLibraryItemType(value: unknown): value is LibraryItemType {
+  return typeof value === "string" && LIBRARY_ITEM_TYPES.has(value);
+}
+
 /** Every library module, movies first. */
 export const LIBRARY_MODULES: readonly LibraryModule[] = Object.keys(LIBRARIES).filter((key): key is LibraryModule =>
   isLibraryModule(key),

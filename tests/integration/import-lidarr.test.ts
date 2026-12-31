@@ -94,7 +94,7 @@ describe("an album of Lidarr", () => {
     expect(app.db.query("SELECT DISTINCT quality, release_group FROM media_files").values()).toEqual([
       ["FLAC 16bit", "GROUP"],
     ]);
-    const item = app.library.findItemByProvider("musicbrainz", "violator");
+    const item = app.library.findItemByProvider("musicbrainz", "violator", "album");
     const profile = app.releases.findItemQualityProfile(item?.id ?? 0);
     expect(profile?.qualities.some(({ resolution }) => resolution === "FLAC")).toBe(true);
     expect(item?.rootFolderId).not.toBeNull();

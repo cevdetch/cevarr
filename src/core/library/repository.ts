@@ -1,8 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { downloadScopes } from "../releases/wanted";
 import type { DownloadScope } from "../releases/wanted";
-import { libraryFor } from "../libraries";
-import type { LibraryModule } from "../libraries";
+import { isLibraryItemType, libraryFor } from "../libraries";
+import type { LibraryItemType, LibraryModule } from "../libraries";
 import type { ItemTitle } from "../metadata/types";
 
 export interface ItemRow {
@@ -199,7 +199,7 @@ export interface DownloadSubjectItem {
 }
 
 export interface LibraryRepository {
-  readonly findItemByProvider: (provider: string, providerId: string) => ItemRow | null;
+  readonly findItemByProvider: (provider: string, providerId: string, type: LibraryItemType) => ItemRow | null;
   readonly findItemById: (itemId: number) => ItemRow | null;
   readonly upsertItem: (input: CreateItemInput) => ItemRow;
   /** What these items are called in every known language. */
@@ -262,6 +262,13 @@ export function findMonitoredItems(library: LibraryRepository, module: LibraryMo
   }
 }
 
+function itemTypeOf(type: string): LibraryItemType {
+  if (!isLibraryItemType(type)) {
+    throw new Error(`Unknown library item type: ${type}`);
+  }
+  return type;
+}
+
 export function createLibraryRepository(db: Database): LibraryRepository {
   function replaceTitles(itemId: number, titles: readonly ItemTitle[] | undefined): void {
     if (titles === undefined) {
@@ -277,16 +284,16 @@ export function createLibraryRepository(db: Database): LibraryRepository {
   }
 
   return {
-    findItemByProvider(provider: string, providerId: string): ItemRow | null {
+    findItemByProvider(provider: string, providerId: string, type: LibraryItemType): ItemRow | null {
       const row = db
-        .query<ItemRow, [string, string]>(
+        .query<ItemRow, [string, string, LibraryItemType]>(
           `SELECT id, module, type, title, sort_title AS sortTitle, year, overview,
                   poster_path AS posterPath, provider, provider_id AS providerId,
                   monitor AS monitor, root_folder_id AS rootFolderId, folder_path AS folderPath,
                   original_language AS originalLanguage, created_at AS createdAt, updated_at AS updatedAt
-           FROM items WHERE provider = ? AND provider_id = ?`,
+           FROM items WHERE provider = ? AND provider_id = ? AND type = ?`,
         )
-        .get(provider, providerId);
+        .get(provider, providerId, type);
       if (row === null || row === undefined) {
         return null;
       }
@@ -310,7 +317,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
     },
 
     upsertItem(input: CreateItemInput): ItemRow {
-      const existing = this.findItemByProvider(input.provider, input.providerId);
+      const existing = this.findItemByProvider(input.provider, input.providerId, itemTypeOf(input.type));
       const now = new Date().toISOString();
       if (existing !== null) {
         db.prepare(

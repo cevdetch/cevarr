@@ -2,6 +2,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { formatDateTime } from "../../src/ui/html";
 import { todayIn } from "../../src/core/day";
+import { libraryFor } from "../../src/core/libraries";
 import {
   APP_SETTINGS,
   createApp,
@@ -2596,10 +2597,9 @@ describe("what a download is for", () => {
 });
 
 function seedTitle(db: TestDatabase["db"], module: "movies" | "tv" | "music", title: string): number {
-  const types = { movies: "movie", tv: "series", music: "artist" } as const;
   return createLibraryRepository(db).upsertItem({
     module,
-    type: types[module],
+    type: libraryFor(module).itemType,
     title,
     sortTitle: title,
     year: 2020,

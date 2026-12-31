@@ -59,7 +59,7 @@ describe("a series is in TV or in Anime", () => {
 
     const added = await post(`/${first}/add/77/configure`, ADD_FORM);
     expect(added.status).toBe(303);
-    const item = library.findItemByProvider("tmdb", "77");
+    const item = library.findItemByProvider("tmdb", "77", "series");
     expect(item?.module).toBe(first);
 
     const page = await get(`/${second}/add/77/configure`);
@@ -69,7 +69,7 @@ describe("a series is in TV or in Anime", () => {
 
     const refused = await post(`/${second}/add/77/configure`, ADD_FORM);
     expect(refused.status).toBe(409);
-    expect(library.findItemByProvider("tmdb", "77")).toEqual(item);
+    expect(library.findItemByProvider("tmdb", "77", "series")).toEqual(item);
     expect(db.query("SELECT COUNT(*) FROM items").values()).toEqual([[1]]);
   });
 

@@ -82,7 +82,7 @@ describe("a scan for music", () => {
     await app.post(`${session}/confirm-sure`);
 
     expect(await settled(session)).toContain("1 confirmed");
-    const item = app.library.findItemByProvider("musicbrainz", "violator");
+    const item = app.library.findItemByProvider("musicbrainz", "violator", "album");
     expect(item).toMatchObject({ module: "music", type: "album", monitor: true, year: 1990 });
     expect(app.releases.findItemQualityProfile(item?.id ?? 0)).not.toBeNull();
     expect(linked(app)).toEqual(
@@ -117,7 +117,7 @@ describe("a scan for music", () => {
     await app.post(`${session}/confirm-sure`);
     expect(await settled(session)).toContain("1 confirmed");
     expect(linked(app)).toHaveLength(3);
-    expect(app.library.findItemByProvider("musicbrainz", "violator")?.monitor).toBe(false);
+    expect(app.library.findItemByProvider("musicbrainz", "violator", "album")?.monitor).toBe(false);
   });
 
   test("asks when an album and a single share the title", async () => {
@@ -188,7 +188,7 @@ describe("a scan for music", () => {
     await app.post(`${again}/confirm-sure`);
     await settled(again);
     expect(linked(app)).toHaveLength(3);
-    expect(app.library.findItemByProvider("musicbrainz", "violator")?.monitor).toBe(true);
+    expect(app.library.findItemByProvider("musicbrainz", "violator", "album")?.monitor).toBe(true);
   });
 
   test("says why MusicBrainz gave no answer", async () => {

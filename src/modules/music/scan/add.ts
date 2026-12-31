@@ -210,7 +210,8 @@ interface AlbumItem {
 }
 
 async function itemFor(tools: Tools, { providerId, rootFolderId, qualityProfileId }: AlbumToAdd): Promise<AlbumItem> {
-  const find = (id: string): number | undefined => tools.library.findItemByProvider(MUSIC_PROVIDER, id)?.id;
+  const find = (id: string): number | undefined =>
+    tools.library.findItemByProvider(MUSIC_PROVIDER, id, libraryFor("music").itemType)?.id;
   const known = find(providerId);
   if (known !== undefined) {
     return { id: known, added: null };

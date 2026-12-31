@@ -1,6 +1,7 @@
 import { isAudioName, isSampleName } from "../../../core/import/audio/collect";
 import { readAudio } from "../../../core/import/audio/read";
 import { createMediaFilesRepository } from "../../../core/import/repository";
+import { libraryFor } from "../../../core/libraries";
 import type { TitleMatch } from "../../../core/library/scan/match";
 import type { LibraryScanner } from "../../../core/library/scan/scanner";
 import { MusicBrainzError } from "../../../core/metadata/musicbrainz";
@@ -27,7 +28,7 @@ export function albumScanner(context: MusicDeps): LibraryScanner {
 
   /** An album that has files is one to look at: these can be a second copy. */
   function hasFiles(providerId: string): boolean {
-    const item = library.findItemByProvider(MUSIC_PROVIDER, providerId);
+    const item = library.findItemByProvider(MUSIC_PROVIDER, providerId, libraryFor("music").itemType);
     return item !== null && createMediaFilesRepository(db).findMediaFilesByItem(item.id).length > 0;
   }
 

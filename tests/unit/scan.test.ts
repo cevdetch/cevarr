@@ -187,7 +187,7 @@ describe("scan service", () => {
     const confirmed = scanService.listResults(sessionId).find((r) => r.id === matrix.id);
     expect(confirmed?.status).toBe("confirmed");
 
-    const item = library.findItemByProvider("tmdb", "278");
+    const item = library.findItemByProvider("tmdb", "278", "movie");
     if (item === null) {
       throw new Error("item not found");
     }
@@ -229,7 +229,7 @@ describe("scan service", () => {
       await scanService.confirmResult(result.id);
     }
 
-    const item = library.findItemByProvider("tmdb", "1399");
+    const item = library.findItemByProvider("tmdb", "1399", "series");
     if (item === null) {
       throw new Error("item not found");
     }
@@ -402,7 +402,7 @@ describe("scan service", () => {
     await scanService.executeScan(sessionId2);
 
     expect(countItems(db, "278")).toBe(1);
-    const item = library.findItemByProvider("tmdb", "278");
+    const item = library.findItemByProvider("tmdb", "278", "movie");
     if (item === null) {
       throw new Error("item not found");
     }
@@ -433,14 +433,14 @@ describe("scan service", () => {
       await scanService.confirmResult(result?.id ?? 0);
     };
     await confirm(tv?.results[0]);
-    const item = library.findItemByProvider("tmdb", "1399");
+    const item = library.findItemByProvider("tmdb", "1399", "series");
     const files = countMediaFiles(db, item?.id ?? 0);
     expect(files).toBeGreaterThan(0);
 
     expect(anime?.results[0]?.sure).toBe(true);
     await expect(confirm(anime?.results[0])).rejects.toThrow('"The Show" is already in TV');
 
-    expect(library.findItemByProvider("tmdb", "1399")).toEqual(item);
+    expect(library.findItemByProvider("tmdb", "1399", "series")).toEqual(item);
     expect(countMediaFiles(db, item?.id ?? 0)).toBe(files);
     expect(scanService.listResults(anime?.sessionId ?? 0)[0]?.status).toBe("pending");
     rmSync(root, { recursive: true, force: true });

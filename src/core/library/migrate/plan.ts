@@ -171,7 +171,7 @@ function findKnown(deps: PlanDeps, old: OldTitle, providerId: string): ReturnTyp
     const known = takeOver.lookUp(old);
     return known;
   }
-  const item = deps.library.findItemByProvider("tmdb", providerId);
+  const item = deps.library.findItemByProvider("tmdb", providerId, libraryFor(old.library).itemType);
   return item === null ? null : { itemId: item.id, hasFiles: hasFiles(deps.db, item.id) };
 }
 

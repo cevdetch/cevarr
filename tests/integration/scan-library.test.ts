@@ -163,7 +163,7 @@ describe("a library scan", () => {
     const confirmed = await app.post(`${session}/confirm-sure`);
     expect(confirmed.headers.get("location")).toBe(session);
     expect(await settled(session)).toContain("2 pending · 60 confirmed");
-    const item = app.library.findItemByProvider("tmdb", "Movie 100");
+    const item = app.library.findItemByProvider("tmdb", "Movie 100", "movie");
     expect(item).toMatchObject({ overview: "About Movie 100", monitor: true, module: "movies" });
     expect(app.releases.findItemQualityProfile(item?.id ?? 0)).not.toBeNull();
     expect(
@@ -192,7 +192,7 @@ describe("a library scan", () => {
     const response = await app.post(`${session}/results/${String(id)}/confirm`);
 
     expect(flashOf(response)).toContain("added with 3 files");
-    const item = app.library.findItemByProvider("tmdb", "Dark");
+    const item = app.library.findItemByProvider("tmdb", "Dark", "series");
     expect(item).toMatchObject({ overview: "About Dark", monitor: false, originalLanguage: "de" });
     expect(
       app.db
