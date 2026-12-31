@@ -58,12 +58,12 @@ It does the work of Radarr, Sonarr, Lidarr, Readarr and Bazarr, and of a request
 
 <table>
   <tr>
-    <td width="60%"><img src="docs/images/calendar.webp" alt="The calendar with upcoming releases"></td>
+    <td width="60%"><img src="docs/images/movie.webp" alt="The page of the film Metropolis with its poster, its file and its history"></td>
     <td width="20%"><img src="docs/images/phone-movies.webp" alt="The movie library on a phone"></td>
-    <td width="20%"><img src="docs/images/phone-queue.webp" alt="The queue on a phone"></td>
+    <td width="20%"><img src="docs/images/phone-movie.webp" alt="The page of the film Sintel on a phone"></td>
   </tr>
   <tr>
-    <td align="center">What comes out, and when</td>
+    <td align="center">Each title with its files and history</td>
     <td align="center" colspan="2">Installs on a phone like an app</td>
   </tr>
 </table>
@@ -133,7 +133,7 @@ bun run verify  # tests, types, lint, format and unused code
 
 ## Credits
 
-Metadata and artwork of movies and series come from [TMDB](https://www.themoviedb.org/). This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB. See the [TMDB terms of use](https://www.themoviedb.org/api-terms-of-use).
+Metadata and artwork of movies and series, also in the pictures above, come from [TMDB](https://www.themoviedb.org/). This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB. See the [TMDB terms of use](https://www.themoviedb.org/api-terms-of-use).
 
 With a TheTVDB key, episode numbers are provided by [TheTVDB](https://thetvdb.com/). Please consider adding missing information or [subscribing](https://thetvdb.com/subscribe). It needs an [API key](https://thetvdb.com/api-information) and the PIN of a subscription.
 
