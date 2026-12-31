@@ -4,7 +4,7 @@ import { libraryFilter } from "../../core/library/listing";
 import type { LibraryFilter } from "../../core/library/listing";
 import type { ItemStatus } from "../../core/releases/wanted";
 import { asString, countOf, cx, emptyState, escapeHtml } from "../../ui/html";
-import { FILTER_LABELS, librarySectionHead } from "../../ui/library-views";
+import { FILTER_LABELS, librarySectionHead, selectBox, selectionButtons } from "../../ui/library-views";
 import { frames } from "../../ui/frames";
 import { pictured } from "../../ui/poster";
 import { viewSwitch } from "../../ui/list-view";
@@ -40,6 +40,7 @@ export interface BooksListOptions extends ListAddress {
   readonly offset: number;
   readonly limit: number;
   readonly view: ListView;
+  readonly selected?: readonly string[];
 }
 
 function booksHref({ format, filter, query }: ListAddress, offset = 0): string {
@@ -132,10 +133,11 @@ function searchForm({ format, filter, query }: ListAddress): string {
   );
 }
 
-function row(book: ListedBook): string {
+function row(book: ListedBook, checked: boolean): string {
   const href = `/books/${String(book.id)}`;
   return asString(
     <tr>
+      <td class="table__num">{selectBox({ id: book.id, title: book.title }, checked)}</td>
       <td class="table__title">
         {pictured(
           coverSrc(book.coverId),
@@ -172,7 +174,7 @@ function formatMarks({ formats }: ListedBook): string {
     .join("");
 }
 
-function bookFrames(books: readonly ListedBook[]): string {
+function bookFrames(books: readonly ListedBook[], checked: ReadonlySet<string>): string {
   return frames(
     books.map((book) => ({
       href: `/books/${String(book.id)}`,
@@ -181,6 +183,7 @@ function bookFrames(books: readonly ListedBook[]): string {
       icon: "books",
       facts: [book.author, book.series],
       marks: formatMarks(book),
+      select: selectBox({ id: book.id, title: book.title }, checked.has(String(book.id))),
     })),
   );
 }
@@ -226,26 +229,42 @@ function listBody(options: BooksListOptions): string {
       action: { href: "/books", label: "Show all books" },
     });
   }
+  const checked = new Set(options.selected);
   return asString(
     <>
-      {options.view === "grid" ? (
-        bookFrames(options.books)
-      ) : (
-        <div class="table-wrap table-wrap--cards">
-          <table class="table">
-            <thead>
-              <tr>
-                <th>Title</th>
-                <th>Author</th>
-                <th>Language</th>
-                <th>Ebook</th>
-                <th>Audiobook</th>
-              </tr>
-            </thead>
-            <tbody>{options.books.map((book) => row(book))}</tbody>
-          </table>
+      <form method="post" action="/books/rename-selected" class="form form--wide mt-4" data-bulk>
+        {options.format === null ? undefined : <input type="hidden" name="format" value={options.format} />}
+        {options.filter === "all" ? undefined : <input type="hidden" name="filter" value={options.filter} />}
+        {options.query === "" ? undefined : <input type="hidden" name="query" value={escapeHtml(options.query)} />}
+        {options.offset === 0 ? undefined : <input type="hidden" name="offset" value={String(options.offset)} />}
+        <div class="toolbar__actions bulk-bar">
+          <span class="selection-count">0 selected</span>
+          {selectionButtons("bulk-bar__select")}
+          <button type="submit" class="button button--small" data-bulk-action>
+            Rename
+            <span class="bulk-bar__word"> selected</span>
+          </button>
         </div>
-      )}
+        {options.view === "grid" ? (
+          bookFrames(options.books, checked)
+        ) : (
+          <div class="table-wrap table-wrap--cards">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th class="table__num">Select</th>
+                  <th>Title</th>
+                  <th>Author</th>
+                  <th>Language</th>
+                  <th>Ebook</th>
+                  <th>Audiobook</th>
+                </tr>
+              </thead>
+              <tbody>{options.books.map((book) => row(book, checked.has(String(book.id))))}</tbody>
+            </table>
+          </div>
+        )}
+      </form>
       {pagination(options)}
     </>,
   );
@@ -253,7 +272,7 @@ function listBody(options: BooksListOptions): string {
 
 export function booksListPage(options: BooksListOptions): string {
   return asString(
-    <article class="card">
+    <article class="card bulk-list">
       <div class="section-head">
         <h2 class="card__title visually-hidden">Books</h2>
         <span class="section-head__meta">{countOf(options.total, "book")}</span>

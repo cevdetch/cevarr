@@ -14,9 +14,11 @@ import { recordUndone } from "./undo-history";
 /** Gives files their former names back; a title that cannot have them does not hold up the others. */
 export function undoRenameResponse(
   deps: { readonly db: Database; readonly logger: Logger; readonly publish?: PublishEvent | undefined },
-  { kind, module, titles }: UndoRenamePayload,
+  payload: UndoRenamePayload,
 ): Response {
-  const { basePath, noun, pluralNoun } = libraryFor(module);
+  const { module, titles } = payload;
+  const fallback = libraryFor(module);
+  const { noun, pluralNoun } = payload.label ?? fallback;
   const refused: { readonly title: RenamedTitle; readonly reason: string }[] = [];
   for (const title of titles) {
     try {
@@ -30,7 +32,8 @@ export function undoRenameResponse(
     }
   }
   const [only] = titles;
-  const back = only !== undefined && titles.length === 1 ? itemPath(module, only.itemId) : basePath;
+  const back =
+    only !== undefined && titles.length === 1 ? itemPath(module, only.itemId) : (payload.backHref ?? fallback.basePath);
   const [first] = refused;
   if (first === undefined) {
     const whose =
@@ -41,7 +44,7 @@ export function undoRenameResponse(
     });
   }
   // Their files were left as they are, so the undo is worth another try.
-  registerSnapshot({ kind, module, titles: refused.map(({ title }) => title) });
+  registerSnapshot({ ...payload, titles: refused.map(({ title }) => title) });
   const which =
     refused.length === 1
       ? `The files of "${first.title.title}" keep`

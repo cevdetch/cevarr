@@ -170,6 +170,10 @@ export interface UndoRenamePayload {
   readonly kind: "rename";
   readonly module: LibraryModule;
   readonly titles: readonly RenamedTitle[];
+  /** Where to return when undoing a selection spanning more than one library. */
+  readonly backHref?: string;
+  /** How to count titles when a selection spans more than one library. */
+  readonly label?: { readonly noun: string; readonly pluralNoun: string };
 }
 
 export type UndoSnapshot =
@@ -279,7 +283,8 @@ function groupSize(snapshot: GroupSnapshot): number {
 
 /** Titles changed together, by how many they were. */
 function groupTitle(snapshot: GroupSnapshot): string {
-  const { noun, pluralNoun } = libraryFor(snapshot.module);
+  const { noun, pluralNoun } =
+    snapshot.kind === "rename" && snapshot.label !== undefined ? snapshot.label : libraryFor(snapshot.module);
   if (snapshot.kind === "rename" && snapshot.titles.length === 1) {
     return snapshot.titles[0]?.title ?? "";
   }

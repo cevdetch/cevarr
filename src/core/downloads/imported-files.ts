@@ -20,12 +20,41 @@ export function importedFiles(db: Database, downloadId: number): readonly string
   return parseImportedFiles(row?.imported_from);
 }
 
-/** Every source path recorded across imported downloads. */
-export function allImportedFiles(db: Database): readonly string[] {
-  return db
+/** Pre-indexed download source paths and single-link inodes, built once per rename request. */
+export interface ImportedFileIndex {
+  readonly paths: ReadonlySet<string>;
+  readonly inodes: ReadonlySet<string>;
+}
+
+function statOf(file: string): Stats | null {
+  return statSync(file, { throwIfNoEntry: false }) ?? null;
+}
+
+function inodeKey(stats: Stats): string {
+  return `${String(stats.dev)}:${String(stats.ino)}`;
+}
+
+function isSameInode(left: Stats, right: Stats | null): boolean {
+  return right !== null && left.ino === right.ino && left.dev === right.dev;
+}
+
+/** Collects and stats every recorded download source path once so rename checks stay linear. */
+export function importedFileIndex(db: Database): ImportedFileIndex {
+  const raw = db
     .query<{ imported_from: string }, []>("SELECT imported_from FROM downloads WHERE imported_from <> '[]'")
     .all()
     .flatMap(({ imported_from }) => parseImportedFiles(imported_from));
+  const paths = new Set<string>();
+  const inodes = new Set<string>();
+  for (const source of new Set(raw)) {
+    paths.add(path.resolve(source));
+    const stats = statOf(source);
+    // A hardlink counts twice; only a single-link file can be the same entry under another path.
+    if (stats?.isFile() === true && stats.nlink === 1) {
+      inodes.add(inodeKey(stats));
+    }
+  }
+  return { paths, inodes };
 }
 
 /** Whether all files lie in a folder, or are that one file. */
@@ -35,14 +64,6 @@ export function areWithin(files: readonly string[], source: string): boolean {
     const resolved = path.resolve(file);
     return resolved === root || resolved.startsWith(`${root}/`);
   });
-}
-
-function statOf(file: string): Stats | null {
-  return statSync(file, { throwIfNoEntry: false }) ?? null;
-}
-
-function isSameInode(left: Stats, right: Stats | null): boolean {
-  return right !== null && left.ino === right.ino && left.dev === right.dev;
 }
 
 /**
@@ -72,13 +93,22 @@ export function libraryUses(
 }
 
 /** Whether a library file is one of the recorded download source files used in place, rather than a copy or hardlink. */
-export function isInPlaceFile(sources: readonly string[], filePath: string): boolean {
-  if (sources.length === 0) {
+export function isInPlaceFile(index: ImportedFileIndex, filePath: string): boolean {
+  if (index.paths.size === 0) {
     return false;
   }
-  if (sources.some((source) => areWithin([filePath], source))) {
-    return true;
+  for (let current = path.resolve(filePath); ; current = path.dirname(current)) {
+    if (index.paths.has(current)) {
+      return true;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) {
+      break;
+    }
+  }
+  if (index.inodes.size === 0) {
+    return false;
   }
   const kept = statOf(filePath);
-  return kept?.nlink === 1 && sources.some((source) => isSameInode(kept, statOf(source)));
+  return kept?.nlink === 1 && index.inodes.has(inodeKey(kept));
 }

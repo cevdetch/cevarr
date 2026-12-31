@@ -1,9 +1,12 @@
 import type { Database } from "bun:sqlite";
 import { lstatSync } from "node:fs";
 import path from "node:path";
+import type { BooksRepository } from "../../books/repository";
+import type { ItemRow } from "../../library/repository";
+import { toBookFacts } from "../../releases/matching";
 import { ImportWaitsError } from "../audio/album";
 import { isJournaled } from "../journal";
-import { apartPaths } from "./layout";
+import { apartPaths, bookPaths } from "./layout";
 import { namesIn } from "./sidecars";
 
 /** Where a book goes, so that it shares its folder with no other book and no file of the user's. */
@@ -55,7 +58,7 @@ export interface FolderWanted {
 }
 
 /** The paths from the root for the book's files: the usual ones, or in a folder apart. */
-export function placedApart(
+function placedApart(
   db: Readonly<Database>,
   paths: readonly string[],
   { itemId, root, title, year }: FolderWanted,
@@ -82,6 +85,27 @@ export function placedApart(
     throw taken;
   }
   return apart;
+}
+
+/** The paths from the root for a book's files, matching a new import; null when the item is not a book. */
+export function bookFilePaths(
+  db: Readonly<Database>,
+  books: Readonly<BooksRepository>,
+  { item, root, extensions }: { readonly item: ItemRow; readonly root: string; readonly extensions: readonly string[] },
+): readonly string[] | null {
+  const format = books.findFormat(item.id);
+  const book = format === null ? null : books.findBook(format.bookId);
+  const stored = books.bookFacts(item.id);
+  if (book === null || stored === null) {
+    return null;
+  }
+  const usual = bookPaths(item.title, toBookFacts(stored), extensions);
+  return placedApart(db, usual, {
+    itemId: item.id,
+    root,
+    title: item.title,
+    year: book.firstPublished ?? item.year,
+  });
 }
 
 function isSameFile(file: string, sources: readonly string[]): boolean {

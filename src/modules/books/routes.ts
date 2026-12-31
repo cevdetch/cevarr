@@ -1,17 +1,24 @@
+/* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 /* eslint-disable import/max-dependencies -- the module's routes are put together here */
 import { Elysia } from "elysia";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { AnyElysia } from "elysia";
 import type { BookFormat, BookRow, BooksRepository } from "../../core/books/repository";
 import { titleKey } from "../../core/books/merge";
-import { libraryFor } from "../../core/libraries";
+import { isLibraryModule, libraryFor } from "../../core/libraries";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { LibraryFilter } from "../../core/library/listing";
 import type { ItemRow } from "../../core/library/repository";
 import type { BooksDeps } from "../../core/modules";
+import { redirectWithFlash } from "../../ui/flash";
 import { importPages, itemCrumb, itemNotFound, itemPages, searchAndGrabPages } from "../../ui/item-pages";
 import type { Crumb } from "../../ui/layout";
+import { listFields, namedIds, NOTHING_SELECTED } from "../../ui/library-selection";
+import { confirmRenamePlans, renamePlansFor, showRenamePlans } from "../../ui/rename-routes";
+import type { RenameSubject } from "../../ui/rename-routes";
+import type { CountLabel } from "../../ui/rename-views";
+import { formValue } from "../../ui/routes/responses";
 import { addRoutes } from "./add-routes";
 import { authorRoutes } from "./author-routes";
 import { bookRoutes } from "./book-routes";
@@ -23,7 +30,7 @@ import type { FormatState, ListedBook } from "./list-views";
 import { createBooksService } from "./service";
 import { BOOKS_CRUMB, show } from "./shared";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
-import type { BookRoutesDeps } from "./shared";
+import type { BookRoutesDeps, SubmittedForm } from "./shared";
 import { coverSrc, FORMATS } from "./views";
 
 /** Fills whole rows of the grid at most widths. */
@@ -124,8 +131,102 @@ function listResponse({ context, service }: BookRoutesDeps, request: Request): R
     filter,
     query,
     view: listView(request),
+    selected: searchParams.getAll("selected"),
   });
   return rememberView(show(context, body, { title: "Books" }), request);
+}
+
+const BOOK_COUNT_LABEL: CountLabel = { noun: "book", pluralNoun: "books" };
+const MAX_TICKED_BOOKS = 100;
+
+function isBookItem(item: ItemRow | null): item is ItemRow {
+  if (item === null || !isLibraryModule(item.module)) {
+    return false;
+  }
+  const { media } = libraryFor(item.module);
+  return media === "text" || media === "speech";
+}
+
+function bookListFields(form: SubmittedForm): readonly (readonly [string, string])[] {
+  const format = FORMATS.find((entry) => entry === formValue(form, "format"));
+  return [...(format === undefined ? [] : [["format", format] as const]), ...listFields(form)];
+}
+
+function booksBackHref(fields: readonly (readonly [string, string])[], ticked: readonly number[] = []): string {
+  const view = new URLSearchParams();
+  for (const [name, value] of [
+    ...fields,
+    ...ticked.slice(0, MAX_TICKED_BOOKS).map((id) => ["selected", String(id)] as const),
+  ]) {
+    view.append(name, value);
+  }
+  return view.size === 0 ? "/books" : `/books?${view.toString()}`;
+}
+
+function labelForBookItems(items: readonly ItemRow[]): CountLabel {
+  const modules = new Set(items.map(({ module }) => module));
+  const [only] = modules;
+  if (modules.size === 1 && only !== undefined && isLibraryModule(only)) {
+    const { noun, pluralNoun } = libraryFor(only);
+    return { noun, pluralNoun };
+  }
+  return BOOK_COUNT_LABEL;
+}
+
+function bookRenameSubject(
+  items: readonly ItemRow[],
+  fields: readonly (readonly [string, string])[],
+  ticked: readonly number[] = [],
+): RenameSubject {
+  const label = labelForBookItems(items);
+  const firstModule = items[0]?.module;
+  const module = firstModule !== undefined && isLibraryModule(firstModule) ? firstModule : MODULE_OF.ebook;
+  const backHref = booksBackHref(fields, ticked);
+  return {
+    module,
+    items,
+    title: null,
+    backHref,
+    listFields: fields,
+    confirmAction: "/books/rename-selected/confirm",
+    countLabel: label,
+    crumb: [{ href: backHref, label: "Books" }],
+  };
+}
+
+function renameSelectionRoutes(deps: BookRoutesDeps): AnyElysia {
+  const { context, service } = deps;
+  return new Elysia()
+    .post("/books/rename-selected", async ({ request }): Promise<Response> => {
+      const form = await request.formData();
+      const fields = bookListFields(form);
+      const format = FORMATS.find((entry) => entry === formValue(form, "format")) ?? null;
+      const bookIds = [...new Set(form.getAll("ids").map(Number))].filter((id) => Number.isSafeInteger(id) && id > 0);
+      if (bookIds.length === 0) {
+        return redirectWithFlash(booksBackHref(fields), NOTHING_SELECTED);
+      }
+      const items = bookIds.flatMap((bookId) =>
+        service.books
+          .listFormats(bookId)
+          .filter((entry) => format === null || entry.format === format)
+          .flatMap((entry) => context.library.findItemById(entry.itemId) ?? []),
+      );
+      if (items.length === 0) {
+        return redirectWithFlash(booksBackHref(fields, bookIds), NOTHING_SELECTED);
+      }
+      const subject = bookRenameSubject(items, fields, bookIds);
+      return showRenamePlans(context, subject, { all: renamePlansFor(context, items) });
+    })
+    .post("/books/rename-selected/confirm", async ({ request }): Promise<Response> => {
+      const form = await request.formData();
+      const fields = bookListFields(form);
+      const items = namedIds(form).flatMap((id) => {
+        const item = context.library.findItemById(id);
+        return isBookItem(item) ? [item] : [];
+      });
+      const subject = bookRenameSubject(items, fields);
+      return confirmRenamePlans(context, subject, formValue(form, "listing"));
+    });
 }
 
 /** The book of an item of either library. */
@@ -197,6 +298,7 @@ export function booksRoutes(context: BooksDeps): AnyElysia {
     })
     .use(addRoutes(deps))
     .use(authorRoutes(deps))
+    .use(renameSelectionRoutes(deps))
     .use(bookRoutes(deps))
     .use(formatRoutes(deps, "ebook"))
     .use(formatRoutes(deps, "audiobook"));
