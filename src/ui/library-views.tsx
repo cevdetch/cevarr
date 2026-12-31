@@ -376,7 +376,7 @@ function libraryEmptyState(options: LibraryListPageOptions, addLabel: string): s
   });
 }
 
-function selectBox(item: LibraryListPageItem, checked: boolean): string {
+export function selectBox(item: Pick<LibraryListPageItem, "id" | "title">, checked: boolean): string {
   return asString(
     <label class="table__check">
       <input

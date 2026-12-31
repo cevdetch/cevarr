@@ -159,6 +159,7 @@ function actions(book: BookRow, entry: AddedFormat): string {
             </button>
           </form>,
         ),
+        menuLink(`${base}/rename`, "Rename files"),
         menuLink(`${base}/delete`, `Remove ${name}`, { danger: true }),
       )}
     </div>,

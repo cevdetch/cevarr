@@ -36,7 +36,7 @@ const HEAT = "Heat (2020)/Heat (2020) - 1080p WEB-DL.mkv";
 interface Booted extends LibraryApp {
   readonly root: (module: string) => string;
   /** Writes a file below the root folder of a library. */
-  readonly put: (module: string, file: string) => string;
+  readonly put: (module: string, file: string, content?: Uint8Array | string) => string;
   /** Writes a video and lists it. */
   readonly video: (item: number, file: string, options?: { module?: string; episodes?: readonly number[] }) => number;
   /** Writes an audio file and optionally links it to a track. */
@@ -50,6 +50,25 @@ interface Booted extends LibraryApp {
     item: number,
     details: { readonly disc?: number; readonly position: number; readonly title: string },
   ) => number;
+  /** Adds a book with one or both format items. */
+  readonly addBook: (details: {
+    readonly title: string;
+    readonly author?: string;
+    readonly year?: number | null;
+    readonly series?: { readonly name: string; readonly position: string } | null;
+    readonly formats?: readonly ("ebook" | "audiobook")[];
+  }) => { readonly bookId: number; readonly items: Readonly<Partial<Record<"ebook" | "audiobook", number>>> };
+  /** Writes a book file below the root folder of its format module and lists it. */
+  readonly bookFile: (
+    item: number,
+    name: string,
+    options?: {
+      readonly module?: "ebooks" | "audiobooks";
+      readonly content?: Uint8Array | string;
+      readonly sourceDownloadId?: number;
+      readonly rootModule?: "ebooks" | "audiobooks";
+    },
+  ) => number;
   readonly has: (module: string, file: string) => boolean;
   readonly listed: (item: number) => string[];
 }
@@ -62,10 +81,11 @@ async function boot(modules: readonly string[] = ["movies", "tv"]): Promise<Boot
   const app = await bootLibraryApp({ modules });
   cleanups.push(app.close);
   const root = (module: string): string => path.join(folder, module);
-  for (const module of ["movies", "tv", "music"] as const) {
+  for (const module of ["movies", "tv", "music", "ebooks", "audiobooks"] as const) {
     mkdirSync(root(module));
     app.library.addRootFolder(module, root(module));
   }
+  let bookSeq = 0;
   const put = (module: string, name: string, content: Uint8Array | string = name): string => {
     const full = path.join(root(module), name);
     mkdirSync(path.dirname(full), { recursive: true });
@@ -105,6 +125,70 @@ async function boot(modules: readonly string[] = ["movies", "tv"]): Promise<Boot
         recording_id: `rec-${String(item)}-${String(disc)}-${String(position)}`,
         track_id: `trk-${String(item)}-${String(disc)}-${String(position)}`,
       }),
+    addBook: ({ title, author = "Frank Herbert", year = 1965, series = null, formats = ["ebook"] }) => {
+      bookSeq += 1;
+      const authorRow = app.db.query<{ id: number }, [string]>("SELECT id FROM authors WHERE name = ?").get(author);
+      const authorId =
+        authorRow?.id ??
+        app.insert("authors", {
+          provider: "openlibrary",
+          provider_id: `OL${String(bookSeq)}A`,
+          name: author,
+          created_at: "2020-01-05",
+        });
+      const providerId = `OL${String(bookSeq)}W`;
+      const bookId = app.insert("books", {
+        author_id: authorId,
+        provider: "openlibrary",
+        provider_id: providerId,
+        title,
+        author_credit: author,
+        authors: JSON.stringify([{ name: author, key: `OL${String(bookSeq)}A` }]),
+        language: "en",
+        first_published: year,
+        series_name: series?.name ?? null,
+        series_position: series?.position ?? null,
+        created_at: "2020-01-05",
+      });
+      const items: Partial<Record<"ebook" | "audiobook", number>> = {};
+      for (const format of formats) {
+        const module = format === "ebook" ? "ebooks" : "audiobooks";
+        const itemId = app.insert("items", {
+          module,
+          type: format,
+          title,
+          sort_title: title.toLowerCase(),
+          year,
+          overview: "",
+          provider: "book",
+          provider_id: `${String(bookId)}:${format}`,
+          folder_path: "",
+          status: "missing",
+          monitor: 1,
+          created_at: "2020-01-05",
+          updated_at: "2020-01-05",
+        });
+        app.insert("book_items", { book_id: bookId, item_id: itemId, format });
+        items[format] = itemId;
+      }
+      return { bookId, items };
+    },
+    bookFile: (
+      item,
+      name,
+      { module = "ebooks", content = name, sourceDownloadId, rootModule = module } = {},
+    ): number => {
+      const full = put(rootModule, name, content);
+      return app.insert("media_files", {
+        item_id: item,
+        path: full,
+        relative_path: name,
+        size: statSync(full).size,
+        quality: module === "ebooks" ? "EPUB Ebook" : "MP3 Audiobook",
+        source_download_id: sourceDownloadId ?? null,
+        imported_at: "2020-01-05",
+      });
+    },
     has: (module, name): boolean => existsSync(path.join(root(module), name)),
     listed: (item): string[] =>
       app.db
@@ -317,6 +401,60 @@ describe("a movie", () => {
 
     expect(app.listed(film)).toEqual(["Heat/Heat.mkv"]);
   });
+
+  test("refuses an in-place movie torrent while allowing a hardlinked movie", async () => {
+    const app = await boot();
+    const clientId = app.insert("download_clients", {
+      name: "qbt",
+      type: "qbittorrent",
+      base_url: "http://localhost",
+      username: "",
+      password: "",
+      category_map: "{}",
+      path_mapping: "[]",
+      enabled: 1,
+      created_at: "2020-01-05",
+      updated_at: "2020-01-05",
+    });
+    const inPlace = app.addMovie("Seeded Film");
+    const moviePath = path.join(app.root("movies"), "seed/film.mkv");
+    app.insert("downloads", {
+      item_id: inPlace,
+      download_client_id: clientId,
+      client_id: "movie-hash-1",
+      release_title: "Seeded Film",
+      status: "imported",
+      imported_from: JSON.stringify([moviePath]),
+      grabbed_at: "2020-01-05",
+      updated_at: "2020-01-05",
+    });
+    app.video(inPlace, "seed/film.mkv");
+
+    const refused = await app.get(`/movies/${String(inPlace)}/rename`);
+    expect(refused.html).toContain("download file itself");
+    expect(refused.html).toContain("There is nothing to rename.");
+    expect(app.listed(inPlace)).toEqual(["seed/film.mkv"]);
+
+    const linked = app.addMovie("Hardlink Film");
+    const copyPath = path.join(app.root("movies"), "..", "dl-hardlink-movie.mkv");
+    app.insert("downloads", {
+      item_id: linked,
+      download_client_id: clientId,
+      client_id: "movie-hash-2",
+      release_title: "Hardlink Film",
+      status: "imported",
+      imported_from: JSON.stringify([copyPath]),
+      grabbed_at: "2020-01-05",
+      updated_at: "2020-01-05",
+    });
+    app.video(linked, "hl/film.mkv");
+    linkSync(path.join(app.root("movies"), "hl/film.mkv"), copyPath);
+
+    const response = await confirm(app, `/movies/${String(linked)}/rename`);
+    expect(said(response)).toContain('Renamed 1 file of "Hardlink Film".');
+    expect(app.listed(linked)).toEqual(["Hardlink Film (2020)/Hardlink Film (2020) - 1080p WEB-DL.mkv"]);
+    expect(existsSync(copyPath)).toBe(true);
+  });
 });
 
 describe("a series", () => {
@@ -414,44 +552,22 @@ describe("a selection", () => {
     expect(status).toBe(404);
   });
 
-  test("libraries without videos or music do not offer it yet", async () => {
+  test("books expose rename links and bulk selection on /books", async () => {
     const app = await boot(["books"]);
-    const author = app.insert("authors", {
-      provider: "openlibrary",
-      provider_id: "OL1A",
-      name: "Frank Herbert",
-      created_at: "2020-01-05",
-    });
-    const book = app.insert("books", {
-      author_id: author,
-      provider: "openlibrary",
-      provider_id: "OL1W",
-      title: "Dune",
-      language: "en",
-      created_at: "2020-01-05",
-    });
-    const ebook = app.insert("items", {
-      module: "ebooks",
-      type: "ebook",
-      title: "Dune",
-      sort_title: "dune",
-      year: 1965,
-      overview: "",
-      provider: "openlibrary",
-      provider_id: "OL1W",
-      folder_path: "",
-      status: "missing",
-      monitor: 1,
-      created_at: "2020-01-05",
-      updated_at: "2020-01-05",
-    });
-    app.insert("book_items", { book_id: book, item_id: ebook, format: "ebook" });
+    const { bookId, items } = app.addBook({ title: "Dune", formats: ["ebook", "audiobook"] });
+    const ebook = items.ebook ?? 0;
+    const audiobook = items.audiobook ?? 0;
 
     const list = await app.get("/books");
-    const { status } = await app.get(`/ebooks/${String(ebook)}/rename`);
+    const detail = await app.get(`/books/${String(bookId)}`);
+    const ebookPage = await app.get(`/ebooks/${String(ebook)}/rename`);
+    const audiobookPage = await app.get(`/audiobooks/${String(audiobook)}/rename`);
 
-    expect(list.html).not.toContain("rename-selected");
-    expect(status).toBe(404);
+    expect(list.html).toContain('action="/books/rename-selected"');
+    expect(detail.html).toContain(`/ebooks/${String(ebook)}/rename`);
+    expect(detail.html).toContain(`/audiobooks/${String(audiobook)}/rename`);
+    expect(ebookPage.status).toBe(200);
+    expect(audiobookPage.status).toBe(200);
   });
 });
 
@@ -515,7 +631,7 @@ describe("an album", () => {
         ]),
       },
     });
-    const planned = planRename(app.db, item, "{{title}}/ignored.{{ext}}");
+    const planned = planRename(app.db, { item, template: "{{title}}/ignored.{{ext}}" });
 
     expect(planned.parts[0]?.files.map(({ to }) => path.relative(app.root("music"), to)).toSorted()).toEqual(
       imported.placements.map(({ relativePath }) => relativePath).toSorted(),
@@ -526,7 +642,9 @@ describe("an album", () => {
     expect(yearless).not.toBeNull();
     if (yearless === null) return;
     expect(
-      planRename(app.db, yearless, null).parts[0]?.files.map(({ to }) => path.relative(app.root("music"), to)),
+      planRename(app.db, { item: yearless, template: null }).parts[0]?.files.map(({ to }) =>
+        path.relative(app.root("music"), to),
+      ),
     ).toEqual(["Artist/Double/1-01 - Intro.flac", "Artist/Double/2-01 - Finale.flac"]);
   });
 
@@ -610,7 +728,7 @@ describe("an album", () => {
           }
         },
       },
-      planRename(app.db, item, null),
+      planRename(app.db, { item, template: null }),
     );
     const paths = events.flat().flatMap(({ from, to }) => [from, to]);
     const serverLibrary = { id: "1", name: "Music", folders: [app.root("music")] };
@@ -794,7 +912,27 @@ describe("an album", () => {
     expect(collision.html).toContain("There is nothing to rename.");
     expect(app.listed(taken)).toEqual(["old/01.flac", "old/02.flac"]);
 
-    // Companion collision across disc subfolders stops the whole album.
+    // Identical cover in each disc folder moves one and leaves the duplicate behind; undo stays clean.
+    const sameCover = app.addAlbum("SameCover", "2020-01-05");
+    app.audio(sameCover, "same/CD 1/01.flac", {
+      trackId: app.addTrack(sameCover, { disc: 1, position: 1, title: "A" }),
+    });
+    app.audio(sameCover, "same/CD 2/01.flac", {
+      trackId: app.addTrack(sameCover, { disc: 2, position: 1, title: "B" }),
+    });
+    app.put("music", "same/CD 1/cover.jpg", "identical-cover-bytes");
+    app.put("music", "same/CD 2/cover.jpg", "identical-cover-bytes");
+    const sameRes = await confirm(app, `/music/${String(sameCover)}/rename`);
+    expect(said(sameRes)).toContain('Renamed 3 files of "SameCover".');
+    expect(app.has("music", "Artist/SameCover (2020)/cover.jpg")).toBe(true);
+    expect(app.has("music", "same/CD 1/cover.jpg")).toBe(false);
+    expect(app.has("music", "same/CD 2/cover.jpg")).toBe(true);
+    await app.post(undoPath(sameRes));
+    expect(app.has("music", "same/CD 1/cover.jpg")).toBe(true);
+    expect(app.has("music", "same/CD 2/cover.jpg")).toBe(true);
+    expect(app.has("music", "Artist/SameCover (2020)")).toBe(false);
+
+    // Companion collision across disc subfolders with differing bytes stops the whole album.
     const twinCover = app.addAlbum("TwinCover", "2020-01-05");
     app.audio(twinCover, "twins/CD 1/01.flac", {
       trackId: app.addTrack(twinCover, { disc: 1, position: 1, title: "A" }),
@@ -834,5 +972,258 @@ describe("an album", () => {
     expect(response.status).toBe(409);
     expect(await response.text()).toContain("Check the list and confirm again.");
     expect(app.listed(changed)).toEqual(["edited/01.flac"]);
+  });
+});
+
+describe("books (ebooks and audiobooks)", () => {
+  test("renames an ebook into its series folder with sidecars and cover intact, warns, and undoes", async () => {
+    const app = await boot(["books"]);
+    const { items } = app.addBook({
+      title: "Dune",
+      series: { name: "Dune Chronicles", position: "1" },
+      formats: ["ebook"],
+    });
+    const ebook = items.ebook ?? 0;
+    const page = `/ebooks/${String(ebook)}/rename`;
+    const opfBytes = '<package><metadata><meta name="cevarr:generator" content="abc"/></metadata></package>';
+    app.bookFile(ebook, "incoming/dune.epub", { content: "epub-bytes" });
+    app.put("ebooks", "incoming/dune.txt");
+    app.put("ebooks", "incoming/cover.jpg");
+    app.put("ebooks", "incoming/metadata.opf", opfBytes);
+    const seed = path.join(app.root("ebooks"), "..", "seed-dune.epub");
+    linkSync(path.join(app.root("ebooks"), "incoming/dune.epub"), seed);
+
+    const preview = await app.get(page);
+    const targetFolder = "Frank Herbert/Dune Chronicles/01 - Dune";
+    expect(preview.html).toContain("readers may lose your place");
+    expect(preview.html).toContain(`${targetFolder}/Dune.epub`);
+    expect(preview.html).toContain("incoming/cover.jpg");
+    expect(preview.html).toContain("incoming/metadata.opf");
+    expect(app.has("ebooks", "incoming/dune.epub")).toBe(true);
+
+    const response = await confirm(app, page);
+    expect(said(response)).toContain('Renamed 4 files of "Dune".');
+    expect(app.listed(ebook)).toEqual([`${targetFolder}/Dune.epub`]);
+    expect(app.has("ebooks", `${targetFolder}/Dune.txt`)).toBe(true);
+    expect(app.has("ebooks", `${targetFolder}/cover.jpg`)).toBe(true);
+    const opfPath = path.join(app.root("ebooks"), `${targetFolder}/metadata.opf`);
+    expect(readFileSync(opfPath, "utf8")).toBe(opfBytes);
+    const moved = path.join(app.root("ebooks"), `${targetFolder}/Dune.epub`);
+    expect(readFileSync(moved, "utf8")).toBe("epub-bytes");
+    expect(statSync(moved).ino).toBe(statSync(seed).ino);
+    expect(app.has("ebooks", "incoming")).toBe(false);
+
+    const undone = await app.post(undoPath(response));
+    expect(said(undone)).toContain('The files of "Dune" have their former names again.');
+    expect(app.has("ebooks", "incoming/dune.epub")).toBe(true);
+    expect(app.has("ebooks", "incoming/dune.txt")).toBe(true);
+    expect(app.has("ebooks", "incoming/cover.jpg")).toBe(true);
+    expect(app.has("ebooks", "incoming/metadata.opf")).toBe(true);
+    expect(app.has("ebooks", targetFolder)).toBe(false);
+  });
+
+  test("renames a multi-part audiobook in natural order across Part folders, warns, emits media.moved and undoes", async () => {
+    const app = await boot(["books"]);
+    const { items } = app.addBook({ title: "Dune", formats: ["audiobook"] });
+    const audiobook = items.audiobook ?? 0;
+    const page = `/audiobooks/${String(audiobook)}/rename`;
+    app.bookFile(audiobook, "raw/Part 02/10.mp3", { module: "audiobooks", content: "part-ten" });
+    app.bookFile(audiobook, "raw/Part 01/02.mp3", { module: "audiobooks", content: "part-two" });
+    app.put("audiobooks", "raw/Part 01/02.lrc");
+    app.put("audiobooks", "raw/cover.jpg");
+    app.put("audiobooks", "raw/metadata.opf");
+    app.put("audiobooks", "raw/booklet.pdf");
+
+    const preview = await app.get(page);
+    const targetFolder = "Frank Herbert/Dune";
+    expect(preview.html).toContain("lose your place in the book or play counts");
+    expect(preview.html).toContain(`${targetFolder}/Dune - 01.mp3`);
+    expect(preview.html).toContain(`${targetFolder}/Dune - 02.mp3`);
+
+    const response = await confirm(app, page);
+    expect(said(response)).toContain('Renamed 6 files of "Dune".');
+    expect(app.listed(audiobook)).toEqual([`${targetFolder}/Dune - 01.mp3`, `${targetFolder}/Dune - 02.mp3`]);
+    const part1 = path.join(app.root("audiobooks"), `${targetFolder}/Dune - 01.mp3`);
+    const part2 = path.join(app.root("audiobooks"), `${targetFolder}/Dune - 02.mp3`);
+    expect(readFileSync(part1, "utf8")).toBe("part-two");
+    expect(readFileSync(part2, "utf8")).toBe("part-ten");
+    expect(app.has("audiobooks", `${targetFolder}/Dune - 01.lrc`)).toBe(true);
+    expect(app.has("audiobooks", `${targetFolder}/cover.jpg`)).toBe(true);
+    expect(app.has("audiobooks", `${targetFolder}/metadata.opf`)).toBe(true);
+    expect(app.has("audiobooks", `${targetFolder}/booklet.pdf`)).toBe(true);
+    expect(app.has("audiobooks", "raw")).toBe(false);
+
+    const undone = await app.post(undoPath(response));
+    expect(said(undone)).toContain('The files of "Dune" have their former names again.');
+    expect(app.has("audiobooks", "raw/Part 01/02.mp3")).toBe(true);
+    expect(app.has("audiobooks", "raw/Part 02/10.mp3")).toBe(true);
+    expect(app.has("audiobooks", "raw/Part 01/02.lrc")).toBe(true);
+    expect(app.has("audiobooks", "raw/cover.jpg")).toBe(true);
+    expect(app.has("audiobooks", "raw/booklet.pdf")).toBe(true);
+
+    const item = app.library.findItemById(audiobook);
+    expect(item).not.toBeNull();
+    if (item === null) return;
+    const events: { from: string; to: string }[][] = [];
+    renameTitle(
+      {
+        db: app.db,
+        publish: (event, payload) => {
+          if (event === "media.moved" && "files" in payload) {
+            events.push([...payload.files]);
+          }
+        },
+      },
+      planRename(app.db, { item, template: null }),
+    );
+    const paths = events.flat().flatMap(({ from, to }) => [from, to]);
+    const serverLibrary = { id: "1", name: "Books", folders: [app.root("audiobooks")] };
+    const scanned = changedFolders(serverLibrary, [serverLibrary], paths);
+    expect(scanned).toContain(path.join(app.root("audiobooks"), "raw/Part 01"));
+    expect(scanned).toContain(path.join(app.root("audiobooks"), "raw"));
+    expect(scanned).toContain(path.join(app.root("audiobooks"), targetFolder));
+  });
+
+  test("keeps a shared ebook and audiobook folder safe without stealing the sibling format", async () => {
+    const app = await boot(["books"]);
+    const { items } = app.addBook({ title: "Dune", formats: ["ebook", "audiobook"] });
+    const ebook = items.ebook ?? 0;
+    const audiobook = items.audiobook ?? 0;
+    app.bookFile(ebook, "shared/dune.epub", { module: "ebooks", rootModule: "ebooks" });
+    app.bookFile(audiobook, "shared/dune.m4b", { module: "audiobooks", rootModule: "ebooks" });
+    app.put("ebooks", "shared/dune.txt");
+    app.put("ebooks", "shared/cover.jpg");
+    app.put("ebooks", "shared/metadata.opf");
+
+    await confirm(app, `/ebooks/${String(ebook)}/rename`);
+
+    expect(app.listed(ebook)).toEqual(["Frank Herbert/Dune/Dune.epub"]);
+    expect(app.has("ebooks", "Frank Herbert/Dune/Dune.txt")).toBe(true);
+    expect(app.has("ebooks", "shared/dune.m4b")).toBe(true);
+    expect(app.has("ebooks", "shared/cover.jpg")).toBe(true);
+    expect(app.has("ebooks", "shared/metadata.opf")).toBe(true);
+  });
+
+  test("uses apartPaths when another book is nested under the target folder", async () => {
+    const app = await boot(["books"]);
+    const { items } = app.addBook({ title: "Dune", year: 1965, formats: ["ebook"] });
+    const other = app.addBook({ title: "Sub", year: 1966, formats: ["ebook"] });
+    const ebook = items.ebook ?? 0;
+    app.bookFile(ebook, "incoming/dune.epub");
+    app.bookFile(other.items.ebook ?? 0, "Frank Herbert/Dune/Nested/sub.epub");
+
+    await confirm(app, `/ebooks/${String(ebook)}/rename`);
+
+    expect(app.listed(ebook)).toEqual(["Frank Herbert/Dune (1965)/Dune.epub"]);
+  });
+
+  test("bulk rename on /books handles mixed formats and format filtering, with undo returning to /books", async () => {
+    const app = await boot(["books"]);
+    const first = app.addBook({ title: "Dune", formats: ["ebook"] });
+    const second = app.addBook({ title: "Foundation", author: "Isaac Asimov", year: 1951, formats: ["audiobook"] });
+    const right = app.addBook({ title: "Already", author: "Ursula", year: 1970, formats: ["ebook"] });
+    app.bookFile(first.items.ebook ?? 0, "dune.epub");
+    app.bookFile(second.items.audiobook ?? 0, "foundation.mp3", { module: "audiobooks" });
+    app.bookFile(right.items.ebook ?? 0, "Ursula/Already/Already.epub");
+
+    const preview = await app.post("/books/rename-selected", [
+      ["ids", String(first.bookId)],
+      ["ids", String(second.bookId)],
+      ["ids", String(right.bookId)],
+    ]);
+    const html = await preview.text();
+    expect(html).toContain("2 files of 2 books");
+    expect(html).toContain("players and readers may lose your place or play counts");
+    expect(html).not.toContain("Ursula/Already");
+
+    const response = await app.post("/books/rename-selected/confirm", [
+      ["items", hidden(html, "items")],
+      ["listing", hidden(html, "listing")],
+    ]);
+    expect(said(response)).toContain("Renamed 2 files of 2 books.");
+    expect(response.headers.get("location")).toStartWith("/books");
+    expect(app.listed(first.items.ebook ?? 0)).toEqual(["Frank Herbert/Dune/Dune.epub"]);
+    expect(app.listed(second.items.audiobook ?? 0)).toEqual(["Isaac Asimov/Foundation/Foundation.mp3"]);
+
+    const undone = await app.post(undoPath(response));
+    expect(said(undone)).toContain("The files of 2 books have their former names again.");
+    expect(undone.headers.get("location")).toBe("/books");
+    expect(app.listed(first.items.ebook ?? 0)).toEqual(["dune.epub"]);
+    expect(app.listed(second.items.audiobook ?? 0)).toEqual(["foundation.mp3"]);
+
+    const ebookOnly = await app.post("/books/rename-selected", [
+      ["ids", String(first.bookId)],
+      ["ids", String(second.bookId)],
+      ["format", "ebook"],
+    ]);
+    const ebookHtml = await ebookOnly.text();
+    expect(ebookHtml).toContain("1 file of 1 ebook");
+    expect(ebookHtml).not.toContain("foundation.mp3");
+  });
+
+  test("refuses in-place torrents, collisions, and post-preview changes for books", async () => {
+    const app = await boot(["books"]);
+    const clientId = app.insert("download_clients", {
+      name: "qbt",
+      type: "qbittorrent",
+      base_url: "http://localhost",
+      username: "",
+      password: "",
+      category_map: "{}",
+      path_mapping: "[]",
+      enabled: 1,
+      created_at: "2020-01-05",
+      updated_at: "2020-01-05",
+    });
+    const inPlace = app.addBook({ title: "Seeded", formats: ["ebook"] });
+    const other = app.addBook({ title: "OtherOwner", formats: ["ebook"] });
+    const seedPath = path.join(app.root("ebooks"), "seed/book.epub");
+    app.insert("downloads", {
+      item_id: other.items.ebook ?? 0,
+      download_client_id: clientId,
+      client_id: "book-hash-1",
+      release_title: "Seeded EPUB",
+      status: "imported",
+      imported_from: JSON.stringify([seedPath]),
+      grabbed_at: "2020-01-05",
+      updated_at: "2020-01-05",
+    });
+    app.bookFile(inPlace.items.ebook ?? 0, "seed/book.epub");
+    const refused = await app.get(`/ebooks/${String(inPlace.items.ebook ?? 0)}/rename`);
+    expect(refused.html).toContain("download file itself");
+    expect(refused.html).toContain("There is nothing to rename.");
+
+    const twinCover = app.addBook({ title: "TwinAudio", formats: ["audiobook"] });
+    const twinId = twinCover.items.audiobook ?? 0;
+    app.bookFile(twinId, "twin/Part 01/a.mp3", { module: "audiobooks" });
+    app.bookFile(twinId, "twin/Part 02/b.mp3", { module: "audiobooks" });
+    app.put("audiobooks", "twin/Part 01/cover.jpg");
+    app.put("audiobooks", "twin/Part 02/cover.jpg");
+    const twinPage = await app.get(`/audiobooks/${String(twinId)}/rename`);
+    expect(twinPage.html).toContain("both become cover.jpg.");
+    expect(twinPage.html).toContain("There is nothing to rename.");
+    expect(app.listed(twinId)).toEqual(["twin/Part 01/a.mp3", "twin/Part 02/b.mp3"]);
+
+    const taken = app.addBook({ title: "Occupied", formats: ["ebook"] });
+    const holder = app.addBook({ title: "Occupied", formats: ["ebook"] });
+    app.bookFile(taken.items.ebook ?? 0, "taken/old.epub");
+    app.bookFile(holder.items.ebook ?? 0, "Frank Herbert/Occupied/Occupied.epub");
+    const takenPage = await app.get(`/ebooks/${String(taken.items.ebook ?? 0)}/rename`);
+    expect(takenPage.html).toContain("Another book is already in");
+    expect(takenPage.html).toContain("There is nothing to rename.");
+
+    const edited = app.addBook({ title: "EditedBook", formats: ["ebook"] });
+    const editId = edited.items.ebook ?? 0;
+    const editPage = `/ebooks/${String(editId)}/rename`;
+    app.bookFile(editId, "edited/book.epub");
+    const preview = await app.get(editPage);
+    const full = path.join(app.root("ebooks"), "edited/book.epub");
+    writeFileSync(full, "changed-book-bytes");
+    const later = new Date(Date.now() + 10_000);
+    utimesSync(full, later, later);
+    const stale = await app.post(editPage, [["listing", hidden(preview.html, "listing")]]);
+    expect(stale.status).toBe(409);
+    expect(await stale.text()).toContain("Check the list and confirm again.");
+    expect(app.listed(editId)).toEqual(["edited/book.epub"]);
   });
 });

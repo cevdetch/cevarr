@@ -25,8 +25,7 @@ import type { DownloadFile } from "./collect";
 import { downloadCover } from "./cover";
 import { chooseEbook, EBOOK_EXTENSIONS } from "./ebook";
 import type { ChosenFile } from "./ebook";
-import { assertNoForeignBook, placedApart } from "./folder";
-import { bookPaths } from "./layout";
+import { assertNoForeignBook, bookFilePaths } from "./folder";
 import { readAtMost } from "./limits";
 import { bookOpf } from "./opf";
 import {
@@ -293,19 +292,14 @@ async function planBook(
   const { item, module, sourcePath, rootFolder, mode } = input;
   const files = await collectFiles(sourcePath);
   const chosen = await chosenFiles(deps, input, files);
-  const format = books.findFormat(item.id);
-  const book = format === null ? null : books.findBook(format.bookId);
-  const usual = bookPaths(
-    item.title,
-    factsOf(books, item.id),
-    chosen.map(({ file }) => file.extension),
-  );
-  const names = placedApart(db, usual, {
-    itemId: item.id,
+  const names = bookFilePaths(db, books, {
+    item,
     root: rootFolder,
-    title: item.title,
-    year: book?.firstPublished ?? item.year,
+    extensions: chosen.map(({ file }) => file.extension),
   });
+  if (names === null) {
+    throw new Error(`Item ${String(item.id)} is not a book`);
+  }
   const placements = chosen.map(({ file, quality }, index): Placement => {
     const relativePath = names[index] ?? "";
     return {

@@ -1,8 +1,12 @@
 import type { Database } from "bun:sqlite";
+import { lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { allImportedFiles, isInPlaceFile } from "../downloads/imported-files";
+import { importedFileIndex, isInPlaceFile } from "../downloads/imported-files";
+import type { ImportedFileIndex } from "../downloads/imported-files";
 import { createDownloadRepository } from "../downloads/repository";
 import { isAudioName } from "../import/audio/collect";
+import { AUDIOBOOK_EXTENSIONS } from "../import/books/audiobook";
+import { EBOOK_EXTENSIONS } from "../import/books/ebook";
 import { createMediaFilesRepository } from "../import/repository";
 import type { MediaFileRow } from "../import/types";
 import { isLibraryModule, LIBRARY_MODULES, libraryFor } from "../libraries";
@@ -76,11 +80,26 @@ const IN_PLACE = "It is the download file itself and cannot be renamed.";
 
 /** Whether this kind of library supports renaming its existing files. */
 export function isRenameableMedia(media: LibraryDefinition["media"]): boolean {
-  return media === "video" || media === "audio";
+  return media === "video" || media === "audio" || media === "text" || media === "speech";
+}
+
+function isBookFile(name: string): boolean {
+  const extension = path.extname(name).slice(1).toLowerCase();
+  return EBOOK_EXTENSIONS.has(extension) || AUDIOBOOK_EXTENSIONS.has(extension);
 }
 
 function mediaMatcher(media: LibraryDefinition["media"]): (name: string) => boolean {
-  return media === "audio" ? isAudioName : VIDEOS.isWanted;
+  if (media === "audio") {
+    return isAudioName;
+  }
+  return media === "text" || media === "speech" ? isBookFile : VIDEOS.isWanted;
+}
+
+function unlinkedReasonOf(media: LibraryDefinition["media"]): string | null {
+  if (media === "video") {
+    return NO_EPISODE;
+  }
+  return media === "audio" ? NO_TRACK : null;
 }
 
 /** Whether a file has its name but for the number an import adds when that name is taken. */
@@ -124,7 +143,7 @@ interface Subject {
   readonly media: LibraryDefinition["media"];
   /** Its listed files, but for those whose episode or track is not known: they follow the others. */
   readonly named: readonly string[];
-  readonly importedSources: readonly string[];
+  readonly imported: ImportedFileIndex;
 }
 
 /** What is below a root folder, as the plan is made. */
@@ -177,8 +196,54 @@ function companionCollision(
   return state.takenOnDisk ? `${path.basename(to)} is there already.` : null;
 }
 
+function areIdenticalFiles(left: string, right: string): boolean {
+  const leftStat = lstatSync(left, { throwIfNoEntry: false });
+  const rightStat = lstatSync(right, { throwIfNoEntry: false });
+  if (leftStat?.isFile() !== true || rightStat?.isFile() !== true || leftStat.size !== rightStat.size) {
+    return false;
+  }
+  return leftStat.size === 0 || readFileSync(left).equals(readFileSync(right));
+}
+
+function planCompanionMove(
+  file: string,
+  state: {
+    readonly to: string;
+    readonly isWholeTitle: boolean;
+    readonly imported: ImportedFileIndex;
+    readonly listed: ReturnType<typeof createMediaFilesRepository>;
+    readonly taken: ReadonlySet<string>;
+    readonly restByTarget: ReadonlyMap<string, string>;
+  },
+): "skip" | "move" {
+  const { to, isWholeTitle, imported, listed, taken, restByTarget } = state;
+  if (isWholeTitle && isInPlaceFile(imported, file)) {
+    throw new MoveRefusedError(IN_PLACE);
+  }
+  const takenOnDisk = isThere(to);
+  const takenInDb = listed.findMediaFileByPath(to) !== null;
+  const firstCompanion = restByTarget.get(to);
+  if (
+    isWholeTitle &&
+    !takenOnDisk &&
+    !takenInDb &&
+    firstCompanion !== undefined &&
+    areIdenticalFiles(firstCompanion, file)
+  ) {
+    return "skip";
+  }
+  const collision = companionCollision(to, { takenByMove: taken.has(to), takenOnDisk, takenInDb });
+  if (collision !== null) {
+    if (isWholeTitle) {
+      throw new MoveRefusedError(collision);
+    }
+    return "skip";
+  }
+  return "move";
+}
+
 /** Takes along what else lies in the folder of a title, such as its poster or cover, when all its files leave it. */
-function addRest({ db, item, media, named, importedSources }: Subject, draft: Draft): void {
+function addRest({ db, item, media, named, imported }: Subject, draft: Draft): void {
   const { root, moves, folders } = draft;
   const isOwn = ownFolders(db, item);
   const isWholeTitle = media !== "video";
@@ -198,27 +263,18 @@ function addRest({ db, item, media, named, importedSources }: Subject, draft: Dr
     }
     const tree = readTree(folder);
     const taken = new Set(moves.values());
+    const restByTarget = new Map<string, string>();
     for (const file of tree.files.filter((found) => !moves.has(found))) {
       const to = placeOfRest(file, places);
       if (to === null) {
         continue;
       }
-      if (isWholeTitle && isInPlaceFile(importedSources, file)) {
-        throw new MoveRefusedError(IN_PLACE);
-      }
-      const collision = companionCollision(to, {
-        takenByMove: taken.has(to),
-        takenOnDisk: isThere(to),
-        takenInDb: listed.findMediaFileByPath(to) !== null,
-      });
-      if (collision !== null) {
-        if (isWholeTitle) {
-          throw new MoveRefusedError(collision);
-        }
+      if (planCompanionMove(file, { to, isWholeTitle, imported, listed, taken, restByTarget }) === "skip") {
         continue;
       }
       moves.set(file, to);
       taken.add(to);
+      restByTarget.set(to, file);
     }
     for (const inside of tree.folders) {
       folders.add(inside);
@@ -253,7 +309,7 @@ interface Wish {
 function wishesOf(
   db: Database,
   rows: readonly MediaFileRow[],
-  { nameOf, importedSources }: { readonly nameOf: FileNamer; readonly importedSources: readonly string[] },
+  { nameOf, imported }: { readonly nameOf: FileNamer; readonly imported: ImportedFileIndex },
 ): { readonly wishes: readonly Wish[]; readonly reasons: Map<string, string> } {
   const roots = rootsOf(db, LIBRARY_MODULES);
   const reasons = new Map<string, string>();
@@ -265,7 +321,7 @@ function wishesOf(
       reasons.set(row.path, "It is not below a root folder.");
     } else if (!isThere(row.path)) {
       reasons.set(row.path, "It is not on disk. Check that its disk is mounted.");
-    } else if (isInPlaceFile(importedSources, row.path)) {
+    } else if (isInPlaceFile(imported, row.path)) {
       reasons.set(row.path, IN_PLACE);
     } else if ("reason" in named) {
       reasons.set(row.path, named.reason);
@@ -307,13 +363,19 @@ function keptList(reasons: ReadonlyMap<string, string>, moved: ReadonlySet<strin
   return [...reasons].filter(([file]) => !moved.has(file)).map(([file, reason]) => ({ path: file, reason }));
 }
 
-function planFiles(db: Database, input: NamerInput, rows: readonly MediaFileRow[]): RenamePlan {
+function planFiles(
+  db: Database,
+  {
+    input,
+    rows,
+    imported,
+  }: { readonly input: NamerInput; readonly rows: readonly MediaFileRow[]; readonly imported: ImportedFileIndex },
+): RenamePlan {
   const { item, module } = input;
   const { media } = libraryFor(module);
-  const unlinkedReason = media === "video" ? NO_EPISODE : NO_TRACK;
+  const unlinkedReason = unlinkedReasonOf(media);
   const isWholeTitle = media !== "video";
-  const importedSources = allImportedFiles(db);
-  const { wishes, reasons } = wishesOf(db, rows, { nameOf: renameNamer(db, input), importedSources });
+  const { wishes, reasons } = wishesOf(db, rows, { nameOf: renameNamer(db, input, rows), imported });
   const drafts = [...draftsOf(db, wishes, { reasons, isMediaFile: mediaMatcher(media) })];
   const hasStopReason = [...reasons.values()].some((reason) => reason !== unlinkedReason);
   if (isWholeTitle && hasStopReason) {
@@ -323,7 +385,7 @@ function planFiles(db: Database, input: NamerInput, rows: readonly MediaFileRow[
   const parts: RenamePart[] = [];
   for (const draft of drafts) {
     try {
-      parts.push(finished({ db, item, media, named, importedSources }, draft));
+      parts.push(finished({ db, item, media, named, imported }, draft));
     } catch (error) {
       if (!(error instanceof MoveRefusedError)) {
         throw error;
@@ -341,14 +403,21 @@ function planFiles(db: Database, input: NamerInput, rows: readonly MediaFileRow[
 }
 
 /** What renaming a title would do. Changes nothing. */
-export function planRename(db: Database, item: ItemRow, template: string | null): RenamePlan {
+export function planRename(
+  db: Database,
+  {
+    item,
+    template,
+    imported,
+  }: { readonly item: ItemRow; readonly template: string | null; readonly imported?: ImportedFileIndex },
+): RenamePlan {
   const { module } = item;
   const rows = createMediaFilesRepository(db).findMediaFilesByItem(item.id);
   if (!isLibraryModule(module) || !isRenameableMedia(libraryFor(module).media) || rows.length === 0) {
     return { item, parts: [], kept: [] };
   }
   try {
-    return planFiles(db, { item, module, template }, rows);
+    return planFiles(db, { input: { item, module, template }, rows, imported: imported ?? importedFileIndex(db) });
   } catch (error) {
     if (!(error instanceof Error && "code" in error)) {
       throw error;

@@ -23,6 +23,17 @@ const OTHER_FILESYSTEM =
 const SEASON_FOLDER = /^(?:(?:season|series|staffel|saison|s)[ ._-]*\d+|specials)$/iu;
 /** "CD1", "Disc 2 - Live" */
 export const DISC_FOLDER = /^(?:cd|dis[ck])[\s._-]*\d{1,2}(?![\p{L}\p{N}])/iu;
+const BOOK_DISC_FOLDER = /^(?:cd|dis[ck]|part|pt)[\s._-]*\d{1,3}(?![\p{L}\p{N}])|^\d{1,3}$/iu;
+
+function partFolder(media: LibraryDefinition["media"]): RegExp | null {
+  if (media === "audio") {
+    return DISC_FOLDER;
+  }
+  if (media === "speech") {
+    return BOOK_DISC_FOLDER;
+  }
+  return media === "video" ? SEASON_FOLDER : null;
+}
 
 /** The folder of a title that holds this file; null when it lies in the root folder itself. */
 export function titleFolder(root: string, file: string, media: LibraryDefinition["media"]): string | null {
@@ -31,8 +42,8 @@ export function titleFolder(root: string, file: string, media: LibraryDefinition
     return null;
   }
   const parent = path.dirname(folder);
-  const part = media === "audio" ? DISC_FOLDER : SEASON_FOLDER;
-  return part.test(path.basename(folder)) && isBelow(root, parent) ? parent : folder;
+  const part = partFolder(media);
+  return part !== null && part.test(path.basename(folder)) && isBelow(root, parent) ? parent : folder;
 }
 
 /** The folder of a series that holds this video; null when it lies in the root folder itself. */

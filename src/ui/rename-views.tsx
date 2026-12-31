@@ -1,5 +1,5 @@
 import path from "node:path";
-import { libraryFor } from "../core/libraries";
+import { isLibraryModule, libraryFor } from "../core/libraries";
 import type { LibraryModule } from "../core/libraries";
 import type { MovedFile } from "../core/library/move-files";
 import type { RenamePlan } from "../core/library/rename";
@@ -7,8 +7,14 @@ import { itemCount } from "./bulk-views";
 import { asString, countOf, escapeHtml, UNDO_NOTE } from "./html";
 import { librarySectionHead } from "./library-views";
 
+export interface CountLabel {
+  readonly noun: string;
+  readonly pluralNoun: string;
+}
+
 interface RenamePage {
   readonly module: LibraryModule;
+  readonly countLabel?: CountLabel | undefined;
   /** Whether the page is about a selection rather than the one title it is named after. */
   readonly several: boolean;
   /** The titles whose files get other names. */
@@ -82,23 +88,41 @@ function keptFiles(plans: readonly RenamePlan[]): string {
       );
 }
 
+function folderWarning(plans: readonly RenamePlan[]): string | null {
+  const kinds = new Set(
+    plans.flatMap(({ item }) => (isLibraryModule(item.module) ? [libraryFor(item.module).media] : [])),
+  );
+  if (kinds.has("audio")) {
+    return "Renaming an album folder changes its path, so music players may lose play counts or your place in it. In-place downloads stay as they are.";
+  }
+  if (kinds.has("speech") && kinds.has("text")) {
+    return "Renaming a book or audiobook folder changes its path, so players and readers may lose your place or play counts. In-place downloads stay as they are.";
+  }
+  if (kinds.has("speech")) {
+    return "Renaming an audiobook folder changes its path, so players may lose your place in the book or play counts. In-place downloads stay as they are.";
+  }
+  return kinds.has("text")
+    ? "Renaming a book folder changes its path, so readers may lose your place in the book. In-place downloads stay as they are."
+    : null;
+}
+
+function groupCount(module: LibraryModule, countLabel: CountLabel | undefined, count: number): string {
+  return countLabel === undefined ? itemCount(module, count) : countOf(count, countLabel.noun, countLabel.pluralNoun);
+}
+
 function confirmForm(options: RenamePage, count: string): string {
-  const { module, several, plans, later, listing, action, backHref } = options;
+  const { module, countLabel, several, plans, later, listing, action, backHref } = options;
+  const warning = folderWarning(plans);
   return asString(
     <form method="post" action={action} class="form form--wide">
       <p class="form__hint">
         These are the names an import would give the files today. They are renamed, not copied, so downloads that are
         still seeding are not touched. {UNDO_NOTE}
       </p>
-      {libraryFor(module).media === "audio" ? (
-        <p class="form__hint">
-          Renaming an album folder changes its path, so music players may lose play counts or your place in it. In-place
-          downloads stay as they are.
-        </p>
-      ) : undefined}
+      {warning === null ? undefined : <p class="form__hint">{warning}</p>}
       {later === 0 ? undefined : (
         <p class="form__hint">
-          {itemCount(module, later)} more {later === 1 ? "has" : "have"} files to rename. Only the first{" "}
+          {groupCount(module, countLabel, later)} more {later === 1 ? "has" : "have"} files to rename. Only the first{" "}
           {String(plans.length)} are done at once, so come back here for the rest.
         </p>
       )}
@@ -123,14 +147,14 @@ function confirmForm(options: RenamePage, count: string): string {
 
 /** Shows the names files would get, and asks before giving them. */
 export function renamePage(options: RenamePage): string {
-  const { module, several, plans, kept, backHref, notice } = options;
+  const { module, countLabel, several, plans, kept, backHref, notice } = options;
   const count = countOf(fileCount(plans), "file");
   return asString(
     <>
       <article class="card">
         {librarySectionHead(
           "New names",
-          several && plans.length > 0 ? `${count} of ${itemCount(module, plans.length)}` : count,
+          several && plans.length > 0 ? `${count} of ${groupCount(module, countLabel, plans.length)}` : count,
           { repeatsPageTitle: true },
         )}
         {notice === null ? undefined : (
