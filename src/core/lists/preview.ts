@@ -1,0 +1,170 @@
+import type { Database } from "bun:sqlite";
+import { libraryFor } from "../libraries";
+import { elsewhereReason, itemElsewhere } from "../library/elsewhere";
+import { createLibraryRepository } from "../library/repository";
+import { posterHref } from "../metadata/posters";
+import { TmdbError } from "../metadata/types";
+import type { MetadataProvider, TmdbListEntry, TmdbListResult } from "../metadata/types";
+import type { SettingsService } from "../settings";
+import { createImportListRepository } from "./repository";
+import type { ImportListRow, ListPreview, ListPreviewCounts, ListPreviewEntry } from "./types";
+
+export type PreviewOutcome =
+  | { readonly ok: true; readonly preview: ListPreview }
+  | { readonly ok: false; readonly reason: string };
+
+export function supportsTmdbLists(module: ImportListRow["module"]): boolean {
+  const { itemType } = libraryFor(module);
+  return itemType === "movie" || itemType === "series";
+}
+
+function classifyEntry(
+  library: ReturnType<typeof createLibraryRepository>,
+  list: ImportListRow,
+  entry: TmdbListEntry,
+): ListPreviewEntry {
+  const { itemType } = libraryFor(list.module);
+  const picture = posterHref(entry.posterPath ?? "", "w92");
+  if (entry.type !== itemType) {
+    const kindWord = entry.type === "series" ? "a series" : "a movie";
+    return {
+      id: entry.id,
+      title: entry.title,
+      year: entry.year,
+      picture,
+      type: entry.type,
+      state: "wrong_type",
+      note:
+        entry.type === "other"
+          ? "Not a movie or series."
+          : `This is ${kindWord}, not a ${libraryFor(list.module).noun}.`,
+    };
+  }
+  const existing = library.findItemByProvider("tmdb", entry.id, itemType);
+  if (existing?.module === list.module) {
+    return {
+      id: entry.id,
+      title: entry.title,
+      year: entry.year,
+      picture,
+      type: entry.type,
+      state: "in_library",
+      note: `Already in ${libraryFor(list.module).longLabel}.`,
+    };
+  }
+  const elsewhere = itemElsewhere(library, list.module, entry.id);
+  if (elsewhere !== null) {
+    return {
+      id: entry.id,
+      title: entry.title,
+      year: entry.year,
+      picture,
+      type: entry.type,
+      state: "elsewhere",
+      note: elsewhereReason(elsewhere, itemType === "movie" ? "movie" : "series").replaceAll('"', ""),
+    };
+  }
+  return {
+    id: entry.id,
+    title: entry.title,
+    year: entry.year,
+    picture,
+    type: entry.type,
+    state: "add",
+    note: `Would be added to ${libraryFor(list.module).longLabel}.`,
+  };
+}
+
+function summarize(entries: readonly ListPreviewEntry[]): ListPreviewCounts {
+  let add = 0;
+  let inLibrary = 0;
+  let elsewhere = 0;
+  let wrongType = 0;
+  for (const entry of entries) {
+    switch (entry.state) {
+      case "add": {
+        add += 1;
+        break;
+      }
+      case "in_library": {
+        inLibrary += 1;
+        break;
+      }
+      case "elsewhere": {
+        elsewhere += 1;
+        break;
+      }
+      case "wrong_type": {
+        wrongType += 1;
+        break;
+      }
+      default: {
+        break;
+      }
+    }
+  }
+  return { add, inLibrary, elsewhere, wrongType };
+}
+
+function readableError(error: unknown): string {
+  if (error instanceof TmdbError) {
+    if (error.isInvalidKey) {
+      return "TMDB refused the API key. Check Settings → Metadata.";
+    }
+    if (error.status === 404) {
+      return "That TMDB list or collection was not found (or is private).";
+    }
+    return `TMDB could not be read (${String(error.status)}). Nothing was changed.`;
+  }
+  return "TMDB could not be reached. Nothing was changed.";
+}
+
+async function fetchRemoteList(metadata: MetadataProvider, list: ImportListRow): Promise<TmdbListResult> {
+  if (list.source === "tmdb_collection") {
+    const result = await metadata.getCollection(list.externalId);
+    return result;
+  }
+  const result = await metadata.getList(list.externalId);
+  return result;
+}
+
+/** Reads a TMDB list or collection live, classifies each entry, and saves preview IDs without adding anything. */
+export async function previewImportList(options: {
+  readonly db: Database;
+  readonly settings: SettingsService;
+  readonly metadata: MetadataProvider;
+  readonly list: ImportListRow;
+}): Promise<PreviewOutcome> {
+  const { db, settings, metadata, list } = options;
+  if (!supportsTmdbLists(list.module)) {
+    return { ok: false, reason: "TMDB lists only support movie and series libraries." };
+  }
+  if ((settings.getSecret("metadata.tmdbApiKey") ?? "") === "") {
+    return { ok: false, reason: "Add a TMDB API key under Settings → Metadata first." };
+  }
+  let remote: TmdbListResult;
+  try {
+    remote = await fetchRemoteList(metadata, list);
+  } catch (error) {
+    return { ok: false, reason: readableError(error) };
+  }
+  if (remote.entries.length === 0) {
+    return { ok: false, reason: "That list is empty. Nothing was changed." };
+  }
+  const library = createLibraryRepository(db);
+  const entries = remote.entries.map((entry) => classifyEntry(library, list, entry));
+  const counts = summarize(entries);
+  const addIds = entries.filter((entry) => entry.state === "add").map((entry) => entry.id);
+  const now = new Date().toISOString();
+  createImportListRepository(db).savePreview(list.id, addIds, now);
+  return {
+    ok: true,
+    preview: {
+      list: { ...list, previewedIds: addIds, previewedAt: now },
+      remoteName: remote.name,
+      entries,
+      counts,
+      truncated: remote.truncated,
+    },
+  };
+}

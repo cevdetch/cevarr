@@ -73,6 +73,8 @@ export function tmdb(isDown = (): boolean => false): MetadataProvider {
     getMovieExternalIds: async () => unasked(),
     getSeriesExternalIds: async () => unasked(),
     findById: async () => unasked(),
+    getList: async () => unasked(),
+    getCollection: async () => unasked(),
   };
 }
 
