@@ -4,13 +4,21 @@ import type { LibraryModule } from "../../core/libraries";
 import { createLibraryRepository } from "../../core/library/repository";
 import { supportsTmdbLists } from "../../core/lists/preview";
 import { createImportListRepository } from "../../core/lists/repository";
-import { LIST_SOURCE_LABELS } from "../../core/lists/types";
-import type { ImportListRow, ListPreview, ListPreviewEntry, ListPreviewState } from "../../core/lists/types";
+import { hasTraktClientId } from "../../core/lists/trakt";
+import { isTraktSource, LIST_SOURCE_LABELS } from "../../core/lists/types";
+import type {
+  ImportListRow,
+  ListPreview,
+  ListPreviewEntry,
+  ListPreviewState,
+  ListSource,
+} from "../../core/lists/types";
 import type { ModuleManifest } from "../../core/modules";
 import { createReleasesRepository } from "../../core/releases/repository";
 import type { SettingsService } from "../../core/settings";
 import { asString, badge, emptyState, escapeHtml, formatDateTime } from "../html";
 import { pictured, pictureShape } from "../poster";
+import { traktSettingsCard } from "./trakt-settings";
 
 const PREVIEW_BADGES: Readonly<Record<ListPreviewState, readonly [status: string, words: string]>> = {
   add: ["wanted", "Would add"],
@@ -131,15 +139,85 @@ function listCheckboxes(options: { readonly existing?: ImportListRow; readonly p
   );
 }
 
+function availableSources(settings: SettingsService, existing?: ImportListRow): readonly ListSource[] {
+  const sources: ListSource[] = ["tmdb_list", "tmdb_collection"];
+  if (hasTraktClientId(settings)) {
+    sources.push("trakt_list", "trakt_watchlist");
+  } else if (existing !== undefined && isTraktSource(existing.source)) {
+    sources.push(existing.source);
+  }
+  return sources;
+}
+
+function sourceSubtitle(list: ImportListRow): string {
+  const label = LIST_SOURCE_LABELS[list.source];
+  return isTraktSource(list.source) ? `${label} · ${list.externalId}` : `${label} #${list.externalId}`;
+}
+
+function listSourceFields(options: {
+  readonly sources: readonly ListSource[];
+  readonly source: ListSource;
+  readonly existing?: ImportListRow;
+  readonly prefix: string;
+}): string {
+  const { sources, source, existing, prefix } = options;
+  const offersTrakt = sources.some((value) => isTraktSource(value));
+  return asString(
+    <>
+      <div class="form__field">
+        <label class="form__label" for={`${prefix}-source`}>
+          Source
+        </label>
+        <select id={`${prefix}-source`} name="source" class="form__control">
+          {sources.map((value) =>
+            asString(
+              <option value={value} selected={source === value ? true : undefined}>
+                {LIST_SOURCE_LABELS[value]}
+              </option>,
+            ),
+          )}
+        </select>
+      </div>
+      <div class="form__field">
+        <label class="form__label" for={`${prefix}-external-id`}>
+          {offersTrakt ? "List, collection, or watchlist ID or URL" : "List or collection ID or URL"}
+        </label>
+        <input
+          id={`${prefix}-external-id`}
+          name="externalId"
+          type="text"
+          class="form__control"
+          value={escapeHtml(existing?.externalId ?? "")}
+          placeholder={
+            offersTrakt
+              ? "12345, username, or https://trakt.tv/users/alice/lists/sci-fi"
+              : "12345 or https://www.themoviedb.org/list/12345"
+          }
+          autocomplete="off"
+          aria-describedby={`${prefix}-external-id-hint`}
+          required
+        />
+        <p class="form__hint" id={`${prefix}-external-id-hint`}>
+          {offersTrakt
+            ? "Public TMDB list/collection ID or URL, or public Trakt list URL/ID/username. Collections hold movies only."
+            : "Public TMDB list or collection number, or its themoviedb.org URL. Collections hold movies only."}
+        </p>
+      </div>
+    </>,
+  );
+}
+
 function listForm(options: {
   readonly action: string;
   readonly submitLabel: string;
   readonly choices: ListFormChoices;
+  readonly settings: SettingsService;
   readonly existing?: ImportListRow;
   readonly prefix: string;
 }): string {
-  const { action, submitLabel, choices, existing, prefix } = options;
+  const { action, submitLabel, choices, settings, existing, prefix } = options;
   const source = existing?.source ?? "tmdb_list";
+  const sources = availableSources(settings, existing);
   return asString(
     <form method="post" action={action} class="form mt-4">
       <div class="form__field">
@@ -157,39 +235,7 @@ function listForm(options: {
           required
         />
       </div>
-      <div class="form__field">
-        <label class="form__label" for={`${prefix}-source`}>
-          Source
-        </label>
-        <select id={`${prefix}-source`} name="source" class="form__control">
-          {(["tmdb_list", "tmdb_collection"] as const).map((value) =>
-            asString(
-              <option value={value} selected={source === value ? true : undefined}>
-                {LIST_SOURCE_LABELS[value]}
-              </option>,
-            ),
-          )}
-        </select>
-      </div>
-      <div class="form__field">
-        <label class="form__label" for={`${prefix}-external-id`}>
-          List or collection ID or URL
-        </label>
-        <input
-          id={`${prefix}-external-id`}
-          name="externalId"
-          type="text"
-          class="form__control"
-          value={escapeHtml(existing?.externalId ?? "")}
-          placeholder="12345 or https://www.themoviedb.org/list/12345"
-          autocomplete="off"
-          aria-describedby={`${prefix}-external-id-hint`}
-          required
-        />
-        <p class="form__hint" id={`${prefix}-external-id-hint`}>
-          Public TMDB list or collection number, or its themoviedb.org URL. Collections hold movies only.
-        </p>
-      </div>
+      {listSourceFields({ sources, source, existing, prefix })}
       {listSelectFields({ choices, existing, prefix })}
       {listCheckboxes({ existing, prefix })}
       <div class="form__actions mt-4">
@@ -220,7 +266,7 @@ function listRow(list: ImportListRow, choices: ListFormChoices, timezone: string
     <tr>
       <td data-label="List" class="table__break">
         <strong>{escapeHtml(list.name)}</strong>
-        <span class="table__sub">{escapeHtml(`${LIST_SOURCE_LABELS[list.source]} #${list.externalId}`)}</span>
+        <span class="table__sub">{escapeHtml(sourceSubtitle(list))}</span>
       </td>
       <td data-label="Library" class="table__break">
         {libraryFor(list.module).longLabel}
@@ -274,7 +320,7 @@ function listRow(list: ImportListRow, choices: ListFormChoices, timezone: string
   );
 }
 
-/** Settings -> Lists section: preview-only TMDB lists and collections in Step 1. */
+/** Settings -> Lists section: TMDB lists/collections and optional public Trakt lists/watchlists. */
 export function listSettings(options: {
   readonly db: Database;
   readonly settings: SettingsService;
@@ -285,26 +331,33 @@ export function listSettings(options: {
   const choices = listFormChoices(db, modules);
   const lists = createImportListRepository(db).listAll();
   const hasTmdbKey = (settings.getSecret("metadata.tmdbApiKey") ?? "") !== "";
-  return asString(
+  const missingTraktForSaved = !hasTraktClientId(settings) && lists.some((list) => isTraktSource(list.source));
+  const listsCard = asString(
     <article class="card">
       <div class="section-head">
         <h2 class="card__title">Lists</h2>
       </div>
       <p>
-        Follow public TMDB lists or collections for movie and series libraries. Preview what a list would add before
-        switching it on. Enabled lists sync once a day (first run adds only previewed titles; later runs add at most 20
-        new titles per day).
+        Follow public TMDB lists or collections (and public Trakt lists or watchlists when a Client ID is set below) for
+        movie and series libraries. Preview what a list would add before switching it on. Enabled lists sync once a day
+        (first run adds only previewed titles; later runs add at most 20 new titles per day).
       </p>
       {hasTmdbKey ? undefined : (
         <p class="form__error mt-4" role="alert">
-          Add a TMDB API key in <a href="/settings?section=metadata">Settings → Metadata</a> before previewing a list.
+          Add a TMDB API key in <a href="/settings?section=metadata">Settings → Metadata</a> before previewing a TMDB
+          list.
         </p>
       )}
+      {missingTraktForSaved ? (
+        <p class="form__error mt-4" role="alert">
+          Add a Trakt Client ID below before previewing or syncing saved Trakt lists.
+        </p>
+      ) : undefined}
       {lists.length === 0 ? (
         <div class="mt-4">
           {emptyState({
             title: "No lists yet",
-            description: "Add a public TMDB list or collection below to preview its titles.",
+            description: "Add a public list or collection below to preview its titles.",
           })}
         </div>
       ) : (
@@ -323,19 +376,24 @@ export function listSettings(options: {
         </div>
       )}
       {choices.modules.length === 0 ? (
-        <p class="text-muted mt-4">Enable a movie or series module to add TMDB lists.</p>
+        <p class="text-muted mt-4">Enable a movie or series module to add lists.</p>
       ) : (
         <details class="settings-add mt-4" open={lists.length === 0 ? true : undefined}>
           <summary class="button settings-add__toggle">Add a list</summary>
-          {listForm({ action: "/settings/lists", submitLabel: "Save list", choices, prefix: "list-new" })}
+          {listForm({ action: "/settings/lists", submitLabel: "Save list", choices, settings, prefix: "list-new" })}
         </details>
       )}
     </article>,
   );
+  return `${listsCard}${traktSettingsCard(settings)}`;
 }
 
-export function listEditPage(options: { readonly list: ImportListRow; readonly choices: ListFormChoices }): string {
-  const { list, choices } = options;
+export function listEditPage(options: {
+  readonly list: ImportListRow;
+  readonly choices: ListFormChoices;
+  readonly settings: SettingsService;
+}): string {
+  const { list, choices, settings } = options;
   return asString(
     <article class="card">
       <div class="section-head">
@@ -348,6 +406,7 @@ export function listEditPage(options: { readonly list: ImportListRow; readonly c
         action: `/settings/lists/${String(list.id)}`,
         submitLabel: "Save changes",
         choices,
+        settings,
         existing: list,
         prefix: `list-${String(list.id)}`,
       })}
@@ -390,7 +449,7 @@ export function listPreviewPage(preview: ListPreview): string {
       </div>
       <p>
         {escapeHtml(
-          `${LIST_SOURCE_LABELS[list.source]} #${list.externalId} for ${libraryLabel}. Preview only — no titles were added and no searches were started.`,
+          `${sourceSubtitle(list)} for ${libraryLabel}. Preview only — no titles were added and no searches were started.`,
         )}
       </p>
       <p class="text-muted mt-4">

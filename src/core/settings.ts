@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { TRAKT_CLIENT_ID_KEY } from "./lists/trakt";
 
 export interface SettingDefinition {
   readonly key: string;
@@ -27,6 +28,7 @@ export const APP_SETTINGS: readonly SettingDefinition[] = [
   { key: "downloads.stalledHours", default: "24" },
   { key: "downloads.preferredProtocol", default: "usenet" },
   { key: "requests.openLimit", default: "10" },
+  { key: TRAKT_CLIENT_ID_KEY, default: "", secret: true },
   { key: "indexers.maxConcurrentSearches", default: "3" },
   // Jackett gives FlareSolverr 55 seconds for a challenge.
   { key: "indexers.searchTimeoutMs", default: "70000" },

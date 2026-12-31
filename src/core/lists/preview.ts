@@ -8,6 +8,9 @@ import type { MetadataProvider, TmdbListEntry, TmdbListResult } from "../metadat
 import type { SettingsService } from "../settings";
 import { isListExcluded } from "./exclusions";
 import { createImportListRepository } from "./repository";
+import { fetchTraktList, hasTraktClientId, TRAKT_CLIENT_ID_KEY, TraktError } from "./trakt";
+import type { TraktFetch } from "./trakt";
+import { isTraktSource } from "./types";
 import type { ImportListRow, ListPreview, ListPreviewCounts, ListPreviewEntry } from "./types";
 
 export type PreviewOutcome =
@@ -125,7 +128,19 @@ function summarize(entries: readonly ListPreviewEntry[]): ListPreviewCounts {
   return { add, inLibrary, elsewhere, wrongType, excluded };
 }
 
-export function readableTmdbListError(error: unknown): string {
+export function readableListError(error: unknown): string {
+  if (error instanceof TraktError) {
+    if (error.isInvalidKey) {
+      return "Trakt rejected the Client ID. Check Settings → Lists.";
+    }
+    if (error.status === 401) {
+      return "That Trakt list or watchlist is private. Cevarr can only read public Trakt lists.";
+    }
+    if (error.status === 404) {
+      return "That Trakt list or watchlist was not found (or is private).";
+    }
+    return `Trakt could not be read (${String(error.status)}). Nothing was changed.`;
+  }
   if (error instanceof TmdbError) {
     if (error.isInvalidKey) {
       return "TMDB refused the API key. Check Settings → Metadata.";
@@ -135,10 +150,37 @@ export function readableTmdbListError(error: unknown): string {
     }
     return `TMDB could not be read (${String(error.status)}). Nothing was changed.`;
   }
-  return "TMDB could not be reached. Nothing was changed.";
+  return "The list source could not be reached. Nothing was changed.";
 }
 
-export async function fetchRemoteList(metadata: MetadataProvider, list: ImportListRow): Promise<TmdbListResult> {
+export function missingSourceKeyReason(settings: SettingsService, list: ImportListRow): string | null {
+  if (isTraktSource(list.source)) {
+    return hasTraktClientId(settings) ? null : "Add a Trakt Client ID under Settings → Lists first.";
+  }
+  return (settings.getSecret("metadata.tmdbApiKey") ?? "") === ""
+    ? "Add a TMDB API key under Settings → Metadata first."
+    : null;
+}
+
+export async function fetchRemoteList(options: {
+  readonly settings: SettingsService;
+  readonly metadata: MetadataProvider;
+  readonly list: ImportListRow;
+  readonly traktFetch?: TraktFetch;
+}): Promise<TmdbListResult> {
+  const { settings, metadata, list, traktFetch } = options;
+  if (isTraktSource(list.source)) {
+    const clientId = settings.getSecret(TRAKT_CLIENT_ID_KEY) ?? "";
+    const { itemType } = libraryFor(list.module);
+    const result = await fetchTraktList({
+      clientId,
+      source: list.source,
+      externalId: list.externalId,
+      itemType: itemType === "movie" ? "movie" : "series",
+      fetch: traktFetch,
+    });
+    return result;
+  }
   if (list.source === "tmdb_collection") {
     const result = await metadata.getCollection(list.externalId);
     return result;
@@ -147,25 +189,27 @@ export async function fetchRemoteList(metadata: MetadataProvider, list: ImportLi
   return result;
 }
 
-/** Reads a TMDB list or collection live, classifies each entry, and saves preview IDs without adding anything. */
+/** Reads a configured list live, classifies each entry, and saves preview IDs without adding anything. */
 export async function previewImportList(options: {
   readonly db: Database;
   readonly settings: SettingsService;
   readonly metadata: MetadataProvider;
   readonly list: ImportListRow;
+  readonly traktFetch?: TraktFetch;
 }): Promise<PreviewOutcome> {
-  const { db, settings, metadata, list } = options;
+  const { db, settings, metadata, list, traktFetch } = options;
   if (!supportsTmdbLists(list.module)) {
-    return { ok: false, reason: "TMDB lists only support movie and series libraries." };
+    return { ok: false, reason: "Lists only support movie and series libraries." };
   }
-  if ((settings.getSecret("metadata.tmdbApiKey") ?? "") === "") {
-    return { ok: false, reason: "Add a TMDB API key under Settings → Metadata first." };
+  const missingKey = missingSourceKeyReason(settings, list);
+  if (missingKey !== null) {
+    return { ok: false, reason: missingKey };
   }
   let remote: TmdbListResult;
   try {
-    remote = await fetchRemoteList(metadata, list);
+    remote = await fetchRemoteList({ settings, metadata, list, traktFetch });
   } catch (error) {
-    return { ok: false, reason: readableTmdbListError(error) };
+    return { ok: false, reason: readableListError(error) };
   }
   if (remote.entries.length === 0) {
     return { ok: false, reason: "That list is empty. Nothing was changed." };

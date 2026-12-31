@@ -1,12 +1,18 @@
 import type { LibraryModule } from "../libraries";
 
-/** Supported remote list sources (Step 1: public TMDB lists and collections). */
-export type ListSource = "tmdb_list" | "tmdb_collection";
+/** Supported remote list sources (public TMDB lists/collections and Trakt lists/watchlists). */
+export type ListSource = "tmdb_list" | "tmdb_collection" | "trakt_list" | "trakt_watchlist";
 
 export const LIST_SOURCE_LABELS: Readonly<Record<ListSource, string>> = {
   tmdb_list: "TMDB list",
   tmdb_collection: "TMDB collection",
+  trakt_list: "Trakt list",
+  trakt_watchlist: "Trakt watchlist",
 };
+
+export function isTraktSource(source: ListSource): source is "trakt_list" | "trakt_watchlist" {
+  return source === "trakt_list" || source === "trakt_watchlist";
+}
 
 export interface ImportListRow {
   readonly id: number;

@@ -4,11 +4,14 @@ import type { AnyElysia, Elysia } from "elysia";
 import { activeLibraries, isLibraryModule, libraryFor } from "../../core/libraries";
 import type { LibraryModule } from "../../core/libraries";
 import { createLibraryRepository } from "../../core/library/repository";
-import { parseListSource, parseTmdbListRef } from "../../core/lists/parse";
+import { parseListRef, parseListSource } from "../../core/lists/parse";
 import { previewImportList, supportsTmdbLists } from "../../core/lists/preview";
 import { createImportListRepository } from "../../core/lists/repository";
 import { syncImportList } from "../../core/lists/sync";
 import type { ListSyncOutcome } from "../../core/lists/sync";
+import { hasTraktClientId, TRAKT_CLIENT_ID_KEY } from "../../core/lists/trakt";
+import type { TraktFetch } from "../../core/lists/trakt";
+import { isTraktSource } from "../../core/lists/types";
 import type { ImportListRow, SaveImportListInput } from "../../core/lists/types";
 import type { Logger } from "../../core/logging";
 import type { MetadataProvider } from "../../core/metadata/types";
@@ -29,6 +32,7 @@ export interface ListRoutesDeps {
   readonly metadata: MetadataProvider;
   readonly modules?: readonly ModuleManifest[];
   readonly requestSources?: RequestSources;
+  readonly traktFetch?: TraktFetch;
   readonly onListsChanged?: () => void;
 }
 
@@ -80,6 +84,32 @@ function validateChoiceIds(
   return { ok: true, rootFolderId, qualityProfileId };
 }
 
+function parseTargetRef(
+  deps: ListRoutesDeps,
+  form: { readonly get: (name: string) => unknown },
+  existing?: ImportListRow,
+):
+  | { readonly ok: true; readonly source: SaveImportListInput["source"]; readonly externalId: string }
+  | { readonly ok: false; readonly reason: string } {
+  const source = parseListSource(formValue(form, "source"));
+  if (source === null) {
+    return { ok: false, reason: "Choose a valid list source." };
+  }
+  if (isTraktSource(source) && !hasTraktClientId(deps.settings) && existing?.source !== source) {
+    return { ok: false, reason: "Add a Trakt Client ID under Settings → Lists first." };
+  }
+  const externalId = parseListRef(source, formValue(form, "externalId") ?? "");
+  if (externalId === null) {
+    return {
+      ok: false,
+      reason: isTraktSource(source)
+        ? "Enter a valid Trakt list/watchlist URL, ID, or username."
+        : "Enter a valid TMDB ID or matching https://themoviedb.org URL.",
+    };
+  }
+  return { ok: true, source, externalId };
+}
+
 function parseListForm(
   deps: ListRoutesDeps,
   form: { readonly get: (name: string) => unknown },
@@ -89,14 +119,11 @@ function parseListForm(
   if (name === "") {
     return { ok: false, reason: "Enter a name for the list." };
   }
-  const source = parseListSource(formValue(form, "source"));
-  if (source === null) {
-    return { ok: false, reason: "Choose a valid list source." };
+  const target = parseTargetRef(deps, form, existing);
+  if (!target.ok) {
+    return target;
   }
-  const externalId = parseTmdbListRef(source, formValue(form, "externalId") ?? "");
-  if (externalId === null) {
-    return { ok: false, reason: "Enter a valid TMDB ID or matching https://themoviedb.org URL." };
-  }
+  const { source, externalId } = target;
   const rawModule = formValue(form, "module") ?? "";
   const allowedModules = activeLibraries(deps.modules).filter((id) => supportsTmdbLists(id));
   if (!isLibraryModule(rawModule) || (!allowedModules.includes(rawModule) && rawModule !== existing?.module)) {
@@ -229,11 +256,44 @@ async function syncList(deps: ListRoutesDeps, rawId: string): Promise<Response> 
       logger: deps.logger,
       metadata: deps.metadata,
       sources: deps.requestSources ?? new Map(),
+      traktFetch: deps.traktFetch,
     },
     list,
   );
   const flash = syncFlash(outcome);
   return back(flash.type, flash.message);
+}
+
+function hasInvalidHeaderChar(value: string): boolean {
+  for (const ch of value) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code <= 32 || code >= 127) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function saveTraktKey(deps: ListRoutesDeps, request: Request): Promise<Response> {
+  const form = await request.formData();
+  const clientId = formValue(form, "clientId")?.trim() ?? "";
+  if (clientId === "") {
+    return hasTraktClientId(deps.settings)
+      ? back("info", "Trakt Client ID unchanged.")
+      : back("error", "Enter a Trakt Client ID first.");
+  }
+  if (clientId.length > 256 || hasInvalidHeaderChar(clientId)) {
+    return back("error", "Not saved. A Trakt Client ID must be printable characters without spaces.");
+  }
+  deps.settings.set(TRAKT_CLIENT_ID_KEY, clientId);
+  deps.logger.info("trakt client id saved", {});
+  return back("success", "Trakt Client ID saved. Trakt sources are now available.");
+}
+
+function removeTraktKey(deps: ListRoutesDeps): Response {
+  deps.settings.set(TRAKT_CLIENT_ID_KEY, "");
+  deps.logger.info("trakt client id removed", {});
+  return back("success", "Trakt Client ID removed. Trakt sources are off.");
 }
 
 async function previewList(deps: ListRoutesDeps, rawId: string): Promise<Response> {
@@ -246,6 +306,7 @@ async function previewList(deps: ListRoutesDeps, rawId: string): Promise<Respons
     settings: deps.settings,
     metadata: deps.metadata,
     list,
+    traktFetch: deps.traktFetch,
   });
   if (!outcome.ok) {
     return back("error", outcome.reason);
@@ -262,9 +323,14 @@ async function previewList(deps: ListRoutesDeps, rawId: string): Promise<Respons
   );
 }
 
-/** Admin-only list management and live preview routes (Step 1 adds no titles and no job). */
+/** Admin-only list management, Trakt Client ID, live preview, and manual sync routes. */
 export function withListRoutes(app: AnyElysia, deps: ListRoutesDeps): AnyElysia {
   return (app as Elysia)
+    .post("/settings/lists/trakt", async ({ request }): Promise<Response> => {
+      const response = await saveTraktKey(deps, request);
+      return response;
+    })
+    .post("/settings/lists/trakt/remove", (): Response => removeTraktKey(deps))
     .post("/settings/lists", async ({ request }): Promise<Response> => {
       const response = await createList(deps, request);
       return response;
@@ -276,7 +342,7 @@ export function withListRoutes(app: AnyElysia, deps: ListRoutesDeps): AnyElysia 
       }
       return page(
         deps,
-        listEditPage({ list, choices: listFormChoices(deps.db, deps.modules, list.module) }),
+        listEditPage({ list, choices: listFormChoices(deps.db, deps.modules, list.module), settings: deps.settings }),
         `Edit ${list.name}`,
         "/settings",
         200,
