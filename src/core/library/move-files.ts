@@ -1,6 +1,7 @@
 import { lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { isTemporaryFile } from "../import/executor";
+import type { LibraryDefinition } from "../libraries";
 import { isBelow } from "../media-servers/paths";
 import { VIDEOS } from "./scan/files";
 
@@ -20,15 +21,23 @@ const OTHER_FILESYSTEM =
   "The two folders are on different filesystems or mounts, so the files would have to be copied and would no longer share their data with the downloads.";
 
 const SEASON_FOLDER = /^(?:(?:season|series|staffel|saison|s)[ ._-]*\d+|specials)$/iu;
+/** "CD1", "Disc 2 - Live" */
+export const DISC_FOLDER = /^(?:cd|dis[ck])[\s._-]*\d{1,2}(?![\p{L}\p{N}])/iu;
 
-/** The folder of a series that holds this video; null when it lies in the root folder itself. */
-export function seriesFolder(root: string, video: string): string | null {
-  const folder = path.dirname(video);
+/** The folder of a title that holds this file; null when it lies in the root folder itself. */
+export function titleFolder(root: string, file: string, media: LibraryDefinition["media"]): string | null {
+  const folder = path.dirname(file);
   if (!isBelow(root, folder)) {
     return null;
   }
   const parent = path.dirname(folder);
-  return SEASON_FOLDER.test(path.basename(folder)) && isBelow(root, parent) ? parent : folder;
+  const part = media === "audio" ? DISC_FOLDER : SEASON_FOLDER;
+  return part.test(path.basename(folder)) && isBelow(root, parent) ? parent : folder;
+}
+
+/** The folder of a series that holds this video; null when it lies in the root folder itself. */
+export function seriesFolder(root: string, video: string): string | null {
+  return titleFolder(root, video, "video");
 }
 
 export interface Tree {
@@ -70,19 +79,19 @@ function carries(name: string, stem: string): boolean {
   return name.startsWith(`${stem}.`) || name.startsWith(`${stem}-`);
 }
 
-/** The files beside a video that carry its name, such as subtitles; those of a longer video name are not its own. */
-export function filesBeside(video: string): readonly string[] {
-  const folder = path.dirname(video);
-  const stem = stemOf(path.basename(video));
+/** The files beside a media file that carry its name, such as subtitles or lyrics; longer sibling names are not its own. */
+export function filesBeside(file: string, isMediaFile: (name: string) => boolean = VIDEOS.isWanted): readonly string[] {
+  const folder = path.dirname(file);
+  const stem = stemOf(path.basename(file));
   const names = readdirSync(folder, { withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => entry.name);
   const longer = names
-    .filter((name) => VIDEOS.isWanted(name))
+    .filter((name) => isMediaFile(name))
     .map((name) => stemOf(name))
     .filter((other) => other.length > stem.length && other.startsWith(stem));
   return names
-    .filter((name) => !VIDEOS.isWanted(name) && !isTemporaryFile(name))
+    .filter((name) => !isMediaFile(name) && !isTemporaryFile(name))
     .filter((name) => carries(name, stem) && !longer.some((other) => carries(name, other)))
     .map((name) => path.join(folder, name));
 }

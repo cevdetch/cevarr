@@ -1,11 +1,14 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
+import { lstatSync } from "node:fs";
+import type { Database } from "bun:sqlite";
 import { Elysia } from "elysia";
 import type { AnyElysia } from "elysia";
 import { readCoreSettings } from "../core/core-settings";
+import { createMediaFilesRepository } from "../core/import/repository";
 import { itemPath, libraryFor } from "../core/libraries";
 import type { LibraryModule } from "../core/libraries";
 import { MoveRefusedError } from "../core/library/move-files";
-import { planRename, renameTitle } from "../core/library/rename";
+import { isRenameableMedia, planRename, renameTitle } from "../core/library/rename";
 import type { RenamedTitle, RenamePlan } from "../core/library/rename";
 import type { ItemRow } from "../core/library/repository";
 import type { ModuleContext } from "../core/modules";
@@ -35,10 +38,22 @@ const MAX_TITLES = 100;
 
 const CHANGED = "The files or their names changed since the page was opened. Check the list and confirm again.";
 
-/** Names the listed files and their new names, so that only what the page showed is done. */
-function listing(plans: readonly RenamePlan[]): string {
+/** Names the listed files, their state, and their new names, so that only what the page showed is done. */
+function listing(db: Database, plans: readonly RenamePlan[]): string {
+  const mediaFiles = createMediaFilesRepository(db);
   const files = plans.flatMap(({ parts }) => parts.flatMap((part) => part.files));
-  return Bun.hash(JSON.stringify(files.map(({ from, to }) => [from, to]))).toString(36);
+  const entries = files.map(({ from, to }) => {
+    const info = lstatSync(from, { throwIfNoEntry: false });
+    return [
+      from,
+      to,
+      info?.ino ?? null,
+      info?.size ?? null,
+      info?.mtimeMs ?? null,
+      mediaFiles.findMediaFileByPath(from)?.importedAt ?? null,
+    ];
+  });
+  return Bun.hash(JSON.stringify(entries)).toString(36);
 }
 
 function plansFor({ db, settings }: RenameDeps, items: readonly ItemRow[]): readonly RenamePlan[] {
@@ -64,7 +79,7 @@ function show(
     plans,
     kept: all.filter(({ kept }) => kept.length > 0),
     later: open.length - plans.length,
-    listing: listing(plans),
+    listing: listing(context.db, plans),
     action: title === null ? `${basePath}/rename-selected/confirm` : `${itemPath(module, title.id)}/rename`,
     backHref,
     listFields: subject.listFields,
@@ -83,7 +98,7 @@ function rename(context: RenameDeps, subject: Subject, confirmed: string | null)
   const { module } = subject;
   const plans = plansFor(context, subject.items);
   const open = plans.filter(({ parts }) => parts.length > 0);
-  if (open.length === 0 || listing(open) !== confirmed) {
+  if (open.length === 0 || listing(context.db, open) !== confirmed) {
     return show(context, subject, { all: plans, notice: CHANGED });
   }
   const done: RenamedTitle[] = [];
@@ -133,7 +148,7 @@ export function renameRoutes(context: RenameDeps, module: LibraryModule): AnyEly
     });
   }
 
-  if (media !== "video") {
+  if (!isRenameableMedia(media)) {
     return new Elysia();
   }
   return new Elysia()

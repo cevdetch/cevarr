@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { AudioFile } from "../../../core/import/audio/read";
 import { normalizeText } from "../../../core/import/audio/tags";
+import { DISC_FOLDER } from "../../../core/library/move-files";
 import type { FoundFile } from "../../../core/library/scan/files";
 import type { FoundTitle } from "../../../core/library/scan/titles";
 
@@ -21,8 +22,6 @@ export interface FoundAlbum extends AlbumNames {
   readonly files: readonly ReadFile[];
 }
 
-/** "CD1", "Disc 2 - Live" */
-const DISC_FOLDER = /^(?:cd|dis[ck])[\s._-]*\d{1,2}(?![\p{L}\p{N}])/iu;
 /** "Album (Disc 1)", "Album CD2" */
 const DISC_AT_END = /[\s._\-,:([]+(?:cd|dis[ck])[\s._-]*\d{1,2}[)\]]?$/iu;
 const TAG = /\{[^}]*\}|\[[^\]]*\]/gu;

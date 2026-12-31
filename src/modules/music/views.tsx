@@ -580,6 +580,7 @@ export function albumPage(options: AlbumPageOptions): string {
             </a>
             {moreMenu(
               menuForm(`${base}/refresh`, "Refresh metadata"),
+              menuLink(`${base}/rename`, "Rename files"),
               menuLink(`${base}/delete`, "Delete", { danger: true }),
             )}
           </div>
