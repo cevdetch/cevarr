@@ -97,6 +97,8 @@ const OWNED: ReadonlySet<string> = new Set([
   // Without its version, a file or download would count as one of the item's own.
   "downloads.version_id",
   "media_files.version_id",
+  "replacement_requests.version_id",
+  "replacement_requests.episode_id",
 ]);
 
 function readTables(db: Database): ReadonlyMap<string, Table> {

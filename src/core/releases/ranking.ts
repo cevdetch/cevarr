@@ -1,4 +1,5 @@
 import type { ParsedRelease, RankedRelease, RankingOptions } from "./types";
+import { releaseInfoHash } from "../downloads/info-hash";
 import { releaseProtocol } from "../indexers/release-protocol";
 import type { IndexerProtocol, Release } from "../indexers/types";
 import { audioStanding } from "./audio-standing";
@@ -166,7 +167,13 @@ function cutoffOrLanguage(meetsCutoff: boolean, audioFits: boolean): string | nu
 }
 
 function rankRelease(release: Release, options: RankingOptions): RankedRelease {
-  const { profile, originalLanguage, blocklistedTitles, minutesOf = (): null => null } = options;
+  const {
+    profile,
+    originalLanguage,
+    blocklistedTitles,
+    blocklistedHashes = new Set<string>(),
+    minutesOf = (): null => null,
+  } = options;
   const parsed = parseReleaseFor(profile.mediaType, release.title, release);
   const quality = rulesFor(profile.mediaType).releaseQuality(parsed);
   const audio = audioStanding({ languages: profile.languages, original: originalLanguage }, parsed.audio);
@@ -175,7 +182,8 @@ function rankRelease(release: Release, options: RankingOptions): RankedRelease {
   let accepted = false;
   let meetsCutoff = false;
   let qualityIndex: number | null = null;
-  const blocklisted = blocklistedTitles.has(release.title);
+  const hash = releaseInfoHash(release);
+  const blocklisted = blocklistedTitles.has(release.title) || (hash !== null && blocklistedHashes.has(hash));
 
   if (blocklisted) {
     reason = REASON_BLOCKLISTED;

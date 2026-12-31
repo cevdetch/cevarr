@@ -2,7 +2,7 @@
 import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../core-settings";
 import { todayFor } from "../day";
-import { infoHashFromLink, normalizeInfoHash } from "../downloads/info-hash";
+import { releaseInfoHash } from "../downloads/info-hash";
 import type { DownloadRepository } from "../downloads/types";
 import type { IndexerRegistry } from "../indexers/registry";
 import { indexerOf } from "../indexers/release-protocol";
@@ -112,10 +112,15 @@ function isMultiEpisode(title: string): boolean {
   return (namedEpisodes(title)?.episodes.length ?? 0) > 1;
 }
 
-/** The torrent hash a release announces, or null. */
-function releaseHash(release: Release): string | null {
-  const announced = release.infohash ?? "";
-  return announced === "" ? infoHashFromLink(release.link ?? "") : normalizeInfoHash(announced);
+function isBlocked(
+  release: Release,
+  blocked: { readonly titles: ReadonlySet<string>; readonly hashes: ReadonlySet<string> },
+): boolean {
+  if (blocked.titles.has(release.title)) {
+    return true;
+  }
+  const hash = releaseInfoHash(release);
+  return hash !== null && blocked.hashes.has(hash);
 }
 
 /** The guid under which a release is recorded in seen_releases. */
@@ -187,8 +192,12 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     return versionProfile(db, { id, module: isLibraryModule(module) ? module : "tv" }, versionId);
   }
 
-  function blocklist(): Set<string> {
-    return new Set(releases.listBlocklist().map((row) => row.release_title));
+  function blocklist(): { readonly titles: Set<string>; readonly hashes: ReadonlySet<string> } {
+    const rows = releases.listBlocklist();
+    return {
+      titles: new Set(rows.map((row) => row.release_title)),
+      hashes: new Set(rows.map((row) => row.info_hash).filter((hash) => hash !== "")),
+    };
   }
 
   /** How long what a release of the item holds plays; nothing is read for a profile without size limits. */
@@ -209,7 +218,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     item: ItemRow,
     found: readonly Release[],
     ranking: {
-      readonly blocklisted: Set<string>;
+      readonly blocklisted: { readonly titles: Set<string>; readonly hashes: ReadonlySet<string> };
       readonly rows: readonly IndexerRow[];
       readonly versionId: number | null;
     },
@@ -220,7 +229,8 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       profile,
       minutesOf: minutesFor(item, profile),
       originalLanguage: item.originalLanguage,
-      blocklistedTitles: ranking.blocklisted,
+      blocklistedTitles: ranking.blocklisted.titles,
+      blocklistedHashes: ranking.blocklisted.hashes,
       indexerPriority: (release) => indexerOf(ranking.rows, release)?.priority ?? 0,
       preferredProtocol: readCoreSettings(settings).preferredProtocol,
       now,
@@ -272,8 +282,8 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       }
       const state = loaded.get(item.id) ?? loadItem(item);
       loaded.set(item.id, state);
-      const hash = releaseHash(release)?.toLowerCase();
-      if (state.used.has(release.title) || (hash !== undefined && state.usedHashes.has(hash))) {
+      const hash = releaseInfoHash(release);
+      if (state.used.has(release.title) || (hash !== null && state.usedHashes.has(hash))) {
         continue;
       }
       const episodeId = state.series === null ? null : episodeIdFor(state.series, release.title);
@@ -359,7 +369,7 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     const usable = [...unique.values()].filter(
       (release) =>
         (release.link ?? "") !== "" &&
-        !blocklisted.has(release.title) &&
+        !isBlocked(release, blocklisted) &&
         !(libraryFor(module).wantedAs === "episodes" && isMultiEpisode(release.title)),
     );
     const { delayMinutes: globalDelay } = readCoreSettings(settings);
@@ -494,7 +504,8 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
     if (item === null) {
       return null;
     }
-    const excluded = new Set([...blocklist(), currentTitle, ...excludeTitles]);
+    const blocked = blocklist();
+    const excluded = { titles: new Set([...blocked.titles, currentTitle, ...excludeTitles]), hashes: blocked.hashes };
     const matcher = createReleaseMatcher({ music, books, library, releases });
     const series = isByEpisode(item) ? loadSeries(library, item.id) : null;
     const standsIn = (release: Release): boolean => {

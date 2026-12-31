@@ -104,6 +104,7 @@ export interface UndoBlocklistEntry {
   readonly releaseTitle: string;
   readonly indexerId: number | null;
   readonly reason: string;
+  readonly infoHash?: string;
   readonly createdAt?: string;
 }
 

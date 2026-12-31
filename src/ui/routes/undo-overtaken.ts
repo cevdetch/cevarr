@@ -94,7 +94,7 @@ export function isOvertaken(db: Database): (snapshot: UndoSnapshot) => boolean {
   return (snapshot) => {
     if (snapshot.kind === "blocklist") {
       const releases = createReleasesRepository(db);
-      return snapshot.entries.every((entry) => releases.isBlocklisted(entry.releaseTitle));
+      return snapshot.entries.every((entry) => releases.isBlocklistCovered(entry.releaseTitle, entry.infoHash));
     }
     if (snapshot.kind === "download") {
       return downloadOvertaken(createDownloadRepository(db), snapshot);

@@ -972,6 +972,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         releaseTitle: entry.release_title,
         indexerId: entry.indexer_id,
         reason: entry.reason,
+        infoHash: entry.info_hash,
         createdAt: entry.created_at,
       };
       recordBlockEvent(
@@ -992,7 +993,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
       const listPage = form === null ? 1 : Number(formValue(form, "page") ?? "1");
       return redirectWithFlash(blockedReleasesPath(Number.isInteger(listPage) ? listPage : 1), {
         type: "success",
-        message: repository.isBlocklisted(entry.release_title)
+        message: repository.isBlocklisted(entry.release_title, entry.info_hash)
           ? `${entry.release_title} unblocked. It is still blocked by another entry in this list.`
           : `${entry.release_title} unblocked. Nothing was grabbed.`,
         ...undoAction(token, "Block again"),

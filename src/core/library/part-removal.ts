@@ -4,10 +4,15 @@ import type { DownloadRepository } from "../downloads/types";
 import type { Logger } from "../logging";
 import type { PublishEvent } from "../modules";
 import { removeRows } from "../removed-rows";
+import type { RemovedRows } from "../removed-rows";
 import type { SettingsService } from "../settings";
 import { unlinkIfThere } from "./folders";
+import type { CreatedBlockEntry, CreatedReplacementEntry } from "./part-removal-history";
 import { planPartRemoval } from "./part-removal-plan";
-import type { PartRemovalPlan, PlanPartRemovalInput } from "./part-removal-plan";
+import type { PartRemovalPlan, PlannedFile, PlanPartRemovalInput } from "./part-removal-plan";
+import { BLOCKED_ON_REPLACE, recordBlockEvent } from "../releases/block-events";
+import { createReplacementRequestsRepository } from "../releases/replacement-requests";
+import { createReleasesRepository } from "../releases/repository";
 import { IN_FLIGHT_STATUSES } from "../releases/wanted";
 import { openRecycle } from "./recycle";
 import type { RecycleBatch } from "./recycle";
@@ -28,11 +33,14 @@ export type PartRemovalOutcome =
   | { readonly kind: "notFound" }
   | { readonly kind: "changed"; readonly plan: PartRemovalPlan }
   | { readonly kind: "busy"; readonly plan: PartRemovalPlan | null }
+  | { readonly kind: "blockFailed"; readonly plan: PartRemovalPlan }
   | {
       readonly kind: "deleted";
       readonly plan: PartRemovalPlan;
       readonly recycledId: number | null;
       readonly leftoverTorrents: readonly string[];
+      readonly blocklistIds: readonly number[];
+      readonly replacementRequestIds: readonly number[];
     };
 
 const removingItems = new Set<number>();
@@ -71,33 +79,58 @@ function snapshotPriorMonitoring(
       .ofItems([plan.itemId])
       .map((v) => [v.id, v.monitor]),
   );
+  const changedEpisodes = plan.after === "stop" ? plan.episodesToUnmonitor : plan.episodesToMonitor;
+  const changedSeasons = plan.after === "stop" ? plan.seasonsToUnmonitor : [];
+  const changedVersions = (plan.after === "stop" ? plan.versionsToUnmonitor : plan.versionsToMonitor).map(
+    ({ id }) => id,
+  );
+  const recordItem = plan.after === "stop" ? plan.unmonitorItem : plan.monitorItem;
   return {
-    priorEpisodes: Object.fromEntries(plan.episodesToUnmonitor.map((id) => [String(id), episodeMap.get(id) ?? true])),
-    priorSeasons: Object.fromEntries(plan.seasonsToUnmonitor.map((id) => [String(id), seasonMap.get(id) ?? true])),
-    ...(plan.unmonitorItem ? { priorItemMonitor: library.findItemById(plan.itemId)?.monitor ?? true } : {}),
-    priorVersions: Object.fromEntries(
-      plan.versionsToUnmonitor.map(({ id }) => [String(id), versionMap.get(id) ?? true]),
-    ),
+    priorEpisodes: Object.fromEntries(changedEpisodes.map((id) => [String(id), episodeMap.get(id) ?? true])),
+    priorSeasons: Object.fromEntries(changedSeasons.map((id) => [String(id), seasonMap.get(id) ?? true])),
+    ...(recordItem ? { priorItemMonitor: library.findItemById(plan.itemId)?.monitor ?? true } : {}),
+    priorVersions: Object.fromEntries(changedVersions.map((id) => [String(id), versionMap.get(id) ?? true])),
   };
 }
 
-function applyRemovalRows(
-  deps: ExecutePartRemovalDeps,
-  plan: PartRemovalPlan,
-  batch: RecycleBatch | null,
-): number | null {
-  const { db, library, downloads } = deps;
-  const versions = createVersionsRepository(db);
-  const keptInFlightIds = plan.downloadsToKeep
-    .filter(({ status }) => IN_FLIGHT_STATUSES.has(status))
-    .map(({ id }) => id);
-  const { priorEpisodes, priorSeasons, priorItemMonitor, priorVersions } = snapshotPriorMonitoring(db, library, plan);
-  let recycledId: number | null = null;
-
+/** Inserts blocklist entries for replacement before any file/torrent change (Rule 21). */
+function blockBeforeDelete(deps: ExecutePartRemovalDeps, plan: PartRemovalPlan): CreatedBlockEntry[] {
+  if (plan.releasesToBlock.length === 0) {
+    return [];
+  }
+  const { db } = deps;
+  const releases = createReleasesRepository(db);
+  const created: CreatedBlockEntry[] = [];
   db.transaction(() => {
-    const removed = plan.files.map((file) => removeRows(db, "media_files", file.id)).filter((rows) => rows !== null);
-    batch?.note(removed);
-    recycledId = batch?.finish() ?? null;
+    for (const target of plan.releasesToBlock) {
+      if (releases.isBlocklistCovered(target.releaseTitle, target.infoHash)) {
+        continue;
+      }
+      const createdAt = new Date().toISOString();
+      const id = releases.addToBlocklist({
+        itemId: target.itemId,
+        releaseTitle: target.releaseTitle,
+        indexerId: target.indexerId,
+        infoHash: target.infoHash,
+        reason: BLOCKED_ON_REPLACE,
+        createdAt,
+      });
+      created.push({ id, releaseTitle: target.releaseTitle, createdAt });
+    }
+  })();
+  return created;
+}
+
+function rollbackBlocks(db: Database, createdBlocks: readonly CreatedBlockEntry[]): void {
+  const releases = createReleasesRepository(db);
+  for (const { id } of createdBlocks) {
+    releases.removeFromBlocklist(id);
+  }
+}
+
+function applyMonitoringUpdates(db: Database, library: LibraryRepository, plan: PartRemovalPlan): void {
+  const versions = createVersionsRepository(db);
+  if (plan.after === "stop") {
     for (const epId of plan.episodesToUnmonitor) {
       library.updateEpisodeMonitor(epId, false);
     }
@@ -110,27 +143,202 @@ function applyRemovalRows(
     for (const version of plan.versionsToUnmonitor) {
       versions.update(version.id, { monitor: false });
     }
+    return;
+  }
+  if (plan.monitorItem) {
+    library.updateItemMonitor(plan.itemId, true);
+  }
+  for (const epId of plan.episodesToMonitor) {
+    library.updateEpisodeMonitor(epId, true);
+  }
+  for (const version of plan.versionsToMonitor) {
+    versions.update(version.id, { monitor: true });
+  }
+}
+
+function recordBlockedEvents(
+  deps: Pick<ExecutePartRemovalDeps, "downloads" | "library">,
+  plan: PartRemovalPlan,
+  createdBlocks: readonly CreatedBlockEntry[],
+): void {
+  const { downloads, library } = deps;
+  const [onlyFile] = plan.files;
+  const episodeId =
+    plan.files.length === 1 && onlyFile?.episodeIds.length === 1 ? (onlyFile.episodeIds[0] ?? null) : null;
+  for (const { releaseTitle } of createdBlocks) {
+    recordBlockEvent({ downloads, library }, "release_blocked", {
+      itemId: plan.itemId,
+      episodeId,
+      releaseTitle,
+      reason: BLOCKED_ON_REPLACE,
+    });
+  }
+}
+
+function fileIdentity(file: {
+  readonly id: number;
+  readonly path: string;
+  readonly importedAt: string;
+  readonly sourceDownloadId: number | null;
+}): string {
+  return `${String(file.id)}\0${file.path}\0${file.importedAt}\0${String(file.sourceDownloadId)}`;
+}
+
+function isUnchangedFileRow(db: Database, file: PlannedFile): boolean {
+  const current = db
+    .query<{ path: string; imported_at: string; source_download_id: number | null }, [number]>(
+      "SELECT path, imported_at, source_download_id FROM media_files WHERE id = ?",
+    )
+    .get(file.id);
+  return (
+    current !== null &&
+    current.path === file.path &&
+    current.imported_at === file.importedAt &&
+    current.source_download_id === file.sourceDownloadId
+  );
+}
+
+function scopeKey(episodeId: number | null, versionId: number | null): string {
+  return `${String(episodeId)}:${String(versionId)}`;
+}
+
+function newerCoveredScopes(db: Database, plan: PartRemovalPlan): ReadonlySet<string> {
+  if (plan.replacementScopes.length === 0) {
+    return new Set();
+  }
+  const planned = new Set(plan.availableFiles.map((file) => fileIdentity(file)));
+  const rows = db
+    .query<
+      {
+        id: number;
+        path: string;
+        imported_at: string;
+        source_download_id: number | null;
+        version_id: number | null;
+        episode_id: number | null;
+      },
+      [number]
+    >(
+      `SELECT m.id, m.path, m.imported_at, m.source_download_id, m.version_id, e.episode_id
+       FROM media_files m
+       LEFT JOIN episode_files e ON e.media_file_id = m.id
+       WHERE m.item_id = ?`,
+    )
+    .all(plan.itemId);
+  const covered = new Set<string>();
+  for (const row of rows) {
+    const identity = fileIdentity({
+      id: row.id,
+      path: row.path,
+      importedAt: row.imported_at,
+      sourceDownloadId: row.source_download_id,
+    });
+    if (planned.has(identity)) {
+      continue;
+    }
+    covered.add(scopeKey(null, row.version_id));
+    if (row.episode_id !== null) {
+      covered.add(scopeKey(row.episode_id, row.version_id));
+    }
+  }
+  return covered;
+}
+
+function rollbackRecycleBatch(db: Database, files: readonly PlannedFile[], batch: RecycleBatch): void {
+  for (const file of files) {
+    if (!isUnchangedFileRow(db, file)) {
+      batch.discard(file.path);
+    }
+  }
+  batch.putBack();
+}
+
+function removePlannedFileRows(
+  db: Database,
+  files: readonly PlannedFile[],
+  batch: RecycleBatch | null,
+): readonly RemovedRows[] {
+  const removed: RemovedRows[] = [];
+  for (const file of files) {
+    if (isUnchangedFileRow(db, file)) {
+      const rows = removeRows(db, "media_files", file.id);
+      if (rows !== null) {
+        removed.push(rows);
+      }
+    } else {
+      batch?.discard(file.path);
+    }
+  }
+  return removed;
+}
+
+function createOpenReplacementRequests(db: Database, plan: PartRemovalPlan): readonly CreatedReplacementEntry[] {
+  const replacements = createReplacementRequestsRepository(db);
+  const covered = newerCoveredScopes(db, plan);
+  const created: CreatedReplacementEntry[] = [];
+  for (const scope of plan.replacementScopes) {
+    if (covered.has(scopeKey(scope.episodeId, scope.versionId))) {
+      continue;
+    }
+    const createdAt = new Date().toISOString();
+    const id = replacements.add({
+      itemId: plan.itemId,
+      episodeId: scope.episodeId,
+      versionId: scope.versionId,
+      createdAt,
+    });
+    if (id !== null) {
+      created.push({ id, episodeId: scope.episodeId, versionId: scope.versionId, createdAt });
+    }
+  }
+  return created;
+}
+
+function applyRemovalRows(
+  deps: ExecutePartRemovalDeps,
+  plan: PartRemovalPlan,
+  state: { readonly batch: RecycleBatch | null; readonly createdBlocks: readonly CreatedBlockEntry[] },
+): { readonly recycledId: number | null; readonly replacementRequestIds: readonly number[] } {
+  const { db, library, downloads } = deps;
+  const keptInFlightIds = plan.downloadsToKeep
+    .filter(({ status }) => IN_FLIGHT_STATUSES.has(status))
+    .map(({ id }) => id);
+  const { priorEpisodes, priorSeasons, priorItemMonitor, priorVersions } = snapshotPriorMonitoring(db, library, plan);
+  const recordedEpisodes = plan.after === "stop" ? plan.episodesToUnmonitor : [];
+  let recycledId: number | null = null;
+  let createdRequests: readonly CreatedReplacementEntry[] = [];
+
+  db.transaction(() => {
+    const removed = removePlannedFileRows(db, plan.files, state.batch);
+    state.batch?.note(removed);
+    recycledId = state.batch?.finish() ?? null;
+    applyMonitoringUpdates(db, library, plan);
+    createdRequests = createOpenReplacementRequests(db, plan);
+    recordBlockedEvents(deps, plan, state.createdBlocks);
     downloads.createHistory({
       itemId: plan.itemId,
-      episodeId: plan.episodesToUnmonitor.length === 1 ? (plan.episodesToUnmonitor[0] ?? null) : null,
+      episodeId: recordedEpisodes.length === 1 ? (recordedEpisodes[0] ?? null) : null,
       eventType: "files_deleted",
       data: {
-        files: plan.files.length,
-        episodes: plan.episodesToUnmonitor,
+        files: removed.length,
+        episodes: recordedEpisodes,
         downloadIds: keptInFlightIds,
         recycledId,
         priorEpisodes,
         priorSeasons,
         ...(priorItemMonitor === undefined ? {} : { priorItemMonitor }),
-        ...(plan.versionsToUnmonitor.length === 0 ? {} : { priorVersions }),
+        ...(Object.keys(priorVersions).length === 0 ? {} : { priorVersions }),
+        ...(state.createdBlocks.length === 0 ? {} : { createdBlocks: state.createdBlocks }),
+        ...(createdRequests.length === 0 ? {} : { createdRequests }),
       },
     });
   })();
-  return recycledId;
+  return { recycledId, replacementRequestIds: createdRequests.map(({ id }) => id) };
 }
 
 /**
  * Recomputes the removal plan and executes it only if it still matches what was shown.
+ * When asking for another release, blocks are persisted before any file move (Rule 21).
  * Files move to the recycle folder before any torrent is removed (Rule 8).
  */
 export async function executePartRemoval(
@@ -151,41 +359,68 @@ export async function executePartRemoval(
       return { kind: "changed", plan };
     }
 
+    let createdBlocks: CreatedBlockEntry[];
+    try {
+      createdBlocks = blockBeforeDelete(deps, plan);
+    } catch (error) {
+      deps.logger?.warn("could not block release before removal", { itemId: plan.itemId, error });
+      return { kind: "blockFailed", plan };
+    }
+
     const filePaths = plan.files.map((file) => file.path);
     const toRemoveIds = plan.downloadsToRemove.map((row) => row.id);
-    const batch = openRecycle(deps, {
-      module: plan.module,
-      itemId: plan.itemId,
-      title: plan.itemTitle,
-      reason: "deleted",
-    });
 
     let outcomes: readonly DeletedDownloadOutcome[];
-    let recycledId: number | null;
-    if (batch === null) {
-      // Recycle is off: remove torrents first so hardlinks don't vanish under a seeding client.
-      outcomes = await deps.downloadsService.deleteDownloads(toRemoveIds, true);
-      for (const file of filePaths) {
-        unlinkIfThere(file);
-      }
-      recycledId = applyRemovalRows(deps, plan, null);
-    } else {
-      // Rule 8: recycle files first; if any move, torrent call, or DB write fails, put all back.
-      takeFilesToRecycle(batch, filePaths);
-      try {
+    let applied: { readonly recycledId: number | null; readonly replacementRequestIds: readonly number[] };
+    try {
+      const batch = openRecycle(deps, {
+        module: plan.module,
+        itemId: plan.itemId,
+        title: plan.itemTitle,
+        reason: "deleted",
+      });
+      if (batch === null) {
+        // Recycle is off: remove torrents first so hardlinks don't vanish under a seeding client.
         outcomes = await deps.downloadsService.deleteDownloads(toRemoveIds, true);
-        recycledId = applyRemovalRows(deps, plan, batch);
-      } catch (error) {
-        batch.putBack();
-        throw error;
+        for (const file of plan.files.filter((entry) => isUnchangedFileRow(deps.db, entry))) {
+          unlinkIfThere(file.path);
+        }
+        applied = applyRemovalRows(deps, plan, { batch: null, createdBlocks });
+      } else {
+        // Rule 8: recycle files first; if any move, torrent call, or DB write fails, put all back.
+        takeFilesToRecycle(batch, filePaths);
+        try {
+          outcomes = await deps.downloadsService.deleteDownloads(toRemoveIds, true);
+          applied = applyRemovalRows(deps, plan, { batch, createdBlocks });
+        } catch (error) {
+          rollbackRecycleBatch(deps.db, plan.files, batch);
+          throw error;
+        }
       }
+    } catch (error) {
+      rollbackBlocks(deps.db, createdBlocks);
+      throw error;
     }
+
     const leftoverTorrents = collectLeftovers(outcomes);
-    const movedPaths = plan.files.filter((file) => file.exists).map((file) => file.path);
+    const ownedPaths = new Set(
+      deps.db
+        .query<{ path: string }, [number]>("SELECT path FROM media_files WHERE item_id = ?")
+        .all(plan.itemId)
+        .map(({ path }) => path),
+    );
+    const movedPaths = plan.files.filter((file) => file.exists && !ownedPaths.has(file.path)).map((file) => file.path);
     if (movedPaths.length > 0) {
       deps.publish?.("media.deleted", { itemId: plan.itemId, paths: movedPaths });
     }
-    return { kind: "deleted", plan, recycledId, leftoverTorrents };
+    return {
+      kind: "deleted",
+      plan,
+      recycledId: applied.recycledId,
+      leftoverTorrents,
+      blocklistIds: createdBlocks.map(({ id }) => id),
+      replacementRequestIds: applied.replacementRequestIds,
+    };
   } finally {
     removingItems.delete(input.itemId);
   }

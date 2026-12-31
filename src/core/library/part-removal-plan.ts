@@ -11,6 +11,10 @@ import type { SettingsService } from "../settings";
 import { recycleDays } from "./recycle";
 import type { EpisodeRow, ItemRow, LibraryRepository, SeasonRow } from "./repository";
 import { createVersionsRepository } from "./versions";
+import { planReplacementActions } from "./part-removal-history";
+import type { ReleaseToBlock, ReplacementScope, VersionMonitorTarget } from "./part-removal-history";
+
+export type PartRemovalIntent = "stop" | "replace";
 
 export type PartRemovalScope =
   | { readonly kind: "season"; readonly seasonId: number }
@@ -28,6 +32,7 @@ export interface PlannedFile {
   readonly episodeIds: readonly number[];
   readonly episodeLabel: string;
   readonly sourceDownloadId: number | null;
+  readonly importedAt: string;
   readonly exists: boolean;
 }
 
@@ -42,16 +47,14 @@ export interface PlannedDownload {
   readonly clientEnabled: boolean;
 }
 
-export interface VersionToUnmonitor {
-  readonly id: number;
-  readonly name: string;
-}
+export type VersionToUnmonitor = VersionMonitorTarget;
 
 export interface PartRemovalPlan {
   readonly itemId: number;
   readonly module: LibraryModule;
   readonly itemTitle: string;
   readonly scope: PartRemovalScope;
+  readonly after: PartRemovalIntent;
   readonly availableFiles: readonly PlannedFile[];
   readonly files: readonly PlannedFile[];
   readonly totalBytes: number;
@@ -61,6 +64,11 @@ export interface PartRemovalPlan {
   readonly seasonsToUnmonitor: readonly number[];
   readonly unmonitorItem: boolean;
   readonly versionsToUnmonitor: readonly VersionToUnmonitor[];
+  readonly monitorItem: boolean;
+  readonly episodesToMonitor: readonly number[];
+  readonly versionsToMonitor: readonly VersionToUnmonitor[];
+  readonly releasesToBlock: readonly ReleaseToBlock[];
+  readonly replacementScopes: readonly ReplacementScope[];
   readonly recycleDays: number;
   readonly signature: string;
 }
@@ -78,6 +86,8 @@ export interface PlanPartRemovalInput {
   readonly scope: PartRemovalScope;
   /** When omitted, all available files for the scope are ticked. */
   readonly selectedFileIds?: readonly number[];
+  /** Defaults to "stop" ("Do not get it again"). */
+  readonly after?: PartRemovalIntent;
 }
 
 function twoDigits(value: number): string {
@@ -143,6 +153,7 @@ function toPlannedFile(
     episodeIds,
     episodeLabel: formatEpisodeLabel(episodeIds, maps.episodesById, maps.seasonNumbers),
     sourceDownloadId: file.sourceDownloadId,
+    importedAt: file.importedAt,
     exists: fileExists(file.path),
   };
 }
@@ -366,30 +377,92 @@ function planItemInFlightDownloads(deps: PlanPartRemovalDeps, itemId: number): P
     });
 }
 
-function planSignature(plan: Omit<PartRemovalPlan, "signature">): string {
+function planSignature(
+  plan: Omit<PartRemovalPlan, "signature">,
+  monitor: {
+    readonly item: boolean;
+    readonly seasons: readonly (readonly [number, boolean])[];
+    readonly episodes: readonly (readonly [number, boolean])[];
+    readonly versions: readonly (readonly [number, boolean])[];
+  },
+): string {
   return Bun.hash(
     JSON.stringify({
       itemId: plan.itemId,
       module: plan.module,
-      files: plan.files.map(({ id, path, size, exists }) => [id, path, size, exists]),
+      files: plan.files.map(({ id, path, size, exists, episodeIds }) => [id, path, size, exists, episodeIds]),
       remove: plan.downloadsToRemove.map(({ id, action, status }) => [id, action, status]),
       keep: plan.downloadsToKeep.map(({ id, action, status, heldItems }) => [id, action, status, heldItems]),
-      episodes: plan.episodesToUnmonitor,
-      seasons: plan.seasonsToUnmonitor,
+      episodesToUnmonitor: plan.episodesToUnmonitor,
+      seasonsToUnmonitor: plan.seasonsToUnmonitor,
       unmonitorItem: plan.unmonitorItem,
-      versions: plan.versionsToUnmonitor.map(({ id }) => id),
+      versionsToUnmonitor: plan.versionsToUnmonitor.map(({ id }) => id),
+      itemMonitor: monitor.item,
+      seasons: monitor.seasons,
+      episodes: monitor.episodes,
+      versions: monitor.versions,
       recycleDays: plan.recycleDays,
     }),
   ).toString(36);
 }
 
+function planDownloadsForRemoval(
+  deps: PlanPartRemovalDeps,
+  input: {
+    readonly item: ItemRow;
+    readonly series: Series | null;
+    readonly after: PartRemovalIntent;
+    readonly files: readonly PlannedFile[];
+    readonly selectedSet: ReadonlySet<number>;
+    readonly episodesToUnmonitor: ReadonlySet<number>;
+    readonly maps: EpisodeDisplayMaps;
+  },
+): { readonly downloadsToRemove: readonly PlannedDownload[]; readonly downloadsToKeep: readonly PlannedDownload[] } {
+  const { item, series, after, files, selectedSet, episodesToUnmonitor, maps } = input;
+  const finished = planFinishedDownloads(deps, { item, tickedFiles: files, selectedIds: selectedSet, maps });
+  let running: { readonly remove: PlannedDownload[]; readonly keep: PlannedDownload[] };
+  if (after === "replace") {
+    running = { remove: [], keep: [] };
+  } else if (series === null) {
+    running = { remove: files.length > 0 ? planItemInFlightDownloads(deps, item.id) : [], keep: [] };
+  } else {
+    running = planInFlightDownloads(deps, { item, series, episodesToUnmonitor, maps });
+  }
+  const finishedIds = new Set([...finished.remove, ...finished.keep].map((row) => row.id));
+  return {
+    downloadsToRemove: [...finished.remove, ...running.remove.filter((row) => !finishedIds.has(row.id))],
+    downloadsToKeep: [...finished.keep, ...running.keep.filter((row) => !finishedIds.has(row.id))],
+  };
+}
+
+function selectFilesForPlan(
+  allFiles: readonly PlannedFile[],
+  options: {
+    readonly scope: PartRemovalScope;
+    readonly episodes: readonly EpisodeRow[];
+    readonly selectedFileIds?: readonly number[];
+  },
+): {
+  readonly availableFiles: readonly PlannedFile[];
+  readonly files: readonly PlannedFile[];
+  readonly selectedSet: ReadonlySet<number>;
+} {
+  const availableFiles = filesInScope(allFiles, options.scope, options.episodes);
+  const selectedSet =
+    options.selectedFileIds === undefined
+      ? new Set(availableFiles.map((file) => file.id))
+      : new Set(options.selectedFileIds.filter((id) => availableFiles.some((file) => file.id === id)));
+  return { availableFiles, selectedSet, files: availableFiles.filter((file) => selectedSet.has(file.id)) };
+}
+
 /** Computes the exact removal plan shown to the admin and executed on confirmation. */
 export function planPartRemoval(deps: PlanPartRemovalDeps, input: PlanPartRemovalInput): PartRemovalPlan | null {
-  const { db, library, settings } = deps;
+  const { db, library, downloads, settings } = deps;
   const item = library.findItemById(input.itemId);
   if (item === null || item.module !== input.module) {
     return null;
   }
+  const after: PartRemovalIntent = input.after ?? "stop";
   const byEpisode = libraryFor(input.module).wantedAs === "episodes";
   const episodes = byEpisode ? library.findEpisodesBySeries(item.id) : [];
   const seasons = byEpisode ? library.findSeasonsBySeries(item.id) : [];
@@ -398,52 +471,56 @@ export function planPartRemoval(deps: PlanPartRemovalDeps, input: PlanPartRemova
   const seasonNumbers = new Map(seasons.map((season) => [season.id, season.seasonNumber]));
   const itemVersions = createVersionsRepository(db).ofItems([item.id]);
   const versionNames = new Map(itemVersions.map((v) => [v.id, v.name]));
-
   const mediaFiles = createMediaFilesRepository(db);
   const allFiles = mediaFiles
     .findMediaFilesByItem(item.id)
     .map((file) => toPlannedFile(file, series, { mediaFiles, versionNames, episodesById, seasonNumbers }))
     .toSorted(comparePlannedFiles);
   const scope: PartRemovalScope = byEpisode ? input.scope : { kind: "item" };
-  const availableFiles = filesInScope(allFiles, scope, episodes);
-  const selectedSet =
-    input.selectedFileIds === undefined
-      ? new Set(availableFiles.map((file) => file.id))
-      : new Set(input.selectedFileIds.filter((id) => availableFiles.some((file) => file.id === id)));
-  const files = availableFiles.filter((file) => selectedSet.has(file.id));
-  const { episodesToUnmonitor, seasonsToUnmonitor } =
+  const { availableFiles, files, selectedSet } = selectFilesForPlan(allFiles, {
+    scope,
+    episodes,
+    selectedFileIds: input.selectedFileIds,
+  });
+  const stopTargets =
     series === null
       ? { episodesToUnmonitor: [], seasonsToUnmonitor: [] }
       : unmonitorTargets({ scope, allFiles, selectedIds: selectedSet, episodes, seasons });
   const unmonitorItem = !byEpisode && files.length > 0;
-  const versionsToUnmonitor = unmonitorItem ? itemVersions.map(({ id, name }) => ({ id, name })) : [];
-
-  const maps: EpisodeDisplayMaps = { episodesById, seasonNumbers, series };
-  const finished = planFinishedDownloads(deps, { item, tickedFiles: files, selectedIds: selectedSet, maps });
-  const running =
-    series === null
-      ? { remove: unmonitorItem ? planItemInFlightDownloads(deps, item.id) : [], keep: [] }
-      : planInFlightDownloads(deps, { item, series, episodesToUnmonitor: new Set(episodesToUnmonitor), maps });
-  const finishedIds = new Set([...finished.remove, ...finished.keep].map((row) => row.id));
-  const downloadsToRemove = [...finished.remove, ...running.remove.filter((row) => !finishedIds.has(row.id))];
-  const downloadsToKeep = [...finished.keep, ...running.keep.filter((row) => !finishedIds.has(row.id))];
-
-  // Ensure no duplicate running IDs across remove and keep if somehow mismatched.
+  const replacement = planReplacementActions({ after, byEpisode, item, files, episodesById, itemVersions, downloads });
+  const { downloadsToRemove, downloadsToKeep } = planDownloadsForRemoval(deps, {
+    item,
+    series,
+    after,
+    files,
+    selectedSet,
+    episodesToUnmonitor: new Set(stopTargets.episodesToUnmonitor),
+    maps: { episodesById, seasonNumbers, series },
+  });
   const base: Omit<PartRemovalPlan, "signature"> = {
     itemId: item.id,
     module: input.module,
     itemTitle: item.title,
     scope,
+    after,
     availableFiles,
     files,
     totalBytes: files.reduce((sum, file) => sum + file.size, 0),
     downloadsToRemove,
     downloadsToKeep,
-    episodesToUnmonitor,
-    seasonsToUnmonitor,
+    ...stopTargets,
     unmonitorItem,
-    versionsToUnmonitor,
+    versionsToUnmonitor: unmonitorItem ? itemVersions.map(({ id, name }) => ({ id, name })) : [],
+    ...replacement,
     recycleDays: recycleDays(settings),
   };
-  return { ...base, signature: planSignature(base) };
+  return {
+    ...base,
+    signature: planSignature(base, {
+      item: item.monitor,
+      seasons: seasons.map(({ id, monitored }) => [id, monitored]),
+      episodes: episodes.map(({ id, monitored }) => [id, monitored]),
+      versions: itemVersions.map(({ id, monitor }) => [id, monitor]),
+    }),
+  };
 }

@@ -105,14 +105,15 @@ describe("runMigrations", () => {
       "core:48:unmonitor_off_season_episodes",
       "core:49:web_push_devices",
       "core:50:import_lists",
+      "core:51:blocklist_hash_and_replacement_requests",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(50);
+    expect(firstRun).toHaveLength(51);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(50);
+    expect(migrationCount(db)).toBe(51);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);
@@ -121,6 +122,7 @@ describe("runMigrations", () => {
     expect(tableExists(db, "history")).toBe(true);
     expect(tableExists(db, "web_push_devices")).toBe(true);
     expect(tableExists(db, "import_lists")).toBe(true);
+    expect(tableExists(db, "replacement_requests")).toBe(true);
   });
 
   test("adds search outcomes to a database that has items", () => {

@@ -1,3 +1,4 @@
+import { torrentHash } from "../downloads/info-hash";
 import { removeRows } from "../removed-rows";
 import type { RemovedRows } from "../removed-rows";
 import type { Database } from "bun:sqlite";
@@ -53,6 +54,7 @@ interface BlocklistDbRow {
   readonly release_title: string;
   readonly indexer_id: number | null;
   readonly reason: string;
+  readonly info_hash: string;
   readonly created_at: string;
 }
 
@@ -185,12 +187,16 @@ export interface ReleasesRepository {
     readonly releaseTitle: string;
     readonly indexerId: number | null;
     readonly reason: string;
+    /** Normalized torrent info hash; empty for Usenet or unknown. */
+    readonly infoHash?: string | null;
     /** When it was blocked; defaults to now. */
     readonly createdAt?: string;
   }) => number;
   readonly removeFromBlocklist: (id: number) => boolean;
   readonly pruneBlocklistOlderThan: (olderThanDays: number) => number;
-  readonly isBlocklisted: (releaseTitle: string) => boolean;
+  readonly isBlocklisted: (releaseTitle: string, infoHash?: string | null) => boolean;
+  /** True when the release title and, if given, its torrent hash are both already in the blocklist. */
+  readonly isBlocklistCovered: (releaseTitle: string, infoHash?: string | null) => boolean;
   readonly listBlocklist: () => readonly BlocklistDbRow[];
   readonly setItemQualityProfile: (itemId: number, profileId: number | null) => void;
   readonly findItemQualityProfile: (itemId: number) => QualityProfile | null;
@@ -346,16 +352,18 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
       readonly releaseTitle: string;
       readonly indexerId: number | null;
       readonly reason: string;
+      readonly infoHash?: string | null;
       readonly createdAt?: string;
     }): number {
       const createdAt = input.createdAt ?? new Date().toISOString();
+      const infoHash = torrentHash(input.infoHash);
       const result = db
         .prepare(
           // The indexer may have been removed since the release was found.
-          `INSERT INTO blocklist (item_id, release_title, indexer_id, reason, created_at)
-           VALUES (?, ?, (SELECT id FROM indexers WHERE id = ?), ?, ?)`,
+          `INSERT INTO blocklist (item_id, release_title, indexer_id, reason, info_hash, created_at)
+           VALUES (?, ?, (SELECT id FROM indexers WHERE id = ?), ?, ?, ?)`,
         )
-        .run(input.itemId ?? null, input.releaseTitle, input.indexerId ?? null, input.reason, createdAt);
+        .run(input.itemId ?? null, input.releaseTitle, input.indexerId ?? null, input.reason, infoHash, createdAt);
       return Number(result.lastInsertRowid);
     },
 
@@ -370,11 +378,36 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
       return result.changes ?? 0;
     },
 
-    isBlocklisted(releaseTitle: string): boolean {
-      const row = db
+    isBlocklisted(releaseTitle: string, infoHash?: string | null): boolean {
+      const normalized = torrentHash(infoHash);
+      const row =
+        normalized === ""
+          ? db
+              .prepare<{ id: number }, [string]>("SELECT id FROM blocklist WHERE release_title = ? LIMIT 1")
+              .get(releaseTitle)
+          : db
+              .prepare<{ id: number }, [string, string]>(
+                "SELECT id FROM blocklist WHERE release_title = ? OR info_hash = ? LIMIT 1",
+              )
+              .get(releaseTitle, normalized);
+      return row !== null && row !== undefined;
+    },
+
+    isBlocklistCovered(releaseTitle: string, infoHash?: string | null): boolean {
+      const titleRow = db
         .prepare<{ id: number }, [string]>("SELECT id FROM blocklist WHERE release_title = ? LIMIT 1")
         .get(releaseTitle);
-      return row !== null && row !== undefined;
+      if (titleRow === null || titleRow === undefined) {
+        return false;
+      }
+      const normalized = torrentHash(infoHash);
+      if (normalized === "") {
+        return true;
+      }
+      const hashRow = db
+        .prepare<{ id: number }, [string]>("SELECT id FROM blocklist WHERE info_hash = ? LIMIT 1")
+        .get(normalized);
+      return hashRow !== null && hashRow !== undefined;
     },
 
     listBlocklist(): readonly BlocklistDbRow[] {

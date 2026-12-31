@@ -15,6 +15,7 @@ import { isPresent, replaceRule } from "./replaceable";
 import type { ReplaceRule } from "./replaceable";
 import type { RecycleBatch } from "../library/recycle";
 import { removeRows } from "../removed-rows";
+import { resolveReplacementsForFiles } from "../releases/replacement-requests";
 import type { RemovedRows } from "../removed-rows";
 
 /**
@@ -488,6 +489,7 @@ export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptio
     plan.record?.(fileIds);
 
     downloads.markImported(downloadId);
+    resolveReplacementsForFiles(db, { itemId: item.id, files: plan.placements }, versionId);
     library.touchItem(item.id);
     downloads.createHistory({
       itemId: item.id,

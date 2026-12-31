@@ -151,6 +151,7 @@ export interface RankingOptions {
   /** Minutes of what a release holds, null when unknown; sizes are not checked without it. */
   readonly minutesOf?: (title: string) => number | null;
   readonly blocklistedTitles: Set<string>;
+  readonly blocklistedHashes?: ReadonlySet<string>;
   readonly indexerPriority: (release: Release) => number;
   /** Which of two releases of the same quality comes first, when one is a torrent and one is on usenet. */
   readonly preferredProtocol: IndexerProtocol;

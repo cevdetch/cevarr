@@ -140,11 +140,19 @@ function unmonitorSummary(plan: PartRemovalPlan): string {
     : `Do not get it again: switches off ${countOf(episodes, "episode")} and cancels any running download that covers only them.`;
 }
 
-/** Page for deleting part of a title's files and choosing not to get them again. */
+function replaceSummary(plan: PartRemovalPlan): string {
+  const base =
+    "Get another release: blocks the current release, deletes the ticked files now, and looks for a different one.";
+  const turnsOn = plan.monitorItem || plan.episodesToMonitor.length > 0 || plan.versionsToMonitor.length > 0;
+  return turnsOn ? `${base} Monitoring is currently off and will be switched on so it can be searched for.` : base;
+}
+
+/** Page for deleting part of a title's files and choosing what happens next. */
 export function partRemovalPage(options: PartRemovalPageOptions): string {
   const { plan, action, backHref, notice } = options;
   const fileCount = countOf(plan.files.length, "file");
   const total = formatBytes(plan.totalBytes);
+  const submitLabel = plan.after === "replace" ? "Get another release" : `Delete ${fileCount}`;
   return asString(
     <>
       <form method="post" action={action} class="form form--wide">
@@ -169,8 +177,24 @@ export function partRemovalPage(options: PartRemovalPageOptions): string {
               <fieldset class="form__field mt-4">
                 <legend class="form__label">Then</legend>
                 <label class="checkbox" for="remove-after-stop">
-                  <input id="remove-after-stop" type="radio" name="after" value="stop" checked />
+                  <input
+                    id="remove-after-stop"
+                    type="radio"
+                    name="after"
+                    value="stop"
+                    checked={plan.after === "stop" ? true : undefined}
+                  />
                   <span>{escapeHtml(unmonitorSummary(plan))}</span>
+                </label>
+                <label class="checkbox mt-3" for="remove-after-replace">
+                  <input
+                    id="remove-after-replace"
+                    type="radio"
+                    name="after"
+                    value="replace"
+                    checked={plan.after === "replace" ? true : undefined}
+                  />
+                  <span>{escapeHtml(replaceSummary(plan))}</span>
                 </label>
               </fieldset>
             </>
@@ -178,7 +202,7 @@ export function partRemovalPage(options: PartRemovalPageOptions): string {
           <div class="form__actions mt-4">
             {plan.files.length === 0 ? undefined : (
               <button type="submit" name="intent" value="confirm" class="button button--danger">
-                Delete {fileCount}
+                {submitLabel}
               </button>
             )}
             {plan.availableFiles.length === 0 ? undefined : (
