@@ -4,13 +4,15 @@ import { p256PublicJwk, UNCOMPRESSED_P256_BYTES } from "./keys";
 /** RFC 8291 (`aes128gcm`) message encryption for Web Push using Web Crypto. */
 
 export const RECORD_SIZE = 4096;
+const HEADER_BYTES = 16 + 4 + 1 + UNCOMPRESSED_P256_BYTES;
 const SALT_BYTES = 16;
 const AUTH_SECRET_BYTES = 16;
 const CEK_BYTES = 16;
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
 const DELIMITER_FINAL = 0x02;
-const MAX_PAYLOAD_BYTES = RECORD_SIZE - 1 - TAG_BYTES;
+/** Maximum plaintext bytes so the `aes128gcm` HTTP body (86-byte header + 1-byte delimiter + 16-byte tag) fits in 4096 bytes. */
+export const MAX_PAYLOAD_BYTES = RECORD_SIZE - HEADER_BYTES - 1 - TAG_BYTES;
 
 const encoder = new TextEncoder();
 const WEBPUSH_INFO_PREFIX = encoder.encode("WebPush: info\0");
@@ -124,7 +126,7 @@ export async function encryptWebPush(input: {
   readonly ephemeral?: EphemeralParams;
 }): Promise<EncryptedWebPush> {
   if (input.payload.byteLength > MAX_PAYLOAD_BYTES) {
-    throw new Error("Push payload exceeds the maximum size of 4079 bytes.");
+    throw new Error(`Push payload exceeds the maximum size of ${String(MAX_PAYLOAD_BYTES)} bytes.`);
   }
   const { privateKey, publicBytes, salt } = await resolveEphemeral(input.ephemeral);
   const { cek, nonce } = await deriveWebPushKeys({

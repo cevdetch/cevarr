@@ -2,20 +2,23 @@ import { describe, expect, test } from "bun:test";
 import { createSettingsService, runMigrations } from "../../src/core";
 import { NOTIFICATION_SETTINGS } from "../../src/core/notifications/settings";
 import { APP_SETTINGS } from "../../src/core/settings";
-import { concatBytes, fromBase64Url, toBase64Url, toBytes } from "../../src/core/web-push/base64";
-import { deriveWebPushKeys, encryptWebPush, RECORD_SIZE } from "../../src/core/web-push/encrypt";
+import { concatBytes, fromBase64Url, toBase64Url } from "../../src/core/web-push/base64";
+import { deriveWebPushKeys, encryptWebPush, MAX_PAYLOAD_BYTES, RECORD_SIZE } from "../../src/core/web-push/encrypt";
 import {
   generateVapidKeys,
   importVapidPrivateKey,
   loadOrCreateVapidKeys,
   p256PublicJwk,
+  parseVapidSubject,
   WEB_PUSH_PRIVATE_KEY,
   WEB_PUSH_PUBLIC_KEY,
   WEB_PUSH_SETTINGS,
 } from "../../src/core/web-push/keys";
+import { cleanDeviceLabel, encodePushPayload } from "../../src/core/web-push/service";
 import { buildVapidHeader } from "../../src/core/web-push/vapid";
 import { createTestDatabase } from "../fixtures/database";
 import { loadCoreMigrations } from "../fixtures/migrations";
+import { decryptWebPush } from "../fixtures/web-push";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -49,60 +52,9 @@ const RFC8292 = {
   publicKey: "BA1Hxzyi1RUM1b5wjxsn7nGxAszw2u61m164i3MrAIxHF6YK5h4SDYic-dRuU_RCPCfA5aq9ojSwk5Y2EmClBPs",
 };
 
-async function hmac(
-  keyBytes: Uint8Array<ArrayBuffer>,
-  data: Uint8Array<ArrayBuffer>,
-): Promise<Uint8Array<ArrayBuffer>> {
-  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return toBytes(await crypto.subtle.sign("HMAC", key, data));
-}
-
 function decodeJsonPart(part: string): unknown {
   const bytes = fromBase64Url(part);
   return JSON.parse(decoder.decode(bytes));
-}
-
-async function decryptWebPush(
-  body: Uint8Array<ArrayBuffer>,
-  subscription: { readonly p256dh: string; readonly auth: string; readonly privateKey: string },
-): Promise<Uint8Array<ArrayBuffer>> {
-  const salt = toBytes(body.subarray(0, 16));
-  const recordSize = new DataView(body.buffer, body.byteOffset + 16, 4).getUint32(0, false);
-  expect(recordSize).toBe(RECORD_SIZE);
-  const keyLen = body[20] ?? 0;
-  const asPublic = toBytes(body.subarray(21, 21 + keyLen));
-  const ciphertext = toBytes(body.subarray(21 + keyLen));
-  const uaPublic = fromBase64Url(subscription.p256dh);
-  const uaPrivate = await crypto.subtle.importKey(
-    "jwk",
-    { ...p256PublicJwk(uaPublic), d: subscription.privateKey, ext: false },
-    { name: "ECDH", namedCurve: "P-256" },
-    false,
-    ["deriveBits"],
-  );
-  const asPeer = await crypto.subtle.importKey("raw", asPublic, { name: "ECDH", namedCurve: "P-256" }, false, []);
-  const ecdhSecret = toBytes(await crypto.subtle.deriveBits({ name: "ECDH", public: asPeer }, uaPrivate, 256));
-  const prkKey = await hmac(fromBase64Url(subscription.auth), ecdhSecret);
-  const keyInfo = concatBytes(encoder.encode("WebPush: info\0"), uaPublic, asPublic);
-  const ikmBlock = await hmac(prkKey, concatBytes(keyInfo, Uint8Array.of(1)));
-  const ikm = toBytes(ikmBlock.subarray(0, 32));
-  const prk = await hmac(salt, ikm);
-  const cekInfo = encoder.encode("Content-Encoding: aes128gcm\0");
-  const cekBlock = await hmac(prk, concatBytes(cekInfo, Uint8Array.of(1)));
-  const cek = toBytes(cekBlock.subarray(0, 16));
-  const nonceInfo = encoder.encode("Content-Encoding: nonce\0");
-  const nonceBlock = await hmac(prk, concatBytes(nonceInfo, Uint8Array.of(1)));
-  const nonce = toBytes(nonceBlock.subarray(0, 12));
-  const aesKey = await crypto.subtle.importKey("raw", cek, { name: "AES-GCM" }, false, ["decrypt"]);
-  const padded = toBytes(
-    await crypto.subtle.decrypt({ name: "AES-GCM", iv: nonce, tagLength: 128 }, aesKey, ciphertext),
-  );
-  let end = padded.byteLength - 1;
-  while (end >= 0 && padded[end] === 0) {
-    end -= 1;
-  }
-  expect(padded[end]).toBe(0x02);
-  return toBytes(padded.subarray(0, end));
 }
 
 async function verifyEs256(token: string, publicKeyBase64Url: string): Promise<boolean> {
@@ -173,11 +125,12 @@ describe("RFC 8291 Web Push encryption", () => {
     const payloads = [
       new Uint8Array(0),
       encoder.encode(JSON.stringify({ title: "Dune (2021) is ready", body: "Übung done 🎉" })),
-      new Uint8Array(4079).fill(0x41),
+      new Uint8Array(3993).fill(0x41),
     ];
     const pairs = await Promise.all(
       payloads.map(async (payload) => {
         const encrypted = await encryptWebPush({ payload, subscription });
+        expect(encrypted.body.byteLength).toBeLessThanOrEqual(RECORD_SIZE);
         return { payload, decrypted: await decryptWebPush(encrypted.body, subscription) };
       }),
     );
@@ -185,7 +138,7 @@ describe("RFC 8291 Web Push encryption", () => {
       expect(decrypted).toEqual(payload);
     }
 
-    await expect(encryptWebPush({ payload: new Uint8Array(4080), subscription })).rejects.toThrow("4079 bytes");
+    await expect(encryptWebPush({ payload: new Uint8Array(3994), subscription })).rejects.toThrow("3993 bytes");
   });
 });
 
@@ -258,7 +211,7 @@ describe("VAPID key storage", () => {
     }
   });
 
-  test("shares one pending promise across concurrent first calls and clears on rejection", async () => {
+  test("keeps one VAPID key pair across concurrent first calls and recovers after corrupt key", async () => {
     const database = createTestDatabase("cevarr-vapid-race-");
     try {
       runMigrations(database.db, loadCoreMigrations());
@@ -279,5 +232,83 @@ describe("VAPID key storage", () => {
     } finally {
       database.close();
     }
+  });
+  test("validates and normalizes VAPID contact addresses", async () => {
+    expect(parseVapidSubject(" mailto:admin@example.com ")).toBe("mailto:admin@example.com");
+    expect(parseVapidSubject("https://cevarr.example.com/contact")).toBe("https://cevarr.example.com/contact");
+    const upper = parseVapidSubject("HTTPS://Cevarr.Example.com");
+    expect(upper).toBe("https://cevarr.example.com/");
+    const keys = await generateVapidKeys();
+    const header = await buildVapidHeader({
+      endpoint: "https://push.example.net/sub",
+      subject: upper ?? "",
+      keys,
+    });
+    expect(header).toStartWith("vapid t=");
+    for (const invalid of [
+      "",
+      "http://cevarr.example.com",
+      "https:cevarr.example.com",
+      "mailto:",
+      "mailto:not-an-email",
+      "https://user:pass@cevarr.example.com",
+      "ftp://cevarr.example.com",
+      "data:text/plain,hi",
+      "https://example.com/a b",
+    ]) {
+      expect(parseVapidSubject(invalid)).toBeNull();
+    }
+  });
+});
+
+describe("Web Push payload encoding and device labels", () => {
+  test("clips oversized Unicode payloads within MAX_PAYLOAD_BYTES and 4096-byte wire bodies", async () => {
+    const subscription = { p256dh: RFC8291.uaPublic, auth: RFC8291.auth, privateKey: RFC8291.uaPrivate };
+    const encoded = encodePushPayload({
+      title: "Dune (2021) is ready",
+      body: "🎉Übung ".repeat(1200),
+      url: "//evil.example/phish",
+    });
+    expect(encoded.byteLength).toBeLessThanOrEqual(MAX_PAYLOAD_BYTES);
+    const parsed = JSON.parse(decoder.decode(encoded)) as { title: string; body: string; url: string };
+    expect(parsed.title).toBe("Dune (2021) is ready");
+    expect(parsed.url).toBe("/requests");
+    expect(parsed.body).toEndWith("…");
+    const encrypted = await encryptWebPush({ payload: encoded, subscription });
+    expect(encrypted.body.byteLength).toBeLessThanOrEqual(4096);
+
+    const hugeTitle = encodePushPayload({ title: "A".repeat(5000), body: "ignored", url: "/requests?tab=1" });
+    expect(hugeTitle.byteLength).toBeLessThanOrEqual(MAX_PAYLOAD_BYTES);
+    const parsedTitle = JSON.parse(decoder.decode(hugeTitle)) as { title: string; body: string; url: string };
+    expect(parsedTitle.body).toBe("");
+    expect(parsedTitle.url).toBe("/requests?tab=1");
+
+    for (const unsafeUrl of [
+      String.raw`/\evil.example`,
+      "/\t/evil.example",
+      "/\n/evil.example",
+      "/\r/evil.example",
+      "///evil.example",
+    ]) {
+      const encodedUnsafe = encodePushPayload({ title: "Ready", body: "Done", url: unsafeUrl });
+      expect((JSON.parse(decoder.decode(encodedUnsafe)) as { url: string }).url).toBe("/requests");
+    }
+
+    const hugeUrl = encodePushPayload({ title: "ok", body: "ok", url: `/requests?${"q=".repeat(2500)}` });
+    expect(hugeUrl.byteLength).toBeLessThanOrEqual(MAX_PAYLOAD_BYTES);
+    expect(JSON.parse(decoder.decode(hugeUrl)) as { title: string; body: string; url: string }).toEqual({
+      title: "ok",
+      body: "ok",
+      url: "/requests",
+    });
+    const encryptedHugeUrl = await encryptWebPush({ payload: hugeUrl, subscription });
+    expect(encryptedHugeUrl.body.byteLength).toBeLessThanOrEqual(4096);
+  });
+
+  test("cleans and clips device labels including CRLF line breaks", () => {
+    expect(cleanDeviceLabel("")).toBe("Browser");
+    expect(cleanDeviceLabel("  Safari\non\tiPhone  ")).toBe("Safari on iPhone");
+    expect(cleanDeviceLabel("Safari\r\non\r\niPhone")).toBe("Safari on iPhone");
+    expect(cleanDeviceLabel("x".repeat(100)).length).toBe(64);
   });
 });

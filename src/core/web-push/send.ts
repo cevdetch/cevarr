@@ -1,5 +1,5 @@
 import { assertSafeUrl, UnsafeUrlError } from "../http/safe-url";
-import { encryptWebPush } from "./encrypt";
+import { encryptWebPush, MAX_PAYLOAD_BYTES } from "./encrypt";
 import type { EphemeralParams, WebPushSubscriptionKeys } from "./encrypt";
 import type { VapidKeyPair } from "./keys";
 import { buildVapidHeader } from "./vapid";
@@ -123,6 +123,9 @@ export async function sendWebPush(input: SendWebPushInput): Promise<WebPushSendR
     return validated;
   }
   const payload = typeof input.payload === "string" ? encoder.encode(input.payload) : input.payload;
+  if (payload.byteLength > MAX_PAYLOAD_BYTES) {
+    return { ok: false, status: null, gone: false, passing: false, reason: "The push message is too large." };
+  }
   let encrypted: Awaited<ReturnType<typeof encryptWebPush>>;
   try {
     encrypted = await encryptWebPush({
@@ -130,23 +133,27 @@ export async function sendWebPush(input: SendWebPushInput): Promise<WebPushSendR
       subscription: input.subscription,
       ...(input.ephemeral === undefined ? {} : { ephemeral: input.ephemeral }),
     });
-  } catch (error) {
-    const isPayloadError = error instanceof Error && error.message.toLowerCase().includes("payload");
+  } catch {
+    return { ok: false, status: null, gone: false, passing: false, reason: "The push subscription keys are invalid." };
+  }
+  let authorization: string;
+  try {
+    authorization = await buildVapidHeader({
+      endpoint: validated.href,
+      subject: input.subject,
+      keys: input.keys,
+      ...(input.nowSeconds === undefined ? {} : { nowSeconds: input.nowSeconds }),
+      ...(input.vapidTtlSeconds === undefined ? {} : { ttlSeconds: input.vapidTtlSeconds }),
+    });
+  } catch {
     return {
       ok: false,
       status: null,
       gone: false,
       passing: false,
-      reason: isPayloadError ? "Push payload exceeds the maximum size." : "The push subscription keys are invalid.",
+      reason: "Push signing configuration is invalid.",
     };
   }
-  const authorization = await buildVapidHeader({
-    endpoint: validated.href,
-    subject: input.subject,
-    keys: input.keys,
-    ...(input.nowSeconds === undefined ? {} : { nowSeconds: input.nowSeconds }),
-    ...(input.vapidTtlSeconds === undefined ? {} : { ttlSeconds: input.vapidTtlSeconds }),
-  });
   const fetchFn = input.fetch ?? globalThis.fetch;
   let response: Response;
   try {
@@ -155,6 +162,10 @@ export async function sendWebPush(input: SendWebPushInput): Promise<WebPushSendR
     // Error cause is dropped because it may include the push endpoint URL.
     return { ok: false, status: null, gone: false, passing: true, reason: "Push service could not be reached." };
   }
-  await response.body?.cancel();
+  try {
+    await response.body?.cancel();
+  } catch {
+    /* ignore stream cancel errors after reading status */
+  }
   return response.ok ? { ok: true, status: response.status } : failureForStatus(response.status);
 }
