@@ -41,9 +41,9 @@ const MEDIA_SERVERS_OF: Readonly<Record<string, readonly string[]>> = {
   subtitles: [],
 };
 
-const README = readFileSync(path.join(import.meta.dir, "../../README.md"), "utf8");
-/** The ready lines of the README's first table. */
-const README_LINES = [...README.matchAll(/^\| [^|]+ \| `(?<line>[a-z]+(?:,[a-z]+)+)` +\|$/gmu)].flatMap(
+const INSTALL_GUIDE = readFileSync(path.join(import.meta.dir, "../../docs/install.md"), "utf8");
+/** The ready lines of the guide's first table. */
+const READY_LINES = [...INSTALL_GUIDE.matchAll(/^\| [^|]+ \| `(?<line>[a-z]+(?:,[a-z]+)+)` +\|$/gmu)].flatMap(
   ({ groups }) => groups?.line ?? [],
 );
 
@@ -151,15 +151,15 @@ function linkedParts(html: string): string[] {
 const COMBINATIONS: readonly (readonly [string, Readonly<Record<string, string>>])[] = [
   ["nothing", {}],
   ...MODULE_IDS.map((id) => [id, { CEVARR_MODULES: id }] as const),
-  ...README_LINES.map((line) => [line, { COMPOSE_PROFILES: line }] as const),
+  ...READY_LINES.map((line) => [line, { COMPOSE_PROFILES: line }] as const),
   ["subtitles for videos that are there", { COMPOSE_PROFILES: "jellyfin", CEVARR_MODULES: "movies,tv,subtitles" }],
 ];
 
 const CORE_PAGES = ["/", "/wanted", "/calendar", "/queue", "/history", "/scan", "/media-servers", "/system"];
 
-test("the README's ready lines are found", () => {
-  expect(README_LINES).toContain("music,jackett,navidrome");
-  expect(README_LINES.length).toBeGreaterThan(5);
+test("the ready lines of the install guide are found", () => {
+  expect(READY_LINES).toContain("music,jackett,navidrome");
+  expect(READY_LINES.length).toBeGreaterThan(5);
 });
 
 describe.each(COMBINATIONS)("with %s", (_, env) => {

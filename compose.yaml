@@ -4,7 +4,7 @@ name: cevarr
 #   COMPOSE_PROFILES=movies,tv,subtitles,jackett,jellyfin
 # movies, tv, anime, music, books and subtitles choose Cevarr's modules, and bring the service
 # that nothing else here can replace. Every other service starts when it is named.
-# src/core/compose.ts has the same rules; the README has ready combinations.
+# src/core/compose.ts has the same rules; docs/install.md has ready combinations.
 
 services:
   cevarr:
@@ -24,7 +24,7 @@ services:
       CEVARR_MODULES: "${CEVARR_MODULES:-}"
       # Tells Cevarr which modules to run and which services are beside it.
       COMPOSE_PROFILES: "${COMPOSE_PROFILES:-}"
-      # Behind a reverse proxy: its address or range, see "Reverse proxy" in the README.
+      # Behind a reverse proxy: its address or range, see docs/configuration.md.
       CEVARR_TRUSTED_PROXIES: "${CEVARR_TRUSTED_PROXIES:-}"
       TZ: ${TZ:-Europe/Zurich}
       # Download client added on a fresh install, when qBittorrent is in the stack.
@@ -108,7 +108,7 @@ services:
       - flaresolverr
 
   # Optional: Prowlarr, the other way to reach such sites. Add indexers at
-  # http://localhost:9696, then each one in Cevarr, see the README.
+  # http://localhost:9696, then each one in Cevarr, see docs/downloads.md.
   prowlarr:
     image: lscr.io/linuxserver/prowlarr:latest
     container_name: prowlarr
@@ -127,7 +127,7 @@ services:
       - flaresolverr
 
   # Optional: SABnzbd at http://localhost:8080, which downloads from usenet. It needs an
-  # account with a usenet provider and a usenet indexer, see the README.
+  # account with a usenet provider and a usenet indexer, see docs/downloads.md.
   sabnzbd:
     image: lscr.io/linuxserver/sabnzbd:latest
     container_name: sabnzbd
@@ -233,7 +233,7 @@ services:
       - ${CEVARR_ROOT:-~/cevarr}/downloads/albums:/media/albums:ro
 
   # Optional: Navidrome music server at http://localhost:4533. It watches the folder and
-  # needs no library set up. Create its data folder first, see the README.
+  # needs no library set up. Create its data folder first, see docs/install.md.
   navidrome:
     image: navidrome/navidrome:latest
     container_name: navidrome
@@ -252,7 +252,7 @@ services:
 
   # Optional: Audiobookshelf for ebooks and audiobooks. Add two libraries of type
   # Books at http://localhost:13378, for /media/ebooks and /media/audiobooks.
-  # Create the folders first, see the README. Both are read-only, so that
+  # Create the folders first, see docs/install.md. Both are read-only, so that
   # nothing rewrites a file that a torrent still seeds through a hardlink.
   audiobookshelf:
     image: ghcr.io/advplyr/audiobookshelf:latest
