@@ -3202,6 +3202,18 @@ describe("queue rows", () => {
     expect(form.match(/name="ids" value="(?:1|2)"/gu)).toHaveLength(2);
   });
 
+  test("the dashboard shows how far a download is", async () => {
+    const { app, db } = bootAll();
+    const downloads = createDownloadRepository(db);
+    seedRunningAndFailed(downloads);
+    downloads.updateDownload(1, { progress: 0.72 });
+
+    const html = await pageText(app, "http://localhost/");
+
+    expect(html).toMatch(/aria-valuenow="72"[^>]*aria-label="Progress for Running\.Release"/u);
+    expect(html).toContain('style="width:72%"');
+  });
+
   test("the dashboard gives a failed download's reason and links to it", async () => {
     const { app, db } = bootAll();
     const downloads = createDownloadRepository(db);

@@ -26,6 +26,7 @@ import type { TmdbKeyState } from "../tmdb-key";
 import type { MetadataProvider } from "../../core/metadata/types";
 import { asString, badge, escapeHtml, moduleHref, statusTone, statusWords } from "../html";
 import { downloadSubjects } from "../download-subject";
+import { downloadPercent } from "../downloads-block";
 import { RELEASE_KINDS, releasesBetween } from "./calendar";
 import { eventLabel, eventRelease, historyDetails } from "../history-details";
 import { historySubject } from "../history-subject";
@@ -376,7 +377,7 @@ export function dashboardPage(options: DashboardPageOptions): string {
             {shownQueue.map((row) => {
               const subject = subjects.get(row.id);
               const lastKnown = isLastKnown(row, { clients, silent });
-              const percent = Math.max(0, Math.min(100, Math.round(row.progress)));
+              const percent = downloadPercent(row.progress);
               return asString(
                 <li class="list__item">
                   <div style="min-width:0;flex:1 1 220px">
