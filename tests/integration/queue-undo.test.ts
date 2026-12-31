@@ -350,7 +350,9 @@ describe("a download client that is disabled", () => {
     for (const value of ["pause", "resume", "retry"]) {
       expect(html).toMatch(new RegExp(`<option(?=[^>]*value="${value}")(?=[^>]*\\sdisabled)`, "u"));
     }
-    expect(html).not.toMatch(/<option(?=[^>]*value="remove")(?=[^>]*\sdisabled)/u);
+    expect(html).not.toMatch(/<option(?=[^>]*value="remove")(?=[^>]*\sdisabled[\s>])/u);
+    expect(html).toContain("Their download client is disabled, so they stay in the client. Remove them there.");
+    expect(html).not.toMatch(/<option(?=[^>]*value="")(?=[^>]*data-confirm)/u);
     expect(html).toMatch(/<button(?=[^>]*\sdisabled)(?=[^>]*no-client-reason)[^>]*>\s*Pause/u);
   });
 
