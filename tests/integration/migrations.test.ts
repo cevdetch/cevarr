@@ -101,14 +101,15 @@ describe("runMigrations", () => {
       "core:44:request_pictures",
       "core:45:recycled",
       "core:46:format_refusals",
+      "core:47:items_unique_with_type",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(46);
+    expect(firstRun).toHaveLength(47);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(46);
+    expect(migrationCount(db)).toBe(47);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);
@@ -261,5 +262,39 @@ describe("runMigrations", () => {
 
     expect(() => runMigrations(db, [migration, { ...migration, name: "again" }])).toThrow(/duplicate/iu);
     expect(migrationCount(db)).toBe(0);
+  });
+
+  test("fails closed when called inside an open transaction", () => {
+    const { db } = tempDatabase();
+
+    expect(() => {
+      db.transaction(() => {
+        runMigrations(db, loadCoreMigrations());
+      })();
+    }).toThrow(/open transaction/iu);
+    expect(pragmaValue(db, "foreign_keys")).toBe(1);
+  });
+
+  test("rolls back the batch and restores foreign keys when foreign_key_check fails", () => {
+    const { db } = tempDatabase();
+    const parent = {
+      scope: "core",
+      version: 1,
+      name: "parent",
+      sql: "CREATE TABLE parents (id INTEGER PRIMARY KEY); CREATE TABLE children (parent_id INTEGER REFERENCES parents(id));",
+    };
+    runMigrations(db, [parent]);
+    const broken = {
+      scope: "core",
+      version: 2,
+      name: "broken_fk",
+      sql: "CREATE TABLE kept (id INTEGER); INSERT INTO children (parent_id) VALUES (999);",
+    };
+
+    expect(() => runMigrations(db, [parent, broken])).toThrow(/foreign key check/iu);
+    expect(pragmaValue(db, "foreign_keys")).toBe(1);
+    expect(tableExists(db, "kept")).toBe(false);
+    expect(db.query("SELECT * FROM children").all()).toEqual([]);
+    expect(migrationCount(db)).toBe(1);
   });
 });

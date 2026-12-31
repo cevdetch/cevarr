@@ -280,8 +280,9 @@ export async function planImport(
     if (own === undefined || own.as === "out" || title.providerId === null) {
       return own ?? [];
     }
-    const first = taken.get(title.providerId) ?? title;
-    taken.set(title.providerId, first);
+    const key = `${libraryFor(title.library).itemType}:${title.providerId}`;
+    const first = taken.get(key) ?? title;
+    taken.set(key, first);
     return first === title
       ? own
       : Object.assign(own, {

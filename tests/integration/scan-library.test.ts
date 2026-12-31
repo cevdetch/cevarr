@@ -124,8 +124,10 @@ interface Scan extends ScanInApp {
   readonly app: LibraryApp;
 }
 
-async function boot(module: "movies" | "tv", world: Tmdb, files: readonly string[]): Promise<Scan> {
-  const app = await bootLibraryApp({ metadata: tmdb(world) });
+async function boot(module: "movies" | "tv" | "anime", world: Tmdb, files: readonly string[]): Promise<Scan> {
+  const app = await bootLibraryApp(
+    module === "anime" ? { metadata: tmdb(world), modules: ["movies", "tv", "anime"] } : { metadata: tmdb(world) },
+  );
   apps.push(app);
   const scan = scanInApp(app, module, Object.fromEntries(files.map((name) => [name, "video"])));
   roots.push(scan.root);
@@ -283,7 +285,7 @@ describe("a library scan", () => {
     expect(asks.asked).toEqual(["Up"]);
   });
 
-  test("says why a sure match was not added", async () => {
+  test("adds a movie with the TMDB number of a series, and refuses a series already in TV", async () => {
     const { app, start, settled } = await boot("movies", tmdbWith({ movies: { Heat: 1995 } }), ["Heat (1995).mkv"]);
     const session = await start();
     await settled(session);
@@ -291,9 +293,19 @@ describe("a library scan", () => {
 
     await app.post(`${session}/confirm-sure`);
 
-    const page = await settled(session);
+    expect(await settled(session)).toContain("1 confirmed");
+    expect(app.library.findItemByProvider("tmdb", "Heat", "movie")).not.toBeNull();
+    expect(app.library.findItemByProvider("tmdb", "Heat", "series")).not.toBeNull();
+
+    const anime = await boot("anime", tmdbWith({ series: { Heat: 1995 } }), ["Heat/Season 01/Heat - S01E01.mkv"]);
+    const animeSession = await anime.start();
+    await anime.settled(animeSession);
+    anime.app.db.run("UPDATE items SET provider_id = 'Heat' WHERE id = ?", [anime.app.addSeries("Heat")]);
+    await anime.app.post(`${animeSession}/confirm-sure`);
+
+    const page = await anime.settled(animeSession);
     expect(page).toContain("1 title was not added");
-    expect(page).toContain("has the same TMDB number");
+    expect(page).toContain("is already in TV, and a series can be in one library only.");
     expect(page).toContain("1 pending");
   });
 

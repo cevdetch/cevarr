@@ -210,8 +210,7 @@ export function migrateSafely(
       });
     }
   }
-  // All or none: a start that is tried again and again then backs up the same database each time,
-  // not one that is half updated.
-  const applied = db.transaction(() => runMigrations(db, migrations))();
+  // All or none (runMigrations wraps the pending batch in one transaction after toggling foreign_keys).
+  const applied = runMigrations(db, migrations);
   return { applied, backup };
 }
