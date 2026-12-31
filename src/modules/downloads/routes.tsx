@@ -227,6 +227,20 @@ function removalNote(clientOff: boolean, usenet: boolean): string {
   return `${torrent}\n${UNDO_NOTE}`;
 }
 
+/** What removing the checked downloads does. */
+function bulkRemovalNote(clientOff: boolean, downloads: readonly QueueRow[]): string {
+  if (clientOff) {
+    return `Their download client is disabled, so they stay in the client. Remove them there.\n${UNDO_NOTE}`;
+  }
+  const usenet = downloads.filter((download) => download.usenet).length;
+  const torrents = "They are removed from your download client. Downloaded files are kept.";
+  const nzbs = "are removed with what was downloaded so far. You cannot undo that.";
+  if (usenet === 0) {
+    return `${torrents}\n${UNDO_NOTE}`;
+  }
+  return usenet === downloads.length ? `They ${nzbs}` : `${torrents} ${UNDO_NOTE}\nUsenet downloads ${nzbs}`;
+}
+
 const BLOCK_NOTE = "This release will not be grabbed again. Cevarr then searches for another one.";
 
 /** What the confirm dialog says this download is for. */
@@ -576,12 +590,7 @@ function queueTable(options: {
       <p class="visually-hidden" role="status" aria-live="polite" data-queue-announcer></p>
       {options.noClient ? undefined : retryAllForm(downloads, filter)}
       <div class="queue__tools bulk-bar">
-        <form
-          id="queue-bulk"
-          method="post"
-          action="/queue/bulk"
-          data-confirm={`Apply the selected action to all checked downloads? You can undo each one individually from the queue${downloads.some((download) => download.usenet) ? ", except the removal of a usenet download" : ""}.`}
-        >
+        <form id="queue-bulk" method="post" action="/queue/bulk" data-confirm="{action}">
           <input type="hidden" name="status" value={escapeHtml(filter)} />
           <div class="queue-bulk__controls">
             <div class="form__field">
@@ -592,14 +601,33 @@ function queueTable(options: {
                 <option value="" disabled selected>
                   Choose action…
                 </option>
-                <option value="pause" disabled={options.noClient ? true : undefined}>
+                <option
+                  value="pause"
+                  disabled={options.noClient ? true : undefined}
+                  data-confirm-name="Pause the selected downloads?"
+                >
                   Pause
                 </option>
-                <option value="resume" disabled={options.noClient ? true : undefined}>
+                <option
+                  value="resume"
+                  disabled={options.noClient ? true : undefined}
+                  data-confirm-name="Resume the selected downloads?"
+                >
                   Resume
                 </option>
-                <option value="remove">Remove</option>
-                <option value="retry" disabled={options.noClient ? true : undefined}>
+                <option
+                  value="remove"
+                  data-confirm-name="Remove the selected downloads from the queue?"
+                  data-confirm-detail={bulkRemovalNote(options.noClient, downloads)}
+                >
+                  Remove
+                </option>
+                <option
+                  value="retry"
+                  disabled={options.noClient ? true : undefined}
+                  data-confirm-name="Find another release for the selected downloads?"
+                  data-confirm-detail="This searches the indexers for each one in turn."
+                >
                   Find another release
                 </option>
               </select>

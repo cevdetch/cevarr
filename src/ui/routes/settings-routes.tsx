@@ -10,6 +10,7 @@ import type { Restore } from "../../core/restore";
 import { readCoreSettings, REMOVE_TORRENT } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
 import { isMetadataLanguage } from "../../core/metadata/languages";
+import type { MetadataProvider } from "../../core/metadata/types";
 import type { ModuleManifest } from "../../core/modules";
 import { SETTING_KEYS } from "../../modules/books/settings";
 import { isBookLanguage } from "./book-settings";
@@ -68,6 +69,7 @@ export interface SettingsRoutesDeps {
   readonly logger: Logger;
   readonly trustedProxies?: TrustedProxies;
   readonly settings: SettingsService;
+  readonly metadata?: MetadataProvider;
   readonly modules?: readonly ModuleManifest[];
   /** The variable that chose the modules. */
   readonly modulesSetBy?: string | null;
@@ -125,6 +127,7 @@ export function rejectedAdd(
   const body = settingsPage({
     section,
     settings: deps.settings,
+    metadata: deps.metadata,
     modules: deps.modules,
     db: deps.db,
     jobs: deps.jobs,
@@ -300,6 +303,7 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
         section: isSectionId(section) ? section : "general",
         listed: !isSectionId(section),
         settings: deps.settings,
+        metadata: deps.metadata,
         modules: deps.modules,
         modulesSetBy: deps.modulesSetBy,
         suggestedProfiles: deps.suggestedProfiles,
