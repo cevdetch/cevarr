@@ -667,6 +667,8 @@ WantedBy=multi-user.target
 
 TLS terminates in front of Cevarr (Caddy, Tailscale, or an ingress). The session cookie's `Secure` flag is derived from `X-Forwarded-Proto`. Security headers are set on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a `Content-Security-Policy` limited to self-hosted assets, plus a per-request `x-request-id`.
 
+Pages, styles and scripts leave Cevarr compressed with gzip, so the proxy does not have to do it.
+
 Behind a proxy, set `CEVARR_TRUSTED_PROXIES` to its address or range, for example `127.0.0.1` or `172.18.0.0/16`. Without it, all visitors share the proxy's address, so five wrong passwords from anyone lock everybody out of the login for 15 minutes. With it, Cevarr reads the visitor's address from `X-Forwarded-For`, which the proxy must set. List only proxies: whoever is on the list can name any address. The log line `login failed` shows the address that was counted, so without the setting it shows the proxy's.
 
 ### Security

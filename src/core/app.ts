@@ -8,8 +8,9 @@ import type { Session } from "./auth/auth";
 import { opensWithKey } from "./auth/access-keys";
 import { MEMBER_HOME, memberMayOpen } from "./auth/member-access";
 import { clearCsrfCookie, clearSessionCookie, parseSessionId, requestUsesHttps } from "./auth/sessions";
-import { csrfFieldName, csrfHeaderName, injectCsrfFields, validateCsrfToken } from "./auth/csrf";
+import { csrfFieldName, csrfHeaderName, injectCsrfFields, maskCsrfToken, validateCsrfToken } from "./auth/csrf";
 import { clearFlashCookie, injectFlash, readFlash } from "../ui/flash";
+import { encodeFor, setEncoding } from "./compression";
 import { staticFileResponse } from "./static";
 
 export interface AppDependencies {
@@ -139,13 +140,13 @@ export function createApp(deps: AppDependencies): AnyElysia {
     const { publicDir } = deps;
     const staticRoutes = new Elysia()
       // eslint-disable-next-line eslint/require-await -- returns a promise; no await needed
-      .get("/css/*", async ({ params }) => staticFileResponse(publicDir, `css/${params["*"]}`))
+      .get("/css/*", async ({ params, request }) => staticFileResponse(request, publicDir, `css/${params["*"]}`))
       // eslint-disable-next-line eslint/require-await -- returns a promise; no await needed
-      .get("/js/*", async ({ params }) => staticFileResponse(publicDir, `js/${params["*"]}`))
+      .get("/js/*", async ({ params, request }) => staticFileResponse(request, publicDir, `js/${params["*"]}`))
       // eslint-disable-next-line eslint/require-await -- returns a promise; no await needed
-      .get("/img/*", async ({ params }) => staticFileResponse(publicDir, `img/${params["*"]}`))
+      .get("/img/*", async ({ params, request }) => staticFileResponse(request, publicDir, `img/${params["*"]}`))
       // eslint-disable-next-line eslint/require-await -- returns a promise; no await needed
-      .get("/favicon.ico", async () => staticFileResponse(publicDir, "favicon.ico"));
+      .get("/favicon.ico", async ({ request }) => staticFileResponse(request, publicDir, "favicon.ico"));
     app = app.use(staticRoutes);
   }
 
@@ -265,7 +266,7 @@ export function withAuth(app: AnyElysia, deps: AuthAppDependencies): AnyElysia {
       // After the flash, whose action can be a form as well.
       const session = sessions.get(req);
       if (session !== undefined) {
-        html = injectCsrfFields(html, session.csrfToken);
+        html = injectCsrfFields(html, maskCsrfToken(session.csrfToken));
       }
 
       const headers = new Headers(responseValue.headers);
@@ -274,7 +275,9 @@ export function withAuth(app: AnyElysia, deps: AuthAppDependencies): AnyElysia {
       if (clearFlash) {
         headers.append("Set-Cookie", clearFlashCookie());
       }
-      return new Response(html, {
+      const { body, encoding } = await encodeFor(req, new TextEncoder().encode(html));
+      setEncoding(headers, encoding);
+      return new Response(body, {
         status: responseValue.status,
         statusText: responseValue.statusText,
         headers,

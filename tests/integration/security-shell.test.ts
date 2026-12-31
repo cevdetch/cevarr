@@ -540,6 +540,70 @@ describe("setup recovery", () => {
   });
 });
 
+async function unpacked(response: Response): Promise<string> {
+  const bytes = Bun.gunzipSync(await response.arrayBuffer());
+  return new TextDecoder().decode(bytes);
+}
+
+function getPath(url: string, headers: Record<string, string>): Request {
+  return new Request(`http://localhost${url}`, { headers });
+}
+
+describe("compression", () => {
+  test("sends a page compressed to a browser that reads gzip", async () => {
+    const { app } = await bootApp();
+    const cookie = await login(app);
+    const plain = await app.handle(getPath("/settings", { cookie }));
+    const packed = await app.handle(getPath("/settings", { cookie, "accept-encoding": "gzip, deflate, br" }));
+
+    expect(plain.headers.get("content-encoding")).toBeNull();
+    expect(plain.headers.get("vary")).toContain("Accept-Encoding");
+    expect(packed.headers.get("content-encoding")).toBe("gzip");
+    expect(packed.headers.get("vary")).toContain("Accept-Encoding");
+    const text = await unpacked(packed);
+    const tokens = / value="[0-9a-f]{128}"/gu;
+    const page = await plain.text();
+    expect(text.replaceAll(tokens, "")).toBe(page.replaceAll(tokens, ""));
+    expect(csrfFrom(text)).not.toBe(csrfFrom(page));
+  });
+
+  test("leaves a page as it is when gzip is ruled out", async () => {
+    const { app } = await bootApp();
+    const response = await app.handle(getPath("/login", { "accept-encoding": "gzip;q=0, identity" }));
+
+    expect(response.headers.get("content-encoding")).toBeNull();
+    expect(await response.text()).toContain("Log in");
+  });
+
+  test("sends style and script compressed, and nothing when the browser has them", async () => {
+    const { app } = await bootApp();
+    const packed = await app.handle(getPath("/css/app.css", { "accept-encoding": "gzip" }));
+    const source = await Bun.file(path.join(publicDir, "css/app.css")).text();
+
+    expect(packed.headers.get("content-encoding")).toBe("gzip");
+    expect(packed.headers.get("content-type")).toBe("text/css; charset=utf-8");
+    expect(await unpacked(packed)).toBe(source);
+
+    const plain = await app.handle(getPath("/css/app.css", {}));
+    expect(plain.headers.get("content-encoding")).toBeNull();
+    expect(await plain.text()).toBe(source);
+
+    const again = await app.handle(
+      getPath("/css/app.css", { "accept-encoding": "gzip", "if-none-match": packed.headers.get("etag") ?? "" }),
+    );
+    expect(again.status).toBe(304);
+    expect(await again.text()).toBe("");
+  });
+
+  test("leaves pictures alone", async () => {
+    const { app } = await bootApp();
+    const response = await app.handle(getPath("/favicon.ico", { "accept-encoding": "gzip" }));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-encoding")).toBeNull();
+  });
+});
+
 describe("csrf protection", () => {
   test("rejects unsafe requests without a token", async () => {
     const { app } = await bootApp();

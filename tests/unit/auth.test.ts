@@ -6,7 +6,7 @@ import { runMigrations } from "../../src/core/migrations";
 import { createAuthService } from "../../src/core/auth/auth";
 import type { AuthService } from "../../src/core/auth/auth";
 import { hashPassword, isHashCurrent, UNKNOWN_USER_HASH, verifyPassword } from "../../src/core/auth/passwords";
-import { newCsrfToken, validateCsrfToken } from "../../src/core/auth/csrf";
+import { maskCsrfToken, newCsrfToken, validateCsrfToken } from "../../src/core/auth/csrf";
 import { LoginRateLimiter } from "../../src/core/auth/rate-limiter";
 
 const databases: { db: Database; close: () => void }[] = [];
@@ -169,6 +169,20 @@ describe("csrf", () => {
     const token = newCsrfToken();
 
     expect(token).toMatch(/^[0-9a-f]{64}$/u);
+  });
+
+  test("a masked token differs each time and is accepted for its own session only", () => {
+    const token = newCsrfToken();
+    const first = maskCsrfToken(token);
+    const second = maskCsrfToken(token);
+
+    expect(first).not.toBe(second);
+    expect(first).not.toContain(token);
+    expect(validateCsrfToken(token, first)).toBe(true);
+    expect(validateCsrfToken(token, second)).toBe(true);
+    expect(validateCsrfToken(newCsrfToken(), first)).toBe(false);
+    expect(validateCsrfToken(token, first.slice(0, 64))).toBe(false);
+    expect(validateCsrfToken(token, `${first}00`)).toBe(false);
   });
 
   test("validateCsrfToken is constant-time shape and case-sensitive", () => {
