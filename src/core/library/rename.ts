@@ -264,7 +264,7 @@ function addRest({ db, item, media, named, imported }: Subject, draft: Draft): v
     const tree = readTree(folder);
     const taken = new Set(moves.values());
     const restByTarget = new Map<string, string>();
-    for (const file of tree.files.filter((found) => !moves.has(found))) {
+    for (const file of tree.files.toSorted().filter((found) => !moves.has(found))) {
       const to = placeOfRest(file, places);
       if (to === null) {
         continue;
