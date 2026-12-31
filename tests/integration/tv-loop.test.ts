@@ -537,7 +537,7 @@ describe("tv full loop", () => {
     // Turning the season on turns every episode on; undo restores exact prior state (season off, ep1 off, ep2 on).
     const onSeason = await postForm(app, `/tv/${String(itemId)}/seasons/${String(seasonId)}/monitor`, {});
     expect(episodes().map((ep) => ep.monitored)).toEqual([true, true]);
-    const snapshot = pendingSnapshots().find(
+    const snapshot = pendingSnapshots().findLast(
       (entry) => entry.kind === "monitor" && entry.seasons?.has(seasonId) === true,
     );
     expect(snapshot).toBeDefined();
