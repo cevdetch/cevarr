@@ -192,19 +192,29 @@ function placeStaged(fs: ImportFs, file: StagedFile): void {
   }
 }
 
-/** Puts every file in place, or takes back the ones that had nothing to replace. */
-function placeAll(fs: ImportFs, files: readonly StagedFile[], beforeReplacing: (file: StagedFile) => void): void {
+/**
+ * Puts every file in place, or takes back the ones that had nothing to replace. A source that
+ * was moved over a kept file goes back too, as that file is about to take its place again.
+ * `beforeReplacing` says whether it kept what is there.
+ */
+function placeAll(fs: ImportFs, files: readonly StagedFile[], beforeReplacing: (file: StagedFile) => boolean): void {
   const added: StagedFile[] = [];
+  const movedOver: StagedFile[] = [];
   try {
     for (const file of files) {
-      if (isPresent(fs, file.destinationPath)) {
-        beforeReplacing(file);
-      } else {
+      const isKept = isPresent(fs, file.destinationPath) ? beforeReplacing(file) : null;
+      if (isKept === null) {
         added.push(file);
       }
       placeStaged(fs, file);
+      if (isKept === true && file.tempPath === null) {
+        movedOver.push(file);
+      }
     }
   } catch (error) {
+    for (const { sourcePath, destinationPath } of movedOver) {
+      fs.rename(destinationPath, sourcePath);
+    }
     for (const { sourcePath, destinationPath, tempPath } of added) {
       if (tempPath !== null) {
         discardFile(fs, destinationPath);
@@ -239,10 +249,13 @@ function placePlan(
   },
 ): void {
   /** What is written over is kept, unless it is the same file under another name. */
-  const beforeReplacing = ({ sourcePath, destinationPath, tempPath }: StagedFile): void => {
-    if (!sidecars.some((file) => file.tempPath === tempPath) && !isSameFile(tempPath ?? sourcePath, destinationPath)) {
-      recycle?.keep(destinationPath);
+  const beforeReplacing = ({ sourcePath, destinationPath, tempPath }: StagedFile): boolean => {
+    const isSidecar = tempPath !== null && sidecars.some((file) => file.tempPath === tempPath);
+    if (recycle === null || isSidecar || isSameFile(tempPath ?? sourcePath, destinationPath)) {
+      return false;
     }
+    recycle.keep(destinationPath);
+    return true;
   };
   const kept = plan.recheck?.() ?? new Set<string>();
   discardStaged(

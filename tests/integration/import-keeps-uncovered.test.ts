@@ -303,6 +303,34 @@ describe("an import and a file it does not cover", () => {
       expect(app.rows()).toEqual(before);
     },
   );
+
+  test.each(["hardlink", "copy", "move"] as const)(
+    "gives replaced files and their replacements back when a later one fails on %s",
+    async (mode) => {
+      const app = await boot();
+      await app.run(app.source({ "Harbour.S01E05.mkv": "old five", "Harbour.S01E06.mkv": "old six" }));
+      const files = app.files();
+      const before = app.rows();
+      const from = app.source({ "Harbour.S01E05.mkv": "new five", "Harbour.S01E06.mkv": "new six" });
+      let placed = 0;
+      const failing: ImportFs = {
+        ...realFs,
+        rename: (oldPath, newPath) => {
+          placed += 1;
+          if (placed === 2) {
+            throw new Error("disk full");
+          }
+          renameSync(oldPath, newPath);
+        },
+      };
+
+      await expect(app.run(from, { mode, fs: failing })).rejects.toThrow("Failed to");
+
+      expect(app.files()).toEqual(files);
+      expect(from.files.map((file) => readFileSync(file, "utf8"))).toEqual(["new five", "new six"]);
+      expect(app.rows()).toEqual(before);
+    },
+  );
 });
 
 test.each([
