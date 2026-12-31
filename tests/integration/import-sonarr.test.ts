@@ -64,6 +64,12 @@ function tmdb(seasons: Seasons, isDown: boolean): MetadataProvider {
       await Bun.sleep(1);
       return { imdbId: null, tvdbId: null };
     },
+    getList: async (): Promise<never> => {
+      throw new Error("not implemented");
+    },
+    getCollection: async (): Promise<never> => {
+      throw new Error("not implemented");
+    },
     findById: async (_: string, id: string) => {
       await Bun.sleep(1);
       if (id === "404") {

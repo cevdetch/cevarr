@@ -36,6 +36,7 @@ import { memberSettings } from "./member-settings";
 import { notificationSettings } from "./notification-settings";
 import type { NotificationRoutesDeps } from "./notification-routes";
 import { backupSettings } from "./backup-settings";
+import { listSettings } from "./list-settings";
 import { bookSettings } from "./book-settings";
 import { indexerSourceSettings, indexerState } from "./indexer-source-settings";
 import { clientAccessFields, clientTypeField } from "./client-fields";
@@ -102,6 +103,7 @@ const SECTIONS = [
   { id: "quality-profiles", label: "Quality profiles", group: "Library" },
   { id: "custom-formats", label: "Custom formats", group: "Library" },
   { id: "indexers", label: "Indexers", group: "Acquisition" },
+  { id: "lists", label: "Lists", group: "Acquisition" },
   { id: "modules", label: "Modules", group: "Acquisition" },
   { id: "download-clients", label: "Download clients", group: "Delivery" },
   { id: "general", label: "General", group: "System" },
@@ -1603,6 +1605,39 @@ function showsSettingsOnly(section: SectionId): section is keyof typeof SETTINGS
   return Object.hasOwn(SETTINGS_ONLY, section);
 }
 
+type SettingsSectionOptions = Parameters<typeof settingsSection>[0];
+
+type RemainingSectionId = Exclude<SectionId, keyof typeof SETTINGS_ONLY>;
+
+const SECTION_RENDERERS: Readonly<Record<RemainingSectionId, (options: SettingsSectionOptions) => string>> = {
+  account: (options) => accountSettings(options.attempt?.error),
+  members: (options) =>
+    memberSettings({
+      db: options.db,
+      core: readCoreSettings(options.settings),
+      jellyfinOn: createJellyfinUsers(options.settings).isOn(),
+      attempt: options.attempt,
+    }),
+  backups: (options) => backupSettings(options, readCoreSettings(options.settings).timezone),
+  metadata: (options) => metadataSettings(options.settings, options.modules, options.metadata),
+  indexers: (options) => indexersSettings(options),
+  lists: (options) =>
+    listSettings({
+      db: options.db,
+      settings: options.settings,
+      modules: options.modules,
+      timezone: readCoreSettings(options.settings).timezone,
+    }),
+  "download-clients": (options) => downloadClientsSettings(options.db, options.settings, options),
+  "quality-profiles": (options) => qualityProfilesSettings(options.db, options.modules, options.attempt),
+  "custom-formats": (options) => customFormatsSettings(options.db, options.attempt),
+  "root-folders": (options) =>
+    `${rootFoldersSettings(options.db, options.modules, options.attempt)}${recycleSettings(options.settings)}`,
+  jobs: (options) => jobsSettings(options.jobs, readCoreSettings(options.settings).timezone),
+  blocklist: (options) => blocklistSettings(options.db, readCoreSettings(options.settings).timezone, options.page),
+  modules: (options) => modulesSettings(options),
+};
+
 function settingsSection(options: {
   readonly section: SectionId;
   readonly settings: SettingsService;
@@ -1628,53 +1663,7 @@ function settingsSection(options: {
   if (showsSettingsOnly(section)) {
     return SETTINGS_ONLY[section](options.settings, options);
   }
-  switch (section) {
-    case "account": {
-      return accountSettings(options.attempt?.error);
-    }
-    case "members": {
-      return memberSettings({
-        db: options.db,
-        core: readCoreSettings(options.settings),
-        jellyfinOn: createJellyfinUsers(options.settings).isOn(),
-        attempt: options.attempt,
-      });
-    }
-    case "backups": {
-      return backupSettings(options, readCoreSettings(options.settings).timezone);
-    }
-    case "metadata": {
-      return metadataSettings(options.settings, options.modules, options.metadata);
-    }
-    case "indexers": {
-      return indexersSettings(options);
-    }
-    case "download-clients": {
-      return downloadClientsSettings(options.db, options.settings, options);
-    }
-    case "quality-profiles": {
-      return qualityProfilesSettings(options.db, options.modules, options.attempt);
-    }
-    case "custom-formats": {
-      return customFormatsSettings(options.db, options.attempt);
-    }
-    case "root-folders": {
-      const folders = rootFoldersSettings(options.db, options.modules, options.attempt);
-      return `${folders}${recycleSettings(options.settings)}`;
-    }
-    case "jobs": {
-      return jobsSettings(options.jobs, readCoreSettings(options.settings).timezone);
-    }
-    case "blocklist": {
-      return blocklistSettings(options.db, readCoreSettings(options.settings).timezone, options.page);
-    }
-    case "modules": {
-      return modulesSettings(options);
-    }
-    default: {
-      throw new Error(`Unknown settings section "${section as string}"`);
-    }
-  }
+  return SECTION_RENDERERS[section](options);
 }
 
 export function settingsPage(options: {
