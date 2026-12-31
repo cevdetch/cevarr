@@ -59,6 +59,7 @@ describe("help page", () => {
 
   test("offers the source code", async () => {
     expect(await get("/help")).toContain('<a href="https://github.com/cevdetch/cevarr"');
+    expect(await get("/help")).toContain("© 2026 Cevdet Haran");
     expect(await get("/settings?section=about")).toContain('<a href="https://github.com/cevdetch/cevarr"');
   });
 

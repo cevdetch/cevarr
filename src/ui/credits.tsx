@@ -27,7 +27,7 @@ const SOURCE_URL = "https://github.com/cevdetch/cevarr";
 export function sourceNotice(): string {
   return asString(
     <p class="text-muted">
-      Cevarr is free software under the GNU AGPL, version 3 or later.{" "}
+      © 2026 Cevdet Haran. Cevarr is free software under the GNU AGPL, version 3 or later, without any warranty.{" "}
       <a href={SOURCE_URL} rel="noreferrer noopener">
         Source code
       </a>

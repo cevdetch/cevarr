@@ -4,6 +4,7 @@
   "private": true,
   "description": "Self-hosted media manager for movies, series, anime, music and books",
   "license": "AGPL-3.0-or-later",
+  "author": "Cevdet Haran",
   "homepage": "https://github.com/cevdetch/cevarr#readme",
   "bugs": "https://github.com/cevdetch/cevarr/issues",
   "repository": {
