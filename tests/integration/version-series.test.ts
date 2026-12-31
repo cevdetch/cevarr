@@ -10,6 +10,7 @@ import { createWanted } from "../../src/core/releases/wanted";
 import { startFakeClient } from "../fixtures/download-client";
 import { bootLibraryApp, flashOf, FUTURE, undoPath } from "../fixtures/library-app";
 import type { LibraryApp } from "../fixtures/library-app";
+import { lineOfText } from "../fixtures/page-text";
 
 const client = startFakeClient();
 const opened: LibraryApp[] = [];
@@ -146,10 +147,7 @@ async function boot(count = 2) {
 /** The row of an episode as text. */
 function rowOf(html: string, episodeId: number): string {
   const row = new RegExp(`<tr id="episode-${String(episodeId)}">.*?</tr>`, "su").exec(html)?.[0] ?? "";
-  return row
-    .replaceAll(/<[^>]+>/gu, " ")
-    .replaceAll(/\s+/gu, " ")
-    .trim();
+  return lineOfText(row);
 }
 
 describe("a series with only its own version", () => {

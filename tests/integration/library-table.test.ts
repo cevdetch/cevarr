@@ -25,6 +25,7 @@ import type { TestDatabase } from "../fixtures/database";
 import { testGrabDecision } from "../fixtures/grab-decision";
 import { loadCoreMigrations } from "../fixtures/migrations";
 import { discardLogLine } from "../fixtures/logs";
+import { pageText } from "../fixtures/page-text";
 import { addSeries } from "../fixtures/series";
 
 const databases: TestDatabase[] = [];
@@ -172,10 +173,6 @@ function countOpenTags(html: string, tag: string): number {
   return (html.match(re) ?? []).length;
 }
 
-function stripTags(html: string): string {
-  return html.replaceAll(/<[^>]*>/gu, "");
-}
-
 /** Assert header/body cell counts line up (Bun ships no DOMParser). */
 function tableShape(html: string): { headerCells: number; bodyCellMismatches: number }[] {
   const shapes: { headerCells: number; bodyCellMismatches: number }[] = [];
@@ -209,7 +206,7 @@ function headerLabels(html: string): string[] {
     const headerRow = extractTagContent(thead, "tr");
     if (headerRow === null) continue;
     for (const cell of splitOuterTags(headerRow, "th")) {
-      labels.push(stripTags(cell).trim());
+      labels.push(pageText(cell).trim());
     }
   }
   return labels;

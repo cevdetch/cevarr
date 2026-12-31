@@ -7,6 +7,7 @@ import { MEDIA_SERVERS } from "../../src/core/media-servers/settings";
 import { bootLibraryApp } from "../fixtures/library-app";
 import type { AppOptions, LibraryApp } from "../fixtures/library-app";
 import { discardLogLine } from "../fixtures/logs";
+import { lineOfText } from "../fixtures/page-text";
 
 const apps: LibraryApp[] = [];
 
@@ -27,10 +28,7 @@ async function card(app: LibraryApp, title: string): Promise<string> {
   const { html } = await app.get("/system");
   const section =
     html.split("<section").find((part) => part.includes(`${title}\n`) || part.includes(`>${title}<`)) ?? "";
-  return section
-    .replaceAll(/<[^>]*>/gu, " ")
-    .replaceAll(/\s+/gu, " ")
-    .trim();
+  return lineOfText(section);
 }
 
 async function dashboard(app: LibraryApp): Promise<string> {

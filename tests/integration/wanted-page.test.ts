@@ -4,6 +4,7 @@ import { createWanted } from "../../src/core/releases/wanted";
 import type { JobsBridge } from "../../src/ui/routes/settings";
 import { bootLibraryApp, flashOf, FUTURE, PAST, undoPath } from "../fixtures/library-app";
 import type { AppOptions, LibraryApp } from "../fixtures/library-app";
+import { pageText } from "../fixtures/page-text";
 
 const opened: LibraryApp[] = [];
 
@@ -66,7 +67,7 @@ async function queriesFor(app: LibraryApp): Promise<number> {
 /** The titles of the rows, in order. */
 function titles(html: string): string[] {
   return [...html.matchAll(/<tr id="wanted-\d[^>]*>.*?<a[^>]*>(?<title>.*?)<\/a>/gsu)].map((match) =>
-    (match.groups?.title ?? "").replaceAll(/<[^>]*>/gu, ""),
+    pageText(match.groups?.title ?? ""),
   );
 }
 
