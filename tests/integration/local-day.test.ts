@@ -254,6 +254,9 @@ describe("calendar and series page words", () => {
     const season = addSeries(app.library, "Off Season", ["2026-06-16", "2026-06-20"]);
     const [seasonRow] = app.library.findEpisodesBySeries(season.id);
     app.library.updateSeasonMonitor(seasonRow?.seasonId ?? 0, false);
+    for (const episodeId of season.episodeIds) {
+      app.library.updateEpisodeMonitor(episodeId, false);
+    }
     const episode = addSeries(app.library, "Off Episode", ["2026-06-18"]);
     app.library.updateEpisodeMonitor(episode.episodeIds[0] ?? 0, false);
     const ids = [...off.episodeIds, ...season.episodeIds, ...episode.episodeIds];

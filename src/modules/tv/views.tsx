@@ -421,11 +421,8 @@ function unplacedNotice(seriesHref: string, files: readonly UnplacedFile[], name
 }
 
 /** Why a monitored episode is still not monitored. */
-function unwatchedReason(seriesMonitored: boolean, seasonMonitored: boolean): string {
-  if (!seriesMonitored && !seasonMonitored) {
-    return "Series and season are not monitored";
-  }
-  return seriesMonitored ? "Season is not monitored" : "Series is not monitored";
+function unwatchedReason(): string {
+  return "Series is not monitored";
 }
 
 function monitorForm(options: {
@@ -510,7 +507,6 @@ function episodeFiles(href: string, files: readonly EpisodeFile[], version?: str
 }
 
 function episodeRow(series: ListedSeries, season: SeasonDetail, episode: EpisodeDetail): string {
-  const { item } = series;
   const missing = inAnyVersion(episode, "missing");
   const search = missing ? series.searches.get(episode.id) : undefined;
   const code = episodeCode(season.seasonNumber, episode.episodeNumber);
@@ -536,7 +532,7 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
       <td class="episodes__state">
         {own === undefined ? undefined : <span class="table__sub">{own}</span>}
         {episode.state === "downloading" ? <a href="/queue">{state}</a> : state}
-        {explained ? <span class="table__sub">{unwatchedReason(item.monitor, season.monitored)}</span> : undefined}
+        {explained ? <span class="table__sub">{unwatchedReason()}</span> : undefined}
         {episode.versions.map(({ id, name, state: standing }) =>
           asString(
             <span class="table__sub">

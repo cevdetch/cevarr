@@ -359,9 +359,7 @@ const IN_FLIGHT_STATUSES = new Set(["grabbed", "downloading", "paused", "complet
 
 type Episode = NumberedEpisode & Pick<EpisodeRow, "airDate" | "runtime" | "monitored">;
 
-export interface Series extends NumberedSeries<Episode> {
-  readonly monitoredSeasons: ReadonlySet<number>;
-}
+export type Series = NumberedSeries<Episode>;
 
 interface LibraryFile extends Pick<
   MediaFileRow,
@@ -483,7 +481,6 @@ export function loadSeries(library: LibraryRepository, itemId: number): Series {
     counted: item === null ? null : countedIn(library, item),
     episodes: library.findEpisodesBySeries(itemId),
     seasonNumbers: new Map(seasons.map((season) => [season.id, season.seasonNumber])),
-    monitoredSeasons: new Set(seasons.filter((season) => season.monitored).map((season) => season.id)),
   };
 }
 
@@ -632,9 +629,9 @@ function standingOfWhole(item: LoadedVersion, today: string): Standing {
   return files.length === 0 ? { ...NOTHING, missing: [null] } : { ...NOTHING, replaceable: new Map([[null, files]]) };
 }
 
-/** Whether the series, the season and the episode are all monitored. */
-function isWatched(item: LoadedVersion, series: Series, episode: Episode): boolean {
-  return item.monitor && episode.monitored && series.monitoredSeasons.has(episode.seasonId);
+/** Whether the series and the episode are monitored; the season switch sets its episodes. */
+function isWatched(item: LoadedVersion, _series: Series, episode: Episode): boolean {
+  return item.monitor && episode.monitored;
 }
 
 function standingOfSeries(item: LoadedVersion, series: Series, today: string): Standing {
@@ -877,7 +874,6 @@ function loadItems(db: Database, itemIds: readonly number[]): readonly LoadedIte
               counted: countedSeries({ module, title, year }, titles.get(id) ?? []),
               episodes: episodes.get(id) ?? [],
               seasonNumbers: new Map(ofSeries.map((season) => [season.id, season.number])),
-              monitoredSeasons: new Set(ofSeries.filter((season) => season.monitored !== 0).map((season) => season.id)),
             }
           : null,
         files: byEpisode ? ofVersion.filter((file) => !holdsNothing(file)) : ofVersion,

@@ -65,6 +65,12 @@ export interface SeriesDetail {
   }[];
 }
 
+export interface SeasonMonitorChange {
+  readonly seasonId: number;
+  readonly previousSeasonMonitored: boolean;
+  readonly previousEpisodes: ReadonlyMap<number, boolean>;
+}
+
 export interface TvService {
   readonly moduleId: LibraryModule;
   /** `today` is the day, YYYY-MM-DD, that air dates are read against. */
@@ -110,8 +116,8 @@ export interface TvService {
     readonly rootFolderId?: number | null;
     readonly qualityProfileId?: number | null;
   }) => void;
-  /** The season id; null, with nothing changed, when the series has no such season. */
-  readonly toggleSeasonMonitor: (itemId: number, seasonId: number, monitored: boolean) => number | null;
+  /** The prior monitoring state; null, with nothing changed, when the series has no such season. */
+  readonly toggleSeasonMonitor: (itemId: number, seasonId: number, monitored: boolean) => SeasonMonitorChange | null;
   /** The episode's season id; null, with nothing changed, when the series has no such episode. */
   readonly toggleEpisodeMonitor: (itemId: number, episodeId: number, monitored: boolean) => number | null;
   readonly refreshSeriesMetadata: (itemId: number) => Promise<void>;
@@ -194,8 +200,7 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
    * Build the season/episode inputs for a series from TMDB, applying the
    * TVDB numbering overlay when a TVDB client is configured and TMDB knows
    * the series' TVDB id. Season 0 (specials) is skipped, as before.
-   * Episodes stay monitored in an unmonitored season, which keeps them from
-   * being searched, so that monitoring the season later is enough.
+   * Each episode starts with the monitoring choice of its season.
    * `earlierNumbers` are absolute numbers TheTVDB gave before, by
    * "season:episode"; they stand while it does not answer.
    */
@@ -248,12 +253,13 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
 
     const seasons = activeSeasons.map((season, index) => {
       const episodeDetails = episodesBySeason[index] ?? [];
+      const isMonitored = seasonMonitored.get(season.seasonNumber) ?? true;
       return {
         seasonNumber: season.seasonNumber,
         title: season.title,
         overview: season.overview,
         posterPath: season.posterPath ?? "",
-        monitored: seasonMonitored.get(season.seasonNumber) ?? true,
+        monitored: isMonitored,
         episodes: episodeDetails.map((episode) => {
           const key = coordinateKey(episode.seasonNumber, episode.episodeNumber);
           const mapped = tvdbMapping.get(key);
@@ -265,7 +271,7 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
             runtime: episode.runtime,
             overview: episode.overview,
             stillPath: episode.stillPath ?? "",
-            monitored: true,
+            monitored: isMonitored,
             tvdbSeasonNumber: mapped?.seasonNumber ?? null,
             tvdbEpisodeNumber: mapped?.episodeNumber ?? null,
             tvdbEpisodeId: mapped?.id ?? null,
@@ -483,14 +489,27 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
     }
   }
 
-  function toggleSeasonMonitor(itemId: number, seasonId: number, monitored: boolean): number | null {
-    const owned =
-      findSeries(itemId) !== null && library.findSeasonsBySeries(itemId).some((season) => season.id === seasonId);
-    if (!owned) {
-      return null;
-    }
-    library.updateSeasonMonitor(seasonId, monitored);
-    return seasonId;
+  function toggleSeasonMonitor(itemId: number, seasonId: number, monitored: boolean): SeasonMonitorChange | null {
+    return context.db.transaction((): SeasonMonitorChange | null => {
+      const season =
+        findSeries(itemId) === null
+          ? undefined
+          : library.findSeasonsBySeries(itemId).find((row) => row.id === seasonId);
+      if (season === undefined) {
+        return null;
+      }
+      const previousEpisodes = new Map(
+        library
+          .findEpisodesBySeries(itemId)
+          .filter((episode) => episode.seasonId === seasonId)
+          .map((episode) => [episode.id, episode.monitored]),
+      );
+      library.updateSeasonMonitor(seasonId, monitored);
+      for (const episodeId of previousEpisodes.keys()) {
+        library.updateEpisodeMonitor(episodeId, monitored);
+      }
+      return { seasonId, previousSeasonMonitored: season.monitored, previousEpisodes };
+    })();
   }
 
   function toggleEpisodeMonitor(itemId: number, episodeId: number, monitored: boolean): number | null {

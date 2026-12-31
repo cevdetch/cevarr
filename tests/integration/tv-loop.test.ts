@@ -22,6 +22,9 @@ import { createLibraryRepository } from "../../src/core/library/repository";
 import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { createIndexerRegistry } from "../../src/core/indexers/registry";
 import { ALL_MODULES } from "../../src/modules";
+import { pendingSnapshots } from "../../src/core/undo";
+import { readFlash } from "../../src/ui/flash";
+import { isOvertaken } from "../../src/ui/routes/undo-overtaken";
 import { withShellRoutes } from "../../src/ui/routes";
 import { createTestDatabase } from "../fixtures/database";
 import type { TestDatabase } from "../fixtures/database";
@@ -472,14 +475,136 @@ describe("tv full loop", () => {
         [2, true],
       ],
     );
-    // The only aired episode is in season 1.
+    // The only aired episode is in season 1, which starts unmonitored along with its episodes.
+    const [first] = library.findSeasonsBySeries(itemId);
+    expect(
+      library
+        .findEpisodesBySeries(itemId)
+        .filter((episode) => episode.seasonId === first?.id)
+        .map((episode) => episode.monitored),
+    ).toEqual([false]);
     const wanted = (): string | undefined => createWanted({ db, settings }).statuses([itemId]).get(itemId);
     expect(wanted()).not.toBe("wanted");
 
-    // Monitoring the season later is enough to have its episodes searched.
-    const [first] = library.findSeasonsBySeries(itemId);
-    library.updateSeasonMonitor(first?.id ?? 0, true);
+    // Monitoring the season switches its episodes on so they are searched.
+    const toggled = await postForm(app, `/tv/${String(itemId)}/seasons/${String(first?.id)}/monitor`, {});
+    expect(toggled.status).toBe(303);
     expect(wanted()).toBe("wanted");
+  });
+
+  test("season switch sets all episodes and undo restores exact prior per-episode state", async () => {
+    const { app, db, library, settings } = bootTv();
+    const added = await postForm(app, "/tv/add/1399/configure", {
+      title: "Game of Thrones",
+      monitor: "true",
+      rootFolderId: "",
+      qualityProfileId: "",
+      "season-1-monitored": "on",
+      "season-2-monitored": "on",
+    });
+    expect(added.status).toBe(303);
+    const [item] = library.findItems({ module: "tv", type: "series", limit: 10, offset: 0 }).items;
+    if (item === undefined) {
+      throw new Error("expected series");
+    }
+    const [first] = library.findSeasonsBySeries(item.id);
+    if (first === undefined) {
+      throw new Error("expected season");
+    }
+    const { id: itemId } = item;
+    const { id: seasonId } = first;
+    db.run(
+      "INSERT INTO episodes (series_id, season_id, episode_number, title, air_date, monitored) VALUES (?, ?, 2, 'The Kingsroad', '2011-04-24', 1)",
+      [itemId, seasonId],
+    );
+    const episodes = (): { id: number; monitored: boolean }[] =>
+      library
+        .findEpisodesBySeries(itemId)
+        .filter((ep) => ep.seasonId === seasonId)
+        .map(({ id, monitored }) => ({ id, monitored }));
+    const [ep1, ep2] = episodes();
+    if (ep1 === undefined || ep2 === undefined) {
+      throw new Error("expected two episodes");
+    }
+    await postForm(app, `/tv/${String(itemId)}/seasons/${String(seasonId)}/unmonitor`, {});
+    expect(episodes().map((ep) => ep.monitored)).toEqual([false, false]);
+
+    // Episode 2 can be toggled on inside the off season and becomes wanted on its own.
+    await postForm(app, `/tv/${String(itemId)}/episodes/${String(ep2.id)}/monitor`, {});
+    expect(episodes().map((ep) => ep.monitored)).toEqual([false, true]);
+    expect(createWanted({ db, settings }).missing("tv")).toEqual([{ itemId, episodeId: ep2.id, versionId: null }]);
+
+    // Turning the season on turns every episode on; undo restores exact prior state (season off, ep1 off, ep2 on).
+    const onSeason = await postForm(app, `/tv/${String(itemId)}/seasons/${String(seasonId)}/monitor`, {});
+    expect(episodes().map((ep) => ep.monitored)).toEqual([true, true]);
+    const snapshot = pendingSnapshots().find(
+      (entry) => entry.kind === "monitor" && entry.seasons?.has(seasonId) === true,
+    );
+    expect(snapshot).toBeDefined();
+    if (snapshot === undefined) {
+      throw new Error("expected monitor snapshot");
+    }
+    expect(isOvertaken(db)(snapshot)).toBe(false);
+    const undoHref = readFlash(onSeason.headers.get("set-cookie"))?.action?.href ?? "";
+    expect(undoHref).toMatch(/^\/undo\//u);
+
+    const undone = await postForm(app, undoHref, {});
+    expect(undone.status).toBe(303);
+    expect(isOvertaken(db)(snapshot)).toBe(true);
+    expect(library.findSeasonsBySeries(itemId).find((s) => s.id === seasonId)?.monitored).toBe(false);
+    expect(episodes().map(({ id, monitored }) => [id, monitored])).toEqual([
+      [ep1.id, false],
+      [ep2.id, true],
+    ]);
+  });
+
+  test("new episodes added later to an off season start unmonitored", async () => {
+    const { app, library } = bootTv();
+    const added = await postForm(app, "/tv/add/1399/configure", {
+      title: "Game of Thrones",
+      monitor: "true",
+      rootFolderId: "",
+      qualityProfileId: "",
+      "season-2-monitored": "on",
+    });
+    expect(added.status).toBe(303);
+    const [item] = library.findItems({ module: "tv", type: "series", limit: 10, offset: 0 }).items;
+    const itemId = item?.id ?? 0;
+    const [first] = library.findSeasonsBySeries(itemId);
+    const seasonId = first?.id ?? 0;
+
+    library.upsertSeries(itemId, {
+      itemId,
+      network: "HBO",
+      firstAirDate: "2011-04-17",
+      status: "Returning Series",
+      seasons: [
+        {
+          seasonNumber: 1,
+          title: "Season 1",
+          overview: "",
+          posterPath: "",
+          monitored: true,
+          episodes: [
+            {
+              episodeNumber: 3,
+              absoluteNumber: 3,
+              title: "Lord Snow",
+              airDate: "2011-05-01",
+              overview: "",
+              stillPath: "",
+              monitored: true,
+            },
+          ],
+        },
+      ],
+    });
+    expect(
+      library
+        .findEpisodesBySeries(itemId)
+        .filter((ep) => ep.seasonId === seasonId)
+        .map((ep) => ep.monitored),
+    ).toEqual([false, false]);
   });
 
   test("a rejected add keeps the seasons as they were checked", async () => {

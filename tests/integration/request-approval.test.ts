@@ -171,6 +171,7 @@ describe("approving", () => {
       rootFolderId: other.id,
     });
     expect(app.library.findSeasonsBySeries(id).map(({ monitored }) => monitored)).toEqual([true]);
+    expect(app.library.findEpisodesBySeries(id).map(({ monitored }) => monitored)).toEqual([true]);
   });
 
   test("allows movie and series requests with the same TMDB number without duplicating a series", async () => {

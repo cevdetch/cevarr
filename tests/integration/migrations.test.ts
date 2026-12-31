@@ -102,14 +102,15 @@ describe("runMigrations", () => {
       "core:45:recycled",
       "core:46:format_refusals",
       "core:47:items_unique_with_type",
+      "core:48:unmonitor_off_season_episodes",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(47);
+    expect(firstRun).toHaveLength(48);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(47);
+    expect(migrationCount(db)).toBe(48);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);
@@ -296,5 +297,31 @@ describe("runMigrations", () => {
     expect(tableExists(db, "kept")).toBe(false);
     expect(db.query("SELECT * FROM children").all()).toEqual([]);
     expect(migrationCount(db)).toBe(1);
+  });
+
+  test("migration 0048 turns off episodes in unmonitored seasons without changing monitored seasons", () => {
+    const { db } = tempDatabase();
+    const migrations = loadCoreMigrations();
+    runMigrations(
+      db,
+      migrations.filter(({ version }) => version < 48),
+    );
+    db.run(
+      "INSERT INTO items (id, module, type, title, provider, provider_id, created_at, updated_at) VALUES (1, 'tv', 'series', 'Show', 'tmdb', '1', '', '')",
+    );
+    db.run("INSERT INTO series (item_id) VALUES (1)");
+    db.run("INSERT INTO seasons (id, series_id, season_number, monitored) VALUES (10, 1, 1, 0)");
+    db.run("INSERT INTO seasons (id, series_id, season_number, monitored) VALUES (20, 1, 2, 1)");
+    db.run(
+      "INSERT INTO episodes (id, series_id, season_id, episode_number, monitored) VALUES (101, 1, 10, 1, 1), (201, 1, 20, 1, 1), (202, 1, 20, 2, 0)",
+    );
+
+    runMigrations(db, migrations);
+
+    expect(db.query("SELECT id, monitored FROM episodes ORDER BY id").all()).toEqual([
+      { id: 101, monitored: 0 },
+      { id: 201, monitored: 1 },
+      { id: 202, monitored: 0 },
+    ]);
   });
 });

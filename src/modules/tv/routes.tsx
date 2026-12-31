@@ -7,6 +7,7 @@ import type { LibraryModule } from "../../core/libraries";
 import { createWanted } from "../../core/releases/wanted";
 import { blockedImports } from "../../core/downloads/blocked-import";
 import { lastSearches } from "../../core/search-outcomes";
+import { registerSnapshot } from "../../core/undo";
 import { hasModulePage, htmlPage, timezoneOf } from "../../ui/layout";
 import { refusedAdd } from "../../ui/routes/refused-add";
 import { errorPage } from "../../ui/routes/responses";
@@ -15,7 +16,7 @@ import { asString, countOf, escapeHtml, formatDate } from "../../ui/html";
 import { todayFor } from "../../core/day";
 import { pictured } from "../../ui/poster";
 import { posterHref } from "../../core/metadata/posters";
-import { redirectWithFlash } from "../../ui/flash";
+import { redirectWithFlash, undoAction } from "../../ui/flash";
 import { versionPages } from "../../ui/version-pages";
 import { versionLines } from "../../ui/versions-card";
 import { Elysia } from "elysia";
@@ -55,15 +56,24 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
 
   function setSeasonMonitor(params: { readonly id: string; readonly seasonId: string }, monitored: boolean): Response {
     const itemId = Number(params.id);
-    const seasonId = service.toggleSeasonMonitor(itemId, Number(params.seasonId), monitored);
-    if (seasonId === null) {
+    const change = service.toggleSeasonMonitor(itemId, Number(params.seasonId), monitored);
+    if (change === null) {
       return itemNotFound(context, module);
     }
-    return backTo({
-      href: itemPath(module, itemId),
-      seasonId,
-      anchor: `season-${String(seasonId)}`,
+    const href = itemPath(module, itemId);
+    const back = `${href}?season=${String(change.seasonId)}#season-${String(change.seasonId)}`;
+    const token = registerSnapshot({
+      kind: "monitor",
+      module,
+      previous: new Map(),
+      seasons: new Map([[change.seasonId, change.previousSeasonMonitored]]),
+      previousEpisodes: change.previousEpisodes,
+      backHref: back,
+    });
+    return redirectWithFlash(back, {
+      type: "success",
       message: monitored ? "Season monitoring enabled." : "Season monitoring disabled.",
+      ...undoAction(token),
     });
   }
 

@@ -316,15 +316,15 @@ describe("episode states", () => {
     });
   });
 
-  test("an episode is not monitored while its season or series is off", async () => {
+  test("an episode is not monitored while itself or the series is off", async () => {
     const tv = boot();
     const show = tv.addSeries();
     const season = tv.addSeason(show, 1, false);
     const episode = tv.addEpisode({ seriesId: show, seasonId: season, number: 1 });
     const off = tv.addEpisode({ seriesId: show, seasonId: season, number: 2 }, { monitored: false });
-    expect(tv.states(show)).toEqual({ [episode]: "notMonitored", [off]: "notMonitored" });
+    expect(tv.states(show)).toEqual({ [episode]: "missing", [off]: "notMonitored" });
     const { html } = await tv.page(`/tv/${String(show)}?season=${String(season)}`);
-    expect(episodeRow(html, episode)).toContain("Season is not monitored");
+    expect(episodeRow(html, episode)).not.toContain("is not monitored");
     expect(episodeRow(html, off)).not.toContain("is not monitored");
 
     const quiet = tv.addSeries({ monitor: false });
@@ -334,7 +334,7 @@ describe("episode states", () => {
     const both = tv.addEpisode({ seriesId: quiet, seasonId: second, number: 1 });
     const other = await tv.page(`/tv/${String(quiet)}`);
     expect(episodeRow(other.html, watched)).toContain("Series is not monitored");
-    expect(episodeRow(other.html, both)).toContain("Series and season are not monitored");
+    expect(episodeRow(other.html, both)).toContain("Series is not monitored");
   });
 
   test("a file for two episodes shows on both, and every file of an episode shows", () => {
@@ -606,13 +606,13 @@ describe("monitor routes", () => {
       `/tv/${String(show)}?season=${String(season)}#season-${String(season)}`,
     );
     expect(tv.library.findSeasonsBySeries(show)[0]?.monitored).toBe(false);
-    expect(tv.library.findEpisodesBySeries(show)[0]?.monitored).toBe(true);
+    expect(tv.library.findEpisodesBySeries(show)[0]?.monitored).toBe(false);
 
-    const offEpisode = await tv.post(`/tv/${String(show)}/episodes/${String(episode)}/unmonitor`);
-    expect(offEpisode.headers.get("location")).toBe(
+    const onEpisode = await tv.post(`/tv/${String(show)}/episodes/${String(episode)}/monitor`);
+    expect(onEpisode.headers.get("location")).toBe(
       `/tv/${String(show)}?season=${String(season)}#episode-${String(episode)}`,
     );
-    expect(tv.library.findEpisodesBySeries(show)[0]?.monitored).toBe(false);
+    expect(tv.library.findEpisodesBySeries(show)[0]?.monitored).toBe(true);
   });
 
   test("answers not found for ids of another series, and changes nothing", async () => {

@@ -473,7 +473,7 @@ export function createLibraryRepository(db: Database): LibraryRepository {
             episode.runtime ?? null,
             episode.overview,
             episode.stillPath,
-            episode.monitored && (seasonRow.monitored !== 0 || !season.monitored) ? 1 : 0,
+            episode.monitored && seasonRow.monitored !== 0 ? 1 : 0,
             episode.tvdbSeasonNumber ?? null,
             episode.tvdbEpisodeNumber ?? null,
             episode.tvdbEpisodeId ?? null,
