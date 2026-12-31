@@ -578,6 +578,11 @@ export function albumPage(options: AlbumPageOptions): string {
             <a href={`${base}/edit`} class="button">
               Edit
             </a>
+            {files.length === 0 ? undefined : (
+              <a href={`${base}/files/delete`} class="button button--danger-ghost">
+                Delete files
+              </a>
+            )}
             {moreMenu(
               menuForm(`${base}/refresh`, "Refresh metadata"),
               menuLink(`${base}/rename`, "Rename files"),

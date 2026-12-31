@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { DeletedDownloadOutcome } from "../../src/core/downloads/service";
 import { executePartRemoval } from "../../src/core/library/part-removal";
-import { planPartRemoval, skippedDeletedEpisodes } from "../../src/core/library/part-removal-plan";
+import { skippedDeletedEpisodes } from "../../src/core/library/part-removal-history";
+import { planPartRemoval } from "../../src/core/library/part-removal-plan";
 import { createVersionsRepository } from "../../src/core/library/versions";
 import { createMediaFilesRepository } from "../../src/core/import/repository";
 import { createImportPipeline } from "../../src/core/import/service";
@@ -516,7 +517,7 @@ describe("part removal planner & executor (#168 Step 2)", () => {
     expect(f.app.db.query<{ c: number }, []>("SELECT count(*) AS c FROM recycled").get()?.c).toBe(0);
   });
 
-  test("edge cases: gone file, stale signature / double-click, import during removal, and non-episode routes 404", async () => {
+  test("edge cases: gone file, stale signature / double-click, import during removal, and missing movie 404", async () => {
     const f = await setup();
     const fileId = f.addFile("Show/S01E01.mkv", [f.ep1]);
     rmSync(path.join(f.root, "Show/S01E01.mkv"));
@@ -581,8 +582,7 @@ describe("part removal planner & executor (#168 Step 2)", () => {
         .map((row) => row.id),
     ).toEqual([concurrentId]);
 
-    const movieId = f.app.addMovie("Heat");
-    const movieRoute = await f.app.get(`/movies/${String(movieId)}/files/delete`);
+    const movieRoute = await f.app.get("/movies/999999/files/delete");
     expect(movieRoute.status).toBe(404);
   });
 
