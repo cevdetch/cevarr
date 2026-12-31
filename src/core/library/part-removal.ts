@@ -12,6 +12,7 @@ import { IN_FLIGHT_STATUSES } from "../releases/wanted";
 import { openRecycle } from "./recycle";
 import type { RecycleBatch } from "./recycle";
 import type { LibraryRepository } from "./repository";
+import { createVersionsRepository } from "./versions";
 
 export interface ExecutePartRemovalDeps {
   readonly db: Database;
@@ -54,17 +55,29 @@ function collectLeftovers(outcomes: readonly DeletedDownloadOutcome[]): string[]
 }
 
 function snapshotPriorMonitoring(
+  db: Database,
   library: LibraryRepository,
   plan: PartRemovalPlan,
 ): {
   readonly priorEpisodes: Record<string, boolean>;
   readonly priorSeasons: Record<string, boolean>;
+  readonly priorItemMonitor?: boolean;
+  readonly priorVersions: Record<string, boolean>;
 } {
   const episodeMap = new Map(library.findEpisodesBySeries(plan.itemId).map((ep) => [ep.id, ep.monitored]));
   const seasonMap = new Map(library.findSeasonsBySeries(plan.itemId).map((s) => [s.id, s.monitored]));
+  const versionMap = new Map(
+    createVersionsRepository(db)
+      .ofItems([plan.itemId])
+      .map((v) => [v.id, v.monitor]),
+  );
   return {
     priorEpisodes: Object.fromEntries(plan.episodesToUnmonitor.map((id) => [String(id), episodeMap.get(id) ?? true])),
     priorSeasons: Object.fromEntries(plan.seasonsToUnmonitor.map((id) => [String(id), seasonMap.get(id) ?? true])),
+    ...(plan.unmonitorItem ? { priorItemMonitor: library.findItemById(plan.itemId)?.monitor ?? true } : {}),
+    priorVersions: Object.fromEntries(
+      plan.versionsToUnmonitor.map(({ id }) => [String(id), versionMap.get(id) ?? true]),
+    ),
   };
 }
 
@@ -74,10 +87,11 @@ function applyRemovalRows(
   batch: RecycleBatch | null,
 ): number | null {
   const { db, library, downloads } = deps;
+  const versions = createVersionsRepository(db);
   const keptInFlightIds = plan.downloadsToKeep
     .filter(({ status }) => IN_FLIGHT_STATUSES.has(status))
     .map(({ id }) => id);
-  const { priorEpisodes, priorSeasons } = snapshotPriorMonitoring(library, plan);
+  const { priorEpisodes, priorSeasons, priorItemMonitor, priorVersions } = snapshotPriorMonitoring(db, library, plan);
   let recycledId: number | null = null;
 
   db.transaction(() => {
@@ -90,6 +104,12 @@ function applyRemovalRows(
     for (const seasonId of plan.seasonsToUnmonitor) {
       library.updateSeasonMonitor(seasonId, false);
     }
+    if (plan.unmonitorItem) {
+      library.updateItemMonitor(plan.itemId, false);
+    }
+    for (const version of plan.versionsToUnmonitor) {
+      versions.update(version.id, { monitor: false });
+    }
     downloads.createHistory({
       itemId: plan.itemId,
       episodeId: plan.episodesToUnmonitor.length === 1 ? (plan.episodesToUnmonitor[0] ?? null) : null,
@@ -101,6 +121,8 @@ function applyRemovalRows(
         recycledId,
         priorEpisodes,
         priorSeasons,
+        ...(priorItemMonitor === undefined ? {} : { priorItemMonitor }),
+        ...(plan.versionsToUnmonitor.length === 0 ? {} : { priorVersions }),
       },
     });
   })();

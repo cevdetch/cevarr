@@ -1,7 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { lstatSync } from "node:fs";
 import type { DownloadRepository } from "../downloads/types";
-import type { PlacementPlan } from "../import/planner";
 import { createMediaFilesRepository } from "../import/repository";
 import type { MediaFileRow } from "../import/types";
 import { libraryFor } from "../libraries";
@@ -43,6 +42,11 @@ export interface PlannedDownload {
   readonly clientEnabled: boolean;
 }
 
+export interface VersionToUnmonitor {
+  readonly id: number;
+  readonly name: string;
+}
+
 export interface PartRemovalPlan {
   readonly itemId: number;
   readonly module: LibraryModule;
@@ -55,6 +59,8 @@ export interface PartRemovalPlan {
   readonly downloadsToKeep: readonly PlannedDownload[];
   readonly episodesToUnmonitor: readonly number[];
   readonly seasonsToUnmonitor: readonly number[];
+  readonly unmonitorItem: boolean;
+  readonly versionsToUnmonitor: readonly VersionToUnmonitor[];
   readonly recycleDays: number;
   readonly signature: string;
 }
@@ -214,7 +220,10 @@ function describeHeldFile(
   row: { readonly id: number; readonly itemId: number; readonly relativePath: string },
   context: { readonly currentItemId: number; readonly maps: EpisodeDisplayMaps },
 ): string {
-  if (row.itemId === context.currentItemId && context.maps.series !== null) {
+  if (row.itemId === context.currentItemId) {
+    if (context.maps.series === null) {
+      return row.relativePath;
+    }
     const links = createMediaFilesRepository(db).findEpisodeIds(row.id);
     const label = formatEpisodeLabel(links, context.maps.episodesById, context.maps.seasonNumbers);
     return label === "" ? row.relativePath : label;
@@ -337,6 +346,26 @@ function planInFlightDownloads(
   return { remove, keep };
 }
 
+function planItemInFlightDownloads(deps: PlanPartRemovalDeps, itemId: number): PlannedDownload[] {
+  const { downloads } = deps;
+  return downloads
+    .listDownloadsByItem(itemId)
+    .filter((row) => IN_FLIGHT_STATUSES.has(row.status))
+    .map((download): PlannedDownload => {
+      const client = downloads.findDownloadClient(download.downloadClientId);
+      return {
+        id: download.id,
+        releaseTitle: download.releaseTitle,
+        status: download.status,
+        action: "cancel",
+        reason: "Running download for this title.",
+        heldItems: [],
+        clientName: client?.name ?? "Download client",
+        clientEnabled: client?.enabled ?? false,
+      };
+    });
+}
+
 function planSignature(plan: Omit<PartRemovalPlan, "signature">): string {
   return Bun.hash(
     JSON.stringify({
@@ -347,6 +376,8 @@ function planSignature(plan: Omit<PartRemovalPlan, "signature">): string {
       keep: plan.downloadsToKeep.map(({ id, action, status, heldItems }) => [id, action, status, heldItems]),
       episodes: plan.episodesToUnmonitor,
       seasons: plan.seasonsToUnmonitor,
+      unmonitorItem: plan.unmonitorItem,
+      versions: plan.versionsToUnmonitor.map(({ id }) => id),
       recycleDays: plan.recycleDays,
     }),
   ).toString(36);
@@ -365,18 +396,16 @@ export function planPartRemoval(deps: PlanPartRemovalDeps, input: PlanPartRemova
   const series = byEpisode ? loadSeries(library, item.id) : null;
   const episodesById = new Map(episodes.map((ep) => [ep.id, ep]));
   const seasonNumbers = new Map(seasons.map((season) => [season.id, season.seasonNumber]));
-  const versionNames = new Map(
-    createVersionsRepository(db)
-      .ofItems([item.id])
-      .map((v) => [v.id, v.name]),
-  );
+  const itemVersions = createVersionsRepository(db).ofItems([item.id]);
+  const versionNames = new Map(itemVersions.map((v) => [v.id, v.name]));
 
   const mediaFiles = createMediaFilesRepository(db);
   const allFiles = mediaFiles
     .findMediaFilesByItem(item.id)
     .map((file) => toPlannedFile(file, series, { mediaFiles, versionNames, episodesById, seasonNumbers }))
     .toSorted(comparePlannedFiles);
-  const availableFiles = filesInScope(allFiles, input.scope, episodes);
+  const scope: PartRemovalScope = byEpisode ? input.scope : { kind: "item" };
+  const availableFiles = filesInScope(allFiles, scope, episodes);
   const selectedSet =
     input.selectedFileIds === undefined
       ? new Set(availableFiles.map((file) => file.id))
@@ -385,13 +414,15 @@ export function planPartRemoval(deps: PlanPartRemovalDeps, input: PlanPartRemova
   const { episodesToUnmonitor, seasonsToUnmonitor } =
     series === null
       ? { episodesToUnmonitor: [], seasonsToUnmonitor: [] }
-      : unmonitorTargets({ scope: input.scope, allFiles, selectedIds: selectedSet, episodes, seasons });
+      : unmonitorTargets({ scope, allFiles, selectedIds: selectedSet, episodes, seasons });
+  const unmonitorItem = !byEpisode && files.length > 0;
+  const versionsToUnmonitor = unmonitorItem ? itemVersions.map(({ id, name }) => ({ id, name })) : [];
 
   const maps: EpisodeDisplayMaps = { episodesById, seasonNumbers, series };
   const finished = planFinishedDownloads(deps, { item, tickedFiles: files, selectedIds: selectedSet, maps });
   const running =
     series === null
-      ? { remove: [], keep: [] }
+      ? { remove: unmonitorItem ? planItemInFlightDownloads(deps, item.id) : [], keep: [] }
       : planInFlightDownloads(deps, { item, series, episodesToUnmonitor: new Set(episodesToUnmonitor), maps });
   const finishedIds = new Set([...finished.remove, ...finished.keep].map((row) => row.id));
   const downloadsToRemove = [...finished.remove, ...running.remove.filter((row) => !finishedIds.has(row.id))];
@@ -402,7 +433,7 @@ export function planPartRemoval(deps: PlanPartRemovalDeps, input: PlanPartRemova
     itemId: item.id,
     module: input.module,
     itemTitle: item.title,
-    scope: input.scope,
+    scope,
     availableFiles,
     files,
     totalBytes: files.reduce((sum, file) => sum + file.size, 0),
@@ -410,93 +441,9 @@ export function planPartRemoval(deps: PlanPartRemovalDeps, input: PlanPartRemova
     downloadsToKeep,
     episodesToUnmonitor,
     seasonsToUnmonitor,
+    unmonitorItem,
+    versionsToUnmonitor,
     recycleDays: recycleDays(settings),
   };
   return { ...base, signature: planSignature(base) };
-}
-
-export interface FilesDeletedData {
-  readonly episodes: readonly number[];
-  readonly downloadIds: readonly number[];
-  readonly recycledId: number | null;
-  readonly priorEpisodes: Readonly<Record<string, boolean>>;
-  readonly priorSeasons: Readonly<Record<string, boolean>>;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readIntegerList(value: unknown): number[] {
-  return Array.isArray(value)
-    ? value.filter((entry): entry is number => typeof entry === "number" && Number.isInteger(entry))
-    : [];
-}
-
-function readBooleanMap(value: unknown): Record<string, boolean> {
-  if (!isRecord(value)) {
-    return {};
-  }
-  return Object.fromEntries(
-    Object.entries(value).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"),
-  );
-}
-
-/** Parses the JSON payload of a `files_deleted` history entry without unsafe casts. */
-export function parseFilesDeletedData(raw: string): FilesDeletedData | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (!isRecord(parsed)) {
-    return null;
-  }
-  return {
-    episodes: readIntegerList(parsed.episodes),
-    downloadIds: readIntegerList(parsed.downloadIds),
-    recycledId: typeof parsed.recycledId === "number" ? parsed.recycledId : null,
-    priorEpisodes: readBooleanMap(parsed.priorEpisodes),
-    priorSeasons: readBooleanMap(parsed.priorSeasons),
-  };
-}
-
-/** Episodes whose files were removed for a broader running download that stayed in flight (Rule 12). */
-export function skippedDeletedEpisodes(db: Database, itemId: number, downloadId: number): ReadonlySet<number> {
-  const rows = db
-    .query<{ data: string }, [number]>("SELECT data FROM history WHERE item_id = ? AND event_type = 'files_deleted'")
-    .all(itemId);
-  const skipped = new Set<number>();
-  for (const { data } of rows) {
-    const parsed = parseFilesDeletedData(data);
-    if (parsed?.downloadIds.includes(downloadId) === true) {
-      for (const epId of parsed.episodes) {
-        skipped.add(epId);
-      }
-    }
-  }
-  return skipped;
-}
-
-/** Drops placements belonging only to deleted unmonitored episodes for a broader running download (Rule 12). */
-export function withoutSkippedEpisodes(options: {
-  readonly db: Database;
-  readonly library: LibraryRepository;
-  readonly downloadId: number;
-  readonly itemId: number;
-  readonly planned: PlacementPlan;
-}): PlacementPlan {
-  const { db, library, downloadId, itemId, planned } = options;
-  const skipped = skippedDeletedEpisodes(db, itemId, downloadId);
-  if (skipped.size === 0) {
-    return planned;
-  }
-  const monitored = new Map(library.findEpisodesBySeries(itemId).map((ep) => [ep.id, ep.monitored]));
-  const placements = planned.placements.filter(
-    (placement) =>
-      placement.episodeIds.length === 0 ||
-      placement.episodeIds.some((epId) => !skipped.has(epId) || monitored.get(epId) === true),
-  );
-  return { ...planned, placements };
 }

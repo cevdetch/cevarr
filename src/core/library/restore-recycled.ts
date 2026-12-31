@@ -11,11 +11,12 @@ import { createReleasesRepository } from "../releases/repository";
 import { isConstraintError, removedValues, removeRows, restoreRows, unpackRows } from "../removed-rows";
 import type { RemovedRows } from "../removed-rows";
 import { isThere, MoveRefusedError, renameAll } from "./move-files";
-import { parseFilesDeletedData } from "./part-removal-plan";
+import { parseFilesDeletedData } from "./part-removal-history";
 import { openRecycle, tidyBatch } from "./recycle";
 import type { RecycleBatch, RecycleDeps, RecycleReason } from "./recycle";
 import { createLibraryRepository } from "./repository";
 import { RECYCLE_FOLDER } from "./scan/files";
+import { createVersionsRepository } from "./versions";
 
 /** Putting files back from the recycle folder, with the rows that went with them. */
 
@@ -215,11 +216,30 @@ function restorePriorMonitoring(db: Database, recycledId: number, itemId: number
     return;
   }
   const library = createLibraryRepository(db);
-  for (const [id, monitored] of Object.entries(parsed.priorEpisodes)) {
-    library.updateEpisodeMonitor(Number(id), monitored);
+  for (const episode of library.findEpisodesBySeries(itemId)) {
+    const key = String(episode.id);
+    const monitored = Object.hasOwn(parsed.priorEpisodes, key) ? parsed.priorEpisodes[key] : undefined;
+    if (monitored !== undefined) {
+      library.updateEpisodeMonitor(episode.id, monitored);
+    }
   }
-  for (const [id, monitored] of Object.entries(parsed.priorSeasons)) {
-    library.updateSeasonMonitor(Number(id), monitored);
+  for (const season of library.findSeasonsBySeries(itemId)) {
+    const key = String(season.id);
+    const monitored = Object.hasOwn(parsed.priorSeasons, key) ? parsed.priorSeasons[key] : undefined;
+    if (monitored !== undefined) {
+      library.updateSeasonMonitor(season.id, monitored);
+    }
+  }
+  if (parsed.priorItemMonitor !== undefined) {
+    library.updateItemMonitor(itemId, parsed.priorItemMonitor);
+  }
+  const versions = createVersionsRepository(db);
+  for (const version of versions.ofItems([itemId])) {
+    const key = String(version.id);
+    const monitor = Object.hasOwn(parsed.priorVersions, key) ? parsed.priorVersions[key] : undefined;
+    if (monitor !== undefined) {
+      versions.update(version.id, { monitor });
+    }
   }
 }
 

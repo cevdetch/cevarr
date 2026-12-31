@@ -150,6 +150,11 @@ function actions(book: BookRow, entry: AddedFormat): string {
       <a class="button" href={`${base}/edit`}>
         Edit
       </a>
+      {entry.files.length === 0 ? undefined : (
+        <a class="button button--danger-ghost" href={`${base}/files/delete`} aria-label={`Delete files for ${name}`}>
+          Delete files
+        </a>
+      )}
       {moreMenu(
         asString(
           <form method="post" action={`/books/${String(book.id)}/formats/${String(item.id)}/monitor`}>

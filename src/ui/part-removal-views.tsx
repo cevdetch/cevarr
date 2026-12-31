@@ -1,3 +1,4 @@
+import { libraryFor } from "../core/libraries";
 import type { PartRemovalPlan, PlannedDownload, PlannedFile } from "../core/library/part-removal-plan";
 import { asString, countOf, escapeHtml, formatBytes } from "./html";
 import { librarySectionHead } from "./library-views";
@@ -117,6 +118,18 @@ function recycleLine(days: number): string {
 }
 
 function unmonitorSummary(plan: PartRemovalPlan): string {
+  const { wantedAs, noun } = libraryFor(plan.module);
+  if (wantedAs === "item") {
+    if (!plan.unmonitorItem) {
+      return "Do not get it again: nothing is unmonitored because no file is ticked.";
+    }
+    if (plan.versionsToUnmonitor.length > 0) {
+      const names = plan.versionsToUnmonitor.map(({ name }) => name).join(", ");
+      const versionWord = plan.versionsToUnmonitor.length === 1 ? "its other version" : "its other versions";
+      return `Do not get it again: switches off this ${noun} and ${versionWord} (${names}), and cancels any running download.`;
+    }
+    return `Do not get it again: switches off this ${noun} and cancels any running download.`;
+  }
   const episodes = plan.episodesToUnmonitor.length;
   const seasons = plan.seasonsToUnmonitor.length;
   if (seasons > 0) {

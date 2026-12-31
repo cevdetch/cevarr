@@ -22,7 +22,7 @@ import { planPlacements } from "./planner";
 import type { PlacementPlan } from "./planner";
 import { readFileLanguages } from "./file-languages";
 import { openRecycle } from "../library/recycle";
-import { withoutSkippedEpisodes } from "../library/part-removal-plan";
+import { withoutSkippedEpisodes } from "../library/part-removal-history";
 import { executePlan, isTemporaryFile } from "./executor";
 import type { ImportFs } from "./executor";
 import { BetterFilesError, worsePlacements } from "./worse-files";

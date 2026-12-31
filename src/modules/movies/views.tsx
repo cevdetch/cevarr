@@ -346,6 +346,11 @@ export function movieDetailPage(options: {
             <a href={`${href}/edit`} class="button">
               Edit
             </a>
+            {mediaFiles.length === 0 ? undefined : (
+              <a href={`${href}/files/delete`} class="button button--danger-ghost">
+                Delete files
+              </a>
+            )}
             {moreMenu(
               menuForm(`${href}/refresh`, "Refresh metadata"),
               menuLink(`${href}/versions/new`, "Add version"),

@@ -1031,7 +1031,7 @@ export function itemPages(
       });
     })
     .use(bulkRoutes(context, module))
-    .use(partRemovalRoutes(context, module))
+    .use(partRemovalRoutes(context, module, { trail }))
     .use(renameRoutes(context, module));
 }
 

@@ -8,9 +8,11 @@ import type { PartRemovalOutcome } from "../core/library/part-removal";
 import { planPartRemoval } from "../core/library/part-removal-plan";
 import type { PartRemovalPlan, PartRemovalScope } from "../core/library/part-removal-plan";
 import { RecycleError } from "../core/library/recycle";
+import type { ItemRow } from "../core/library/repository";
 import type { ModuleContext } from "../core/modules";
 import { putBackAction, redirectWithFlash } from "./flash";
 import { countOf } from "./html";
+import type { Crumb } from "./layout";
 import { partRemovalPage } from "./part-removal-views";
 import { errorPage, formValue, page } from "./routes/responses";
 
@@ -18,6 +20,10 @@ type PartRemovalDeps = Pick<
   ModuleContext,
   "db" | "logger" | "settings" | "library" | "downloads" | "downloadsService" | "publish"
 >;
+
+export interface PartRemovalRouteOptions {
+  readonly trail?: ((item: ItemRow) => Crumb[] | null) | undefined;
+}
 
 const CHANGED_NOTICE =
   "What would be deleted changed since this page was loaded. Check the list below and confirm again.";
@@ -50,23 +56,41 @@ function backLink(module: LibraryModule, itemId: number, scope: PartRemovalScope
   return scope.kind === "episode" ? `${base}#episode-${String(scope.episodeId)}` : base;
 }
 
+function trailAndBack(
+  context: PartRemovalDeps,
+  plan: PartRemovalPlan,
+  trail: PartRemovalRouteOptions["trail"],
+): { readonly crumbs: Crumb[]; readonly backHref: string } {
+  const { basePath, longLabel } = libraryFor(plan.module);
+  const item = context.library.findItemById(plan.itemId);
+  const custom = item === null ? null : (trail?.(item) ?? null);
+  const crumbs: Crumb[] = custom ?? [
+    { href: basePath, label: longLabel },
+    { href: itemPath(plan.module, plan.itemId), label: plan.itemTitle },
+  ];
+  const baseBack = custom?.at(-1)?.href ?? itemPath(plan.module, plan.itemId);
+  const backHref = plan.scope.kind === "item" ? baseBack : backLink(plan.module, plan.itemId, plan.scope);
+  return { crumbs, backHref };
+}
+
 function showPlan(
   context: PartRemovalDeps,
   plan: PartRemovalPlan,
-  options: { readonly notice: string | null; readonly status: number },
+  options: {
+    readonly notice: string | null;
+    readonly status: number;
+    readonly trail?: PartRemovalRouteOptions["trail"];
+  },
 ): Response {
-  const { basePath, longLabel } = libraryFor(plan.module);
-  const backHref = backLink(plan.module, plan.itemId, plan.scope);
+  const { basePath } = libraryFor(plan.module);
+  const { crumbs, backHref } = trailAndBack(context, plan, options.trail);
   const body = partRemovalPage({
     plan,
     action: `${itemPath(plan.module, plan.itemId)}/files/delete`,
     backHref,
     notice: options.notice,
   });
-  return page(context, body, "Delete files", basePath, options.status, undefined, [
-    { href: basePath, label: longLabel },
-    { href: itemPath(plan.module, plan.itemId), label: plan.itemTitle },
-  ]);
+  return page(context, body, "Delete files", basePath, options.status, undefined, crumbs);
 }
 
 function deletedMessage(outcome: Extract<PartRemovalOutcome, { readonly kind: "deleted" }>): string {
@@ -77,11 +101,15 @@ function deletedMessage(outcome: Extract<PartRemovalOutcome, { readonly kind: "d
 }
 
 /** Dedicated admin page for deleting part of a title's files and unmonitoring them. */
-export function partRemovalRoutes(context: PartRemovalDeps, module: LibraryModule): AnyElysia {
+export function partRemovalRoutes(
+  context: PartRemovalDeps,
+  module: LibraryModule,
+  options: PartRemovalRouteOptions = {},
+): AnyElysia {
   const { basePath, longLabel, noun, wantedAs } = libraryFor(module);
-  if (wantedAs !== "episodes") {
-    return new Elysia();
-  }
+  const byEpisode = wantedAs === "episodes";
+  const scopeOf = (read: (name: string) => string | null): PartRemovalScope =>
+    byEpisode ? parseScope(read) : { kind: "item" };
 
   function notFound(): Response {
     return errorPage(context, "Not found", `This ${noun} is not in the library.`, 404, {
@@ -93,19 +121,21 @@ export function partRemovalRoutes(context: PartRemovalDeps, module: LibraryModul
   return new Elysia()
     .get(`${basePath}/:id/files/delete`, ({ params, request }): Response => {
       const url = new URL(request.url);
-      const scope = parseScope((name) => url.searchParams.get(name));
+      const scope = scopeOf((name) => url.searchParams.get(name));
       const plan = planPartRemoval(context, { module, itemId: Number(params.id), scope });
-      return plan === null ? notFound() : showPlan(context, plan, { notice: null, status: 200 });
+      return plan === null ? notFound() : showPlan(context, plan, { notice: null, status: 200, trail: options.trail });
     })
     .post(`${basePath}/:id/files/delete`, async ({ params, request }): Promise<Response> => {
       const form = await request.formData();
       const itemId = Number(params.id);
-      const scope = parseScope((name) => formValue(form, name));
+      const scope = scopeOf((name) => formValue(form, name));
       const selectedFileIds = parseFileIds(form.getAll("file"));
       const intent = formValue(form, "intent") ?? "confirm";
       if (intent === "preview") {
         const plan = planPartRemoval(context, { module, itemId, scope, selectedFileIds });
-        return plan === null ? notFound() : showPlan(context, plan, { notice: null, status: 200 });
+        return plan === null
+          ? notFound()
+          : showPlan(context, plan, { notice: null, status: 200, trail: options.trail });
       }
       const signature = formValue(form, "signature") ?? "";
       try {
@@ -114,14 +144,15 @@ export function partRemovalRoutes(context: PartRemovalDeps, module: LibraryModul
           return notFound();
         }
         if (outcome.kind === "changed") {
-          return showPlan(context, outcome.plan, { notice: CHANGED_NOTICE, status: 409 });
+          return showPlan(context, outcome.plan, { notice: CHANGED_NOTICE, status: 409, trail: options.trail });
         }
         if (outcome.kind === "busy") {
           return outcome.plan === null
             ? notFound()
-            : showPlan(context, outcome.plan, { notice: BUSY_NOTICE, status: 409 });
+            : showPlan(context, outcome.plan, { notice: BUSY_NOTICE, status: 409, trail: options.trail });
         }
-        return redirectWithFlash(backLink(module, itemId, scope), {
+        const { backHref } = trailAndBack(context, outcome.plan, options.trail);
+        return redirectWithFlash(backHref, {
           type: outcome.leftoverTorrents.length === 0 ? "success" : "info",
           message: deletedMessage(outcome),
           ...putBackAction(outcome.recycledId),
@@ -136,7 +167,7 @@ export function partRemovalRoutes(context: PartRemovalDeps, module: LibraryModul
           error instanceof RecycleError
             ? `${error.message} Nothing was changed.`
             : "A file could not be deleted. Nothing was changed.";
-        return showPlan(context, plan, { notice: message, status: 500 });
+        return showPlan(context, plan, { notice: message, status: 500, trail: options.trail });
       }
     });
 }
