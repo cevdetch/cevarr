@@ -9,11 +9,16 @@ import { librarySectionHead } from "./library-views";
 /** How many downloads a series page lists before it leaves the rest to the queue. */
 export const SERIES_DOWNLOAD_LIMIT = 5;
 
+/** Download clients report a share of 1; a larger number is a percentage already. */
+export function downloadPercent(progress: number): number {
+  return Math.min(100, Math.max(0, Math.round(progress <= 1 ? progress * 100 : progress)));
+}
+
 function progressBar({ status, progress, releaseTitle }: ItemDownload, lastKnown: boolean): string {
   if (progress <= 0 || status === "failed" || status === "completed") {
     return "";
   }
-  const percent = Math.min(100, Math.round(progress <= 1 ? progress * 100 : progress));
+  const percent = downloadPercent(progress);
   return asString(
     <div class="downloads__progress">
       <div
