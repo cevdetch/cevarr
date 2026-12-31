@@ -1,4 +1,4 @@
-import { BlockList, isIP } from "node:net";
+import { assertSafeUrl, lookupHost, UnsafeUrlError } from "../../core/http/safe-url";
 import type { Logger } from "../../core/logging";
 import { SubtitleProviderError } from "./provider";
 import type { Park, ProviderState } from "./provider";
@@ -15,29 +15,6 @@ const BLOCKED_PARK_MS = 6 * 60 * 60 * 1000;
 const RATE_PARK_MS = 60 * 1000;
 const UNAVAILABLE_PARK_MS = 10 * 60 * 1000;
 
-// Addresses a download link must never lead to.
-const loopback = new BlockList();
-loopback.addSubnet("127.0.0.0", 8, "ipv4");
-loopback.addAddress("::1", "ipv6");
-const reservedV4 = new BlockList();
-for (const [network, prefix] of [
-  ["0.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.0.0.0", 24],
-  ["192.168.0.0", 16],
-  ["198.18.0.0", 15],
-  ["224.0.0.0", 3],
-] as const) {
-  reservedV4.addSubnet(network, prefix, "ipv4");
-}
-// Everything outside global unicast IPv6 is refused, IPv4-mapped addresses included.
-const globalV6 = new BlockList();
-globalV6.addSubnet("2000::", 3, "ipv6");
-
 function retryAfterMs(value: string | null, now: number): number {
   if (value === null) {
     return RATE_PARK_MS;
@@ -47,11 +24,6 @@ function retryAfterMs(value: string | null, now: number): number {
   }
   const date = Date.parse(value);
   return Number.isNaN(date) || date <= now ? RATE_PARK_MS : date - now;
-}
-
-async function lookupHost(hostname: string): Promise<readonly string[]> {
-  const records = await Bun.dns.lookup(hostname);
-  return records.map((record) => record.address);
 }
 
 /** The body of an answer; null, with the rest unread, once it is over the limit. */
@@ -297,30 +269,12 @@ export function createSourceHttp(options: SourceHttpOptions): SourceHttp {
   }
 
   async function assertSafeLink(url: URL): Promise<void> {
-    const hostname = url.hostname.replaceAll(/^\[|\]$/gu, "");
-    let addresses: readonly string[] = [hostname];
-    if (hostname === "localhost" || hostname.endsWith(".localhost")) {
-      addresses = ["127.0.0.1"];
-    } else if (isIP(hostname) === 0) {
-      try {
-        addresses = await resolveHost(hostname);
-      } catch {
+    try {
+      await assertSafeUrl(url, { resolveHost, allowLoopback: options.allowLoopbackDownloads });
+    } catch (error) {
+      if (error instanceof UnsafeUrlError && error.kind === "resolve") {
         throw linkHost("The subtitle download host could not be resolved");
       }
-    }
-    const local =
-      options.allowLoopbackDownloads === true &&
-      addresses.every((address) => loopback.check(address, isIP(address) === 6 ? "ipv6" : "ipv4"));
-    if (url.username !== "" || url.password !== "" || addresses.length === 0) {
-      throw linkHost("The download link is not safe");
-    }
-    if (local && (url.protocol === "http:" || url.protocol === "https:")) {
-      return;
-    }
-    const isPublic = addresses.every((address) =>
-      isIP(address) === 6 ? globalV6.check(address, "ipv6") : isIP(address) === 4 && !reservedV4.check(address, "ipv4"),
-    );
-    if (url.protocol !== "https:" || !isPublic) {
       throw linkHost("The download link is not safe");
     }
   }

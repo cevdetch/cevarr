@@ -103,20 +103,22 @@ describe("runMigrations", () => {
       "core:46:format_refusals",
       "core:47:items_unique_with_type",
       "core:48:unmonitor_off_season_episodes",
+      "core:49:web_push_devices",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(48);
+    expect(firstRun).toHaveLength(49);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(48);
+    expect(migrationCount(db)).toBe(49);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);
     expect(tableExists(db, "download_clients")).toBe(true);
     expect(tableExists(db, "downloads")).toBe(true);
     expect(tableExists(db, "history")).toBe(true);
+    expect(tableExists(db, "web_push_devices")).toBe(true);
   });
 
   test("adds search outcomes to a database that has items", () => {
