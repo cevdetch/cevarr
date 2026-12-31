@@ -46,7 +46,7 @@ function itemFor({ library, releases }: AddTitleDeps, wanted: TitleToAdd): numbe
   if (elsewhere !== null) {
     throw new ScanMatchError(elsewhereReason(elsewhere, type));
   }
-  const known = library.findItemByProvider("tmdb", providerId);
+  const known = library.findItemByProvider("tmdb", providerId, type);
   if (known !== null) {
     // It keeps its details and monitoring.
     if (known.rootFolderId === null && rootFolderId !== null) {

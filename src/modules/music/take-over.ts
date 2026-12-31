@@ -1,4 +1,5 @@
 import { createMediaFilesRepository } from "../../core/import/repository";
+import { libraryFor } from "../../core/libraries";
 import { ScanMatchError } from "../../core/library/scan/scanner";
 import type { TakenTitle, TakeOver, TitleToTake } from "../../core/library/migrate/take-over";
 import type { OldMusic } from "../../core/library/migrate/types";
@@ -75,7 +76,7 @@ export function musicTakeOver(
         const artist = createMusicRepository(db).findArtistByProvider(music.artist.providerId);
         return artist === null ? null : { itemId: null, hasFiles: false };
       }
-      const item = library.findItemByProvider(MUSIC_PROVIDER, providerId ?? "");
+      const item = library.findItemByProvider(MUSIC_PROVIDER, providerId ?? "", libraryFor("music").itemType);
       return item === null
         ? null
         : { itemId: item.id, hasFiles: createMediaFilesRepository(db).findMediaFilesByItem(item.id).length > 0 };

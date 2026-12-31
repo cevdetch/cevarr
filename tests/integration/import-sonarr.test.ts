@@ -227,7 +227,7 @@ describe("importing from Sonarr", () => {
     await run();
     expect(linksIn(app)).toEqual({ "pilot.mkv": "1x1", "Dark.S02E02.mkv": "1x2", "Dark.S01E03-E04.mkv": "2x1,2x2" });
     expect(monitoredIn(app)).toEqual(["S1", "S2", "1x1", "1x2", "2x1"]);
-    const itemId = app.library.findItemByProvider("tmdb", "1")?.id ?? 0;
+    const itemId = app.library.findItemByProvider("tmdb", "1", "series")?.id ?? 0;
     const { html } = await app.get(`/tv/${String(itemId)}`);
     expect(html).not.toContain("Link to episodes");
   });

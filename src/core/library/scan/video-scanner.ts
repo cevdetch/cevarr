@@ -39,7 +39,7 @@ export function videoScanner(deps: VideoScannerDeps, module: LibraryModule): Lib
 
   async function match(found: FoundTitle): Promise<TitleMatch | null> {
     const hit = await matchTitle(metadata, type === "movie" ? "movie" : "series", found);
-    const item = hit === null ? null : library.findItemByProvider("tmdb", hit.providerId);
+    const item = hit === null ? null : library.findItemByProvider("tmdb", hit.providerId, type);
     // What another library has cannot be added, so it is one to look at.
     return hit === null ? null : { ...hit, sure: hit.sure && (item === null || item.module === module) };
   }

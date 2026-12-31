@@ -512,7 +512,7 @@ describe("subtitle pages in the application", () => {
     });
 
     expect(undone.status).toBe(303);
-    expect(library.library.findItemByProvider("tmdb", providerIdFor("Arrival"))).not.toBeNull();
+    expect(library.library.findItemByProvider("tmdb", providerIdFor("Arrival"), "movie")).not.toBeNull();
     expect(readFileSync(sidecar(video, "en"), "utf8")).toBe("subtitle");
     for (const url of ["/subtitles", "/subtitles/history"]) {
       // eslint-disable-next-line eslint/no-await-in-loop -- one request at a time

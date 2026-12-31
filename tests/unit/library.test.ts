@@ -57,7 +57,7 @@ describe("LibraryRepository", () => {
     });
     expect(second.id).toBe(first.id);
 
-    const byProvider = repository.findItemByProvider("tmdb", "278");
+    const byProvider = repository.findItemByProvider("tmdb", "278", "movie");
     expect(byProvider).toBeDefined();
     expect(byProvider?.title).toBe("The Matrix (Updated)");
     expect(byProvider?.monitor).toBe(false);
@@ -114,7 +114,7 @@ describe("LibraryRepository", () => {
       certification: "R",
     });
 
-    const row = repository.findItemByProvider("tmdb", "278");
+    const row = repository.findItemByProvider("tmdb", "278", "movie");
     expect(row).toBeDefined();
     expect(row?.id).toBe(item.id);
   });
@@ -164,8 +164,46 @@ describe("LibraryRepository", () => {
       ],
     });
 
-    const row = repository.findItemByProvider("tmdb", "1399");
+    const row = repository.findItemByProvider("tmdb", "1399", "series");
     expect(row).toBeDefined();
+  });
+
+  test("findItemByProvider matches only items of the requested type", () => {
+    const repository = createLibraryRepository(freshDb());
+    const movie = repository.upsertItem({
+      module: "movies",
+      type: "movie",
+      title: "Memento",
+      sortTitle: "Memento",
+      year: 2000,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "77",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "",
+    });
+    const series = repository.upsertItem({
+      module: "tv",
+      type: "series",
+      title: "Frieren",
+      sortTitle: "Frieren",
+      year: 2023,
+      overview: "",
+      posterPath: "",
+      provider: "tmdb",
+      providerId: "209867",
+      monitor: true,
+      rootFolderId: null,
+      folderPath: "",
+    });
+
+    expect(repository.findItemByProvider("tmdb", "77", "movie")?.id).toBe(movie.id);
+    expect(repository.findItemByProvider("tmdb", "77", "series")).toBeNull();
+    expect(repository.findItemByProvider("tmdb", "209867", "series")?.id).toBe(series.id);
+    expect(repository.findItemByProvider("tmdb", "209867", "movie")).toBeNull();
+    expect(repository.findItemByProvider("tmdb", "77", "album")).toBeNull();
   });
 
   test("series upsert round-trips TVDB numbering", () => {

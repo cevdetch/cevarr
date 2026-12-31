@@ -173,7 +173,7 @@ describe("importing from Radarr", () => {
       { provider_id: "2", monitor: 0, path: null },
     ]);
     expect(await Bun.file(file).text()).toBe("video");
-    const itemId = app.library.findItemByProvider("tmdb", "1")?.id ?? 0;
+    const itemId = app.library.findItemByProvider("tmdb", "1", "movie")?.id ?? 0;
     expect(report).toContain(`href="/movies/${String(itemId)}"`);
     expect(app.releases.findItemQualityProfile(itemId)?.id).toBe(chosen);
     expect(radarr.changes).toEqual([]);

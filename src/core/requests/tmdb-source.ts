@@ -21,10 +21,8 @@ const TMDB_NUMBER = /^[1-9]\d{0,9}$/u;
 
 /** A title in any library of its type counts, since it can be in one only. */
 function itemIdOf({ library }: TmdbContext, module: LibraryModule): RequestSource["itemId"] {
-  return (providerId) => {
-    const item = library.findItemByProvider("tmdb", providerId);
-    return item?.type === libraryFor(module).itemType ? item.id : null;
-  };
+  const { itemType } = libraryFor(module);
+  return (providerId) => library.findItemByProvider("tmdb", providerId, itemType)?.id ?? null;
 }
 
 function addTo(context: TmdbContext, { module, prepare }: TmdbLibrary): RequestSource["add"] {

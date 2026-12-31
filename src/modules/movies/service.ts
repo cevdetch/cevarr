@@ -1,3 +1,4 @@
+import { libraryFor } from "../../core/libraries";
 import type { MovieDetails } from "../../core/metadata/types";
 import type { MoviesDeps } from "../../core/modules";
 import { createWanted } from "../../core/releases/wanted";
@@ -244,7 +245,7 @@ export function createMovieService(context: MoviesDeps): MovieService {
 
   function addMovie(movie: MovieDetails, options: AddMovieOptions): number {
     const { title, year, monitor, rootFolderId, qualityProfileId } = options;
-    const existing = library.findItemByProvider("tmdb", movie.id);
+    const existing = library.findItemByProvider("tmdb", movie.id, libraryFor("movies").itemType);
     if (existing !== null) {
       library.updateItemRootFolder(existing.id, rootFolderId);
       library.updateItemMonitor(existing.id, monitor);

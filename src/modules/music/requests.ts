@@ -1,3 +1,4 @@
+import { libraryFor } from "../../core/libraries";
 import type { MusicBrainzClient, ReleaseGroup, ReleaseGroupDetails } from "../../core/metadata/musicbrainz";
 import { MUSIC_PROVIDER } from "../../core/music/repository";
 import type { MusicDeps } from "../../core/modules";
@@ -37,7 +38,7 @@ function addAlbum(context: MusicDeps, client: () => MusicBrainzClient): RequestS
   const service = createMusicService(context);
   const searchLater = createLaterSearch(context);
   return async (providerId, choice): Promise<AddOutcome> => {
-    const known = library.findItemByProvider(MUSIC_PROVIDER, providerId);
+    const known = library.findItemByProvider(MUSIC_PROVIDER, providerId, libraryFor("music").itemType);
     if (known !== null) {
       monitorAgain(library, known.id, choice);
       searchLater(known.id);
@@ -89,7 +90,8 @@ export function albumRequests(context: MusicDeps): RequestSource {
       const { title, year, detail, picture } = toHit(group, group.artistCredit);
       return { providerId, title, year, detail, picture };
     },
-    itemId: (providerId) => library.findItemByProvider(MUSIC_PROVIDER, providerId)?.id ?? null,
+    itemId: (providerId) =>
+      library.findItemByProvider(MUSIC_PROVIDER, providerId, libraryFor("music").itemType)?.id ?? null,
     add: addAlbum(context, client),
   };
 }

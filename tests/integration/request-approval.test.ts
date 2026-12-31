@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { listMembers, removeMember } from "../../src/core/auth/members";
+import type { LibraryItemType } from "../../src/core/libraries";
 import { bookSources } from "../fixtures/book-sources";
 import { flashOf } from "../fixtures/library-app";
 import type { AppOptions, LibraryApp } from "../fixtures/library-app";
@@ -56,10 +57,9 @@ async function boot(options: AppOptions = {}, folders: readonly string[] = ["mov
 
 function itemOf(
   app: LibraryApp,
-  provider: string,
-  providerId: string,
+  key: { readonly provider: string; readonly providerId: string; readonly type: LibraryItemType },
 ): NonNullable<ReturnType<LibraryApp["library"]["findItemByProvider"]>> {
-  const item = app.library.findItemByProvider(provider, providerId);
+  const item = app.library.findItemByProvider(key.provider, key.providerId, key.type);
   if (item === null) {
     throw new Error("not in the library");
   }
@@ -121,7 +121,7 @@ describe("approving", () => {
       ["qualityProfileId", String(profile?.id)],
     ]);
     expect(message).toContain("Alien <1> is approved.");
-    const item = itemOf(app, "tmdb", "11");
+    const item = itemOf(app, { provider: "tmdb", providerId: "11", type: "movie" });
     expect(item).toMatchObject({ module: "movies", monitor: true, rootFolderId: folder.id });
     expect(app.releases.findItemQualityProfile(item.id)?.id).toBe(profile?.id);
     expect(await sam.read("/requests")).toContain("being looked for");
@@ -134,14 +134,16 @@ describe("approving", () => {
     const [foreign] = app.library.findRootFolders("tv");
     await sam.ask("movies", "11");
     await approve([["rootFolderId", String(foreign?.id)]]);
-    expect(itemOf(app, "tmdb", "11").rootFolderId).toBe(own?.id ?? 0);
+    expect(itemOf(app, { provider: "tmdb", providerId: "11", type: "movie" }).rootFolderId).toBe(own?.id ?? 0);
   });
 
   test("adds a series with its seasons, without the specials", async () => {
     const { app, sam, approve } = await boot();
     await sam.ask("tv", "11");
     expect(await approve()).toContain("Alien Show is approved.");
-    const seasons = app.library.findSeasonsBySeries(itemOf(app, "tmdb", "11").id);
+    const seasons = app.library.findSeasonsBySeries(
+      itemOf(app, { provider: "tmdb", providerId: "11", type: "series" }).id,
+    );
     expect(seasons.map(({ seasonNumber, monitored }) => [seasonNumber, monitored])).toEqual([
       [1, true],
       [2, true],
@@ -163,7 +165,11 @@ describe("approving", () => {
     expect(await list()).toContain("not monitored");
     const first = app.library.findRootFolders("tv").find((folder) => folder.id !== other.id);
     await approve([["rootFolderId", String(first?.id)]]);
-    expect(itemOf(app, "tmdb", "11")).toMatchObject({ id, monitor: true, rootFolderId: other.id });
+    expect(itemOf(app, { provider: "tmdb", providerId: "11", type: "series" })).toMatchObject({
+      id,
+      monitor: true,
+      rootFolderId: other.id,
+    });
     expect(app.library.findSeasonsBySeries(id).map(({ monitored }) => monitored)).toEqual([true]);
   });
 
@@ -210,8 +216,11 @@ describe("approving music and books", () => {
     await sam.ask("music", violator);
     expect(await approve()).toContain("Violator is approved.");
 
-    expect(itemOf(app, "musicbrainz", violator)).toMatchObject({ module: "music", monitor: true });
-    expect(app.library.findItemByProvider("musicbrainz", "newer")).toBeNull();
+    expect(itemOf(app, { provider: "musicbrainz", providerId: violator, type: "album" })).toMatchObject({
+      module: "music",
+      monitor: true,
+    });
+    expect(app.library.findItemByProvider("musicbrainz", "newer", "album")).toBeNull();
     const artist = app.db
       .query<{ follow: string }, [string]>("SELECT follow FROM artists WHERE provider_id = ?")
       .get(ARTIST_ID);
@@ -226,7 +235,7 @@ describe("approving music and books", () => {
     ]);
     await sam.ask("music", violator);
     await approve();
-    expect(itemOf(app, "musicbrainz", violator).monitor).toBe(true);
+    expect(itemOf(app, { provider: "musicbrainz", providerId: violator, type: "album" }).monitor).toBe(true);
   });
 
   test("says when the artist keeps another folder", async () => {
@@ -295,7 +304,7 @@ test("an approved title that is no longer monitored does not wait again", async 
   const { app, sam, approve, list } = await boot();
   await sam.ask("movies", "11");
   await approve();
-  app.library.updateItemMonitor(itemOf(app, "tmdb", "11").id, false);
+  app.library.updateItemMonitor(itemOf(app, { provider: "tmdb", providerId: "11", type: "movie" }).id, false);
 
   expect(await sam.read("/requests")).toContain("no longer looked for");
   expect(await list()).toContain("No request is waiting");
@@ -308,7 +317,7 @@ describe("a member whose requests are approved at once", () => {
     const { app, sam, kim, list } = await boot();
     await approveAll(app, sam.id);
     expect(await sam.ask("movies", "11")).toContain("and it is approved");
-    expect(itemOf(app, "tmdb", "11").monitor).toBe(true);
+    expect(itemOf(app, { provider: "tmdb", providerId: "11", type: "movie" }).monitor).toBe(true);
 
     await kim.ask("movies", "12");
     expect(await list()).toContain("Alien Two");
