@@ -1,3 +1,4 @@
+import { sourceNotice } from "../credits";
 import { asString } from "../html";
 import type { HelpSection } from "../layout";
 
@@ -165,6 +166,7 @@ export function helpPage(): string {
           </section>,
         ),
       )}
+      {sourceNotice()}
     </>,
   );
 }
