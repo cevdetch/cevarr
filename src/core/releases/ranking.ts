@@ -6,6 +6,7 @@ import { findQuality } from "./quality";
 import { qualityName } from "./known-qualities";
 import { parseReleaseFor, rulesFor } from "./rules";
 import { scoreCustomFormats } from "./formats";
+import type { FormatScoreResult } from "./formats";
 import { hasSeveralLanguages } from "./release-audio";
 import { NO_SIZE_LIMIT, sizeRefusal } from "./size-limits";
 
@@ -153,6 +154,10 @@ function compareRanked(left: RankedRelease, right: RankedRelease, options: Compa
   return right.release.size - left.release.size;
 }
 
+function formatRefusal({ refusedBy }: FormatScoreResult): string | null {
+  return refusedBy === null ? null : `Refused by the custom format "${refusedBy}"`;
+}
+
 function cutoffOrLanguage(meetsCutoff: boolean, audioFits: boolean): string | null {
   if (!meetsCutoff) {
     return REASON_BELOW_CUTOFF;
@@ -165,6 +170,7 @@ function rankRelease(release: Release, options: RankingOptions): RankedRelease {
   const parsed = parseReleaseFor(profile.mediaType, release.title, release);
   const quality = rulesFor(profile.mediaType).releaseQuality(parsed);
   const audio = audioStanding({ languages: profile.languages, original: originalLanguage }, parsed.audio);
+  const formats = scoreCustomFormats(parsed, profile.formatScores, originalLanguage);
   let reason: string | null;
   let accepted = false;
   let meetsCutoff = false;
@@ -185,11 +191,12 @@ function rankRelease(release: Release, options: RankingOptions): RankedRelease {
         : (sizeRefusal(
             { size: release.size, minutes: minutesOf(release.title) },
             profile.sizeLimits[qualityIndex] ?? NO_SIZE_LIMIT,
-          ) ?? cutoffOrLanguage(meetsCutoff, audio !== null));
+          ) ??
+          formatRefusal(formats) ??
+          cutoffOrLanguage(meetsCutoff, audio !== null));
     accepted = reason === null;
   }
 
-  const formatResult = scoreCustomFormats(parsed, profile.formatScores);
   const turnedDownByProfile = reason === null ? null : "profile";
 
   return {
@@ -202,8 +209,8 @@ function rankRelease(release: Release, options: RankingOptions): RankedRelease {
     accepted,
     reason,
     refusal: blocklisted ? "blocklisted" : turnedDownByProfile,
-    customFormatScore: formatResult.score,
-    matchedFormats: formatResult.matched,
+    customFormatScore: formats.score,
+    matchedFormats: formats.matched,
   };
 }
 

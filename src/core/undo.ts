@@ -13,7 +13,6 @@
 
 import type { DownloadChange } from "./downloads/service";
 import type { DownloadClientRow } from "./downloads/types";
-import type { CustomFormat } from "./releases/types";
 import type { RootFolderRow } from "./library/repository";
 import { libraryFor } from "./libraries";
 import type { LibraryModule } from "./libraries";
@@ -73,7 +72,9 @@ export interface UndoQualityProfilePayload {
 
 export interface UndoCustomFormatPayload {
   readonly kind: "customFormat";
-  readonly format: CustomFormat;
+  readonly name: string;
+  /** The format with its scores. */
+  readonly removed: RemovedRows;
 }
 
 export interface UndoRootFolderPayload {
@@ -292,14 +293,12 @@ function snapshotTitle(snapshot: Exclude<UndoSnapshot, GroupSnapshot>): string {
     }
     case "indexer":
     case "enabled":
-    case "qualityProfile": {
+    case "qualityProfile":
+    case "customFormat": {
       return snapshot.name;
     }
     case "downloadClient": {
       return snapshot.client.name;
-    }
-    case "customFormat": {
-      return snapshot.format.name;
     }
     case "rootFolder": {
       return snapshot.folder.path;

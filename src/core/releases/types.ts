@@ -59,17 +59,21 @@ export type CustomFormatField =
   | "codec"
   | "hdr"
   | "language"
+  /** What can be heard, by the name of the language or "Original". */
+  | "audioLanguage"
   | "releaseGroup"
   | "proper"
   | "repack"
   | "title";
 
-export type CustomFormatOperator = "is" | "isNot" | "contains" | "notContains" | "matches";
+export type CustomFormatOperator = "is" | "isNot" | "contains" | "notContains" | "matches" | "notMatches";
 
 export interface CustomFormatCondition {
   readonly field: CustomFormatField;
   readonly operator: CustomFormatOperator;
   readonly value: string;
+  /** Of the optional conditions on one field, one is enough. */
+  readonly optional?: boolean;
 }
 
 export interface CustomFormat {
@@ -88,6 +92,8 @@ export interface QualityProfileFormatScore {
   readonly formatId: number;
   readonly name: string;
   readonly score: number;
+  /** A release that matches is not taken. */
+  readonly refuses?: boolean;
   readonly conditions: readonly CustomFormatCondition[];
 }
 

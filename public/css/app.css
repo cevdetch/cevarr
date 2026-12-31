@@ -1931,6 +1931,14 @@
     min-height: 24px;
   }
 
+  .condition-need {
+    min-width: 7.5rem;
+  }
+
+  .format-conditions {
+    overflow-wrap: anywhere;
+  }
+
   .form__hint {
     max-width: 52ch;
     font-size: var(--text-xs);

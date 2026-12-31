@@ -287,18 +287,20 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
         });
       }
       case "customFormat": {
-        const repository = createReleasesRepository(deps.db);
-        repository.createCustomFormat({
-          name: snapshot.format.name,
-          conditions: snapshot.format.conditions,
-        });
+        const result = restoreRows(deps.db, snapshot.removed);
+        if ("refused" in result) {
+          return errorPage(deps, "Undo unavailable", `Custom format "${snapshot.name}" cannot come back.`, 409, {
+            href: "/settings?section=custom-formats",
+            label: "Back to custom formats",
+          });
+        }
         recordUndone(deps.db, {
           what: "the deletion of the custom format",
-          title: snapshot.format.name,
+          title: snapshot.name,
         });
         return redirectWithFlash("/settings?section=custom-formats", {
           type: "success",
-          message: `Custom format "${snapshot.format.name}" restored.`,
+          message: `Custom format "${snapshot.name}" restored.`,
         });
       }
       case "rootFolder": {
