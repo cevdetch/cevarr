@@ -6,6 +6,7 @@ import { posterHref } from "../metadata/posters";
 import { TmdbError } from "../metadata/types";
 import type { MetadataProvider, TmdbListEntry, TmdbListResult } from "../metadata/types";
 import type { SettingsService } from "../settings";
+import { isListExcluded } from "./exclusions";
 import { createImportListRepository } from "./repository";
 import type { ImportListRow, ListPreview, ListPreviewCounts, ListPreviewEntry } from "./types";
 
@@ -18,11 +19,13 @@ export function supportsTmdbLists(module: ImportListRow["module"]): boolean {
   return itemType === "movie" || itemType === "series";
 }
 
-function classifyEntry(
-  library: ReturnType<typeof createLibraryRepository>,
-  list: ImportListRow,
-  entry: TmdbListEntry,
-): ListPreviewEntry {
+export function classifyEntry(options: {
+  readonly db: Readonly<Database>;
+  readonly library: ReturnType<typeof createLibraryRepository>;
+  readonly list: ImportListRow;
+  readonly entry: TmdbListEntry;
+}): ListPreviewEntry {
+  const { db, library, list, entry } = options;
   const { itemType } = libraryFor(list.module);
   const picture = posterHref(entry.posterPath ?? "", "w92");
   if (entry.type !== itemType) {
@@ -64,6 +67,17 @@ function classifyEntry(
       note: elsewhereReason(elsewhere, itemType === "movie" ? "movie" : "series").replaceAll('"', ""),
     };
   }
+  if (isListExcluded(db, { provider: "tmdb", providerId: entry.id, type: itemType })) {
+    return {
+      id: entry.id,
+      title: entry.title,
+      year: entry.year,
+      picture,
+      type: entry.type,
+      state: "excluded",
+      note: "Previously deleted from Cevarr; will not be added again.",
+    };
+  }
   return {
     id: entry.id,
     title: entry.title,
@@ -80,6 +94,7 @@ function summarize(entries: readonly ListPreviewEntry[]): ListPreviewCounts {
   let inLibrary = 0;
   let elsewhere = 0;
   let wrongType = 0;
+  let excluded = 0;
   for (const entry of entries) {
     switch (entry.state) {
       case "add": {
@@ -98,15 +113,19 @@ function summarize(entries: readonly ListPreviewEntry[]): ListPreviewCounts {
         wrongType += 1;
         break;
       }
+      case "excluded": {
+        excluded += 1;
+        break;
+      }
       default: {
         break;
       }
     }
   }
-  return { add, inLibrary, elsewhere, wrongType };
+  return { add, inLibrary, elsewhere, wrongType, excluded };
 }
 
-function readableError(error: unknown): string {
+export function readableTmdbListError(error: unknown): string {
   if (error instanceof TmdbError) {
     if (error.isInvalidKey) {
       return "TMDB refused the API key. Check Settings → Metadata.";
@@ -119,7 +138,7 @@ function readableError(error: unknown): string {
   return "TMDB could not be reached. Nothing was changed.";
 }
 
-async function fetchRemoteList(metadata: MetadataProvider, list: ImportListRow): Promise<TmdbListResult> {
+export async function fetchRemoteList(metadata: MetadataProvider, list: ImportListRow): Promise<TmdbListResult> {
   if (list.source === "tmdb_collection") {
     const result = await metadata.getCollection(list.externalId);
     return result;
@@ -146,21 +165,31 @@ export async function previewImportList(options: {
   try {
     remote = await fetchRemoteList(metadata, list);
   } catch (error) {
-    return { ok: false, reason: readableError(error) };
+    return { ok: false, reason: readableTmdbListError(error) };
   }
   if (remote.entries.length === 0) {
     return { ok: false, reason: "That list is empty. Nothing was changed." };
   }
+  const repo = createImportListRepository(db);
+  const current = repo.findById(list.id);
+  if (
+    current === null ||
+    current.source !== list.source ||
+    current.externalId !== list.externalId ||
+    current.module !== list.module
+  ) {
+    return { ok: false, reason: "This list changed while previewing. Nothing was changed." };
+  }
   const library = createLibraryRepository(db);
-  const entries = remote.entries.map((entry) => classifyEntry(library, list, entry));
+  const entries = remote.entries.map((entry) => classifyEntry({ db, library, list: current, entry }));
   const counts = summarize(entries);
   const addIds = entries.filter((entry) => entry.state === "add").map((entry) => entry.id);
   const now = new Date().toISOString();
-  createImportListRepository(db).savePreview(list.id, addIds, now);
+  repo.savePreview(current.id, addIds, now);
   return {
     ok: true,
     preview: {
-      list: { ...list, previewedIds: addIds, previewedAt: now },
+      list: { ...current, previewedIds: addIds, previewedAt: now },
       remoteName: remote.name,
       entries,
       counts,

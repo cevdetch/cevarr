@@ -56,6 +56,8 @@ import { RECYCLE_JOB } from "./core/library/recycle";
 import { createItemRefresh } from "./core/library/refresh-item";
 import { createScanners } from "./core/library/scan/scanner";
 import { createRequests } from "./core/requests/requests";
+import { createImportListRepository } from "./core/lists/repository";
+import { createListSyncJob, LIST_SYNC_JOB } from "./core/lists/sync";
 import { createRequestSources } from "./core/requests/sources";
 import type { RequestSources } from "./core/requests/types";
 import { createRestore } from "./core/restore";
@@ -461,6 +463,19 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   const requestSources = createRequestSources(registry.modules, moduleContext);
   const notifier = notifierFor({ db, settings, logger, bus: eventBus, sources: requestSources });
   const scheduler = schedulerFor({ db, logger, registry, notifier, posters });
+  const listSyncJob = createListSyncJob({ sources: requestSources });
+  const syncListJobRegistration = (): void => {
+    const hasLists = createImportListRepository(db)
+      .listAll()
+      .some((list) => list.enabled && list.previewedAt !== null && requestSources.has(list.module));
+    const registered = scheduler.list().some((job) => job.name === LIST_SYNC_JOB);
+    if (hasLists && !registered) {
+      scheduler.register(listSyncJob);
+    } else if (!hasLists && registered) {
+      scheduler.unregister(LIST_SYNC_JOB);
+    }
+  };
+  syncListJobRegistration();
 
   app.use(
     withShellRoutes(app, {
@@ -479,6 +494,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
       refreshItem: createItemRefresh(registry.modules, moduleContext),
       scanners: createScanners(registry.modules, moduleContext),
       requestSources,
+      onListsChanged: syncListJobRegistration,
       publish: eventBus.publish,
       backups: createBackups({ db, config }),
       restore: createRestore({ db, config, moduleIds }),

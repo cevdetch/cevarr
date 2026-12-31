@@ -5,6 +5,7 @@ import { createMediaFilesRepository } from "../import/repository";
 import type { MediaFileRow } from "../import/types";
 import { isLibraryModule, libraryFor } from "../libraries";
 import type { LibraryModule } from "../libraries";
+import { removeExclusionForItemId } from "../lists/exclusions";
 import type { PublishEvent } from "../modules";
 import { recordBlockEvent } from "../releases/block-events";
 import { createReplacementRequestsRepository } from "../releases/replacement-requests";
@@ -313,6 +314,9 @@ export function restoreRecycled(
     const making = holders.map((file) => removeRows(db, "media_files", file.id)).filter((rows) => rows !== null);
     swap?.note(making);
     const itemId = restoreAll(db, batch, removed) ?? refuse("These files belong to no title.");
+    if (reason === "deleted") {
+      removeExclusionForItemId(db, itemId);
+    }
     const blocked = blockReleases(db, holders);
     if (reason === "deleted" && batch.itemId !== null) {
       restorePriorMonitoring(db, id, itemId);

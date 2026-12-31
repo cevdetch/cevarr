@@ -19,6 +19,12 @@ export interface RequestHit extends RequestTitle {
 export interface AddChoice {
   readonly rootFolderId: number;
   readonly qualityProfileId: number | null;
+  /** Defaults to true; lists may add titles unmonitored. */
+  readonly monitored?: boolean;
+  /** When true, return ok: false instead of re-monitoring a title already in the library. */
+  readonly skipIfExists?: boolean;
+  /** Optional synchronous guard checked right before saving after async metadata lookup. */
+  readonly canAdd?: () => boolean;
 }
 
 /** The note says what went another way than chosen. */

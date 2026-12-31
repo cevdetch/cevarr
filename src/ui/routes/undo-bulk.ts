@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { libraryFor } from "../../core/libraries";
 import { undoEdit } from "../../core/library/bulk-edit";
+import { removeExclusionForItemId } from "../../core/lists/exclusions";
 import { restoreRows } from "../../core/removed-rows";
 import type { UndoEditPayload, UndoItemsPayload } from "../../core/undo";
 import { redirectWithFlash } from "../flash";
@@ -24,7 +25,14 @@ export function undoEditResponse(db: Database, snapshot: UndoEditPayload): Respo
 /** Brings back what was deleted together; a title that cannot come back does not hold up the others. */
 export function undoItemsResponse(db: Database, { module, items }: UndoItemsPayload): Response {
   const { basePath, noun, pluralNoun } = libraryFor(module);
-  const refused = items.filter(({ removed }) => "refused" in restoreRows(db, removed));
+  const refused = items.filter(({ removed }) => {
+    const result = restoreRows(db, removed);
+    if ("refused" in result) {
+      return true;
+    }
+    removeExclusionForItemId(db, result.id);
+    return false;
+  });
   const restored = countOf(items.length - refused.length, noun, pluralNoun);
   if (refused.length < items.length) {
     recordUndone(db, { what: `the deletion of ${restored}` });

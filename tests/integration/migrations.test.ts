@@ -106,14 +106,15 @@ describe("runMigrations", () => {
       "core:49:web_push_devices",
       "core:50:import_lists",
       "core:51:blocklist_hash_and_replacement_requests",
+      "core:52:list_exclusions",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(51);
+    expect(firstRun).toHaveLength(52);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(51);
+    expect(migrationCount(db)).toBe(52);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);
@@ -123,6 +124,8 @@ describe("runMigrations", () => {
     expect(tableExists(db, "web_push_devices")).toBe(true);
     expect(tableExists(db, "import_lists")).toBe(true);
     expect(tableExists(db, "replacement_requests")).toBe(true);
+    expect(tableExists(db, "list_exclusions")).toBe(true);
+    expect(tableExists(db, "list_additions")).toBe(true);
   });
 
   test("adds search outcomes to a database that has items", () => {

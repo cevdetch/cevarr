@@ -40,6 +40,7 @@ function mapList(row: ImportListDbRow): ImportListRow | null {
   if (source === null || !isLibraryModule(row.module)) {
     return null;
   }
+  const previewedIds = row.previewed_at === null ? null : parsePreviewIds(row.previewed_ids_json);
   return {
     id: row.id,
     name: row.name,
@@ -50,8 +51,8 @@ function mapList(row: ImportListDbRow): ImportListRow | null {
     qualityProfileId: row.quality_profile_id,
     monitored: row.monitored === 1,
     enabled: row.enabled === 1,
-    previewedIds: parsePreviewIds(row.previewed_ids_json),
-    previewedAt: row.previewed_at,
+    previewedIds,
+    previewedAt: previewedIds === null ? null : row.previewed_at,
     lastSyncedAt: row.last_synced_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -64,6 +65,14 @@ export interface ImportListRepository {
   readonly create: (input: SaveImportListInput) => ImportListRow;
   readonly update: (id: number, input: SaveImportListInput) => ImportListRow | null;
   readonly savePreview: (id: number, ids: readonly string[], at?: string) => void;
+  readonly markSynced: (id: number, at?: string) => void;
+  readonly recordAddition: (entry: {
+    readonly listId: number | null;
+    readonly providerId: string;
+    readonly isFirstRun: boolean;
+    readonly at?: string;
+  }) => void;
+  readonly countDailyAdditionsSince: (isoStart: string) => number;
   readonly remove: (id: number) => boolean;
 }
 
@@ -119,6 +128,7 @@ function updateList(db: Database, id: number, input: SaveImportListInput): Impor
        enabled = ?,
        previewed_ids_json = ?,
        previewed_at = ?,
+       last_synced_at = ?,
        updated_at = ?
      WHERE id = ?`,
   ).run(
@@ -132,6 +142,7 @@ function updateList(db: Database, id: number, input: SaveImportListInput): Impor
     input.enabled ? 1 : 0,
     sameTarget && existing.previewedIds !== null ? JSON.stringify(existing.previewedIds) : null,
     sameTarget ? existing.previewedAt : null,
+    sameTarget ? existing.lastSyncedAt : null,
     now,
     id,
   );
@@ -156,6 +167,25 @@ export function createImportListRepository(db: Database): ImportListRepository {
         at,
         id,
       );
+    },
+    markSynced(id, at = new Date().toISOString()): void {
+      db.query("UPDATE import_lists SET last_synced_at = ?, updated_at = ? WHERE id = ?").run(at, at, id);
+    },
+    recordAddition(entry): void {
+      db.query("INSERT INTO list_additions (list_id, provider_id, is_first_run, added_at) VALUES (?, ?, ?, ?)").run(
+        entry.listId,
+        entry.providerId,
+        entry.isFirstRun ? 1 : 0,
+        entry.at ?? new Date().toISOString(),
+      );
+    },
+    countDailyAdditionsSince(isoStart): number {
+      const row = db
+        .query<{ count: number }, [string]>(
+          "SELECT COUNT(*) AS count FROM list_additions WHERE is_first_run = 0 AND added_at >= ?",
+        )
+        .get(isoStart);
+      return row?.count ?? 0;
     },
     remove: (id) => db.query("DELETE FROM import_lists WHERE id = ?").run(id).changes > 0,
   };

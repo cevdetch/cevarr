@@ -78,6 +78,8 @@ export interface ShellRoutesDeps {
   readonly scanners?: ScanRoutesDeps["scanners"];
   /** Where members find titles to ask for. */
   readonly requestSources?: RequestRoutesDeps["requestSources"];
+  /** Refreshes dynamic scheduled jobs when import lists change. */
+  readonly onListsChanged?: () => void;
 }
 
 function calendarMessage(deps: ShellRoutesDeps, message: string): Response {

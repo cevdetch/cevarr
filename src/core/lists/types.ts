@@ -36,7 +36,7 @@ export interface SaveImportListInput {
   readonly enabled: boolean;
 }
 
-export type ListPreviewState = "add" | "in_library" | "elsewhere" | "wrong_type";
+export type ListPreviewState = "add" | "in_library" | "elsewhere" | "wrong_type" | "excluded";
 
 export interface ListPreviewEntry {
   readonly id: string;
@@ -53,6 +53,7 @@ export interface ListPreviewCounts {
   readonly inLibrary: number;
   readonly elsewhere: number;
   readonly wrongType: number;
+  readonly excluded: number;
 }
 
 export interface ListPreview {

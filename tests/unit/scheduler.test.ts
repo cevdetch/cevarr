@@ -248,4 +248,44 @@ describe("job execution", () => {
     await stopping;
     expect(stopped).toBe(true);
   });
+
+  test("unregistering and re-registering a running job leaves no orphaned timer", async () => {
+    const db = freshDb();
+    const errors: string[] = [];
+    const capturingLogger = createLogger({
+      level: "error",
+      sink: (line) => {
+        errors.push(line);
+      },
+    });
+    const scheduler = createScheduler({ db, logger: capturingLogger });
+    const gate = deferred();
+    const started = deferred();
+    let runs = 0;
+    const job = {
+      name: "toggled",
+      intervalMs: 15,
+      handler: async (): Promise<Record<string, unknown>> => {
+        runs += 1;
+        started.resolve();
+        await gate.promise;
+        return {};
+      },
+    };
+    scheduler.register(job);
+    scheduler.start(context);
+    await started.promise;
+
+    // Toggle off and back on while run #1 is still active, then let run #1 finish and unregister.
+    scheduler.unregister("toggled");
+    scheduler.register(job);
+    gate.resolve();
+    await Bun.sleep(5);
+    scheduler.unregister("toggled");
+    await Bun.sleep(40);
+    await scheduler.stop();
+
+    expect(runs).toBe(1);
+    expect(errors).toEqual([]);
+  });
 });

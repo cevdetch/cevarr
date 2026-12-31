@@ -4,6 +4,7 @@ import type { DownloadService } from "../downloads/service";
 import { createMediaFilesRepository } from "../import/repository";
 import { libraryFor } from "../libraries";
 import type { LibraryDefinition, LibraryModule } from "../libraries";
+import { excludeDeletedItem } from "../lists/exclusions";
 import type { PublishEvent } from "../modules";
 import { registerSnapshot } from "../undo";
 import { removeRows } from "../removed-rows";
@@ -106,6 +107,7 @@ export async function removeItem(
     return null;
   }
   batch?.note([removed]);
+  excludeDeletedItem(db, item);
   if (paths.length > 0) {
     publish?.("media.deleted", { itemId, paths });
   }

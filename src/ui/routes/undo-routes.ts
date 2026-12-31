@@ -12,6 +12,7 @@ import { createMediaFilesRepository } from "../../core/import/repository";
 import { createIndexerRegistry } from "../../core/indexers/registry";
 import { createLibraryRepository } from "../../core/library/repository";
 import { createVersionsRepository } from "../../core/library/versions";
+import { removeExclusionForItemId } from "../../core/lists/exclusions";
 import { createReleasesRepository } from "../../core/releases";
 import { restoreRows } from "../../core/removed-rows";
 import { registerSnapshot, takeSnapshot } from "../../core/undo";
@@ -194,6 +195,7 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
               )
             : errorPage(deps, "Undo unavailable", gone.message, 410, gone.link);
         }
+        removeExclusionForItemId(deps.db, result.id);
         recordUndone(deps.db, {
           what: "the deletion of",
           title: snapshot.title,

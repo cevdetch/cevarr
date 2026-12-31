@@ -14,6 +14,7 @@ export interface JobRun {
 
 export interface JobRegistry {
   readonly register: (job: JobDefinition) => void;
+  readonly unregister: (jobName: string) => void;
   readonly list: () => readonly JobDefinition[];
   readonly run: (jobName: string, context: ModuleContext) => Promise<void>;
   readonly start: (context: ModuleContext) => void;
@@ -155,26 +156,21 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
   const { db, logger } = options;
   const jobs = new Map<string, JobDefinition>();
   const running = new Set<string>();
-  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const jobTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const activeRuns = new Set<Promise<void>>();
+  const timerRuns = new Set<string>();
   const due = new Map<string, string>();
   let started = false;
+  let activeContext: ModuleContext | null = null;
 
-  function register(job: JobDefinition): void {
-    if (jobs.has(job.name)) {
-      logger.warn("duplicate job registration", { job: job.name });
-      return;
+  function unregister(jobName: string): void {
+    jobs.delete(jobName);
+    due.delete(jobName);
+    const timer = jobTimers.get(jobName);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      jobTimers.delete(jobName);
     }
-    if (job.intervalMs === undefined && job.cron === undefined) {
-      logger.warn("job has no schedule", { job: job.name });
-    }
-    if (job.intervalMs !== undefined && (!Number.isFinite(job.intervalMs) || job.intervalMs <= 0)) {
-      throw new Error(`Job "${job.name}" has an invalid intervalMs`);
-    }
-    if (job.cron !== undefined && Number.isNaN(msUntilNextCron(job.cron, new Date()))) {
-      throw new Error(`Job "${job.name}" has an invalid cron expression`);
-    }
-    jobs.set(job.name, job);
   }
 
   function list(): readonly JobDefinition[] {
@@ -255,12 +251,19 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
       delay = job.intervalMs;
     }
 
+    const existingTimer = jobTimers.get(job.name);
+    if (existingTimer !== undefined) {
+      clearTimeout(existingTimer);
+      jobTimers.delete(job.name);
+    }
+
     due.set(job.name, new Date(Date.now() + delay).toISOString());
     const timer = setTimeout(() => {
-      timers.delete(timer);
+      jobTimers.delete(job.name);
       due.delete(job.name);
       const execution = run(job.name, context);
       activeRuns.add(execution);
+      timerRuns.add(job.name);
       execution
         .catch((error: unknown) => {
           logger.error("job failed", {
@@ -270,8 +273,10 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
         })
         .finally(() => {
           activeRuns.delete(execution);
-          if (started) {
-            schedule(job, context);
+          timerRuns.delete(job.name);
+          const current = jobs.get(job.name);
+          if (started && current !== undefined && activeContext !== null) {
+            schedule(current, activeContext);
           }
         })
         .catch((error: unknown) => {
@@ -281,7 +286,27 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
           });
         });
     }, delay);
-    timers.add(timer);
+    jobTimers.set(job.name, timer);
+  }
+
+  function register(job: JobDefinition): void {
+    if (jobs.has(job.name)) {
+      logger.warn("duplicate job registration", { job: job.name });
+      return;
+    }
+    if (job.intervalMs === undefined && job.cron === undefined) {
+      logger.warn("job has no schedule", { job: job.name });
+    }
+    if (job.intervalMs !== undefined && (!Number.isFinite(job.intervalMs) || job.intervalMs <= 0)) {
+      throw new Error(`Job "${job.name}" has an invalid intervalMs`);
+    }
+    if (job.cron !== undefined && Number.isNaN(msUntilNextCron(job.cron, new Date()))) {
+      throw new Error(`Job "${job.name}" has an invalid cron expression`);
+    }
+    jobs.set(job.name, job);
+    if (started && activeContext !== null && !timerRuns.has(job.name)) {
+      schedule(job, activeContext);
+    }
   }
 
   function start(context: ModuleContext): void {
@@ -289,6 +314,7 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
       return;
     }
     started = true;
+    activeContext = context;
     for (const job of jobs.values()) {
       schedule(job, context);
     }
@@ -296,10 +322,11 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
 
   async function stop(): Promise<void> {
     started = false;
-    for (const timer of timers) {
+    activeContext = null;
+    for (const timer of jobTimers.values()) {
       clearTimeout(timer);
     }
-    timers.clear();
+    jobTimers.clear();
     due.clear();
     await Promise.allSettled(activeRuns);
   }
@@ -378,5 +405,5 @@ export function createScheduler(options: SchedulerOptions): JobRegistry {
     return due.get(jobName);
   }
 
-  return { register, list, run, start, stop, isRunning, nextRunAt, listRuns };
+  return { register, unregister, list, run, start, stop, isRunning, nextRunAt, listRuns };
 }
