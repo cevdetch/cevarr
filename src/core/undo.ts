@@ -87,8 +87,12 @@ export interface UndoMonitorPayload {
   readonly module: LibraryModule | "both";
   /** item id => previous monitor state (true = monitored). */
   readonly previous: ReadonlyMap<number, boolean>;
+  /** season id => previous monitor state. */
+  readonly seasons?: ReadonlyMap<number, boolean>;
   /** Episodes that were monitored. */
   readonly episodes?: readonly number[];
+  /** episode id => previous monitor state. */
+  readonly previousEpisodes?: ReadonlyMap<number, boolean>;
   /** Further version id => previous monitor state. */
   readonly versions?: ReadonlyMap<number, boolean>;
   /** Where to return to, when not the library. */

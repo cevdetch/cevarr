@@ -184,6 +184,14 @@ describe("importing from Sonarr", () => {
     await run();
     // Sonarr looks for a monitored episode of a season that is not.
     expect(monitoredIn(app)).toEqual(["S1", "1x2"]);
+    // Season 2 is unmonitored, so all of its episodes are stored unmonitored too.
+    expect(
+      app.db
+        .query<{ monitored: number }, []>(
+          "SELECT e.monitored FROM episodes e JOIN seasons s ON s.id = e.season_id WHERE s.season_number = 2 ORDER BY e.episode_number",
+        )
+        .all(),
+    ).toEqual([{ monitored: 0 }, { monitored: 0 }]);
   });
 
   test("keeps a series that is not monitored so", async () => {

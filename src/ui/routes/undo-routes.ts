@@ -322,8 +322,14 @@ export function withUndoRoutes(app: Elysia, deps: UndoRoutesDeps): AnyElysia {
           for (const [itemId, monitored] of snapshot.previous) {
             library.updateItemMonitor(itemId, monitored);
           }
+          for (const [seasonId, monitored] of snapshot.seasons ?? []) {
+            library.updateSeasonMonitor(seasonId, monitored);
+          }
           for (const episodeId of snapshot.episodes ?? []) {
             library.updateEpisodeMonitor(episodeId, true);
+          }
+          for (const [episodeId, monitored] of snapshot.previousEpisodes ?? []) {
+            library.updateEpisodeMonitor(episodeId, monitored);
           }
           for (const [versionId, monitored] of snapshot.versions ?? []) {
             versions.update(versionId, { monitor: monitored });

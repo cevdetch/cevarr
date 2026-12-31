@@ -157,7 +157,7 @@ function fkChildSqls(db: Database): readonly { readonly name: string; readonly s
 describe("migration 0047 items_unique_with_type", () => {
   test.each([0, 1])("preserves every module table and child FK under legacy_alter_table = %i", (legacy) => {
     const { db } = tempDatabase();
-    const migrations = loadCoreMigrations();
+    const migrations = loadCoreMigrations().filter(({ version }) => version <= 47);
     runMigrations(
       db,
       migrations.filter(({ version }) => version < 47),
@@ -200,7 +200,7 @@ describe("migration 0047 items_unique_with_type", () => {
 
   test("preserves rows through migrateSafely and rolls back when a later migration fails", () => {
     const { db, directory } = tempDatabase();
-    const migrations = loadCoreMigrations();
+    const migrations = loadCoreMigrations().filter(({ version }) => version <= 47);
     runMigrations(
       db,
       migrations.filter(({ version }) => version < 47),

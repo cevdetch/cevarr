@@ -33,38 +33,58 @@ function counted(count: number, noun: string): string {
   return `${String(count)} ${noun}${count === 1 ? "" : "s"}`;
 }
 
+function seasonOwners(db: Database, seasonIds: readonly number[]): readonly number[] {
+  if (seasonIds.length === 0) {
+    return [];
+  }
+  return db
+    .query<{ itemId: number }, [string]>(
+      "SELECT series_id AS itemId FROM seasons WHERE id IN (SELECT value FROM json_each(?))",
+    )
+    .all(JSON.stringify(seasonIds))
+    .map(({ itemId }) => itemId);
+}
+
+function countedParts(counts: readonly (readonly [number, string])[]): string[] {
+  return counts.filter(([count]) => count > 0).map(([count, noun]) => counted(count, noun));
+}
+
 /** A monitoring change, naming the movie or series when it was the only one. */
 export function monitorUndone(db: Database, snapshot: UndoMonitorPayload): Undone {
   const library = createLibraryRepository(db);
   const repository = createVersionsRepository(db);
   const versions = [...(snapshot.versions ?? new Map<number, boolean>()).keys()];
   const items = [...snapshot.previous.keys()];
-  const episodes = snapshot.episodes ?? [];
+  const seasons = [...(snapshot.seasons ?? new Map<number, boolean>()).keys()];
+  const episodes = [...new Set([...(snapshot.episodes ?? []), ...(snapshot.previousEpisodes?.keys() ?? [])])];
   const places = library.findEpisodePlaces(episodes);
   const owners = new Set([
     ...items,
+    ...seasonOwners(db, seasons),
     ...[...places.values()].map((place) => place.itemId),
     ...versions.flatMap((id) => repository.byId(id)?.itemId ?? []),
   ]);
   const [itemId] = owners;
   if (owners.size !== 1 || itemId === undefined) {
-    const changed = [
-      items.length === 0 ? "" : counted(items.length, "item"),
-      episodes.length === 0 ? "" : counted(episodes.length, "episode"),
-      versions.length === 0 ? "" : counted(versions.length, "version"),
-    ].filter((part) => part !== "");
+    const changed = countedParts([
+      [items.length, "item"],
+      [seasons.length, "season"],
+      [episodes.length, "episode"],
+      [versions.length, "version"],
+    ]);
     return { what: `a monitoring change for ${changed.join(" and ")}` };
   }
   const [episodeId] = episodes;
-  const parts = [
-    ...(episodes.length === 0 ? [] : [counted(episodes.length, "episode")]),
-    ...(versions.length === 0 ? [] : [counted(versions.length, "version")]),
-  ];
+  const parts = countedParts([
+    [seasons.length, "season"],
+    [episodes.length, "episode"],
+    [versions.length, "version"],
+  ]);
   const of = parts.length === 0 ? "" : ` ${parts.join(" and ")} of`;
   return {
     what: `a monitoring change for${of}`,
     title: library.findItemById(itemId)?.title,
     itemId,
-    episodeId: episodes.length === 1 && items.length === 0 ? (episodeId ?? null) : null,
+    episodeId: episodes.length === 1 && items.length === 0 && seasons.length === 0 ? (episodeId ?? null) : null,
   };
 }

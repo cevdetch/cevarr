@@ -65,11 +65,10 @@ function takeMonitoring(library: LibraryRepository, { seasons, series }: Match, 
   for (const [season, episodes] of seasons) {
     const isMonitored = isSeasonMonitored(season, episodes, series);
     library.updateSeasonMonitor(season.id, isMonitored);
-    // The episodes of a season that is not monitored stay as they are, so that turning it on is enough.
-    for (const { episode, old } of isMonitored ? episodes : []) {
-      // One the old app does not have is looked for only when it is still to come.
+    for (const { episode, old } of episodes) {
+      // One the old app does not have is looked for only when its season is monitored and it is still to come.
       const isToCome = episode.airDate === null || episode.airDate >= today;
-      library.updateEpisodeMonitor(episode.id, old?.monitored ?? isToCome);
+      library.updateEpisodeMonitor(episode.id, old?.monitored ?? (isMonitored && isToCome));
     }
   }
 }

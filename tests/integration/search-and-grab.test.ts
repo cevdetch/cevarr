@@ -456,6 +456,7 @@ describe("search and grab outcomes", () => {
     const unaired = await h.press(path, { season: String(second?.id) });
     expect(unaired.message).toBe("Nothing wanted here: not aired yet.");
     h.db.run("UPDATE seasons SET monitored = 0");
+    h.db.run("UPDATE episodes SET monitored = 0");
     const off = await h.press(path);
     expect(off.message).toBe("Nothing wanted here: 1 on disk, 1 not monitored, 1 not aired.");
     h.db.run("UPDATE items SET monitor = 0");

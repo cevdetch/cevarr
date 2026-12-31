@@ -54,7 +54,24 @@ export function downloadOvertaken(downloads: DownloadRepository, snapshot: UndoD
   return undoRefusal(downloads, snapshot) !== null;
 }
 
-/** Every item, episode and version is monitored as it was before the change. */
+function mapRestored(
+  db: Database,
+  table: "seasons" | "episodes",
+  entries: ReadonlyMap<number, boolean> | undefined,
+): boolean {
+  if (entries === undefined || entries.size === 0) {
+    return true;
+  }
+  const rows = db
+    .query<{ id: number; monitored: number }, [string]>(
+      `SELECT id, monitored FROM ${table} WHERE id IN (SELECT value FROM json_each(?))`,
+    )
+    .all(JSON.stringify([...entries.keys()]));
+  const current = new Map(rows.map(({ id, monitored }) => [id, monitored !== 0]));
+  return [...entries].every(([id, monitored]) => !current.has(id) || current.get(id) === monitored);
+}
+
+/** Every item, season, episode and version is monitored as it was before the change. */
 function monitorRestored(db: Database, snapshot: UndoMonitorPayload): boolean {
   const library = createLibraryRepository(db);
   const versions = createVersionsRepository(db);
@@ -65,6 +82,8 @@ function monitorRestored(db: Database, snapshot: UndoMonitorPayload): boolean {
     .get(JSON.stringify(snapshot.episodes ?? []));
   return (
     unmonitored?.total === 0 &&
+    mapRestored(db, "seasons", snapshot.seasons) &&
+    mapRestored(db, "episodes", snapshot.previousEpisodes) &&
     [...snapshot.previous].every(([itemId, monitored]) => library.findItemById(itemId)?.monitor === monitored) &&
     [...(snapshot.versions ?? [])].every(([versionId, monitored]) => versions.byId(versionId)?.monitor === monitored)
   );
