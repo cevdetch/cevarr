@@ -1,5 +1,6 @@
 import { readCoreSettings } from "../core/core-settings";
 import type { SettingsService } from "../core/settings";
+import { sourceNotice } from "./credits";
 import { asString, escapeHtml } from "./html";
 import { documentPage, logoutButton, themeToggle } from "./layout";
 
@@ -45,7 +46,10 @@ export function memberPage(body: string, options: MemberPageOptions): Response {
         <header class="page-head">
           <h1 class="page-head__title">{escapeHtml(title)}</h1>
         </header>
-        <div class="page">{body}</div>
+        <div class="page">
+          {body}
+          {sourceNotice()}
+        </div>
       </main>
     </div>,
   );

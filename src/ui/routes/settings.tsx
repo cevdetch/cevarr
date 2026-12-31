@@ -1,7 +1,7 @@
 /* eslint-disable import/max-dependencies -- the settings page shows every core area */
 import type { SilentClient } from "../../core/downloads/client-health";
 import { silentClientWords } from "../client-notice";
-import { openSubtitlesCredit, TMDB_NOTICE, tvdbCredit } from "../credits";
+import { openSubtitlesCredit, sourceNotice, TMDB_NOTICE, tvdbCredit } from "../credits";
 import type { Database } from "bun:sqlite";
 import type { Backups } from "../../core/backups";
 import type { Restore } from "../../core/restore";
@@ -1550,9 +1550,10 @@ export function aboutSettings(settings: SettingsService): string {
         <h2 class="card__title">About / credits</h2>
       </div>
       <p>
-        Cevarr is a self-hosted media library. It watches your series and movies, searches indexers, sends releases to a
-        download client, and files the results into your library.
+        Cevarr is a self-hosted media library. It watches your movies, series, music and books, searches indexers, sends
+        releases to a download client, and files the results into your library.
       </p>
+      {sourceNotice()}
       <h3 class="card__title mt-4">Metadata</h3>
       <p>
         <img class="credits__logo" src="/img/tmdb.svg" alt="The Movie Database (TMDB)" width="489" height="35" />

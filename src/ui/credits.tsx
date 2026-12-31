@@ -21,6 +21,20 @@ export function tvdbCredit(lead: string): string {
   );
 }
 
+const SOURCE_URL = "https://github.com/cevdetch/cevarr";
+
+/** The offer of the source code that section 13 of the AGPL asks for, on pages every user can open. */
+export function sourceNotice(): string {
+  return asString(
+    <p class="text-muted">
+      Cevarr is free software under the GNU AGPL, version 3 or later.{" "}
+      <a href={SOURCE_URL} rel="noreferrer noopener">
+        Source code
+      </a>
+    </p>,
+  );
+}
+
 /** What OpenSubtitles asks for where subtitles are searched or picked, in its terms for integrators. */
 export function openSubtitlesCredit(): string {
   return asString(

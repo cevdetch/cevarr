@@ -25,6 +25,11 @@ COPY tsconfig.json ./
 # --production omits dev-only paths; --trim drops unused Bun/Node APIs.
 RUN bun compile ./src/index.ts --production --trim --outfile ./cevarr
 
+# The licences of the installed packages travel with the image.
+RUN mkdir /licenses \
+    && cd node_modules \
+    && find . -iname 'licen[sc]e*' -type f -exec cp --parents {} /licenses/ \;
+
 FROM debian:trixie-slim AS runner
 WORKDIR /app
 
@@ -45,6 +50,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
 COPY --from=builder /app/cevarr ./cevarr
 COPY --from=builder /app/migrations ./migrations
 COPY --from=builder /app/public ./public
+COPY --from=builder /licenses ./licenses
+COPY LICENSE ./
 
 RUN chown -R bun:bun /app
 

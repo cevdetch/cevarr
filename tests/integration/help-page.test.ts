@@ -57,6 +57,11 @@ describe("help page", () => {
     expect(html).not.toMatch(/<section[^>]*\shidden/u);
   });
 
+  test("offers the source code", async () => {
+    expect(await get("/help")).toContain('<a href="https://github.com/cevdetch/cevarr"');
+    expect(await get("/settings?section=about")).toContain('<a href="https://github.com/cevdetch/cevarr"');
+  });
+
   test("is linked from the sidebar and the shortcut list", async () => {
     const dashboard = await get("/");
     const help = await get("/help");
