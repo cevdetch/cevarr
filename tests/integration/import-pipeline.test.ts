@@ -799,8 +799,8 @@ describe("import pipeline integration", () => {
     const oldFiles = database.db.query<{ path: string }, []>("SELECT path FROM media_files").all();
     expect(oldFiles.length).toBe(1);
 
-    // New download with a better release.
-    writeFileSync(path.join(sourceDir, "The.Matrix.1999.1080p.BluRay.mkv"), "new-content");
+    // New download with a better release; the largest file in the folder is the one imported.
+    writeFileSync(path.join(sourceDir, "The.Matrix.1999.1080p.BluRay.mkv"), "new-content, larger");
     const newDownloadId = makeDownload(database.db, {
       itemId,
       status: "completed",
