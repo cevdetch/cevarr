@@ -15,6 +15,7 @@ import { todayIn } from "../core/day";
 import { registerModuleNavigation } from "./layout";
 import { errorPage, page } from "./routes/responses";
 import { withAccessRoutes } from "./routes/access-routes";
+import { withCustomFormatRoutes } from "./routes/custom-format-routes";
 import { withApiRoutes } from "./routes/api-routes";
 import { withAccountRoutes } from "./routes/account-routes";
 import { withBackupRoutes } from "./routes/backup-routes";
@@ -173,7 +174,7 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
     });
 
   const withSearch = withSearchRoutes(shell, deps);
-  const withSettings = withSettingsRoutes(withSearch, deps);
+  const withSettings = withCustomFormatRoutes(withSettingsRoutes(withSearch, deps), deps);
   const withAccess = withApiRoutes(withAccessRoutes(withSettings, deps), deps);
   const withAccounts = withJellyfinMemberRoutes(withMemberRoutes(withAccountRoutes(withAccess, deps), deps), deps);
   const withPhone = withMemberNotificationRoutes(withNotificationRoutes(withAccounts, deps), deps);

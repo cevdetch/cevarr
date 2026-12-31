@@ -96,6 +96,57 @@ describe("custom format scoring", () => {
   });
 
   test("no scores means zero", () => {
-    expect(scoreCustomFormats(parsed, [])).toEqual({ score: 0, matched: [] });
+    expect(scoreCustomFormats(parsed, [])).toEqual({ score: 0, matched: [], refusedBy: null });
+  });
+});
+
+const group = (value: string): CustomFormatCondition => ({
+  field: "releaseGroup",
+  operator: "matches",
+  value: `^(${value})$`,
+  optional: true,
+});
+
+const not = (value: string): CustomFormatCondition => ({ field: "title", operator: "notMatches", value });
+
+const heard = (title: string, value: string, original: string | null): readonly boolean[] =>
+  (["is", "isNot"] as const).map((operator) =>
+    conditionMatches(parseRelease(title), { field: "audioLanguage", operator, value }, original),
+  );
+
+describe("optional conditions", () => {
+  test("one of those on a field is enough, next to those that must hold", () => {
+    const remux: CustomFormatCondition = { field: "source", operator: "is", value: "REMUX" };
+    expect(formatMatches(parsed, { conditions: [remux, group("OTHER"), group("GROUP")] })).toBe(true);
+    expect(formatMatches(parsed, { conditions: [remux, group("OTHER"), group("ANOTHER")] })).toBe(false);
+    expect(formatMatches(parsed, { conditions: [{ ...remux, value: "WEB-DL" }, group("GROUP")] })).toBe(false);
+  });
+
+  test("each field needs one of its own", () => {
+    const uhd: CustomFormatCondition = { field: "resolution", operator: "is", value: "2160p", optional: true };
+    expect(formatMatches(parsed, { conditions: [uhd, group("GROUP")] })).toBe(true);
+    expect(formatMatches(parsed, { conditions: [uhd, group("OTHER")] })).toBe(false);
+  });
+});
+
+test("a negated pattern holds for what does not match, but not when it cannot be read", () => {
+  expect(conditionMatches(parsed, not("hdtv"))).toBe(true);
+  expect(conditionMatches(parsed, not("matrix"))).toBe(false);
+  expect(conditionMatches(parsed, not("[unclosed"))).toBe(false);
+});
+
+describe("audio language conditions", () => {
+  test.each([
+    { title: "Film.2020.1080p.WEB-DL-A", value: "English", original: "en", expected: [true, false] },
+    { title: "Film.2020.1080p.WEB-DL-A", value: "Original", original: "fr", expected: [true, false] },
+    { title: "Film.2020.GERMAN.1080p.WEB-DL-A", value: "Original", original: "en", expected: [false, true] },
+    { title: "Film.2020.GERMAN.1080p.WEB-DL-A", value: "German", original: "en", expected: [true, false] },
+    { title: "Film.2020.MULTi.1080p.WEB-DL-A", value: "Original", original: "en", expected: [true, false] },
+    // Neither can be said, so neither counts: a format that refuses must not go by a guess.
+    { title: "Film.2020.1080p.WEB-DL-A", value: "English", original: null, expected: [false, false] },
+    { title: "Film.2020.MULTi.1080p.WEB-DL-A", value: "French", original: "en", expected: [false, false] },
+    { title: "Film.2020.1080p.WEB-DL-A", value: "Klingon", original: "en", expected: [false, false] },
+  ])("$title, $value, of an original in $original", ({ title, value, original, expected }) => {
+    expect(heard(title, value, original)).toEqual(expected);
   });
 });

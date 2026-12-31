@@ -1,6 +1,6 @@
 export { createReleasesRepository, type ReleasesRepository } from "./repository";
 export type { QualityProfile, CustomFormatCondition, QualityProfileFormatScore } from "./types";
-export { conditionMatches, formatMatches, scoreCustomFormats, isCustomFormatCondition } from "./formats";
+export { conditionMatches, formatMatches, scoreCustomFormats } from "./formats";
 export { parseRelease } from "./parser";
 export {
   qualityRank,

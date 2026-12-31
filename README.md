@@ -468,6 +468,19 @@ The two library folders are mounted read-only, so uploading and deleting files i
 6. Add a root folder and a quality profile.
 7. Add a movie or series via TMDB search, monitor it, and let search/grab/import run.
 
+## Custom formats
+
+A custom format is a set of conditions on a release: its source, resolution, group, audio language or any text in its name. Make them under Settings, Custom formats. A quality profile then gives a format a score, which decides between releases of the same quality, or sets it to Refuse. A refused release is never taken automatically; Search still offers it with Grab anyway.
+
+Import from TRaSH Guides, on the same page, reads the JSON files of [TRaSH Guides](https://trash-guides.info/) and what Radarr and Sonarr export:
+
+- Say whether the files were written for Radarr or Sonarr, as they number sources and languages differently.
+- The profiles you choose get the default score of each format. One at -10000 or lower is refused.
+- A format whose name exists already stays as it is, unless you ask to replace it.
+- A format that looks at something a release name does not tell, such as the freeleech flag of an indexer, is left out, and the page says which and why.
+
+Scores never outweigh the order of the qualities in a profile, which they can in Radarr and Sonarr.
+
 ## Several versions of one title
 
 A movie or a series can be kept more than once, such as in 1080p for every device and in 4K for the television. Choose "Add version" on its page, name the version and give it a quality profile. Words that a release name must or must not have can narrow it further.

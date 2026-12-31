@@ -51,9 +51,9 @@ describe("custom format CRUD", () => {
     expect(updated?.name).toBe("Scene Proper");
     expect(updated?.conditions[0]?.field).toBe("proper");
 
-    expect(releases.deleteCustomFormat(created.id)).toBe(true);
+    expect(releases.deleteCustomFormat(created.id)).not.toBeNull();
     expect(releases.findCustomFormat(created.id)).toBeNull();
-    expect(releases.deleteCustomFormat(created.id)).toBe(false);
+    expect(releases.deleteCustomFormat(created.id)).toBeNull();
   });
 });
 
@@ -81,6 +81,7 @@ describe("profile format scores", () => {
         formatId: format.id,
         name: "REMUX bonus",
         score: 150,
+        refuses: false,
         conditions: [{ field: "source", operator: "is", value: "REMUX" }],
       },
     ]);

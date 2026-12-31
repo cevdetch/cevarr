@@ -3,6 +3,7 @@ import { needsVideo } from "../../core/releases/rules";
 import type { CustomFormat, QualityProfile } from "../../core/releases/types";
 import { asString, escapeHtml } from "../html";
 import { audioLanguageFields } from "./audio-languages";
+import { conditionList } from "./custom-format-views";
 import { ladderFields } from "./quality-ladder";
 import type { Ladder, LadderErrors, Moved } from "./quality-ladder";
 import { sectionNav } from "./settings";
@@ -17,37 +18,38 @@ export interface ProfileDraft {
   readonly preferences: VideoPreferences;
   /** Format scores as typed, by format id. */
   readonly scores: ReadonlyMap<number, string>;
+  /** Formats whose releases are not taken. */
+  readonly refused: ReadonlySet<number>;
 }
 
 export interface ProfileErrors extends LadderErrors {
   readonly name?: string;
 }
 
-/** Formats only a video can match are left out elsewhere; one with a score stays, so it can be taken off. */
+type FormatDraft = Pick<ProfileDraft, "scores" | "refused">;
+
+/** Formats only a video can match are left out elsewhere; one in use stays, so it can be taken off. */
 function formatsFor(
   profile: QualityProfile,
   formats: readonly CustomFormat[],
-  scores: ReadonlyMap<number, string>,
+  { scores, refused }: FormatDraft,
 ): readonly CustomFormat[] {
   if (libraryFor(profile.mediaType).media === "video") {
     return formats;
   }
   return formats.filter(
-    ({ id, conditions }) => (scores.get(id) ?? "0") !== "0" || !conditions.some((condition) => needsVideo(condition)),
+    ({ id, conditions }) =>
+      refused.has(id) || (scores.get(id) ?? "0") !== "0" || !conditions.some((condition) => needsVideo(condition)),
   );
 }
 
-function formatRows(formats: readonly CustomFormat[], scores: ReadonlyMap<number, string>): readonly string[] {
-  return formats.map((format) => {
-    const conditions =
-      format.conditions.length === 0
-        ? "no conditions"
-        : format.conditions.map((c) => `${c.field} ${c.operator} "${c.value}"`).join(" AND ");
-    return asString(
+function formatRows(formats: readonly CustomFormat[], { scores, refused }: FormatDraft): readonly string[] {
+  return formats.map((format) =>
+    asString(
       <tr>
         <td>
           <strong>{escapeHtml(format.name)}</strong>
-          <span class="table__sub">{escapeHtml(conditions)}</span>
+          <span class="table__sub format-conditions">{conditionList(format)}</span>
         </td>
         <td>
           <input
@@ -60,9 +62,21 @@ function formatRows(formats: readonly CustomFormat[], scores: ReadonlyMap<number
             value={escapeHtml(scores.get(format.id) ?? "0")}
           />
         </td>
+        <td data-label="">
+          <label class="checkbox" for={`format-refuse-${String(format.id)}`}>
+            <input
+              id={`format-refuse-${String(format.id)}`}
+              name={`formatRefuse_${String(format.id)}`}
+              type="checkbox"
+              aria-label={escapeHtml(`Refuse ${format.name}`)}
+              checked={refused.has(format.id) ? true : undefined}
+            />
+            <span>Refuse</span>
+          </label>
+        </td>
       </tr>,
-    );
-  });
+    ),
+  );
 }
 
 export function profileEditor(options: {
@@ -78,7 +92,7 @@ export function profileEditor(options: {
   const { profile, formats, draft, errors = {}, moved, globalDelay } = options;
   const unsaved = options.unsaved === true ? true : undefined;
   const action = `/settings/quality-profiles/${String(profile.id)}`;
-  const rows = formatRows(formatsFor(profile, formats, draft.scores), draft.scores);
+  const rows = formatRows(formatsFor(profile, formats, draft), draft);
   return asString(
     <div class="settings">
       {sectionNav("quality-profiles")}
@@ -127,12 +141,13 @@ export function profileEditor(options: {
                   <tr>
                     <th>Format</th>
                     <th>Score</th>
+                    <th>Refuse</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.length === 0 ? (
                     <tr>
-                      <td colspan="2" class="text-muted">
+                      <td colspan="3" class="text-muted">
                         {formats.length === 0
                           ? "No custom formats yet. Create some under Custom formats."
                           : "The custom formats are all about video."}
@@ -145,8 +160,9 @@ export function profileEditor(options: {
               </table>
             </div>
             <p class="form__hint">
-              Releases matching a format gain its score; higher totals rank first between equal qualities. 0 leaves the
-              format unattached.
+              Releases matching a format gain its score; higher totals rank first between equal qualities. A format set
+              to Refuse keeps its releases from being taken, unless you grab one yourself. 0 without Refuse leaves the
+              format unused.
             </p>
             <div class="form__actions form__actions--sticky">
               <button type="submit" class="button button--primary">

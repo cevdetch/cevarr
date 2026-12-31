@@ -44,6 +44,7 @@ interface ProfileFormatDbRow {
   readonly name: string;
   readonly conditions: string;
   readonly score: number;
+  readonly refuses: number;
 }
 
 interface BlocklistDbRow {
@@ -164,6 +165,13 @@ function mapCustomFormatRow(row: CustomFormatDbRow): CustomFormat {
   };
 }
 
+/** What a profile makes of the releases that match a format. */
+export interface ProfileFormatInput {
+  readonly formatId: number;
+  readonly score: number;
+  readonly refuses?: boolean;
+}
+
 export interface ReleasesRepository {
   readonly createQualityProfile: (input: CreateQualityProfileInput) => QualityProfile;
   readonly listQualityProfiles: () => readonly QualityProfile[];
@@ -190,18 +198,16 @@ export interface ReleasesRepository {
   readonly listCustomFormats: () => readonly CustomFormat[];
   readonly findCustomFormat: (id: number) => CustomFormat | null;
   readonly updateCustomFormat: (id: number, input: Partial<CreateCustomFormatInput>) => CustomFormat | null;
-  readonly deleteCustomFormat: (id: number) => boolean;
-  /** Replace a profile's format scores (score 0 entries are dropped). */
-  readonly setProfileFormatScores: (
-    profileId: number,
-    scores: readonly { readonly formatId: number; readonly score: number }[],
-  ) => void;
+  /** Its scores go with it. */
+  readonly deleteCustomFormat: (id: number) => RemovedRows | null;
+  /** Replace a profile's format scores; one without a score that refuses nothing is dropped. */
+  readonly setProfileFormatScores: (profileId: number, scores: readonly ProfileFormatInput[]) => void;
 }
 
 function loadProfileFormatScores(db: Database, profileId: number): readonly QualityProfileFormatScore[] {
   const rows = db
     .prepare<ProfileFormatDbRow, [number]>(
-      `SELECT qpf.format_id, cf.name, cf.conditions, qpf.score
+      `SELECT qpf.format_id, cf.name, cf.conditions, qpf.score, qpf.refuses
        FROM quality_profile_formats qpf
        JOIN custom_formats cf ON cf.id = qpf.format_id
        WHERE qpf.profile_id = ?
@@ -212,6 +218,7 @@ function loadProfileFormatScores(db: Database, profileId: number): readonly Qual
     formatId: row.format_id,
     name: row.name,
     score: row.score,
+    refuses: row.refuses === 1,
     conditions: parseConditions(row.conditions),
   }));
 }
@@ -441,28 +448,21 @@ export function createReleasesRepository(db: Database): ReleasesRepository {
       return this.findCustomFormat(id);
     },
 
-    deleteCustomFormat(id: number): boolean {
-      // Scores referencing the format are removed by the FK cascade when
-      // foreign keys are on; delete explicitly too so it works either way.
-      db.prepare("DELETE FROM quality_profile_formats WHERE format_id = ?").run(id);
-      const result = db.prepare("DELETE FROM custom_formats WHERE id = ?").run(id);
-      return (result.changes ?? 0) > 0;
+    deleteCustomFormat(id: number): RemovedRows | null {
+      return removeRows(db, "custom_formats", id);
     },
 
-    setProfileFormatScores(
-      profileId: number,
-      scores: readonly { readonly formatId: number; readonly score: number }[],
-    ): void {
+    setProfileFormatScores(profileId: number, scores: readonly ProfileFormatInput[]): void {
       db.transaction(() => {
         db.prepare("DELETE FROM quality_profile_formats WHERE profile_id = ?").run(profileId);
         const insert = db.prepare(
-          `INSERT INTO quality_profile_formats (profile_id, format_id, score) VALUES (?, ?, ?)`,
+          `INSERT INTO quality_profile_formats (profile_id, format_id, score, refuses) VALUES (?, ?, ?, ?)`,
         );
-        for (const entry of scores) {
-          if (entry.score === 0) {
+        for (const { formatId, score, refuses = false } of scores) {
+          if (score === 0 && !refuses) {
             continue;
           }
-          insert.run(profileId, entry.formatId, Math.trunc(entry.score));
+          insert.run(profileId, formatId, Math.trunc(score), Number(refuses));
         }
       })();
     },
