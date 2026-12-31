@@ -8,12 +8,24 @@ export function rememberImportedFiles(db: Database, downloadId: number, files: r
   db.query("UPDATE downloads SET imported_from = ? WHERE id = ?").run(JSON.stringify(files), downloadId);
 }
 
+function parseImportedFiles(raw: string | undefined): readonly string[] {
+  const files: unknown = JSON.parse(raw ?? "[]");
+  return Array.isArray(files) ? files.filter((file): file is string => typeof file === "string") : [];
+}
+
 export function importedFiles(db: Database, downloadId: number): readonly string[] {
   const row = db
     .query<{ imported_from: string }, [number]>("SELECT imported_from FROM downloads WHERE id = ?")
     .get(downloadId);
-  const files: unknown = JSON.parse(row?.imported_from ?? "[]");
-  return Array.isArray(files) ? files.filter((file) => typeof file === "string") : [];
+  return parseImportedFiles(row?.imported_from);
+}
+
+/** Every source path recorded across imported downloads. */
+export function allImportedFiles(db: Database): readonly string[] {
+  return db
+    .query<{ imported_from: string }, []>("SELECT imported_from FROM downloads WHERE imported_from <> '[]'")
+    .all()
+    .flatMap(({ imported_from }) => parseImportedFiles(imported_from));
 }
 
 /** Whether all files lie in a folder, or are that one file. */
@@ -27,6 +39,10 @@ export function areWithin(files: readonly string[], source: string): boolean {
 
 function statOf(file: string): Stats | null {
   return statSync(file, { throwIfNoEntry: false }) ?? null;
+}
+
+function isSameInode(left: Stats, right: Stats | null): boolean {
+  return right !== null && left.ino === right.ino && left.dev === right.dev;
 }
 
 /**
@@ -51,6 +67,18 @@ export function libraryUses(
     .some((row) => {
       const kept = statOf(row.path);
       // A hardlink counts twice; a file with one link is the same entry.
-      return kept?.nlink === 1 && sources.some((one) => one.ino === kept.ino && one.dev === kept.dev);
+      return kept?.nlink === 1 && sources.some((one) => isSameInode(kept, one));
     });
+}
+
+/** Whether a library file is one of the recorded download source files used in place, rather than a copy or hardlink. */
+export function isInPlaceFile(sources: readonly string[], filePath: string): boolean {
+  if (sources.length === 0) {
+    return false;
+  }
+  if (sources.some((source) => areWithin([filePath], source))) {
+    return true;
+  }
+  const kept = statOf(filePath);
+  return kept?.nlink === 1 && sources.some((source) => isSameInode(kept, statOf(source)));
 }

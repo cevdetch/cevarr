@@ -1,4 +1,5 @@
 import path from "node:path";
+import { libraryFor } from "../core/libraries";
 import type { LibraryModule } from "../core/libraries";
 import type { MovedFile } from "../core/library/move-files";
 import type { RenamePlan } from "../core/library/rename";
@@ -89,6 +90,12 @@ function confirmForm(options: RenamePage, count: string): string {
         These are the names an import would give the files today. They are renamed, not copied, so downloads that are
         still seeding are not touched. {UNDO_NOTE}
       </p>
+      {libraryFor(module).media === "audio" ? (
+        <p class="form__hint">
+          Renaming an album folder changes its path, so music players may lose play counts or your place in it. In-place
+          downloads stay as they are.
+        </p>
+      ) : undefined}
       {later === 0 ? undefined : (
         <p class="form__hint">
           {itemCount(module, later)} more {later === 1 ? "has" : "have"} files to rename. Only the first{" "}

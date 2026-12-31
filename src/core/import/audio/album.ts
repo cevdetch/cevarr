@@ -11,7 +11,8 @@ import type { Edition, EditionDetails, MusicBrainzClient } from "../../metadata/
 import { editionLabel, loadAlbum } from "../../music/editions";
 import type { AlbumRow, MusicRepository } from "../../music/repository";
 import { musicQualityOf } from "../../releases/music-quality";
-import { buildDestinationPath, clipName, renderName } from "../naming";
+import { albumTrackName } from "../album-name";
+import { buildDestinationPath } from "../naming";
 import type { Placement, PlacementPlan } from "../planner";
 import type { ImportMode } from "../types";
 import { collectAudio } from "./collect";
@@ -289,20 +290,17 @@ export function createAlbumImporter(deps: AlbumImporterDeps): AlbumImporter {
   ): { readonly name: string; readonly quality: string | null } {
     const quality = audioQuality(file);
     const artist = music.findArtist(albumOf(item.id).artistId)?.name ?? wanted.albumArtist;
-    const name = renderName({
+    const name = albumTrackName({
       item,
-      module: "music",
+      artist,
+      title: wanted.title,
+      disc: wanted.disc,
+      discTotal: wanted.discTotal,
+      track: wanted.track,
       quality,
-      extension: path.extname(file.name).slice(1).toLowerCase(),
-      extra: {
-        artist: clipName(artist),
-        album: clipName(item.title),
-        title: clipName(wanted.title),
-        disc: wanted.discTotal > 1 ? `${String(wanted.disc)}-` : null,
-        track: wanted.track,
-      },
+      extension: path.extname(file.name).slice(1),
     });
-    return { name: item.year === null ? name.replace(" ()/", "/") : name, quality };
+    return { name, quality };
   }
 
   async function addCover(item: ItemRow, editionId: string, folder: string): Promise<void> {

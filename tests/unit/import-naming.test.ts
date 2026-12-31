@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { albumTrackName } from "../../src/core/import/album-name";
 import { renderName, sanitizeComponent } from "../../src/core/import/naming";
 import { parseRelease } from "../../src/core/releases/parser";
 
@@ -74,6 +75,34 @@ describe("naming", () => {
       template: "{{title}}/{{title}}.{{ext}}",
     });
     expect(name).toBe("The Matrix/The Matrix.mp4");
+  });
+
+  test("albumTrackName handles single-disc, multi-disc, yearless and uppercase extension", () => {
+    const album = { ...item, module: "music", type: "album", title: "Violator", year: 1990 };
+    expect(
+      albumTrackName({
+        item: album,
+        artist: "Depeche Mode",
+        title: "Halo",
+        disc: 1,
+        discTotal: 1,
+        track: 4,
+        quality: "FLAC 16bit",
+        extension: "FLAC",
+      }),
+    ).toBe("Depeche Mode/Violator (1990)/04 - Halo.flac");
+    expect(
+      albumTrackName({
+        item: { ...album, year: null },
+        artist: "Depeche Mode",
+        title: "Halo",
+        disc: 2,
+        discTotal: 2,
+        track: 1,
+        quality: null,
+        extension: "mp3",
+      }),
+    ).toBe("Depeche Mode/Violator/2-01 - Halo.mp3");
   });
 });
 

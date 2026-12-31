@@ -19,6 +19,7 @@ import type { ListView } from "./list-view";
 import { releaseFactFields } from "./release-facts";
 import { holdsSeries, itemPath, libraryFor } from "../core/libraries";
 import type { LibraryModule } from "../core/libraries";
+import { isRenameableMedia } from "../core/library/rename";
 import type { ItemVersion } from "../core/library/versions";
 import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "./client-notice";
 import { NO_CLIENT, noClientReason } from "../core/downloads/types";
@@ -612,7 +613,7 @@ export function libraryListPage(options: LibraryListPageOptions): string {
                   Edit
                   <span class="bulk-bar__word"> selected</span>
                 </button>
-                {libraryFor(module).media === "video" ? (
+                {isRenameableMedia(libraryFor(module).media) ? (
                   <button
                     type="submit"
                     class="button button--small"
