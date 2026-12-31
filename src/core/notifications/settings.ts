@@ -1,4 +1,5 @@
 import type { SettingDefinition, SettingsService } from "../settings";
+import { WEB_PUSH_SETTINGS } from "../web-push/keys";
 import { discord } from "./discord";
 import { ntfy } from "./ntfy";
 import { NOTIFICATION_EVENTS } from "./types";
@@ -30,6 +31,7 @@ function channelSettings({ id, fields }: NotificationAdapter): readonly SettingD
 export const NOTIFICATION_SETTINGS: readonly SettingDefinition[] = [
   { key: KNOWN_PROBLEMS, default: "[]" },
   ...NOTIFICATION_CHANNELS.flatMap((adapter) => channelSettings(adapter)),
+  ...WEB_PUSH_SETTINGS,
 ];
 
 export function channelValues(settings: SettingsService, { id, fields }: NotificationAdapter): ChannelValues {
