@@ -93,9 +93,16 @@ function deleteOutcomeFlash(outcome: DeleteUnusedOutcome): Flash {
   const parts: string[] = [];
   if (outcome.deleted.length > 0) {
     const freed = outcome.deleted.reduce((sum, entry) => sum + entry.reclaimableSize, 0);
-    parts.push(
-      `Deleted ${countOf(outcome.deleted.length, "unused download", "unused downloads")} (freed up to ${formatBytes(freed)}).`,
-    );
+    const sharedKept = outcome.deleted.some((entry) => !entry.filesDeleted);
+    const allSharedKept = outcome.deleted.every((entry) => !entry.filesDeleted);
+    const countLabel = countOf(outcome.deleted.length, "unused download", "unused downloads");
+    let detail = `(freed up to ${formatBytes(freed)})`;
+    if (allSharedKept) {
+      detail = "(files stayed on disk because another download shares them)";
+    } else if (sharedKept) {
+      detail = `(freed up to ${formatBytes(freed)}; shared files stayed on disk for another download)`;
+    }
+    parts.push(`Deleted ${countLabel} ${detail}.`);
   }
   const stayedLine = formatStayedSummary(outcome.stayed);
   if (stayedLine !== null) {

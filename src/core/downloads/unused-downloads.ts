@@ -6,30 +6,24 @@ import type { LibraryRepository } from "../library/repository";
 import { forEachLimited } from "../limited";
 import type { ClientItem, DownloadClient } from "./client";
 import { createClientAdapter } from "./client-adapters";
-import { QUEUE_STATUSES } from "./queue-statuses";
 import type { DownloadClientRow, DownloadRepository, DownloadRow } from "./types";
-import {
-  collectUnclaimedChildren,
-  FS_CONCURRENCY,
-  indexLibraryFiles,
-  inspectDownloadPath,
-  resolveRealBaseRoots,
-} from "./unused-fs";
-import type { InspectedTitle, LibraryFileIndex } from "./unused-fs";
+import { collectUnclaimedChildren, inspectDownloadPath, resolveRealBaseRoots } from "./unused-fs";
+import type { InspectedTitle } from "./unused-fs";
 import { readKeptUnusedKeys, unusedEntryKey } from "./unused-kept";
+import { FS_CONCURRENCY, indexLibraryFiles, readMediaFilesWatermark } from "./unused-library";
+import type { LibraryFileIndex } from "./unused-library";
 import {
   cevarrCategoriesFor,
   clientLocalRoots,
+  collectDownloadMaps,
   collectFoldersAndContainers,
   createPathOverlapIndex,
   downloadKey,
-  isPathWithin,
-  localStoredSavePath,
   parseIsoMs,
   pathAndAncestors,
   resolveClientItemPaths,
 } from "./unused-paths";
-import type { CategoryFolder, QueriedClient } from "./unused-paths";
+import type { CategoryFolder, DownloadMaps, QueriedClient } from "./unused-paths";
 
 /** Minimum age after completion before a download or leftover folder is listed (Rule 4). */
 export const MIN_UNUSED_AGE_MS = 24 * 60 * 60 * 1000;
@@ -50,6 +44,8 @@ export interface UnusedDownloadEntry {
   readonly reclaimableSize: number;
   /** Completion time (or newest disk mtime for leftovers) in Unix ms. */
   readonly completedAt: number;
+  /** True when age is derived from disk mtimes (leftovers or client items without a completion timestamp). */
+  readonly ageFromDisk: boolean;
   readonly category: string;
   /** Share ratio when reported by a torrent client; null for Usenet or leftovers. */
   readonly ratio: number | null;
@@ -96,6 +92,14 @@ export interface UnusedDownloadsDeps {
   readonly timeoutMs?: number;
 }
 
+export interface UnusedDownloadsScan {
+  readonly report: UnusedDownloadsReport;
+  readonly queried: readonly QueriedClient[];
+  readonly adapters: ReadonlyMap<number, DownloadClient>;
+  readonly libraryIndex: LibraryFileIndex;
+  readonly mediaWatermark: string;
+}
+
 interface CandidateClientItem {
   readonly client: DownloadClientRow;
   readonly item: ClientItem;
@@ -116,18 +120,23 @@ async function queryClients(
   clients: readonly DownloadClientRow[],
   options: {
     readonly activeModules: readonly LibraryModule[];
-    readonly adapterFor: (client: DownloadClientRow, signal?: AbortSignal) => DownloadClient;
-    readonly timeoutMs: number;
+    readonly adapterFor: (client: DownloadClientRow) => DownloadClient;
   },
-): Promise<{ readonly queried: readonly QueriedClient[]; readonly unreachable: readonly UnreachableClient[] }> {
+): Promise<{
+  readonly queried: readonly QueriedClient[];
+  readonly unreachable: readonly UnreachableClient[];
+  readonly adapters: ReadonlyMap<number, DownloadClient>;
+}> {
   const queried: QueriedClient[] = [];
   const unreachable: UnreachableClient[] = [];
+  const adapters = new Map<number, DownloadClient>();
   await Promise.all(
     clients.map(async (client) => {
       try {
-        const adapter = options.adapterFor(client, AbortSignal.timeout(options.timeoutMs));
+        const adapter = options.adapterFor(client);
         await adapter.login();
         const items = await adapter.list();
+        adapters.set(client.id, adapter);
         queried.push({ client, items, categories: cevarrCategoriesFor(client, options.activeModules) });
       } catch (error) {
         unreachable.push({
@@ -139,59 +148,7 @@ async function queryClients(
     }),
   );
   unreachable.sort((a, b) => a.name.localeCompare(b.name));
-  return { queried, unreachable };
-}
-
-function isWithinClientRoots(client: DownloadClientRow, localPath: string): boolean {
-  const localRoots = clientLocalRoots(client);
-  return localRoots.length === 0 || localRoots.some((root) => isPathWithin(root, localPath));
-}
-
-function collectDownloadMaps(
-  downloads: DownloadRepository,
-  allClients: readonly DownloadClientRow[],
-): {
-  readonly queuedKeys: ReadonlySet<string>;
-  readonly importedByKey: ReadonlyMap<string, DownloadRow>;
-  readonly importedIdsByKey: ReadonlyMap<string, readonly number[]>;
-  readonly queuedPaths: readonly string[];
-  readonly disabledQueuedPaths: readonly string[];
-} {
-  const clientsById = new Map(allClients.map((client) => [client.id, client]));
-  const queuedKeys = new Set<string>();
-  const importedByKey = new Map<string, DownloadRow>();
-  const importedIdsByKey = new Map<string, number[]>();
-  const queuedPaths: string[] = [];
-  const disabledQueuedPaths: string[] = [];
-
-  for (const row of downloads.listDownloads()) {
-    const key = downloadKey(row.downloadClientId, row.clientId);
-    // Exclude historical "failed" rows: a still-failed download in an answering client is already protected via state.
-    if (QUEUE_STATUSES.has(row.status) && row.status !== "failed") {
-      queuedKeys.add(key);
-      const client = clientsById.get(row.downloadClientId);
-      const localPath = client === undefined ? null : localStoredSavePath(client, row.savePath);
-      if (localPath !== null) {
-        queuedPaths.push(localPath);
-        if (client !== undefined && !client.enabled && isWithinClientRoots(client, localPath)) {
-          disabledQueuedPaths.push(localPath);
-        }
-      }
-    } else if (row.status === "imported") {
-      // Keep the newest imported row (highest id) regardless of query order, and retain all IDs for copy checks.
-      const existing = importedByKey.get(key);
-      if (existing === undefined || row.id > existing.id) {
-        importedByKey.set(key, row);
-      }
-      const ids = importedIdsByKey.get(key);
-      if (ids === undefined) {
-        importedIdsByKey.set(key, [row.id]);
-      } else {
-        ids.push(row.id);
-      }
-    }
-  }
-  return { queuedKeys, importedByKey, importedIdsByKey, queuedPaths, disabledQueuedPaths };
+  return { queried, unreachable, adapters };
 }
 
 function toCandidate(
@@ -337,6 +294,7 @@ async function inspectClientCandidates(options: {
         size: inspection.size,
         reclaimableSize: inspection.reclaimableSize,
         completedAt,
+        ageFromDisk: candidate.knownCompletedAt === null,
         category: candidate.item.category.trim(),
         ratio: candidate.item.ratio ?? null,
         clientName: candidate.client.name,
@@ -392,6 +350,7 @@ async function inspectLeftoverFolders(options: {
         size: inspection.size,
         reclaimableSize: inspection.reclaimableSize,
         completedAt: inspection.newestMtimeMs,
+        ageFromDisk: true,
         category: candidate.category,
         ratio: null,
         clientName: null,
@@ -459,47 +418,24 @@ function isCandidateSafe(
   return !guards.protectedContainers.has(realSource);
 }
 
-/**
- * Lists completed downloads and leftover folders in Cevarr's categories that the library does not use,
- * enforcing Rules 1–8 of #169 without performing any deletion.
- */
-export async function listUnusedDownloads(deps: UnusedDownloadsDeps): Promise<UnusedDownloadsReport> {
-  const nowMs = (deps.now ?? Date.now)();
-  const allClients = deps.downloads.listDownloadClients();
-  const enabledClients = allClients.filter((client) => client.enabled);
-
-  if (enabledClients.length === 0) {
-    const libraryIndex = await indexLibraryFiles(deps.db, deps.library, deps.activeModules);
-    return emptyReport(libraryIndex.absentLibraryFolders, false);
-  }
-
-  const adapterFor =
-    deps.adapterFor ??
-    ((client: DownloadClientRow, signal?: AbortSignal): DownloadClient => createClientAdapter(client, { signal }));
-  const { queried, unreachable } = await queryClients(enabledClients, {
-    activeModules: deps.activeModules,
-    adapterFor,
-    timeoutMs: deps.timeoutMs ?? DEFAULT_CLIENT_TIMEOUT_MS,
-  });
-
-  // Read `downloads` and `media_files` back-to-back with no await in between, after network I/O finishes,
-  // so a download imported during `queryClients` cannot leave the queue without appearing in the library index.
-  const { queuedKeys, importedByKey, importedIdsByKey, queuedPaths, disabledQueuedPaths } = collectDownloadMaps(
-    deps.downloads,
-    allClients,
-  );
-  const libraryIndex = await indexLibraryFiles(deps.db, deps.library, deps.activeModules);
-  if (libraryIndex.absentLibraryFolders.length > 0) {
-    return emptyReport(libraryIndex.absentLibraryFolders, true);
-  }
+async function buildUnusedReport(options: {
+  readonly deps: UnusedDownloadsDeps;
+  readonly allClients: readonly DownloadClientRow[];
+  readonly queried: readonly QueriedClient[];
+  readonly unreachable: readonly UnreachableClient[];
+  readonly maps: DownloadMaps;
+  readonly libraryIndex: LibraryFileIndex;
+  readonly nowMs: number;
+}): Promise<UnusedDownloadsReport> {
+  const { deps, allClients, queried, unreachable, maps, libraryIndex, nowMs } = options;
   const { candidates, allClientPaths, looseSavePaths } = partitionClientItems({
     queried,
-    queuedKeys,
-    importedByKey,
-    importedIdsByKey,
+    queuedKeys: maps.queuedKeys,
+    importedByKey: maps.importedByKey,
+    importedIdsByKey: maps.importedIdsByKey,
     nowMs,
   });
-  const effectiveLoosePaths = [...looseSavePaths, ...disabledQueuedPaths];
+  const effectiveLoosePaths = [...looseSavePaths, ...maps.disabledQueuedPaths];
   const { categoryFolders, containerFolders } = collectFoldersAndContainers({
     allClients,
     queried,
@@ -507,7 +443,7 @@ export async function listUnusedDownloads(deps: UnusedDownloadsDeps): Promise<Un
     libraryRoots: libraryIndex.libraryRoots,
     looseSavePaths: effectiveLoosePaths,
   });
-  const specificQueuedPaths = queuedPaths.filter((p) => !containerFolders.has(p));
+  const specificQueuedPaths = maps.queuedPaths.filter((p) => !containerFolders.has(p));
   const specificQueuedIndex = createPathOverlapIndex(specificQueuedPaths);
   const protectedContainers = pathAndAncestors([
     ...containerFolders,
@@ -543,4 +479,60 @@ export async function listUnusedDownloads(deps: UnusedDownloadsDeps): Promise<Un
     leftoversSkipped,
     hasClients: true,
   };
+}
+
+/**
+ * Scans unused downloads and also returns the cached logged-in client adapters, full client item lists,
+ * and library index so batch deletion can reuse them without repeating logins or full library scans.
+ */
+export async function scanUnusedDownloads(deps: UnusedDownloadsDeps): Promise<UnusedDownloadsScan> {
+  const nowMs = (deps.now ?? Date.now)();
+  const allClients = deps.downloads.listDownloadClients();
+  const enabledClients = allClients.filter((client) => client.enabled);
+
+  if (enabledClients.length === 0) {
+    const mediaWatermark = readMediaFilesWatermark(deps.db);
+    const libraryIndex = await indexLibraryFiles(deps.db, deps.library, deps.activeModules);
+    return {
+      report: emptyReport(libraryIndex.absentLibraryFolders, false),
+      queried: [],
+      adapters: new Map(),
+      libraryIndex,
+      mediaWatermark,
+    };
+  }
+
+  const timeoutMs = deps.timeoutMs ?? DEFAULT_CLIENT_TIMEOUT_MS;
+  const adapterFor =
+    deps.adapterFor ?? ((client: DownloadClientRow): DownloadClient => createClientAdapter(client, { timeoutMs }));
+  const { queried, unreachable, adapters } = await queryClients(enabledClients, {
+    activeModules: deps.activeModules,
+    adapterFor,
+  });
+
+  // Read `downloads`, `media_files` watermark, and `media_files` back-to-back with no await in between,
+  // so a download imported during `queryClients` cannot leave the queue without appearing in the library index.
+  const maps = collectDownloadMaps(deps.downloads, allClients);
+  const mediaWatermark = readMediaFilesWatermark(deps.db);
+  const libraryIndex = await indexLibraryFiles(deps.db, deps.library, deps.activeModules);
+  if (libraryIndex.absentLibraryFolders.length > 0) {
+    return {
+      report: emptyReport(libraryIndex.absentLibraryFolders, true),
+      queried,
+      adapters,
+      libraryIndex,
+      mediaWatermark,
+    };
+  }
+  const report = await buildUnusedReport({ deps, allClients, queried, unreachable, maps, libraryIndex, nowMs });
+  return { report, queried, adapters, libraryIndex, mediaWatermark };
+}
+
+/**
+ * Lists completed downloads and leftover folders in Cevarr's categories that the library does not use,
+ * enforcing Rules 1–8 of #169 without performing any deletion.
+ */
+export async function listUnusedDownloads(deps: UnusedDownloadsDeps): Promise<UnusedDownloadsReport> {
+  const { report } = await scanUnusedDownloads(deps);
+  return report;
 }

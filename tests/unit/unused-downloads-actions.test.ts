@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ClientItem, DownloadClient } from "../../src/core/downloads/client";
@@ -8,10 +18,11 @@ import {
   deleteUnusedDownloads,
   encodeDeleteSnapshot,
   parseDeleteSnapshot,
-  removeTreeWithoutFollowingSymlinks,
 } from "../../src/core/downloads/unused-actions";
 import { listUnusedDownloads } from "../../src/core/downloads/unused-downloads";
+import { removeTreeWithoutFollowingSymlinks } from "../../src/core/downloads/unused-fs";
 import { keepUnusedEntry, listKeptUnused, unkeepUnusedEntry } from "../../src/core/downloads/unused-kept";
+import { readVideoFiles } from "../../src/core/import/video-files";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import { runMigrations } from "../../src/core/migrations";
 import { createTestDatabase } from "../fixtures/database";
@@ -80,13 +91,33 @@ function writeOldFile(filePath: string, bytes = 1024): void {
   utimesSync(filePath, OLD_DATE, OLD_DATE);
 }
 
+function makeCompletedItem(
+  overrides: Partial<ClientItem> & Pick<ClientItem, "id" | "name" | "contentPath">,
+): ClientItem {
+  return {
+    state: "completed",
+    error: "",
+    progress: 1,
+    numSeeders: 0,
+    numPeers: 0,
+    savePath: "/dl/movies",
+    category: "movies",
+    finishedSeeding: false,
+    completedAt: OLD_MS,
+    ...overrides,
+  };
+}
+
 function stubAdapter(
   items: readonly ClientItem[],
-  onRemove?: (id: string, deleteFiles: boolean) => Promise<void> | void,
+  hooks?: {
+    readonly onLogin?: () => Promise<void> | void;
+    readonly onRemove?: (id: string, deleteFiles: boolean) => Promise<void> | void;
+  },
 ): DownloadClient {
   return {
     login: async () => {
-      await Promise.resolve();
+      await hooks?.onLogin?.();
     },
     add: async () => {
       await Promise.resolve();
@@ -106,7 +137,7 @@ function stubAdapter(
       await Promise.resolve();
     },
     remove: async (id, deleteFiles) => {
-      await onRemove?.(id, deleteFiles);
+      await hooks?.onRemove?.(id, deleteFiles);
     },
     capture: async () => {
       await Promise.resolve();
@@ -129,7 +160,6 @@ describe("unused download actions (Issue #169 Step 2)", () => {
     const outsideNested = path.join(outsideDir, "keep-me.mkv");
     writeOldFile(outsideNested);
 
-    // Symlink inside a leftover folder points outside -> target stays intact!
     const leftover = path.join(downloadsDir, "movies", "LeftoverWithLink");
     writeOldFile(path.join(leftover, "unused.mkv"));
     symlinkSync(outsideDir, path.join(leftover, "escape-dir"));
@@ -139,19 +169,16 @@ describe("unused download actions (Issue #169 Step 2)", () => {
     await removeTreeWithoutFollowingSymlinks({
       baseRoot: downloadsDir,
       targetPath: leftover,
-      libraryRoots: [moviesLib],
       protectedContainers,
     });
     expect(existsSync(leftover)).toBe(false);
     expect(existsSync(secretFile)).toBe(true);
     expect(existsSync(outsideNested)).toBe(true);
 
-    // Refuses protected category folder, baseRoot, outside paths, and top-level symlinks
     await expect(
       removeTreeWithoutFollowingSymlinks({
         baseRoot: downloadsDir,
         targetPath: path.join(downloadsDir, "movies"),
-        libraryRoots: [moviesLib],
         protectedContainers,
       }),
     ).rejects.toThrow("protected");
@@ -159,7 +186,6 @@ describe("unused download actions (Issue #169 Step 2)", () => {
       removeTreeWithoutFollowingSymlinks({
         baseRoot: downloadsDir,
         targetPath: outsideDir,
-        libraryRoots: [moviesLib],
         protectedContainers,
       }),
     ).rejects.toThrow("outside");
@@ -170,14 +196,109 @@ describe("unused download actions (Issue #169 Step 2)", () => {
       removeTreeWithoutFollowingSymlinks({
         baseRoot: downloadsDir,
         targetPath: linkTarget,
-        libraryRoots: [moviesLib],
         protectedContainers,
       }),
     ).rejects.toThrow("symbolic link");
     expect(existsSync(outsideNested)).toBe(true);
   });
 
-  test("Rule 5 across await: an entry imported while an earlier entry in the batch is deleting survives", async () => {
+  test("SABnzbd deletion works in Quick Start symlink layout and deletes files before removing client history", async () => {
+    const testDb = createTestDatabase("cevarr-quickstart-sab-");
+    runMigrations(testDb.db, loadCoreMigrations());
+    const root = mkdtempSync(path.join(tmpdir(), "cevarr-quickstart-sab-fs-"));
+    cleanups.push(() => {
+      testDb.close();
+      rmSync(root, { recursive: true, force: true });
+    });
+
+    const downloadsDir = path.join(root, "downloads");
+    const dlMovies = path.join(downloadsDir, "movies");
+    mkdirSync(dlMovies, { recursive: true });
+    // Quick Start README layout: library root is a symlink pointing to downloads/movies.
+    const libLink = path.join(root, "movies");
+    symlinkSync(dlMovies, libLink);
+
+    const library = createLibraryRepository(testDb.db);
+    const downloads = createDownloadRepository(testDb.db);
+    library.addRootFolder("movies", libLink);
+    downloads.createDownloadClient({
+      name: "SAB",
+      type: "sabnzbd",
+      baseUrl: "http://127.0.0.1:8085",
+      username: "",
+      password: "key",
+      categoryMap: [{ module: "movies", category: "movies" }],
+      pathMapping: [{ remote: "/dl", local: downloadsDir }],
+      enabled: true,
+    });
+
+    const importedFile = path.join(dlMovies, "ImportedMovie", "film.mkv");
+    writeOldFile(importedFile, 2048);
+    addMovieWithFile(testDb.db, {
+      title: "Imported Movie",
+      providerId: "1",
+      filePath: path.join(libLink, "ImportedMovie", "film.mkv"),
+      size: 2048,
+    });
+
+    const sabUnusedDir = path.join(dlMovies, "OldUsenet");
+    const sabUnusedFile = path.join(sabUnusedDir, "unused.mkv");
+    writeOldFile(sabUnusedFile, 4096);
+
+    const sabBlockedDir = path.join(dlMovies, "BadLinkUsenet");
+    const sabBlockedFile = path.join(sabBlockedDir, "movie.mkv");
+    writeOldFile(sabBlockedFile, 2048);
+
+    const items = [
+      makeCompletedItem({ id: "sab-ok", name: "OldUsenet", contentPath: "/dl/movies/OldUsenet" }),
+      makeCompletedItem({ id: "sab-fail", name: "BadLinkUsenet", contentPath: "/dl/movies/BadLinkUsenet" }),
+    ];
+
+    const events: string[] = [];
+    let removeCalledForFail = false;
+    const adapterFor = (): DownloadClient =>
+      stubAdapter(items, {
+        onRemove: (id) => {
+          events.push(`remove:${id}:exists=${String(existsSync(sabUnusedDir))}`);
+          if (id === "sab-fail") {
+            removeCalledForFail = true;
+          }
+          if (id === "sab-ok") {
+            // Swap BadLinkUsenet into a symlink right after sab-ok finishes so disk delete throws on sab-fail.
+            rmSync(sabBlockedDir, { recursive: true, force: true });
+            symlinkSync(path.join(dlMovies, "ImportedMovie"), sabBlockedDir);
+          }
+        },
+      });
+
+    const initial = await listUnusedDownloads({
+      db: testDb.db,
+      library,
+      downloads,
+      activeModules: ["movies"],
+      adapterFor,
+      now: () => NOW_MS,
+    });
+    expect(initial.entries.map((e) => e.name).toSorted()).toEqual(["BadLinkUsenet", "OldUsenet"]);
+
+    const outcome = await deleteUnusedDownloads(
+      { db: testDb.db, library, downloads, activeModules: ["movies"], adapterFor, now: () => NOW_MS },
+      initial.entries
+        .toSorted((a, b) => a.name.localeCompare(b.name))
+        .toReversed()
+        .map((e) => ({ key: e.key, reason: e.reason, usedFileCount: e.usedFileCount })),
+    );
+    expect(outcome.deleted.map((d) => d.name)).toEqual(["OldUsenet"]);
+    // Disk files were already deleted BEFORE SABnzbd history remove ran.
+    expect(events).toEqual(["remove:sab-ok:exists=false"]);
+    expect(existsSync(sabUnusedDir)).toBe(false);
+    // When disk check/delete fails on sab-fail, SABnzbd history was NOT removed.
+    expect(removeCalledForFail).toBe(false);
+    expect(outcome.stayed.map((s) => s.name)).toEqual(["BadLinkUsenet"]);
+    expect(existsSync(importedFile)).toBe(true);
+  });
+
+  test("Rule 5 across await: imports, keeps, and queue rows added mid-recheck or mid-batch protect the download", async () => {
     const { testDb, moviesLib, downloadsDir, library, downloads } = makeEnv();
     const client = downloads.createDownloadClient({
       name: "qBit",
@@ -192,51 +313,25 @@ describe("unused download actions (Issue #169 Step 2)", () => {
 
     const f1 = path.join(downloadsDir, "movies", "First", "first.mkv");
     const f2 = path.join(downloadsDir, "movies", "Second", "second.mkv");
-    writeOldFile(f1, 2048);
-    writeOldFile(f2, 2048);
+    const f3 = path.join(downloadsDir, "movies", "Third", "third.mkv");
+    const f4 = path.join(downloadsDir, "movies", "Fourth", "fourth.mkv");
+    for (const file of [f1, f2, f3, f4]) {
+      writeOldFile(file, 2048);
+    }
 
     const items: ClientItem[] = [
-      {
-        id: "h1",
-        name: "First",
-        state: "completed",
-        error: "",
-        progress: 1,
-        numSeeders: 0,
-        numPeers: 0,
-        savePath: "/dl/movies",
-        contentPath: "/dl/movies/First",
-        category: "movies",
-        finishedSeeding: false,
-        completedAt: OLD_MS,
-      },
-      {
-        id: "h2",
-        name: "Second",
-        state: "completed",
-        error: "",
-        progress: 1,
-        numSeeders: 0,
-        numPeers: 0,
-        savePath: "/dl/movies",
-        contentPath: "/dl/movies/Second",
-        category: "movies",
-        finishedSeeding: false,
-        completedAt: OLD_MS,
-      },
+      makeCompletedItem({ id: "h1", name: "First", contentPath: "/dl/movies/First" }),
+      makeCompletedItem({ id: "h2", name: "Second", contentPath: "/dl/movies/Second" }),
+      makeCompletedItem({ id: "h3", name: "Third", contentPath: "/dl/movies/Third" }),
+      makeCompletedItem({ id: "h4", name: "Fourth", contentPath: "/dl/movies/Fourth" }),
     ];
 
     const removedHashes: string[] = [];
     const adapterFor = (): DownloadClient =>
-      stubAdapter(items, (id) => {
-        removedHashes.push(id);
-        if (id === "h1") {
-          // While h1 is being removed, h2 gets hardlinked into the library!
-          const libPath = path.join(moviesLib, "Second", "second.mkv");
-          mkdirSync(path.dirname(libPath), { recursive: true });
-          linkSync(f2, libPath);
-          addMovieWithFile(testDb.db, { title: "Second", providerId: "99", filePath: libPath, size: 2048 });
-        }
+      stubAdapter(items, {
+        onRemove: (id) => {
+          removedHashes.push(id);
+        },
       });
 
     const initial = await listUnusedDownloads({
@@ -247,29 +342,298 @@ describe("unused download actions (Issue #169 Step 2)", () => {
       adapterFor,
       now: () => NOW_MS,
     });
-    expect(initial.entries).toHaveLength(2);
+    expect(initial.entries).toHaveLength(4);
+    const ordered = ["First", "Second", "Third", "Fourth"].map((name) => {
+      const found = initial.entries.find((e) => e.name === name);
+      if (found === undefined) {
+        throw new Error(`missing ${name}`);
+      }
+      return found;
+    });
+
+    // Inject mutations right after inspectDownloadPath (during `now()` inside recheckEntryBeforeDelete):
+    // call 1 = scanUnusedDownloads, call 2 = First (let delete), call 3 = Second (import into media_files),
+    // call 4 = Second retry (still sees import), call 5 = Third (mark kept), call 6 = Fourth (queue in downloads).
+    let nowCalls = 0;
+    const raceNow = (): number => {
+      nowCalls += 1;
+      if (nowCalls === 3) {
+        const libPath = path.join(moviesLib, "Second", "second.mkv");
+        mkdirSync(path.dirname(libPath), { recursive: true });
+        linkSync(f2, libPath);
+        addMovieWithFile(testDb.db, { title: "Second", providerId: "99", filePath: libPath, size: 2048 });
+      } else if (nowCalls === 5) {
+        const third = ordered.at(2);
+        if (third !== undefined) {
+          keepUnusedEntry(testDb.db, third);
+        }
+      } else if (nowCalls === 6) {
+        downloads.createDownload({
+          itemId: null,
+          episodeId: null,
+          indexerId: null,
+          downloadClientId: client.id,
+          clientId: "h4",
+          releaseTitle: "Fourth",
+          category: "movies",
+          status: "completed",
+          size: 2048,
+          savePath: "/dl/movies/Fourth",
+        });
+      }
+      return NOW_MS;
+    };
 
     const outcome = await deleteUnusedDownloads(
-      {
-        db: testDb.db,
-        library,
-        downloads,
-        activeModules: ["movies"],
-        adapterFor,
-        now: () => NOW_MS,
-      },
-      initial.entries.map((entry) => ({
-        key: entry.key,
-        reason: entry.reason,
-        usedFileCount: entry.usedFileCount,
-      })),
+      { db: testDb.db, library, downloads, activeModules: ["movies"], adapterFor, now: raceNow },
+      ordered.map((e) => ({ key: e.key, reason: e.reason, usedFileCount: e.usedFileCount })),
     );
     expect(outcome.diskAbsent).toBe(false);
-    expect(outcome.deleted).toHaveLength(1);
-    expect(outcome.stayed).toHaveLength(1);
     expect(removedHashes).toEqual(["h1"]);
-    expect(outcome.stayed[0]?.name).toBe("Second");
-    expect(client.id).toBeGreaterThan(0);
+    expect(outcome.deleted.map((d) => d.name)).toEqual(["First"]);
+    expect(outcome.stayed.map((s) => s.name)).toEqual(["Second", "Third", "Fourth"]);
+  });
+
+  test("re-check rejects relocated/missing download paths and newly modified (<24h) leftover folders", async () => {
+    const { testDb, root, downloadsDir, library, downloads } = makeEnv();
+    downloads.createDownloadClient({
+      name: "qBit",
+      type: "qbittorrent",
+      baseUrl: "http://127.0.0.1:8080",
+      username: "admin",
+      password: "secret",
+      categoryMap: [{ module: "movies", category: "movies" }],
+      pathMapping: [{ remote: "/dl", local: downloadsDir }],
+      enabled: true,
+    });
+
+    const firstDir = path.join(downloadsDir, "movies", "First");
+    const movedDir = path.join(downloadsDir, "movies", "MovedTorrent");
+    const relocatedDest = path.join(root, "relocated-movie");
+    const freshLeftover = path.join(downloadsDir, "movies", "FreshLeftover");
+    writeOldFile(path.join(firstDir, "a.mkv"), 2048);
+    writeOldFile(path.join(movedDir, "b.mkv"), 2048);
+    writeOldFile(path.join(freshLeftover, "old.mkv"), 1024);
+    utimesSync(freshLeftover, OLD_DATE, OLD_DATE);
+
+    const items = [
+      makeCompletedItem({ id: "h1", name: "First", contentPath: "/dl/movies/First" }),
+      makeCompletedItem({ id: "h2", name: "MovedTorrent", contentPath: "/dl/movies/MovedTorrent" }),
+    ];
+
+    const removedHashes: string[] = [];
+    const adapterFor = (): DownloadClient =>
+      stubAdapter(items, {
+        onRemove: (id) => {
+          removedHashes.push(id);
+          if (id === "h1") {
+            // Relocate MovedTorrent before h2 is checked, and write a new file into FreshLeftover.
+            renameSync(movedDir, relocatedDest);
+            const newFile = path.join(freshLeftover, "just-arrived.mkv");
+            writeFileSync(newFile, "new");
+            utimesSync(newFile, new Date(NOW_MS - 60_000), new Date(NOW_MS - 60_000));
+          }
+        },
+      });
+
+    const initial = await listUnusedDownloads({
+      db: testDb.db,
+      library,
+      downloads,
+      activeModules: ["movies"],
+      adapterFor,
+      now: () => NOW_MS,
+    });
+    const ordered = ["First", "MovedTorrent", "FreshLeftover"].map((name) => {
+      const found = initial.entries.find((e) => e.name === name);
+      if (found === undefined) {
+        throw new Error(`missing ${name}`);
+      }
+      return found;
+    });
+
+    const outcome = await deleteUnusedDownloads(
+      { db: testDb.db, library, downloads, activeModules: ["movies"], adapterFor, now: () => NOW_MS },
+      ordered.map((e) => ({ key: e.key, reason: e.reason, usedFileCount: e.usedFileCount })),
+    );
+    expect(removedHashes).toEqual(["h1"]);
+    expect(outcome.deleted.map((d) => d.name)).toEqual(["First"]);
+    expect(outcome.stayed).toEqual([
+      { name: "MovedTorrent", reason: "Its files are no longer at that path." },
+      { name: "FreshLeftover", reason: "Files in this folder changed less than a day ago." },
+    ]);
+    expect(existsSync(relocatedDest)).toBe(true);
+    expect(existsSync(freshLeftover)).toBe(true);
+  });
+
+  test("cross-seeded torrents preserve shared files while another torrent remains and delete files on the last one", async () => {
+    const { testDb, downloadsDir, library, downloads } = makeEnv();
+    downloads.createDownloadClient({
+      name: "qBit",
+      type: "qbittorrent",
+      baseUrl: "http://127.0.0.1:8080",
+      username: "admin",
+      password: "secret",
+      categoryMap: [{ module: "movies", category: "movies" }],
+      pathMapping: [{ remote: "/dl", local: downloadsDir }],
+      enabled: true,
+    });
+
+    const sharedDir = path.join(downloadsDir, "movies", "CrossSeedFilm");
+    writeOldFile(path.join(sharedDir, "film.mkv"), 4096);
+
+    const items = [
+      makeCompletedItem({ id: "h-a", name: "CrossSeed A", contentPath: "/dl/movies/CrossSeedFilm" }),
+      makeCompletedItem({ id: "h-b", name: "CrossSeed B", contentPath: "/dl/movies/CrossSeedFilm" }),
+    ];
+
+    const calls: { readonly id: string; readonly deleteFiles: boolean }[] = [];
+    const adapterFor = (): DownloadClient =>
+      stubAdapter(items, {
+        onRemove: (id, deleteFiles) => {
+          calls.push({ id, deleteFiles });
+        },
+      });
+
+    const initial = await listUnusedDownloads({
+      db: testDb.db,
+      library,
+      downloads,
+      activeModules: ["movies"],
+      adapterFor,
+      now: () => NOW_MS,
+    });
+    const entryA = initial.entries.find((e) => e.name === "CrossSeed A");
+    const entryB = initial.entries.find((e) => e.name === "CrossSeed B");
+    if (entryA === undefined || entryB === undefined) {
+      throw new Error("missing cross-seeded entries");
+    }
+
+    // 1. Keep B and delete only A -> deleteFiles MUST be false and freed = 0 so B keeps its data!
+    keepUnusedEntry(testDb.db, entryB);
+    const singleOutcome = await deleteUnusedDownloads(
+      { db: testDb.db, library, downloads, activeModules: ["movies"], adapterFor, now: () => NOW_MS },
+      [{ key: entryA.key, reason: entryA.reason, usedFileCount: entryA.usedFileCount }],
+    );
+    expect(calls).toEqual([{ id: "h-a", deleteFiles: false }]);
+    expect(singleOutcome.deleted).toEqual([{ name: "CrossSeed A", reclaimableSize: 0, filesDeleted: false }]);
+
+    // 2. Unkeep B and delete BOTH A and B in one batch -> A keeps files (false), then last one B deletes files (true)!
+    calls.length = 0;
+    unkeepUnusedEntry(testDb.db, entryB.key);
+    const bothOutcome = await deleteUnusedDownloads(
+      { db: testDb.db, library, downloads, activeModules: ["movies"], adapterFor, now: () => NOW_MS },
+      [
+        { key: entryA.key, reason: entryA.reason, usedFileCount: entryA.usedFileCount },
+        { key: entryB.key, reason: entryB.reason, usedFileCount: entryB.usedFileCount },
+      ],
+    );
+    expect(calls).toEqual([
+      { id: "h-a", deleteFiles: false },
+      { id: "h-b", deleteFiles: true },
+    ]);
+    expect(bothOutcome.deleted).toEqual([
+      { name: "CrossSeed A", reclaimableSize: 0, filesDeleted: false },
+      { name: "CrossSeed B", reclaimableSize: 4096, filesDeleted: true },
+    ]);
+  });
+
+  test("Rule 8: readVideoFiles never follows symbolic links inside a download folder", () => {
+    const { root, downloadsDir } = makeEnv();
+    const outsideFile = path.join(root, "outside-secret.mkv");
+    const outsideDir = path.join(root, "outside-sub");
+    const outsideNested = path.join(outsideDir, "nested-secret.mkv");
+    writeOldFile(outsideFile, 2048);
+    writeOldFile(outsideNested, 2048);
+
+    const downloadFolder = path.join(downloadsDir, "movies", "SymlinkTrick");
+    const realFile = path.join(downloadFolder, "Real.Movie.2024.1080p.mkv");
+    writeOldFile(realFile, 4096);
+    symlinkSync(outsideFile, path.join(downloadFolder, "Linked.Movie.2024.1080p.mkv"));
+    symlinkSync(outsideDir, path.join(downloadFolder, "LinkedDir"));
+
+    const found = readVideoFiles(downloadFolder, "Real Movie");
+    expect(found.map((entry) => entry.path)).toEqual([realFile]);
+
+    const topLink = path.join(downloadsDir, "movies", "TopSymlink");
+    symlinkSync(outsideDir, topLink);
+    expect(readVideoFiles(topLink, "Nested Secret")).toEqual([]);
+  });
+
+  test("batch deletion logs in once per client and halts immediately if a library disk goes absent mid-batch", async () => {
+    const { testDb, moviesLib, downloadsDir, library, downloads } = makeEnv();
+    downloads.createDownloadClient({
+      name: "qBit",
+      type: "qbittorrent",
+      baseUrl: "http://127.0.0.1:8080",
+      username: "admin",
+      password: "secret",
+      categoryMap: [{ module: "movies", category: "movies" }],
+      pathMapping: [{ remote: "/dl", local: downloadsDir }],
+      enabled: true,
+    });
+
+    const libFile1 = path.join(moviesLib, "Lib1", "a.mkv");
+    const libFile2 = path.join(moviesLib, "Lib2", "b.mkv");
+    writeOldFile(libFile1, 2048);
+    writeOldFile(libFile2, 2048);
+    addMovieWithFile(testDb.db, { title: "Lib 1", providerId: "1", filePath: libFile1 });
+    addMovieWithFile(testDb.db, { title: "Lib 2", providerId: "2", filePath: libFile2 });
+
+    const items: ClientItem[] = [];
+    for (let index = 1; index <= 5; index += 1) {
+      const name = `Batch-${String(index)}`;
+      writeOldFile(path.join(downloadsDir, "movies", name, "film.mkv"), 1024);
+      items.push(makeCompletedItem({ id: `h-${String(index)}`, name, contentPath: `/dl/movies/${name}` }));
+    }
+
+    let logins = 0;
+    const removed: string[] = [];
+    const adapterFor = (): DownloadClient =>
+      stubAdapter(items, {
+        onLogin: () => {
+          logins += 1;
+        },
+        onRemove: (id) => {
+          removed.push(id);
+        },
+      });
+
+    const initial = await listUnusedDownloads({
+      db: testDb.db,
+      library,
+      downloads,
+      activeModules: ["movies"],
+      adapterFor,
+      now: () => NOW_MS,
+    });
+    logins = 0;
+    const outcome = await deleteUnusedDownloads(
+      { db: testDb.db, library, downloads, activeModules: ["movies"], adapterFor, now: () => NOW_MS },
+      initial.entries.map((e) => ({ key: e.key, reason: e.reason, usedFileCount: e.usedFileCount })),
+    );
+    expect(outcome.deleted).toHaveLength(5);
+    expect(removed).toHaveLength(5);
+    expect(logins).toBe(1);
+
+    // Mid-batch disk unmount halts immediately via root probes + full re-index.
+    const unmountRemoved: string[] = [];
+    const unmountAdapter = (): DownloadClient =>
+      stubAdapter(items, {
+        onRemove: (id) => {
+          unmountRemoved.push(id);
+          // Simulate NAS unmount emptying moviesLib right after the first delete!
+          rmSync(path.join(moviesLib, "Lib1"), { recursive: true, force: true });
+          rmSync(path.join(moviesLib, "Lib2"), { recursive: true, force: true });
+        },
+      });
+    const halted = await deleteUnusedDownloads(
+      { db: testDb.db, library, downloads, activeModules: ["movies"], adapterFor: unmountAdapter, now: () => NOW_MS },
+      initial.entries.map((e) => ({ key: e.key, reason: e.reason, usedFileCount: e.usedFileCount })),
+    );
+    expect(halted.diskAbsent).toBe(true);
+    expect(halted.deleted).toHaveLength(1);
+    expect(unmountRemoved).toHaveLength(1);
   });
 
   test("hardlinked partly_used entry deletes while preserving library hardlink; symlink-from-library is blocked as in-place", async () => {
@@ -285,7 +649,6 @@ describe("unused download actions (Issue #169 Step 2)", () => {
       enabled: true,
     });
 
-    // Hardlinked partly-used leftover folder
     const hardlinkDir = path.join(downloadsDir, "movies", "HardlinkedPack");
     const dlUsed = path.join(hardlinkDir, "used.mkv");
     const dlUnused = path.join(hardlinkDir, "unused.mkv");
@@ -297,7 +660,6 @@ describe("unused download actions (Issue #169 Step 2)", () => {
     linkSync(dlUsed, libHardlink);
     addMovieWithFile(testDb.db, { title: "Movie A", providerId: "1", filePath: libHardlink, size: 2048 });
 
-    // Symlink-from-library partly-used leftover folder (deleting it would dangle the library symlink -> inPlaceUsed!)
     const symlinkDir = path.join(downloadsDir, "movies", "SymlinkedPack");
     const dlTarget = path.join(symlinkDir, "target.mkv");
     const dlOther = path.join(symlinkDir, "other.mkv");

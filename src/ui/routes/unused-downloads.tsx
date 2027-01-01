@@ -14,7 +14,7 @@ const ACTIVE_FILTERS: readonly { readonly value: Exclude<UnusedFilter, "kept">; 
   { value: "leftover", label: "Leftover" },
 ];
 
-const REASON_META: Readonly<Record<UnusedReason, { readonly tone: string; readonly label: string }>> = {
+export const UNUSED_REASON_META: Readonly<Record<UnusedReason, { readonly tone: string; readonly label: string }>> = {
   unused: { tone: "skipped", label: "Nothing in the library uses it" },
   library_copy: { tone: "wanted", label: "The library has its own copy" },
   partly_used: { tone: "paused", label: "Partly used" },
@@ -102,7 +102,7 @@ function unreachableNotice(report: UnusedDownloadsReport): string {
   );
 }
 
-function staysDetail(entry: UnusedDownloadEntry): string {
+export function staysDetail(entry: UnusedDownloadEntry): string {
   if (entry.usedTitles.length === 0) {
     return "";
   }
@@ -127,7 +127,7 @@ function emptyDescription(report: UnusedDownloadsReport): string {
   return "Everything in Cevarr's download folders is either used by the library, waiting for import, or finished less than a day ago.";
 }
 
-function downloadCell(name: string, filePath: string): string {
+export function downloadCell(name: string, filePath: string): string {
   return asString(
     <div class="table__long">
       <strong>{escapeHtml(name)}</strong>
@@ -141,7 +141,7 @@ function entryRow(
   options: { readonly filter: UnusedFilter; readonly timezone: string; readonly nowMs: number },
 ): string {
   const { filter, timezone, nowMs } = options;
-  const meta = REASON_META[entry.reason];
+  const meta = UNUSED_REASON_META[entry.reason];
   const iso = new Date(entry.completedAt).toISOString();
   const ageText = sinceLabel(iso, nowMs);
   const exactDate = formatDateTime(iso, timezone);
@@ -225,7 +225,7 @@ function keptRow(
   const status =
     live === undefined
       ? badge("skipped", "Not currently listed")
-      : badge(REASON_META[live.reason].tone, REASON_META[live.reason].label);
+      : badge(UNUSED_REASON_META[live.reason].tone, UNUSED_REASON_META[live.reason].label);
   const sizeText = live === undefined ? "—" : formatBytes(live.reclaimableSize);
   const keptDate = formatDateTime(kept.keptAt, timezone);
   return asString(

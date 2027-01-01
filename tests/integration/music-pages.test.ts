@@ -1,7 +1,9 @@
 /* eslint-disable import/max-dependencies -- the test wires the services under test */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { unusedEntryKey } from "../../src/core/downloads/unused-kept";
+import { startFakeClient } from "../fixtures/download-client";
 import {
   createApp,
   createDownloadRepository,
@@ -525,6 +527,122 @@ describe("music pages", () => {
 
     await app.post(`${base}/import`, [...fields, ["asked", "1"], ["replaceBetter", "on"]]);
     expect(onDisk()).toEqual(["MP3 128", "MP3 128"]);
+  });
+
+  test("imports an unused album download from /queue/unused and confirms replacing better files", async () => {
+    const app = boot();
+    const qbit = startFakeClient();
+    try {
+      await addWith(app, "latest");
+      const { deps } = app;
+      const itemId = app.service.music.listAlbums()[0]?.itemId ?? 0;
+      const base = `/music/${String(itemId)}`;
+      const downloadsDir = path.join(path.dirname(deps.library.findRootFolders("music")[0]?.path ?? ""), "qbit-music");
+      const flacDir = path.join(downloadsDir, "music", "DepecheMode-Ultra-FLAC");
+      const mp3Dir = path.join(downloadsDir, "music", "DepecheMode-Ultra-MP3");
+      mkdirSync(flacDir, { recursive: true });
+      mkdirSync(mp3Dir, { recursive: true });
+      const oldUnix = Math.floor((Date.now() - 48 * 60 * 60 * 1000) / 1000);
+      const oldDate = new Date(oldUnix * 1000);
+      const trackTitles = ["World in My Eyes", "Halo"] as const;
+      for (const [index, title] of trackTitles.entries()) {
+        const number = index + 1;
+        const flacFile = path.join(flacDir, `${String(number)}.flac`);
+        const mp3File = path.join(mp3Dir, `${String(number)}.mp3`);
+        writeFileSync(
+          flacFile,
+          flac({
+            seconds: 60,
+            comments: [
+              "ALBUM=Ultra",
+              "ALBUMARTIST=Depeche Mode",
+              "ARTIST=Depeche Mode",
+              `TITLE=${title}`,
+              `TRACKNUMBER=${String(number)}`,
+            ],
+          }),
+        );
+        writeFileSync(mp3File, mp3({ seconds: 60 }));
+        utimesSync(flacFile, oldDate, oldDate);
+        utimesSync(mp3File, oldDate, oldDate);
+      }
+      const client = deps.downloads.createDownloadClient({
+        name: "qBit",
+        type: "qbittorrent",
+        baseUrl: qbit.url,
+        username: "admin",
+        password: "secret",
+        categoryMap: [{ module: "music", category: "music" }],
+        pathMapping: [{ remote: "/dl", local: downloadsDir }],
+        enabled: true,
+      });
+      qbit.torrents.set("h-flac", {
+        hash: "h-flac",
+        name: "DepecheMode-Ultra-FLAC",
+        state: "uploading",
+        progress: 1,
+        ratio: 1,
+        completion_on: oldUnix,
+        save_path: "/dl/music",
+        content_path: "/dl/music/DepecheMode-Ultra-FLAC",
+        category: "music",
+      });
+      qbit.torrents.set("h-mp3", {
+        hash: "h-mp3",
+        name: "DepecheMode-Ultra-MP3",
+        state: "uploading",
+        progress: 1,
+        ratio: 1,
+        completion_on: oldUnix,
+        save_path: "/dl/music",
+        content_path: "/dl/music/DepecheMode-Ultra-MP3",
+        category: "music",
+      });
+
+      const flacKey = unusedEntryKey({ kind: "client", clientId: client.id, externalId: "h-flac", path: flacDir });
+      const mp3Key = unusedEntryKey({ kind: "client", clientId: client.id, externalId: "h-mp3", path: mp3Dir });
+
+      const formHtml = await text(app.get(`${base}/import?unused=${encodeURIComponent(flacKey)}&edition=standard`));
+      expect(formHtml).toContain("DepecheMode-Ultra-FLAC");
+      expect(formHtml).toContain(`name="unused" type="hidden" value="${flacKey}"`);
+
+      const imported = await app.post(`${base}/import`, [
+        ["unused", flacKey],
+        ["edition", "standard"],
+        ["file", "1.flac"],
+        ["track", "1-1"],
+        ["file", "2.flac"],
+        ["track", "1-2"],
+      ]);
+      expect(imported.status).toBe(303);
+      expect(imported.headers.get("location")).toBe(base);
+      const afterFlac = await text(app.get("/queue/unused"));
+      expect(afterFlac).not.toContain("DepecheMode-Ultra-FLAC");
+      expect(afterFlac).toContain("DepecheMode-Ultra-MP3");
+
+      // Worse unused MP3 triggers the better-files confirmation loop carrying `unused`.
+      const mp3Fields: [string, string][] = [
+        ["unused", mp3Key],
+        ["edition", "standard"],
+        ["file", "1.mp3"],
+        ["track", "1-1"],
+        ["file", "2.mp3"],
+        ["track", "1-2"],
+      ];
+      const askedHtml = await text(app.post(`${base}/import`, mp3Fields));
+      expect(askedHtml).toContain("What is on disk is better");
+      expect(askedHtml).toContain(`name="unused" value="${mp3Key}"`);
+
+      const replaced = await app.post(`${base}/import`, [...mp3Fields, ["asked", "1"], ["replaceBetter", "on"]]);
+      expect(replaced.status).toBe(303);
+      const qualities = deps.db
+        .query<{ quality: string }, []>("SELECT quality FROM media_files ORDER BY id")
+        .all()
+        .map((row) => row.quality);
+      expect(qualities).toEqual(["MP3 128", "MP3 128"]);
+    } finally {
+      await qbit.stop();
+    }
   });
 
   test("what is not in the library is a 404", async () => {

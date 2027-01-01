@@ -1,46 +1,21 @@
 import { encodeDeleteSnapshot } from "../../core/downloads/unused-actions";
-import type { UnusedDownloadEntry, UnusedReason } from "../../core/downloads/unused-downloads";
+import type { UnusedDownloadEntry } from "../../core/downloads/unused-downloads";
 import { itemPath, libraryFor } from "../../core/libraries";
 import type { LibraryModule } from "../../core/libraries";
 import type { ItemRow } from "../../core/library/repository";
 import { asString, badge, countOf, emptyState, escapeHtml, formatBytes } from "../html";
-
-const REASON_META: Readonly<Record<UnusedReason, { readonly tone: string; readonly label: string }>> = {
-  unused: { tone: "skipped", label: "Nothing in the library uses it" },
-  library_copy: { tone: "wanted", label: "The library has its own copy" },
-  partly_used: { tone: "paused", label: "Partly used" },
-  leftover: { tone: "failed", label: "No longer in the client" },
-};
-
-function staysLine(entry: UnusedDownloadEntry): string {
-  if (entry.usedTitles.length === 0) {
-    return "";
-  }
-  const names = entry.usedTitles
-    .map((title) => `${title.title} (${countOf(title.fileCount, "file", "files")})`)
-    .join(", ");
-  return asString(<span class="table__sub">Stays in library: {escapeHtml(names)}</span>);
-}
-
-function downloadSummary(entry: UnusedDownloadEntry): string {
-  return asString(
-    <div class="table__long">
-      <strong>{escapeHtml(entry.name)}</strong>
-      <span class="table__sub table__mono">{escapeHtml(entry.path)}</span>
-    </div>,
-  );
-}
+import { downloadCell, staysDetail, UNUSED_REASON_META } from "./unused-downloads";
 
 function confirmRow(entry: UnusedDownloadEntry): string {
-  const meta = REASON_META[entry.reason];
+  const meta = UNUSED_REASON_META[entry.reason];
   return asString(
     <tr>
       <td data-label="Download" class="table__title table__break">
-        {downloadSummary(entry)}
+        {downloadCell(entry.name, entry.path)}
       </td>
       <td data-label="Why">
         {badge(meta.tone, meta.label)}
-        {staysLine(entry)}
+        {staysDetail(entry)}
       </td>
       <td data-label="Client">{escapeHtml(entry.clientName ?? "Leftover folder")}</td>
       <td data-label="Frees" class="table__num nowrap">

@@ -1,4 +1,4 @@
-import { linkSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
+import { linkSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { copyFile, readdir } from "node:fs/promises";
 import type { ParsedRelease } from "../releases/types";
 import { parseRelease } from "../releases/parser";
@@ -52,9 +52,15 @@ export function isSampleOrExtra(name: string, parsed: ParsedRelease, itemTitle: 
 
 function readDirectoryRecursively(directory: string): string[] {
   try {
-    const rootStat = statSync(directory);
+    const rootStat = lstatSync(directory);
+    if (rootStat.isSymbolicLink()) {
+      return [];
+    }
     if (rootStat.isFile()) {
       return [directory];
+    }
+    if (!rootStat.isDirectory()) {
+      return [];
     }
   } catch {
     return [];
@@ -71,7 +77,10 @@ function readDirectoryRecursively(directory: string): string[] {
   for (const name of items) {
     const fullPath = directory.endsWith("/") ? `${directory}${name}` : `${directory}/${name}`;
     try {
-      const stat = statSync(fullPath);
+      const stat = lstatSync(fullPath);
+      if (stat.isSymbolicLink()) {
+        continue;
+      }
       if (stat.isDirectory()) {
         for (const nestedPath of readDirectoryRecursively(fullPath)) {
           entries.push(nestedPath);
@@ -89,7 +98,7 @@ function readDirectoryRecursively(directory: string): string[] {
 
 function fileSize(path: string): number {
   try {
-    return statSync(path).size ?? 0;
+    return lstatSync(path).size ?? 0;
   } catch {
     return 0;
   }
