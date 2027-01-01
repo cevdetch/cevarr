@@ -154,7 +154,9 @@ describe("Settings -> Lists admin pages (Step 1: preview only)", () => {
     expect(previewHtml).toContain("Sci-Fi &lt;script&gt;x&lt;/script&gt;");
     expect(previewHtml).not.toContain("<script>x</script>");
     expect(previewHtml).toContain("Arrival &lt;b&gt;1&lt;/b&gt;");
-    expect(previewHtml).toContain("1 would add · 1 already in library · 0 in another library · 1 wrong kind.");
+    expect(previewHtml).toContain(
+      "1 would add · 1 already in library · 0 in another library · 0 deleted earlier · 1 wrong kind.",
+    );
     expect(repo.findById(saved.id)?.previewedIds).toEqual(["10"]);
     expect(app.db.query("SELECT id FROM items").all()).toHaveLength(1);
 
@@ -168,7 +170,7 @@ describe("Settings -> Lists admin pages (Step 1: preview only)", () => {
     expect(flashOf(errorRes)).toContain("Nothing was changed.");
     expect(repo.findById(saved.id)?.previewedIds).toEqual(["10"]);
 
-    const updated = await app.post(`/settings/lists/${String(saved.id)}`, [
+    const badEnable = await app.post(`/settings/lists/${String(saved.id)}`, [
       ["name", "Dune Set"],
       ["source", "tmdb_collection"],
       ["externalId", "https://www.themoviedb.org/collection/9-dune"],
@@ -177,12 +179,35 @@ describe("Settings -> Lists admin pages (Step 1: preview only)", () => {
       ["monitored", "on"],
       ["enabled", "on"],
     ]);
+    expect(flashOf(badEnable)).toContain("Preview this list before switching it on.");
+    expect(repo.findById(saved.id)?.enabled).toBe(false);
+
+    const updated = await app.post(`/settings/lists/${String(saved.id)}`, [
+      ["name", "Dune Set"],
+      ["source", "tmdb_collection"],
+      ["externalId", "https://www.themoviedb.org/collection/9-dune"],
+      ["module", "movies"],
+      ["rootFolderId", String(movieFolder.id)],
+      ["monitored", "on"],
+    ]);
     expect(flashOf(updated)).toContain("List updated.");
     expect(repo.findById(saved.id)?.previewedIds).toBeNull();
 
     const collectionPreview = await app.post(`/settings/lists/${String(saved.id)}/preview`, []);
     expect(await collectionPreview.text()).toContain("Dune Collection");
     expect(repo.findById(saved.id)?.previewedIds).toEqual(["438631"]);
+
+    const nowEnabled = await app.post(`/settings/lists/${String(saved.id)}`, [
+      ["name", "Dune Set"],
+      ["source", "tmdb_collection"],
+      ["externalId", "9"],
+      ["module", "movies"],
+      ["rootFolderId", String(movieFolder.id)],
+      ["monitored", "on"],
+      ["enabled", "on"],
+    ]);
+    expect(flashOf(nowEnabled)).toContain("List updated.");
+    expect(repo.findById(saved.id)?.enabled).toBe(true);
   });
 
   test("preserves special characters and entity-like text in attributes without double-escaping on edit", async () => {
@@ -291,8 +316,9 @@ describe("Settings -> Lists admin pages (Step 1: preview only)", () => {
       app.get("/settings/lists/1/edit", headers),
       app.post("/settings/lists/1", [], headers),
       app.post("/settings/lists/1/preview", [], headers),
+      app.post("/settings/lists/1/sync", [], headers),
       app.post("/settings/lists/1/delete", [], headers),
     ]);
-    expect(checks.map((res) => ("status" in res ? res.status : 0))).toEqual([403, 403, 403, 403, 403, 403]);
+    expect(checks.map((res) => ("status" in res ? res.status : 0))).toEqual([403, 403, 403, 403, 403, 403, 403]);
   });
 });

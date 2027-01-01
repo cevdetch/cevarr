@@ -17,6 +17,7 @@ const PREVIEW_BADGES: Readonly<Record<ListPreviewState, readonly [status: string
   in_library: ["available", "In library"],
   elsewhere: ["pending", "Another library"],
   wrong_type: ["skipped", "Wrong kind"],
+  excluded: ["skipped", "Deleted earlier"],
 };
 
 export interface ListFormChoices {
@@ -120,10 +121,12 @@ function listCheckboxes(options: { readonly existing?: ImportListRow; readonly p
         <input id={`${prefix}-monitored`} name="monitored" type="checkbox" checked={monitored ? true : undefined} />
         <span>Monitor added titles</span>
       </label>
-      <label class="checkbox" for={`${prefix}-enabled`}>
-        <input id={`${prefix}-enabled`} name="enabled" type="checkbox" checked={enabled ? true : undefined} />
-        <span>Enabled (preview first; daily adding is added in the next step)</span>
-      </label>
+      {existing === undefined ? undefined : (
+        <label class="checkbox" for={`${prefix}-enabled`}>
+          <input id={`${prefix}-enabled`} name="enabled" type="checkbox" checked={enabled ? true : undefined} />
+          <span>Enabled (preview first; syncs once a day, max 20 new titles per day after the first run)</span>
+        </label>
+      )}
     </>,
   );
 }
@@ -211,6 +214,8 @@ function listRow(list: ImportListRow, choices: ListFormChoices, timezone: string
     list.previewedAt === null || list.previewedIds === null
       ? "Not previewed yet"
       : `${String(list.previewedIds.length)} to add · previewed ${formatDateTime(list.previewedAt, timezone)}`;
+  const syncedText = list.lastSyncedAt === null ? "" : `Last synced ${formatDateTime(list.lastSyncedAt, timezone)}`;
+  const canSync = list.enabled && list.previewedAt !== null && choices.modules.includes(list.module);
   return asString(
     <tr>
       <td data-label="List" class="table__break">
@@ -227,11 +232,23 @@ function listRow(list: ImportListRow, choices: ListFormChoices, timezone: string
           {list.monitored ? badge("pending", "monitored") : badge("skipped", "unmonitored")}
         </div>
         <span class="table__sub">{escapeHtml(previewText)}</span>
+        {syncedText === "" ? undefined : <span class="table__sub">{escapeHtml(syncedText)}</span>}
       </td>
       <td data-label="">
         <div class="flex gap-2 flex-wrap">
+          {canSync ? (
+            <form method="post" action={`/settings/lists/${String(list.id)}/sync`}>
+              <button type="submit" class="button button--primary" aria-label={`Sync ${escapeHtml(list.name)} now`}>
+                Sync now
+              </button>
+            </form>
+          ) : undefined}
           <form method="post" action={`/settings/lists/${String(list.id)}/preview`}>
-            <button type="submit" class="button button--primary" aria-label={`Preview ${escapeHtml(list.name)}`}>
+            <button
+              type="submit"
+              class={canSync ? "button" : "button button--primary"}
+              aria-label={`Preview ${escapeHtml(list.name)}`}
+            >
               Preview
             </button>
           </form>
@@ -275,8 +292,8 @@ export function listSettings(options: {
       </div>
       <p>
         Follow public TMDB lists or collections for movie and series libraries. Preview what a list would add before
-        switching it on. This step only stores lists and previews them — nothing is added yet and no background job
-        runs.
+        switching it on. Enabled lists sync once a day (first run adds only previewed titles; later runs add at most 20
+        new titles per day).
       </p>
       {hasTmdbKey ? undefined : (
         <p class="form__error mt-4" role="alert">
@@ -378,7 +395,7 @@ export function listPreviewPage(preview: ListPreview): string {
       </p>
       <p class="text-muted mt-4">
         {escapeHtml(
-          `${String(counts.add)} would add · ${String(counts.inLibrary)} already in library · ${String(counts.elsewhere)} in another library · ${String(counts.wrongType)} wrong kind.`,
+          `${String(counts.add)} would add · ${String(counts.inLibrary)} already in library · ${String(counts.elsewhere)} in another library · ${String(counts.excluded)} deleted earlier · ${String(counts.wrongType)} wrong kind.`,
         )}
       </p>
       {truncated ? (

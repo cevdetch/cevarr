@@ -10,7 +10,14 @@ export function requestedMovies(context: ModuleContext, module: LibraryModule): 
     module,
     prepare: async (providerId, choice) => {
       const movie = await context.metadata.getMovie(providerId);
-      return () => service.addMovie(movie, { title: movie.title, year: movie.year, monitor: true, ...choice });
+      return () =>
+        service.addMovie(movie, {
+          title: movie.title,
+          year: movie.year,
+          rootFolderId: choice.rootFolderId,
+          qualityProfileId: choice.qualityProfileId,
+          monitor: choice.monitored ?? true,
+        });
     },
   });
 }

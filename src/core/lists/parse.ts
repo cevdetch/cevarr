@@ -3,8 +3,8 @@ import type { ListSource } from "./types";
 const POSITIVE_ID = /^[1-9]\d{0,9}$/u;
 const TMDB_HOSTS = new Set(["themoviedb.org", "www.themoviedb.org"]);
 const PATH_PATTERNS: Readonly<Record<ListSource, RegExp>> = {
-  tmdb_list: /^\/list\/(?<id>[1-9]\d{0,9})(?:-[\w-]+)?\/?$/u,
-  tmdb_collection: /^\/collection\/(?<id>[1-9]\d{0,9})(?:-[\w-]+)?\/?$/u,
+  tmdb_list: /^\/list\/(?<id>[1-9]\d{0,9})(?:-[^/]+)?\/?$/u,
+  tmdb_collection: /^\/collection\/(?<id>[1-9]\d{0,9})(?:-[^/]+)?\/?$/u,
 };
 
 export function parseListSource(value: string | null | undefined): ListSource | null {

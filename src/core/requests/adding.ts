@@ -12,7 +12,7 @@ export function monitorAgain(library: LibraryRepository, itemId: number, { rootF
   }
   const seasons = library.findSeasonsBySeries(itemId);
   // A choice of seasons stands; without any, monitoring the series would bring nothing.
-  if (seasons.every(({ monitored }) => !monitored)) {
+  if (seasons.every(({ monitored: seasonMonitored }) => !seasonMonitored)) {
     const episodesBySeason = Map.groupBy(library.findEpisodesBySeries(itemId), ({ seasonId }) => seasonId);
     for (const { id } of seasons.filter(({ seasonNumber }) => seasonNumber !== 0)) {
       library.updateSeasonMonitor(id, true);

@@ -37,13 +37,15 @@ function addTo(context: TmdbContext, { module, prepare }: TmdbLibrary): RequestS
   return async (providerId, choice): Promise<AddOutcome> => {
     const known = itemId(providerId);
     if (known !== null) {
-      return monitorKnown(known, choice);
+      return choice.skipIfExists === true ? { ok: false, reason: "Already in library." } : monitorKnown(known, choice);
     }
     const add = await prepare(providerId, choice);
     // Asked again, as someone can have added it in the meantime.
     const addedSince = itemId(providerId);
     if (addedSince !== null) {
-      return monitorKnown(addedSince, choice);
+      return choice.skipIfExists === true
+        ? { ok: false, reason: "Already in library." }
+        : monitorKnown(addedSince, choice);
     }
     const elsewhere = itemElsewhere(library, module, providerId);
     if (elsewhere !== null) {
@@ -52,7 +54,13 @@ function addTo(context: TmdbContext, { module, prepare }: TmdbLibrary): RequestS
         reason: elsewhereReason(elsewhere, libraryFor(module).itemType === "movie" ? "movie" : "series"),
       };
     }
-    searchLater(add());
+    if (choice.canAdd !== undefined && !choice.canAdd()) {
+      return { ok: false, reason: "Skipped." };
+    }
+    const createdId = add();
+    if (choice.monitored !== false) {
+      searchLater(createdId);
+    }
     return { ok: true };
   };
 }
