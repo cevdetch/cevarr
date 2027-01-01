@@ -7,6 +7,8 @@ import { setMemberEnabled } from "../../src/core/auth/members";
 import { channelEvents, fieldKey } from "../../src/core/notifications/settings";
 import { removeItems } from "../../src/core/library/bulk-removal";
 import { removeItem } from "../../src/core/library/removal";
+import { createVersionsRepository } from "../../src/core/library/versions";
+import { MAX_INLINE_SUBTITLE_FILES } from "../../src/core/requests/report-remedies";
 import { MAX_REPORT_ANSWER_LENGTH, MAX_REPORT_NOTE_LENGTH } from "../../src/core/requests/reports";
 import { toBase64Url, toBytes } from "../../src/core/web-push/base64";
 import { WEB_PUSH_ENABLED, WEB_PUSH_SUBJECT } from "../../src/core/web-push/keys";
@@ -769,5 +771,236 @@ describe("problem report notifications (Issue #186 Step 2)", () => {
       message: "Check your requests list.",
       tags: ["wrench"],
     });
+  });
+});
+
+describe("problem report remedies (Issue #186 Step 3)", () => {
+  test("movie report offers Get another release, Subtitle search when active, and hides both when files are gone", async () => {
+    const { app, sam } = await boot({ modules: ["movies", "tv", "subtitles"] });
+    await sam.ask("movies", "11");
+    const reqId = requestIdFor(app, sam.id, "11");
+    const movieId = app.addMovie('Alien & "Predator" <1>');
+    setNumber(app, movieId, "11");
+    const fileId = app.addFile(movieId, 'Alien & "Predator" <1>.mkv');
+
+    await app.post(
+      "/requests/report",
+      [
+        ["requestId", String(reqId)],
+        ["reason", "subtitles"],
+        ["note", "Missing English subs"],
+      ],
+      sessionCookie(app, sam.id),
+    );
+
+    // Report alone never deletes files or creates replacement/download rows.
+    expect(app.downloads.listDownloads()).toHaveLength(0);
+    expect(app.db.query<{ c: number }, []>("SELECT COUNT(*) AS c FROM replacement_requests").get()?.c).toBe(0);
+
+    const admin = await app.get("/requests");
+    expect(admin.status).toBe(200);
+    expect(admin.html).toContain(`href="/movies/${String(movieId)}/files/delete?after=replace"`);
+    expect(admin.html).toContain("Get another release");
+    expect(admin.html).toContain(`action="/subtitles/files/${String(fileId)}/search"`);
+    expect(admin.html).toContain("Subtitle search");
+    expect(admin.html).toContain(`href="/movies/${String(movieId)}"`);
+    expect(admin.html).toContain("Open title");
+    expect(admin.html).not.toContain("&amp;amp;");
+    expect(admin.html).not.toContain("&amp;quot;");
+
+    // Following Get another release opens #168 pre-selected to "replace".
+    const replacePage = await app.get(`/movies/${String(movieId)}/files/delete?after=replace`);
+    expect(replacePage.status).toBe(200);
+    expect(replacePage.html).toContain('value="replace" checked');
+
+    // Submitting Subtitle search hits the real subtitles route.
+    const subSearch = await app.post(`/subtitles/files/${String(fileId)}/search`);
+    expect(subSearch.status).toBe(303);
+    expect(subSearch.headers.get("location")).toBe(`/subtitles/files/${String(fileId)}`);
+
+    // Removing the file removes both remedies while keeping Open title and Close.
+    app.db.run("DELETE FROM media_files WHERE id = ?", [fileId]);
+    const afterGone = await app.get("/requests");
+    expect(afterGone.html).not.toContain("Get another release");
+    expect(afterGone.html).not.toContain("Subtitle search");
+    expect(afterGone.html).toContain("Open title");
+  });
+
+  test("omits Subtitle search when subtitles module is off or for non-video libraries", async () => {
+    // Subtitles module off on a movie report.
+    const off = await boot({ modules: ["movies"] });
+    await off.sam.ask("movies", "11");
+    const offReq = requestIdFor(off.app, off.sam.id, "11");
+    const offMovie = off.app.addMovie("Alien");
+    setNumber(off.app, offMovie, "11");
+    off.app.addFile(offMovie, "alien.mkv");
+    await off.app.post(
+      "/requests/report",
+      [
+        ["requestId", String(offReq)],
+        ["reason", "subtitles"],
+      ],
+      sessionCookie(off.app, off.sam.id),
+    );
+    const offPage = await off.app.get("/requests");
+    expect(offPage.html).toContain(`href="/movies/${String(offMovie)}/files/delete?after=replace"`);
+    expect(offPage.html).not.toContain("Subtitle search");
+
+    // Non-video library (music) even with subtitles module active.
+    const withMusic = await boot({ modules: ["movies", "music", "subtitles"] });
+    const albumId = withMusic.app.addAlbum("Kind of Blue");
+    withMusic.app.addFile(albumId, "01.flac");
+    const musicReqId = Number(
+      withMusic.app.db
+        .prepare(
+          `INSERT INTO requests (user_id, library, type, provider_id, title, year, detail, created_at)
+           VALUES (?, 'music', 'album', 'mb-1', 'Kind of Blue', 1959, 'Miles Davis', '2026-01-01T00:00:00Z')`,
+        )
+        .run(withMusic.sam.id).lastInsertRowid,
+    );
+    withMusic.app.db
+      .prepare(
+        `INSERT INTO problem_reports (user_id, request_id, item_id, library, title, year, detail, reason, note, created_at)
+         VALUES (?, ?, ?, 'music', 'Kind of Blue', 1959, 'Miles Davis', 'quality', 'Crackling', '2026-01-01T00:00:00Z')`,
+      )
+      .run(withMusic.sam.id, musicReqId, albumId);
+
+    const musicAdmin = await withMusic.app.get("/requests");
+    expect(musicAdmin.html).toContain(`href="/music/${String(albumId)}/files/delete?after=replace"`);
+    expect(musicAdmin.html).toContain(`href="/music/${String(albumId)}"`);
+    expect(musicAdmin.html).not.toContain("Subtitle search");
+  });
+
+  test("scopes TV episode, season, unlinked-file, and deleted-episode remedies accurately", async () => {
+    const { app, sam } = await boot({ modules: ["movies", "tv", "subtitles"] });
+    await sam.ask("tv", "11");
+    const samReq = requestIdFor(app, sam.id, "11");
+
+    const seriesId = app.addSeries("Alien Show");
+    setNumber(app, seriesId, "11");
+    const s1 = app.addSeason(seriesId, 1);
+    const e1 = app.addEpisode({ seriesId, seasonId: s1, number: 1 }, { title: "Pilot" });
+    const e2 = app.addEpisode({ seriesId, seasonId: s1, number: 2 }, { title: "Second" });
+    const f1 = app.addFile(seriesId, "Season 1/S01E01 & Pilot.mkv", { episodes: [e1] });
+    const f2 = app.addFile(seriesId, "Season 1/S01E02.mkv", { episodes: [e2] });
+
+    // Sam reports single episode S01E01 AND whole Season 1 (distinct scopes).
+    await app.post(
+      "/requests/report",
+      [
+        ["requestId", String(samReq)],
+        ["reason", "subtitles"],
+        ["scope", "s:1:e:1"],
+      ],
+      sessionCookie(app, sam.id),
+    );
+    await app.post(
+      "/requests/report",
+      [
+        ["requestId", String(samReq)],
+        ["reason", "audio"],
+        ["scope", "s:1"],
+      ],
+      sessionCookie(app, sam.id),
+    );
+
+    const admin = await app.get("/requests");
+    // Episode report: scoped replace link, direct subtitle form, Open episode link.
+    expect(admin.html).toContain(`href="/tv/${String(seriesId)}/files/delete?episode=${String(e1)}&amp;after=replace"`);
+    expect(admin.html).toContain(`action="/subtitles/files/${String(f1)}/search"`);
+    expect(admin.html).toContain(`href="/tv/${String(seriesId)}?season=${String(s1)}#episode-${String(e1)}"`);
+    expect(admin.html).toContain("Open episode");
+
+    // Season report: scoped replace link, multi-file subtitle picker listing both episodes, Open season link.
+    expect(admin.html).toContain(`href="/tv/${String(seriesId)}/files/delete?season=${String(s1)}&amp;after=replace"`);
+    expect(admin.html).toContain(`action="/subtitles/files/${String(f2)}/search"`);
+    expect(admin.html).toContain("S01E01 — Season 1/S01E01 &amp; Pilot.mkv");
+    expect(admin.html).toContain(`href="/tv/${String(seriesId)}?season=${String(s1)}#season-${String(s1)}"`);
+    expect(admin.html).toContain("Open season");
+    expect(admin.html).not.toContain("&amp;amp;");
+
+    // Opening the episode replace link loads #168 scoped strictly to that episode's file.
+    const epReplace = await app.get(`/tv/${String(seriesId)}/files/delete?episode=${String(e1)}&after=replace`);
+    expect(epReplace.status).toBe(200);
+    expect(epReplace.html).toContain("S01E01 &amp; Pilot.mkv");
+    expect(epReplace.html).not.toContain("S01E02.mkv");
+
+    // Deleting the reported episode must NOT widen the episode report's replace link to the whole series.
+    app.db.run("DELETE FROM episode_files WHERE episode_id = ?", [e1]);
+    app.db.run("DELETE FROM episodes WHERE id = ?", [e1]);
+    const afterEpGone = await app.get("/requests");
+    expect(afterEpGone.html).not.toContain(`episode=${String(e1)}`);
+    expect(afterEpGone.html).not.toContain(`/tv/${String(seriesId)}/files/delete?after=replace`);
+
+    // Unlinked series file (no episode_files) offers Get another release for whole-series report, not Subtitle search.
+    const unlinked = await boot({ modules: ["movies", "tv", "subtitles"] });
+    await unlinked.sam.ask("tv", "11");
+    const uReq = requestIdFor(unlinked.app, unlinked.sam.id, "11");
+    const uSeries = unlinked.app.addSeries("Alien Show");
+    setNumber(unlinked.app, uSeries, "11");
+    unlinked.app.addFile(uSeries, "unlinked.mkv");
+    await unlinked.app.post(
+      "/requests/report",
+      [
+        ["requestId", String(uReq)],
+        ["reason", "quality"],
+      ],
+      sessionCookie(unlinked.app, unlinked.sam.id),
+    );
+    const uAdmin = await unlinked.app.get("/requests");
+    expect(uAdmin.html).toContain(`href="/tv/${String(uSeries)}/files/delete?after=replace"`);
+    expect(uAdmin.html).not.toContain("Subtitle search");
+  });
+
+  test("lists multi-version movie files in the subtitle picker and caps large seasons at 25 files", async () => {
+    const { app, sam } = await boot({ modules: ["movies", "tv", "subtitles"] });
+    await sam.ask("movies", "11");
+    await sam.ask("tv", "11");
+    const movieReq = requestIdFor(app, sam.id, "11");
+    const tvReq =
+      app.db.query<{ id: number }, [string]>("SELECT id FROM requests WHERE user_id = ? AND library = 'tv'").get(sam.id)
+        ?.id ?? 0;
+
+    // Multi-version movie (2 files) -> <details> picker showing both files.
+    const movieId = app.addMovie("Alien");
+    setNumber(app, movieId, "11");
+    const mainFile = app.addFile(movieId, "Alien-1080p.mkv");
+    const uhd = createVersionsRepository(app.db).add({ itemId: movieId, name: "4K", qualityProfileId: null });
+    const uhdFile = app.addFile(movieId, "Alien-4K.mkv");
+    app.db.run("UPDATE media_files SET version_id = ? WHERE id = ?", [uhd.id, uhdFile]);
+
+    // 28-episode season -> caps inline subtitle forms at MAX_INLINE_SUBTITLE_FILES (25).
+    const seriesId = app.addSeries("Alien Show");
+    setNumber(app, seriesId, "11");
+    const s1 = app.addSeason(seriesId, 1);
+    const totalEpisodes = MAX_INLINE_SUBTITLE_FILES + 3;
+    for (let ep = 1; ep <= totalEpisodes; ep += 1) {
+      const epId = app.addEpisode({ seriesId, seasonId: s1, number: ep });
+      app.addFile(seriesId, `S01E${String(ep).padStart(2, "0")}.mkv`, { episodes: [epId] });
+    }
+
+    await app.post(
+      "/requests/report",
+      [
+        ["requestId", String(movieReq)],
+        ["reason", "subtitles"],
+      ],
+      sessionCookie(app, sam.id),
+    );
+    await app.post(
+      "/requests/report",
+      [
+        ["requestId", String(tvReq)],
+        ["reason", "subtitles"],
+        ["scope", "s:1"],
+      ],
+      sessionCookie(app, sam.id),
+    );
+
+    const admin = await app.get("/requests");
+    expect(admin.html).toContain(`action="/subtitles/files/${String(mainFile)}/search"`);
+    expect(admin.html).toContain(`action="/subtitles/files/${String(uhdFile)}/search"`);
+    expect(admin.html).toContain("4K — Alien-4K.mkv");
+    expect(admin.html).toContain(`Showing ${String(MAX_INLINE_SUBTITLE_FILES)} of ${String(totalEpisodes)} files.`);
   });
 });

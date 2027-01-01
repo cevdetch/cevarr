@@ -1,4 +1,5 @@
-import { holdsSeries, itemPath, libraryFor } from "../../core/libraries";
+import { holdsSeries, libraryFor } from "../../core/libraries";
+import type { ReportRemedy } from "../../core/requests/report-remedies";
 import {
   formatReportScope,
   MAX_REPORT_ANSWER_LENGTH,
@@ -7,7 +8,7 @@ import {
   problemReasonLabel,
 } from "../../core/requests/reports";
 import type { AdminProblemReport, MemberProblemReport, ReportableTarget } from "../../core/requests/reports";
-import { asString, badge, episodeCode, escapeHtml, formatDate } from "../html";
+import { asString, badge, countOf, episodeCode, escapeHtml, formatDate } from "../html";
 import { pictured, pictureShape } from "../poster";
 import { titleCell } from "./request-views";
 
@@ -183,16 +184,24 @@ export function memberReportsCard(reports: readonly MemberProblemReport[], timez
   );
 }
 
-function adminTitleCell(report: AdminProblemReport): string {
+const EMPTY_REMEDY: ReportRemedy = {
+  titleHref: null,
+  titleLinkLabel: "Open title",
+  replaceHref: null,
+  subtitleFiles: [],
+  totalSubtitleFiles: 0,
+};
+
+function adminTitleCell(report: AdminProblemReport, remedy: ReportRemedy): string {
   const scope = formatReportScope(report);
   const sub = [scope === "Whole title" ? report.detail : scope, report.year === null ? "" : String(report.year)]
     .filter((fact) => fact !== "")
     .join(" · ");
   const label =
-    report.itemId === null ? (
+    remedy.titleHref === null ? (
       <strong>{escapeHtml(report.title)}</strong>
     ) : (
-      <a href={itemPath(report.library, report.itemId)}>
+      <a href={escapeHtml(remedy.titleHref)}>
         <strong>{escapeHtml(report.title)}</strong>
       </a>
     );
@@ -209,6 +218,60 @@ function adminTitleCell(report: AdminProblemReport): string {
         pictureShape(report.library),
       )}
     </td>,
+  );
+}
+
+function subtitleRemedyControl(report: AdminProblemReport, remedy: ReportRemedy): string {
+  const { subtitleFiles, totalSubtitleFiles, titleHref } = remedy;
+  const [only] = subtitleFiles;
+  if (only === undefined) {
+    return "";
+  }
+  const scope = formatReportScope(report);
+  const target = scope === "Whole title" ? report.title : `${report.title} (${scope})`;
+  if (subtitleFiles.length === 1 && totalSubtitleFiles === 1) {
+    return asString(
+      <form method="post" action={`/subtitles/files/${String(only.id)}/search`}>
+        <button type="submit" class="button button--small" aria-label={`Search subtitles for ${escapeHtml(target)}`}>
+          Subtitle search
+        </button>
+      </form>,
+    );
+  }
+  return asString(
+    <details class="request-decision__refuse">
+      <summary class="button button--small" aria-label={`Search subtitles for ${escapeHtml(target)}`}>
+        Subtitle search
+      </summary>
+      <div class="mt-3">
+        <ul class="renames">
+          {subtitleFiles
+            .map((file) =>
+              asString(
+                <li class="rename">
+                  <span class="rename__file">{escapeHtml(file.label)}</span>
+                  <form method="post" action={`/subtitles/files/${String(file.id)}/search`}>
+                    <button
+                      type="submit"
+                      class="button button--small"
+                      aria-label={`Search subtitles for ${escapeHtml(file.label)}`}
+                    >
+                      Search
+                    </button>
+                  </form>
+                </li>,
+              ),
+            )
+            .join("")}
+        </ul>
+        {totalSubtitleFiles > subtitleFiles.length ? (
+          <p class="form__hint mt-2">
+            Showing {String(subtitleFiles.length)} of {countOf(totalSubtitleFiles, "file")}.{" "}
+            {titleHref === null ? undefined : <a href={escapeHtml(titleHref)}>Open the title page for the rest.</a>}
+          </p>
+        ) : undefined}
+      </div>
+    </details>,
   );
 }
 
@@ -240,10 +303,12 @@ function closeReportForm(report: AdminProblemReport): string {
   );
 }
 
-function openReportRow(report: AdminProblemReport, timezone: string): string {
+function openReportRow(report: AdminProblemReport, timezone: string, remedy: ReportRemedy): string {
+  const scope = formatReportScope(report);
+  const target = scope === "Whole title" ? report.title : `${report.title} (${scope})`;
   return asString(
     <tr>
-      {adminTitleCell(report)}
+      {adminTitleCell(report, remedy)}
       <td data-label="Kind">{libraryFor(report.library).shortLabel}</td>
       <td data-label="Problem" class="table__break">
         {badge("warning", problemReasonLabel(report.reason))}
@@ -255,9 +320,19 @@ function openReportRow(report: AdminProblemReport, timezone: string): string {
       </td>
       <td data-label="">
         <div class="request-decision">
-          {report.itemId === null ? undefined : (
-            <a class="button button--small button--ghost" href={itemPath(report.library, report.itemId)}>
-              Open title
+          {remedy.replaceHref === null ? undefined : (
+            <a
+              class="button button--small"
+              href={escapeHtml(remedy.replaceHref)}
+              aria-label={`Get another release for ${escapeHtml(target)}`}
+            >
+              Get another release
+            </a>
+          )}
+          {subtitleRemedyControl(report, remedy)}
+          {remedy.titleHref === null ? undefined : (
+            <a class="button button--small button--ghost" href={escapeHtml(remedy.titleHref)}>
+              {remedy.titleLinkLabel}
             </a>
           )}
           {closeReportForm(report)}
@@ -267,7 +342,11 @@ function openReportRow(report: AdminProblemReport, timezone: string): string {
   );
 }
 
-export function openReportsCard(reports: readonly AdminProblemReport[], timezone: string): string {
+export function openReportsCard(
+  reports: readonly AdminProblemReport[],
+  timezone: string,
+  remedies: ReadonlyMap<number, ReportRemedy>,
+): string {
   if (reports.length === 0) {
     return "";
   }
@@ -287,7 +366,9 @@ export function openReportsCard(reports: readonly AdminProblemReport[], timezone
               <th>Action</th>
             </tr>
           </thead>
-          <tbody>{reports.map((report) => openReportRow(report, timezone)).join("")}</tbody>
+          <tbody>
+            {reports.map((report) => openReportRow(report, timezone, remedies.get(report.id) ?? EMPTY_REMEDY)).join("")}
+          </tbody>
         </table>
       </div>
     </article>,
