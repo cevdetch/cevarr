@@ -18,6 +18,7 @@ import { pictured } from "../../ui/poster";
 import { posterHref } from "../../core/metadata/posters";
 import { redirectWithFlash, undoAction } from "../../ui/flash";
 import { versionPages } from "../../ui/version-pages";
+import { buildReplacementNotices } from "../../ui/replacement-notice";
 import { versionLines } from "../../ui/versions-card";
 import { Elysia } from "elysia";
 import type { AnyElysia } from "elysia";
@@ -405,7 +406,7 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
       const wanted = new Set(
         releases
           .targets(itemId)
-          .filter((target) => target.upgradeFrom === null)
+          .filter((target) => target.upgradeFrom === null && target.replacement !== true)
           .map((target) => target.episodeId),
       );
       const body = seriesDetailPage({
@@ -423,6 +424,7 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
         moveTo: moveTargets(context.settings, module),
         timezone,
         versions: versionLines(context, detail.item, detail.mediaFiles),
+        replacements: buildReplacementNotices(context, itemId),
         openSeasonId: Number(new URL(request.url).searchParams.get("season")),
       });
       return htmlPage(body, {

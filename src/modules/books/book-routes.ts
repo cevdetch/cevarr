@@ -11,6 +11,7 @@ import { createMediaFilesRepository } from "../../core/import/repository";
 import { createWanted } from "../../core/releases/wanted";
 import { redirectWithFlash } from "../../ui/flash";
 import { timezoneOf } from "../../ui/layout";
+import { buildReplacementNotices } from "../../ui/replacement-notice";
 import { formValue } from "../../ui/routes/responses";
 import { bookPage, languagePage } from "./book-views";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
@@ -50,6 +51,7 @@ function addedFormats({ context, service }: BookRoutesDeps, book: BookRow): read
         downloads: downloads.get(itemId) ?? [],
         waiting: context.downloads.listDownloads({ itemId, status: "completed" }),
         blocked: blockedImports(context.downloads, itemId),
+        replacements: buildReplacementNotices(context, itemId),
       },
     ];
   });

@@ -15,7 +15,10 @@ import { createTorznabAdapter } from "../../src/core/indexers/torznab";
 import { executePartRemoval } from "../../src/core/library/part-removal";
 import { planPartRemoval } from "../../src/core/library/part-removal-plan";
 import { createVersionsRepository } from "../../src/core/library/versions";
-import { createReplacementRequestsRepository } from "../../src/core/releases/replacement-requests";
+import {
+  createReplacementRequestsRepository,
+  resolveReplacementsForFiles,
+} from "../../src/core/releases/replacement-requests";
 import { removeRows } from "../../src/core/removed-rows";
 import { listSnapshots, purgeSnapshot } from "../../src/core/undo";
 import { readFlash } from "../../src/ui/flash";
@@ -332,6 +335,7 @@ describe("get another release, files deleted now (#168 Step 4)", () => {
     const postRes = await f.app.post(`/tv/${String(showId)}/files/delete`, [
       ["episode", String(ep1)],
       ["after", "replace"],
+      ["deleteNow", "true"],
       ["signature", plan.signature],
       ["intent", "confirm"],
       ["file", String(plan.files[0]?.id ?? 0)],
@@ -441,6 +445,7 @@ describe("get another release, files deleted now (#168 Step 4)", () => {
     );
     const blockedRes = await f.app.post(`/movies/${String(movieId)}/files/delete`, [
       ["after", "replace"],
+      ["deleteNow", "true"],
       ["signature", plan.signature],
       ["intent", "confirm"],
       ["file", String(fileId)],
@@ -473,7 +478,7 @@ describe("get another release, files deleted now (#168 Step 4)", () => {
         ?.c,
     ).toBe(0);
 
-    // Movie after=replace page keeps accurate "Do not get it again" copy, and resolveForImport keeps Main separate from 4K.
+    // Movie after=replace page keeps accurate "Do not get it again" copy, and resolveReplacementsForFiles keeps Main separate from 4K.
     const replaceMoviePage = await f.app.get(`/movies/${String(movieId)}/files/delete?after=replace`);
     expect(replaceMoviePage.html).toContain("switches off this movie and cancels any running download.");
     expect(replaceMoviePage.html).not.toContain("nothing is unmonitored");
@@ -482,7 +487,9 @@ describe("get another release, files deleted now (#168 Step 4)", () => {
     const reqs = createReplacementRequestsRepository(f.app.db);
     reqs.add({ itemId: movieId, versionId: null });
     reqs.add({ itemId: movieId, versionId: v4k.id });
-    expect(reqs.resolveForImport({ itemId: movieId, episodeIds: [], versionId: v4k.id })).toBe(1);
+    expect(resolveReplacementsForFiles(f.app.db, { itemId: movieId, files: [{ episodeIds: [] }] }, v4k.id).count).toBe(
+      1,
+    );
     expect(reqs.listForItem(movieId).map((row) => row.versionId)).toEqual([null]);
   });
 
@@ -781,6 +788,7 @@ describe("get another release, files deleted now (#168 Step 4)", () => {
     const res = await f.app.post(`/tv/${String(showId)}/files/delete`, [
       ["season", String(seasonId)],
       ["after", "replace"],
+      ["deleteNow", "true"],
       ["signature", plan?.signature ?? ""],
       ["intent", "confirm"],
       ["file", String(fMainE1)],
@@ -808,6 +816,7 @@ describe("get another release, files deleted now (#168 Step 4)", () => {
     });
     const orphanRes = await f.app.post(`/tv/${String(unlinkedShow)}/files/delete`, [
       ["after", "replace"],
+      ["deleteNow", "true"],
       ["signature", orphanPlan?.signature ?? ""],
       ["intent", "confirm"],
       ["file", String(fOrphan)],

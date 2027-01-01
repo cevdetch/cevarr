@@ -14,6 +14,7 @@ import { noClientReason } from "../../core/downloads/types";
 import { CLIENT_SETTINGS } from "../../core/search-and-grab";
 import { blockedImports } from "../../core/downloads/blocked-import";
 import { lastSearches } from "../../core/search-outcomes";
+import { buildReplacementNotices } from "../../ui/replacement-notice";
 import { redirectWithFlash } from "../../ui/flash";
 import { downloadClientNames, itemCrumb, itemNotFound, itemPages } from "../../ui/item-pages";
 import { htmlPage, timezoneOf } from "../../ui/layout";
@@ -160,6 +161,7 @@ export function albumRoutes(context: MusicDeps, service: MusicService): AnyElysi
             createWanted({ db: context.db, settings: context.settings }).downloads([item.id]).get(item.id) ?? [],
           clients: downloads.listDownloadClients(),
           silent: context.downloadsService.silentClients(),
+          replacements: buildReplacementNotices(context, item.id),
         });
         return show(body, item.year === null ? item.title : `${item.title} (${String(item.year)})`, {
           href: libraryFor("music").basePath,

@@ -312,6 +312,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
   seedDownloadClient({ config, downloads, settings, logger });
 
   const eventBus = createEventBus();
+  const swapCleanup: { delete?: (downloadIds: readonly number[], deleteFiles: boolean) => Promise<unknown> } = {};
   const importPipeline = createImportPipeline({
     db,
     downloads,
@@ -319,6 +320,13 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     settings,
     publish: eventBus.publish,
     logger,
+    removeDownloads: async (ids, deleteFiles) => {
+      if (swapCleanup.delete === undefined) {
+        return [];
+      }
+      const outcomes = await swapCleanup.delete(ids, deleteFiles);
+      return outcomes;
+    },
     albums: createAlbumImporter({
       library,
       music: createMusicRepository(db),
@@ -356,6 +364,10 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
     importPipeline,
     publish: eventBus.publish,
   });
+  swapCleanup.delete = async (ids, deleteFiles): Promise<unknown> => {
+    const outcomes = await downloadsService.deleteDownloads(ids, deleteFiles);
+    return outcomes;
+  };
 
   const app = createApp({
     db,

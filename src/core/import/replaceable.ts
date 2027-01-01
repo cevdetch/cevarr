@@ -23,6 +23,26 @@ export interface ReplaceRule {
   readonly mayReplace: (file: MediaFileRow) => boolean;
   /** Whether a file that must be kept is at the destination. */
   readonly isTaken: (destination: string, sourcePath: string) => boolean;
+  /** Episodes held by a file (from links and filename); empty for whole items. */
+  readonly episodesOf: (file: MediaFileRow) => readonly number[];
+}
+
+function fileKey(file: MediaFileRow): string {
+  return `${String(file.id)}\0${file.path}\0${file.importedAt}\0${String(file.size)}\0${file.quality ?? ""}`;
+}
+
+/** Captures the files allowed to be replaced before a slow copy so recomputing can only narrow them. */
+export function replaceableKeys(
+  mediaFiles: MediaFilesRepository,
+  itemId: number,
+  rule: ReplaceRule,
+): ReadonlySet<string> {
+  return new Set(
+    mediaFiles
+      .findMediaFilesByItem(itemId)
+      .filter((file) => rule.mayReplace(file))
+      .map((file) => fileKey(file)),
+  );
 }
 
 export function replaceRule(context: {
@@ -34,27 +54,48 @@ export function replaceRule(context: {
   readonly mediaFiles: MediaFilesRepository;
   readonly placements: readonly Placement[];
   readonly exists: (file: string) => boolean;
+  /** When set, only files in this initial snapshot may still be replaced after staging. */
+  readonly allowed?: ReadonlySet<string>;
 }): ReplaceRule {
-  const { itemId, versionId, module, library, mediaFiles, placements, exists } = context;
+  const { itemId, versionId, module, library, mediaFiles, placements, exists, allowed } = context;
   // An item wanted as a whole is replaced as a whole.
   if (libraryFor(module).wantedAs === "item") {
+    const mayReplace = (file: MediaFileRow): boolean =>
+      file.versionId === versionId && (allowed === undefined || allowed.has(fileKey(file)));
     return {
-      mayReplace: (file) => file.versionId === versionId,
+      mayReplace,
       isTaken: (destination) => {
         const row = mediaFiles.findMediaFileByPath(destination);
-        return row !== null && row.versionId !== versionId;
+        return row !== null && (row.itemId !== itemId || !mayReplace(row));
       },
+      episodesOf: () => [],
     };
   }
   const series = loadSeries(library, itemId);
   const imported = new Set(placements.flatMap((placement) => placement.episodeIds));
+  const episodesOf = (file: MediaFileRow): readonly number[] =>
+    fileEpisodes({ ...file, episodeIds: mediaFiles.findEpisodeIds(file.id) }, series);
+  const heldById = new Map<number, readonly number[]>();
+  const keptByOthers = new Set<number>();
+  for (const existing of mediaFiles.findMediaFilesByItem(itemId)) {
+    if (existing.versionId !== versionId) {
+      continue;
+    }
+    const held = episodesOf(existing);
+    heldById.set(existing.id, held);
+    if (held.length > 0 && held.every((id) => !imported.has(id)) && exists(existing.path)) {
+      for (const id of held) {
+        keptByOthers.add(id);
+      }
+    }
+  }
   const mayReplace = (file: MediaFileRow): boolean => {
-    if (file.versionId !== versionId) {
+    if (file.versionId !== versionId || (allowed !== undefined && !allowed.has(fileKey(file)))) {
       return false;
     }
-    const held = fileEpisodes({ ...file, episodeIds: mediaFiles.findEpisodeIds(file.id) }, series);
-    // A file that holds no known episode is never covered.
-    return held.length > 0 && held.every((id) => imported.has(id));
+    const held = heldById.get(file.id) ?? episodesOf(file);
+    // A file that holds no known episode is never covered; a multi-episode file goes once every episode is covered.
+    return held.some((id) => imported.has(id)) && held.every((id) => imported.has(id) || keptByOthers.has(id));
   };
   return {
     mayReplace,
@@ -65,6 +106,7 @@ export function replaceRule(context: {
       }
       return destination !== sourcePath && exists(destination);
     },
+    episodesOf: (file) => heldById.get(file.id) ?? episodesOf(file),
   };
 }
 

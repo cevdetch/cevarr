@@ -23,6 +23,7 @@ import type { PlacementPlan } from "./planner";
 import { readFileLanguages } from "./file-languages";
 import { openRecycle } from "../library/recycle";
 import { withoutSkippedEpisodes } from "../library/part-removal-history";
+import { finishReplacementSwap, splitReplacedWorse } from "../releases/replacement-requests";
 import { executePlan, isTemporaryFile } from "./executor";
 import type { ImportFs } from "./executor";
 import { BetterFilesError, worsePlacements } from "./worse-files";
@@ -236,6 +237,8 @@ interface ImportPipelineOptions {
   readonly albums?: AlbumImporter;
   /** Plans the imports of ebooks and audiobooks. */
   readonly books?: BookImporter;
+  /** Removes replaced source torrents that no longer hold kept files (Rule 19). */
+  readonly removeDownloads?: (downloadIds: readonly number[], deleteFiles: boolean) => Promise<unknown>;
 }
 
 const nodeFs: ImportFs = {
@@ -271,7 +274,7 @@ async function findTemporaryFiles(directory: string): Promise<string[]> {
 }
 
 export function createImportPipeline(options: ImportPipelineOptions): ImportPipeline {
-  const { db, downloads, library, settings, fs: providedFs, publish, logger, albums, books } = options;
+  const { db, downloads, library, settings, fs: providedFs, publish, logger, albums, books, removeDownloads } = options;
   const fs = providedFs ?? nodeFs;
 
   const importing = new Set<number>();
@@ -357,23 +360,28 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       readonly download: DownloadRow;
       readonly askFirst: boolean;
     },
-  ): Promise<{ readonly plan: PlacementPlan; readonly leftOut: number }> {
+  ): Promise<{
+    readonly plan: PlacementPlan;
+    readonly leftOut: number;
+    readonly replacementOverrides?: Parameters<typeof executePlan>[1]["replacementOverrides"];
+  }> {
     const { askFirst, ...subject } = context;
-    const worse = await worsePlacements(plan, {
+    const rawWorse = await worsePlacements(plan, {
       ...subject,
       db,
       downloads,
       library,
       exists: (file) => isPresent(fs, file),
     });
+    const { remaining: worse, overridden } = splitReplacedWorse(db, subject, rawWorse);
     if (worse.size === 0) {
-      return { plan, leftOut: 0 };
+      return { plan, leftOut: 0, replacementOverrides: overridden };
     }
     if (askFirst || worse.size === plan.placements.length) {
       throw new BetterFilesError([...worse.values()], plan.placements.length);
     }
     const placements = plan.placements.filter((placement) => !worse.has(placement));
-    return { plan: { ...plan, placements }, leftOut: worse.size };
+    return { plan: { ...plan, placements }, leftOut: worse.size, replacementOverrides: overridden };
   }
 
   async function runImport(
@@ -445,15 +453,13 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
         }
       }
     }
-    const { plan: taken, leftOut } =
-      input.replaceBetter === true || download.replaceBetter
-        ? { plan: planned, leftOut: 0 }
-        : await keepBetter(planned, {
-            item,
-            module,
-            download,
-            askFirst: input.askFirst === true,
-          });
+    const {
+      plan: taken,
+      leftOut,
+      replacementOverrides,
+    } = input.replaceBetter === true || download.replaceBetter
+      ? { plan: planned, leftOut: 0, replacementOverrides: undefined }
+      : await keepBetter(planned, { item, module, download, askFirst: input.askFirst === true });
     const mediaFiles = createMediaFilesRepository(db);
     const rule = replaceRule({
       itemId: item.id,
@@ -465,7 +471,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       exists: (file) => isPresent(fs, file),
     });
     const plan = besideKeptFiles(taken, rule, { itemId: item.id, mediaFiles });
-    const { importResult, removedPaths, copyReason } = await executePlan(plan, {
+    const executed = await executePlan(plan, {
       db,
       downloads,
       library,
@@ -484,8 +490,10 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
         { db, settings, logger },
         { module, itemId: item.id, title: item.title, reason: "replaced" },
       ),
+      replacementOverrides,
       logger,
     });
+    const { importResult, removedPaths, copyReason } = executed;
 
     if (copyReason !== null) {
       logger?.warn("import copied instead of hardlinking", {
@@ -500,6 +508,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       await readFileLanguages(db, item.id);
     }
     await plan.finish?.();
+    await finishReplacementSwap(db, { itemId: importResult.itemId, ...executed }, { removeDownloads, logger });
     publish?.("import.finished", {
       itemId: importResult.itemId,
       mediaFileIds: importResult.files.map((file) => file.mediaFileId),
@@ -512,15 +521,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       ),
     });
 
-    return {
-      downloadId: importResult.downloadId,
-      itemId: importResult.itemId,
-      module: importResult.module,
-      mode: importResult.mode,
-      files: importResult.files,
-      sourceFiles: importResult.sourceFiles,
-      leftOut,
-    };
+    return { ...importResult, leftOut };
   }
 
   async function importDownload(

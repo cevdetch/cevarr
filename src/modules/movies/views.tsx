@@ -29,6 +29,8 @@ import { titlePoster } from "../../ui/poster";
 import { dateFact, fact, foldedFacts, menuForm, menuLink, moreMenu } from "../../ui/title-parts";
 import { downloadsBlock } from "../../ui/downloads-block";
 import type { LastSearch } from "../../core/search-outcomes";
+import { replacementNoticeCard } from "../../ui/replacement-notice";
+import type { ReplacementNotice } from "../../ui/replacement-notice";
 import { versionsCard } from "../../ui/versions-card";
 import type { VersionLine } from "../../ui/versions-card";
 import { videoQuery } from "../../core/releases/matching";
@@ -276,6 +278,7 @@ export function movieDetailPage(options: {
   readonly silent: readonly SilentClient[];
   /** Empty when the movie has only its own version. */
   readonly versions: readonly VersionLine[];
+  readonly replacements?: readonly ReplacementNotice[];
 }): string {
   const { versions } = options;
   const { detail, error, subtitles = false, timezone, downloads, clients, silent } = options;
@@ -380,6 +383,7 @@ export function movieDetailPage(options: {
           )}
         </div>
       </article>
+      {replacementNoticeCard(options.replacements ?? [])}
       {versionsCard(versions, { href, query, noClient })}
       <article class="card">
         {librarySectionHead("Media files", `${String(mediaFiles.length)} imported`)}

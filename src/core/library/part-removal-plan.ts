@@ -55,6 +55,7 @@ export interface PartRemovalPlan {
   readonly itemTitle: string;
   readonly scope: PartRemovalScope;
   readonly after: PartRemovalIntent;
+  readonly deleteNow: boolean;
   readonly availableFiles: readonly PlannedFile[];
   readonly files: readonly PlannedFile[];
   readonly totalBytes: number;
@@ -88,6 +89,8 @@ export interface PlanPartRemovalInput {
   readonly selectedFileIds?: readonly number[];
   /** Defaults to "stop" ("Do not get it again"). */
   readonly after?: PartRemovalIntent;
+  /** When after === "replace", removes existing files now instead of waiting for import. */
+  readonly deleteNow?: boolean;
 }
 
 function twoDigits(value: number): string {
@@ -377,6 +380,8 @@ function planItemInFlightDownloads(deps: PlanPartRemovalDeps, itemId: number): P
     });
 }
 
+const signatureHash = (value: unknown): string => Bun.hash(JSON.stringify(value)).toString(36);
+
 function planSignature(
   plan: Omit<PartRemovalPlan, "signature">,
   monitor: {
@@ -386,24 +391,25 @@ function planSignature(
     readonly versions: readonly (readonly [number, boolean])[];
   },
 ): string {
-  return Bun.hash(
-    JSON.stringify({
-      itemId: plan.itemId,
-      module: plan.module,
-      files: plan.files.map(({ id, path, size, exists, episodeIds }) => [id, path, size, exists, episodeIds]),
-      remove: plan.downloadsToRemove.map(({ id, action, status }) => [id, action, status]),
-      keep: plan.downloadsToKeep.map(({ id, action, status, heldItems }) => [id, action, status, heldItems]),
-      episodesToUnmonitor: plan.episodesToUnmonitor,
-      seasonsToUnmonitor: plan.seasonsToUnmonitor,
-      unmonitorItem: plan.unmonitorItem,
-      versionsToUnmonitor: plan.versionsToUnmonitor.map(({ id }) => id),
-      itemMonitor: monitor.item,
-      seasons: monitor.seasons,
-      episodes: monitor.episodes,
-      versions: monitor.versions,
-      recycleDays: plan.recycleDays,
-    }),
-  ).toString(36);
+  const base = signatureHash([
+    plan.itemId,
+    plan.module,
+    plan.files.map(({ id, path, size, exists, episodeIds }) => [id, path, size, exists, episodeIds]),
+    plan.episodesToUnmonitor,
+    plan.seasonsToUnmonitor,
+    plan.unmonitorItem,
+    plan.versionsToUnmonitor.map(({ id }) => id),
+    monitor,
+    plan.recycleDays,
+  ]);
+  if (plan.after === "replace" && !plan.deleteNow) {
+    return `k:${base}`;
+  }
+  const torrents = signatureHash([
+    plan.downloadsToRemove.map(({ id, action, status }) => [id, action, status]),
+    plan.downloadsToKeep.map(({ id, action, status, heldItems }) => [id, action, status, heldItems]),
+  ]);
+  return `d:${base}:${torrents}`;
 }
 
 function planDownloadsForRemoval(
@@ -463,6 +469,7 @@ export function planPartRemoval(deps: PlanPartRemovalDeps, input: PlanPartRemova
     return null;
   }
   const after: PartRemovalIntent = input.after ?? "stop";
+  const deleteNow = after === "stop" || (input.deleteNow ?? true);
   const byEpisode = libraryFor(input.module).wantedAs === "episodes";
   const episodes = byEpisode ? library.findEpisodesBySeries(item.id) : [];
   const seasons = byEpisode ? library.findSeasonsBySeries(item.id) : [];
@@ -503,6 +510,7 @@ export function planPartRemoval(deps: PlanPartRemovalDeps, input: PlanPartRemova
     itemTitle: item.title,
     scope,
     after,
+    deleteNow,
     availableFiles,
     files,
     totalBytes: files.reduce((sum, file) => sum + file.size, 0),

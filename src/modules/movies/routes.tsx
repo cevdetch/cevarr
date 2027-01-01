@@ -18,6 +18,7 @@ import { listView, rememberView } from "../../ui/list-view";
 import { pictured } from "../../ui/poster";
 import { posterHref } from "../../core/metadata/posters";
 import { versionPages } from "../../ui/version-pages";
+import { buildReplacementNotices } from "../../ui/replacement-notice";
 import { furtherVersionNames, versionLines } from "../../ui/versions-card";
 import { Elysia } from "elysia";
 import type { AnyElysia } from "elysia";
@@ -406,6 +407,7 @@ export function moviesRoutes(context: MoviesDeps): AnyElysia {
         clients: context.downloads.listDownloadClients(),
         silent: context.downloadsService.silentClients(),
         versions: versionLines(context, { ...detail.item, module: "movies" }, detail.mediaFiles),
+        replacements: buildReplacementNotices(context, itemId),
       });
       return htmlPage(body, {
         title: detail.item.year === null ? detail.item.title : `${detail.item.title} (${String(detail.item.year)})`,

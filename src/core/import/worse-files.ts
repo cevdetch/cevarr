@@ -141,13 +141,13 @@ export async function worsePlacements(
   const replaced = files.flatMap((file) => {
     const linked = mediaFiles.findEpisodeIds(file.id);
     const goes = rule.mayReplace(file) && (linked.length > 0 || placedPaths.has(file.path));
-    return goes ? [{ file, linked }] : [];
+    return goes ? [{ file, episodes: rule.episodesOf(file) }] : [];
   });
   return new Map(
     placements.flatMap((placement): [Placement, Loss][] => {
       const current = replaced.filter(
-        ({ file, linked }) =>
-          file.path === placement.destinationPath || linked.some((id) => placement.episodeIds.includes(id)),
+        ({ file, episodes }) =>
+          file.path === placement.destinationPath || episodes.some((id) => placement.episodeIds.includes(id)),
       );
       const loss = loses(
         [placement],

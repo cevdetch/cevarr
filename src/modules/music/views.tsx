@@ -26,6 +26,8 @@ import type { WaitingImport } from "../../ui/search-outcome";
 import type { BlockedImport } from "../../core/downloads/blocked-import";
 import type { ItemDownload } from "../../core/releases/wanted";
 import { NO_CLIENT_ID, noDownloadClientNotice, withoutClient } from "../../ui/client-notice";
+import { replacementNoticeCard } from "../../ui/replacement-notice";
+import type { ReplacementNotice } from "../../ui/replacement-notice";
 import { downloadsBlock } from "../../ui/downloads-block";
 import type { LastSearch } from "../../core/search-outcomes";
 
@@ -538,6 +540,7 @@ export interface AlbumPageOptions {
   readonly downloads: readonly ItemDownload[];
   readonly clients: readonly Pick<DownloadClientRow, "id" | "enabled">[];
   readonly silent: readonly SilentClient[];
+  readonly replacements?: readonly ReplacementNotice[];
 }
 
 export function albumPage(options: AlbumPageOptions): string {
@@ -625,6 +628,7 @@ export function albumPage(options: AlbumPageOptions): string {
           )}
         </div>
       </article>
+      {replacementNoticeCard(options.replacements ?? [])}
       {waitingImports(options.waiting, options.blocked, `${base}/import`)}
       <article class="card">
         {librarySectionHead("Tracks", `${countOf(files.length, "file")} for ${countOf(tracks.length, "track")}`)}
