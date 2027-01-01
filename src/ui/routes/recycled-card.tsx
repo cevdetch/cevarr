@@ -3,10 +3,9 @@ import { isLibraryModule, libraryFor } from "../../core/libraries";
 import { listRecycled, recycleDays } from "../../core/library/recycle";
 import type { RecycledBatch, RecycleReason } from "../../core/library/recycle";
 import type { SettingsService } from "../../core/settings";
-import { asString, countOf, emptyState, escapeHtml, formatBytes, formatDateTime } from "../html";
+import { asString, countOf, emptyState, escapeHtml, formatBytes, formatDateTime, summarizeNames } from "../html";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const NAMED_TITLES = 3;
 
 type DisplayEntry =
   | { readonly kind: "single"; readonly batch: RecycledBatch }
@@ -40,18 +39,6 @@ function groupBatches(batches: readonly RecycledBatch[]): readonly DisplayEntry[
   return entries;
 }
 
-function groupTitleSummary(batches: readonly RecycledBatch[]): string {
-  const [first] = batches;
-  const countLabel =
-    first !== undefined && isLibraryModule(first.module)
-      ? countOf(batches.length, libraryFor(first.module).noun, libraryFor(first.module).pluralNoun)
-      : countOf(batches.length, "title");
-  const named = batches.slice(0, NAMED_TITLES).map(({ title }) => title);
-  const rest = batches.length - named.length;
-  const list = rest > 0 ? `${named.join(", ")} and ${String(rest)} more` : named.join(", ");
-  return `${countLabel}: ${list}`;
-}
-
 function groupRow(entry: Extract<DisplayEntry, { readonly kind: "group" }>, days: number, timezone: string): string {
   const { group, batches } = entry;
   const [first] = batches;
@@ -59,7 +46,10 @@ function groupRow(entry: Extract<DisplayEntry, { readonly kind: "group" }>, days
     return "";
   }
   const kind = isLibraryModule(first.module) ? libraryFor(first.module).pluralNoun : "titles";
-  const summary = groupTitleSummary(batches);
+  const countLabel = isLibraryModule(first.module)
+    ? countOf(batches.length, libraryFor(first.module).noun, libraryFor(first.module).pluralNoun)
+    : countOf(batches.length, "title");
+  const summary = `${countLabel}: ${summarizeNames(batches.map(({ title }) => title))}`;
   const files = batches.reduce((sum, batch) => sum + batch.files, 0);
   const size = batches.reduce((sum, batch) => sum + batch.size, 0);
   const createdTimes = batches.map(({ createdAt }) => Date.parse(createdAt)).filter((ms) => Number.isFinite(ms));
@@ -67,9 +57,6 @@ function groupRow(entry: Extract<DisplayEntry, { readonly kind: "group" }>, days
   const oldestMs = createdTimes.length === 0 ? Number.NaN : Math.min(...createdTimes);
   const until = Number.isFinite(oldestMs) ? new Date(oldestMs + days * DAY_MS).toISOString() : null;
   const action = `/recycled/group/${encodeURIComponent(group)}`;
-  const countLabel = isLibraryModule(first.module)
-    ? countOf(batches.length, libraryFor(first.module).noun, libraryFor(first.module).pluralNoun)
-    : countOf(batches.length, "title");
 
   return asString(
     <tr>

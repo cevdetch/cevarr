@@ -4,15 +4,14 @@ import type { LibraryModule } from "../libraries";
 import { IN_FLIGHT_STATUSES } from "../releases/wanted";
 import { pressesFor, searchSelected } from "../search-and-grab";
 import type { SearchAndGrabDeps } from "../search-and-grab";
+import { recentDailySearchUsage, recordDailySearchUsage } from "../search-outcomes";
 import { executePartRemoval } from "./part-removal";
-import type { ExecutePartRemovalDeps } from "./part-removal";
+import type { ExecutePartRemovalDeps, PartRemovalOutcome } from "./part-removal";
 import type { ReplacementScope } from "./part-removal-history";
-import { planPartRemoval } from "./part-removal-plan";
+import { planFinishedDownloads, planPartRemoval } from "./part-removal-plan";
 import type { PartRemovalIntent, PartRemovalPlan, PlannedDownload, PlanPartRemovalDeps } from "./part-removal-plan";
 import { clearRecycledBatchGroup, recycleDays, RecycleError } from "./recycle";
 import type { ItemRow } from "./repository";
-
-const DAILY_SEARCH_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export type BulkFileDeleteDeps = SearchAndGrabDeps & Pick<ExecutePartRemovalDeps, "publish">;
 
@@ -21,28 +20,12 @@ export interface DailySearchBudget {
   readonly grabs: number;
 }
 
-/**
- * How many titles and grabs remain in today's automatic-search budget for this module.
- * Counts distinct items searched and distinct (item, release) grabs in the last 24 hours so
- * repeated clicks share the daily limit and multi-episode packs count once.
- */
+/** How many titles and grabs remain in today's automatic-search budget for this module. */
 export function remainingDailySearchBudget(db: Database, module: LibraryModule, now = Date.now()): DailySearchBudget {
-  const since = new Date(now - DAILY_SEARCH_WINDOW_MS).toISOString();
-  const row = db
-    .query<{ items: number; grabs: number }, [string, string]>(
-      `SELECT
-         COUNT(DISTINCT s.item_id) AS items,
-         COUNT(DISTINCT CASE
-           WHEN s.grabbed_title IS NOT NULL THEN s.item_id || char(0) || s.grabbed_title
-         END) AS grabs
-       FROM search_outcomes s
-       JOIN items i ON i.id = s.item_id
-       WHERE i.module = ? AND s.searched_at >= ?`,
-    )
-    .get(module, since);
+  const used = recentDailySearchUsage(db, module, now);
   return {
-    items: Math.max(0, BACKLOG_ITEM_LIMIT - (row?.items ?? 0)),
-    grabs: Math.max(0, BACKLOG_GRAB_LIMIT - (row?.grabs ?? 0)),
+    items: Math.max(0, BACKLOG_ITEM_LIMIT - used.items),
+    grabs: Math.max(0, BACKLOG_GRAB_LIMIT - used.grabs),
   };
 }
 
@@ -61,7 +44,6 @@ export interface BulkDeleteFilesPlan {
   readonly after: PartRemovalIntent;
   readonly deleteNow: boolean;
   readonly items: readonly BulkPlannedItem[];
-  readonly itemsWithFiles: number;
   readonly totalFiles: number;
   readonly totalBytes: number;
   readonly downloadsToRemove: readonly PlannedDownload[];
@@ -152,75 +134,20 @@ export function parseBulkFileSnapshot(raw: string | null): BulkFileSnapshot | nu
   }
 }
 
-function planBatchFinishedDownloads(
-  deps: PlanPartRemovalDeps,
-  items: readonly BulkPlannedItem[],
-): { readonly remove: PlannedDownload[]; readonly keep: PlannedDownload[] } {
-  const { db, downloads } = deps;
-  const batchFileIds = new Set(items.flatMap(({ plan }) => plan.files.map(({ id }) => id)));
-  const sourceIds = [
-    ...new Set(items.flatMap(({ plan }) => plan.files.flatMap(({ sourceDownloadId }) => sourceDownloadId ?? []))),
-  ];
-  const remove: PlannedDownload[] = [];
-  const keep: PlannedDownload[] = [];
-
-  for (const downloadId of sourceIds) {
-    const download = downloads.findDownload(downloadId);
-    if (download === null || download.status === "deleted") {
-      continue;
-    }
-    const client = downloads.findDownloadClient(download.downloadClientId);
-    const clientName = client?.name ?? "Download client";
-    const clientEnabled = client?.enabled ?? false;
-    const holders = db
-      .query<{ id: number; itemId: number; relativePath: string }, [number]>(
-        "SELECT id, item_id AS itemId, relative_path AS relativePath FROM media_files WHERE source_download_id = ?",
-      )
-      .all(downloadId)
-      .filter((row) => !batchFileIds.has(row.id));
-
-    if (holders.length === 0) {
-      remove.push({
-        id: download.id,
-        releaseTitle: download.releaseTitle,
-        status: download.status,
-        action: "remove",
-        reason: "No kept library files came from this torrent.",
-        heldItems: [],
-        clientName,
-        clientEnabled,
-      });
-    } else {
-      const heldItems = [
-        ...new Set(
-          holders.map(
-            (row) =>
-              db.query<{ title: string }, [number]>("SELECT title FROM items WHERE id = ?").get(row.itemId)?.title ??
-              row.relativePath,
-          ),
-        ),
-      ].toSorted();
-      keep.push({
-        id: download.id,
-        releaseTitle: download.releaseTitle,
-        status: download.status,
-        action: "keep",
-        reason: "Disk space is not free until this torrent goes.",
-        heldItems,
-        clientName,
-        clientEnabled,
-      });
-    }
-  }
-  return { remove, keep };
-}
-
 function mergeBatchDownloads(
   deps: PlanPartRemovalDeps,
   items: readonly BulkPlannedItem[],
   after: PartRemovalIntent,
 ): { readonly downloadsToRemove: readonly PlannedDownload[]; readonly downloadsToKeep: readonly PlannedDownload[] } {
-  const finished = planBatchFinishedDownloads(deps, items);
+  const batchFileIds = new Set(items.flatMap(({ plan }) => plan.files.map(({ id }) => id)));
+  const sourceIds = items.flatMap(({ plan }) => plan.files.flatMap(({ sourceDownloadId }) => sourceDownloadId ?? []));
+  const finished = planFinishedDownloads(deps, {
+    sourceIds,
+    removedFileIds: batchFileIds,
+    describeHolder: (row) =>
+      deps.db.query<{ title: string }, [number]>("SELECT title FROM items WHERE id = ?").get(row.itemId)?.title ??
+      row.relativePath,
+  });
   const seenIds = new Set([...finished.remove, ...finished.keep].map(({ id }) => id));
   const runningRemove: PlannedDownload[] = [];
   const runningKeep: PlannedDownload[] = [];
@@ -286,7 +213,6 @@ export function planBulkDeleteFiles(deps: PlanPartRemovalDeps, input: PlanBulkDe
     after,
     deleteNow,
     items,
-    itemsWithFiles: withFiles.length,
     totalFiles: withFiles.reduce((sum, entry) => sum + entry.fileCount, 0),
     totalBytes: withFiles.reduce((sum, entry) => sum + entry.totalBytes, 0),
     downloadsToRemove,
@@ -304,7 +230,6 @@ export interface BulkDeleteFilesFailure {
 }
 
 export interface BulkDeleteFilesSearchSummary {
-  readonly requested: number;
   readonly searched: number;
   readonly grabbedTitles: readonly string[];
   readonly waitingForRegular: number;
@@ -313,6 +238,7 @@ export interface BulkDeleteFilesSearchSummary {
 }
 
 export interface BulkDeleteFilesOutcome {
+  readonly busy: boolean;
   readonly modeConflict: boolean;
   readonly deleted: readonly {
     readonly itemId: number;
@@ -354,6 +280,22 @@ const FAILURE_REASON: Readonly<Record<"changed" | "busy" | "blockFailed", string
   blockFailed: "the current release could not be blocked.",
 };
 
+/** Databases with a bulk file deletion currently running. */
+const bulkDeleting = new WeakSet<Database>();
+
+function emptyOutcome(flags: { readonly busy: boolean; readonly modeConflict: boolean }): BulkDeleteFilesOutcome {
+  return {
+    ...flags,
+    deleted: [],
+    replaced: [],
+    failed: [],
+    leftoverTorrents: [],
+    recycledGroup: null,
+    singleRecycledId: null,
+    search: null,
+  };
+}
+
 function recordReplacementTarget(deps: BulkFileDeleteDeps, plan: PartRemovalPlan, state: ExecutionState): void {
   if (plan.after !== "replace" || plan.replacementScopes.length === 0) {
     return;
@@ -362,6 +304,41 @@ function recordReplacementTarget(deps: BulkFileDeleteDeps, plan: PartRemovalPlan
   if (item !== null) {
     state.replacementTargets.push({ item, scopes: plan.replacementScopes });
   }
+}
+
+function recordPartOutcome(
+  deps: BulkFileDeleteDeps,
+  state: ExecutionState,
+  result: { readonly itemId: number; readonly fallbackTitle: string; readonly outcome: PartRemovalOutcome },
+): void {
+  const { itemId, fallbackTitle, outcome } = result;
+  if (outcome.kind === "notFound") {
+    return;
+  }
+  if (outcome.kind === "deleted") {
+    state.deleted.push({
+      itemId,
+      title: outcome.plan.itemTitle,
+      files: outcome.plan.files.length,
+      recycledId: outcome.recycledId,
+    });
+    for (const title of outcome.leftoverTorrents) {
+      state.leftoverTorrents.add(title);
+    }
+    recordReplacementTarget(deps, outcome.plan, state);
+    return;
+  }
+  if (outcome.kind === "replaced") {
+    state.replaced.push({ itemId, title: outcome.plan.itemTitle });
+    recordReplacementTarget(deps, outcome.plan, state);
+    return;
+  }
+  state.failed.push({
+    itemId,
+    title: outcome.plan?.itemTitle ?? fallbackTitle,
+    kind: outcome.kind,
+    reason: FAILURE_REASON[outcome.kind],
+  });
 }
 
 async function processOneItem(
@@ -378,53 +355,34 @@ async function processOneItem(
   },
 ): Promise<void> {
   const { module, after, deleteNow, targetMode, approvedDownloadIds, batchGroup, state } = options;
-  const livePlan = planPartRemoval(deps, { module, itemId: entry.id, scope: { kind: "item" }, after, deleteNow });
-  if (livePlan === null) {
-    return;
-  }
-  const unapproved = targetMode === "d" && livePlan.downloadsToRemove.some(({ id }) => !approvedDownloadIds.has(id));
-  if (livePlan.files.length === 0 || baseOfSignature(livePlan.signature) !== entry.base || unapproved) {
-    state.failed.push({ itemId: entry.id, title: livePlan.itemTitle, kind: "changed", reason: FAILURE_REASON.changed });
-    return;
-  }
+  let livePlan: PartRemovalPlan | null = null;
   try {
+    livePlan = planPartRemoval(deps, { module, itemId: entry.id, scope: { kind: "item" }, after, deleteNow });
+    if (livePlan === null) {
+      return;
+    }
+    const unapproved = targetMode === "d" && livePlan.downloadsToRemove.some(({ id }) => !approvedDownloadIds.has(id));
+    if (livePlan.files.length === 0 || baseOfSignature(livePlan.signature) !== entry.base || unapproved) {
+      state.failed.push({
+        itemId: entry.id,
+        title: livePlan.itemTitle,
+        kind: "changed",
+        reason: FAILURE_REASON.changed,
+      });
+      return;
+    }
     const outcome = await executePartRemoval(
       { ...deps, recycleBatchGroup: batchGroup },
       { module, itemId: entry.id, scope: { kind: "item" }, after, deleteNow },
       livePlan.signature,
     );
-    if (outcome.kind === "notFound") {
-      return;
-    }
-    if (outcome.kind === "deleted") {
-      state.deleted.push({
-        itemId: entry.id,
-        title: outcome.plan.itemTitle,
-        files: outcome.plan.files.length,
-        recycledId: outcome.recycledId,
-      });
-      for (const title of outcome.leftoverTorrents) {
-        state.leftoverTorrents.add(title);
-      }
-      recordReplacementTarget(deps, outcome.plan, state);
-      return;
-    }
-    if (outcome.kind === "replaced") {
-      state.replaced.push({ itemId: entry.id, title: outcome.plan.itemTitle });
-      recordReplacementTarget(deps, outcome.plan, state);
-      return;
-    }
-    state.failed.push({
-      itemId: entry.id,
-      title: outcome.plan?.itemTitle ?? livePlan.itemTitle,
-      kind: outcome.kind,
-      reason: FAILURE_REASON[outcome.kind],
-    });
+    recordPartOutcome(deps, state, { itemId: entry.id, fallbackTitle: livePlan.itemTitle, outcome });
   } catch (error) {
     deps.logger.warn("bulk delete files failed for title", { module, itemId: entry.id, error });
+    const title = livePlan?.itemTitle ?? deps.library.findItemById(entry.id)?.title ?? `Title #${String(entry.id)}`;
     state.failed.push({
       itemId: entry.id,
-      title: livePlan.itemTitle,
+      title,
       kind: "error",
       reason: error instanceof RecycleError ? error.message : "A file could not be deleted.",
     });
@@ -442,23 +400,20 @@ async function runReplacementSearches(
   }
   const remaining = remainingDailySearchBudget(deps.db, module);
   if (remaining.items === 0 || remaining.grabs === 0) {
-    return {
-      requested: targets.length,
-      searched: 0,
-      grabbedTitles: [],
-      waitingForRegular: targets.length,
-      problemMessage: null,
-    };
+    return { searched: 0, grabbedTitles: [], waitingForRegular: targets.length, problemMessage: null };
   }
   try {
     const result = await searchSelected(deps, presses, {
       keptSelected: false,
       limits: { items: remaining.items, queries: Number.MAX_SAFE_INTEGER, grabs: remaining.grabs },
     });
+    recordDailySearchUsage(
+      deps.db,
+      result.searchedItems.map(({ itemId, grabs }) => ({ module, itemId, grabs })),
+    );
     const limitedIds = new Set(result.limited.map(({ item }) => item.id));
     return {
-      requested: targets.length,
-      searched: Math.min(targets.length, result.searchedCount),
+      searched: Math.min(targets.length, result.searchedItems.length),
       grabbedTitles: result.grabbedTitles,
       waitingForRegular: limitedIds.size,
       problemMessage: result.problemMessage,
@@ -467,7 +422,6 @@ async function runReplacementSearches(
   } catch (error) {
     deps.logger.error("bulk replacement search failed", { module, error });
     return {
-      requested: targets.length,
       searched: 0,
       grabbedTitles: [],
       waitingForRegular: 0,
@@ -487,53 +441,61 @@ export async function executeBulkDeleteFiles(
   const { module, after, snapshot } = input;
   const deleteNow = after === "stop" || input.deleteNow;
   const targetMode: "d" | "k" = after === "replace" && !deleteNow ? "k" : "d";
+  if (bulkDeleting.has(deps.db)) {
+    return emptyOutcome({ busy: true, modeConflict: false });
+  }
   if (snapshot === null || (snapshot.mode === "k" && targetMode === "d")) {
-    return {
-      modeConflict: true,
+    return emptyOutcome({ busy: false, modeConflict: true });
+  }
+
+  bulkDeleting.add(deps.db);
+  try {
+    const batchGroup = targetMode === "d" ? crypto.randomUUID() : null;
+    const approvedDownloadIds = new Set(snapshot.downloadsToRemove);
+    const state: ExecutionState = {
       deleted: [],
       replaced: [],
       failed: [],
-      leftoverTorrents: [],
-      recycledGroup: null,
-      singleRecycledId: null,
-      search: null,
+      leftoverTorrents: new Set(),
+      replacementTargets: [],
     };
-  }
+    for (const entry of snapshot.items) {
+      // eslint-disable-next-line eslint/no-await-in-loop -- one title at a time spares the disk and keeps shared-torrent state accurate
+      await processOneItem(deps, entry, {
+        module,
+        after,
+        deleteNow,
+        targetMode,
+        approvedDownloadIds,
+        batchGroup,
+        state,
+      });
+    }
 
-  const batchGroup = targetMode === "d" ? crypto.randomUUID() : null;
-  const approvedDownloadIds = new Set(snapshot.downloadsToRemove);
-  const state: ExecutionState = {
-    deleted: [],
-    replaced: [],
-    failed: [],
-    leftoverTorrents: new Set(),
-    replacementTargets: [],
-  };
-  for (const entry of snapshot.items) {
-    // eslint-disable-next-line eslint/no-await-in-loop -- one title at a time spares the disk and keeps shared-torrent state accurate
-    await processOneItem(deps, entry, { module, after, deleteNow, targetMode, approvedDownloadIds, batchGroup, state });
-  }
+    const recycledIds = state.deleted.flatMap(({ recycledId }) => recycledId ?? []);
+    const [onlyRecycledId] = recycledIds;
+    let recycledGroup: string | null = null;
+    let singleRecycledId: number | null = null;
+    if (recycledIds.length === 1 && onlyRecycledId !== undefined) {
+      clearRecycledBatchGroup(deps.db, onlyRecycledId);
+      singleRecycledId = onlyRecycledId;
+    } else if (recycledIds.length >= 2) {
+      recycledGroup = batchGroup;
+    }
 
-  const recycledIds = state.deleted.flatMap(({ recycledId }) => recycledId ?? []);
-  const [onlyRecycledId] = recycledIds;
-  let recycledGroup: string | null = null;
-  let singleRecycledId: number | null = null;
-  if (recycledIds.length === 1 && onlyRecycledId !== undefined) {
-    clearRecycledBatchGroup(deps.db, onlyRecycledId);
-    singleRecycledId = onlyRecycledId;
-  } else if (recycledIds.length >= 2) {
-    recycledGroup = batchGroup;
+    const search = after === "replace" ? await runReplacementSearches(deps, module, state.replacementTargets) : null;
+    return {
+      busy: false,
+      modeConflict: false,
+      deleted: state.deleted,
+      replaced: state.replaced,
+      failed: state.failed,
+      leftoverTorrents: [...state.leftoverTorrents],
+      recycledGroup,
+      singleRecycledId,
+      search,
+    };
+  } finally {
+    bulkDeleting.delete(deps.db);
   }
-
-  const search = after === "replace" ? await runReplacementSearches(deps, module, state.replacementTargets) : null;
-  return {
-    modeConflict: false,
-    deleted: state.deleted,
-    replaced: state.replaced,
-    failed: state.failed,
-    leftoverTorrents: [...state.leftoverTorrents],
-    recycledGroup,
-    singleRecycledId,
-    search,
-  };
 }

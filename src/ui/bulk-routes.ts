@@ -17,7 +17,7 @@ import { bulkDeleteFilesPage } from "./bulk-delete-files-views";
 import { bulkDeletePage, bulkEditPage, itemCount } from "./bulk-views";
 import { putBackAction, putBackGroupAction, redirectWithFlash, undoAction } from "./flash";
 import type { Flash } from "./flash";
-import { countOf, STALE_SELECTION } from "./html";
+import { countOf, STALE_SELECTION, summarizeNames } from "./html";
 import { chosenId, libraryChoices } from "./library-choices";
 import type { Choices } from "./library-choices";
 import { listFields, listHref, namedIds, NOTHING_SELECTED, selectedItems, tickedHref } from "./library-selection";
@@ -42,7 +42,7 @@ type BulkDeps = Pick<
 
 const FILES_CHANGED_NOTICE =
   "What would be deleted changed since this page was loaded. Check the list below and confirm again.";
-const NAMED_GRAB_LIMIT = 3;
+const BULK_BUSY_NOTICE = "Another bulk file deletion is already running. Wait for it to finish and try again.";
 
 type PostedForm = Awaited<ReturnType<Request["formData"]>>;
 
@@ -94,11 +94,7 @@ function searchSummaryParts(search: BulkDeleteFilesSearchSummary): string[] {
   if (grabbedTitles.length === 1 && grabbedTitles[0] !== undefined) {
     parts.push(`Grabbed ${grabbedTitles[0]}.`);
   } else if (grabbedTitles.length > 1) {
-    const named = grabbedTitles.slice(0, NAMED_GRAB_LIMIT).join(", ");
-    const rest = grabbedTitles.length - NAMED_GRAB_LIMIT;
-    parts.push(
-      `Grabbed ${countOf(grabbedTitles.length, "release")}: ${named}${rest > 0 ? ` and ${String(rest)} more` : ""}.`,
-    );
+    parts.push(`Grabbed ${countOf(grabbedTitles.length, "release")}: ${summarizeNames(grabbedTitles)}.`);
   } else if (searched > 0 && problemMessage === null) {
     parts.push("Nothing was grabbed yet.");
   }
@@ -141,7 +137,7 @@ function deletedFlashParts(
     parts.push(`${opening} Current files stay until replacements are imported.`);
   }
   if (leftoverTorrents.length > 0) {
-    parts.push(`Left in client: ${leftoverTorrents.join(", ")}.`);
+    parts.push(`Left in client: ${summarizeNames(leftoverTorrents)}.`);
   }
   return parts;
 }
@@ -275,6 +271,16 @@ function bulkDeleteFilesRoutes(context: BulkDeps, module: LibraryModule): AnyEly
       server?.timeout(request, 0);
       const snapshot = parseBulkFileSnapshot(formValue(form, "snapshot"));
       const outcome = await executeBulkDeleteFiles(context, { module, after, deleteNow, snapshot });
+      if (outcome.busy) {
+        return renderBulkDeleteFilesPlan(context, module, {
+          form,
+          itemIds,
+          after,
+          deleteNow,
+          notice: BULK_BUSY_NOTICE,
+          status: 409,
+        });
+      }
       const allChanged =
         outcome.deleted.length === 0 &&
         outcome.replaced.length === 0 &&

@@ -13,7 +13,7 @@ import type { ModuleContext } from "../core/modules";
 import { createReplacementRequestsRepository } from "../core/releases/replacement-requests";
 import { pressesFor, searchAndGrab, searchSelected } from "../core/search-and-grab";
 import { putBackAction, redirectWithFlash } from "./flash";
-import { countOf } from "./html";
+import { countOf, summarizeNames } from "./html";
 import type { Crumb } from "./layout";
 import { partRemovalPage } from "./part-removal-views";
 import { errorPage, formValue, page } from "./routes/responses";
@@ -106,7 +106,7 @@ function deletedMessage(
 ): string {
   const base = `Deleted ${countOf(outcome.plan.files.length, "file")} of "${outcome.plan.itemTitle}".`;
   const leftovers =
-    outcome.leftoverTorrents.length === 0 ? "" : ` Left in client: ${outcome.leftoverTorrents.join(", ")}.`;
+    outcome.leftoverTorrents.length === 0 ? "" : ` Left in client: ${summarizeNames(outcome.leftoverTorrents)}.`;
   return `${base}${leftovers}${searchNote}`;
 }
 

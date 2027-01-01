@@ -246,35 +246,39 @@ function describeHeldFile(
   return title ?? row.relativePath;
 }
 
-function planFinishedDownloads(
-  deps: PlanPartRemovalDeps,
+interface HolderRow {
+  readonly id: number;
+  readonly itemId: number;
+  readonly relativePath: string;
+}
+
+/** Decides which finished torrents go and which stay once `removedFileIds` leave the library. */
+export function planFinishedDownloads(
+  deps: Pick<PlanPartRemovalDeps, "db" | "downloads">,
   input: {
-    readonly item: ItemRow;
-    readonly tickedFiles: readonly PlannedFile[];
-    readonly selectedIds: ReadonlySet<number>;
-    readonly maps: EpisodeDisplayMaps;
+    readonly sourceIds: readonly number[];
+    readonly removedFileIds: ReadonlySet<number>;
+    readonly describeHolder: (row: HolderRow) => string;
   },
 ): { readonly remove: PlannedDownload[]; readonly keep: PlannedDownload[] } {
   const { db, downloads } = deps;
-  const { item, tickedFiles, selectedIds, maps } = input;
-  const sourceIds = [...new Set(tickedFiles.flatMap((file) => file.sourceDownloadId ?? []))];
+  const { sourceIds, removedFileIds, describeHolder } = input;
   const remove: PlannedDownload[] = [];
   const keep: PlannedDownload[] = [];
 
-  for (const downloadId of sourceIds) {
+  for (const downloadId of new Set(sourceIds)) {
     const download = downloads.findDownload(downloadId);
     if (download === null || download.status === "deleted") {
       continue;
     }
     const client = downloads.findDownloadClient(download.downloadClientId);
-    const clientName = client?.name ?? "Download client";
-    const clientEnabled = client?.enabled ?? false;
+    const clientInfo = { clientName: client?.name ?? "Download client", clientEnabled: client?.enabled ?? false };
     const holders = db
-      .query<{ id: number; itemId: number; relativePath: string }, [number]>(
+      .query<HolderRow, [number]>(
         "SELECT id, item_id AS itemId, relative_path AS relativePath FROM media_files WHERE source_download_id = ?",
       )
       .all(downloadId)
-      .filter((row) => !selectedIds.has(row.id));
+      .filter((row) => !removedFileIds.has(row.id));
 
     if (holders.length === 0) {
       remove.push({
@@ -284,22 +288,17 @@ function planFinishedDownloads(
         action: "remove",
         reason: "No kept library files came from this torrent.",
         heldItems: [],
-        clientName,
-        clientEnabled,
+        ...clientInfo,
       });
     } else {
-      const heldItems = [
-        ...new Set(holders.map((row) => describeHeldFile(db, row, { currentItemId: item.id, maps }))),
-      ].toSorted();
       keep.push({
         id: download.id,
         releaseTitle: download.releaseTitle,
         status: download.status,
         action: "keep",
         reason: "Disk space is not free until this torrent goes.",
-        heldItems,
-        clientName,
-        clientEnabled,
+        heldItems: [...new Set(holders.map((row) => describeHolder(row)))].toSorted(),
+        ...clientInfo,
       });
     }
   }
@@ -425,7 +424,11 @@ function planDownloadsForRemoval(
   },
 ): { readonly downloadsToRemove: readonly PlannedDownload[]; readonly downloadsToKeep: readonly PlannedDownload[] } {
   const { item, series, after, files, selectedSet, episodesToUnmonitor, maps } = input;
-  const finished = planFinishedDownloads(deps, { item, tickedFiles: files, selectedIds: selectedSet, maps });
+  const finished = planFinishedDownloads(deps, {
+    sourceIds: files.flatMap((file) => file.sourceDownloadId ?? []),
+    removedFileIds: selectedSet,
+    describeHolder: (row) => describeHeldFile(deps.db, row, { currentItemId: item.id, maps }),
+  });
   let running: { readonly remove: PlannedDownload[]; readonly keep: PlannedDownload[] };
   if (after === "replace") {
     running = { remove: [], keep: [] };

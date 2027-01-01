@@ -2,16 +2,21 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createMediaFilesRepository, createReleasesRepository } from "../../src/core";
+import { createLogger, createMediaFilesRepository, createReleasesRepository, createSeenReleases } from "../../src/core";
 import type { DeletedDownloadOutcome } from "../../src/core/downloads/service";
 import type { IndexerAdapter, Release } from "../../src/core/indexers/types";
-import { BACKLOG_GRAB_LIMIT, BACKLOG_ITEM_LIMIT } from "../../src/core/job-handlers";
+import { BACKLOG_GRAB_LIMIT, BACKLOG_ITEM_LIMIT, createJobHandlers } from "../../src/core/job-handlers";
 import { parseBulkFileSnapshot, remainingDailySearchBudget } from "../../src/core/library/bulk-delete-files";
 import { listRecycled } from "../../src/core/library/recycle";
+import { createVersionsRepository } from "../../src/core/library/versions";
+import { createTmdbClient } from "../../src/core/metadata/tmdb";
 import { createReplacementRequestsRepository } from "../../src/core/releases/replacement-requests";
+import { recordDailySearchUsage } from "../../src/core/search-outcomes";
 import { readFlash } from "../../src/ui/flash";
+import { testGrabDecision } from "../fixtures/grab-decision";
 import { bootLibraryApp, flashOf } from "../fixtures/library-app";
 import type { LibraryApp } from "../fixtures/library-app";
+import { discardLogLine } from "../fixtures/logs";
 
 const cleanups: (() => void)[] = [];
 
@@ -657,6 +662,154 @@ describe("fault isolation and unapproved-torrent safety", () => {
     expect(existsSync(f3.filePath)).toBe(false);
     expect(fx.removedDownloads.flatMap(({ ids }) => ids)).toEqual([]);
   });
+
+  test("catches unreadable file errors during planPartRemoval without aborting remaining titles or searches", async () => {
+    const fx = await setup();
+    const bad = fx.app.addMovie("Bad Path");
+    const good = fx.app.addMovie("Healthy Film");
+    const badDir = path.join(fx.movieRoot, "BadDir");
+    fx.addMovieFile(bad, "BadDir/bad.mkv");
+    const goodFile = fx.addMovieFile(good, "GoodDir/good.mkv");
+    fx.setReleases((query) =>
+      query.includes("Healthy Film") ? [makeRelease("Healthy.Film.2020.1080p.BluRay-NEW", "good-healthy")] : [],
+    );
+
+    const preview = await fx.app.post("/movies/delete-files-selected", ticked([bad, good]));
+    const snapshot = extractInputValue(await preview.text(), "snapshot");
+
+    // Replace BadDir with a regular file so lstatSync(".../BadDir/bad.mkv") throws ENOTDIR in planPartRemoval.
+    rmSync(badDir, { recursive: true, force: true });
+    writeFileSync(badDir, "not-a-directory");
+
+    const confirmed = await fx.app.post("/movies/delete-files-selected/confirm", [
+      named([bad, good]),
+      ["after", "replace"],
+      ["deleteNow", "true"],
+      ["snapshot", snapshot],
+      ["intent", "confirm"],
+    ]);
+
+    expect(confirmed.status).toBe(303);
+    expect(said(confirmed)).toContain('Deleted 1 file of "Healthy Film".');
+    expect(said(confirmed)).toContain('"Bad Path" was left as it was:');
+    expect(said(confirmed)).toContain("Grabbed Healthy.Film.2020.1080p.BluRay-NEW.");
+    expect(existsSync(goodFile.filePath)).toBe(false);
+    expect(fx.grabbedTitles).toEqual(["Healthy.Film.2020.1080p.BluRay-NEW"]);
+    expect(readFlash(flashCookie(confirmed))?.action?.href).toMatch(/^\/recycled\/\d+\/restore$/u);
+  });
+
+  test("rejects overlapping confirmations on the same database so shared torrents and groups stay intact", async () => {
+    const fx = await setup();
+    const m1 = fx.app.addMovie("Alpha");
+    const m2 = fx.app.addMovie("Beta");
+    const shared = fx.addDownload(m1, "Alpha.Beta.Pack.1080p-GRP", {
+      clientId: "ffff000000000000000000000000000000000001",
+    });
+    const f1 = fx.addMovieFile(m1, "Alpha/alpha.mkv", { downloadId: shared });
+    const f2 = fx.addMovieFile(m2, "Beta/beta.mkv", { downloadId: shared });
+
+    const preview = await fx.app.post("/movies/delete-files-selected", ticked([m1, m2]));
+    const snapshot = extractInputValue(await preview.text(), "snapshot");
+
+    // Pause during the first title's deleteDownloads call to simulate a double-click / second tab.
+    const barrier = Promise.withResolvers<boolean>();
+    const proceed = Promise.withResolvers<boolean>();
+    let pausedOnce = false;
+    const baseDelete = fx.app.downloadsService.deleteDownloads.bind(fx.app.downloadsService);
+    Object.assign(fx.app.downloadsService, {
+      deleteDownloads: async (ids: readonly number[], deleteFiles: boolean) => {
+        if (!pausedOnce) {
+          pausedOnce = true;
+          barrier.resolve(true);
+          await proceed.promise;
+        }
+        return baseDelete(ids, deleteFiles);
+      },
+    });
+
+    const firstConfirm = fx.app.post("/movies/delete-files-selected/confirm", [
+      named([m1, m2]),
+      ["after", "stop"],
+      ["snapshot", snapshot],
+      ["intent", "confirm"],
+    ]);
+    await barrier.promise;
+
+    const secondConfirm = await fx.app.post("/movies/delete-files-selected/confirm", [
+      named([m1, m2]),
+      ["after", "stop"],
+      ["snapshot", snapshot],
+      ["intent", "confirm"],
+    ]);
+    expect(secondConfirm.status).toBe(409);
+    expect(await secondConfirm.text()).toContain("Another bulk file deletion is already running.");
+
+    proceed.resolve(true);
+    const firstResult = await firstConfirm;
+    expect(firstResult.status).toBe(303);
+    expect(existsSync(f1.filePath)).toBe(false);
+    expect(existsSync(f2.filePath)).toBe(false);
+    expect(fx.removedDownloads.flatMap(({ ids }) => ids)).toEqual([shared]);
+    const flash = readFlash(flashCookie(firstResult));
+    expect(flash?.action?.label).toBe("Put back all");
+  });
+
+  test("caps leftover torrent names so many disabled-client deletions never overflow the flash cookie", async () => {
+    const fx = await setup();
+    const disabledClient = fx.app.downloads.createDownloadClient({
+      name: "Disabled Client",
+      type: "qbittorrent",
+      baseUrl: "http://off.test",
+      username: "",
+      password: "",
+      categoryMap: [],
+      pathMapping: [],
+      enabled: false,
+    });
+    Object.assign(fx.app.downloadsService, {
+      deleteDownloads: async (ids: readonly number[]): Promise<readonly DeletedDownloadOutcome[]> => {
+        await Promise.resolve();
+        return ids.map((id) => ({
+          downloadId: id,
+          releaseTitle: fx.app.downloads.findDownload(id)?.releaseTitle ?? "",
+          outcome: "disabled",
+        }));
+      },
+    });
+
+    const ids: number[] = [];
+    for (let i = 1; i <= 60; i += 1) {
+      const m = fx.app.addMovie(`Leftover Film ${String(i).padStart(2, "0")}`);
+      const dl = fx.app.downloads.createDownload({
+        itemId: m,
+        episodeId: null,
+        indexerId: null,
+        downloadClientId: disabledClient.id,
+        releaseTitle: `Leftover.Film.${String(i).padStart(2, "0")}.2020.2160p.UHD.BluRay.REMUX.TrueHD.Atmos.7.1-LONGNAME`,
+        clientId: `disabled-hash-${String(i).padStart(2, "0")}`,
+        category: "movies",
+        status: "imported",
+        size: 4096,
+      }).id;
+      fx.addMovieFile(m, `Leftover-${String(i)}/film.mkv`, { downloadId: dl });
+      ids.push(m);
+    }
+
+    const preview = await fx.app.post("/movies/delete-files-selected", ticked(ids));
+    const snapshot = extractInputValue(await preview.text(), "snapshot");
+    const confirmed = await fx.app.post("/movies/delete-files-selected/confirm", [
+      named(ids),
+      ["after", "stop"],
+      ["snapshot", snapshot],
+      ["intent", "confirm"],
+    ]);
+
+    const cookie = flashCookie(confirmed) ?? "";
+    expect(cookie.length).toBeLessThan(2048);
+    const parsed = readFlash(cookie);
+    expect(parsed?.message).toContain("and 57 more.");
+    expect(parsed?.action?.label).toBe("Put back all");
+  });
 });
 
 describe("get another release and daily search limit", () => {
@@ -831,27 +984,90 @@ describe("get another release and daily search limit", () => {
     expect(fx.grabbedTitles).toHaveLength(BACKLOG_GRAB_LIMIT);
     expect(said(response)).toContain(`Grabbed ${String(BACKLOG_GRAB_LIMIT)} releases:`);
     expect(said(response)).toContain("4 wait for the regular searches.");
+  });
 
-    // Multi-episode season pack recorded on 10 episode rows counts as 1 item and 1 grab, and old outcomes (>24h) do not count.
-    const show = fx.app.addSeries("Pack Show");
+  test("tracks daily budget for 6+ episode TV series, multi-version titles, backlogSearch, and expires old rows", async () => {
+    const fx = await setup();
+    // Multi-episode TV series (6+ episodes, partial search with 0 matches) still consumes the daily budget
+    // even when search_outcomes stores no row.
+    const show = fx.app.addSeries("Long Series");
     const season = fx.app.addSeason(show, 1);
-    const nowIso = new Date().toISOString();
-    const oldIso = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
-    for (let ep = 1; ep <= 10; ep += 1) {
+    for (let ep = 1; ep <= 6; ep += 1) {
       const epId = fx.app.addEpisode({ seriesId: show, seasonId: season, number: ep });
-      fx.app.db.run(
-        `INSERT INTO search_outcomes (item_id, episode_id, searched_at, source, found, rejected, grabbed_title, failed, failed_indexers)
-         VALUES (?, ?, ?, 'backlog', 1, 0, 'Pack.Show.S01.1080p-GRP', 0, '[]')`,
-        [show, epId, nowIso],
-      );
+      fx.addTvFile({ itemId: show, episodeIds: [epId] }, `Long Series/S01E0${String(ep)}.mkv`);
     }
-    const oldShow = fx.app.addSeries("Old Show");
-    fx.app.db.run(
-      `INSERT INTO search_outcomes (item_id, episode_id, searched_at, source, found, rejected, grabbed_title, failed, failed_indexers)
-       VALUES (?, NULL, ?, 'backlog', 1, 0, 'Old.Show.S01.1080p-GRP', 0, '[]')`,
-      [oldShow, oldIso],
-    );
+    fx.setReleases(() => []);
+    const tvPreview = await fx.app.post("/tv/delete-files-selected", ticked([show]));
+    const tvSnap = extractInputValue(await tvPreview.text(), "snapshot");
+    await fx.app.post("/tv/delete-files-selected/confirm", [
+      named([show]),
+      ["after", "replace"],
+      ["snapshot", tvSnap],
+      ["intent", "confirm"],
+    ]);
+    expect(fx.app.db.query<{ c: number }, []>("SELECT COUNT(*) AS c FROM search_outcomes").get()?.c).toBe(0);
     expect(remainingDailySearchBudget(fx.app.db, "tv")).toEqual({
+      items: BACKLOG_ITEM_LIMIT - 1,
+      grabs: BACKLOG_GRAB_LIMIT,
+    });
+
+    // Multi-version movie with a second missing version triggers partial search in recordSearch yet still counts.
+    const versioned = fx.app.addMovie("Versioned Film");
+    fx.addMovieFile(versioned, "Versioned/film.mkv");
+    createVersionsRepository(fx.app.db).add({ itemId: versioned, name: "4K", qualityProfileId: null });
+    fx.setReleases((query) =>
+      query.includes("Versioned Film") ? [makeRelease("Versioned.Film.2020.1080p.BluRay-NEW", "ver-new")] : [],
+    );
+    const verPreview = await fx.app.post("/movies/delete-files-selected", ticked([versioned]));
+    const verSnap = extractInputValue(await verPreview.text(), "snapshot");
+    await fx.app.post("/movies/delete-files-selected/confirm", [
+      named([versioned]),
+      ["after", "replace"],
+      ["snapshot", verSnap],
+      ["intent", "confirm"],
+    ]);
+    expect(remainingDailySearchBudget(fx.app.db, "movies")).toEqual({
+      items: BACKLOG_ITEM_LIMIT - 1,
+      grabs: BACKLOG_GRAB_LIMIT - 1,
+    });
+
+    // Rows older than 24h do not count against today's budget, and rows older than 48h are pruned on write.
+    const now = Date.now();
+    recordDailySearchUsage(fx.app.db, [{ module: "tv", itemId: 9001, grabs: 3 }], now - 49 * 60 * 60 * 1000);
+    recordDailySearchUsage(fx.app.db, [{ module: "tv", itemId: 9002, grabs: 2 }], now - 25 * 60 * 60 * 1000);
+    expect(remainingDailySearchBudget(fx.app.db, "tv", now)).toEqual({
+      items: BACKLOG_ITEM_LIMIT - 1,
+      grabs: BACKLOG_GRAB_LIMIT,
+    });
+    recordDailySearchUsage(fx.app.db, [{ module: "tv", itemId: 9003, grabs: 1 }], now);
+    expect(
+      fx.app.db.query<{ c: number }, []>("SELECT COUNT(*) AS c FROM daily_search_usage WHERE item_id = 9001").get()?.c,
+    ).toBe(0);
+    expect(remainingDailySearchBudget(fx.app.db, "tv", now)).toEqual({
+      items: BACKLOG_ITEM_LIMIT - 2,
+      grabs: BACKLOG_GRAB_LIMIT - 1,
+    });
+
+    // Automatic backlogSearch also records its searches and grabs into daily_search_usage.
+    const fx2 = await setup();
+    fx2.app.addMovie("Backlog Film");
+    fx2.setReleases((query) =>
+      query.includes("Backlog Film") ? [makeRelease("Backlog.Film.2020.1080p.BluRay-NEW", "backlog-new")] : [],
+    );
+    const logger = createLogger({ level: "error", sink: discardLogLine });
+    await createJobHandlers("movies").backlogSearch({
+      db: fx2.app.db,
+      logger,
+      settings: fx2.app.settings,
+      library: fx2.app.library,
+      indexers: fx2.app.indexers,
+      releases: fx2.app.releases,
+      metadata: createTmdbClient({ db: fx2.app.db, settings: fx2.app.settings, logger }),
+      downloadsService: fx2.app.downloadsService,
+      grabDecision: testGrabDecision(fx2.app.db, fx2.app.indexers),
+      seenReleases: createSeenReleases(fx2.app.db),
+    });
+    expect(remainingDailySearchBudget(fx2.app.db, "movies")).toEqual({
       items: BACKLOG_ITEM_LIMIT - 1,
       grabs: BACKLOG_GRAB_LIMIT - 1,
     });

@@ -132,6 +132,7 @@ describe("runMigrations", () => {
     expect(tableExists(db, "list_exclusions")).toBe(true);
     expect(tableExists(db, "list_additions")).toBe(true);
     expect(tableExists(db, "kept_unused_downloads")).toBe(true);
+    expect(tableExists(db, "daily_search_usage")).toBe(true);
   });
 
   test("adds search outcomes to a database that has items", () => {

@@ -755,6 +755,8 @@ export interface SelectionResult extends Problem {
   readonly limited: readonly Press[];
   /** How many selected entries were actually searched. */
   readonly searchedCount: number;
+  /** Distinct titles that queried indexers in this run, with how many releases each grabbed. */
+  readonly searchedItems: readonly { readonly itemId: number; readonly grabs: number }[];
   /** Release titles grabbed across the searched entries. */
   readonly grabbedTitles: readonly string[];
   /** First client, indexer, or configuration error encountered, if any. */
@@ -840,6 +842,13 @@ function selectionResult(presses: readonly Press[], tally: Tally, kept: boolean)
   });
   const cutShort = runs.flatMap(({ run }) => run.left);
   const unreached = [...cutShort, ...limited];
+  const searchedByItem = new Map<number, number>();
+  for (const { press, run } of runs) {
+    if (run.searched !== null) {
+      searchedByItem.set(press.item.id, (searchedByItem.get(press.item.id) ?? 0) + run.grabs.length);
+    }
+  }
+  const searchedItems = [...searchedByItem].map(([itemId, grabs]) => ({ itemId, grabs }));
   const attempted = runs.filter(({ run }) => run.searched !== null).map(({ press }) => press);
   const searched = selectedCount(attempted) - selectedCount(cutShort);
   const libraries = [...new Set(unindexed.map(({ module }) => libraryFor(module).longLabel))];
@@ -882,6 +891,7 @@ function selectionResult(presses: readonly Press[], tally: Tally, kept: boolean)
     unreached: [...unreached, ...abandoned],
     limited: unreached,
     searchedCount: searched,
+    searchedItems,
     grabbedTitles: titles,
     problemMessage: problem?.message ?? unindexedMessage ?? failure,
   };
@@ -905,6 +915,7 @@ export async function searchSelected(
     unreached: presses,
     limited: [],
     searchedCount: 0,
+    searchedItems: [],
     grabbedTitles: [],
     problemMessage: message,
   });
