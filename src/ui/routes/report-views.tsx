@@ -40,7 +40,7 @@ export function parseReportScope(
 }
 
 function scopeField(target: ReportableTarget): string {
-  if (!holdsSeries(target.request.library) || target.seasons.length === 0) {
+  if (!holdsSeries(target.library) || target.seasons.length === 0) {
     return "";
   }
   return asString(
@@ -96,7 +96,7 @@ export function reportProblemPage(target: ReportableTarget): string {
               {facts === "" ? undefined : <span class="table__sub">{escapeHtml(facts)}</span>}
             </>,
           ),
-          pictureShape(request.library),
+          pictureShape(target.library),
         )}
       </div>
       <form method="post" action="/requests/report" class="form">

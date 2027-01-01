@@ -221,8 +221,7 @@ export function withRequestRoutes(app: AnyElysia, deps: RequestRoutesDeps): AnyE
   });
   const actions = memberActions(deps, tools, reportHandlers);
   const admin = createAdminRequestActions(deps, tools, reportHandlers);
-  const inUse = (): boolean =>
-    (tools.sources.size > 0 && listMembers(deps.db).length > 0) || reportHandlers.openCount() > 0;
+  const inUse = (): boolean => tools.sources.size > 0 && listMembers(deps.db).length > 0;
   registerRequestCount(deps.settings, () =>
     inUse() ? tools.requests.waiting().length + reportHandlers.openCount() : null,
   );

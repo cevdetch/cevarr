@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { createAuthService } from "../../src/core/auth/auth";
+import { removeItems } from "../../src/core/library/bulk-removal";
 import { removeItem } from "../../src/core/library/removal";
 import { MAX_REPORT_ANSWER_LENGTH, MAX_REPORT_NOTE_LENGTH } from "../../src/core/requests/reports";
 import { readFlash } from "../../src/ui/flash";
@@ -35,6 +39,12 @@ function requestIdFor(app: LibraryApp, userId: string, providerId: string): numb
     throw new Error(`request missing for ${userId}/${providerId}`);
   }
   return row.id;
+}
+
+function openReportCount(app: LibraryApp): number {
+  return (
+    app.db.query<{ c: number }, []>("SELECT COUNT(*) AS c FROM problem_reports WHERE closed_at IS NULL").get()?.c ?? 0
+  );
 }
 
 describe("problem reports (Issue #186 Step 1)", () => {
@@ -314,6 +324,157 @@ describe("problem reports (Issue #186 Step 1)", () => {
       sessionCookie(app, sam.id),
     );
     expect(flashOf(submitRes)).toContain("Problem reported");
+  });
+
+  test("series in anime or moved from tv to anime links to /anime/<id> instead of 404 /tv/<id>", async () => {
+    const { app, sam } = await boot({ modules: ["movies", "tv", "anime"] });
+    await sam.ask("tv", "11");
+    const reqId = requestIdFor(app, sam.id, "11");
+
+    const seriesId = app.addSeries("Alien Show");
+    setNumber(app, seriesId, "11");
+    const s1 = app.addSeason(seriesId, 1);
+    const e1 = app.addEpisode({ seriesId, seasonId: s1, number: 1 }, { title: "Pilot" });
+    app.addFile(seriesId, "S01E01.mkv", { episodes: [e1] });
+
+    // Report while in tv -> links to /tv/<id>
+    const samCookie = sessionCookie(app, sam.id);
+    const firstSubmit = await app.post(
+      "/requests/report",
+      [
+        ["requestId", String(reqId)],
+        ["reason", "audio"],
+      ],
+      samCookie,
+    );
+    expect(flashOf(firstSubmit)).toContain("Problem reported");
+    const adminInTv = await app.get("/requests");
+    expect(adminInTv.html).toContain(`/tv/${String(seriesId)}`);
+    const tvPage = await app.get(`/tv/${String(seriesId)}`);
+    expect(tvPage.status).toBe(200);
+
+    // Move the series to anime -> existing report immediately links to /anime/<id> (200, not 404 /tv/<id>)
+    app.db.prepare("UPDATE items SET module = 'anime' WHERE id = ?").run(seriesId);
+    const adminAfterMove = await app.get("/requests");
+    expect(adminAfterMove.html).toContain(`/anime/${String(seriesId)}`);
+    expect(adminAfterMove.html).not.toContain(`/tv/${String(seriesId)}`);
+    const animePage = await app.get(`/anime/${String(seriesId)}`);
+    expect(animePage.status).toBe(200);
+
+    // Close and submit a fresh report on the tv request while the item already lives in anime
+    const openRow = app.db.query<{ id: number }, []>("SELECT id FROM problem_reports WHERE closed_at IS NULL").get();
+    await app.post(`/requests/reports/${String(openRow?.id ?? 0)}/close`, [["answer", "Moved"]]);
+    const secondSubmit = await app.post(
+      "/requests/report",
+      [
+        ["requestId", String(reqId)],
+        ["reason", "subtitles"],
+      ],
+      samCookie,
+    );
+    expect(flashOf(secondSubmit)).toContain("Problem reported");
+    const adminSecond = await app.get("/requests");
+    expect(adminSecond.html).toContain(`/anime/${String(seriesId)}`);
+    expect(adminSecond.html).not.toContain(`/tv/${String(seriesId)}`);
+  });
+
+  test("undoing a single delete, bulk delete, or recycled delete reopens previously-open reports only", async () => {
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), "cevarr-report-undo-"));
+    try {
+      const { app, sam } = await boot();
+      app.library.addRootFolder("movies", tempDir);
+      app.settings.set("library.recycleDays", "7");
+
+      await sam.ask("movies", "11");
+      await sam.ask("movies", "12");
+      const req1 = requestIdFor(app, sam.id, "11");
+      const req2 = requestIdFor(app, sam.id, "12");
+      const movie1 = app.addMovie("Alien <1>");
+      const movie2 = app.addMovie("Alien Two");
+      setNumber(app, movie1, "11");
+      setNumber(app, movie2, "12");
+      const file1 = path.join(tempDir, "alien1.mkv");
+      writeFileSync(file1, "video-bytes");
+      app.addFile(movie1, "alien1.mkv", { path: file1 });
+      app.addFile(movie2, "alien2.mkv");
+
+      const samCookie = sessionCookie(app, sam.id);
+      // Report #1 on movie1 is closed by the admin BEFORE deletion (must stay closed after Undo)
+      await app.post(
+        "/requests/report",
+        [
+          ["requestId", String(req1)],
+          ["reason", "audio"],
+        ],
+        samCookie,
+      );
+      const priorClosedId =
+        app.db.query<{ id: number }, []>("SELECT id FROM problem_reports ORDER BY id DESC LIMIT 1").get()?.id ?? 0;
+      await app.post(`/requests/reports/${String(priorClosedId)}/close`, [["answer", "Already handled"]]);
+
+      // Report #2 on movie1 and Report #3 on movie2 are open at deletion time
+      await app.post(
+        "/requests/report",
+        [
+          ["requestId", String(req1)],
+          ["reason", "subtitles"],
+        ],
+        samCookie,
+      );
+      await app.post(
+        "/requests/report",
+        [
+          ["requestId", String(req2)],
+          ["reason", "quality"],
+        ],
+        samCookie,
+      );
+
+      // 1. Single delete without deleting files -> Undo reopens open report #2, leaves #1 closed
+      const removedOne = await removeItem(
+        { db: app.db, library: app.library, downloadsService: app.downloadsService, settings: app.settings },
+        { module: "movies", itemId: movie1, deleteFiles: false },
+      );
+      expect(removedOne?.undoToken).not.toBeNull();
+      expect(openReportCount(app)).toBe(1);
+
+      const undoOne = await app.post(`/undo/${removedOne?.undoToken ?? ""}`);
+      expect(undoOne.status).toBe(303);
+      expect(openReportCount(app)).toBe(2);
+      const priorRow = app.db
+        .query<{ closed_at: string | null; answer: string | null }, [number]>(
+          "SELECT closed_at, answer FROM problem_reports WHERE id = ?",
+        )
+        .get(priorClosedId);
+      expect(priorRow?.closed_at).not.toBeNull();
+      expect(priorRow?.answer).toBe("Already handled");
+
+      // 2. Bulk delete of both movies -> bulk Undo reopens both open reports
+      const bulkRemoved = await removeItems(
+        { db: app.db, library: app.library, downloadsService: app.downloadsService, settings: app.settings },
+        { module: "movies", itemIds: [movie1, movie2], deleteFiles: false },
+      );
+      expect(bulkRemoved.undoToken).not.toBeNull();
+      expect(openReportCount(app)).toBe(0);
+
+      const undoBulk = await app.post(`/undo/${bulkRemoved.undoToken ?? ""}`);
+      expect(undoBulk.status).toBe(303);
+      expect(openReportCount(app)).toBe(2);
+
+      // 3. Delete movie1 WITH files into recycle -> Put Back reopens its open report
+      const recycled = await removeItem(
+        { db: app.db, library: app.library, downloadsService: app.downloadsService, settings: app.settings },
+        { module: "movies", itemId: movie1, deleteFiles: true },
+      );
+      expect(recycled?.recycledId).not.toBeNull();
+      expect(openReportCount(app)).toBe(1);
+
+      const restoreRecycled = await app.post(`/recycled/${String(recycled?.recycledId ?? 0)}/restore`);
+      expect(restoreRecycled.status).toBe(303);
+      expect(openReportCount(app)).toBe(2);
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 
   test("deleting a title automatically closes its open problem reports", async () => {

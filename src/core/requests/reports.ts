@@ -5,12 +5,14 @@ import type { LibraryModule } from "../libraries";
 import { createVersionsRepository } from "../library/versions";
 import { createWanted } from "../releases/wanted";
 import { isConstraintError } from "../removed-rows";
+import type { RemovedRows } from "../removed-rows";
 import type { SettingsService } from "../settings";
 import type { MemberRequest, Requests } from "./requests";
 import type { RequestSources } from "./types";
 
 export const MAX_REPORT_NOTE_LENGTH = 500;
 export const MAX_REPORT_ANSWER_LENGTH = 500;
+const DELETED_TITLE_ANSWER = "The title was removed from the library.";
 
 export type ProblemReason = "audio" | "subtitles" | "quality" | "wrong_title" | "other";
 
@@ -22,13 +24,8 @@ export const PROBLEM_REASONS: readonly { readonly value: ProblemReason; readonly
   { value: "other", label: "Something else" },
 ];
 
-const REASON_SET: ReadonlySet<string> = new Set(PROBLEM_REASONS.map(({ value }) => value));
-
 export function parseProblemReason(raw: string | null | undefined): ProblemReason | null {
   const value = (raw ?? "").trim().toLowerCase();
-  if (!REASON_SET.has(value)) {
-    return null;
-  }
   return PROBLEM_REASONS.find((entry) => entry.value === value)?.value ?? null;
 }
 
@@ -43,13 +40,13 @@ export interface ReportableEpisode {
 
 export interface ReportableSeason {
   readonly seasonNumber: number;
-  readonly title: string;
   readonly episodes: readonly ReportableEpisode[];
 }
 
 export interface ReportableTarget {
   readonly request: MemberRequest;
   readonly itemId: number;
+  readonly library: LibraryModule;
   readonly seasons: readonly ReportableSeason[];
 }
 
@@ -124,10 +121,12 @@ interface ReportDbRow {
   readonly answer: string | null;
 }
 
-const REPORT_SELECT = `SELECT p.id, p.user_id, u.username, p.item_id, p.library, p.title, p.year, p.detail, p.picture,
-    p.season_number, p.episode_number, p.reason, p.note, p.created_at, p.closed_at, p.answer
+const REPORT_SELECT = `SELECT p.id, p.user_id, u.username, p.item_id, COALESCE(i.module, p.library) AS library,
+    p.title, p.year, p.detail, p.picture, p.season_number, p.episode_number, p.reason, p.note,
+    p.created_at, p.closed_at, p.answer
   FROM problem_reports p
-  JOIN users u ON u.id = p.user_id`;
+  JOIN users u ON u.id = p.user_id
+  LEFT JOIN items i ON i.id = p.item_id`;
 
 function activeLibrariesJson(sources: RequestSources): string {
   return JSON.stringify([...sources.keys()]);
@@ -163,6 +162,24 @@ function mapRow(row: ReportDbRow, sources: RequestSources): AdminProblemReport |
     closedAt: row.closed_at,
     answer: row.answer ?? "",
   };
+}
+
+function itemModulesById(db: Readonly<Database>, itemIds: readonly number[]): ReadonlyMap<number, LibraryModule> {
+  if (itemIds.length === 0) {
+    return new Map();
+  }
+  const rows = db
+    .query<{ readonly id: number; readonly module: string }, [string]>(
+      "SELECT id, module FROM items WHERE id IN (SELECT value FROM json_each(?))",
+    )
+    .all(JSON.stringify(itemIds));
+  const result = new Map<number, LibraryModule>();
+  for (const row of rows) {
+    if (isLibraryModule(row.module)) {
+      result.set(row.id, row.module);
+    }
+  }
+  return result;
 }
 
 /** Which series items have at least one non-aside file on disk (matches `holdsNothing` in `wanted.ts`). */
@@ -202,34 +219,29 @@ function reportableSeasonsFor(db: Database, settings: SettingsService, itemId: n
     .query<
       {
         readonly season_number: number;
-        readonly season_title: string;
         readonly episode_number: number;
         readonly episode_title: string;
       },
       [number, string]
     >(
-      `SELECT s.season_number, s.title AS season_title, e.episode_number, e.title AS episode_title
+      `SELECT s.season_number, e.episode_number, e.title AS episode_title
        FROM episodes e
        JOIN seasons s ON s.id = e.season_id
        WHERE e.series_id = ? AND e.id IN (SELECT value FROM json_each(?))
        ORDER BY s.season_number, e.episode_number`,
     )
     .all(itemId, JSON.stringify([...episodeIds]));
-  const bySeason = new Map<number, { readonly title: string; readonly episodes: ReportableEpisode[] }>();
+  const bySeason = new Map<number, ReportableEpisode[]>();
   for (const row of rows) {
-    const existing = bySeason.get(row.season_number);
     const episode: ReportableEpisode = { episodeNumber: row.episode_number, title: row.episode_title };
+    const existing = bySeason.get(row.season_number);
     if (existing === undefined) {
-      bySeason.set(row.season_number, { title: row.season_title, episodes: [episode] });
+      bySeason.set(row.season_number, [episode]);
     } else {
-      existing.episodes.push(episode);
+      existing.push(episode);
     }
   }
-  return [...bySeason.entries()].map(([seasonNumber, data]) => ({
-    seasonNumber,
-    title: data.title,
-    episodes: data.episodes,
-  }));
+  return [...bySeason.entries()].map(([seasonNumber, episodes]) => ({ seasonNumber, episodes }));
 }
 
 function scopeMatches(options: {
@@ -268,7 +280,35 @@ export function closeReportsForDeletedItem(db: Database, reportIds: readonly num
   const now = new Date().toISOString();
   const stmt = db.prepare("UPDATE problem_reports SET closed_at = ?, answer = ? WHERE id = ? AND closed_at IS NULL");
   for (const id of reportIds) {
-    stmt.run(now, "The title was removed from the library.", id);
+    stmt.run(now, DELETED_TITLE_ANSWER, id);
+  }
+}
+
+/** Reopens problem reports that were open before a deleted title was restored via Undo or Recycle. */
+export function reopenReportsForRestoredItem(db: Database, removed: RemovedRows, restoredItemId: number): void {
+  const ids = removed.links
+    .filter(
+      (link) =>
+        link.table === "problem_reports" &&
+        link.foreignKey.column === "item_id" &&
+        (link.row.closed_at ?? null) === null,
+    )
+    .map((link) => Number(link.row.id))
+    .filter((id) => Number.isInteger(id) && id > 0);
+  if (ids.length === 0) {
+    return;
+  }
+  const stmt = db.prepare(
+    "UPDATE problem_reports SET closed_at = NULL, answer = NULL WHERE id = ? AND item_id = ? AND answer = ?",
+  );
+  for (const id of ids) {
+    try {
+      stmt.run(id, restoredItemId, DELETED_TITLE_ANSWER);
+    } catch (error) {
+      if (!isConstraintError(error)) {
+        throw error;
+      }
+    }
   }
 }
 
@@ -295,8 +335,11 @@ function insertProblemReport(
   const openCount =
     db
       .query<{ count: number }, [string, string]>(
-        `SELECT COUNT(*) AS count FROM problem_reports
-         WHERE user_id = ? AND closed_at IS NULL AND library IN (SELECT value FROM json_each(?))`,
+        `SELECT COUNT(*) AS count
+         FROM problem_reports p
+         LEFT JOIN items i ON i.id = p.item_id
+         WHERE p.user_id = ? AND p.closed_at IS NULL
+           AND COALESCE(i.module, p.library) IN (SELECT value FROM json_each(?))`,
       )
       .get(userId, activeLibrariesJson(sources))?.count ?? 0;
   if (openCount >= readCoreSettings(settings).openRequests) {
@@ -314,7 +357,7 @@ function insertProblemReport(
           userId,
           target.request.id,
           target.itemId,
-          target.request.library,
+          target.library,
           target.request.title,
           target.request.year,
           target.request.detail,
@@ -380,12 +423,20 @@ function reportableIdsFor(
     const itemId = deps.sources.get(request.library)?.itemId(request.providerId) ?? null;
     return itemId === null ? [] : [{ request, itemId }];
   });
-  const seriesIdsToCheck = withItem
-    .filter(({ request }) => request.state !== "ready" && holdsSeries(request.library))
+  const modules = itemModulesById(
+    deps.db,
+    withItem.map(({ itemId }) => itemId),
+  );
+  const activeWithItem = withItem.filter(({ itemId }) => {
+    const library = modules.get(itemId);
+    return library !== undefined && deps.sources.has(library);
+  });
+  const seriesIdsToCheck = activeWithItem
+    .filter(({ request, itemId }) => request.state !== "ready" && holdsSeries(modules.get(itemId) ?? request.library))
     .map(({ itemId }) => itemId);
   const hasFiles = seriesIdsWithFiles(deps.db, seriesIdsToCheck);
   return new Set(
-    withItem
+    activeWithItem
       .filter(({ request, itemId }) => request.state === "ready" || hasFiles.has(itemId))
       .map(({ request }) => request.id),
   );
@@ -400,13 +451,17 @@ function findReportableTarget(deps: ProblemReportsDeps, userId: string, requestI
   if (request === undefined || itemId === null) {
     return null;
   }
+  const library = itemModulesById(deps.db, [itemId]).get(itemId);
+  if (library === undefined || !deps.sources.has(library)) {
+    return null;
+  }
   const reportable =
-    request.state === "ready" || (holdsSeries(request.library) && seriesIdsWithFiles(deps.db, [itemId]).has(itemId));
+    request.state === "ready" || (holdsSeries(library) && seriesIdsWithFiles(deps.db, [itemId]).has(itemId));
   if (!reportable) {
     return null;
   }
-  const seasons = holdsSeries(request.library) ? reportableSeasonsFor(deps.db, deps.settings, itemId) : [];
-  return { request, itemId, seasons };
+  const seasons = holdsSeries(library) ? reportableSeasonsFor(deps.db, deps.settings, itemId) : [];
+  return { request, itemId, library, seasons };
 }
 
 export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
@@ -423,12 +478,12 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
         if (target === null) {
           return { ok: false, code: "unavailable" };
         }
-        if (!REASON_SET.has(input.reason)) {
+        if (parseProblemReason(input.reason) === null) {
           return { ok: false, code: "invalid_reason" };
         }
         if (
           !scopeMatches({
-            library: target.request.library,
+            library: target.library,
             seasons: target.seasons,
             seasonNumber: input.seasonNumber,
             episodeNumber: input.episodeNumber,
@@ -455,8 +510,11 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
         ? 0
         : (db
             .query<{ count: number }, [string]>(
-              `SELECT COUNT(*) AS count FROM problem_reports
-               WHERE closed_at IS NULL AND library IN (SELECT value FROM json_each(?))`,
+              `SELECT COUNT(*) AS count
+               FROM problem_reports p
+               LEFT JOIN items i ON i.id = p.item_id
+               WHERE p.closed_at IS NULL
+                 AND COALESCE(i.module, p.library) IN (SELECT value FROM json_each(?))`,
             )
             .get(activeLibrariesJson(sources))?.count ?? 0),
     close: (id, answer) => closeProblemReport(db, sources, { id, answer }),
