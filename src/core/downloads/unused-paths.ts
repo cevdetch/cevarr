@@ -2,8 +2,9 @@ import path from "node:path";
 import type { LibraryModule } from "../libraries";
 import { isBelow } from "../media-servers/paths";
 import type { ClientItem } from "./client";
+import { QUEUE_STATUSES } from "./queue-statuses";
 import { categoryFor, mapRemotePath, torrentSourcePath } from "./service";
-import type { DownloadClientRow } from "./types";
+import type { DownloadClientRow, DownloadRepository, DownloadRow } from "./types";
 
 export interface PathOverlapIndex {
   /** Whether `candidate` equals, is below, or contains any indexed path (O(depth)). */
@@ -21,6 +22,18 @@ export interface QueriedClient {
   readonly client: DownloadClientRow;
   readonly items: readonly ClientItem[];
   readonly categories: ReadonlyMap<string, LibraryModule>;
+}
+
+export function downloadKey(downloadClientId: number, clientId: string): string {
+  return `${String(downloadClientId)}:${clientId.toLowerCase()}`;
+}
+
+export function parseIsoMs(raw: string | null | undefined): number | null {
+  if (raw === null || raw === undefined || raw === "") {
+    return null;
+  }
+  const parsed = Date.parse(raw);
+  return Number.isNaN(parsed) ? null : parsed;
 }
 
 export function isPathWithin(root: string, target: string): boolean {
@@ -140,6 +153,39 @@ function isSafeCategoryName(category: string): boolean {
   );
 }
 
+/** Collects configured download roots and safe category folders for every client. */
+function clientContainerFolders(
+  allClients: readonly DownloadClientRow[],
+  activeModules: readonly LibraryModule[],
+): Set<string> {
+  const containers = new Set<string>();
+  for (const client of allClients) {
+    for (const root of clientLocalRoots(client)) {
+      containers.add(root);
+      for (const module of activeModules) {
+        const category = categoryFor(client, module).trim();
+        if (isSafeCategoryName(category)) {
+          containers.add(path.resolve(root, category));
+        }
+      }
+    }
+  }
+  return containers;
+}
+
+/** Collects configured download roots, safe category folders, library roots, and all ancestors. */
+export function buildProtectedContainers(
+  allClients: readonly DownloadClientRow[],
+  activeModules: readonly LibraryModule[],
+  libraryRoots: readonly string[],
+): ReadonlySet<string> {
+  const containers = clientContainerFolders(allClients, activeModules);
+  for (const root of libraryRoots) {
+    containers.add(root);
+  }
+  return pathAndAncestors(containers);
+}
+
 /** Whether `candidate` equals or lies beneath any folder in `roots` (O(depth)). */
 function isAtOrBelow(roots: ReadonlySet<string>, candidate: string): boolean {
   if (roots.size === 0) {
@@ -168,7 +214,7 @@ export function collectFoldersAndContainers(options: {
   const libraryIndex = createPathOverlapIndex(libraryRoots);
   const looseSet = new Set(looseSavePaths);
   const folders = new Map<string, CategoryFolder>();
-  const containerFolders = new Set<string>();
+  const containerFolders = clientContainerFolders(allClients, activeModules);
 
   const registerCategory = (
     dir: string,
@@ -181,18 +227,6 @@ export function collectFoldersAndContainers(options: {
     }
     folders.set(dir, { dir, baseRoot, category: info.category, module: info.module });
   };
-
-  for (const client of allClients) {
-    for (const root of clientLocalRoots(client)) {
-      containerFolders.add(root);
-      for (const module of activeModules) {
-        const category = categoryFor(client, module).trim();
-        if (isSafeCategoryName(category)) {
-          containerFolders.add(path.resolve(root, category));
-        }
-      }
-    }
-  }
 
   for (const { client, items, categories } of queried) {
     const localRoots = clientLocalRoots(client);
@@ -254,4 +288,59 @@ export function resolveClientItemPaths(
     return { sourcePath: null, baseRoot: null, savePath: sourcePath };
   }
   return { sourcePath, baseRoot, savePath };
+}
+
+function isWithinClientRoots(client: DownloadClientRow, localPath: string): boolean {
+  const localRoots = clientLocalRoots(client);
+  return localRoots.length === 0 || localRoots.some((root) => isPathWithin(root, localPath));
+}
+
+export interface DownloadMaps {
+  readonly queuedKeys: ReadonlySet<string>;
+  readonly importedByKey: ReadonlyMap<string, DownloadRow>;
+  readonly importedIdsByKey: ReadonlyMap<string, readonly number[]>;
+  readonly queuedPaths: readonly string[];
+  readonly disabledQueuedPaths: readonly string[];
+}
+
+/** Partitions database download rows into active queue protections and historical imports. */
+export function collectDownloadMaps(
+  downloads: DownloadRepository,
+  allClients: readonly DownloadClientRow[],
+): DownloadMaps {
+  const clientsById = new Map(allClients.map((client) => [client.id, client]));
+  const queuedKeys = new Set<string>();
+  const importedByKey = new Map<string, DownloadRow>();
+  const importedIdsByKey = new Map<string, number[]>();
+  const queuedPaths: string[] = [];
+  const disabledQueuedPaths: string[] = [];
+
+  for (const row of downloads.listDownloads()) {
+    const key = downloadKey(row.downloadClientId, row.clientId);
+    // Exclude historical "failed" rows: a still-failed download in an answering client is already protected via state.
+    if (QUEUE_STATUSES.has(row.status) && row.status !== "failed") {
+      queuedKeys.add(key);
+      const client = clientsById.get(row.downloadClientId);
+      const localPath = client === undefined ? null : localStoredSavePath(client, row.savePath);
+      if (localPath !== null) {
+        queuedPaths.push(localPath);
+        if (client !== undefined && !client.enabled && isWithinClientRoots(client, localPath)) {
+          disabledQueuedPaths.push(localPath);
+        }
+      }
+    } else if (row.status === "imported") {
+      // Keep the newest imported row (highest id) regardless of query order, and retain all IDs for copy checks.
+      const existing = importedByKey.get(key);
+      if (existing === undefined || row.id > existing.id) {
+        importedByKey.set(key, row);
+      }
+      const ids = importedIdsByKey.get(key);
+      if (ids === undefined) {
+        importedIdsByKey.set(key, [row.id]);
+      } else {
+        ids.push(row.id);
+      }
+    }
+  }
+  return { queuedKeys, importedByKey, importedIdsByKey, queuedPaths, disabledQueuedPaths };
 }

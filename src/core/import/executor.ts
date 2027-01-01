@@ -5,7 +5,7 @@ import type { LibraryModule } from "../libraries";
 import type { Database } from "bun:sqlite";
 import type { ItemRow, LibraryRepository } from "../library/repository";
 import type { DownloadRepository } from "../downloads/types";
-import type { ImportedFile, ImportMode, MediaFileRow } from "./types";
+import type { ImportedFile, ImportFs, ImportMode, MediaFileRow } from "./types";
 import type { Placement, PlacementPlan, Sidecar } from "./planner";
 import { clearJournal, noteStaged, pruneJournal } from "./journal";
 import type { Owner } from "./journal";
@@ -25,24 +25,7 @@ import type { Loss } from "../releases/wanted";
 import type { RemovedRows } from "../removed-rows";
 import { BetterFilesError } from "./worse-files";
 
-/**
- * Minimal filesystem interface used by the import executor. In production it
- * wraps node:fs; in tests it can be backed by an in-memory filesystem so
- * placement execution is testable without touching the real filesystem.
- */
-export interface ImportFs {
-  readonly stat: (path: string) => {
-    readonly size: number;
-    readonly isDirectory: () => boolean;
-    readonly dev: number;
-  };
-  readonly copyFile: (sourcePath: string, destinationPath: string) => Promise<void>;
-  readonly link: (sourcePath: string, destinationPath: string) => void;
-  readonly rename: (oldPath: string, newPath: string) => void;
-  readonly unlink: (path: string) => void;
-  readonly rm: (path: string, options?: { readonly recursive?: boolean; readonly force?: boolean }) => void;
-  readonly mkdir: (path: string, options?: { readonly recursive?: boolean }) => void;
-}
+export type { ImportFs } from "./types";
 
 function sameFilesystem(fs: ImportFs, a: string, b: string): boolean {
   try {
@@ -252,7 +235,7 @@ function placePlan(
   }: {
     readonly sidecars: readonly StagedFile[];
     readonly staged: readonly StagedFile[];
-    readonly owner: Owner;
+    readonly owner: Owner | null;
     readonly recycle: RecycleBatch | null;
   },
 ): void {
@@ -272,7 +255,7 @@ function placePlan(
   );
   const placing = [...sidecars.filter((file) => !kept.has(file.destinationPath)), ...staged];
   const { journal } = plan;
-  if (journal === undefined) {
+  if (journal === undefined || owner === null) {
     placeAll(fs, placing, beforeReplacing);
     return;
   }
@@ -297,7 +280,7 @@ export interface ExecutePlanOptions {
   readonly item: ItemRow;
   readonly module: LibraryModule;
   readonly mode: "hardlink" | "copy" | "move";
-  readonly downloadId: number;
+  readonly downloadId: number | null;
   /** The version the download is for, null for the item's own. */
   readonly versionId: number | null;
   readonly releaseTitle: string;
@@ -316,7 +299,7 @@ export interface ExecutePlanOptions {
 
 export interface ExecutePlanResult {
   readonly importResult: {
-    readonly downloadId: number;
+    readonly downloadId: number | null;
     readonly itemId: number;
     readonly module: string;
     readonly mode: "hardlink" | "copy" | "move";
@@ -358,17 +341,23 @@ function assertDestinationsFree(
   }
 }
 
-function ownerOf(downloads: DownloadRepository, item: number, download: number): Owner {
-  return { item, download, grabbed: downloads.findDownload(download)?.grabbedAt ?? "" };
+function ownerOf(downloads: DownloadRepository, item: number, download: number | null): Owner | null {
+  return download === null ? null : { item, download, grabbed: downloads.findDownload(download)?.grabbedAt ?? "" };
 }
 
 /** Copying takes time, in which the download or its item can be removed. */
-function assertStillWanted(options: ExecutePlanOptions): void {
-  const { downloads, library, item, downloadId, versionId } = options;
-  const download = downloads.findDownload(downloadId);
+function assertStillWanted({ downloads, library, item, downloadId, versionId }: ExecutePlanOptions): void {
   const current = library.findItemById(item.id);
-  if (download === null || download.status === "deleted" || download.versionId !== versionId || current === null) {
-    throw new Error(`Download ${String(downloadId)} was removed during its import`);
+  const download = downloadId === null ? undefined : downloads.findDownload(downloadId);
+  if (
+    current === null ||
+    (download !== undefined && (download === null || download.status === "deleted" || download.versionId !== versionId))
+  ) {
+    throw new Error(
+      downloadId === null
+        ? `"${item.title}" was removed during its import`
+        : `Download ${String(downloadId)} was removed during its import`,
+    );
   }
   if (current.module !== item.module) {
     throw new Error(`"${item.title}" was moved to another library during the import. Import it again.`);
@@ -522,19 +511,22 @@ export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptio
     });
     plan.record?.(fileIds);
 
-    downloads.markImported(downloadId);
+    if (downloadId !== null) {
+      downloads.markImported(downloadId);
+    }
     const resolvedReplacements = resolveReplacementsForFiles(
       db,
       { itemId: item.id, files: plan.placements },
       versionId,
     );
     library.touchItem(item.id);
+    const downloadField = downloadId === null ? {} : { downloadId };
     downloads.createHistory({
       itemId: item.id,
       episodeId: episodeId ?? null,
       eventType: "import",
       data: {
-        downloadId,
+        ...downloadField,
         releaseTitle,
         mode: usedMode,
         requestedMode: mode,
@@ -550,7 +542,7 @@ export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptio
         itemId: item.id,
         episodeId: episodeId ?? null,
         eventType: "upgrade",
-        data: { downloadId, releaseTitle, mode: usedMode, replacedFileCount: replaced.length },
+        data: { ...downloadField, releaseTitle, mode: usedMode, replacedFileCount: replaced.length },
       });
     }
     return { createdMediaFiles: created, superseded: replaced, supersededEpisodes, resolvedReplacements };
@@ -558,7 +550,7 @@ export async function executePlan(plan: PlacementPlan, options: ExecutePlanOptio
   const { createdMediaFiles, superseded, supersededEpisodes, resolvedReplacements } = orPutBack(recycle, store);
 
   // The rows say now whose the files are.
-  if (plan.journal !== undefined) {
+  if (plan.journal !== undefined && owner !== null) {
     clearJournal(plan.journal, owner);
   }
 

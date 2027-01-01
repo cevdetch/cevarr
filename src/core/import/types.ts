@@ -37,3 +37,22 @@ export interface ImportResult {
   /** Source video files the import placed from (for post-import cleanup). */
   readonly sourceFiles: readonly string[];
 }
+
+/**
+ * Minimal filesystem interface used by the import executor. In production it
+ * wraps node:fs; in tests it can be backed by an in-memory filesystem so
+ * placement execution is testable without touching the real filesystem.
+ */
+export interface ImportFs {
+  readonly stat: (path: string) => {
+    readonly size: number;
+    readonly isDirectory: () => boolean;
+    readonly dev: number;
+  };
+  readonly copyFile: (sourcePath: string, destinationPath: string) => Promise<void>;
+  readonly link: (sourcePath: string, destinationPath: string) => void;
+  readonly rename: (oldPath: string, newPath: string) => void;
+  readonly unlink: (path: string) => void;
+  readonly rm: (path: string, options?: { readonly recursive?: boolean; readonly force?: boolean }) => void;
+  readonly mkdir: (path: string, options?: { readonly recursive?: boolean }) => void;
+}

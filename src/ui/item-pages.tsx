@@ -4,13 +4,14 @@ import { Elysia } from "elysia";
 import type { AnyElysia } from "elysia";
 import { AlreadyGrabbedError } from "../core/downloads/already-grabbed-error";
 import { isAlreadyGrabbed } from "../core/downloads/service";
+import { findUnusedEntryForImport, verifyImportSubpath } from "../core/downloads/unused-actions";
 import { ConfirmableImportError } from "../core/import/audio/confirmable-import-error";
 import { createMediaFilesRepository } from "../core/import/repository";
 import type { MediaFileRow } from "../core/import/types";
 import { betterFileOnDisk, BetterFilesError, leftOutSentence } from "../core/import/worse-files";
 import { indexerOf, releaseProtocol } from "../core/indexers/release-protocol";
 import type { Release } from "../core/indexers/types";
-import { holdsSeries, itemPath, libraryFor } from "../core/libraries";
+import { holdsSeries, itemPath, LIBRARY_MODULES, libraryFor, owningModule } from "../core/libraries";
 import type { LibraryModule } from "../core/libraries";
 import { removeItem } from "../core/library/removal";
 import type { ItemRow } from "../core/library/repository";
@@ -53,7 +54,7 @@ import { createSearchMemory } from "./search-memory";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { RememberedSearch, SearchMemory } from "./search-memory";
 import { errorPage, formValue, page } from "./routes/responses";
-import { timezoneOf } from "./layout";
+import { hasModulePage, timezoneOf } from "./layout";
 import type { Crumb } from "./layout";
 import { wantedReturn } from "./wanted-return";
 
@@ -1112,86 +1113,242 @@ function importQuestion(
   return null;
 }
 
-/** Imports a finished download by hand. */
+interface ImportPageContext {
+  readonly context: ItemPagesDeps;
+  readonly module: LibraryModule;
+  readonly basePath: string;
+  readonly trailOf: (item: ItemRow) => Crumb[];
+}
+
+function activeModulesFor(settings: ItemPagesDeps["settings"], module: LibraryModule): readonly LibraryModule[] {
+  return LIBRARY_MODULES.filter((entry) => entry === module || hasModulePage(settings, `/${owningModule(entry)}`));
+}
+
+function renderImportFormPage(
+  cfg: ImportPageContext,
+  item: ItemRow,
+  options: {
+    readonly error: string | null;
+    readonly status?: number;
+    readonly unusedEntry?: { readonly key: string; readonly name: string; readonly path: string } | null;
+  },
+): Response {
+  const body = libraryImportFormPage({
+    itemId: item.id,
+    itemTitle: item.title,
+    module: cfg.module,
+    downloads: cfg.context.downloads.listDownloads({ itemId: item.id, status: "completed" }),
+    unusedEntry: options.unusedEntry ?? null,
+    error: options.error,
+  });
+  return page(
+    { settings: cfg.context.settings },
+    body,
+    "Import",
+    cfg.basePath,
+    options.status ?? 200,
+    undefined,
+    cfg.trailOf(item),
+  );
+}
+
+async function runManualImport(
+  cfg: ImportPageContext,
+  item: ItemRow,
+  input: {
+    readonly releaseTitle: string;
+    readonly sourcePath: string;
+    readonly fields: readonly (readonly [string, string])[];
+    readonly answers: ImportAnswers;
+    readonly unusedEntry?: { readonly key: string; readonly name: string; readonly path: string } | null;
+    readonly execute: () => Promise<{ readonly leftOut: number }>;
+  },
+): Promise<Response> {
+  const { context, module, basePath, trailOf } = cfg;
+  try {
+    const { leftOut } = await input.execute();
+    return redirectWithFlash(itemPath(module, item.id), {
+      type: "success",
+      message: `Imported "${item.title}".${leftOutSentence(leftOut, input.sourcePath)}`,
+    });
+  } catch (error) {
+    const base = itemPath(module, item.id);
+    const question = importQuestion(error, input.answers, {
+      heading: `Manual import — ${item.title}`,
+      releaseTitle: input.releaseTitle,
+      action: `${base}/import`,
+      fields: input.fields,
+      backHref: base,
+      backLabel: `Back to ${libraryFor(module).noun}`,
+    });
+    if (question !== null) {
+      return page({ settings: context.settings }, question, "Import", basePath, 200, undefined, trailOf(item));
+    }
+    context.logger.error("import failed", { module, itemId: item.id, error: messageOf(error) });
+    return renderImportFormPage(cfg, item, {
+      error: `Import failed: ${messageOf(error)}`,
+      unusedEntry: input.unusedEntry ?? null,
+    });
+  }
+}
+
+async function handleUnusedImportPost(
+  cfg: ImportPageContext,
+  item: ItemRow,
+  input: {
+    readonly unusedKey: string;
+    readonly sourcePath: string;
+    readonly answers: ImportAnswers;
+    readonly request: Request;
+    readonly server?: { readonly timeout: (request: Request, seconds: number) => void } | null;
+  },
+): Promise<Response> {
+  const { context, module } = cfg;
+  const { entry } = await findUnusedEntryForImport(
+    {
+      db: context.db,
+      library: context.library,
+      downloads: context.downloads,
+      activeModules: activeModulesFor(context.settings, module),
+    },
+    input.unusedKey,
+  );
+  if (entry === null) {
+    return renderImportFormPage(cfg, item, {
+      error: "That unused download is no longer available to import.",
+      status: 404,
+    });
+  }
+  const verifiedPath = await verifyImportSubpath(entry, input.sourcePath);
+  if (verifiedPath === null) {
+    return renderImportFormPage(cfg, item, {
+      error: "The import path must stay inside the download folder without symbolic links.",
+      status: 400,
+      unusedEntry: { key: entry.key, name: entry.name, path: entry.path },
+    });
+  }
+  input.server?.timeout(input.request, 0);
+  return runManualImport(cfg, item, {
+    releaseTitle: entry.name,
+    sourcePath: verifiedPath,
+    fields: [
+      ["unusedKey", entry.key],
+      ["sourcePath", verifiedPath],
+    ],
+    answers: input.answers,
+    unusedEntry: { key: entry.key, name: entry.name, path: verifiedPath },
+    execute: async () => {
+      const result = await context.downloadsService.importPath({
+        itemId: item.id,
+        sourcePath: verifiedPath,
+        releaseTitle: entry.name,
+        replaceBetter: input.answers.replaceBetter,
+        askFirst: !input.answers.asked,
+        confirmed: input.answers.confirmed,
+      });
+      return result;
+    },
+  });
+}
+
+async function handleImportPost(
+  cfg: ImportPageContext,
+  item: ItemRow,
+  req: {
+    readonly request: Request;
+    readonly server?: { readonly timeout: (request: Request, seconds: number) => void } | null;
+  },
+): Promise<Response> {
+  const { context } = cfg;
+  const form = await req.request.formData();
+  const answers: ImportAnswers = {
+    asked: formValue(form, "asked") === "1",
+    replaceBetter: formValue(form, "replaceBetter") === "on",
+    confirmed: formValue(form, "confirmed") === "on",
+  };
+  const sourcePath = formValue(form, "sourcePath")?.trim() ?? "";
+  const unusedKey = formValue(form, "unusedKey")?.trim() ?? "";
+  if (unusedKey !== "") {
+    return handleUnusedImportPost(cfg, item, { unusedKey, sourcePath, answers, ...req });
+  }
+  const download = context.downloads.findDownload(Number(formValue(form, "downloadId") ?? ""));
+  if (download === null || download.itemId !== item.id) {
+    return renderImportFormPage(cfg, item, { error: "That download is no longer in the queue.", status: 404 });
+  }
+  if (sourcePath === "") {
+    return renderImportFormPage(cfg, item, { error: "Enter the path of the downloaded files.", status: 400 });
+  }
+  req.server?.timeout(req.request, 0);
+  return runManualImport(cfg, item, {
+    releaseTitle: download.releaseTitle,
+    sourcePath,
+    fields: [
+      ["downloadId", String(download.id)],
+      ["sourcePath", sourcePath],
+    ],
+    answers,
+    execute: async () => {
+      const result = await context.downloadsService.importDownload(download.id, {
+        sourcePath,
+        replaceBetter: answers.replaceBetter,
+        askFirst: !answers.asked,
+        confirmed: answers.confirmed,
+      });
+      return result;
+    },
+  });
+}
+
+/** Imports a finished download (or an unused download handed over from `/queue/unused`) by hand. */
 export function importPages(
   context: ItemPagesDeps,
   module: LibraryModule,
   { trail }: Pick<ItemPageOptions, "trail"> = {},
 ): AnyElysia {
-  const { settings, logger, downloads } = context;
   const { basePath } = libraryFor(module);
   const find = finder(context, module);
-  const trailOf = (item: ItemRow): Crumb[] => trail?.(item) ?? itemTrail(module, item);
-
-  function show(item: ItemRow, error: string | null, status = 200): Response {
-    const body = libraryImportFormPage({
-      itemId: item.id,
-      itemTitle: item.title,
-      module,
-      downloads: downloads.listDownloads({ itemId: item.id, status: "completed" }),
-      error,
-    });
-    return page({ settings }, body, "Import", basePath, status, undefined, trailOf(item));
-  }
+  const cfg: ImportPageContext = {
+    context,
+    module,
+    basePath,
+    trailOf: (item) => trail?.(item) ?? itemTrail(module, item),
+  };
 
   return new Elysia()
-    .get(`${basePath}/:id/import`, ({ params }): Response => {
-      const item = find(params.id);
-      return item === null ? itemNotFound(context, module) : show(item, null);
-    })
-    .post(`${basePath}/:id/import`, async ({ request, params, server }): Promise<Response> => {
-      const form = await request.formData();
+    .get(`${basePath}/:id/import`, async ({ params, request }): Promise<Response> => {
       const item = find(params.id);
       if (item === null) {
         return itemNotFound(context, module);
       }
-      const download = downloads.findDownload(Number(formValue(form, "downloadId") ?? ""));
-      const sourcePath = formValue(form, "sourcePath")?.trim() ?? "";
-      if (download === null || download.itemId !== item.id) {
-        return show(item, "That download is no longer in the queue.", 404);
+      const unusedKey = new URL(request.url).searchParams.get("unused")?.trim() ?? "";
+      if (unusedKey === "") {
+        return renderImportFormPage(cfg, item, { error: null });
       }
-      if (sourcePath === "") {
-        return show(item, "Enter the path of the downloaded files.", 400);
+      const { entry } = await findUnusedEntryForImport(
+        {
+          db: context.db,
+          library: context.library,
+          downloads: context.downloads,
+          activeModules: activeModulesFor(context.settings, module),
+        },
+        unusedKey,
+      );
+      return entry === null
+        ? renderImportFormPage(cfg, item, {
+            error: "That unused download is no longer available to import.",
+            status: 404,
+          })
+        : renderImportFormPage(cfg, item, {
+            error: null,
+            unusedEntry: { key: entry.key, name: entry.name, path: entry.path },
+          });
+    })
+    .post(`${basePath}/:id/import`, async ({ request, params, server }): Promise<Response> => {
+      const item = find(params.id);
+      if (item === null) {
+        return itemNotFound(context, module);
       }
-      const asked = formValue(form, "asked") === "1";
-      const replaceBetter = formValue(form, "replaceBetter") === "on";
-      const confirmed = formValue(form, "confirmed") === "on";
-      let leftOut = 0;
-      try {
-        // A copy can take longer than the server keeps a silent request open.
-        server?.timeout(request, 0);
-        ({ leftOut } = await context.downloadsService.importDownload(download.id, {
-          sourcePath,
-          replaceBetter,
-          askFirst: !asked,
-          confirmed,
-        }));
-      } catch (error) {
-        const base = itemPath(module, item.id);
-        const question = importQuestion(
-          error,
-          { replaceBetter, asked, confirmed },
-          {
-            heading: `Manual import — ${item.title}`,
-            releaseTitle: download.releaseTitle,
-            action: `${base}/import`,
-            fields: [
-              ["downloadId", String(download.id)],
-              ["sourcePath", sourcePath],
-            ],
-            backHref: base,
-            backLabel: `Back to ${libraryFor(module).noun}`,
-          },
-        );
-        if (question !== null) {
-          return page({ settings }, question, "Import", basePath, 200, undefined, trailOf(item));
-        }
-        logger.error("import failed", { module, itemId: item.id, error: messageOf(error) });
-        return show(item, `Import failed: ${messageOf(error)}`);
-      }
-      return redirectWithFlash(itemPath(module, item.id), {
-        type: "success",
-        message: `Imported "${item.title}".${leftOutSentence(leftOut, sourcePath)}`,
-      });
+      const response = await handleImportPost(cfg, item, { request, server });
+      return response;
     });
 }

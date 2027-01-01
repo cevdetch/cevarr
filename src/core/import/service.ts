@@ -3,9 +3,7 @@ import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../core-settings";
 import type { ItemRow, LibraryRepository } from "../library/repository";
 import { createVersionsRepository } from "../library/versions";
-import type { ParsedRelease } from "../releases/types";
 import { countedIn } from "../releases/numbered-episodes";
-import { parseRelease } from "../releases/parser";
 import type { DownloadRepository, DownloadRow } from "../downloads/types";
 import type { ImportMode } from "./types";
 import type { SettingsService } from "../settings";
@@ -13,8 +11,6 @@ import type { Logger } from "../logging";
 import { isLibraryModule, LIBRARY_MODULES, libraryFor } from "../libraries";
 import type { LibraryModule } from "../libraries";
 import type { PublishEvent } from "../modules";
-import { linkSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
-import { copyFile, readdir } from "node:fs/promises";
 import type { AlbumChoice, AlbumImporter } from "./audio/album";
 import { planWithBooks } from "./books/importer";
 import type { BookImporter } from "./books/importer";
@@ -24,20 +20,14 @@ import { readFileLanguages } from "./file-languages";
 import { openRecycle } from "../library/recycle";
 import { withoutSkippedEpisodes } from "../library/part-removal-history";
 import { finishReplacementSwap, splitReplacedWorse } from "../releases/replacement-requests";
-import { executePlan, isTemporaryFile } from "./executor";
+import { executePlan } from "./executor";
 import type { ImportFs } from "./executor";
+import { findTemporaryFiles, nodeFs, readVideoFiles, VIDEO_EXTENSIONS } from "./video-files";
 import { BetterFilesError, worsePlacements } from "./worse-files";
 import { besideKeptFiles, isPresent, replaceRule } from "./replaceable";
 import { createMediaFilesRepository } from "./repository";
 
-export interface ImportFileCandidate {
-  readonly path: string;
-  readonly name: string;
-  readonly size: number;
-  readonly parsed: ParsedRelease;
-  readonly season: number | null;
-  readonly episode: number | null;
-}
+export { isSampleOrExtra } from "./video-files";
 
 export interface ImportedFile {
   readonly mediaFileId: number;
@@ -58,6 +48,22 @@ export interface ImportResult {
   readonly sourceFiles: readonly string[];
   /** Files not taken because what is on disk is better. */
   readonly leftOut: number;
+}
+
+export interface PathImportResult extends Omit<ImportResult, "downloadId"> {
+  readonly downloadId: number | null;
+}
+
+export interface ImportPathOptions {
+  readonly itemId: number;
+  readonly sourcePath: string;
+  readonly releaseTitle: string;
+  readonly mode?: ImportMode | null;
+  readonly template?: string | null;
+  readonly choice?: AlbumChoice;
+  readonly replaceBetter?: boolean;
+  readonly askFirst?: boolean;
+  readonly confirmed?: boolean;
 }
 
 export interface ImportSettings {
@@ -83,6 +89,8 @@ export interface ImportPipeline {
       readonly confirmed?: boolean;
     },
   ) => Promise<ImportResult>;
+  /** Imports files from an existing download folder directly into a library item (without a queue download row). */
+  readonly importPath: (options: ImportPathOptions) => Promise<PathImportResult>;
   /**
    * Remove the unfinished files that imports cut off by a restart left in the
    * root folders. No import runs meanwhile, so none is still being written.
@@ -90,92 +98,6 @@ export interface ImportPipeline {
   readonly removeLeftovers: () => Promise<readonly string[]>;
   /** Reads and matches the files of albums; absent where music is not set up. */
   readonly albums?: AlbumImporter;
-}
-
-const VIDEO_EXTENSIONS = [".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts", ".mpg", ".mpeg"];
-
-const EXTRA_WORDS = new Set(["extras", "extra", "featurette", "featurettes", "trailer", "trailers"]);
-
-function isVideoFile(name: string, videoExtensions: readonly string[]): boolean {
-  const lower = name.toLowerCase();
-  return videoExtensions.some((extension) => lower.endsWith(extension));
-}
-
-function wordsOf(value: string): string[] {
-  return value
-    .toLowerCase()
-    .split(/[^a-z0-9]+/u)
-    .filter((word) => word !== "");
-}
-
-/**
- * Samples and extras are recognised by whole words that are not part of the
- * item's own title, so "Extraction" and "Trailer Park Boys" still import. A
- * file with episode coordinates is an episode whatever its title says.
- */
-export function isSampleOrExtra(name: string, parsed: ParsedRelease, itemTitle: string): boolean {
-  const titleWords = new Set(wordsOf(itemTitle));
-  const words = wordsOf(name);
-  if (words.includes("sample") && !titleWords.has("sample")) {
-    return true;
-  }
-  if (parsed.season !== null && parsed.episode !== null) {
-    return false;
-  }
-  return (
-    words.some((word) => EXTRA_WORDS.has(word) && !titleWords.has(word)) ||
-    words.join(" ").includes("behind the scenes")
-  );
-}
-
-function readDirectoryRecursively(directory: string): string[] {
-  try {
-    const rootStat = statSync(directory);
-    if (rootStat.isFile()) {
-      return [directory];
-    }
-  } catch {
-    return [];
-  }
-
-  const entries: string[] = [];
-  let items: string[];
-  try {
-    items = readdirSync(directory, { withFileTypes: true }).map((entry) => entry.name);
-  } catch {
-    return [];
-  }
-
-  for (const name of items) {
-    const fullPath = directory.endsWith("/") ? `${directory}${name}` : `${directory}/${name}`;
-    try {
-      const stat = statSync(fullPath);
-      if (stat.isDirectory()) {
-        const nested = readDirectoryRecursively(fullPath);
-        for (const nestedPath of nested) {
-          entries.push(nestedPath);
-        }
-      } else if (stat.isFile()) {
-        entries.push(fullPath);
-      }
-    } catch {
-      // Skip entries that cannot be stat'ed.
-    }
-  }
-
-  return entries;
-}
-
-function fileSize(path: string): number {
-  try {
-    return statSync(path).size ?? 0;
-  } catch {
-    return 0;
-  }
-}
-
-function fileName(filePath: string): string {
-  return filePath.slice(filePath.lastIndexOf("/") + 1);
 }
 
 function parseModule(module: string): LibraryModule {
@@ -192,33 +114,6 @@ function resolveImportSettings(settings: SettingsService, requestedMode?: Import
     template: importTemplate,
     videoExtensions: VIDEO_EXTENSIONS,
   };
-}
-
-function readVideoFiles(sourcePath: string, itemTitle: string): ImportFileCandidate[] {
-  const files = readDirectoryRecursively(sourcePath);
-  const candidates: ImportFileCandidate[] = [];
-
-  for (const filePath of files) {
-    const name = fileName(filePath);
-    if (!isVideoFile(name, VIDEO_EXTENSIONS)) {
-      continue;
-    }
-    const parsed = parseRelease(name);
-    if (isSampleOrExtra(name, parsed, itemTitle)) {
-      continue;
-    }
-
-    candidates.push({
-      path: filePath,
-      name,
-      size: fileSize(filePath),
-      parsed,
-      season: null,
-      episode: null,
-    });
-  }
-
-  return candidates;
 }
 
 interface ImportPipelineOptions {
@@ -241,43 +136,12 @@ interface ImportPipelineOptions {
   readonly removeDownloads?: (downloadIds: readonly number[], deleteFiles: boolean) => Promise<unknown>;
 }
 
-const nodeFs: ImportFs = {
-  stat: statSync,
-  copyFile,
-  link: linkSync,
-  rename: renameSync,
-  unlink: unlinkSync,
-  rm: rmSync,
-  mkdir: (path, options) => {
-    mkdirSync(path, options);
-  },
-};
-
-async function findTemporaryFiles(directory: string): Promise<string[]> {
-  let entries;
-  try {
-    entries = await readdir(directory, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  const found: string[] = [];
-  for (const entry of entries) {
-    const entryPath = `${directory.replace(/\/+$/u, "")}/${entry.name}`;
-    if (entry.isDirectory()) {
-      // eslint-disable-next-line eslint/no-await-in-loop -- one folder at a time keeps few handles open
-      found.push(...(await findTemporaryFiles(entryPath)));
-    } else if (entry.isFile() && isTemporaryFile(entry.name)) {
-      found.push(entryPath);
-    }
-  }
-  return found;
-}
-
 export function createImportPipeline(options: ImportPipelineOptions): ImportPipeline {
   const { db, downloads, library, settings, fs: providedFs, publish, logger, albums, books, removeDownloads } = options;
   const fs = providedFs ?? nodeFs;
 
   const importing = new Set<number>();
+  const importingPaths = new Set<string>();
   let lastTurn: Promise<unknown> = Promise.resolve();
 
   /**
@@ -297,7 +161,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
   function planVideos(input: {
     readonly item: ItemRow;
     readonly module: LibraryModule;
-    readonly download: DownloadRow;
+    readonly download: Pick<DownloadRow, "versionId" | "episodeId" | "releaseTitle">;
     readonly sourcePath: string;
     readonly rootFolder: string;
     readonly template: string | null;
@@ -357,7 +221,7 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
     context: {
       readonly item: ItemRow;
       readonly module: LibraryModule;
-      readonly download: DownloadRow;
+      readonly download: Pick<DownloadRow, "versionId" | "releaseTitle">;
       readonly askFirst: boolean;
     },
   ): Promise<{
@@ -384,24 +248,22 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
     return { plan: { ...plan, placements }, leftOut: worse.size, replacementOverrides: overridden };
   }
 
-  async function runImport(
-    downloadId: number,
+  async function runImportTarget(
+    target: {
+      readonly downloadId: number | null;
+      readonly itemId: number;
+      readonly versionId: number | null;
+      readonly episodeId: number | null;
+      readonly releaseTitle: string;
+      readonly replaceBetter: boolean;
+    },
     input: Parameters<ImportPipeline["importDownload"]>[1],
-  ): Promise<ImportResult> {
-    const download = downloads.findDownload(downloadId);
-    if (download === null) {
-      throw new Error(`Download ${downloadId} not found`);
-    }
-
-    if (download.status === "imported") {
-      throw new Error(`Download ${downloadId} is already imported`);
-    }
-
+  ): Promise<PathImportResult> {
+    const { downloadId, itemId, versionId, episodeId, releaseTitle } = target;
     const importSettings = resolveImportSettings(settings, input.mode);
-    const itemId = download.itemId ?? null;
-    const item = itemId === null ? null : library.findItemById(itemId);
+    const item = library.findItemById(itemId);
     if (item === null) {
-      throw new Error(`Download ${downloadId} references unknown item ${itemId}`);
+      throw new Error(`Item ${String(itemId)} not found`);
     }
 
     const module = parseModule(item.module);
@@ -424,20 +286,20 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
         sourcePath: input.sourcePath,
         rootFolder,
         mode: importSettings.mode,
-        releaseTitle: download.releaseTitle,
+        releaseTitle,
         confirmed: input.confirmed === true,
       });
     } else {
       planned = planVideos({
         item,
         module,
-        download,
+        download: { versionId, episodeId, releaseTitle },
         sourcePath: input.sourcePath,
         rootFolder,
         template,
         mode: importSettings.mode,
       });
-      if (libraryFor(module).wantedAs === "episodes") {
+      if (downloadId !== null && libraryFor(module).wantedAs === "episodes") {
         planned = withoutSkippedEpisodes({ db, library, downloadId, itemId: item.id, planned });
         if (planned.placements.length === 0) {
           downloads.updateDownload(downloadId, { status: "imported" });
@@ -457,13 +319,18 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       plan: taken,
       leftOut,
       replacementOverrides,
-    } = input.replaceBetter === true || download.replaceBetter
+    } = input.replaceBetter === true || target.replaceBetter
       ? { plan: planned, leftOut: 0, replacementOverrides: undefined }
-      : await keepBetter(planned, { item, module, download, askFirst: input.askFirst === true });
+      : await keepBetter(planned, {
+          item,
+          module,
+          download: { versionId, releaseTitle },
+          askFirst: input.askFirst === true,
+        });
     const mediaFiles = createMediaFilesRepository(db);
     const rule = replaceRule({
       itemId: item.id,
-      versionId: download.versionId,
+      versionId,
       module,
       library,
       mediaFiles,
@@ -480,9 +347,9 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       module,
       mode: importSettings.mode,
       downloadId,
-      versionId: download.versionId,
-      releaseTitle: download.releaseTitle,
-      episodeId: download.episodeId ?? null,
+      versionId,
+      releaseTitle,
+      episodeId,
       settings: { template },
       leftOut,
       sourcePath: input.sourcePath,
@@ -524,6 +391,34 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
     return { ...importResult, leftOut };
   }
 
+  async function runImport(
+    downloadId: number,
+    input: Parameters<ImportPipeline["importDownload"]>[1],
+  ): Promise<ImportResult> {
+    const download = downloads.findDownload(downloadId);
+    if (download === null) {
+      throw new Error(`Download ${downloadId} not found`);
+    }
+    if (download.status === "imported") {
+      throw new Error(`Download ${downloadId} is already imported`);
+    }
+    if (download.itemId === null) {
+      throw new Error(`Download ${downloadId} references unknown item null`);
+    }
+    const result = await runImportTarget(
+      {
+        downloadId,
+        itemId: download.itemId,
+        versionId: download.versionId,
+        episodeId: download.episodeId ?? null,
+        releaseTitle: download.releaseTitle,
+        replaceBetter: download.replaceBetter,
+      },
+      input,
+    );
+    return { ...result, downloadId };
+  }
+
   async function importDownload(
     downloadId: number,
     input: Parameters<ImportPipeline["importDownload"]>[1],
@@ -537,6 +432,31 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
       return await runImport(downloadId, input);
     } finally {
       importing.delete(downloadId);
+      endTurn();
+    }
+  }
+
+  async function importPath(input: ImportPathOptions): Promise<PathImportResult> {
+    const lockKey = `${String(input.itemId)}:${input.sourcePath}`;
+    if (importingPaths.has(lockKey)) {
+      throw new Error("This download is already being imported");
+    }
+    importingPaths.add(lockKey);
+    const endTurn = await takeTurn();
+    try {
+      return await runImportTarget(
+        {
+          downloadId: null,
+          itemId: input.itemId,
+          versionId: null,
+          episodeId: null,
+          releaseTitle: input.releaseTitle,
+          replaceBetter: false,
+        },
+        input,
+      );
+    } finally {
+      importingPaths.delete(lockKey);
       endTurn();
     }
   }
@@ -569,5 +489,5 @@ export function createImportPipeline(options: ImportPipelineOptions): ImportPipe
     return removed;
   }
 
-  return { importDownload, removeLeftovers, ...(albums === undefined ? {} : { albums }) };
+  return { importDownload, importPath, removeLeftovers, ...(albums === undefined ? {} : { albums }) };
 }
