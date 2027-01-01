@@ -80,6 +80,25 @@ function sourceTable({ source, item }: SourceCard, settings: SettingsService, re
       );
 }
 
+function removeForm({ id, name, settings: keys }: IndexerSource, settings: SettingsService): string {
+  const connected = (settings.get(keys.url) ?? "") !== "" || settings.mask(keys.key) !== undefined;
+  return connected
+    ? asString(
+        <form
+          method="post"
+          action={`/settings/indexers/sources/${id}/remove`}
+          class="form__actions mt-4"
+          data-confirm={`Remove ${name}?`}
+          data-confirm-detail="Its address, API key and the indexers synced from it are deleted."
+        >
+          <button type="submit" class="button button--danger">
+            {`Remove ${name}`}
+          </button>
+        </form>,
+      )
+    : "";
+}
+
 /** The connection to a source and the indexers that came from it. */
 function sourceSettings(card: SourceCard, settings: SettingsService, registry: IndexerRegistry): string {
   const { source, item, placeholder, keyPlace } = card;
@@ -132,6 +151,7 @@ function sourceSettings(card: SourceCard, settings: SettingsService, registry: I
         </div>
       </form>
       {sourceTable(card, settings, registry)}
+      {removeForm(source, settings)}
     </article>,
   );
 }
@@ -166,6 +186,22 @@ export function saveSource(card: SourceCard, settings: SettingsService, form: Co
       ? { type: "success", message: `${card.source.name} settings saved.` }
       : { type: "error", message: error },
   );
+}
+
+/** Forgets the connection too, or the daily sync would add the indexers again. */
+export function removeSource(card: SourceCard, settings: SettingsService, registry: IndexerRegistry): Response {
+  const { source } = card;
+  const rows = sourceRows(source, registry.list(), settings);
+  for (const row of rows) {
+    registry.remove(row.id);
+  }
+  settings.set(source.settings.url, "");
+  settings.set(source.settings.key, "");
+  const noun = rows.length === 1 ? "indexer" : "indexers";
+  return redirectWithFlash(SECTION, {
+    type: "success",
+    message: `${source.name} removed, with ${String(rows.length)} ${noun}.`,
+  });
 }
 
 export async function syncSource(card: SourceCard, deps: SourceSyncDeps, form: ConnectionForm): Promise<Response> {
