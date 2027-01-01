@@ -22,3 +22,24 @@ export function infoHashFromLink(link: string): string | null {
 export function looksLikeInfoHash(value: string): boolean {
   return /^[a-f0-9]{40}$/iu.test(value) || /^[a-z2-7]{32}$/iu.test(value);
 }
+
+/** Normalized hex hash when the value is a torrent hash or magnet link; empty string otherwise. */
+export function torrentHash(value: string | null | undefined): string {
+  if (value === null || value === undefined || value === "") {
+    return "";
+  }
+  const match = /(?:^|[?&])xt=urn:btih:(?<hash>[^&#]+)/iu.exec(value);
+  if (match?.groups?.hash !== undefined) {
+    return looksLikeInfoHash(match.groups.hash) ? normalizeInfoHash(match.groups.hash) : "";
+  }
+  return looksLikeInfoHash(value) ? normalizeInfoHash(value) : "";
+}
+
+/** Normalized torrent hash announced by an indexer release, or null. */
+export function releaseInfoHash(release: {
+  readonly infohash?: string | null;
+  readonly link?: string | null;
+}): string | null {
+  const resolved = torrentHash(release.infohash) || torrentHash(release.link);
+  return resolved === "" ? null : resolved;
+}

@@ -12,7 +12,7 @@ import {
   createSettingsService,
   runMigrations,
 } from "../../src/core";
-import { listRecycled, RECYCLE_JOB } from "../../src/core/library/recycle";
+import { listRecycled, openRecycle, RECYCLE_JOB } from "../../src/core/library/recycle";
 import { removeItem } from "../../src/core/library/removal";
 import type { RemovedItem } from "../../src/core/library/removal";
 import { restoreRecycled } from "../../src/core/library/restore-recycled";
@@ -476,5 +476,21 @@ describe("the recycle folder", () => {
     rmSync(path.join(app.root, FOLDER), { recursive: true });
 
     expect(() => app.putBack()).toThrow("no longer in the recycle folder");
+  });
+
+  test("refuses to overwrite a file created at a taken path during batch putBack", async () => {
+    const app = boot();
+    await app.take(WEB);
+    const [file] = createMediaFilesRepository(app.db).findMediaFilesByItem(app.itemId);
+    const filePath = file?.path ?? "";
+    const batch = openRecycle(app.deps, { module: "movies", itemId: app.itemId, title: "Film", reason: "deleted" });
+    expect(batch?.take(filePath)).toBe(true);
+    // An external file takes the original path before putBack runs.
+    writeFileSync(filePath, "external-replacement");
+
+    batch?.putBack();
+
+    expect(readFileSync(filePath, "utf8")).toBe("external-replacement");
+    expect(listRecycled(app.db)).toHaveLength(1);
   });
 });

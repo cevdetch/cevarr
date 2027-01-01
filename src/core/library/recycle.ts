@@ -44,6 +44,8 @@ export interface RecycleBatch {
   readonly take: (file: string) => boolean;
   /** Keeps a file there that is about to be written over. */
   readonly keep: (file: string) => void;
+  /** Drops a taken file from the batch and removes its recycled copy. */
+  readonly discard: (file: string) => void;
   /** Notes the removed rows, so that they come back with the files. */
   readonly note: (removed: readonly RemovedRows[]) => void;
   /** Every file back to where it was. */
@@ -129,6 +131,8 @@ function makeFolder(recycleFolder: string, folder: string): void {
 interface Taken {
   readonly from: string;
   readonly to: string;
+  readonly rowId: number;
+  readonly moved: boolean;
 }
 
 /** A second name for the file, so that its own is never without one; else the file itself is moved. */
@@ -141,7 +145,14 @@ function linkOrRename(from: string, to: string): void {
 }
 
 /** Gives a file its own name again; false when it stays where it is. */
-function returned({ from, to }: Taken, logger: Logger | undefined): boolean {
+function returned({ from, to, moved }: Taken, logger: Logger | undefined): boolean {
+  if (moved && lstatSync(from, { throwIfNoEntry: false }) !== undefined) {
+    logger?.error("file left in the recycle folder because another file is at its path", {
+      path: from,
+      recycledPath: to,
+    });
+    return false;
+  }
   try {
     mkdirSync(path.dirname(from), { recursive: true });
     renameSync(to, from);
@@ -152,6 +163,93 @@ function returned({ from, to }: Taken, logger: Logger | undefined): boolean {
     logger?.error("file left in the recycle folder", { path: from, recycledPath: to, error });
     return false;
   }
+}
+
+interface BatchState {
+  readonly db: Database;
+  readonly logger: Logger | undefined;
+  readonly id: number;
+  readonly name: string;
+  readonly roots: readonly string[];
+  readonly taken: Taken[];
+  readonly discarded: Taken[];
+}
+
+function bringIntoBatch(state: BatchState, file: string, mode: "take" | "keep"): boolean {
+  const found = lstatSync(file, { throwIfNoEntry: false });
+  if (found === undefined) {
+    return false;
+  }
+  if (found.isDirectory()) {
+    throw new RecycleError(`${file} is a folder, not a file.`);
+  }
+  const root = rootOf(state.roots, file);
+  const recycleFolder = path.join(root, RECYCLE_FOLDER);
+  const to = path.join(recycleFolder, state.name, path.relative(root, file));
+  // The row goes first: a file moved without one could not be found again.
+  const rowId = Number(
+    state.db
+      .query("INSERT INTO recycled_files (recycled_id, path, recycled_path, size) VALUES (?, ?, ?, ?)")
+      .run(state.id, file, to, found.size).lastInsertRowid,
+  );
+  const move = mode === "take" ? renameSync : linkOrRename;
+  try {
+    makeFolder(recycleFolder, path.dirname(to));
+    move(file, to);
+  } catch (error) {
+    state.db.query("DELETE FROM recycled_files WHERE id = ?").run(rowId);
+    tidyBatch([to], state.name);
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new RecycleError(`${file} could not be moved to the recycle folder: ${reason}.`, { cause: error });
+  }
+  state.taken.push({ from: file, to, rowId, moved: mode === "take" });
+  return true;
+}
+
+function discardFromBatch(state: BatchState, file: string): void {
+  const removed: Taken[] = [];
+  for (let index = state.taken.length - 1; index >= 0; index -= 1) {
+    const entry = state.taken[index];
+    if (entry?.from === file) {
+      state.taken.splice(index, 1);
+      removed.push(entry);
+    }
+  }
+  if (removed.length === 0) {
+    return;
+  }
+  for (const entry of removed) {
+    state.discarded.push(entry);
+    state.db.query("DELETE FROM recycled_files WHERE id = ?").run(entry.rowId);
+    rmSync(entry.to, { force: true });
+  }
+  tidyBatch(
+    removed.map(({ to }) => to),
+    state.name,
+  );
+}
+
+function putBackBatch(state: BatchState): void {
+  for (const entry of state.discarded) {
+    state.db.query("DELETE FROM recycled_files WHERE id = ?").run(entry.rowId);
+    rmSync(entry.to, { force: true });
+  }
+  const stuck: Taken[] = [];
+  for (const file of state.taken.toReversed()) {
+    if (returned(file, state.logger)) {
+      state.db.query("DELETE FROM recycled_files WHERE id = ?").run(file.rowId);
+    } else {
+      stuck.push(file);
+    }
+  }
+  const paths = [...state.taken, ...state.discarded].map(({ to }) => to);
+  state.taken.splice(0, state.taken.length, ...stuck.toReversed());
+  state.discarded.length = 0;
+  // One that did not go back stays listed, so that it can be tried again.
+  if (stuck.length === 0) {
+    state.db.query("DELETE FROM recycled WHERE id = ?").run(state.id);
+  }
+  tidyBatch(paths, state.name);
 }
 
 /** Starts a batch; null while the recycle folder is turned off. */
@@ -167,63 +265,25 @@ export function openRecycle(deps: RecycleDeps, subject: RecycleSubject): Recycle
       .query("INSERT INTO recycled (module, item_id, title, reason, folder, created_at) VALUES (?, ?, ?, ?, ?, ?)")
       .run(subject.module, subject.itemId, subject.title, subject.reason, name, now).lastInsertRowid,
   );
-  const roots = rootPaths(db);
-  const taken: Taken[] = [];
-
-  function bring(file: string, move: (from: string, to: string) => void): boolean {
-    const found = lstatSync(file, { throwIfNoEntry: false });
-    if (found === undefined) {
-      return false;
-    }
-    if (found.isDirectory()) {
-      throw new RecycleError(`${file} is a folder, not a file.`);
-    }
-    const root = rootOf(roots, file);
-    const recycleFolder = path.join(root, RECYCLE_FOLDER);
-    const to = path.join(recycleFolder, name, path.relative(root, file));
-    // The row goes first: a file moved without one could not be found again.
-    const row = db
-      .query("INSERT INTO recycled_files (recycled_id, path, recycled_path, size) VALUES (?, ?, ?, ?)")
-      .run(id, file, to, found.size).lastInsertRowid;
-    try {
-      makeFolder(recycleFolder, path.dirname(to));
-      move(file, to);
-    } catch (error) {
-      db.query("DELETE FROM recycled_files WHERE id = ?").run(row);
-      tidyBatch([to], name);
-      const reason = error instanceof Error ? error.message : String(error);
-      throw new RecycleError(`${file} could not be moved to the recycle folder: ${reason}.`, { cause: error });
-    }
-    taken.push({ from: file, to });
-    return true;
-  }
-
-  const drop = (): void => {
-    db.query("DELETE FROM recycled WHERE id = ?").run(id);
-  };
+  const state: BatchState = { db, logger, id, name, roots: rootPaths(db), taken: [], discarded: [] };
 
   return {
-    take: (file) => bring(file, renameSync),
+    take: (file) => bringIntoBatch(state, file, "take"),
     keep: (file) => {
-      bring(file, linkOrRename);
+      bringIntoBatch(state, file, "keep");
+    },
+    discard: (file) => {
+      discardFromBatch(state, file);
     },
     note: (removed) => {
       db.query("UPDATE recycled SET removed_rows = ? WHERE id = ?").run(packRows(removed), id);
     },
     putBack: () => {
-      const stuck = taken.toReversed().filter((file) => !returned(file, logger));
-      // One that did not go back stays listed, so that it can be tried again.
-      if (stuck.length === 0) {
-        drop();
-      }
-      tidyBatch(
-        taken.map(({ to }) => to),
-        name,
-      );
+      putBackBatch(state);
     },
     finish: () => {
-      if (taken.length === 0) {
-        drop();
+      if (state.taken.length === 0) {
+        db.query("DELETE FROM recycled WHERE id = ?").run(id);
         return null;
       }
       return id;

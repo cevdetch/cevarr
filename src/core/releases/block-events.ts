@@ -1,6 +1,7 @@
 import type { DownloadRepository, LibraryRepository } from "../index";
 
 export const BLOCKED_ON_REMOVAL = "Blocked when removed from the queue";
+export const BLOCKED_ON_REPLACE = "Blocked when asking for another release";
 
 export interface BlockEvent {
   readonly itemId: number | null;

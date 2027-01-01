@@ -7,6 +7,7 @@ import { isLibraryModule, libraryFor } from "../libraries";
 import type { LibraryModule } from "../libraries";
 import type { PublishEvent } from "../modules";
 import { recordBlockEvent } from "../releases/block-events";
+import { createReplacementRequestsRepository } from "../releases/replacement-requests";
 import { createReleasesRepository } from "../releases/repository";
 import { isConstraintError, removedValues, removeRows, restoreRows, unpackRows } from "../removed-rows";
 import type { RemovedRows } from "../removed-rows";
@@ -204,6 +205,47 @@ function swapFor(deps: RecycleDeps, { batch, module }: Waiting, holders: readonl
   );
 }
 
+function undoReplacementState(
+  db: Database,
+  itemId: number,
+  parsed: NonNullable<ReturnType<typeof parseFilesDeletedData>>,
+): void {
+  const library = createLibraryRepository(db);
+  const releases = createReleasesRepository(db);
+  const downloads = createDownloadRepository(db);
+  for (const created of parsed.createdBlocks) {
+    // IDs can be reused by SQLite, so title and timestamp must match as well.
+    const entry = db
+      .query<{ release_title: string; reason: string; item_id: number | null }, [number, number, string, string]>(
+        `SELECT release_title, reason, item_id FROM blocklist
+         WHERE id = ? AND item_id = ? AND release_title = ? AND created_at = ?`,
+      )
+      .get(created.id, itemId, created.releaseTitle, created.createdAt);
+    if (entry !== null && releases.removeFromBlocklist(created.id)) {
+      recordBlockEvent({ downloads, library }, "release_unblocked", {
+        itemId: entry.item_id,
+        episodeId: null,
+        releaseTitle: entry.release_title,
+        reason: entry.reason,
+      });
+    }
+  }
+  const replacements = createReplacementRequestsRepository(db);
+  const open = replacements.listForItem(itemId);
+  for (const created of parsed.createdRequests) {
+    const match = open.find(
+      (row) =>
+        row.id === created.id &&
+        row.episodeId === created.episodeId &&
+        row.versionId === created.versionId &&
+        row.createdAt === created.createdAt,
+    );
+    if (match !== undefined) {
+      replacements.remove(match.id);
+    }
+  }
+}
+
 function restorePriorMonitoring(db: Database, recycledId: number, itemId: number): void {
   const parsed = db
     .query<{ data: string }, [number]>(
@@ -241,6 +283,7 @@ function restorePriorMonitoring(db: Database, recycledId: number, itemId: number
       versions.update(version.id, { monitor });
     }
   }
+  undoReplacementState(db, itemId, parsed);
 }
 
 /**

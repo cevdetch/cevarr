@@ -88,7 +88,7 @@ interface ChosenRelease {
 }
 
 /** What only the search itself says about a release; a grab form is not believed on it. */
-type ReleaseSize = Pick<Release, "size" | "category" | "categories">;
+type ReleaseSize = Pick<Release, "size" | "category" | "categories" | "infohash">;
 
 /**
  * The size and categories of the release the form names, from the remembered
@@ -107,8 +107,8 @@ function rememberedSize(
   if (known === undefined) {
     return null;
   }
-  const { size, category, categories } = known;
-  return { size, category, ...(categories === undefined ? {} : { categories }) };
+  const { size, category, categories, infohash } = known;
+  return { size, category, infohash, ...(categories === undefined ? {} : { categories }) };
 }
 
 interface ItemPageOptions {
