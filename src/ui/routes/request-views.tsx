@@ -205,8 +205,26 @@ function withdrawForm({ id, title, state }: MemberRequest): string {
   );
 }
 
-function requestRow(request: MemberRequest, timezone: string): string {
+function reportLink({ id, title }: MemberRequest): string {
+  return asString(
+    <a
+      class="button button--small"
+      href={`/requests/report?request=${String(id)}`}
+      aria-label={`Report a problem with ${escapeHtml(title)}`}
+    >
+      Report a problem
+    </a>,
+  );
+}
+
+function requestRow(request: MemberRequest, timezone: string, reportableIds: ReadonlySet<number>): string {
   const { library, state, refusal, createdAt } = request;
+  let action = "";
+  if (WITHDRAWABLE.has(state)) {
+    action = withdrawForm(request);
+  } else if (reportableIds.has(request.id)) {
+    action = reportLink(request);
+  }
   return asString(
     <tr>
       {titleCell(library, request)}
@@ -216,12 +234,16 @@ function requestRow(request: MemberRequest, timezone: string): string {
         {state === "refused" && refusal !== "" ? <span class="table__sub">{escapeHtml(refusal)}</span> : undefined}
       </td>
       <td>{escapeHtml(formatDate(createdAt, timezone))}</td>
-      <td class="table__actions">{WITHDRAWABLE.has(state) ? withdrawForm(request) : ""}</td>
+      <td class="table__actions">{action}</td>
     </tr>,
   );
 }
 
-export function requestsCard(requests: readonly MemberRequest[], timezone: string): string {
+export function requestsCard(
+  requests: readonly MemberRequest[],
+  timezone: string,
+  reportableIds: ReadonlySet<number> = new Set(),
+): string {
   return asString(
     <article class="card">
       <div class="section-head">
@@ -243,7 +265,7 @@ export function requestsCard(requests: readonly MemberRequest[], timezone: strin
                 </th>
               </tr>
             </thead>
-            <tbody>{requests.map((request) => requestRow(request, timezone)).join("")}</tbody>
+            <tbody>{requests.map((request) => requestRow(request, timezone, reportableIds)).join("")}</tbody>
           </table>
         </div>
       )}

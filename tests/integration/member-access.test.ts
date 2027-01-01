@@ -24,6 +24,7 @@ const OPEN_TO_MEMBERS = [
   "GET /music/covers/:groupId",
   "GET /posters/:size/:file",
   "GET /requests",
+  "GET /requests/report",
   "GET /requests/search",
   "GET /setup",
   "GET /sw.js",
@@ -37,6 +38,7 @@ const OPEN_TO_MEMBERS = [
   "POST /login",
   "POST /logout",
   "POST /requests",
+  "POST /requests/report",
   "POST /requests/withdraw",
   "POST /setup",
 ];
