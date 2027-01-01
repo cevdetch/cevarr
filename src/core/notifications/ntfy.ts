@@ -4,6 +4,7 @@ import type { NotificationAdapter, NotificationEvent } from "./types";
 /** ntfy shows these as emoji. */
 const TAGS: Readonly<Record<NotificationEvent, string>> = {
   request: "raising_hand",
+  report: "wrench",
   import: "white_check_mark",
   failure: "x",
   health: "warning",

@@ -1,14 +1,17 @@
 import type { Database } from "bun:sqlite";
 import type { EventBus } from "../events";
 import type { Logger } from "../logging";
+import { MAX_REPORT_ANSWER_LENGTH, sanitizeReportText } from "../requests/reports";
+import type { AdminProblemReport } from "../requests/reports";
 import type { Requests } from "../requests/requests";
 import type { SettingsService } from "../settings";
 import { notifyMemberPush } from "../web-push/service";
 import type { WebPushTransportOptions } from "../web-push/service";
-import { dated } from "./messages";
+import { dated, reportTarget } from "./messages";
 import type { Notifier, Recipient } from "./notifier";
 import { ntfy } from "./ntfy";
 import { channelValues } from "./settings";
+import type { Notification } from "./types";
 
 /** Members choose a topic only: the server is the one the admin entered, so no message goes to another host. */
 
@@ -49,34 +52,64 @@ export function memberRecipient(db: Readonly<Database>, settings: SettingsServic
   };
 }
 
-/** Tells a member on ntfy (if configured) and Web Push (if enabled) when a request is refused. */
-export function notifyMemberRequestRefused(
-  options: {
-    readonly db: Database;
-    readonly settings: SettingsService;
-    readonly logger: Logger;
-    readonly notifier?: Pick<Notifier, "tellOne">;
-    readonly webPush?: WebPushTransportOptions;
-  },
-  request: { readonly userId: string; readonly title: string; readonly year: number | null },
-  reason: string,
+export interface MemberNotifyOptions {
+  readonly db: Database;
+  readonly settings: SettingsService;
+  readonly logger: Logger;
+  readonly notifier?: Pick<Notifier, "tellOne"> | undefined;
+  readonly webPush?: WebPushTransportOptions | undefined;
+}
+
+function tellMember(
+  options: MemberNotifyOptions,
+  target: { readonly userId: string; readonly message: Notification; readonly several: string },
 ): void {
   const { db, settings, logger, notifier, webPush } = options;
-  const message = {
-    event: "request",
-    title: `${dated(request.title, request.year)} was refused`,
-    message: reason === "" ? "Check your requests list." : reason,
-  } as const;
+  const { userId, message, several } = target;
   if (notifier !== undefined) {
-    const recipient = memberRecipient(db, settings, request.userId);
+    const recipient = memberRecipient(db, settings, userId);
     if (recipient.values() !== null) {
-      notifier.tellOne(recipient, message, "requests were refused");
+      notifier.tellOne(recipient, message, several);
     }
   }
-  notifyMemberPush({ db, settings, logger, webPush }, request.userId, {
+  notifyMemberPush({ db, settings, logger, webPush }, userId, {
     title: message.title,
     body: message.message,
     url: "/requests",
+  });
+}
+
+/** Tells a member on ntfy (if configured) and Web Push (if enabled) when a request is refused. */
+export function notifyMemberRequestRefused(
+  options: MemberNotifyOptions,
+  request: { readonly userId: string; readonly title: string; readonly year: number | null },
+  reason: string,
+): void {
+  tellMember(options, {
+    userId: request.userId,
+    message: {
+      event: "request",
+      title: `${dated(request.title, request.year)} was refused`,
+      message: reason === "" ? "Check your requests list." : reason,
+    },
+    several: "requests were refused",
+  });
+}
+
+/** Tells a member on ntfy (if configured) and Web Push (if enabled) when a problem report is closed. */
+export function notifyMemberReportClosed(
+  options: MemberNotifyOptions,
+  report: Pick<AdminProblemReport, "userId" | "title" | "year" | "seasonNumber" | "episodeNumber" | "answer">,
+): void {
+  const answer = sanitizeReportText(report.answer, MAX_REPORT_ANSWER_LENGTH);
+  tellMember(options, {
+    userId: report.userId,
+    message: {
+      event: "report",
+      title: `Report closed: ${reportTarget(report)}`,
+      message: answer === "" ? "Check your requests list." : answer,
+    },
+    several: "problem reports were closed",
   });
 }
 
@@ -96,20 +129,18 @@ export function connectMemberNotifications(options: {
     handler: ({ itemId }) => {
       try {
         for (const { userId, title, year } of requests.arrived(itemId)) {
-          const recipient = memberRecipient(db, settings, userId);
-          const message = {
-            event: "import",
-            title: `${dated(title, year)} is ready`,
-            message: "You asked for it.",
-          } as const;
-          if (recipient.values() !== null) {
-            notifier.tellOne(recipient, message, "titles are ready");
-          }
-          notifyMemberPush({ db, settings, logger, webPush }, userId, {
-            title: message.title,
-            body: message.message,
-            url: "/requests",
-          });
+          tellMember(
+            { db, settings, logger, notifier, webPush },
+            {
+              userId,
+              message: {
+                event: "import",
+                title: `${dated(title, year)} is ready`,
+                message: "You asked for it.",
+              },
+              several: "titles are ready",
+            },
+          );
         }
       } catch (error) {
         logger.error("telling a member failed", { itemId, error });

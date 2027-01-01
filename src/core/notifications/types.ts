@@ -1,8 +1,9 @@
-export type NotificationEvent = "request" | "import" | "failure" | "health";
+export type NotificationEvent = "request" | "report" | "import" | "failure" | "health";
 
 /** What a message can be about, in the order the settings show it. */
 export const NOTIFICATION_EVENTS: readonly { readonly id: NotificationEvent; readonly label: string }[] = [
   { id: "request", label: "A member asks for a title" },
+  { id: "report", label: "A member reports a problem with a title" },
   { id: "import", label: "A title is imported" },
   { id: "failure", label: "A download fails for good, or its import needs you" },
   { id: "health", label: "A download client, an indexer or a folder is out of reach" },

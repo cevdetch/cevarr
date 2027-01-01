@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { SilentClient } from "../../src/core/downloads/client-health";
 import { createVersionsRepository } from "../../src/core/library/versions";
+import { eventsKey } from "../../src/core/notifications/settings";
 import { healthJob } from "../../src/core/notifications/health";
 import type { Notification } from "../../src/core/notifications/types";
 import type { ModuleContext } from "../../src/core/modules";
@@ -110,6 +111,100 @@ describe("a request", () => {
     await Bun.sleep(40);
 
     expect(receiver.received).toHaveLength(1);
+  });
+});
+
+describe("a problem report", () => {
+  test("notifies the admin with scope, reason and sanitized note, and gathers multiple reports", async () => {
+    const app = await bootLibraryApp();
+    const receiver = receive(app);
+    app.publish("problem.reported", {
+      library: "tv",
+      title: "Alien Show",
+      year: 2025,
+      seasonNumber: 1,
+      episodeNumber: 2,
+      reason: "audio",
+      note: "Line one\nLine two\twith control\u0007",
+      member: "sam",
+    });
+
+    expect(await firstBody(receiver)).toEqual({
+      event: "report",
+      title: "sam reported a problem with Alien Show (2025) (S01E02)",
+      message: "TV. Wrong audio language.\nLine one Line two with control",
+    });
+
+    // Specials and whole-season scopes format cleanly without trailing blank lines when note is empty.
+    receiver.received.length = 0;
+    app.publish("problem.reported", {
+      library: "tv",
+      title: "Alien Show",
+      year: null,
+      seasonNumber: 0,
+      episodeNumber: null,
+      reason: "subtitles",
+      note: "",
+      member: "sam",
+    });
+    app.publish("problem.reported", {
+      library: "movies",
+      title: "Alien Two",
+      year: 1979,
+      seasonNumber: null,
+      episodeNumber: null,
+      reason: "quality",
+      note: "",
+      member: "kim",
+    });
+    const [batched] = await receiver.arrived(1);
+    expect(batched?.body).toEqual({
+      event: "report",
+      title: "2 problem reports",
+      message: "sam reported a problem with Alien Show (Specials)\nkim reported a problem with Alien Two (1979)",
+    });
+  });
+
+  test("respects the separate report event toggle independently from request notifications", async () => {
+    const app = await bootLibraryApp();
+    const receiver = receive(app);
+    // Mute requests, keep reports -> report still arrives.
+    app.settings.set(eventsKey("webhook"), "report");
+    app.publish("request.made", { library: "movies", title: "Film", year: 2020, member: "sam", approved: true });
+    app.publish("problem.reported", {
+      library: "movies",
+      title: "Film",
+      year: 2020,
+      seasonNumber: null,
+      episodeNumber: null,
+      reason: "wrong_title",
+      note: "Different movie",
+      member: "sam",
+    });
+    const [only] = await receiver.arrived(1);
+    await Bun.sleep(40);
+    expect(receiver.received).toHaveLength(1);
+    expect(only?.body).toEqual({
+      event: "report",
+      title: "sam reported a problem with Film (2020)",
+      message: "Movie. Wrong title.\nDifferent movie",
+    });
+
+    // Mute reports, keep requests -> report does not arrive.
+    receiver.received.length = 0;
+    app.settings.set(eventsKey("webhook"), "request");
+    app.publish("problem.reported", {
+      library: "movies",
+      title: "Film",
+      year: 2020,
+      seasonNumber: null,
+      episodeNumber: null,
+      reason: "other",
+      note: "Ignored",
+      member: "sam",
+    });
+    await Bun.sleep(40);
+    expect(receiver.received).toEqual([]);
   });
 });
 

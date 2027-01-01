@@ -3,22 +3,32 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createAuthService } from "../../src/core/auth/auth";
+import { setMemberEnabled } from "../../src/core/auth/members";
+import { channelEvents, fieldKey } from "../../src/core/notifications/settings";
 import { removeItems } from "../../src/core/library/bulk-removal";
 import { removeItem } from "../../src/core/library/removal";
 import { MAX_REPORT_ANSWER_LENGTH, MAX_REPORT_NOTE_LENGTH } from "../../src/core/requests/reports";
+import { toBase64Url, toBytes } from "../../src/core/web-push/base64";
+import { WEB_PUSH_ENABLED, WEB_PUSH_SUBJECT } from "../../src/core/web-push/keys";
+import { createWebPushDeviceRepository } from "../../src/core/web-push/repository";
 import { readFlash } from "../../src/ui/flash";
 import { flashOf } from "../fixtures/library-app";
 import type { AppOptions, LibraryApp } from "../fixtures/library-app";
+import { sendTo, startReceiver } from "../fixtures/notifications";
+import type { Receiver } from "../fixtures/notifications";
 import { bootRequests, setNumber } from "../fixtures/requests";
 import type { RequestsApp } from "../fixtures/requests";
+import { decryptJsonPush } from "../fixtures/web-push";
 
 const apps: LibraryApp[] = [];
+const receivers: Receiver[] = [];
 const auth = createAuthService();
 
-afterEach(() => {
+afterEach(async () => {
   for (const app of apps.splice(0)) {
     app.close();
   }
+  await Promise.all(receivers.splice(0).map(async (receiver) => receiver.stop()));
 });
 
 async function boot(options: AppOptions = {}): Promise<RequestsApp> {
@@ -562,5 +572,202 @@ describe("problem reports (Issue #186 Step 1)", () => {
     expect(
       app.db.query<{ c: number }, []>("SELECT COUNT(*) AS c FROM problem_reports WHERE closed_at IS NULL").get()?.c,
     ).toBe(1);
+  });
+});
+
+const PUBLIC_DNS = async (): Promise<readonly string[]> => ["93.184.216.34"];
+
+describe("problem report notifications (Issue #186 Step 2)", () => {
+  test("notifies admin on report submit and notifies only the reporting member via ntfy and Web Push on close", async () => {
+    const capturedPushes: { readonly url: string; readonly body: Uint8Array<ArrayBuffer> }[] = [];
+    const fakeFetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      let url: string;
+      if (typeof input === "string") {
+        url = input;
+      } else {
+        url = input instanceof URL ? input.href : input.url;
+      }
+      const body = init?.body instanceof Uint8Array ? toBytes(init.body) : new Uint8Array(0);
+      capturedPushes.push({ url, body });
+      return new Response(null, { status: 201 });
+    };
+
+    const { app, sam, kim } = await boot({ webPush: { fetch: fakeFetch, resolveHost: PUBLIC_DNS } });
+    const adminHook = startReceiver();
+    const ntfyServer = startReceiver();
+    receivers.push(adminHook, ntfyServer);
+    sendTo(app.settings, adminHook.url);
+    app.settings.set(fieldKey("ntfy", "server"), ntfyServer.url);
+    await sam.saveTopic("sam-reports");
+    await kim.saveTopic("kim-reports");
+
+    // Enable Web Push and register a device for both Sam and Kim.
+    app.settings.set(WEB_PUSH_ENABLED, "true");
+    app.settings.set(WEB_PUSH_SUBJECT, "mailto:admin@example.com");
+    const samPair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    const samPub = toBase64Url(toBytes(await crypto.subtle.exportKey("raw", samPair.publicKey)));
+    const samJwk = await crypto.subtle.exportKey("jwk", samPair.privateKey);
+    const samPriv = samJwk.d ?? "";
+    const samAuth = toBase64Url(crypto.getRandomValues(new Uint8Array(16)));
+    const kimPair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    const kimPub = toBase64Url(toBytes(await crypto.subtle.exportKey("raw", kimPair.publicKey)));
+    const kimAuth = toBase64Url(crypto.getRandomValues(new Uint8Array(16)));
+    const devices = createWebPushDeviceRepository(app.db);
+    devices.upsertDevice({
+      userId: sam.id,
+      endpoint: "https://push.example/sam",
+      p256dh: samPub,
+      auth: samAuth,
+      label: "Sam Phone",
+    });
+    devices.upsertDevice({
+      userId: kim.id,
+      endpoint: "https://push.example/kim",
+      p256dh: kimPub,
+      auth: kimAuth,
+      label: "Kim Phone",
+    });
+
+    // Settings UI lists and saves the dedicated `report` event.
+    const settingsPage = await app.get("/settings?section=notifications");
+    expect(settingsPage.html).toContain("A member reports a problem with a title");
+    expect(channelEvents(app.settings, "webhook")).toContain("report");
+
+    // Sam requests and receives a movie, then submits a problem report.
+    await sam.ask("movies", "12");
+    await adminHook.arrived(1);
+    adminHook.received.length = 0;
+
+    const reqId = requestIdFor(app, sam.id, "12");
+    const movieId = app.addMovie("Alien Two");
+    setNumber(app, movieId, "12");
+    app.addFile(movieId, "alien2.mkv");
+
+    const samCookie = sessionCookie(app, sam.id);
+    await app.post(
+      "/requests/report",
+      [
+        ["requestId", String(reqId)],
+        ["reason", "audio"],
+        ["note", "Only French track @everyone"],
+      ],
+      samCookie,
+    );
+    const [reported] = await adminHook.arrived(1);
+    expect(reported?.body).toEqual({
+      event: "report",
+      title: "sam reported a problem with Alien Two (1979)",
+      message: "Movie. Wrong audio language.\nOnly French track @everyone",
+    });
+
+    // Duplicate report sends NO second admin notification.
+    await app.post(
+      "/requests/report",
+      [
+        ["requestId", String(reqId)],
+        ["reason", "quality"],
+      ],
+      samCookie,
+    );
+    await Bun.sleep(40);
+    expect(adminHook.received).toHaveLength(1);
+
+    // Admin closes Sam's report with an answer -> ONLY Sam hears on ntfy AND Web Push.
+    const reportId =
+      app.db.query<{ id: number }, []>("SELECT id FROM problem_reports WHERE closed_at IS NULL").get()?.id ?? 0;
+    await app.post(`/requests/reports/${String(reportId)}/close`, [["answer", "Swapped to English audio."]]);
+    const [memberNtfy] = await ntfyServer.arrived(1);
+    expect(memberNtfy?.body).toEqual({
+      topic: "sam-reports",
+      title: "Report closed: Alien Two (1979)",
+      message: "Swapped to English audio.",
+      tags: ["wrench"],
+    });
+
+    // Wait briefly for queued Web Push delivery and decrypt Sam's payload.
+    for (let attempt = 0; attempt < 50 && capturedPushes.length === 0; attempt += 1) {
+      // eslint-disable-next-line eslint/no-await-in-loop -- awaits queued fire-and-forget push task
+      await Bun.sleep(10);
+    }
+    expect(capturedPushes).toHaveLength(1);
+    expect(capturedPushes[0]?.url).toBe("https://push.example/sam");
+    const decrypted = await decryptJsonPush(capturedPushes[0]?.body ?? new Uint8Array(0), {
+      p256dh: samPub,
+      privateKey: samPriv,
+      auth: samAuth,
+    });
+    expect(decrypted).toEqual({
+      title: "Report closed: Alien Two (1979)",
+      body: "Swapped to English audio.",
+      url: "/requests",
+    });
+
+    // Re-closing the same report sends no duplicate notifications.
+    await app.post(`/requests/reports/${String(reportId)}/close`, [["answer", "Again"]]);
+    await Bun.sleep(40);
+    expect(ntfyServer.received).toHaveLength(1);
+    expect(capturedPushes).toHaveLength(1);
+  });
+
+  test("closing a series episode report without an answer uses fallback text and skips disabled members", async () => {
+    const { app, sam, kim } = await boot();
+    const ntfyServer = startReceiver();
+    receivers.push(ntfyServer);
+    app.settings.set(fieldKey("ntfy", "server"), ntfyServer.url);
+    await sam.saveTopic("sam-tv");
+    await kim.saveTopic("kim-tv");
+
+    await sam.ask("tv", "11");
+    await kim.ask("movies", "12");
+    const samReqId = requestIdFor(app, sam.id, "11");
+    const kimReqId = requestIdFor(app, kim.id, "12");
+
+    const seriesId = app.addSeries("Alien Show");
+    setNumber(app, seriesId, "11");
+    const s1 = app.addSeason(seriesId, 1);
+    const e1 = app.addEpisode({ seriesId, seasonId: s1, number: 1 }, { title: "Pilot" });
+    app.addFile(seriesId, "S01E01.mkv", { episodes: [e1] });
+
+    const movieId = app.addMovie("Alien Two");
+    setNumber(app, movieId, "12");
+    app.addFile(movieId, "alien2.mkv");
+
+    await app.post(
+      "/requests/report",
+      [
+        ["requestId", String(samReqId)],
+        ["reason", "subtitles"],
+        ["scope", "s:1:e:1"],
+      ],
+      sessionCookie(app, sam.id),
+    );
+    await app.post(
+      "/requests/report",
+      [
+        ["requestId", String(kimReqId)],
+        ["reason", "quality"],
+      ],
+      sessionCookie(app, kim.id),
+    );
+
+    // Disable Kim before closing Kim's report -> Kim receives nothing.
+    setMemberEnabled(app.db, kim.id, false);
+    const rows = app.db
+      .query<{ id: number; user_id: string }, []>("SELECT id, user_id FROM problem_reports ORDER BY id ASC")
+      .all();
+    const samReportId = rows.find((r) => r.user_id === sam.id)?.id ?? 0;
+    const kimReportId = rows.find((r) => r.user_id === kim.id)?.id ?? 0;
+
+    await app.post(`/requests/reports/${String(kimReportId)}/close`, [["answer", "Fixed"]]);
+    await app.post(`/requests/reports/${String(samReportId)}/close`, [["answer", ""]]);
+    const [msg] = await ntfyServer.arrived(1);
+    await Bun.sleep(40);
+    expect(ntfyServer.received).toHaveLength(1);
+    expect(msg?.body).toEqual({
+      topic: "sam-tv",
+      title: "Report closed: Alien Show (2025) (S01E01)",
+      message: "Check your requests list.",
+      tags: ["wrench"],
+    });
   });
 });

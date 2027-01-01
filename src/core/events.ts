@@ -35,6 +35,7 @@ export function createEventBus(): EventBus {
     "download.failed": new Set(),
     "import.blocked": new Set(),
     "request.made": new Set(),
+    "problem.reported": new Set(),
   };
 
   function publish<Name extends AppEventName>(event: Name, payload: AppEvents[Name]): void {

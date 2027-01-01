@@ -18,6 +18,7 @@ const MOST_LISTED = 10;
 
 const TOGETHER: Readonly<Record<NotificationEvent, string>> = {
   request: "requests",
+  report: "problem reports",
   import: "imports",
   failure: "downloads need attention",
   health: "problems",
