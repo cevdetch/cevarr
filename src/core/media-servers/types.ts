@@ -27,6 +27,31 @@ export interface MediaServerItem {
   readonly relPath: string;
 }
 
+export interface WatchedAccount {
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface WatchedMediaItem {
+  /** File path as the server sees it, without a trailing slash. */
+  readonly path: string;
+  /** Path below the server's library folder, or null when outside its known folders. */
+  readonly relPath: string | null;
+  readonly played: boolean;
+  /** True when the account has an active resume point on this file. */
+  readonly inProgress: boolean;
+  /** ISO-8601 timestamp when last played, or null when absent or unreadable. */
+  readonly lastPlayedAt: string | null;
+}
+
+/** Optional capability for reading watched state from a media server. */
+export interface MediaServerWatched {
+  /** Non-disabled accounts the admin can choose from. */
+  readonly accounts: () => Promise<readonly WatchedAccount[]>;
+  /** Video items with playback state for one account. */
+  readonly itemsForAccount: (accountId: string) => Promise<readonly WatchedMediaItem[]>;
+}
+
 /** The requests to one server at one address. They reject with a MediaServerError. */
 export interface MediaServerClient {
   readonly libraries: () => Promise<readonly MediaServerLibrary[]>;
@@ -46,6 +71,8 @@ export interface MediaServerClient {
     readonly items: () => Promise<readonly MediaServerItem[]>;
     readonly address: (itemId: string) => string;
   };
+  /** Absent when Cevarr does not read watched state from this server. */
+  readonly watched?: MediaServerWatched;
 }
 
 /** Getting a key from the account of the admin instead of having it typed in. */
@@ -77,6 +104,8 @@ export interface MediaServerAdapter {
   readonly unknownFiles: "all" | "none";
   /** Whether it shows subtitle files, and so has to hear of them. */
   readonly readsSubtitles: boolean;
+  /** Whether Cevarr can read watched state from this server. */
+  readonly supportsWatched?: boolean;
   /** Present when the admin signs in instead of entering a key. */
   readonly signIn?: MediaServerSignIn;
   /** `signal` ends the requests that are still running. */

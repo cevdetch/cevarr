@@ -520,7 +520,7 @@ export function createCevarrApp(deps: CreateCevarrAppDeps): CevarrApp {
 
   app
     .use(posterRoutes(posters, logger))
-    .use(mediaServerRoutes({ settings, composeProfiles: config.composeProfiles }, mediaServers.list));
+    .use(mediaServerRoutes({ settings, ...config, modules: registry.modules }, mediaServers.list));
 
   for (const manifest of registry.modules) {
     app.use(manifest.routes(moduleContext));

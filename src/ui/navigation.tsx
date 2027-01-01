@@ -11,6 +11,7 @@ type IconEntry = NavEntry & {
 
 const DASHBOARD: IconEntry = { href: "/", label: "Dashboard", icon: "dashboard" };
 const WANTED: IconEntry = { href: "/wanted", label: "Wanted", icon: "wanted" };
+const WATCHED: IconEntry = { href: "/watched", label: "Watched", icon: "watched" };
 const CALENDAR: IconEntry = { href: "/calendar", label: "Calendar", icon: "calendar" };
 
 const QUEUE: IconEntry = { href: "/queue", label: "Queue", icon: "queue" };
@@ -130,7 +131,12 @@ function requestsEntry(waiting: number): IconEntry {
 }
 
 /** Library pages keep their library order; other module entries follow the core ones. */
-export function renderNav(active: string, nav: readonly NavEntry[], waiting: number | null): string {
+export function renderNav(
+  active: string,
+  nav: readonly NavEntry[],
+  options: { readonly waiting: number | null; readonly showWatched?: boolean },
+): string {
+  const { waiting, showWatched = false } = options;
   const modules = nav.map((entry) => withIcon(entry));
   const inGroup = (group: NavGroup): readonly IconEntry[] =>
     modules.filter((entry) => (entry.group ?? "library") === group);
@@ -142,6 +148,7 @@ export function renderNav(active: string, nav: readonly NavEntry[], waiting: num
       DASHBOARD,
       ...libraries,
       ...(libraries.length > 0 ? [WANTED] : []),
+      ...(showWatched ? [WATCHED] : []),
       CALENDAR,
       ...others,
     ]),
