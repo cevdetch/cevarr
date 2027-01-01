@@ -1,11 +1,12 @@
 import type { UnusedDownloadEntry, UnusedDownloadsReport, UnusedReason } from "../../core/downloads/unused-downloads";
+import type { KeptUnusedDownload } from "../../core/downloads/unused-kept";
 import { absentFolderWords } from "../absent-folder";
 import { asString, badge, countOf, cx, emptyState, escapeHtml, formatBytes, formatDateTime } from "../html";
 import { sinceLabel } from "../../modules/downloads/display";
 
-export type UnusedFilter = "all" | UnusedReason;
+export type UnusedFilter = "all" | UnusedReason | "kept";
 
-const FILTERS: readonly { readonly value: UnusedFilter; readonly label: string }[] = [
+const ACTIVE_FILTERS: readonly { readonly value: Exclude<UnusedFilter, "kept">; readonly label: string }[] = [
   { value: "all", label: "All" },
   { value: "unused", label: "Not used" },
   { value: "library_copy", label: "Library copy" },
@@ -22,20 +23,34 @@ const REASON_META: Readonly<Record<UnusedReason, { readonly tone: string; readon
 
 export function normalizeUnusedFilter(raw: string | null | undefined): UnusedFilter {
   const value = (raw ?? "").trim().toLowerCase();
-  return FILTERS.find((entry) => entry.value === value)?.value ?? "all";
+  if (value === "kept") {
+    return "kept";
+  }
+  return ACTIVE_FILTERS.find((entry) => entry.value === value)?.value ?? "all";
 }
 
-function filterChips(entries: readonly UnusedDownloadEntry[], active: UnusedFilter): string {
-  const countFor = (value: UnusedFilter): number =>
+function filterHref(filter: UnusedFilter): string {
+  return filter === "all" ? "/queue/unused" : `/queue/unused?reason=${filter}`;
+}
+
+function filterChips(entries: readonly UnusedDownloadEntry[], active: UnusedFilter, keptCount: number): string {
+  const countFor = (value: Exclude<UnusedFilter, "kept">): number =>
     value === "all" ? entries.length : entries.filter((entry) => entry.reason === value).length;
+  const items: readonly { readonly value: UnusedFilter; readonly label: string; readonly count: number }[] = [
+    ...ACTIVE_FILTERS.map((item) => ({ value: item.value, label: item.label, count: countFor(item.value) })),
+    ...(keptCount > 0 || active === "kept" ? [{ value: "kept" as const, label: "Kept", count: keptCount }] : []),
+  ];
   return asString(
     <nav class="chips" aria-label="Unused download filters">
-      {FILTERS.map((item) => {
+      {items.map((item) => {
         const current = item.value === active;
-        const href = item.value === "all" ? "/queue/unused" : `/queue/unused?reason=${item.value}`;
         return asString(
-          <a class={cx("chip", current && "chip--current")} href={href} aria-current={current ? "page" : undefined}>
-            {escapeHtml(item.label)} <span class="chip__count">{String(countFor(item.value))}</span>
+          <a
+            class={cx("chip", current && "chip--current")}
+            href={filterHref(item.value)}
+            aria-current={current ? "page" : undefined}
+          >
+            {escapeHtml(item.label)} <span class="chip__count">{String(item.count)}</span>
           </a>,
         );
       })}
@@ -54,8 +69,8 @@ function absentDiskNotice(report: UnusedDownloadsReport): string {
         <h2 class="card__title">A library disk looks disconnected</h2>
       </div>
       <p class="text-muted">
-        Unused downloads cannot be judged while a library folder looks absent, because every download would appear
-        unused.
+        Unused downloads cannot be judged or deleted while a library folder looks absent, because every download would
+        appear unused.
       </p>
       <ul class="mt-2">{lines}</ul>
     </article>,
@@ -94,7 +109,12 @@ function staysDetail(entry: UnusedDownloadEntry): string {
   const names = entry.usedTitles
     .map((title) => `${title.title} (${countOf(title.fileCount, "file", "files")})`)
     .join(", ");
-  return asString(<span class="table__sub">Stays in library: {escapeHtml(names)}</span>);
+  return asString(
+    <span class="table__sub">
+      {entry.inPlaceUsed ? "Library file in place: " : "Stays in library: "}
+      {escapeHtml(names)}
+    </span>,
+  );
 }
 
 function emptyDescription(report: UnusedDownloadsReport): string {
@@ -107,16 +127,20 @@ function emptyDescription(report: UnusedDownloadsReport): string {
   return "Everything in Cevarr's download folders is either used by the library, waiting for import, or finished less than a day ago.";
 }
 
-function downloadCell(entry: UnusedDownloadEntry): string {
+function downloadCell(name: string, filePath: string): string {
   return asString(
     <div class="table__long">
-      <strong>{escapeHtml(entry.name)}</strong>
-      <span class="table__sub table__mono">{escapeHtml(entry.path)}</span>
+      <strong>{escapeHtml(name)}</strong>
+      <span class="table__sub table__mono">{escapeHtml(filePath)}</span>
     </div>,
   );
 }
 
-function entryRow(entry: UnusedDownloadEntry, timezone: string, nowMs: number): string {
+function entryRow(
+  entry: UnusedDownloadEntry,
+  options: { readonly filter: UnusedFilter; readonly timezone: string; readonly nowMs: number },
+): string {
+  const { filter, timezone, nowMs } = options;
   const meta = REASON_META[entry.reason];
   const iso = new Date(entry.completedAt).toISOString();
   const ageText = sinceLabel(iso, nowMs);
@@ -124,8 +148,25 @@ function entryRow(entry: UnusedDownloadEntry, timezone: string, nowMs: number): 
   const ratioText = entry.ratio === null ? "—" : entry.ratio.toFixed(2);
   return asString(
     <tr>
+      <td data-label="">
+        {entry.inPlaceUsed ? (
+          <span class="text-muted" title="A library file lives inside this download folder and cannot be deleted.">
+            —
+          </span>
+        ) : (
+          <label class="queue__select">
+            <input
+              type="checkbox"
+              name="keys"
+              value={escapeHtml(entry.key)}
+              form="unused-bulk"
+              aria-label={`Select ${escapeHtml(entry.name)}`}
+            />
+          </label>
+        )}
+      </td>
       <td data-label="Download" class="table__title table__break">
-        {downloadCell(entry)}
+        {downloadCell(entry.name, entry.path)}
       </td>
       <td data-label="Why">
         {badge(meta.tone, meta.label)}
@@ -149,29 +190,125 @@ function entryRow(entry: UnusedDownloadEntry, timezone: string, nowMs: number): 
       <td data-label="Ratio" class="table__num nowrap">
         {ratioText}
       </td>
+      <td data-label="">
+        <div class="table__actions">
+          <a
+            class="button button--small button--ghost"
+            href={`/queue/unused/import?key=${encodeURIComponent(entry.key)}`}
+            aria-label={`Import ${escapeHtml(entry.name)}`}
+          >
+            Import
+          </a>
+          <form method="post" action="/queue/unused/keep" class="inline-form">
+            <input type="hidden" name="key" value={escapeHtml(entry.key)} />
+            <input type="hidden" name="reason" value={filter} />
+            <button
+              type="submit"
+              class="button button--small button--ghost"
+              aria-label={`Keep ${escapeHtml(entry.name)}`}
+            >
+              Keep
+            </button>
+          </form>
+        </div>
+      </td>
     </tr>,
   );
 }
 
-export function unusedDownloadsPage(options: {
-  readonly report: UnusedDownloadsReport;
-  readonly filter: UnusedFilter;
-  readonly timezone: string;
-  readonly nowMs?: number;
-}): string {
-  const { report, filter, timezone, nowMs = Date.now() } = options;
-  if (report.absentLibraryFolders.length > 0) {
-    return absentDiskNotice(report);
-  }
-  if (!report.hasClients) {
+function keptRow(
+  kept: KeptUnusedDownload,
+  live: UnusedDownloadEntry | undefined,
+  options: { readonly timezone: string; readonly nowMs: number },
+): string {
+  const { timezone, nowMs } = options;
+  const status =
+    live === undefined
+      ? badge("skipped", "Not currently listed")
+      : badge(REASON_META[live.reason].tone, REASON_META[live.reason].label);
+  const sizeText = live === undefined ? "—" : formatBytes(live.reclaimableSize);
+  const keptDate = formatDateTime(kept.keptAt, timezone);
+  return asString(
+    <tr>
+      <td data-label="Download" class="table__title table__break">
+        {downloadCell(live?.name ?? kept.name, live?.path ?? kept.path)}
+      </td>
+      <td data-label="State">
+        {status}
+        {live === undefined ? undefined : staysDetail(live)}
+      </td>
+      <td data-label="Size" class="table__num nowrap">
+        {escapeHtml(sizeText)}
+      </td>
+      <td data-label="Kept" class="nowrap">
+        <time datetime={kept.keptAt} title={escapeHtml(keptDate)}>
+          {escapeHtml(sinceLabel(kept.keptAt, nowMs))}
+        </time>
+      </td>
+      <td data-label="">
+        <div class="table__actions">
+          {live === undefined ? undefined : (
+            <a
+              class="button button--small button--ghost"
+              href={`/queue/unused/import?key=${encodeURIComponent(live.key)}`}
+              aria-label={`Import ${escapeHtml(live.name)}`}
+            >
+              Import
+            </a>
+          )}
+          <form method="post" action="/queue/unused/unkeep" class="inline-form">
+            <input type="hidden" name="key" value={escapeHtml(kept.key)} />
+            <button type="submit" class="button button--small" aria-label={`Show ${escapeHtml(kept.name)} again`}>
+              Show again
+            </button>
+          </form>
+        </div>
+      </td>
+    </tr>,
+  );
+}
+
+function keptTable(
+  keptList: readonly KeptUnusedDownload[],
+  liveKept: readonly UnusedDownloadEntry[],
+  options: { readonly timezone: string; readonly nowMs: number },
+): string {
+  if (keptList.length === 0) {
     return emptyState({
-      title: "No download client is enabled",
-      description: "Enable qBittorrent or SABnzbd in Settings → Download clients to check for unused downloads.",
-      action: { href: "/settings?section=download-clients", label: "Download clients" },
+      title: "No kept downloads",
+      description: "Entries you mark with Keep appear here so you can show them again later.",
     });
   }
+  const byKey = new Map(liveKept.map((entry) => [entry.key, entry]));
+  return asString(
+    <div class="table-wrap table-wrap--cards">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Download</th>
+            <th>State</th>
+            <th class="table__num">Size</th>
+            <th>Kept</th>
+            <th>
+              <span class="visually-hidden">Actions</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>{keptList.map((row) => keptRow(row, byKey.get(row.key), options))}</tbody>
+      </table>
+    </div>,
+  );
+}
 
+function activeUnusedCard(options: {
+  readonly report: UnusedDownloadsReport;
+  readonly filter: Exclude<UnusedFilter, "kept">;
+  readonly timezone: string;
+  readonly nowMs: number;
+}): string {
+  const { report, filter, timezone, nowMs } = options;
   const visible = filter === "all" ? report.entries : report.entries.filter((entry) => entry.reason === filter);
+  const hasDeletable = visible.some((entry) => !entry.inPlaceUsed);
   const summary =
     report.entries.length === 0
       ? "Nothing unused found"
@@ -184,38 +321,97 @@ export function unusedDownloadsPage(options: {
           description: emptyDescription(report),
         })
       : asString(
-          <div class="table-wrap table-wrap--cards">
-            <table class="table">
-              <thead>
-                <tr>
-                  <th>Download</th>
-                  <th>Why</th>
-                  <th>Category</th>
-                  <th class="table__num">Size</th>
-                  <th>Age</th>
-                  <th class="table__num">Ratio</th>
-                </tr>
-              </thead>
-              <tbody>{visible.map((entry) => entryRow(entry, timezone, nowMs))}</tbody>
-            </table>
-          </div>,
+          <>
+            <form id="unused-bulk" method="post" action="/queue/unused/delete">
+              <input type="hidden" name="reason" value={filter} />
+            </form>
+            <div class="table-wrap table-wrap--cards">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>
+                      <span class="visually-hidden">Select</span>
+                    </th>
+                    <th>Download</th>
+                    <th>Why</th>
+                    <th>Category</th>
+                    <th class="table__num">Size</th>
+                    <th>Age</th>
+                    <th class="table__num">Ratio</th>
+                    <th>
+                      <span class="visually-hidden">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>{visible.map((entry) => entryRow(entry, { filter, timezone, nowMs }))}</tbody>
+              </table>
+            </div>
+          </>,
         );
+
+  return asString(
+    <article class="card">
+      <div class="section-head">
+        <h2 class="card__title">Unused downloads</h2>
+        <div class="table__actions">
+          <span class="section-head__meta">{escapeHtml(summary)}</span>
+          {hasDeletable ? (
+            <button type="submit" form="unused-bulk" class="button button--small button--danger">
+              Delete selected
+            </button>
+          ) : undefined}
+        </div>
+      </div>
+      <p class="text-muted">
+        Downloads in Cevarr's categories that finished at least a day ago and are not shared with the library. Deleting
+        is final (the recycle folder only takes library files) and stops seeding.
+      </p>
+      <div class="mt-4">{body}</div>
+    </article>,
+  );
+}
+
+export function unusedDownloadsPage(options: {
+  readonly report: UnusedDownloadsReport;
+  readonly keptList?: readonly KeptUnusedDownload[];
+  readonly filter: UnusedFilter;
+  readonly timezone: string;
+  readonly nowMs?: number;
+}): string {
+  const { report, keptList = [], filter, timezone, nowMs = Date.now() } = options;
+  if (report.absentLibraryFolders.length > 0) {
+    return absentDiskNotice(report);
+  }
+  if (!report.hasClients) {
+    return emptyState({
+      title: "No download client is enabled",
+      description: "Enable qBittorrent or SABnzbd in Settings → Download clients to check for unused downloads.",
+      action: { href: "/settings?section=download-clients", label: "Download clients" },
+    });
+  }
+
+  if (filter === "kept") {
+    return asString(
+      <>
+        {unreachableNotice(report)}
+        {filterChips(report.entries, filter, keptList.length)}
+        <article class="card">
+          <div class="section-head">
+            <h2 class="card__title">Kept downloads</h2>
+            <span class="section-head__meta">{countOf(keptList.length, "kept download", "kept downloads")}</span>
+          </div>
+          <p class="text-muted">Hidden from the unused downloads list. Choose Show again to list an entry again.</p>
+          <div class="mt-4">{keptTable(keptList, report.keptEntries, { timezone, nowMs })}</div>
+        </article>
+      </>,
+    );
+  }
 
   return asString(
     <>
       {unreachableNotice(report)}
-      {filterChips(report.entries, filter)}
-      <article class="card">
-        <div class="section-head">
-          <h2 class="card__title">Unused downloads</h2>
-          <span class="section-head__meta">{escapeHtml(summary)}</span>
-        </div>
-        <p class="text-muted">
-          Downloads in Cevarr's categories that finished at least a day ago and are not shared with the library. Nothing
-          is changed or deleted from this page.
-        </p>
-        <div class="mt-4">{body}</div>
-      </article>
+      {filterChips(report.entries, filter, keptList.length)}
+      {activeUnusedCard({ report, filter, timezone, nowMs })}
     </>,
   );
 }

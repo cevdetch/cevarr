@@ -16,13 +16,16 @@ import {
   resolveRealBaseRoots,
 } from "./unused-fs";
 import type { InspectedTitle, LibraryFileIndex } from "./unused-fs";
+import { readKeptUnusedKeys, unusedEntryKey } from "./unused-kept";
 import {
   cevarrCategoriesFor,
   clientLocalRoots,
   collectFoldersAndContainers,
   createPathOverlapIndex,
+  downloadKey,
   isPathWithin,
   localStoredSavePath,
+  parseIsoMs,
   pathAndAncestors,
   resolveClientItemPaths,
 } from "./unused-paths";
@@ -35,10 +38,13 @@ const DEFAULT_CLIENT_TIMEOUT_MS = 10_000;
 export type UnusedReason = "unused" | "library_copy" | "partly_used" | "leftover";
 
 export interface UnusedDownloadEntry {
+  readonly key: string;
   readonly kind: "client" | "leftover";
   readonly reason: UnusedReason;
+  readonly module: LibraryModule;
   readonly name: string;
   readonly path: string;
+  readonly baseRoot: string;
   readonly size: number;
   /** Bytes not shared with the library (equals `size` except for `partly_used`). */
   readonly reclaimableSize: number;
@@ -51,6 +57,9 @@ export interface UnusedDownloadEntry {
   readonly clientName: string | null;
   readonly externalId: string | null;
   readonly downloadId: number | null;
+  readonly usedFileCount: number;
+  /** True when a library file (or symlink target) lives at or inside `path` (never deletable). */
+  readonly inPlaceUsed: boolean;
   /** Titles in the library that still use files of this entry (non-empty for `partly_used`). */
   readonly usedTitles: readonly InspectedTitle[];
 }
@@ -63,7 +72,9 @@ export interface UnreachableClient {
 
 export interface UnusedDownloadsReport {
   readonly entries: readonly UnusedDownloadEntry[];
-  /** Deduplicated reclaimable size across entries sharing paths or hardlinked inodes. */
+  /** Currently-unused entries hidden because the admin marked them as kept. */
+  readonly keptEntries: readonly UnusedDownloadEntry[];
+  /** Deduplicated reclaimable size across active (non-kept) entries sharing paths or hardlinked inodes. */
   readonly totalSize: number;
   /** Library root folders that look absent or unreadable (Rule 6). */
   readonly absentLibraryFolders: readonly AbsentFolder[];
@@ -99,18 +110,6 @@ interface CandidateClientItem {
 interface InspectedEntry {
   readonly entry: UnusedDownloadEntry;
   readonly unusedInodes: ReadonlyMap<string, number>;
-}
-
-function downloadKey(downloadClientId: number, clientId: string): string {
-  return `${String(downloadClientId)}:${clientId.toLowerCase()}`;
-}
-
-function parseIsoMs(raw: string | null | undefined): number | null {
-  if (raw === null || raw === undefined || raw === "") {
-    return null;
-  }
-  const parsed = Date.parse(raw);
-  return Number.isNaN(parsed) ? null : parsed;
 }
 
 async function queryClients(
@@ -307,6 +306,7 @@ async function inspectClientCandidates(options: {
       targetPath: candidate.sourcePath,
       module: candidate.module,
       inodes: libraryIndex.inodes,
+      mediaFileAncestors: libraryIndex.mediaFileAncestors,
     });
     if (inspection.status !== "ok") {
       return;
@@ -319,22 +319,30 @@ async function inspectClientCandidates(options: {
       return;
     }
     const reason = classifyClientCandidate(candidate, inspection.usedFileCount, libraryIndex.liveSourceDownloads);
+    const identity = {
+      kind: "client" as const,
+      clientId: candidate.client.id,
+      externalId: candidate.item.id,
+      path: candidate.sourcePath,
+    };
     results.push({
       unusedInodes: inspection.unusedInodes,
       entry: {
-        kind: "client",
+        ...identity,
+        key: unusedEntryKey(identity),
         reason,
+        module: candidate.module,
         name: candidate.item.name || path.basename(candidate.sourcePath),
-        path: candidate.sourcePath,
+        baseRoot: candidate.baseRoot,
         size: inspection.size,
         reclaimableSize: inspection.reclaimableSize,
         completedAt,
         category: candidate.item.category.trim(),
         ratio: candidate.item.ratio ?? null,
-        clientId: candidate.client.id,
         clientName: candidate.client.name,
-        externalId: candidate.item.id,
         downloadId: candidate.matchedImported?.id ?? null,
+        usedFileCount: inspection.usedFileCount,
+        inPlaceUsed: inspection.inPlaceUsed,
         usedTitles: inspection.usedTitles,
       },
     });
@@ -362,6 +370,7 @@ async function inspectLeftoverFolders(options: {
       targetPath: candidate.full,
       module: candidate.module,
       inodes: options.libraryIndex.inodes,
+      mediaFileAncestors: options.libraryIndex.mediaFileAncestors,
     });
     if (
       inspection.status !== "ok" ||
@@ -370,22 +379,25 @@ async function inspectLeftoverFolders(options: {
     ) {
       return;
     }
+    const identity = { kind: "leftover" as const, clientId: null, externalId: null, path: candidate.full };
     results.push({
       unusedInodes: inspection.unusedInodes,
       entry: {
-        kind: "leftover",
+        ...identity,
+        key: unusedEntryKey(identity),
         reason: inspection.usedFileCount > 0 ? "partly_used" : "leftover",
+        module: candidate.module,
         name: candidate.name,
-        path: candidate.full,
+        baseRoot: candidate.baseRoot,
         size: inspection.size,
         reclaimableSize: inspection.reclaimableSize,
         completedAt: inspection.newestMtimeMs,
         category: candidate.category,
         ratio: null,
-        clientId: null,
         clientName: null,
-        externalId: null,
         downloadId: null,
+        usedFileCount: inspection.usedFileCount,
+        inPlaceUsed: inspection.inPlaceUsed,
         usedTitles: inspection.usedTitles,
       },
     });
@@ -410,12 +422,19 @@ function deduplicatedReclaimableSize(items: readonly InspectedEntry[]): number {
 function emptyReport(absentLibraryFolders: readonly AbsentFolder[], hasClients: boolean): UnusedDownloadsReport {
   return {
     entries: [],
+    keptEntries: [],
     totalSize: 0,
     absentLibraryFolders,
     unreachableClients: [],
     leftoversSkipped: false,
     hasClients,
   };
+}
+
+function sortUnusedEntries(items: readonly InspectedEntry[]): readonly UnusedDownloadEntry[] {
+  return items
+    .map((item) => item.entry)
+    .toSorted((a, b) => b.reclaimableSize - a.reclaimableSize || b.size - a.size || a.name.localeCompare(b.name));
 }
 
 function isCandidateSafe(
@@ -512,12 +531,13 @@ export async function listUnusedDownloads(deps: UnusedDownloadsDeps): Promise<Un
       });
 
   const all = [...clientResults, ...leftoverResults];
-  const entries = all
-    .map((item) => item.entry)
-    .toSorted((a, b) => b.reclaimableSize - a.reclaimableSize || b.size - a.size || a.name.localeCompare(b.name));
+  const keptKeys = readKeptUnusedKeys(deps.db);
+  const active = all.filter((item) => !keptKeys.has(item.entry.key));
+  const kept = all.filter((item) => keptKeys.has(item.entry.key));
   return {
-    entries,
-    totalSize: deduplicatedReclaimableSize(all),
+    entries: sortUnusedEntries(active),
+    keptEntries: sortUnusedEntries(kept),
+    totalSize: deduplicatedReclaimableSize(active),
     absentLibraryFolders: [],
     unreachableClients: unreachable,
     leftoversSkipped,

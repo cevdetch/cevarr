@@ -23,6 +23,18 @@ export interface QueriedClient {
   readonly categories: ReadonlyMap<string, LibraryModule>;
 }
 
+export function downloadKey(downloadClientId: number, clientId: string): string {
+  return `${String(downloadClientId)}:${clientId.toLowerCase()}`;
+}
+
+export function parseIsoMs(raw: string | null | undefined): number | null {
+  if (raw === null || raw === undefined || raw === "") {
+    return null;
+  }
+  const parsed = Date.parse(raw);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
 export function isPathWithin(root: string, target: string): boolean {
   return target === root || isBelow(root, target);
 }

@@ -202,6 +202,8 @@ export interface DownloadService {
    * under the same setting as after an automatic import.
    */
   readonly importDownload: ImportPipeline["importDownload"];
+  /** Imports an existing download folder directly into a library item without creating a queue row. */
+  readonly importPath: ImportPipeline["importPath"];
   /**
    * Remove every torrent belonging to an item from its download client.
    * With deleteFiles=true qBittorrent also deletes the torrent's files;
@@ -1378,6 +1380,16 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     return removed.flat();
   }
 
+  async function importPath(
+    ...[input]: Parameters<ImportPipeline["importPath"]>
+  ): ReturnType<ImportPipeline["importPath"]> {
+    if (importPipeline === undefined) {
+      throw new Error("Imports are not set up.");
+    }
+    const result = await importPipeline.importPath(input);
+    return result;
+  }
+
   return {
     grab,
     retryDownload,
@@ -1389,6 +1401,7 @@ export function createDownloadService(options: DownloadServiceOptions): Download
     deleteForItem,
     deleteDownloads,
     importDownload,
+    importPath,
     peers,
     poll,
     silentClients: () => health.silent(downloads.listDownloadClients()),

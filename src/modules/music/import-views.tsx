@@ -48,12 +48,16 @@ function fileRow(file: AlbumInspection["files"][number], inspection: AlbumInspec
 
 function editionForm(
   base: string,
-  downloadId: number,
+  target: { readonly downloadId?: number; readonly unusedKey?: string },
   options: { readonly editions: readonly Edition[]; readonly current: string },
 ): string {
   return asString(
     <form method="get" action={`${base}/import`} class="form form--wide mt-4">
-      <input name="download" type="hidden" value={String(downloadId)} />
+      {target.unusedKey === undefined ? (
+        <input name="download" type="hidden" value={String(target.downloadId ?? 0)} />
+      ) : (
+        <input name="unused" type="hidden" value={escapeHtml(target.unusedKey)} />
+      )}
       <div class="form__field">
         <label class="form__label" for="edition">
           Compare with edition
@@ -80,11 +84,12 @@ function editionForm(
 export function albumImportPage(options: {
   readonly item: ItemRow;
   readonly download: ImportDownload;
+  readonly unusedKey?: string;
   readonly others: readonly ImportDownload[];
   readonly editions: readonly Edition[];
   readonly inspection: AlbumInspection;
 }): string {
-  const { item, download, others, editions, inspection } = options;
+  const { item, download, unusedKey, others, editions, inspection } = options;
   const { edition, result, files } = inspection;
   const base = `/music/${String(item.id)}`;
   const discs = new Set(edition.tracks.map((track) => track.disc)).size;
@@ -100,9 +105,16 @@ export function albumImportPage(options: {
           <ul>{result.reasons.map((reason) => asString(<li>{escapeHtml(reason)}</li>))}</ul>
         </div>
       )}
-      {editionForm(base, download.id, { editions, current: edition.id })}
+      {editionForm(base, unusedKey === undefined ? { downloadId: download.id } : { unusedKey }, {
+        editions,
+        current: edition.id,
+      })}
       <form method="post" action={`${base}/import`} class="mt-4">
-        <input name="download" type="hidden" value={String(download.id)} />
+        {unusedKey === undefined ? (
+          <input name="download" type="hidden" value={String(download.id)} />
+        ) : (
+          <input name="unused" type="hidden" value={escapeHtml(unusedKey)} />
+        )}
         <input name="edition" type="hidden" value={edition.id} />
         <div class="table-wrap">
           <table class="table">

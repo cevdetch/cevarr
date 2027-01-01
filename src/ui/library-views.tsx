@@ -753,6 +753,12 @@ export function libraryAddErrorPage(module: LibraryModule, message: string, quer
   );
 }
 
+export interface UnusedImportEntry {
+  readonly key: string;
+  readonly name: string;
+  readonly path: string;
+}
+
 export interface LibraryImportFormPageOptions {
   readonly itemId: number;
   readonly itemTitle: string;
@@ -763,43 +769,79 @@ export interface LibraryImportFormPageOptions {
     readonly status: string;
     readonly savePath: string;
   }[];
+  /** An unused download chosen from `/queue/unused` to import into this title. */
+  readonly unusedEntry?: UnusedImportEntry | null;
   readonly error: string | null;
 }
 
+function importForm(options: {
+  readonly action: string;
+  readonly fieldId: string;
+  readonly hiddenName: string;
+  readonly hiddenValue: string;
+  readonly label: string;
+  readonly sourcePath: string;
+  readonly placeholder: string;
+}): string {
+  const { action, fieldId, hiddenName, hiddenValue, label, sourcePath, placeholder } = options;
+  return asString(
+    <form method="post" action={action} class="form form--wide mt-4">
+      <input name={hiddenName} value={escapeHtml(hiddenValue)} type="hidden" />
+      <div class="form__field">
+        <label class="form__label" for={fieldId}>
+          {escapeHtml(label)}
+        </label>
+        <input
+          id={fieldId}
+          name="sourcePath"
+          class="form__control"
+          required
+          value={escapeHtml(sourcePath)}
+          aria-describedby={`${fieldId}-hint`}
+          placeholder={placeholder}
+        />
+        <p class="form__hint" id={`${fieldId}-hint`}>
+          A file or a directory, as Cevarr sees it. Directories are read with everything in them.
+        </p>
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="button button--primary">
+          Import
+        </button>
+      </div>
+    </form>,
+  );
+}
+
 export function libraryImportFormPage(options: LibraryImportFormPageOptions): string {
-  const { itemId, itemTitle, module, downloads, error } = options;
+  const { itemId, itemTitle, module, downloads, unusedEntry = null, error } = options;
   const { noun } = libraryFor(module);
   const base = itemPath(module, itemId);
-  const forms = downloads.map((download) => {
-    const field = `source-path-${String(download.id)}`;
-    return asString(
-      <form method="post" action={`${base}/import`} class="form form--wide mt-4">
-        <input name="downloadId" value={String(download.id)} type="hidden" />
-        <div class="form__field">
-          <label class="form__label" for={field}>
-            {escapeHtml(download.releaseTitle)}
-          </label>
-          <input
-            id={field}
-            name="sourcePath"
-            class="form__control"
-            required
-            value={escapeHtml(download.savePath)}
-            aria-describedby={`${field}-hint`}
-            placeholder={`e.g. ${WORDS[module].path}`}
-          />
-          <p class="form__hint" id={`${field}-hint`}>
-            A file or a directory, as Cevarr sees it. Directories are read with everything in them.
-          </p>
-        </div>
-        <div class="form__actions">
-          <button type="submit" class="button button--primary">
-            Import
-          </button>
-        </div>
-      </form>,
-    );
-  });
+  const placeholder = `e.g. ${WORDS[module].path}`;
+  const forms =
+    unusedEntry === null
+      ? downloads.map((download) =>
+          importForm({
+            action: `${base}/import`,
+            fieldId: `source-path-${String(download.id)}`,
+            hiddenName: "downloadId",
+            hiddenValue: String(download.id),
+            label: download.releaseTitle,
+            sourcePath: download.savePath,
+            placeholder,
+          }),
+        )
+      : [
+          importForm({
+            action: `${base}/import`,
+            fieldId: "source-path-unused",
+            hiddenName: "unusedKey",
+            hiddenValue: unusedEntry.key,
+            label: unusedEntry.name,
+            sourcePath: unusedEntry.path,
+            placeholder,
+          }),
+        ];
 
   return asString(
     <article class="card">
@@ -816,8 +858,9 @@ export function libraryImportFormPage(options: LibraryImportFormPageOptions): st
           })
         : asString(
             <p class="text-muted">
-              These downloads are complete. Cevarr places the files in the root folder of the {noun} and records their
-              quality.
+              {unusedEntry === null
+                ? `These downloads are complete. Cevarr places the files in the root folder of the ${noun} and records their quality.`
+                : `Cevarr places the files from this download in the root folder of the ${noun} and records their quality.`}
             </p>,
           )}
       {forms}

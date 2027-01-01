@@ -13,7 +13,7 @@ import type { LibraryRepository } from "../library/repository";
 import { VIDEOS } from "../library/scan/files";
 import { forEachLimited } from "../limited";
 import { isBelow } from "../media-servers/paths";
-import { isPathWithin } from "./unused-paths";
+import { isPathWithin, pathAndAncestors } from "./unused-paths";
 import type { CategoryFolder, PathOverlapIndex } from "./unused-paths";
 
 /** Files stat'd side by side so 1,000 downloads stay gentle on slow disks and never block the event loop. */
@@ -34,6 +34,8 @@ export interface LibraryFileIndex {
   readonly absentLibraryFolders: readonly AbsentFolder[];
   /** Normalized paths of all configured library root folders. */
   readonly libraryRoots: readonly string[];
+  /** Every live library media file path (and resolved realpath) plus all ancestor directories. */
+  readonly mediaFileAncestors: ReadonlySet<string>;
 }
 
 export interface InspectedTitle {
@@ -55,6 +57,8 @@ export type PathInspection =
       readonly usedFileCount: number;
       readonly unusedMediaCount: number;
       readonly usedTitles: readonly InspectedTitle[];
+      /** True when a library media file (or symlink target) sits at or inside `targetPath`. */
+      readonly inPlaceUsed: boolean;
     };
 
 export interface UnclaimedChild {
@@ -116,7 +120,7 @@ async function isReadableFile(filePath: string): Promise<boolean> {
  * Walks every path step from `baseRoot` down to `targetPath` with `lstat` so symlinks
  * anywhere along the path (not just the final name) are rejected (Rule 8).
  */
-async function statWithoutSymlinks(
+export async function statWithoutSymlinks(
   baseRoot: string,
   targetPath: string,
 ): Promise<{ readonly status: "ok"; readonly stats: Stats } | { readonly status: "missing" | "uncertain" }> {
@@ -263,12 +267,18 @@ export async function indexLibraryFiles(
   const liveSourceDownloads = new Set<number>();
   const goneIds = new Set<number>();
   const unreadableIds = new Set<number>();
+  const mediaFilePaths: string[] = [];
 
   await forEachLimited(rows, FS_CONCURRENCY, async (row) => {
     try {
       const stats = await stat(row.path);
       if (!stats.isFile()) {
         return;
+      }
+      mediaFilePaths.push(path.resolve(row.path));
+      const realMedia = await realpath(row.path).catch(() => null);
+      if (realMedia !== null) {
+        mediaFilePaths.push(path.resolve(realMedia));
       }
       if (isLibraryModule(row.module)) {
         recordInode(inodes, inodeKey(stats), { itemId: row.itemId, module: row.module, title: row.title });
@@ -309,6 +319,7 @@ export async function indexLibraryFiles(
     liveSourceDownloads,
     absentLibraryFolders,
     libraryRoots: [...libraryRoots],
+    mediaFileAncestors: pathAndAncestors(mediaFilePaths),
   };
 }
 
@@ -427,13 +438,21 @@ export async function inspectDownloadPath(options: {
   readonly targetPath: string;
   readonly module: LibraryModule | null;
   readonly inodes: ReadonlyMap<string, readonly LibraryFileUsage[]>;
+  readonly mediaFileAncestors?: ReadonlySet<string>;
 }): Promise<PathInspection> {
-  const { baseRoot, targetPath, module, inodes } = options;
+  const { baseRoot, targetPath, module, inodes, mediaFileAncestors } = options;
   const checked = await statWithoutSymlinks(baseRoot, targetPath);
   if (checked.status !== "ok") {
     return checked;
   }
   const { stats: rootStats } = checked;
+  const realTarget = await realpath(targetPath).catch(() => null);
+  if (realTarget === null) {
+    return { status: "uncertain" };
+  }
+  const inPlaceUsed =
+    mediaFileAncestors !== undefined &&
+    (mediaFileAncestors.has(targetPath) || mediaFileAncestors.has(path.resolve(realTarget)));
 
   const state: TreeScanState = {
     size: 0,
@@ -473,6 +492,7 @@ export async function inspectDownloadPath(options: {
     usedFileCount: state.usedFileCount,
     unusedMediaCount: state.unusedMediaCount,
     usedTitles,
+    inPlaceUsed,
   };
 }
 

@@ -86,7 +86,7 @@ export async function worsePlacements(
     readonly downloads: Pick<DownloadRepository, "findDownload">;
     readonly item: ItemRow;
     readonly module: LibraryModule;
-    readonly download: DownloadRow;
+    readonly download: Pick<DownloadRow, "versionId" | "releaseTitle">;
     readonly library: LibraryRepository;
     readonly exists: (path: string) => boolean;
   },

@@ -109,14 +109,15 @@ describe("runMigrations", () => {
       "core:52:list_exclusions",
       "core:53:import_lists_trakt",
       "core:54:problem_reports",
+      "core:55:kept_unused_downloads",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(54);
+    expect(firstRun).toHaveLength(55);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(54);
+    expect(migrationCount(db)).toBe(55);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);
@@ -128,6 +129,7 @@ describe("runMigrations", () => {
     expect(tableExists(db, "replacement_requests")).toBe(true);
     expect(tableExists(db, "list_exclusions")).toBe(true);
     expect(tableExists(db, "list_additions")).toBe(true);
+    expect(tableExists(db, "kept_unused_downloads")).toBe(true);
   });
 
   test("adds search outcomes to a database that has items", () => {
