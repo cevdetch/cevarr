@@ -1,5 +1,6 @@
 import { holdsSeries, itemPath, libraryFor } from "../../core/libraries";
 import {
+  formatReportScope,
   MAX_REPORT_ANSWER_LENGTH,
   MAX_REPORT_NOTE_LENGTH,
   PROBLEM_REASONS,
@@ -9,16 +10,6 @@ import type { AdminProblemReport, MemberProblemReport, ReportableTarget } from "
 import { asString, badge, episodeCode, escapeHtml, formatDate } from "../html";
 import { pictured, pictureShape } from "../poster";
 import { titleCell } from "./request-views";
-
-function formatReportScope(report: Pick<MemberProblemReport, "seasonNumber" | "episodeNumber">): string {
-  if (report.seasonNumber === null) {
-    return "Whole title";
-  }
-  if (report.episodeNumber === null) {
-    return report.seasonNumber === 0 ? "Specials" : `Season ${String(report.seasonNumber)}`;
-  }
-  return episodeCode(report.seasonNumber, report.episodeNumber);
-}
 
 /** Parses a scope field value (`""`, `"s:1"`, `"s:1:e:2"`) into validated integers, or null if malformed. */
 export function parseReportScope(

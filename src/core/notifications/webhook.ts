@@ -18,7 +18,7 @@ export const webhook: NotificationAdapter = {
     {
       id: "url",
       label: "Address",
-      hint: "Gets a POST with the fields event (request, import, failure or health), title and message.",
+      hint: "Gets a POST with the fields event (request, report, import, failure or health), title and message.",
       example: "http://homeassistant:8123/api/webhook/…",
       required: true,
       // Such an address often carries its own key.

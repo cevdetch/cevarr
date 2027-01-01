@@ -2,6 +2,9 @@
 import type { Database } from "bun:sqlite";
 import { readCoreSettings } from "../../core/core-settings";
 import type { Logger } from "../../core/logging";
+import type { PublishEvent } from "../../core/modules";
+import { notifyMemberReportClosed } from "../../core/notifications/members";
+import type { MemberNotifyOptions } from "../../core/notifications/members";
 import { createProblemReports, parseProblemReason } from "../../core/requests/reports";
 import type { MemberRequest, Requests } from "../../core/requests/requests";
 import type { RequestSources } from "../../core/requests/types";
@@ -34,8 +37,11 @@ export function createReportHandlers(deps: {
   readonly logger: Logger;
   readonly sources: RequestSources;
   readonly requests: Requests;
+  readonly publish?: PublishEvent | undefined;
+  readonly notifier?: MemberNotifyOptions["notifier"];
+  readonly webPush?: MemberNotifyOptions["webPush"];
 }): ReportHandlers {
-  const { settings, logger } = deps;
+  const { db, settings, logger, publish, notifier, webPush } = deps;
   const reports = createProblemReports(deps);
   const show = (body: string): Response => memberPage(body, { title: "Requests", active: "/requests", settings });
 
@@ -67,8 +73,19 @@ export function createReportHandlers(deps: {
         note: formValue(form, "note") ?? "",
       });
       if (outcome.ok) {
-        logger.info("problem reported", { library: outcome.report.library, title: outcome.report.title });
-        return back("success", `Problem reported for ${outcome.report.title}. The admin will see it.`);
+        const { report } = outcome;
+        logger.info("problem reported", { library: report.library, title: report.title });
+        publish?.("problem.reported", {
+          library: report.library,
+          title: report.title,
+          year: report.year,
+          seasonNumber: report.seasonNumber,
+          episodeNumber: report.episodeNumber,
+          reason: report.reason,
+          note: report.note,
+          member: report.member,
+        });
+        return back("success", `Problem reported for ${report.title}. The admin will see it.`);
       }
       if (outcome.code === "duplicate") {
         return back("info", "You already have an open report for that.");
@@ -90,6 +107,7 @@ export function createReportHandlers(deps: {
         return back("error", "That problem report is already closed.");
       }
       logger.info("problem report closed", { library: closed.library, title: closed.title });
+      notifyMemberReportClosed({ db, settings, logger, notifier, webPush }, closed);
       return back("success", `Closed the report for ${closed.title}. ${closed.member} sees it on the own list.`);
     },
   };

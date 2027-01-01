@@ -33,6 +33,36 @@ export function problemReasonLabel(reason: ProblemReason): string {
   return PROBLEM_REASONS.find((entry) => entry.value === reason)?.label ?? "Something else";
 }
 
+/** Formats a report's target scope as "Whole title", "Specials", "Season N", or "S01E02". */
+export function formatReportScope(report: {
+  readonly seasonNumber: number | null;
+  readonly episodeNumber: number | null;
+}): string {
+  if (report.seasonNumber === null) {
+    return "Whole title";
+  }
+  if (report.episodeNumber === null) {
+    return report.seasonNumber === 0 ? "Specials" : `Season ${String(report.seasonNumber)}`;
+  }
+  const season = String(report.seasonNumber).padStart(2, "0");
+  const episode = String(report.episodeNumber).padStart(2, "0");
+  return `S${season}E${episode}`;
+}
+
+/** Collapses line breaks/tabs, strips control characters, and bounds free text without splitting surrogate pairs. */
+export function sanitizeReportText(raw: string, maxLength: number): string {
+  const cleaned = raw
+    .replaceAll(/[\r\n\t]+/gu, " ")
+    .replaceAll(/\p{Cc}/gu, "")
+    .trim()
+    .toWellFormed();
+  if (cleaned.length <= maxLength) {
+    return cleaned;
+  }
+  const end = maxLength > 0 && (cleaned.codePointAt(maxLength - 1) ?? 0) > 65_535 ? maxLength - 1 : maxLength;
+  return cleaned.slice(0, end);
+}
+
 export interface ReportableEpisode {
   readonly episodeNumber: number;
   readonly title: string;
@@ -130,14 +160,6 @@ const REPORT_SELECT = `SELECT p.id, p.user_id, u.username, p.item_id, COALESCE(i
 
 function activeLibrariesJson(sources: RequestSources): string {
   return JSON.stringify([...sources.keys()]);
-}
-
-function sanitizeText(raw: string, maxLength: number): string {
-  return raw
-    .replaceAll(/[\r\n\t]+/gu, " ")
-    .replaceAll(/\p{Cc}/gu, "")
-    .trim()
-    .slice(0, maxLength);
 }
 
 function mapRow(row: ReportDbRow, sources: RequestSources): AdminProblemReport | null {
@@ -365,7 +387,7 @@ function insertProblemReport(
           seasonNumber,
           episodeNumber,
           reason,
-          sanitizeText(note, MAX_REPORT_NOTE_LENGTH),
+          sanitizeReportText(note, MAX_REPORT_NOTE_LENGTH),
           new Date().toISOString(),
         ).lastInsertRowid,
     );
@@ -395,7 +417,7 @@ function closeProblemReport(
     if (existing === null || !isLibraryModule(existing.library) || !sources.has(existing.library)) {
       return null;
     }
-    const cleaned = sanitizeText(input.answer, MAX_REPORT_ANSWER_LENGTH);
+    const cleaned = sanitizeReportText(input.answer, MAX_REPORT_ANSWER_LENGTH);
     const closedAt = new Date().toISOString();
     const answer = cleaned === "" ? null : cleaned;
     const result = db

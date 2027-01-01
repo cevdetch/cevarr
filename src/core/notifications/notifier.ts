@@ -18,6 +18,7 @@ const MOST_LISTED = 10;
 
 const TOGETHER: Readonly<Record<NotificationEvent, string>> = {
   request: "requests",
+  report: "problem reports",
   import: "imports",
   failure: "downloads need attention",
   health: "problems",
@@ -63,7 +64,13 @@ export interface NotifierOptions {
 }
 
 function clip(text: string, most: number): string {
-  return text.length > most ? `${text.slice(0, most - 1)}…` : text;
+  const wellFormed = text.toWellFormed();
+  if (wellFormed.length <= most) {
+    return wellFormed;
+  }
+  const base = most - 1;
+  const end = base > 0 && (wellFormed.codePointAt(base - 1) ?? 0) > 65_535 ? base - 1 : base;
+  return `${wellFormed.slice(0, end)}…`;
 }
 
 /** One message for all; each gives its title to a list. */

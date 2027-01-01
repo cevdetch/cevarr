@@ -101,7 +101,7 @@ describe("a message", () => {
     expect(bodies).toContainEqual({ event: "health", title: "Cevarr has a problem", message: "Disk" });
   });
 
-  test("is cut when it is too long", async () => {
+  test("is cut when it is too long without splitting an emoji", async () => {
     const { receiver, notifier } = setup();
     notifier.tell({ event: "failure", title: "t".repeat(500), message: "m".repeat(5000) });
     const [first] = await receiver.arrived(1);
@@ -111,6 +111,19 @@ describe("a message", () => {
       title: `${"t".repeat(199)}…`,
       message: `${"m".repeat(1499)}…`,
     });
+
+    receiver.received.length = 0;
+    notifier.tell({
+      event: "report",
+      title: `${"t".repeat(198)}🎬extra`,
+      message: `${"m".repeat(1498)}🎬extra`,
+    });
+    const [second] = await receiver.arrived(1);
+    const body = second?.body as { readonly title: string; readonly message: string };
+    expect(body.title.isWellFormed()).toBe(true);
+    expect(body.title).toBe(`${"t".repeat(198)}…`);
+    expect(body.message.isWellFormed()).toBe(true);
+    expect(body.message).toBe(`${"m".repeat(1498)}…`);
   });
 });
 

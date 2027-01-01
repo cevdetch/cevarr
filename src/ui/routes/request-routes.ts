@@ -218,6 +218,9 @@ export function withRequestRoutes(app: AnyElysia, deps: RequestRoutesDeps): AnyE
     logger: deps.logger,
     sources: tools.sources,
     requests: tools.requests,
+    publish: deps.publish,
+    notifier: deps.notifier,
+    webPush: deps.webPush,
   });
   const actions = memberActions(deps, tools, reportHandlers);
   const admin = createAdminRequestActions(deps, tools, reportHandlers);

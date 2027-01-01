@@ -110,14 +110,15 @@ describe("runMigrations", () => {
       "core:53:import_lists_trakt",
       "core:54:problem_reports",
       "core:55:kept_unused_downloads",
+      "core:56:notification_report_event",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(55);
+    expect(firstRun).toHaveLength(56);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(55);
+    expect(migrationCount(db)).toBe(56);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);
@@ -335,6 +336,39 @@ describe("runMigrations", () => {
       { id: 101, monitored: 0 },
       { id: 201, monitored: 1 },
       { id: 202, monitored: 0 },
+    ]);
+  });
+
+  test("migration 0056 enables report notifications on saved channels that already receive requests", () => {
+    const { db } = tempDatabase();
+    const migrations = loadCoreMigrations();
+    runMigrations(
+      db,
+      migrations.filter(({ version }) => version < 56),
+    );
+    db.run(
+      `INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES
+        ('notifications.discord.events', 'request,import,failure,health', ''),
+        ('notifications.ntfy.events', 'request', ''),
+        ('notifications.webhook.events', 'import,health', ''),
+        ('notifications.already.events', 'request,report', ''),
+        ('notifications.empty.events', '', '')`,
+    );
+
+    runMigrations(db, migrations);
+
+    expect(
+      db
+        .query<{ key: string; value: string }, []>(
+          "SELECT key, value FROM settings WHERE key LIKE 'notifications.%.events' ORDER BY key",
+        )
+        .all(),
+    ).toEqual([
+      { key: "notifications.already.events", value: "request,report" },
+      { key: "notifications.discord.events", value: "request,import,failure,health,report" },
+      { key: "notifications.empty.events", value: "" },
+      { key: "notifications.ntfy.events", value: "request,report" },
+      { key: "notifications.webhook.events", value: "import,health" },
     ]);
   });
 });

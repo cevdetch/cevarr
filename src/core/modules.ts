@@ -22,6 +22,7 @@ import type { MusicBrainzClient } from "./metadata/musicbrainz";
 import type { LibraryDefinition, LibraryModule } from "./libraries";
 import type { OldApp } from "./library/migrate/types";
 import type { LibraryScanner } from "./library/scan/scanner";
+import type { ProblemReason } from "./requests/reports";
 import type { RequestSource } from "./requests/types";
 import type { SeenReleases } from "./seen-releases";
 
@@ -90,6 +91,17 @@ export interface AppEvents {
     readonly member: string;
     /** It needed no decision of the admin. */
     readonly approved: boolean;
+  };
+  /** A member reported a problem with a title. */
+  readonly "problem.reported": {
+    readonly library: LibraryModule;
+    readonly title: string;
+    readonly year: number | null;
+    readonly seasonNumber: number | null;
+    readonly episodeNumber: number | null;
+    readonly reason: ProblemReason;
+    readonly note: string;
+    readonly member: string;
   };
   /** Subtitle files were written beside videos or removed. */
   readonly "subtitles.changed": {

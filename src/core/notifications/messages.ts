@@ -3,6 +3,7 @@ import type { EventBus } from "../events";
 import { libraryFor } from "../libraries";
 import type { Logger } from "../logging";
 import type { AppEvents } from "../modules";
+import { formatReportScope, MAX_REPORT_NOTE_LENGTH, problemReasonLabel, sanitizeReportText } from "../requests/reports";
 import type { Notifier } from "./notifier";
 import type { Notification } from "./types";
 
@@ -10,6 +11,17 @@ const MOST_EPISODES = 10;
 
 export function dated(title: string, year: number | null): string {
   return year === null ? title : `${title} (${String(year)})`;
+}
+
+export function reportTarget(report: {
+  readonly title: string;
+  readonly year: number | null;
+  readonly seasonNumber: number | null;
+  readonly episodeNumber: number | null;
+}): string {
+  const scope = formatReportScope(report);
+  const base = dated(report.title, report.year);
+  return scope === "Whole title" ? base : `${base} (${scope})`;
 }
 
 function twoDigits(value: number): string {
@@ -86,6 +98,15 @@ function lines(...parts: readonly string[]): string {
   return parts.filter((part) => part !== "").join("\n");
 }
 
+function problemReportedMessage(payload: AppEvents["problem.reported"]): Omit<Notification, "event"> {
+  const member = sanitizeReportText(payload.member, 100) || "A member";
+  const note = sanitizeReportText(payload.note, MAX_REPORT_NOTE_LENGTH);
+  return {
+    title: `${member} reported a problem with ${reportTarget(payload)}`,
+    message: lines(`${libraryFor(payload.library).shortLabel}. ${problemReasonLabel(payload.reason)}.`, note),
+  };
+}
+
 /** Turns what happens in the app into messages. */
 export function connectNotifications(options: {
   readonly db: Database;
@@ -129,6 +150,12 @@ export function connectNotifications(options: {
         title: `${member} asks for ${dated(title, year)}`,
         message: `${libraryFor(library).shortLabel}. ${approved ? "It is approved already." : "It waits for you under Requests."}`,
       }));
+    },
+  });
+  bus.subscribe({
+    event: "problem.reported",
+    handler: (payload: AppEvents["problem.reported"]) => {
+      tell("report", () => problemReportedMessage(payload));
     },
   });
   bus.subscribe({
