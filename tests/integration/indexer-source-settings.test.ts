@@ -156,6 +156,30 @@ describe("indexer source settings", () => {
     expect(settings.getSecret("indexers.jackettApiKey")).toBe(KEY);
   });
 
+  test("removes a source with its indexers and leaves the others", async () => {
+    const { post, page, settings, indexers } = boot();
+    const url = fakeJackett();
+    await post("/settings/indexers/sources/jackett/sync", { url, apiKey: KEY });
+    indexers.add({
+      name: "Own",
+      url: "http://elsewhere/api",
+      apiKey: KEY,
+      protocol: "torrent",
+      enabled: true,
+      priority: 0,
+      mediaScope: "both",
+      rateLimitMs: 0,
+    });
+    expect(await page()).toContain("Remove Jackett");
+
+    expect(await post("/settings/indexers/sources/jackett/remove", {})).toContain("Jackett removed, with 1 indexer.");
+
+    expect(indexers.list().map(({ name }) => name)).toEqual(["Own"]);
+    expect(settings.get("indexers.jackettUrl")).toBe("");
+    expect(settings.getSecret("indexers.jackettApiKey")).toBe("");
+    expect(await page()).not.toContain("Remove Jackett");
+  });
+
   test("syncs from Prowlarr and says what it left out", async () => {
     const { post, page, settings, indexers } = boot();
     const server = Bun.serve({

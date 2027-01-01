@@ -14,7 +14,7 @@ import type { MetadataProvider } from "../../core/metadata/types";
 import type { ModuleManifest } from "../../core/modules";
 import { SETTING_KEYS } from "../../modules/books/settings";
 import { isBookLanguage } from "./book-settings";
-import { findSourceCard, saveSource, syncSource } from "./indexer-source-settings";
+import { findSourceCard, removeSource, saveSource, syncSource } from "./indexer-source-settings";
 import { clientTestFailure, postedClientType } from "./client-fields";
 import { postedProtocol } from "./protocol-fields";
 import { APP_SETTINGS } from "../../core/settings";
@@ -431,6 +431,11 @@ export function withSettingsRoutes(app: AnyElysia, deps: SettingsRoutesDeps): An
     .post("/settings/indexers/sources/:source", async ({ params, request }): Promise<Response> => {
       const card = findSourceCard(params.source);
       return card === undefined ? unknownSource(deps) : saveSource(card, deps.settings, await request.formData());
+    })
+    .post("/settings/indexers/sources/:source/remove", ({ params }): Response => {
+      const card = findSourceCard(params.source);
+      const registry = createIndexerRegistry(deps.db, deps.logger, deps.settings);
+      return card === undefined ? unknownSource(deps) : removeSource(card, deps.settings, registry);
     })
     .post("/settings/indexers/sources/:source/sync", async ({ params, request }): Promise<Response> => {
       const card = findSourceCard(params.source);

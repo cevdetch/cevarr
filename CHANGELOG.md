@@ -7,7 +7,7 @@ While Cevarr is at 0.x, a minor version can change how something works and says 
 The first public version.
 
 - **Libraries** for movies, series, anime, music albums, ebooks and audiobooks, each a module that can be off.
-- **Search and downloads** over Torznab and Newznab, with the indexers of Jackett or Prowlarr, through qBittorrent and SABnzbd. A stalled torrent is replaced by another release.
+- **Search and downloads** over Torznab and Newznab, with the indexers of Jackett or Prowlarr, which can be removed again together, through qBittorrent and SABnzbd. A stalled torrent is replaced by another release.
 - **Quality** profiles with a cutoff, custom formats, import of TRaSH formats, and several versions of one title.
 - **Files** by hardlink or copy, renamed by a pattern, with a recycle folder.
 - **Subtitles** from OpenSubtitles, Gestdown and Subf2m.
