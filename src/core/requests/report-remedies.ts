@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { holdsSeries, itemPath, libraryFor } from "../libraries";
+import { formatEpisodeLabel } from "../library/part-removal-plan";
 import { createLibraryRepository } from "../library/repository";
 import { fileEpisodes, loadSeries } from "../releases/wanted";
 import type { Series } from "../releases/wanted";
@@ -42,48 +43,20 @@ interface MediaFileLookupRow {
   readonly versionName: string | null;
 }
 
+interface SeriesLookupMaps {
+  readonly episodesById: ReadonlyMap<number, EpisodeLookupRow>;
+  readonly seasonNumbers: ReadonlyMap<number, number>;
+}
+
 interface BatchLookups {
   readonly db: Database;
   readonly subtitlesActive: boolean;
   readonly seasonsBySeries: ReadonlyMap<number, readonly SeasonLookupRow[]>;
   readonly episodesBySeries: ReadonlyMap<number, readonly EpisodeLookupRow[]>;
+  readonly seriesMaps: ReadonlyMap<number, SeriesLookupMaps>;
   readonly filesByItem: ReadonlyMap<number, readonly MediaFileLookupRow[]>;
   readonly episodesByFile: ReadonlyMap<number, readonly number[]>;
   readonly seriesCache: Map<number, Series>;
-}
-
-function twoDigits(value: number): string {
-  return String(value).padStart(2, "0");
-}
-
-function formatEpisodeTag(
-  episodeIds: readonly number[],
-  episodes: readonly EpisodeLookupRow[],
-  seasons: readonly SeasonLookupRow[],
-): string {
-  const episodeMap = new Map(episodes.map((ep) => [ep.id, ep]));
-  const seasonMap = new Map(seasons.map((season) => [season.id, season.seasonNumber]));
-  const ordered = episodeIds
-    .flatMap((id) => {
-      const ep = episodeMap.get(id);
-      const season = ep === undefined ? undefined : seasonMap.get(ep.seasonId);
-      return ep === undefined || season === undefined ? [] : [{ season, number: ep.episodeNumber }];
-    })
-    .toSorted((left, right) => left.season - right.season || left.number - right.number);
-  const [first] = ordered;
-  if (first === undefined) {
-    return "";
-  }
-  const code = (entry: { readonly season: number; readonly number: number }): string =>
-    `S${twoDigits(entry.season)}E${twoDigits(entry.number)}`;
-  if (ordered.length === 1) {
-    return code(first);
-  }
-  const last = ordered.at(-1) ?? first;
-  const consecutive =
-    ordered.every(({ season }) => season === first.season) &&
-    ordered.every((entry, index) => entry.number === first.number + index);
-  return consecutive ? `${code(first)}–E${twoDigits(last.number)}` : ordered.map((entry) => code(entry)).join(", ");
 }
 
 function loadLookups(db: Database, subtitlesActive: boolean, itemIds: readonly number[]): BatchLookups {
@@ -130,11 +103,25 @@ function loadLookups(db: Database, subtitlesActive: boolean, itemIds: readonly n
       existing.push(link.episodeId);
     }
   }
+  const seasonsBySeries = Map.groupBy(seasons, ({ seriesId }) => seriesId);
+  const episodesBySeries = Map.groupBy(episodes, ({ seriesId }) => seriesId);
+  const seriesMaps = new Map<number, SeriesLookupMaps>();
+  for (const itemId of itemIds) {
+    const seriesSeasons = seasonsBySeries.get(itemId);
+    const seriesEpisodes = episodesBySeries.get(itemId);
+    if (seriesSeasons !== undefined || seriesEpisodes !== undefined) {
+      seriesMaps.set(itemId, {
+        episodesById: new Map((seriesEpisodes ?? []).map((ep) => [ep.id, ep])),
+        seasonNumbers: new Map((seriesSeasons ?? []).map((season) => [season.id, season.seasonNumber])),
+      });
+    }
+  }
   return {
     db,
     subtitlesActive,
-    seasonsBySeries: Map.groupBy(seasons, ({ seriesId }) => seriesId),
-    episodesBySeries: Map.groupBy(episodes, ({ seriesId }) => seriesId),
+    seasonsBySeries,
+    episodesBySeries,
+    seriesMaps,
     filesByItem: Map.groupBy(files, ({ itemId }) => itemId),
     episodesByFile,
     seriesCache: new Map(),
@@ -165,9 +152,10 @@ function coveredEpisodeIdsForFile(lookups: BatchLookups, file: MediaFileLookupRo
 function subtitleLabel(
   file: MediaFileLookupRow,
   linkedEpisodes: readonly number[],
-  seriesMeta: { readonly episodes: readonly EpisodeLookupRow[]; readonly seasons: readonly SeasonLookupRow[] } | null,
+  seriesMaps: SeriesLookupMaps | null,
 ): string {
-  const epTag = seriesMeta === null ? "" : formatEpisodeTag(linkedEpisodes, seriesMeta.episodes, seriesMeta.seasons);
+  const epTag =
+    seriesMaps === null ? "" : formatEpisodeLabel(linkedEpisodes, seriesMaps.episodesById, seriesMaps.seasonNumbers);
   const prefix = [file.versionName, epTag].filter((part): part is string => part !== null && part !== "").join(" · ");
   return prefix === "" ? file.relativePath : `${prefix} — ${file.relativePath}`;
 }
@@ -217,18 +205,28 @@ function resolveSeriesScope(report: AdminProblemReport, base: string, lookups: B
   };
 }
 
-function hasFilesInScope(files: readonly MediaFileLookupRow[], scope: ResolvedScope, lookups: BatchLookups): boolean {
-  if (scope.replaceQuery === null) {
+function hasFilesInScope(
+  files: readonly MediaFileLookupRow[],
+  options: { readonly scope: ResolvedScope; readonly bySeries: boolean; readonly lookups: BatchLookups },
+): boolean {
+  const { scope, bySeries, lookups } = options;
+  if (scope.replaceQuery === null || files.length === 0) {
     return false;
   }
-  if (scope.targetEpisodeIds === null) {
-    return files.length > 0;
-  }
-  if (scope.targetEpisodeIds.size === 0) {
-    return false;
+  if (!bySeries) {
+    return true;
   }
   const targetEpisodes = scope.targetEpisodeIds;
-  return files.some((file) => coveredEpisodeIdsForFile(lookups, file).some((epId) => targetEpisodes.has(epId)));
+  if (targetEpisodes !== null && targetEpisodes.size === 0) {
+    return false;
+  }
+  const matches = (episodeIds: readonly number[]): boolean =>
+    targetEpisodes === null ? episodeIds.length > 0 : episodeIds.some((epId) => targetEpisodes.has(epId));
+  // Check explicit episode_files links first to avoid per-series loadSeries queries when already linked.
+  if (files.some((file) => matches(lookups.episodesByFile.get(file.id) ?? []))) {
+    return true;
+  }
+  return files.some((file) => file.episodesByHand === 0 && matches(coveredEpisodeIdsForFile(lookups, file)));
 }
 
 function collectSubtitleFiles(
@@ -245,12 +243,7 @@ function collectSubtitleFiles(
   ) {
     return [];
   }
-  const seriesMeta = bySeries
-    ? {
-        episodes: lookups.episodesBySeries.get(report.itemId) ?? [],
-        seasons: lookups.seasonsBySeries.get(report.itemId) ?? [],
-      }
-    : null;
+  const seriesMaps = bySeries ? (lookups.seriesMaps.get(report.itemId) ?? null) : null;
   const targetEpisodes = scope.targetEpisodeIds;
   const collected: SubtitleRemedyFile[] = [];
   for (const file of files) {
@@ -262,9 +255,9 @@ function collectSubtitleFiles(
     if (targetEpisodes !== null && !linked.some((epId) => targetEpisodes.has(epId))) {
       continue;
     }
-    collected.push({ id: file.id, label: subtitleLabel(file, linked, seriesMeta) });
+    collected.push({ id: file.id, label: subtitleLabel(file, linked, seriesMaps) });
   }
-  return collected.toSorted((left, right) => left.label.localeCompare(right.label));
+  return collected.toSorted((left, right) => left.label.localeCompare(right.label, undefined, { numeric: true }));
 }
 
 function buildRemedy(report: AdminProblemReport, lookups: BatchLookups): ReportRemedy {
@@ -283,7 +276,7 @@ function buildRemedy(report: AdminProblemReport, lookups: BatchLookups): ReportR
     ? resolveSeriesScope(report, base, lookups)
     : { titleHref: base, titleLinkLabel: "Open title", replaceQuery: "after=replace", targetEpisodeIds: null };
   const files = lookups.filesByItem.get(report.itemId) ?? [];
-  const hasReplace = hasFilesInScope(files, scope, lookups);
+  const hasReplace = hasFilesInScope(files, { scope, bySeries, lookups });
   const allSubtitleFiles = collectSubtitleFiles(report, files, { scope, bySeries, lookups });
 
   return {

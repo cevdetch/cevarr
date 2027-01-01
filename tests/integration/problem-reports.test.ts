@@ -932,13 +932,19 @@ describe("problem report remedies (Issue #186 Step 3)", () => {
     expect(afterEpGone.html).not.toContain(`episode=${String(e1)}`);
     expect(afterEpGone.html).not.toContain(`/tv/${String(seriesId)}/files/delete?after=replace`);
 
-    // Unlinked series file (no episode_files) offers Get another release for whole-series report, not Subtitle search.
+    // Unplaced file (no episode number) and aside file (episodes_by_hand=1 with no links)
+    // must NOT offer Get another release or Subtitle search; an unlinked file matching an
+    // episode by filename offers Get another release (not Subtitle search).
     const unlinked = await boot({ modules: ["movies", "tv", "subtitles"] });
     await unlinked.sam.ask("tv", "11");
     const uReq = requestIdFor(unlinked.app, unlinked.sam.id, "11");
     const uSeries = unlinked.app.addSeries("Alien Show");
     setNumber(unlinked.app, uSeries, "11");
-    unlinked.app.addFile(uSeries, "unlinked.mkv");
+    const uSeason = unlinked.app.addSeason(uSeries, 1);
+    unlinked.app.addEpisode({ seriesId: uSeries, seasonId: uSeason, number: 2 }, { title: "Second" });
+    const unplacedId = unlinked.app.addFile(uSeries, "unlinked.mkv");
+    const asideId = unlinked.app.addFile(uSeries, "trailer.mkv");
+    unlinked.app.db.run("UPDATE media_files SET episodes_by_hand = 1 WHERE id = ?", [asideId]);
     await unlinked.app.post(
       "/requests/report",
       [
@@ -947,12 +953,19 @@ describe("problem report remedies (Issue #186 Step 3)", () => {
       ],
       sessionCookie(unlinked.app, unlinked.sam.id),
     );
-    const uAdmin = await unlinked.app.get("/requests");
-    expect(uAdmin.html).toContain(`href="/tv/${String(uSeries)}/files/delete?after=replace"`);
-    expect(uAdmin.html).not.toContain("Subtitle search");
+    const uAdminUnplaced = await unlinked.app.get("/requests");
+    expect(uAdminUnplaced.html).not.toContain(`href="/tv/${String(uSeries)}/files/delete?after=replace"`);
+    expect(uAdminUnplaced.html).not.toContain("Subtitle search");
+
+    // Once a file matching S01E02 by filename exists (even without episode_files), Get another release is offered.
+    unlinked.app.db.run("DELETE FROM media_files WHERE id = ?", [unplacedId]);
+    unlinked.app.addFile(uSeries, "Alien.Show.S01E02.mkv");
+    const uAdminNamed = await unlinked.app.get("/requests");
+    expect(uAdminNamed.html).toContain(`href="/tv/${String(uSeries)}/files/delete?after=replace"`);
+    expect(uAdminNamed.html).not.toContain("Subtitle search");
   });
 
-  test("lists multi-version movie files in the subtitle picker and caps large seasons at 25 files", async () => {
+  test("lists multi-version movie files in the subtitle picker and sorts 100+ episodes numerically within the 25-file cap", async () => {
     const { app, sam } = await boot({ modules: ["movies", "tv", "subtitles"] });
     await sam.ask("movies", "11");
     await sam.ask("tv", "11");
@@ -969,12 +982,12 @@ describe("problem report remedies (Issue #186 Step 3)", () => {
     const uhdFile = app.addFile(movieId, "Alien-4K.mkv");
     app.db.run("UPDATE media_files SET version_id = ? WHERE id = ?", [uhd.id, uhdFile]);
 
-    // 28-episode season -> caps inline subtitle forms at MAX_INLINE_SUBTITLE_FILES (25).
+    // Season with episodes 1..25 plus 100, 101, 102 -> numeric sort keeps S01E01..S01E25 in the 25-file cap.
     const seriesId = app.addSeries("Alien Show");
     setNumber(app, seriesId, "11");
     const s1 = app.addSeason(seriesId, 1);
-    const totalEpisodes = MAX_INLINE_SUBTITLE_FILES + 3;
-    for (let ep = 1; ep <= totalEpisodes; ep += 1) {
+    const episodeNumbers = [...Array.from({ length: MAX_INLINE_SUBTITLE_FILES }, (_, i) => i + 1), 100, 101, 102];
+    for (const ep of episodeNumbers) {
       const epId = app.addEpisode({ seriesId, seasonId: s1, number: ep });
       app.addFile(seriesId, `S01E${String(ep).padStart(2, "0")}.mkv`, { episodes: [epId] });
     }
@@ -1001,6 +1014,11 @@ describe("problem report remedies (Issue #186 Step 3)", () => {
     expect(admin.html).toContain(`action="/subtitles/files/${String(mainFile)}/search"`);
     expect(admin.html).toContain(`action="/subtitles/files/${String(uhdFile)}/search"`);
     expect(admin.html).toContain("4K — Alien-4K.mkv");
-    expect(admin.html).toContain(`Showing ${String(MAX_INLINE_SUBTITLE_FILES)} of ${String(totalEpisodes)} files.`);
+    expect(admin.html).toContain("S01E11 — S01E11.mkv");
+    expect(admin.html).toContain("S01E25 — S01E25.mkv");
+    expect(admin.html).not.toContain("S01E100 — S01E100.mkv");
+    expect(admin.html).toContain(
+      `Showing ${String(MAX_INLINE_SUBTITLE_FILES)} of ${String(episodeNumbers.length)} files.`,
+    );
   });
 });
