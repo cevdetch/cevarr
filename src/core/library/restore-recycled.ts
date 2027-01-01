@@ -386,8 +386,9 @@ export function restoreRecycledGroup(
       "SELECT id, module, title FROM recycled WHERE batch_group = ? ORDER BY id ASC",
     )
     .all(group);
-  const firstModule = rows[0]?.module;
-  const module = firstModule !== undefined && isLibraryModule(firstModule) ? firstModule : null;
+  const modules = new Set(rows.map(({ module: rowModule }) => rowModule));
+  const [onlyModule] = modules;
+  const module = modules.size === 1 && onlyModule !== undefined && isLibraryModule(onlyModule) ? onlyModule : null;
   const restored: RestoredBatch[] = [];
   const failed: { id: number; title: string; reason: string }[] = [];
   for (const row of rows) {

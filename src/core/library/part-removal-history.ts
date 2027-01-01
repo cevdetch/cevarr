@@ -1,9 +1,12 @@
 import type { Database } from "bun:sqlite";
 import { clientProtocol } from "../downloads/client-protocol";
 import { torrentHash } from "../downloads/info-hash";
-import type { DownloadRepository } from "../downloads/types";
+import type { DownloadRepository, DownloadRow } from "../downloads/types";
 import type { PlacementPlan } from "../import/planner";
-import type { EpisodeRow, ItemRow, LibraryRepository } from "./repository";
+import { seasonsSpanned } from "../releases/numbered-episodes";
+import { coveredEpisodes } from "../releases/wanted";
+import type { Series } from "../releases/wanted";
+import type { EpisodeRow, ItemRow, LibraryRepository, SeasonRow } from "./repository";
 import type { ItemVersion } from "./versions";
 
 export interface ReleaseToBlock {
@@ -235,6 +238,115 @@ export function planReplacementActions(options: {
     files.map((file) => file.sourceDownloadId),
   );
   return { monitorItem, episodesToMonitor, versionsToMonitor, releasesToBlock, replacementScopes };
+}
+
+function twoDigits(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+function episodeCode(seasonNumber: number, episodeNumber: number): string {
+  return `S${twoDigits(seasonNumber)}E${twoDigits(episodeNumber)}`;
+}
+
+export function formatEpisodeLabel(
+  episodeIds: readonly number[],
+  episodesById: ReadonlyMap<number, Pick<EpisodeRow, "seasonId" | "episodeNumber">>,
+  seasonNumbers: ReadonlyMap<number, number>,
+): string {
+  const ordered = episodeIds
+    .flatMap((id) => {
+      const ep = episodesById.get(id);
+      const season = ep === undefined ? undefined : seasonNumbers.get(ep.seasonId);
+      return ep === undefined || season === undefined ? [] : [{ season, number: ep.episodeNumber }];
+    })
+    .toSorted((left, right) => left.season - right.season || left.number - right.number);
+  const [first] = ordered;
+  if (first === undefined) {
+    return "";
+  }
+  const last = ordered.at(-1) ?? first;
+  if (ordered.length === 1) {
+    return episodeCode(first.season, first.number);
+  }
+  const sameSeason = ordered.every(({ season }) => season === first.season);
+  const consecutive = sameSeason && ordered.every((entry, index) => entry.number === first.number + index);
+  if (consecutive) {
+    return `${episodeCode(first.season, first.number)}–E${twoDigits(last.number)}`;
+  }
+  return ordered.map(({ season, number }) => episodeCode(season, number)).join(", ");
+}
+
+/** Scopes season and episode monitor state to the target and any episodes covered by its files. */
+export function scopedMonitorState(
+  scope:
+    | { readonly kind: "item" }
+    | { readonly kind: "season"; readonly seasonId: number }
+    | { readonly kind: "episode"; readonly episodeId: number },
+  lists: {
+    readonly seasons: readonly SeasonRow[];
+    readonly episodes: readonly EpisodeRow[];
+    readonly episodesById: ReadonlyMap<number, EpisodeRow>;
+    readonly coveredEpisodeIds?: ReadonlySet<number>;
+  },
+): {
+  readonly seasons: readonly (readonly [number, boolean])[];
+  readonly episodes: readonly (readonly [number, boolean])[];
+} {
+  const { seasons, episodes, episodesById, coveredEpisodeIds } = lists;
+  if (scope.kind === "item") {
+    return {
+      seasons: seasons.map(({ id, monitored }) => [id, monitored]),
+      episodes: episodes.map(({ id, monitored }) => [id, monitored]),
+    };
+  }
+  const relevantEpisodes = new Set<number>(coveredEpisodeIds);
+  const relevantSeasons = new Set<number>();
+  if (scope.kind === "season") {
+    relevantSeasons.add(scope.seasonId);
+    for (const ep of episodes) {
+      if (ep.seasonId === scope.seasonId) {
+        relevantEpisodes.add(ep.id);
+      }
+    }
+  } else {
+    relevantEpisodes.add(scope.episodeId);
+  }
+  for (const epId of relevantEpisodes) {
+    const seasonId = episodesById.get(epId)?.seasonId;
+    if (seasonId !== undefined) {
+      relevantSeasons.add(seasonId);
+    }
+  }
+  return {
+    seasons: seasons.filter(({ id }) => relevantSeasons.has(id)).map(({ id, monitored }) => [id, monitored]),
+    episodes: episodes.filter(({ id }) => relevantEpisodes.has(id)).map(({ id, monitored }) => [id, monitored]),
+  };
+}
+
+/** Episodes a single in-flight download covers, including explicit season spans like S01-S02; null when unknown. */
+export function coveredDownloadEpisodes(
+  download: Pick<DownloadRow, "episodeId" | "releaseTitle" | "versionId">,
+  series: Series,
+): ReadonlySet<number> | null {
+  const span = download.episodeId === null ? seasonsSpanned(download.releaseTitle, series.counted) : null;
+  if (span !== null) {
+    const [first, last] = span;
+    const covered = new Set<number>();
+    for (let seasonNumber = first; seasonNumber <= last; seasonNumber += 1) {
+      const matches = series.episodes.filter(
+        (episode) =>
+          series.seasonNumbers.get(episode.seasonId) === seasonNumber || episode.tvdbSeasonNumber === seasonNumber,
+      );
+      if (matches.length === 0) {
+        return null;
+      }
+      for (const episode of matches) {
+        covered.add(episode.id);
+      }
+    }
+    return covered;
+  }
+  return coveredEpisodes([download], series);
 }
 
 /** Episodes whose files were removed for a broader running download that stayed in flight (Rule 12). */

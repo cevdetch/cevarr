@@ -6,6 +6,7 @@ import type { MediaServer } from "../media-servers/servers";
 import { MediaServerError } from "../media-servers/types";
 import type { WatchedMediaItem } from "../media-servers/types";
 import type { SettingsService } from "../settings";
+import { readKeptWatchedKeys, seasonLabelFor, watchedEntryKey } from "./kept";
 import { loadWatchedLibraryData } from "./library-data";
 import type { SeasonRow, VideoItemRow, WatchedLibraryData } from "./library-data";
 import { buildLocalFileIndex, matchAccountWatchStates } from "./match";
@@ -15,6 +16,7 @@ import { enabledWatchedServers, watchedAccountIds, watchedMinAgeDays } from "./s
 const DAY_MS = 86_400_000;
 
 export interface WatchedMovieEntry {
+  readonly key: string;
   readonly kind: "item";
   readonly itemId: number;
   readonly module: LibraryModule;
@@ -27,6 +29,7 @@ export interface WatchedMovieEntry {
 }
 
 export interface WatchedSeasonEntry {
+  readonly key: string;
   readonly kind: "season";
   readonly itemId: number;
   readonly seasonId: number;
@@ -217,6 +220,7 @@ function evaluateMovie(
     return null;
   }
   return {
+    key: watchedEntryKey({ kind: "item", itemId: item.id }),
     kind: "item",
     itemId: item.id,
     module: item.module,
@@ -333,11 +337,12 @@ function evaluateSeason(
   }
   const baseHref = itemPath(series.module, series.id);
   return {
+    key: watchedEntryKey({ kind: "season", itemId: series.id, seasonId: season.id }),
     kind: "season",
     itemId: series.id,
     seasonId: season.id,
     seasonNumber: season.seasonNumber,
-    seasonLabel: season.seasonNumber === 0 ? "Specials" : `Season ${String(season.seasonNumber)}`,
+    seasonLabel: seasonLabelFor(season.seasonNumber),
     episodeCount: collected.episodesFileIds.length,
     module: series.module,
     title: series.title,
@@ -479,12 +484,13 @@ export async function listWatchedTitles(deps: ListWatchedTitlesDeps): Promise<Wa
     return emptyReport(minAgeDays, { needsAccounts: true });
   }
   const data = loadWatchedLibraryData(db, videoModules);
+  const keptKeys = readKeptWatchedKeys(db);
   const context = buildMatchContext(data, fetched.rawSnapshots, {
     minAgeDays,
     nowMs,
     today: todayFor(settings, new Date(nowMs)),
   });
-  const entries = collectEntries(data, context);
+  const entries = collectEntries(data, context).filter((entry) => !keptKeys.has(entry.key));
   return {
     entries,
     totalBytes: entries.reduce((sum, entry) => sum + entry.sizeBytes, 0),

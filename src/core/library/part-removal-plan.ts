@@ -5,14 +5,21 @@ import { createMediaFilesRepository } from "../import/repository";
 import type { MediaFileRow } from "../import/types";
 import { libraryFor } from "../libraries";
 import type { LibraryModule } from "../libraries";
-import { coveredEpisodes, fileEpisodes, IN_FLIGHT_STATUSES, loadSeries } from "../releases/wanted";
+import { fileEpisodes, IN_FLIGHT_STATUSES, loadSeries } from "../releases/wanted";
 import type { Series } from "../releases/wanted";
 import type { SettingsService } from "../settings";
 import { recycleDays } from "./recycle";
 import type { EpisodeRow, ItemRow, LibraryRepository, SeasonRow } from "./repository";
 import { createVersionsRepository } from "./versions";
-import { planReplacementActions } from "./part-removal-history";
+import {
+  coveredDownloadEpisodes,
+  formatEpisodeLabel,
+  planReplacementActions,
+  scopedMonitorState,
+} from "./part-removal-history";
 import type { ReleaseToBlock, ReplacementScope, VersionMonitorTarget } from "./part-removal-history";
+
+export { formatEpisodeLabel } from "./part-removal-history";
 
 export type PartRemovalIntent = "stop" | "replace";
 
@@ -91,42 +98,11 @@ export interface PlanPartRemovalInput {
   readonly after?: PartRemovalIntent;
   /** When after === "replace", removes existing files now instead of waiting for import. */
   readonly deleteNow?: boolean;
-}
-
-function twoDigits(value: number): string {
-  return String(value).padStart(2, "0");
-}
-
-function episodeCode(seasonNumber: number, episodeNumber: number): string {
-  return `S${twoDigits(seasonNumber)}E${twoDigits(episodeNumber)}`;
-}
-
-export function formatEpisodeLabel(
-  episodeIds: readonly number[],
-  episodesById: ReadonlyMap<number, Pick<EpisodeRow, "seasonId" | "episodeNumber">>,
-  seasonNumbers: ReadonlyMap<number, number>,
-): string {
-  const ordered = episodeIds
-    .flatMap((id) => {
-      const ep = episodesById.get(id);
-      const season = ep === undefined ? undefined : seasonNumbers.get(ep.seasonId);
-      return ep === undefined || season === undefined ? [] : [{ season, number: ep.episodeNumber }];
-    })
-    .toSorted((left, right) => left.season - right.season || left.number - right.number);
-  const [first] = ordered;
-  if (first === undefined) {
-    return "";
-  }
-  const last = ordered.at(-1) ?? first;
-  if (ordered.length === 1) {
-    return episodeCode(first.season, first.number);
-  }
-  const sameSeason = ordered.every(({ season }) => season === first.season);
-  const consecutive = sameSeason && ordered.every((entry, index) => entry.number === first.number + index);
-  if (consecutive) {
-    return `${episodeCode(first.season, first.number)}–E${twoDigits(last.number)}`;
-  }
-  return ordered.map(({ season, number }) => episodeCode(season, number)).join(", ");
+  /** Pre-batch monitor overrides for signature verification after earlier targets in the same batch. */
+  readonly signatureMonitorOverride?: {
+    readonly item?: boolean;
+    readonly versions?: ReadonlyMap<number, boolean>;
+  };
 }
 
 function fileExists(filePath: string): boolean {
@@ -324,7 +300,7 @@ function planInFlightDownloads(
     const client = downloads.findDownloadClient(download.downloadClientId);
     const clientName = client?.name ?? "Download client";
     const clientEnabled = client?.enabled ?? false;
-    const covered = coveredEpisodes([download], series);
+    const covered = coveredDownloadEpisodes(download, series);
     const onlyTicked =
       covered !== null && covered.size > 0 && [...covered].every((epId) => episodesToUnmonitor.has(epId));
     if (onlyTicked) {
@@ -525,13 +501,14 @@ export function planPartRemoval(deps: PlanPartRemovalDeps, input: PlanPartRemova
     ...replacement,
     recycleDays: recycleDays(settings),
   };
+  const coveredEpisodeIds = new Set(availableFiles.flatMap(({ episodeIds }) => episodeIds));
+  const monitorOverride = input.signatureMonitorOverride;
   return {
     ...base,
     signature: planSignature(base, {
-      item: item.monitor,
-      seasons: seasons.map(({ id, monitored }) => [id, monitored]),
-      episodes: episodes.map(({ id, monitored }) => [id, monitored]),
-      versions: itemVersions.map(({ id, monitor }) => [id, monitor]),
+      item: monitorOverride?.item ?? item.monitor,
+      ...scopedMonitorState(scope, { seasons, episodes, episodesById, coveredEpisodeIds }),
+      versions: itemVersions.map(({ id, monitor }) => [id, monitorOverride?.versions?.get(id) ?? monitor]),
     }),
   };
 }
