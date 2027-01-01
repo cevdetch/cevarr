@@ -403,6 +403,51 @@ describe("bulk delete files preview and validation", () => {
     expect(recycledHtml).not.toContain("&amp;amp;");
     expect(recycledHtml).not.toContain("&amp;quot;");
   });
+
+  test("isolates an unreadable title during preview, keeps shared torrents safe, and formats plural missing files cleanly", async () => {
+    const fx = await setup();
+    const unreadable = fx.app.addMovie("Broken Folder");
+    const healthy = fx.app.addMovie("Healthy Movie");
+    const missing = fx.app.addMovie("Gone Files");
+
+    const shared = fx.addDownload(unreadable, "Shared.Unreadable.1080p-GRP", {
+      clientId: "aaaa111100000000000000000000000000000001",
+    });
+    const brokenDir = path.join(fx.movieRoot, "BrokenPreviewDir");
+    fx.addMovieFile(unreadable, "BrokenPreviewDir/film.mkv", { downloadId: shared });
+    const healthyFile = fx.addMovieFile(healthy, "HealthyPreview/film.mkv", { downloadId: shared });
+    const gone1 = fx.addMovieFile(missing, "Gone/part1.mkv");
+    const gone2 = fx.addMovieFile(missing, "Gone/part2.mkv");
+
+    // Break BrokenPreviewDir before preview (ENOTDIR) and remove both files of Gone Files from disk.
+    rmSync(brokenDir, { recursive: true, force: true });
+    writeFileSync(brokenDir, "file-replacing-dir");
+    rmSync(gone1.filePath, { force: true });
+    rmSync(gone2.filePath, { force: true });
+
+    const preview = await fx.app.post("/movies/delete-files-selected", ticked([unreadable, healthy, missing]));
+    const html = await preview.text();
+
+    expect(preview.status).toBe(200);
+    expect(html).toContain("Broken Folder (2020)");
+    expect(html).toContain("Could not read files");
+    expect(html).toContain("2 files (2 not on disk)");
+    expect(html).not.toContain("not on disks");
+    // Shared torrent MUST stay in Keep because Broken Folder is excluded from the deletion snapshot.
+    expect(html).toContain("<strong>Keep:</strong> Shared.Unreadable.1080p-GRP");
+    expect(html).toContain("Still holds: Broken Folder.");
+
+    const snapshot = extractInputValue(html, "snapshot");
+    const confirmed = await fx.app.post("/movies/delete-files-selected/confirm", [
+      named([unreadable, healthy, missing]),
+      ["after", "stop"],
+      ["snapshot", snapshot],
+      ["intent", "confirm"],
+    ]);
+    expect(confirmed.status).toBe(303);
+    expect(existsSync(healthyFile.filePath)).toBe(false);
+    expect(fx.removedDownloads.flatMap(({ ids }) => ids)).toEqual([]);
+  });
 });
 
 describe("bulk delete files execution and grouped put back", () => {

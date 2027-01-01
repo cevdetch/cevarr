@@ -18,8 +18,13 @@ export interface BulkDeleteFilesPageOptions {
 
 function titleRow(entry: BulkPlannedItem): string {
   const heading = entry.year === null ? entry.itemTitle : `${entry.itemTitle} (${String(entry.year)})`;
-  const missingNote = entry.missingCount === 0 ? "" : ` (${countOf(entry.missingCount, "not on disk")})`;
-  const filesText = entry.fileCount === 0 ? "No files" : `${countOf(entry.fileCount, "file")}${missingNote}`;
+  const missingNote = entry.missingCount === 0 ? "" : ` (${String(entry.missingCount)} not on disk)`;
+  let filesText = "No files";
+  if (entry.unreadable) {
+    filesText = "Could not read files";
+  } else if (entry.fileCount > 0) {
+    filesText = `${countOf(entry.fileCount, "file")}${missingNote}`;
+  }
   return asString(
     <tr>
       <td class="table__primary">{escapeHtml(heading)}</td>

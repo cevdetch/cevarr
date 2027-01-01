@@ -753,8 +753,6 @@ export interface SelectionResult extends Problem {
   readonly unreached: readonly Press[];
   /** Presses held back specifically by the item, query, or grab budget. */
   readonly limited: readonly Press[];
-  /** How many selected entries were actually searched. */
-  readonly searchedCount: number;
   /** Distinct titles that queried indexers in this run, with how many releases each grabbed. */
   readonly searchedItems: readonly { readonly itemId: number; readonly grabs: number }[];
   /** Release titles grabbed across the searched entries. */
@@ -890,7 +888,6 @@ function selectionResult(presses: readonly Press[], tally: Tally, kept: boolean)
     action: problem?.action ?? (indexersAtFault ? INDEXER_SETTINGS : undefined),
     unreached: [...unreached, ...abandoned],
     limited: unreached,
-    searchedCount: searched,
     searchedItems,
     grabbedTitles: titles,
     problemMessage: problem?.message ?? unindexedMessage ?? failure,
@@ -914,7 +911,6 @@ export async function searchSelected(
     message,
     unreached: presses,
     limited: [],
-    searchedCount: 0,
     searchedItems: [],
     grabbedTitles: [],
     problemMessage: message,

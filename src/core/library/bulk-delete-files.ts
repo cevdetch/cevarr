@@ -36,7 +36,8 @@ export interface BulkPlannedItem {
   readonly fileCount: number;
   readonly missingCount: number;
   readonly totalBytes: number;
-  readonly plan: PartRemovalPlan;
+  readonly unreadable: boolean;
+  readonly plan: PartRemovalPlan | null;
 }
 
 export interface BulkDeleteFilesPlan {
@@ -134,9 +135,11 @@ export function parseBulkFileSnapshot(raw: string | null): BulkFileSnapshot | nu
   }
 }
 
+type PlannedItemWithPlan = BulkPlannedItem & { readonly plan: PartRemovalPlan };
+
 function mergeBatchDownloads(
   deps: PlanPartRemovalDeps,
-  items: readonly BulkPlannedItem[],
+  items: readonly PlannedItemWithPlan[],
   after: PartRemovalIntent,
 ): { readonly downloadsToRemove: readonly PlannedDownload[]; readonly downloadsToKeep: readonly PlannedDownload[] } {
   const batchFileIds = new Set(items.flatMap(({ plan }) => plan.files.map(({ id }) => id)));
@@ -185,7 +188,22 @@ export function planBulkDeleteFiles(deps: PlanPartRemovalDeps, input: PlanBulkDe
     if (item === null || item.module !== input.module) {
       continue;
     }
-    const plan = planPartRemoval(deps, { module: input.module, itemId, scope: { kind: "item" }, after, deleteNow });
+    let plan: PartRemovalPlan | null;
+    try {
+      plan = planPartRemoval(deps, { module: input.module, itemId, scope: { kind: "item" }, after, deleteNow });
+    } catch {
+      items.push({
+        itemId: item.id,
+        itemTitle: item.title,
+        year: item.year,
+        fileCount: 0,
+        missingCount: 0,
+        totalBytes: 0,
+        unreadable: true,
+        plan: null,
+      });
+      continue;
+    }
     if (plan !== null) {
       items.push({
         itemId: item.id,
@@ -194,12 +212,13 @@ export function planBulkDeleteFiles(deps: PlanPartRemovalDeps, input: PlanBulkDe
         fileCount: plan.files.length,
         missingCount: plan.files.filter((file) => !file.exists).length,
         totalBytes: plan.totalBytes,
+        unreadable: false,
         plan,
       });
     }
   }
 
-  const withFiles = items.filter(({ fileCount }) => fileCount > 0);
+  const withFiles = items.filter((entry): entry is PlannedItemWithPlan => entry.plan !== null && entry.fileCount > 0);
   const { downloadsToRemove, downloadsToKeep } = mergeBatchDownloads(deps, withFiles, after);
   const mode: "d" | "k" = after === "replace" && !deleteNow ? "k" : "d";
   const snapshot = encodeBulkFileSnapshot({
