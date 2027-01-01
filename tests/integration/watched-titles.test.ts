@@ -1143,4 +1143,202 @@ describe("watched titles rules, sorting, matching, and privacy", () => {
     const folderCalls = jellyfin.requests.filter((req) => req === "/Library/VirtualFolders");
     expect(folderCalls).toHaveLength(1);
   });
+
+  test("resolves unlinked series files via filename matching and respects episodes_by_hand extras", async () => {
+    const { db, library, settings, jellyfin, mediaServers } = boot();
+    settings.set(JF_WATCHED.enabled, "true");
+    setWatchedAccountIds(settings, "jellyfin", ["u-alice", "u-bob"]);
+    settings.set(WATCHED_MIN_AGE_KEY, "0");
+
+    const oldDate = new Date(NOW_MS - 20 * DAY_MS).toISOString();
+    const { itemId } = addSeriesWithSeasons(db, library, {
+      title: "Harbour",
+      providerId: "801",
+      seasons: [
+        {
+          seasonNumber: 1,
+          episodes: [
+            {
+              episodeNumber: 1,
+              airDate: "2024-01-01",
+              files: [{ path: "/media/tv/Harbour/Season 1/Harbour - S01E01.mkv", size: 2_000_000_000 }],
+            },
+            // Episode 2 is unmonitored and has no row in episode_files, only a media_files row matched by filename.
+            { episodeNumber: 2, airDate: "2024-01-08", monitored: false, files: [] },
+          ],
+        },
+      ],
+    });
+    // Unlinked Episode 2 file (episodes_by_hand = 0) + a trailer explicitly set aside (episodes_by_hand = 1).
+    db.prepare(
+      `INSERT INTO media_files (item_id, path, relative_path, size, episodes_by_hand, imported_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(
+      itemId,
+      "/media/tv/Harbour/Season 1/Harbour - S01E02.mkv",
+      "Harbour/Season 1/Harbour - S01E02.mkv",
+      3_000_000_000,
+      0,
+      "2026-01-01T00:00:00.000Z",
+    );
+    db.prepare(
+      `INSERT INTO media_files (item_id, path, relative_path, size, episodes_by_hand, imported_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(
+      itemId,
+      "/media/tv/Harbour/Season 1/Harbour - S01E02 - Extra.mkv",
+      "Harbour/Season 1/Harbour - S01E02 - Extra.mkv",
+      500_000_000,
+      1,
+      "2026-01-01T00:00:00.000Z",
+    );
+
+    // Bob is in the middle of unlinked Episode 2 -> Season 1 MUST be excluded.
+    jellyfin.itemsByUser = {
+      "u-alice": [
+        {
+          Id: "h1",
+          Type: "Episode",
+          Path: "/jf/tv/Harbour/Season 1/Harbour - S01E01.mkv",
+          UserData: { Played: true, PlaybackPositionTicks: 0, LastPlayedDate: oldDate },
+        },
+        {
+          Id: "h2",
+          Type: "Episode",
+          Path: "/jf/tv/Harbour/Season 1/Harbour - S01E02.mkv",
+          UserData: { Played: true, PlaybackPositionTicks: 0, LastPlayedDate: oldDate },
+        },
+      ],
+      "u-bob": [
+        {
+          Id: "h2",
+          Type: "Episode",
+          Path: "/jf/tv/Harbour/Season 1/Harbour - S01E02.mkv",
+          UserData: { Played: false, PlaybackPositionTicks: 420_000 },
+        },
+      ],
+    };
+
+    const whileInProgress = await listWatchedTitles({
+      db,
+      settings,
+      mediaServers: mediaServers.list,
+      activeModules: ["tv"],
+      nowMs: NOW_MS,
+    });
+    expect(whileInProgress.entries).toEqual([]);
+
+    // Once Bob finishes Episode 2 (and has not started Episode 1? Wait: Bob finishing E01 + E02 finishes the season).
+    jellyfin.itemsByUser = {
+      "u-alice": jellyfin.itemsByUser["u-alice"] ?? [],
+      "u-bob": [
+        {
+          Id: "h1",
+          Type: "Episode",
+          Path: "/jf/tv/Harbour/Season 1/Harbour - S01E01.mkv",
+          UserData: { Played: true, PlaybackPositionTicks: 0, LastPlayedDate: oldDate },
+        },
+        {
+          Id: "h2",
+          Type: "Episode",
+          Path: "/jf/tv/Harbour/Season 1/Harbour - S01E02.mkv",
+          UserData: { Played: true, PlaybackPositionTicks: 0, LastPlayedDate: oldDate },
+        },
+      ],
+    };
+
+    const afterFinished = await listWatchedTitles({
+      db,
+      settings,
+      mediaServers: mediaServers.list,
+      activeModules: ["tv"],
+      nowMs: NOW_MS,
+    });
+    expect(afterFinished.entries).toHaveLength(1);
+    expect(afterFinished.entries[0]).toMatchObject({
+      kind: "season",
+      title: "Harbour",
+      episodeCount: 2,
+      // Includes both Episode 1 (2 GB) and filename-matched Episode 2 (3 GB), excluding episodes_by_hand extra.
+      sizeBytes: 5_000_000_000,
+      watchedBy: 2,
+    });
+  });
+
+  test("returns null lastWatchedAt when wait days is 0 and another watcher or episode has an unknown play date", async () => {
+    const { db, library, settings, jellyfin, mediaServers } = boot();
+    settings.set(JF_WATCHED.enabled, "true");
+    setWatchedAccountIds(settings, "jellyfin", ["u-alice", "u-bob"]);
+    settings.set(WATCHED_MIN_AGE_KEY, "0");
+
+    const sixtyDaysAgo = new Date(NOW_MS - 60 * DAY_MS).toISOString();
+    addMovieWithFiles(db, library, {
+      title: "Mixed Date Movie",
+      providerId: "802",
+      files: [{ path: "/media/movies/Mixed/m.mkv", size: 4_000_000_000 }],
+    });
+    addSeriesWithSeasons(db, library, {
+      title: "Mixed Date Show",
+      providerId: "803",
+      seasons: [
+        {
+          seasonNumber: 1,
+          episodes: [
+            {
+              episodeNumber: 1,
+              airDate: "2024-01-01",
+              files: [{ path: "/media/tv/MixedShow/S01E01.mkv", size: 1_000_000_000 }],
+            },
+            {
+              episodeNumber: 2,
+              airDate: "2024-01-08",
+              files: [{ path: "/media/tv/MixedShow/S01E02.mkv", size: 1_000_000_000 }],
+            },
+          ],
+        },
+      ],
+    });
+
+    jellyfin.itemsByUser = {
+      "u-alice": [
+        {
+          Id: "m1",
+          Type: "Movie",
+          Path: "/jf/movies/Mixed/m.mkv",
+          UserData: { Played: true, LastPlayedDate: sixtyDaysAgo },
+        },
+        {
+          Id: "s1",
+          Type: "Episode",
+          Path: "/jf/tv/MixedShow/S01E01.mkv",
+          UserData: { Played: true, LastPlayedDate: sixtyDaysAgo },
+        },
+        {
+          Id: "s2",
+          Type: "Episode",
+          Path: "/jf/tv/MixedShow/S01E02.mkv",
+          UserData: { Played: true },
+        },
+      ],
+      "u-bob": [
+        {
+          Id: "m1",
+          Type: "Movie",
+          Path: "/jf/movies/Mixed/m.mkv",
+          UserData: { Played: true, LastPlayedDate: "0001-01-01T00:00:00.0000000Z" },
+        },
+      ],
+    };
+
+    const report = await listWatchedTitles({
+      db,
+      settings,
+      mediaServers: mediaServers.list,
+      activeModules: ["movies", "tv"],
+      nowMs: NOW_MS,
+    });
+
+    expect(report.entries).toHaveLength(2);
+    expect(report.entries.every((entry) => entry.lastWatchedAt === null)).toBeTrue();
+  });
 });

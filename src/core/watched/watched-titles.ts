@@ -192,6 +192,12 @@ function aggregateMovieAccounts(
   return { watcherKeys, lastWatchedMs, hasUnknownDate };
 }
 
+function lastWatchedIso(aggregate: GroupWatchAggregate): string | null {
+  return aggregate.hasUnknownDate || aggregate.lastWatchedMs === null
+    ? null
+    : new Date(aggregate.lastWatchedMs).toISOString();
+}
+
 function evaluateMovie(
   item: VideoItemRow,
   data: WatchedLibraryData,
@@ -219,7 +225,7 @@ function evaluateMovie(
     href: itemPath(item.module, item.id),
     sizeBytes: files.reduce((sum, file) => sum + file.size, 0),
     watchedBy: aggregate.watcherKeys.size,
-    lastWatchedAt: aggregate.lastWatchedMs === null ? null : new Date(aggregate.lastWatchedMs).toISOString(),
+    lastWatchedAt: lastWatchedIso(aggregate),
   };
 }
 
@@ -339,7 +345,7 @@ function evaluateSeason(
     href: `${baseHref}?season=${String(season.id)}#season-${String(season.id)}`,
     sizeBytes,
     watchedBy: aggregate.watcherKeys.size,
-    lastWatchedAt: aggregate.lastWatchedMs === null ? null : new Date(aggregate.lastWatchedMs).toISOString(),
+    lastWatchedAt: lastWatchedIso(aggregate),
   };
 }
 
