@@ -10,4 +10,12 @@ export const emby = mediaBrowserAdapter({
   exampleAddress: "http://emby:8096",
   keyHint: "Create one in Emby in the server menu, under Advanced → Api Keys.",
   authorization: (apiKey) => ({ "X-Emby-Token": apiKey }),
+  watched: {
+    usersEndpoint: "users-query",
+    itemsPath: (accountId, query) => {
+      query.set("Fields", "Path,MediaSources,AlternateMediaSources,UserDataLastPlayedDate");
+      query.set("EnableTotalRecordCount", "true");
+      return `/Users/${encodeURIComponent(accountId)}/Items?${query.toString()}`;
+    },
+  },
 });
