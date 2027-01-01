@@ -11,22 +11,22 @@ import { listUnusedDownloads, MIN_UNUSED_AGE_MS, scanUnusedDownloads } from "./u
 import type { UnusedDownloadEntry, UnusedDownloadsDeps, UnusedDownloadsReport, UnusedReason } from "./unused-downloads";
 import { inspectDownloadPath, removeTreeWithoutFollowingSymlinks, statWithoutSymlinks } from "./unused-fs";
 import type { PathInspection } from "./unused-fs";
-import { readKeptUnusedKeys } from "./unused-kept";
+import { isKeptUnusedKey } from "./unused-kept";
 import { areActiveLibraryRootsHealthy, indexLibraryFiles, readMediaFilesWatermark } from "./unused-library";
 import type { LibraryFileIndex } from "./unused-library";
 import {
-  clientContainerFolders,
+  buildProtectedContainers,
   clientLocalRoots,
   downloadKey,
   isPathWithin,
   localStoredSavePath,
-  pathAndAncestors,
   resolveClientItemPaths,
 } from "./unused-paths";
 import type { QueriedClient } from "./unused-paths";
 
 const DEFAULT_DELETE_TIMEOUT_MS = 30_000;
 const VALID_REASONS: readonly UnusedReason[] = ["unused", "library_copy", "partly_used", "leftover"];
+const ACTIVE_QUEUE_STATUSES_JSON = JSON.stringify([...QUEUE_STATUSES].filter((status) => status !== "failed"));
 
 export interface DeleteSnapshot {
   readonly key: string;
@@ -58,10 +58,17 @@ interface LiveClientItemRef {
   realPath: string | null | undefined;
 }
 
+interface ActiveQueueRow {
+  readonly downloadClientId: number;
+  readonly clientId: string;
+  readonly savePath: string | null;
+}
+
 interface DeleteBatchContext {
   readonly deps: DeleteUnusedDeps;
   libraryIndex: LibraryFileIndex;
   mediaWatermark: string;
+  readonly clientsById: ReadonlyMap<number, DownloadClientRow>;
   readonly adapters: Map<number, DownloadClient>;
   readonly remainingClientItems: Map<string, LiveClientItemRef>;
   protectedContainers: ReadonlySet<string>;
@@ -97,17 +104,6 @@ export function parseDeleteSnapshot(raw: string): DeleteSnapshot | null {
   } catch {
     return null;
   }
-}
-
-function buildProtectedContainers(
-  deps: Pick<UnusedDownloadsDeps, "downloads" | "activeModules">,
-  libraryRoots: readonly string[],
-): ReadonlySet<string> {
-  const containers = clientContainerFolders(deps.downloads.listDownloadClients(), deps.activeModules);
-  for (const root of libraryRoots) {
-    containers.add(root);
-  }
-  return pathAndAncestors(containers);
 }
 
 function buildRemainingClientItems(queried: readonly QueriedClient[]): Map<string, LiveClientItemRef> {
@@ -150,6 +146,13 @@ function sharesClientContentPath(self: LiveClientItemRef | undefined, other: Liv
   );
 }
 
+async function cachedRealPath(ref: LiveClientItemRef): Promise<string | null> {
+  if (ref.realPath === undefined) {
+    ref.realPath = ref.localPath === null ? null : await resolveOptionalRealPath(ref.localPath);
+  }
+  return ref.realPath;
+}
+
 /** True when another client download not yet removed shares or overlaps `live.path` (cross-seeding). */
 async function isSharedWithOtherClientItem(
   live: UnusedDownloadEntry,
@@ -174,35 +177,40 @@ async function isSharedWithOtherClientItem(
     if (pathsOverlap(live.path, other.localPath)) {
       return true;
     }
-    // eslint-disable-next-line eslint/no-await-in-loop -- resolves realpath once on first non-trivial candidate
-    liveReal ??= await resolveOptionalRealPath(live.path);
+    if (liveReal === undefined) {
+      // eslint-disable-next-line eslint/no-await-in-loop -- resolves live realpath once on first non-trivial candidate
+      liveReal = await resolveOptionalRealPath(live.path);
+    }
     if (liveReal === null) {
       continue;
     }
     // eslint-disable-next-line eslint/no-await-in-loop -- resolves each distinct client item's realpath at most once
-    other.realPath ??= await resolveOptionalRealPath(other.localPath);
-    if (other.realPath !== null && pathsOverlap(liveReal, other.realPath)) {
+    const otherReal = await cachedRealPath(other);
+    if (otherReal !== null && pathsOverlap(liveReal, otherReal)) {
       return true;
     }
   }
   return false;
 }
 
-function isQueuedInDb(deps: Pick<UnusedDownloadsDeps, "downloads">, entry: UnusedDownloadEntry): boolean {
-  const allClients = new Map(deps.downloads.listDownloadClients().map((client) => [client.id, client]));
+function isQueuedInDb(batch: Pick<DeleteBatchContext, "deps" | "clientsById">, entry: UnusedDownloadEntry): boolean {
+  const rows = batch.deps.db
+    .query<ActiveQueueRow, [string]>(
+      `SELECT download_client_id AS downloadClientId, client_id AS clientId, save_path AS savePath
+       FROM downloads
+       WHERE status IN (SELECT value FROM json_each(?))`,
+    )
+    .all(ACTIVE_QUEUE_STATUSES_JSON);
   const expectedClient =
     entry.kind === "client" && entry.clientId !== null && entry.externalId !== null
       ? downloadKey(entry.clientId, entry.externalId)
       : null;
-  for (const row of deps.downloads.listDownloads()) {
-    if (!QUEUE_STATUSES.has(row.status) || row.status === "failed") {
-      continue;
-    }
+  for (const row of rows) {
     if (expectedClient !== null && downloadKey(row.downloadClientId, row.clientId) === expectedClient) {
       return true;
     }
-    const client = allClients.get(row.downloadClientId);
-    const localPath = client === undefined ? null : localStoredSavePath(client, row.savePath);
+    const client = batch.clientsById.get(row.downloadClientId);
+    const localPath = client === undefined ? null : localStoredSavePath(client, row.savePath ?? "");
     if (localPath !== null && (localPath === entry.path || isBelow(entry.path, localPath))) {
       return true;
     }
@@ -215,11 +223,14 @@ type RecheckOutcome =
   | { readonly ok: false; readonly diskAbsent: true; readonly absentLibraryFolders: readonly AbsentFolder[] }
   | { readonly ok: false; readonly diskAbsent: false; readonly reason: string };
 
-function syncDbStayReason(deps: UnusedDownloadsDeps, entry: UnusedDownloadEntry): string | null {
-  if (readKeptUnusedKeys(deps.db).has(entry.key)) {
+function syncDbStayReason(
+  batch: Pick<DeleteBatchContext, "deps" | "clientsById">,
+  entry: UnusedDownloadEntry,
+): string | null {
+  if (isKeptUnusedKey(batch.deps.db, entry.key)) {
     return "Marked as kept.";
   }
-  if (isQueuedInDb(deps, entry)) {
+  if (isQueuedInDb(batch, entry)) {
     return "Now waiting for import.";
   }
   return null;
@@ -260,7 +271,7 @@ function inspectStayReason(input: {
 }
 
 async function ensureFreshLibraryIndex(batch: DeleteBatchContext, entry: UnusedDownloadEntry): Promise<RecheckOutcome> {
-  const syncReason = syncDbStayReason(batch.deps, entry);
+  const syncReason = syncDbStayReason(batch, entry);
   if (syncReason !== null) {
     return { ok: false, diskAbsent: false, reason: syncReason };
   }
@@ -273,7 +284,7 @@ async function ensureFreshLibraryIndex(batch: DeleteBatchContext, entry: UnusedD
     return { ok: true };
   }
   // Check queue & kept synchronously right before `indexLibraryFiles` reads `media_files` (zero await in between).
-  const beforeScanReason = syncDbStayReason(batch.deps, entry);
+  const beforeScanReason = syncDbStayReason(batch, entry);
   if (beforeScanReason !== null) {
     return { ok: false, diskAbsent: false, reason: beforeScanReason };
   }
@@ -281,7 +292,11 @@ async function ensureFreshLibraryIndex(batch: DeleteBatchContext, entry: UnusedD
   const freshIndex = await indexLibraryFiles(batch.deps.db, batch.deps.library, batch.deps.activeModules);
   batch.libraryIndex = freshIndex;
   batch.mediaWatermark = beforeScanWatermark;
-  batch.protectedContainers = buildProtectedContainers(batch.deps, freshIndex.libraryRoots);
+  batch.protectedContainers = buildProtectedContainers(
+    [...batch.clientsById.values()],
+    batch.deps.activeModules,
+    freshIndex.libraryRoots,
+  );
   if (freshIndex.absentLibraryFolders.length > 0) {
     return { ok: false, diskAbsent: true, absentLibraryFolders: freshIndex.absentLibraryFolders };
   }
@@ -315,7 +330,7 @@ async function recheckEntryBeforeDelete(
     if (stay !== null) {
       return { ok: false, diskAbsent: false, reason: stay };
     }
-    const postAwaitReason = syncDbStayReason(batch.deps, entry);
+    const postAwaitReason = syncDbStayReason(batch, entry);
     if (postAwaitReason !== null) {
       return { ok: false, diskAbsent: false, reason: postAwaitReason };
     }
@@ -354,6 +369,15 @@ async function getCachedAdapter(batch: DeleteBatchContext, client: DownloadClien
   return adapter;
 }
 
+async function removeUnusedPath(batch: DeleteBatchContext, live: UnusedDownloadEntry): Promise<void> {
+  await removeTreeWithoutFollowingSymlinks({
+    baseRoot: live.baseRoot,
+    targetPath: live.path,
+    protectedContainers: batch.protectedContainers,
+    mediaFileAncestors: batch.libraryIndex.mediaFileAncestors,
+  });
+}
+
 async function deleteOneEntry(
   batch: DeleteBatchContext,
   live: UnusedDownloadEntry,
@@ -382,12 +406,7 @@ async function deleteOneEntry(
     }
     // Delete completed SABnzbd files before removing history so a disk error never orphans files.
     if (client.type === "sabnzbd" && !shared) {
-      await removeTreeWithoutFollowingSymlinks({
-        baseRoot: live.baseRoot,
-        targetPath: live.path,
-        protectedContainers: batch.protectedContainers,
-        mediaFileAncestors: batch.libraryIndex.mediaFileAncestors,
-      });
+      await removeUnusedPath(batch, live);
     }
     await adapter.remove(live.externalId, !shared);
     batch.remainingClientItems.delete(downloadKey(live.clientId, live.externalId));
@@ -400,12 +419,7 @@ async function deleteOneEntry(
       ? { kind: "diskAbsent", absentLibraryFolders: recheck.absentLibraryFolders }
       : { kind: "stayed", reason: recheck.reason };
   }
-  await removeTreeWithoutFollowingSymlinks({
-    baseRoot: live.baseRoot,
-    targetPath: live.path,
-    protectedContainers: batch.protectedContainers,
-    mediaFileAncestors: batch.libraryIndex.mediaFileAncestors,
-  });
+  await removeUnusedPath(batch, live);
   return { kind: "deleted", filesDeleted: true };
 }
 
@@ -441,13 +455,15 @@ export async function deleteUnusedDownloads(
       failed: [],
     };
   }
+  const allClients = deps.downloads.listDownloadClients();
   const batch: DeleteBatchContext = {
     deps,
     libraryIndex: scan.libraryIndex,
     mediaWatermark: scan.mediaWatermark,
+    clientsById: new Map(allClients.map((client) => [client.id, client])),
     adapters: new Map(scan.adapters),
     remainingClientItems: buildRemainingClientItems(scan.queried),
-    protectedContainers: buildProtectedContainers(deps, scan.libraryIndex.libraryRoots),
+    protectedContainers: buildProtectedContainers(allClients, deps.activeModules, scan.libraryIndex.libraryRoots),
   };
   const unique = [...new Map(requested.map((item) => [item.key, item])).values()];
   const liveByKey = new Map(report.entries.map((entry) => [entry.key, entry]));

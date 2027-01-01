@@ -154,7 +154,7 @@ function isSafeCategoryName(category: string): boolean {
 }
 
 /** Collects configured download roots and safe category folders for every client. */
-export function clientContainerFolders(
+function clientContainerFolders(
   allClients: readonly DownloadClientRow[],
   activeModules: readonly LibraryModule[],
 ): Set<string> {
@@ -171,6 +171,19 @@ export function clientContainerFolders(
     }
   }
   return containers;
+}
+
+/** Collects configured download roots, safe category folders, library roots, and all ancestors. */
+export function buildProtectedContainers(
+  allClients: readonly DownloadClientRow[],
+  activeModules: readonly LibraryModule[],
+  libraryRoots: readonly string[],
+): ReadonlySet<string> {
+  const containers = clientContainerFolders(allClients, activeModules);
+  for (const root of libraryRoots) {
+    containers.add(root);
+  }
+  return pathAndAncestors(containers);
 }
 
 /** Whether `candidate` equals or lies beneath any folder in `roots` (O(depth)). */

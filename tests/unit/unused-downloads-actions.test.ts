@@ -21,7 +21,12 @@ import {
 } from "../../src/core/downloads/unused-actions";
 import { listUnusedDownloads } from "../../src/core/downloads/unused-downloads";
 import { removeTreeWithoutFollowingSymlinks } from "../../src/core/downloads/unused-fs";
-import { keepUnusedEntry, listKeptUnused, unkeepUnusedEntry } from "../../src/core/downloads/unused-kept";
+import {
+  isKeptUnusedKey,
+  keepUnusedEntry,
+  listKeptUnused,
+  unkeepUnusedEntry,
+} from "../../src/core/downloads/unused-kept";
 import { readVideoFiles } from "../../src/core/import/video-files";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import { runMigrations } from "../../src/core/migrations";
@@ -712,10 +717,89 @@ describe("unused download actions (Issue #169 Step 2)", () => {
       externalId: null,
     });
     expect(added).toBe(true);
+    expect(isKeptUnusedKey(testDb.db, "leftover:/dl/a")).toBe(true);
+    expect(isKeptUnusedKey(testDb.db, "leftover:/dl/other")).toBe(false);
     expect(listKeptUnused(testDb.db)).toHaveLength(1);
     const removed = unkeepUnusedEntry(testDb.db, "leftover:/dl/a");
     expect(removed?.name).toBe("Folder A");
+    expect(isKeptUnusedKey(testDb.db, "leftover:/dl/a")).toBe(false);
     expect(listKeptUnused(testDb.db)).toHaveLength(0);
     expect(unkeepUnusedEntry(testDb.db, "leftover:/dl/a")).toBeNull();
+  });
+
+  test("batch deletion skips full downloads-table scans per item and caches missing client realpaths", async () => {
+    const { testDb, downloadsDir, library, downloads } = makeEnv();
+    const client = downloads.createDownloadClient({
+      name: "qBit",
+      type: "qbittorrent",
+      baseUrl: "http://127.0.0.1:8080",
+      username: "admin",
+      password: "secret",
+      categoryMap: [{ module: "movies", category: "movies" }],
+      pathMapping: [{ remote: "/dl", local: downloadsDir }],
+      enabled: true,
+    });
+
+    // Seed historical imported/failed rows (must NOT block deletion or trigger per-item listDownloads scans).
+    for (let index = 0; index < 25; index += 1) {
+      downloads.createDownload({
+        itemId: null,
+        episodeId: null,
+        indexerId: null,
+        downloadClientId: client.id,
+        clientId: `hist-${String(index)}`,
+        releaseTitle: `History ${String(index)}`,
+        category: "movies",
+        status: index % 2 === 0 ? "imported" : "failed",
+        size: 1024,
+        savePath: "/dl/movies",
+      });
+    }
+
+    const items: ClientItem[] = [];
+    for (let index = 1; index <= 5; index += 1) {
+      const name = `Clean-${String(index)}`;
+      writeOldFile(path.join(downloadsDir, "movies", name, "film.mkv"), 1024);
+      items.push(makeCompletedItem({ id: `h-clean-${String(index)}`, name, contentPath: `/dl/movies/${name}` }));
+    }
+    // Add unmounted/missing items from another category whose realpath resolves to null.
+    for (let index = 1; index <= 10; index += 1) {
+      items.push(
+        makeCompletedItem({
+          id: `h-missing-${String(index)}`,
+          name: `Missing-${String(index)}`,
+          category: "other-app",
+          contentPath: `/dl/movies/DoesNotExist-${String(index)}`,
+        }),
+      );
+    }
+
+    let listDownloadsCalls = 0;
+    const countedDownloads: typeof downloads = {
+      ...downloads,
+      listDownloads: (...args) => {
+        listDownloadsCalls += 1;
+        return downloads.listDownloads(...args);
+      },
+    };
+
+    const adapterFor = (): DownloadClient => stubAdapter(items);
+    const initial = await listUnusedDownloads({
+      db: testDb.db,
+      library,
+      downloads,
+      activeModules: ["movies"],
+      adapterFor,
+      now: () => NOW_MS,
+    });
+    expect(initial.entries).toHaveLength(5);
+
+    const outcome = await deleteUnusedDownloads(
+      { db: testDb.db, library, downloads: countedDownloads, activeModules: ["movies"], adapterFor, now: () => NOW_MS },
+      initial.entries.map((e) => ({ key: e.key, reason: e.reason, usedFileCount: e.usedFileCount })),
+    );
+    expect(outcome.deleted).toHaveLength(5);
+    // Only the initial scanUnusedDownloads calls listDownloads; the per-item re-check loop queries active queue rows directly.
+    expect(listDownloadsCalls).toBe(1);
   });
 });

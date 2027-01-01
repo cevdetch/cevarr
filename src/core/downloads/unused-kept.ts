@@ -47,6 +47,16 @@ export function unusedEntryKey(entry: {
     : `leftover:${entry.path}`;
 }
 
+export function isKeptUnusedKey(db: Readonly<Database>, key: string): boolean {
+  return (
+    db
+      .query<{ readonly one: number }, [string]>(
+        "SELECT 1 AS one FROM kept_unused_downloads WHERE entry_key = ? LIMIT 1",
+      )
+      .get(key) !== null
+  );
+}
+
 export function readKeptUnusedKeys(db: Readonly<Database>): ReadonlySet<string> {
   const rows = db.query<{ readonly entry_key: string }, []>("SELECT entry_key FROM kept_unused_downloads").all();
   return new Set(rows.map(({ entry_key: key }) => key));
