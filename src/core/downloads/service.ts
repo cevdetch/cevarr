@@ -278,7 +278,7 @@ function isUsenet(client: DownloadClientRow | null): boolean {
   return client !== null && clientProtocol(client) === "usenet";
 }
 
-function mapRemotePath(mappings: DownloadClientRow["pathMapping"], remotePath: string): string {
+export function mapRemotePath(mappings: DownloadClientRow["pathMapping"], remotePath: string): string {
   let best: { readonly remote: string; readonly local: string } | null = null;
   for (const mapping of mappings) {
     const remote = mapping.remote.replace(/\/+$/u, "");
@@ -304,7 +304,7 @@ function mapRemotePath(mappings: DownloadClientRow["pathMapping"], remotePath: s
  * has no file or folder of its own (its files sit loose in the save path):
  * importing from there would pick up other downloads.
  */
-function torrentSourcePath(pathMapping: DownloadClientRow["pathMapping"], torrent: ClientItem): string | null {
+export function torrentSourcePath(pathMapping: DownloadClientRow["pathMapping"], torrent: ClientItem): string | null {
   const root = torrent.savePath.replace(/\/+$/u, "");
   const reported = torrent.contentPath.replace(/\/+$/u, "");
   if (reported !== "") {
@@ -343,7 +343,7 @@ function pruneEmptyParents(filePath: string, client: DownloadClientRow): void {
   }
 }
 
-function categoryFor(client: DownloadClientRow, module: string): string {
+export function categoryFor(client: DownloadClientRow, module: string): string {
   const mapped = client.categoryMap.find((entry) => entry.module === module)?.category ?? "";
   const category = mapped.trim();
   return category === "" ? module : category;

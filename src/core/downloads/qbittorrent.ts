@@ -1,5 +1,6 @@
 import { ClientConnectionError } from "./client-connection-error";
 import { ClientUnreachableError } from "./client-unreachable-error";
+import { unixSecondsToMs } from "./client";
 import type { ClientItem, DownloadClient, RemovedTorrent } from "./client";
 import { infoHashFromLink, looksLikeInfoHash, normalizeInfoHash } from "./info-hash";
 import { qbittorrentState } from "./qbittorrent-state";
@@ -12,6 +13,10 @@ const NO_ETA = 8_640_000;
 
 function secondsLeft(eta: unknown): number | undefined {
   return typeof eta === "number" && eta > 0 && eta < NO_ETA ? Math.round(eta) : undefined;
+}
+
+function torrentRatio(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
 export interface QbittorrentAdapterOptions {
@@ -58,6 +63,32 @@ async function answered<Value>(asked: Promise<Value>): Promise<Value> {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseTorrent(item: unknown): ClientItem {
+  const record = isRecord(item) ? item : {};
+  const reported = typeof record.state === "string" ? record.state : "";
+  const progress = typeof record.progress === "number" ? record.progress : Number(record.progress ?? 0);
+  const state = qbittorrentState(reported, progress);
+  const completedAt = unixSecondsToMs(record.completion_on);
+  const ratio = torrentRatio(record.ratio);
+  return {
+    id: typeof record.hash === "string" ? record.hash : "",
+    name: typeof record.name === "string" ? record.name : "",
+    state,
+    // Kept as it is: stored errors start with it.
+    error: state === "failed" ? `qBittorrent state: ${reported}` : "",
+    progress,
+    secondsLeft: secondsLeft(record.eta),
+    numSeeders: typeof record.num_seeds === "number" ? record.num_seeds : Number(record.num_seeds ?? 0),
+    numPeers: typeof record.num_peers === "number" ? record.num_peers : Number(record.num_peers ?? 0),
+    savePath: typeof record.save_path === "string" ? record.save_path : "",
+    contentPath: typeof record.content_path === "string" ? record.content_path : "",
+    category: typeof record.category === "string" ? record.category : "",
+    finishedSeeding: hasFinishedSeeding(record),
+    ...(completedAt === undefined ? {} : { completedAt }),
+    ...(ratio === undefined ? {} : { ratio }),
+  };
 }
 
 function loginBody(username: string, password: string): URLSearchParams {
@@ -198,27 +229,7 @@ export function createQbittorrentAdapter(adapterOptions: QbittorrentAdapterOptio
   async function listTorrents(): Promise<readonly ClientItem[]> {
     const payload = await requestJson("/api/v2/torrents/info");
     const torrents = Array.isArray(payload) ? payload : [];
-    return torrents.map((item) => {
-      const record = isRecord(item) ? item : {};
-      const reported = typeof record.state === "string" ? record.state : "";
-      const progress = typeof record.progress === "number" ? record.progress : Number(record.progress ?? 0);
-      const state = qbittorrentState(reported, progress);
-      return {
-        id: typeof record.hash === "string" ? record.hash : "",
-        name: typeof record.name === "string" ? record.name : "",
-        state,
-        // Kept as it is: stored errors start with it.
-        error: state === "failed" ? `qBittorrent state: ${reported}` : "",
-        progress,
-        secondsLeft: secondsLeft(record.eta),
-        numSeeders: typeof record.num_seeds === "number" ? record.num_seeds : Number(record.num_seeds ?? 0),
-        numPeers: typeof record.num_peers === "number" ? record.num_peers : Number(record.num_peers ?? 0),
-        savePath: typeof record.save_path === "string" ? record.save_path : "",
-        contentPath: typeof record.content_path === "string" ? record.content_path : "",
-        category: typeof record.category === "string" ? record.category : "",
-        finishedSeeding: hasFinishedSeeding(record),
-      };
-    });
+    return torrents.map((item) => parseTorrent(item));
   }
 
   async function captureTorrent(hash: string): Promise<RemovedTorrent | null> {

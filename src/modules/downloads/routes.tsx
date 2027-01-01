@@ -911,6 +911,9 @@ function queuePage(options: {
             ? `${String(options.downloads.length)} in the queue`
             : `${String(visible.length)} shown · ${String(options.downloads.length)} in the queue`}
         </span>
+        <a class="button button--small button--ghost queue__action" href="/queue/unused">
+          Unused downloads
+        </a>
         <a class="button button--small button--ghost queue__action queue__blocked" href="/settings?section=blocklist">
           Blocked releases
         </a>
