@@ -4,7 +4,6 @@ import type { AnyElysia } from "elysia";
 import { libraryFor } from "../core/libraries";
 import type { LibraryModule } from "../core/libraries";
 import { executeBulkDeleteFiles, parseBulkFileSnapshot, planBulkDeleteFiles } from "../core/library/bulk-delete-files";
-import type { BulkDeleteFilesOutcome, BulkDeleteFilesSearchSummary } from "../core/library/bulk-delete-files";
 import { editItems } from "../core/library/bulk-edit";
 import type { ItemChange } from "../core/library/bulk-edit";
 import { removeItems } from "../core/library/bulk-removal";
@@ -13,11 +12,11 @@ import type { PartRemovalIntent } from "../core/library/part-removal-plan";
 import type { ItemRow } from "../core/library/repository";
 import type { ModuleContext } from "../core/modules";
 import { registerSnapshot } from "../core/undo";
-import { bulkDeleteFilesPage } from "./bulk-delete-files-views";
+import { bulkDeleteFilesFlash, bulkDeleteFilesPage, bulkDeleteRetryNotice } from "./bulk-delete-files-views";
 import { bulkDeletePage, bulkEditPage, itemCount } from "./bulk-views";
-import { putBackAction, putBackGroupAction, redirectWithFlash, undoAction } from "./flash";
+import { putBackAction, redirectWithFlash, undoAction } from "./flash";
 import type { Flash } from "./flash";
-import { countOf, STALE_SELECTION, summarizeNames } from "./html";
+import { STALE_SELECTION } from "./html";
 import { chosenId, libraryChoices } from "./library-choices";
 import type { Choices } from "./library-choices";
 import { listFields, listHref, namedIds, NOTHING_SELECTED, selectedItems, tickedHref } from "./library-selection";
@@ -40,9 +39,7 @@ type BulkDeps = Pick<
   readonly seenReleases?: ModuleContext["seenReleases"];
 };
 
-const FILES_CHANGED_NOTICE =
-  "What would be deleted changed since this page was loaded. Check the list below and confirm again.";
-const BULK_BUSY_NOTICE = "Another bulk file deletion is already running. Wait for it to finish and try again.";
+const BULK_DELETE_PREVIEW = "preview";
 
 type PostedForm = Awaited<ReturnType<Request["formData"]>>;
 
@@ -88,102 +85,6 @@ function removalFlash(
   return { type: kept.length === 0 ? "success" : "error", message: parts.join(" "), ...action };
 }
 
-function searchSummaryParts(search: BulkDeleteFilesSearchSummary): string[] {
-  const parts: string[] = [];
-  const { grabbedTitles, searched, waitingForRegular, problemMessage } = search;
-  if (grabbedTitles.length === 1 && grabbedTitles[0] !== undefined) {
-    parts.push(`Grabbed ${grabbedTitles[0]}.`);
-  } else if (grabbedTitles.length > 1) {
-    parts.push(`Grabbed ${countOf(grabbedTitles.length, "release")}: ${summarizeNames(grabbedTitles)}.`);
-  } else if (searched > 0 && problemMessage === null) {
-    parts.push("Nothing was grabbed yet.");
-  }
-  if (waitingForRegular > 0) {
-    parts.push(
-      waitingForRegular === 1
-        ? "1 waits for the regular searches."
-        : `${String(waitingForRegular)} wait for the regular searches.`,
-    );
-  }
-  if (problemMessage !== null) {
-    parts.push(problemMessage);
-  }
-  return parts;
-}
-
-function deletedFlashParts(
-  { settings }: Pick<BulkDeps, "settings">,
-  module: LibraryModule,
-  outcome: BulkDeleteFilesOutcome,
-): string[] {
-  const { deleted, replaced, leftoverTorrents, recycledGroup, singleRecycledId } = outcome;
-  const parts: string[] = [];
-  const [firstDeleted] = deleted;
-  if (firstDeleted !== undefined) {
-    const totalFiles = deleted.reduce((sum, entry) => sum + entry.files, 0);
-    const subject = deleted.length === 1 ? `"${firstDeleted.title}"` : itemCount(module, deleted.length);
-    parts.push(`Deleted ${countOf(totalFiles, "file")} of ${subject}.`);
-    if (recycledGroup !== null || singleRecycledId !== null) {
-      parts.push(`Deleted files wait in the recycle folder for ${waitingDays(settings)}.`);
-    }
-  }
-  const [firstReplaced] = replaced;
-  if (firstReplaced !== undefined) {
-    const subject = replaced.length === 1 ? `"${firstReplaced.title}"` : itemCount(module, replaced.length);
-    const opening =
-      replaced.length === 1
-        ? `Blocked the current release and started looking for another release for ${subject}.`
-        : `Blocked the current releases and started looking for other releases for ${subject}.`;
-    parts.push(`${opening} Current files stay until replacements are imported.`);
-  }
-  if (leftoverTorrents.length > 0) {
-    parts.push(`Left in client: ${summarizeNames(leftoverTorrents)}.`);
-  }
-  return parts;
-}
-
-function bulkDeleteFilesAction(outcome: BulkDeleteFilesOutcome): Pick<Flash, "action"> {
-  if (outcome.recycledGroup !== null) {
-    return putBackGroupAction(outcome.recycledGroup);
-  }
-  if (outcome.singleRecycledId !== null) {
-    return putBackAction(outcome.singleRecycledId);
-  }
-  return outcome.search?.action === undefined ? {} : { action: outcome.search.action };
-}
-
-function bulkDeleteFilesFlash(
-  context: Pick<BulkDeps, "settings">,
-  module: LibraryModule,
-  outcome: BulkDeleteFilesOutcome,
-): Flash {
-  const { deleted, replaced, failed, leftoverTorrents, search } = outcome;
-  const parts = [
-    ...deletedFlashParts(context, module, outcome),
-    ...(search === null ? [] : searchSummaryParts(search)),
-  ];
-  const [firstFailed] = failed;
-  if (firstFailed !== undefined) {
-    parts.push(
-      failed.length === 1
-        ? `"${firstFailed.title}" was left as it was: ${firstFailed.reason}`
-        : `${itemCount(module, failed.length)} were left as they were, the first being "${firstFailed.title}": ${firstFailed.reason}`,
-    );
-  }
-  const hasError = failed.length > 0 || (search?.problemMessage ?? null) !== null;
-  let type: Flash["type"] = "info";
-  if (hasError) {
-    type = "error";
-  } else if (leftoverTorrents.length === 0 && (deleted.length > 0 || replaced.length > 0)) {
-    type = "success";
-  }
-  return {
-    type,
-    message: parts.length === 0 ? "Nothing was changed." : parts.join(" "),
-    ...bulkDeleteFilesAction(outcome),
-  };
-}
-
 function parseAfter(value: string | null): PartRemovalIntent {
   return value === "replace" ? "replace" : "stop";
 }
@@ -213,7 +114,13 @@ function renderBulkDeleteFilesPlan(
     options.form,
     plan.items.map(({ itemId }) => ({ id: itemId })),
   );
-  const body = bulkDeleteFilesPage({ plan, backHref, listFields: listFields(options.form), notice: options.notice });
+  const body = bulkDeleteFilesPage({
+    plan,
+    backHref,
+    listFields: listFields(options.form),
+    notice: options.notice,
+    actionPath: `${basePath}/delete-files-selected/confirm`,
+  });
   return page(
     { settings },
     body,
@@ -257,7 +164,7 @@ function bulkDeleteFilesRoutes(context: BulkDeps, module: LibraryModule): AnyEly
       }
       const after = parseAfter(formValue(form, "after"));
       const deleteNow = formValue(form, "deleteNow") === "true";
-      if ((formValue(form, "intent") ?? "confirm") === "preview") {
+      if ((formValue(form, "intent") ?? "confirm") === BULK_DELETE_PREVIEW) {
         return renderBulkDeleteFilesPlan(context, module, {
           form,
           itemIds,
@@ -271,28 +178,14 @@ function bulkDeleteFilesRoutes(context: BulkDeps, module: LibraryModule): AnyEly
       server?.timeout(request, 0);
       const snapshot = parseBulkFileSnapshot(formValue(form, "snapshot"));
       const outcome = await executeBulkDeleteFiles(context, { module, after, deleteNow, snapshot });
-      if (outcome.busy) {
+      const retryNotice = bulkDeleteRetryNotice(outcome);
+      if (retryNotice !== null) {
         return renderBulkDeleteFilesPlan(context, module, {
           form,
           itemIds,
           after,
           deleteNow,
-          notice: BULK_BUSY_NOTICE,
-          status: 409,
-        });
-      }
-      const allChanged =
-        outcome.deleted.length === 0 &&
-        outcome.replaced.length === 0 &&
-        outcome.failed.length > 0 &&
-        outcome.failed.every(({ kind }) => kind === "changed");
-      if (outcome.modeConflict || allChanged) {
-        return renderBulkDeleteFilesPlan(context, module, {
-          form,
-          itemIds,
-          after,
-          deleteNow,
-          notice: FILES_CHANGED_NOTICE,
+          notice: retryNotice,
           status: 409,
         });
       }
@@ -302,7 +195,7 @@ function bulkDeleteFilesRoutes(context: BulkDeps, module: LibraryModule): AnyEly
         replaced: outcome.replaced.length,
         failed: outcome.failed.length,
       });
-      return redirectWithFlash(back, bulkDeleteFilesFlash(context, module, outcome));
+      return redirectWithFlash(back, bulkDeleteFilesFlash(context.settings, module, outcome));
     });
 }
 

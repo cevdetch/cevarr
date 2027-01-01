@@ -1463,4 +1463,41 @@ describe("get another release, files deleted now (#168 Step 4)", () => {
     expect(createReplacementRequestsRepository(f.app.db).listForItem(showId)).toEqual([]);
     expect(createReleasesRepository(f.app.db).isBlocklisted("UnlinkedShow.Extra.2160p.BAD", BAD_HASH)).toBe(true);
   });
+
+  test("single-episode replacement catches sibling episode monitoring changes on a multi-episode file", async () => {
+    const f = await setup();
+    const showId = f.app.addSeries("MultiEpShow");
+    const s1 = f.app.addSeason(showId, 1);
+    const ep1 = f.app.addEpisode({ seriesId: showId, seasonId: s1, number: 1 });
+    const ep2 = f.app.addEpisode({ seriesId: showId, seasonId: s1, number: 2 });
+    const multiDl = f.addDownload({ itemId: showId }, "MultiEpShow.S01E01E02.1080p.BAD", BAD_HASH);
+    f.addFile({ module: "tv", itemId: showId, episodeIds: [ep1, ep2] }, "MultiEpShow/Season 1/S01E01E02.mkv", {
+      downloadId: multiDl,
+    });
+
+    const plan = planPartRemoval(f.app, {
+      module: "tv",
+      itemId: showId,
+      scope: { kind: "episode", episodeId: ep1 },
+      after: "replace",
+      deleteNow: false,
+    });
+    expect(plan).not.toBeNull();
+
+    // Toggling sibling ep2 between preview and confirm must invalidate the signature.
+    f.app.library.updateEpisodeMonitor(ep2, false);
+    const outcome = await executePartRemoval(
+      f.app,
+      {
+        module: "tv",
+        itemId: showId,
+        scope: { kind: "episode", episodeId: ep1 },
+        after: "replace",
+        deleteNow: false,
+      },
+      plan?.signature ?? "",
+    );
+    expect(outcome.kind).toBe("changed");
+    expect(f.app.library.findEpisodesBySeries(showId).find((ep) => ep.id === ep2)?.monitored).toBe(false);
+  });
 });

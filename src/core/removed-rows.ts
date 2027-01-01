@@ -99,6 +99,7 @@ const OWNED: ReadonlySet<string> = new Set([
   "media_files.version_id",
   "replacement_requests.version_id",
   "replacement_requests.episode_id",
+  "kept_watched_titles.season_id",
 ]);
 
 function readTables(db: Database): ReadonlyMap<string, Table> {

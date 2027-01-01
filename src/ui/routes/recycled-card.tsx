@@ -45,10 +45,15 @@ function groupRow(entry: Extract<DisplayEntry, { readonly kind: "group" }>, days
   if (first === undefined) {
     return "";
   }
-  const kind = isLibraryModule(first.module) ? libraryFor(first.module).pluralNoun : "titles";
-  const countLabel = isLibraryModule(first.module)
-    ? countOf(batches.length, libraryFor(first.module).noun, libraryFor(first.module).pluralNoun)
-    : countOf(batches.length, "title");
+  const modules = new Set(batches.map(({ module }) => module));
+  const [onlyModule] = modules;
+  const singleModule =
+    modules.size === 1 && onlyModule !== undefined && isLibraryModule(onlyModule) ? onlyModule : null;
+  const kind = singleModule === null ? "titles" : libraryFor(singleModule).pluralNoun;
+  const countLabel =
+    singleModule === null
+      ? countOf(batches.length, "title")
+      : countOf(batches.length, libraryFor(singleModule).noun, libraryFor(singleModule).pluralNoun);
   const summary = `${countLabel}: ${summarizeNames(batches.map(({ title }) => title))}`;
   const files = batches.reduce((sum, batch) => sum + batch.files, 0);
   const size = batches.reduce((sum, batch) => sum + batch.size, 0);

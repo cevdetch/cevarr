@@ -112,14 +112,15 @@ describe("runMigrations", () => {
       "core:55:kept_unused_downloads",
       "core:56:notification_report_event",
       "core:57:recycled_batch_group",
+      "core:58:kept_watched_titles",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(57);
+    expect(firstRun).toHaveLength(58);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(57);
+    expect(migrationCount(db)).toBe(58);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);

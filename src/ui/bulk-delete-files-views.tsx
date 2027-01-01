@@ -1,23 +1,156 @@
 import { BACKLOG_GRAB_LIMIT, BACKLOG_ITEM_LIMIT } from "../core/job-handlers";
-import { libraryFor } from "../core/libraries";
-import type { BulkDeleteFilesPlan, BulkPlannedItem } from "../core/library/bulk-delete-files";
+import type { LibraryModule } from "../core/libraries";
+import type {
+  BulkDeleteFilesOutcome,
+  BulkDeleteFilesPlan,
+  BulkDeleteFilesSearchSummary,
+  BulkPlannedItem,
+} from "../core/library/bulk-delete-files";
+import type { SettingsService } from "../core/settings";
 import { itemCount } from "./bulk-views";
-import { asString, countOf, escapeHtml, formatBytes } from "./html";
+import { putBackAction, putBackGroupAction } from "./flash";
+import type { Flash } from "./flash";
+import { asString, countOf, escapeHtml, formatBytes, summarizeNames } from "./html";
 import { librarySectionHead } from "./library-views";
 import { recycleLine, torrentsCard } from "./part-removal-views";
+import { waitingDays } from "./recycle-words";
 
 /** Titles shown directly before the rest fold into a disclosure. */
 const SHOWN = 25;
+
+const FILES_CHANGED_NOTICE =
+  "What would be deleted changed since this page was loaded. Check the list below and confirm again.";
+const BULK_BUSY_NOTICE = "Another bulk file deletion is already running. Wait for it to finish and try again.";
+
+/** Returns the retry notice (HTTP 409) when a bulk delete run cannot proceed, or null otherwise. */
+export function bulkDeleteRetryNotice(outcome: BulkDeleteFilesOutcome): string | null {
+  if (outcome.busy) {
+    return BULK_BUSY_NOTICE;
+  }
+  const allChanged =
+    outcome.deleted.length === 0 &&
+    outcome.replaced.length === 0 &&
+    outcome.failed.length > 0 &&
+    outcome.failed.every(({ kind }) => kind === "changed");
+  return outcome.modeConflict || allChanged ? FILES_CHANGED_NOTICE : null;
+}
 
 export interface BulkDeleteFilesPageOptions {
   readonly plan: BulkDeleteFilesPlan;
   readonly backHref: string;
   readonly listFields: readonly (readonly [string, string])[];
   readonly notice: string | null;
+  /** Form confirm action path. */
+  readonly actionPath: string;
+  /** Hidden target fields replacing the default single-library `items` CSV field. */
+  readonly targetFields?: readonly (readonly [string, string])[];
+}
+
+export function selectionCountLabel(module: LibraryModule | null, count: number): string {
+  return module === null ? countOf(count, "selection", "selections") : itemCount(module, count);
+}
+
+function searchSummaryParts(search: BulkDeleteFilesSearchSummary): string[] {
+  const parts: string[] = [];
+  const { grabbedTitles, searched, waitingForRegular, problemMessage } = search;
+  if (grabbedTitles.length === 1 && grabbedTitles[0] !== undefined) {
+    parts.push(`Grabbed ${grabbedTitles[0]}.`);
+  } else if (grabbedTitles.length > 1) {
+    parts.push(`Grabbed ${countOf(grabbedTitles.length, "release")}: ${summarizeNames(grabbedTitles)}.`);
+  } else if (searched > 0 && problemMessage === null) {
+    parts.push("Nothing was grabbed yet.");
+  }
+  if (waitingForRegular > 0) {
+    parts.push(
+      waitingForRegular === 1
+        ? "1 waits for the regular searches."
+        : `${String(waitingForRegular)} wait for the regular searches.`,
+    );
+  }
+  if (problemMessage !== null) {
+    parts.push(problemMessage);
+  }
+  return parts;
+}
+
+function deletedFlashParts(
+  settings: SettingsService,
+  module: LibraryModule | null,
+  outcome: BulkDeleteFilesOutcome,
+): string[] {
+  const { deleted, replaced, leftoverTorrents, recycledGroup, singleRecycledId } = outcome;
+  const parts: string[] = [];
+  const [firstDeleted] = deleted;
+  if (firstDeleted !== undefined) {
+    const totalFiles = deleted.reduce((sum, entry) => sum + entry.files, 0);
+    const subject = deleted.length === 1 ? `"${firstDeleted.title}"` : selectionCountLabel(module, deleted.length);
+    parts.push(`Deleted ${countOf(totalFiles, "file")} of ${subject}.`);
+    if (recycledGroup !== null || singleRecycledId !== null) {
+      parts.push(`Deleted files wait in the recycle folder for ${waitingDays(settings)}.`);
+    }
+  }
+  const [firstReplaced] = replaced;
+  if (firstReplaced !== undefined) {
+    const subject = replaced.length === 1 ? `"${firstReplaced.title}"` : selectionCountLabel(module, replaced.length);
+    const opening =
+      replaced.length === 1
+        ? `Blocked the current release and started looking for another release for ${subject}.`
+        : `Blocked the current releases and started looking for other releases for ${subject}.`;
+    parts.push(`${opening} Current files stay until replacements are imported.`);
+  }
+  if (leftoverTorrents.length > 0) {
+    parts.push(`Left in client: ${summarizeNames(leftoverTorrents)}.`);
+  }
+  return parts;
+}
+
+function bulkDeleteFilesAction(outcome: BulkDeleteFilesOutcome): Pick<Flash, "action"> {
+  if (outcome.recycledGroup !== null) {
+    return putBackGroupAction(outcome.recycledGroup);
+  }
+  if (outcome.singleRecycledId !== null) {
+    return putBackAction(outcome.singleRecycledId);
+  }
+  return outcome.search?.action === undefined ? {} : { action: outcome.search.action };
+}
+
+/** Shared flash summary for bulk file deletion outcomes (single library or mixed `/watched` selections). */
+export function bulkDeleteFilesFlash(
+  settings: SettingsService,
+  module: LibraryModule | null,
+  outcome: BulkDeleteFilesOutcome,
+): Flash {
+  const { deleted, replaced, failed, leftoverTorrents, search } = outcome;
+  const parts = [
+    ...deletedFlashParts(settings, module, outcome),
+    ...(search === null ? [] : searchSummaryParts(search)),
+  ];
+  const [firstFailed] = failed;
+  if (firstFailed !== undefined) {
+    parts.push(
+      failed.length === 1
+        ? `"${firstFailed.title}" was left as it was: ${firstFailed.reason}`
+        : `${selectionCountLabel(module, failed.length)} were left as they were, the first being "${firstFailed.title}": ${firstFailed.reason}`,
+    );
+  }
+  const hasError = failed.length > 0 || (search?.problemMessage ?? null) !== null;
+  let type: Flash["type"] = "info";
+  if (hasError) {
+    type = "error";
+  } else if (leftoverTorrents.length === 0 && (deleted.length > 0 || replaced.length > 0)) {
+    type = "success";
+  }
+  return {
+    type,
+    message: parts.length === 0 ? "Nothing was changed." : parts.join(" "),
+    ...bulkDeleteFilesAction(outcome),
+  };
 }
 
 function titleRow(entry: BulkPlannedItem): string {
-  const heading = entry.year === null ? entry.itemTitle : `${entry.itemTitle} (${String(entry.year)})`;
+  const year = entry.year === null ? "" : ` (${String(entry.year)})`;
+  const heading =
+    entry.seasonLabel === undefined ? `${entry.itemTitle}${year}` : `${entry.itemTitle}${year} — ${entry.seasonLabel}`;
   const missingNote = entry.missingCount === 0 ? "" : ` (${String(entry.missingCount)} not on disk)`;
   let filesText = "No files";
   if (entry.unreadable) {
@@ -117,20 +250,22 @@ function thenFieldset(plan: BulkDeleteFilesPlan): string {
   );
 }
 
-/** Confirmation page for deleting files of several selected titles while keeping the titles in the library. */
+/** Confirmation page for deleting files of selected titles or seasons while keeping the titles in the library. */
 export function bulkDeleteFilesPage(options: BulkDeleteFilesPageOptions): string {
-  const { plan, backHref, listFields, notice } = options;
-  const { basePath } = libraryFor(plan.module);
+  const { plan, backHref, listFields, notice, actionPath } = options;
+  const targets: readonly (readonly [string, string])[] = options.targetFields ?? [
+    ["items", plan.items.map(({ itemId }) => String(itemId)).join(",")],
+  ];
   const fileCount = countOf(plan.totalFiles, "file");
   const metaParts = [
-    itemCount(plan.module, plan.items.length),
+    selectionCountLabel(plan.module, plan.items.length),
     fileCount,
     ...(plan.totalFiles > 0 ? [formatBytes(plan.totalBytes)] : []),
   ];
   const submitLabel = plan.after === "replace" ? "Get another release" : `Delete ${fileCount}`;
 
   return asString(
-    <form method="post" action={`${basePath}/delete-files-selected/confirm`} class="form form--wide">
+    <form method="post" action={escapeHtml(actionPath)} class="form form--wide">
       <article class="card">
         {librarySectionHead("Delete files", metaParts.join(" · "), { repeatsPageTitle: true })}
         {notice === null ? undefined : (
@@ -143,7 +278,7 @@ export function bulkDeleteFilesPage(options: BulkDeleteFilesPageOptions): string
             `Keeps these titles in the library and removes only their files. ${recycleLine(plan.recycleDays)}`,
           )}
         </p>
-        <input type="hidden" name="items" value={plan.items.map(({ itemId }) => String(itemId)).join(",")} />
+        {targets.map(([name, value]) => asString(<input type="hidden" name={name} value={escapeHtml(value)} />))}
         <input type="hidden" name="snapshot" value={plan.snapshot} />
         {listFields.map(([name, value]) => asString(<input type="hidden" name={name} value={escapeHtml(value)} />))}
         {titlesSection(plan.items)}
@@ -158,17 +293,17 @@ export function bulkDeleteFilesPage(options: BulkDeleteFilesPageOptions): string
               <button type="submit" name="intent" value="confirm" class="button button--danger">
                 {submitLabel}
               </button>
-              <button type="submit" name="intent" value="preview" class="button">
-                Update plan
+              <button type="submit" name="intent" value="preview" class="button button--ghost">
+                Update preview
               </button>
             </>
           )}
-          <a href={escapeHtml(backHref)} class="button button--ghost">
+          <a class="button" href={escapeHtml(backHref)}>
             Cancel
           </a>
         </div>
       </article>
-      {plan.totalFiles === 0 ? undefined : torrentsCard(plan)}
+      {plan.totalFiles > 0 ? torrentsCard(plan) : undefined}
     </form>,
   );
 }

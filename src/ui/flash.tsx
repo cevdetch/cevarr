@@ -42,7 +42,7 @@ function isSafeActionHref(href: string): boolean {
 
 /** The cookie is not signed, so a button of a message reaches only what messages offer. */
 function isPostAction(href: string): boolean {
-  return /^\/(?:undo\/[\w-]+|recycled\/(?:\d+|group\/[\w-]+)\/restore|queue\/\d+\/[a-z]+)(?:\?status=[a-z]+)?$/u.test(
+  return /^\/(?:undo\/[\w-]+|recycled\/(?:\d+|group\/[\w-]+)\/restore|queue\/\d+\/[a-z]+|watched\/unkeep\/(?:item:[1-9]\d*|season:[1-9]\d*:[1-9]\d*))(?:\?status=[a-z]+)?$/u.test(
     href,
   );
 }
@@ -164,6 +164,11 @@ export function putBackGroupAction(group: string | null): Pick<Flash, "action"> 
   return group === null
     ? {}
     : { action: { href: `/recycled/group/${group}/restore`, label: "Put back all", method: "post" } };
+}
+
+/** A button that puts a kept watched title or season back on the watched list. */
+export function unkeepWatchedAction(key: string): Pick<Flash, "action"> {
+  return { action: { href: `/watched/unkeep/${key}`, label: "Undo", method: "post" } };
 }
 
 export function clearFlashCookie(): string {
