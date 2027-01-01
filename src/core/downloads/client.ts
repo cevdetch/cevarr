@@ -28,6 +28,20 @@ export interface ClientItem {
   readonly category: string;
   /** The client stopped it at one of its own seeding limits. */
   readonly finishedSeeding: boolean;
+  /** Completion time in Unix milliseconds when reported by the client. */
+  readonly completedAt?: number;
+  /** Share ratio when reported by a torrent client. */
+  readonly ratio?: number;
+}
+
+/** Upper bound for Unix-second timestamps (filters out sentinel values like UINT32_MAX). */
+const MAX_UNIX_SECONDS = 4_000_000_000;
+
+/** Converts a client-reported Unix-seconds timestamp to Unix milliseconds, ignoring sentinels. */
+export function unixSecondsToMs(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 && value < MAX_UNIX_SECONDS
+    ? Math.trunc(value) * 1000
+    : undefined;
 }
 
 /** What it takes to add a torrent again after its removal. */

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { unixSecondsToMs } from "./client";
 import type { ClientItem } from "./client";
 
 export type Fields = Readonly<Record<string, unknown>>;
@@ -138,7 +139,14 @@ function finishedJob(slot: Fields, words: SabnzbdWords): ClientItem {
   if (slot.status === "Completed") {
     const own = ownPath(storage, { name, category });
     const savePath = storage === "" ? "" : path.posix.dirname(own ?? storage);
-    return { ...shared, state: "completed", contentPath: own ?? savePath, savePath };
+    const completedAt = unixSecondsToMs(slot.completed);
+    return {
+      ...shared,
+      state: "completed",
+      contentPath: own ?? savePath,
+      savePath,
+      ...(completedAt === undefined ? {} : { completedAt }),
+    };
   }
   if (slot.status !== "Failed") {
     return { ...shared, state: "busy" };
