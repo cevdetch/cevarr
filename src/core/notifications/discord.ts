@@ -31,20 +31,24 @@ function plain(text: string): string {
   return text.replaceAll(/[\\*_~`|>[\]()#<@:-]/gu, String.raw`\$&`);
 }
 
-/** Clips escaped text to Discord's embed limit without splitting a backslash escape sequence. */
+/** Clips escaped text to Discord's embed limit without splitting a surrogate pair or backslash escape. */
 function clipEscaped(escaped: string, limit: number): string {
-  if (escaped.length <= limit) {
-    return escaped;
+  const wellFormed = escaped.toWellFormed();
+  if (wellFormed.length <= limit) {
+    return wellFormed;
   }
   let end = limit - 1;
+  if (end > 0 && (wellFormed.codePointAt(end - 1) ?? 0) > 65_535) {
+    end -= 1;
+  }
   let slashes = 0;
-  while (end - 1 - slashes >= 0 && escaped[end - 1 - slashes] === "\\") {
+  while (end - 1 - slashes >= 0 && wellFormed[end - 1 - slashes] === "\\") {
     slashes += 1;
   }
   if (slashes % 2 === 1) {
     end -= 1;
   }
-  return `${escaped.slice(0, end)}…`;
+  return `${wellFormed.slice(0, end)}…`;
 }
 
 export const discord: NotificationAdapter = {

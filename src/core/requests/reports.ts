@@ -49,13 +49,18 @@ export function formatReportScope(report: {
   return `S${season}E${episode}`;
 }
 
-/** Collapses line breaks/tabs, strips control characters, and bounds free text from members or admins. */
+/** Collapses line breaks/tabs, strips control characters, and bounds free text without splitting surrogate pairs. */
 export function sanitizeReportText(raw: string, maxLength: number): string {
-  return raw
+  const cleaned = raw
     .replaceAll(/[\r\n\t]+/gu, " ")
     .replaceAll(/\p{Cc}/gu, "")
     .trim()
-    .slice(0, maxLength);
+    .toWellFormed();
+  if (cleaned.length <= maxLength) {
+    return cleaned;
+  }
+  const end = maxLength > 0 && (cleaned.codePointAt(maxLength - 1) ?? 0) > 65_535 ? maxLength - 1 : maxLength;
+  return cleaned.slice(0, end);
 }
 
 export interface ReportableEpisode {
