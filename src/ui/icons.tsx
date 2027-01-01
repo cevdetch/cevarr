@@ -3,6 +3,7 @@ const PATHS: Record<string, string> = {
     '<rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" />',
   menu: '<path d="M4 7h16M4 12h16M4 17h16" />',
   wanted: '<circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4" />',
+  watched: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" />',
   calendar:
     '<rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01" />',
   queue: '<path d="M4 6h16M4 12h16M4 18h10" /><circle cx="19" cy="18" r="2.5" />',

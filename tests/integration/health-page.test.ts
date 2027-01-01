@@ -50,6 +50,19 @@ async function nowhere(): Promise<null> {
   return null;
 }
 
+async function noWatchedAccounts(): Promise<readonly []> {
+  await Promise.resolve();
+  return [];
+}
+
+async function noWatchedSnapshot(): Promise<{
+  readonly activeAccountIds: readonly [];
+  readonly byAccount: ReadonlyMap<string, readonly []>;
+}> {
+  await Promise.resolve();
+  return { activeAccountIds: [], byAccount: new Map() };
+}
+
 function addIndexer(app: LibraryApp): number {
   return app.indexers.add({
     name: "Fake <Indexer>",
@@ -181,6 +194,8 @@ describe("the health page", () => {
       scanAll: done,
       connect: done,
       itemPage: nowhere,
+      watchedAccounts: noWatchedAccounts,
+      watchedSnapshot: noWatchedSnapshot,
       stop: idle,
     };
     const mediaServers = MEDIA_SERVERS.slice(0, 3).map((adapter, index) => ({

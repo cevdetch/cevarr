@@ -44,6 +44,13 @@ export function registerRequestCount(settings: SettingsService, count: () => num
   requestCounts.set(settings, count);
 }
 
+const watchedChecks = new WeakMap<SettingsService, () => boolean>();
+
+/** Whether the watched-titles page should appear in the navigation. */
+export function registerWatchedEnabled(settings: SettingsService, check: () => boolean): void {
+  watchedChecks.set(settings, check);
+}
+
 /** Whether an active module has this page in the navigation. */
 export function hasModulePage(settings: SettingsService, href: string): boolean {
   return (moduleNavigation.get(settings) ?? []).some((entry) => entry.href === href);
@@ -156,6 +163,7 @@ export function shellPage(body: string, options: ShellOptions): string {
   const appName = settings === undefined ? "Cevarr" : readCoreSettings(settings).appName;
   const navigation = navigationFor(options);
   const waiting = settings === undefined ? null : (requestCounts.get(settings)?.() ?? null);
+  const showWatched = settings !== undefined && watchedChecks.get(settings)?.() === true;
   const addHref = addTargetHref(navigation);
   const flashHtml = flash ? flashBanner(flash) : "";
 
@@ -223,7 +231,7 @@ export function shellPage(body: string, options: ShellOptions): string {
 
       <aside class="sidebar" id="site-nav">
         <nav class="nav" aria-label="Main navigation">
-          {renderNav(active, navigation, waiting)}
+          {renderNav(active, navigation, { waiting, showWatched })}
         </nav>
         <div class="sidebar__foot">
           <button

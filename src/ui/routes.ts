@@ -42,6 +42,7 @@ import { withSearchRoutes } from "./routes/search-routes";
 import { withRecycleRoutes } from "./routes/recycle-routes";
 import { withUndoRoutes } from "./routes/undo-routes";
 import { withUnusedDownloadsRoutes } from "./routes/unused-downloads-routes";
+import { withWatchedRoutes } from "./routes/watched-routes";
 import { withWantedRoutes } from "./routes/wanted";
 import { healthPage } from "./routes/health";
 import type { HealthPageDeps } from "./routes/health";
@@ -196,5 +197,6 @@ export function withShellRoutes(app: Elysia, deps: ShellRoutesDeps): AnyElysia {
   const withLists = withListRoutes(withBackups, deps);
   const withUndo = withRecycleRoutes(withUndoRoutes(withLists, deps), deps);
   const withUnused = withUnusedDownloadsRoutes(withUndo, deps);
-  return withWantedRoutes(withImportRoutes(withScanRoutes(withUnused, deps), deps), deps);
+  const withWatched = withWatchedRoutes(withUnused, deps);
+  return withWantedRoutes(withImportRoutes(withScanRoutes(withWatched, deps), deps), deps);
 }

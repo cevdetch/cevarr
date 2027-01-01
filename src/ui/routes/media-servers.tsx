@@ -1,7 +1,16 @@
 import type { MediaServerReport, MediaServerService, MediaServerStatus } from "../../core/media-servers/service";
 import type { MediaServer } from "../../core/media-servers/servers";
-import type { MediaServerAdapter } from "../../core/media-servers/types";
+import type { MediaServerAdapter, WatchedAccount } from "../../core/media-servers/types";
+import { MAX_WATCHED_MIN_AGE_DAYS } from "../../core/watched/settings";
 import { asString, emptyState, escapeHtml, formatDateTime } from "../html";
+
+export interface WatchedServerPanel {
+  readonly enabled: boolean;
+  readonly selectedAccountIds: readonly string[];
+  readonly accounts: readonly WatchedAccount[];
+  readonly accountsError: string | null;
+  readonly minAgeDays: number;
+}
 
 export interface MediaServerForm {
   /** As saved; empty until then. */
@@ -9,6 +18,8 @@ export interface MediaServerForm {
   /** It runs in the same Compose stack, so its address is known. */
   readonly startedByCompose: boolean;
   readonly maskedApiKey: string | null;
+  /** Present only when this server supports watched suggestions and video modules are active. */
+  readonly watched?: WatchedServerPanel;
 }
 
 function stateBadge(status: MediaServerStatus): string {
@@ -212,6 +223,105 @@ function connectionForm(
   );
 }
 
+function watchedAccountChoices(
+  serverId: string,
+  accounts: readonly WatchedAccount[],
+  selectedAccountIds: readonly string[],
+): string {
+  if (accounts.length === 0) {
+    return asString(<p class="text-muted">No active accounts were returned by this server.</p>);
+  }
+  const chosen = new Set(selectedAccountIds);
+  return asString(
+    <fieldset class="form__field">
+      <legend class="form__label">Accounts whose watching counts</legend>
+      {accounts.map((account, index) => {
+        const inputId = `${serverId}-watched-user-${String(index)}`;
+        return asString(
+          <label class="checkbox" for={inputId}>
+            <input
+              id={inputId}
+              name="accounts"
+              type="checkbox"
+              value={escapeHtml(account.id)}
+              checked={chosen.has(account.id) ? true : undefined}
+            />
+            <span>{escapeHtml(account.name)}</span>
+          </label>,
+        );
+      })}
+      <p class="form__hint">None are ticked at first. Cevarr only reads watch state for ticked accounts.</p>
+    </fieldset>,
+  );
+}
+
+function watchedSection(adapter: MediaServerAdapter, panel: WatchedServerPanel): string {
+  const base = `/media-servers/${adapter.id}/watched`;
+  if (!panel.enabled) {
+    return asString(
+      <div class="mt-4">
+        <form method="post" action={`${base}/enabled`} class="inline-form">
+          <input type="hidden" name="enabled" value="true" />
+          <button type="submit" class="button button--small">
+            Turn on watched suggestions
+          </button>
+        </form>
+      </div>,
+    );
+  }
+  const daysId = `${adapter.id}-watched-days`;
+  return asString(
+    <section class="mt-4" aria-label={`Watched suggestions for ${adapter.name}`}>
+      <div class="section-head">
+        <h3>Watched suggestions</h3>
+        <span class="badge badge--success">On</span>
+      </div>
+      <div class="form__actions mt-2">
+        <a href="/watched" class="button button--small">
+          Open watched list
+        </a>
+        <form method="post" action={`${base}/enabled`} class="inline-form">
+          <input type="hidden" name="enabled" value="false" />
+          <button type="submit" class="button button--small button--ghost">
+            Turn off watched suggestions
+          </button>
+        </form>
+      </div>
+      {panel.accountsError === null ? (
+        <form method="post" action={base} class="form mt-3">
+          {watchedAccountChoices(adapter.id, panel.accounts, panel.selectedAccountIds)}
+          <div class="form__field">
+            <label class="form__label" for={daysId}>
+              Days after watching
+            </label>
+            <input
+              id={daysId}
+              name="minAgeDays"
+              type="number"
+              min="0"
+              max={String(MAX_WATCHED_MIN_AGE_DAYS)}
+              step="1"
+              required
+              class="form__control"
+              value={String(panel.minAgeDays)}
+            />
+            <p class="form__hint">A title appears once it has been watched for at least this many days.</p>
+          </div>
+          <div class="form__actions">
+            <button type="submit" class="button button--primary">
+              Save watched settings
+            </button>
+          </div>
+        </form>
+      ) : (
+        <p class="text-muted mt-3">
+          Could not load accounts from {adapter.name}: {escapeHtml(panel.accountsError)}
+        </p>
+      )}
+    </section>,
+  );
+}
+
 function serverCard(
   adapter: MediaServerAdapter,
   service: MediaServerService,
@@ -229,6 +339,7 @@ function serverCard(
       <p>{adapter.name} scans a library as soon as Cevarr adds, replaces or removes a file in it.</p>
       {status.on ? activity(adapter, status, timezone) : undefined}
       {status.configured ? actions(adapter, status) : undefined}
+      {status.on && form.watched !== undefined ? watchedSection(adapter, form.watched) : undefined}
       <details class="settings-add mt-4" open={status.error !== null || (started && !status.configured)}>
         <summary class="button settings-add__toggle">
           {status.configured ? "Change connection" : `Connect ${adapter.name}`}

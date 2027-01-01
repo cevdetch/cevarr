@@ -10,10 +10,19 @@ import type {
   MediaServerConnection,
   MediaServerItem,
   MediaServerLibrary,
+  WatchedAccount,
+  WatchedMediaItem,
 } from "./types";
 
 /** How long the items of the libraries are kept for finding their pages. */
 const ITEMS_KEPT_MS = 60 * 1000;
+const WATCHED_ACCOUNT_CONCURRENCY = 4;
+
+export interface WatchedSnapshot {
+  /** Selected account IDs that still exist and are enabled on the server. */
+  readonly activeAccountIds: readonly string[];
+  readonly byAccount: ReadonlyMap<string, readonly WatchedMediaItem[]>;
+}
 
 export interface ActionResult {
   readonly ok: boolean;
@@ -56,6 +65,10 @@ export interface MediaServerService {
   readonly connect: () => Promise<ActionResult>;
   /** The address of the item at a file or folder; null when there is none to be found. */
   readonly itemPage: (path: string) => Promise<string | null>;
+  /** Non-disabled accounts on this server, when it supports watched suggestions. */
+  readonly watchedAccounts: () => Promise<readonly WatchedAccount[]>;
+  /** Live watched items for the selected accounts; rejects with MediaServerError on failure. */
+  readonly watchedSnapshot: (accountIds: readonly string[]) => Promise<WatchedSnapshot>;
   /** Switching off drops what is waiting or running, and keeps the connection. */
   readonly switchOn: (on: boolean) => Promise<ActionResult>;
   readonly status: () => MediaServerStatus;
@@ -299,6 +312,45 @@ export function createMediaServerService(options: MediaServerServiceOptions): Me
         }
         return null;
       }
+    },
+
+    async watchedAccounts(): Promise<readonly WatchedAccount[]> {
+      const target = connection();
+      if (target === null) {
+        throw new MediaServerError(`${name} is off or not set up.`);
+      }
+      const { watched } = clientFor(target);
+      if (watched === undefined) {
+        throw new MediaServerError(`${name} does not support watched suggestions.`);
+      }
+      const accounts = await watched.accounts();
+      return accounts;
+    },
+
+    async watchedSnapshot(accountIds): Promise<WatchedSnapshot> {
+      const target = connection();
+      if (target === null) {
+        throw new MediaServerError(`${name} is off or not set up.`);
+      }
+      const { watched } = clientFor(target);
+      if (watched === undefined) {
+        throw new MediaServerError(`${name} does not support watched suggestions.`);
+      }
+      const accounts = await watched.accounts();
+      const validIds = new Set(accounts.map(({ id }) => id));
+      const activeAccountIds = accountIds.filter((id) => validIds.has(id));
+      const byAccount = new Map<string, readonly WatchedMediaItem[]>();
+      for (let index = 0; index < activeAccountIds.length; index += WATCHED_ACCOUNT_CONCURRENCY) {
+        const batch = activeAccountIds.slice(index, index + WATCHED_ACCOUNT_CONCURRENCY);
+        // eslint-disable-next-line eslint/no-await-in-loop -- bounded concurrency per media server
+        const loaded = await Promise.all(
+          batch.map(async (accountId) => [accountId, await watched.itemsForAccount(accountId)] as const),
+        );
+        for (const [accountId, items] of loaded) {
+          byAccount.set(accountId, items);
+        }
+      }
+      return { activeAccountIds, byAccount };
     },
 
     status(): MediaServerStatus {
