@@ -9,6 +9,7 @@ import { isLibraryModule, libraryFor } from "../../core/libraries";
 import { libraryFilter, listLibrary } from "../../core/library/listing";
 // eslint-disable-next-line no-duplicate-imports, import/no-duplicates -- types are imported apart
 import type { LibraryFilter } from "../../core/library/listing";
+import { planItems } from "../../core/library/rename";
 import type { ItemRow } from "../../core/library/repository";
 import type { BooksDeps } from "../../core/modules";
 import { redirectWithFlash } from "../../ui/flash";
@@ -214,8 +215,10 @@ function renameSelectionRoutes(deps: BookRoutesDeps): AnyElysia {
       if (items.length === 0) {
         return redirectWithFlash(booksBackHref(fields, bookIds), NOTHING_SELECTED);
       }
-      const subject = bookRenameSubject(items, fields, bookIds);
-      return showRenamePlans(context, subject, { all: renamePlansFor(context, items) });
+      const plans = renamePlansFor(context, items);
+      const movingItems = plans.filter(({ parts }) => parts.length > 0).flatMap((plan) => planItems(plan));
+      const subject = bookRenameSubject(movingItems.length > 0 ? movingItems : items, fields, bookIds);
+      return showRenamePlans(context, subject, { all: plans });
     })
     .post("/books/rename-selected/confirm", async ({ request }): Promise<Response> => {
       const form = await request.formData();

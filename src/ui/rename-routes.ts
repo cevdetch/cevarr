@@ -5,11 +5,12 @@ import { Elysia } from "elysia";
 import type { AnyElysia } from "elysia";
 import { readCoreSettings } from "../core/core-settings";
 import { importedFileIndex } from "../core/downloads/imported-files";
+import type { ImportedFileIndex } from "../core/downloads/imported-files";
 import { createMediaFilesRepository } from "../core/import/repository";
 import { isLibraryModule, itemPath, libraryFor } from "../core/libraries";
 import type { LibraryModule } from "../core/libraries";
 import { MoveRefusedError } from "../core/library/move-files";
-import { isRenameableMedia, planRename, renameTitle } from "../core/library/rename";
+import { isRenameableMedia, planRenames, renameTitle } from "../core/library/rename";
 import type { RenamedTitle, RenamePlan } from "../core/library/rename";
 import type { ItemRow } from "../core/library/repository";
 import type { ModuleContext } from "../core/modules";
@@ -64,8 +65,21 @@ function listing(db: Database, plans: readonly RenamePlan[]): string {
 
 export function renamePlansFor({ db, settings }: RenameDeps, items: readonly ItemRow[]): readonly RenamePlan[] {
   const { importTemplate } = readCoreSettings(settings);
-  const imported = importedFileIndex(db);
-  return items.map((item) => planRename(db, { item, template: importTemplate, imported }));
+  let outcome: { readonly index: ImportedFileIndex } | { readonly error: unknown } | undefined;
+  const imported = (): ImportedFileIndex => {
+    if (outcome === undefined) {
+      try {
+        outcome = { index: importedFileIndex(db) };
+      } catch (error) {
+        outcome = { error };
+      }
+    }
+    if ("error" in outcome) {
+      throw outcome.error;
+    }
+    return outcome.index;
+  };
+  return planRenames(db, { items, template: importTemplate, imported });
 }
 
 /** The page with the new names, or that there are none to give. */

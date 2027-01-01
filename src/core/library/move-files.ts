@@ -23,7 +23,7 @@ const OTHER_FILESYSTEM =
 const SEASON_FOLDER = /^(?:(?:season|series|staffel|saison|s)[ ._-]*\d+|specials)$/iu;
 /** "CD1", "Disc 2 - Live" */
 export const DISC_FOLDER = /^(?:cd|dis[ck])[\s._-]*\d{1,2}(?![\p{L}\p{N}])/iu;
-const BOOK_DISC_FOLDER = /^(?:cd|dis[ck]|part|pt)[\s._-]*\d{1,3}(?![\p{L}\p{N}])|^\d{1,3}$/iu;
+const BOOK_DISC_FOLDER = /^(?:cd|dis[ck]|part|pt)[\s._-]*\d{1,3}(?![\p{L}\p{N}])/iu;
 
 function partFolder(media: LibraryDefinition["media"]): RegExp | null {
   if (media === "audio") {

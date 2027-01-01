@@ -361,6 +361,48 @@ describe("a movie", () => {
     expect(html).toContain(process.getuid?.() === 0 ? HEAT : "could not be read");
   });
 
+  test("an unreadable old download folder returns 200 with a reason instead of 500", async () => {
+    const app = await boot();
+    const clientId = app.insert("download_clients", {
+      name: "qbt",
+      type: "qbittorrent",
+      base_url: "http://localhost",
+      username: "",
+      password: "",
+      category_map: "{}",
+      path_mapping: "[]",
+      enabled: 1,
+      created_at: "2020-01-05",
+      updated_at: "2020-01-05",
+    });
+    const blockedDir = path.join(app.root("movies"), "..", "unreadable-dl");
+    mkdirSync(blockedDir, { recursive: true });
+    const oldDownload = path.join(blockedDir, "old.mkv");
+    writeFileSync(oldDownload, "seed");
+    const other = app.addMovie("Other");
+    app.insert("downloads", {
+      item_id: other,
+      download_client_id: clientId,
+      client_id: "unreadable-hash",
+      release_title: "Other",
+      status: "imported",
+      imported_from: JSON.stringify([oldDownload]),
+      grabbed_at: "2020-01-05",
+      updated_at: "2020-01-05",
+    });
+    chmodSync(blockedDir, 0o000);
+    cleanups.push(() => {
+      chmodSync(blockedDir, 0o755);
+    });
+    const film = app.addMovie("Heat");
+    app.video(film, "heat.mkv");
+
+    const { status, html } = await app.get(`/movies/${String(film)}/rename`);
+
+    expect(status).toBe(200);
+    expect(html).toContain(process.getuid?.() === 0 ? HEAT : "could not be read");
+  });
+
   test("does only what the page showed", async () => {
     const app = await boot();
     const film = app.addMovie("Heat");
@@ -1225,5 +1267,194 @@ describe("books (ebooks and audiobooks)", () => {
     expect(stale.status).toBe(409);
     expect(await stale.text()).toContain("Check the list and confirm again.");
     expect(app.listed(editId)).toEqual(["edited/book.epub"]);
+  });
+
+  test("names multi-format ebooks individually without part numbers, and stops duplicate ebook extensions", async () => {
+    const app = await boot(["books"]);
+    const { items } = app.addBook({ title: "Dune", formats: ["ebook"] });
+    const ebook = items.ebook ?? 0;
+    app.bookFile(ebook, "incoming/dune.epub");
+    app.bookFile(ebook, "incoming/dune.pdf");
+
+    await confirm(app, `/ebooks/${String(ebook)}/rename`);
+
+    expect(app.listed(ebook)).toEqual(["Frank Herbert/Dune/Dune.epub", "Frank Herbert/Dune/Dune.pdf"]);
+
+    const dup = app.addBook({ title: "Duplicate", author: "Author", year: 1990, formats: ["ebook"] });
+    const dupId = dup.items.ebook ?? 0;
+    app.bookFile(dupId, "dup/a.epub");
+    app.bookFile(dupId, "dup/b.epub");
+
+    const dupPage = await app.get(`/ebooks/${String(dupId)}/rename`);
+    expect(dupPage.html).toContain("would get the same name");
+    expect(dupPage.html).toContain("There is nothing to rename.");
+    expect(app.listed(dupId)).toEqual(["dup/a.epub", "dup/b.epub"]);
+  });
+
+  test("plans both formats of one book together, moves shared cover and opf, counts distinct books, and undoes", async () => {
+    const app = await boot(["books"]);
+    const dune = app.addBook({ title: "Dune", formats: ["ebook", "audiobook"] });
+    const ebook = dune.items.ebook ?? 0;
+    const audiobook = dune.items.audiobook ?? 0;
+    app.bookFile(ebook, "shared/dune.epub", { module: "ebooks", rootModule: "ebooks" });
+    app.bookFile(audiobook, "shared/dune.m4b", { module: "audiobooks", rootModule: "ebooks" });
+    app.put("ebooks", "shared/cover.jpg", "cover-bytes");
+    app.put("ebooks", "shared/metadata.opf", "opf-bytes");
+
+    const preview = await app.post("/books/rename-selected", [["ids", String(dune.bookId)]]);
+    const html = await preview.text();
+    expect(html).toContain("4 files of 1 book");
+    expect(html).not.toContain("2 books");
+    expect(html).toContain("shared/cover.jpg");
+    expect(html).toContain("shared/metadata.opf");
+    expect(html).toContain("players and readers may lose your place or play counts");
+
+    const response = await app.post("/books/rename-selected/confirm", [
+      ["items", hidden(html, "items")],
+      ["listing", hidden(html, "listing")],
+    ]);
+    expect(said(response)).toContain('Renamed 4 files of "Dune".');
+    expect(app.listed(ebook)).toEqual(["Frank Herbert/Dune/Dune.epub"]);
+    expect(app.listed(audiobook)).toEqual(["Frank Herbert/Dune/Dune.m4b"]);
+    expect(app.has("ebooks", "Frank Herbert/Dune/cover.jpg")).toBe(true);
+    expect(app.has("ebooks", "Frank Herbert/Dune/metadata.opf")).toBe(true);
+    expect(app.has("ebooks", "shared")).toBe(false);
+
+    const undone = await app.post(undoPath(response));
+    expect(said(undone)).toContain('The files of "Dune" have their former names again.');
+    expect(app.listed(ebook)).toEqual(["shared/dune.epub"]);
+    expect(app.listed(audiobook)).toEqual(["shared/dune.m4b"]);
+    expect(app.has("ebooks", "shared/cover.jpg")).toBe(true);
+    expect(app.has("ebooks", "shared/metadata.opf")).toBe(true);
+    expect(app.has("ebooks", "Frank Herbert/Dune")).toBe(false);
+
+    // Selecting two books where one has both formats counts 2 books, not 3.
+    const second = app.addBook({ title: "Foundation", author: "Isaac Asimov", year: 1951, formats: ["audiobook"] });
+    app.bookFile(second.items.audiobook ?? 0, "foundation.mp3", { module: "audiobooks" });
+    const twoPreview = await app.post("/books/rename-selected", [
+      ["ids", String(dune.bookId)],
+      ["ids", String(second.bookId)],
+    ]);
+    const twoHtml = await twoPreview.text();
+    expect(twoHtml).toContain("5 files of 2 books");
+    const twoDone = await app.post("/books/rename-selected/confirm", [
+      ["items", hidden(twoHtml, "items")],
+      ["listing", hidden(twoHtml, "listing")],
+    ]);
+    expect(said(twoDone)).toContain("Renamed 5 files of 2 books.");
+    const twoUndone = await app.post(undoPath(twoDone));
+    expect(said(twoUndone)).toContain("The files of 2 books have their former names again.");
+  });
+
+  test("keeps shared cover and opf behind when one format in the shared folder cannot move", async () => {
+    const app = await boot(["books"]);
+    const clientId = app.insert("download_clients", {
+      name: "qbt",
+      type: "qbittorrent",
+      base_url: "http://localhost",
+      username: "",
+      password: "",
+      category_map: "{}",
+      path_mapping: "[]",
+      enabled: 1,
+      created_at: "2020-01-05",
+      updated_at: "2020-01-05",
+    });
+    const dune = app.addBook({ title: "Dune", formats: ["ebook", "audiobook"] });
+    const ebook = dune.items.ebook ?? 0;
+    const audiobook = dune.items.audiobook ?? 0;
+    const seedPath = path.join(app.root("ebooks"), "shared/dune.epub");
+    app.insert("downloads", {
+      item_id: ebook,
+      download_client_id: clientId,
+      client_id: "shared-seed-hash",
+      release_title: "Dune EPUB",
+      status: "imported",
+      imported_from: JSON.stringify([seedPath]),
+      grabbed_at: "2020-01-05",
+      updated_at: "2020-01-05",
+    });
+    app.bookFile(ebook, "shared/dune.epub", { module: "ebooks", rootModule: "ebooks" });
+    app.bookFile(audiobook, "shared/dune.m4b", { module: "audiobooks", rootModule: "ebooks" });
+    app.put("ebooks", "shared/cover.jpg");
+    app.put("ebooks", "shared/metadata.opf");
+
+    const preview = await app.post("/books/rename-selected", [["ids", String(dune.bookId)]]);
+    const html = await preview.text();
+    expect(html).toContain("1 file of 1 audiobook");
+    expect(html).toContain("download file itself");
+
+    await app.post("/books/rename-selected/confirm", [
+      ["items", hidden(html, "items")],
+      ["listing", hidden(html, "listing")],
+    ]);
+    expect(app.listed(audiobook)).toEqual(["Frank Herbert/Dune/Dune.m4b"]);
+    expect(app.listed(ebook)).toEqual(["shared/dune.epub"]);
+    expect(app.has("ebooks", "shared/cover.jpg")).toBe(true);
+    expect(app.has("ebooks", "shared/metadata.opf")).toBe(true);
+  });
+
+  test("keeps two different books with the same title and author apart within one selection", async () => {
+    const app = await boot(["books"]);
+    const first = app.addBook({ title: "Dune", author: "Frank Herbert", year: 1965, formats: ["ebook"] });
+    const second = app.addBook({ title: "Dune", author: "Frank Herbert", year: 1984, formats: ["audiobook"] });
+    app.bookFile(first.items.ebook ?? 0, "old-a/dune.epub", { module: "ebooks", rootModule: "ebooks" });
+    app.bookFile(second.items.audiobook ?? 0, "old-b/dune.mp3", { module: "audiobooks", rootModule: "ebooks" });
+
+    const preview = await app.post("/books/rename-selected", [
+      ["ids", String(first.bookId)],
+      ["ids", String(second.bookId)],
+    ]);
+    const html = await preview.text();
+    expect(html).toContain("Frank Herbert/Dune/Dune.epub");
+    expect(html).toContain("Another book is already in");
+
+    await app.post("/books/rename-selected/confirm", [
+      ["items", hidden(html, "items")],
+      ["listing", hidden(html, "listing")],
+    ]);
+    expect(app.listed(first.items.ebook ?? 0)).toEqual(["Frank Herbert/Dune/Dune.epub"]);
+    expect(app.listed(second.items.audiobook ?? 0)).toEqual(["old-b/dune.mp3"]);
+
+    // Nested different books in one selection are placed apart via apartPaths.
+    const parentBook = app.addBook({ title: "Saga", author: "Ursula", year: 1970, formats: ["ebook"] });
+    const nestedBook = app.addBook({
+      title: "Part Two",
+      author: "Ursula",
+      year: 1972,
+      series: { name: "Saga", position: "2" },
+      formats: ["audiobook"],
+    });
+    app.bookFile(parentBook.items.ebook ?? 0, "nest-a/saga.epub", { module: "ebooks", rootModule: "ebooks" });
+    app.bookFile(nestedBook.items.audiobook ?? 0, "nest-b/two.mp3", { module: "audiobooks", rootModule: "ebooks" });
+
+    const nestedPreview = await app.post("/books/rename-selected", [
+      ["ids", String(parentBook.bookId)],
+      ["ids", String(nestedBook.bookId)],
+    ]);
+    const nestedHtml = await nestedPreview.text();
+    await app.post("/books/rename-selected/confirm", [
+      ["items", hidden(nestedHtml, "items")],
+      ["listing", hidden(nestedHtml, "listing")],
+    ]);
+    expect(app.listed(parentBook.items.ebook ?? 0)).toEqual(["Ursula/Saga/Saga.epub"]);
+    expect(app.listed(nestedBook.items.audiobook ?? 0)).toEqual(["Ursula/Part Two (1972)/Part Two.mp3"]);
+  });
+
+  test("does not treat a numeric book folder like 300 as a disc subfolder of the author folder", async () => {
+    const app = await boot(["books"]);
+    const comic = app.addBook({ title: "300", author: "Frank Miller", year: 1998, formats: ["audiobook"] });
+    const audiobook = comic.items.audiobook ?? 0;
+    app.bookFile(audiobook, "Unsorted/300/old.mp3", { module: "audiobooks" });
+    app.put("audiobooks", "Unsorted/300/cover.jpg", "book-cover");
+    app.put("audiobooks", "Unsorted/author-notes.txt", "keep-here");
+
+    await confirm(app, `/audiobooks/${String(audiobook)}/rename`);
+
+    expect(app.listed(audiobook)).toEqual(["Frank Miller/300/300.mp3"]);
+    expect(app.has("audiobooks", "Frank Miller/300/cover.jpg")).toBe(true);
+    expect(app.has("audiobooks", "Unsorted/author-notes.txt")).toBe(true);
+    expect(app.has("audiobooks", "Frank Miller/author-notes.txt")).toBe(false);
+    expect(app.has("audiobooks", "Frank Miller/300/author-notes.txt")).toBe(false);
   });
 });

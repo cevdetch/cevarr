@@ -651,7 +651,7 @@ function standingOfWhole(item: LoadedVersion, today: string): Standing {
 }
 
 /** Whether the series and the episode are monitored; the season switch sets its episodes. */
-function isWatched(item: LoadedVersion, _series: Series, episode: Episode): boolean {
+function isWatched(item: LoadedVersion, episode: Episode): boolean {
   return item.monitor && episode.monitored;
 }
 
@@ -673,7 +673,7 @@ function standingOfSeries(item: LoadedVersion, series: Series, today: string): S
     const aired = isAired(episode);
     if (busy === null || busy.has(episode.id)) {
       arriving ||= current === undefined && (busy !== null || aired);
-    } else if (aired && isWatched(item, series, episode)) {
+    } else if (aired && isWatched(item, episode)) {
       if (current === undefined) {
         missing.push(episode.id);
       } else if (!kept.has(episode.id)) {
@@ -1316,7 +1316,7 @@ export function createWanted(options: {
             const { series } = item;
             return series === null
               ? []
-              : series.episodes.filter((episode) => isWatched(item, series, episode)).map((episode) => episode.id);
+              : series.episodes.filter((episode) => isWatched(item, episode)).map((episode) => episode.id);
           }),
         ),
         episodes: new Map(

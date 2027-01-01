@@ -2,6 +2,7 @@ import path from "node:path";
 import { isLibraryModule, libraryFor } from "../core/libraries";
 import type { LibraryModule } from "../core/libraries";
 import type { MovedFile } from "../core/library/move-files";
+import { planItems } from "../core/library/rename";
 import type { RenamePlan } from "../core/library/rename";
 import { itemCount } from "./bulk-views";
 import { asString, countOf, escapeHtml, UNDO_NOTE } from "./html";
@@ -90,7 +91,9 @@ function keptFiles(plans: readonly RenamePlan[]): string {
 
 function folderWarning(plans: readonly RenamePlan[]): string | null {
   const kinds = new Set(
-    plans.flatMap(({ item }) => (isLibraryModule(item.module) ? [libraryFor(item.module).media] : [])),
+    plans.flatMap((plan) =>
+      planItems(plan).flatMap(({ module }) => (isLibraryModule(module) ? [libraryFor(module).media] : [])),
+    ),
   );
   if (kinds.has("audio")) {
     return "Renaming an album folder changes its path, so music players may lose play counts or your place in it. In-place downloads stay as they are.";
@@ -128,7 +131,11 @@ function confirmForm(options: RenamePage, count: string): string {
       )}
       <input type="hidden" name="listing" value={listing} />
       {several ? (
-        <input type="hidden" name="items" value={plans.map(({ item }) => String(item.id)).join(",")} />
+        <input
+          type="hidden"
+          name="items"
+          value={plans.flatMap((plan) => planItems(plan).map(({ id }) => String(id))).join(",")}
+        />
       ) : undefined}
       {options.listFields.map(([name, value]) =>
         asString(<input type="hidden" name={name} value={escapeHtml(value)} />),
