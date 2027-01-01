@@ -7,6 +7,24 @@ import type { MediaServerLibrary, MediaServerWatched, WatchedAccount, WatchedMed
 const PAGE_SIZE = 500;
 const MAX_PAGES = 200;
 
+export function toJellyfinUser(value: unknown): WatchedAccount[] {
+  const { Id: id, Name: name, Policy: policy } = fields(value);
+  return typeof id === "string" && id !== "" && typeof name === "string" && fields(policy).IsDisabled !== true
+    ? [{ id, name }]
+    : [];
+}
+
+/** Reads every active (non-disabled) Jellyfin account from `/Users`. */
+export async function listActiveJellyfinUsers(http: MediaServerHttp): Promise<readonly WatchedAccount[]> {
+  const users = await http.json("/Users");
+  if (!Array.isArray(users)) {
+    throw http.foreign();
+  }
+  return users
+    .flatMap((user) => toJellyfinUser(user))
+    .toSorted((one, other) => one.name.localeCompare(other.name, undefined, { numeric: true }));
+}
+
 function normalizeSeparators(value: string): string {
   return value.replaceAll("\\", "/").replace(/\/+$/u, "");
 }
@@ -26,42 +44,55 @@ function relativeToFolders(itemPath: string, folders: readonly string[]): string
   return best === null ? null : normalized.slice(best.length + 1);
 }
 
-function toAccount(value: unknown): WatchedAccount[] {
-  const { Id: id, Name: name, Policy: policy } = fields(value);
-  return typeof id === "string" && id !== "" && typeof name === "string" && fields(policy).IsDisabled !== true
-    ? [{ id, name }]
-    : [];
-}
-
 function parsePlayedAt(value: unknown): string | null {
   if (typeof value !== "string" || value.trim() === "") {
     return null;
   }
   const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+  // Ignore pre-epoch placeholders such as .NET DateTime.MinValue ("0001-01-01T00:00:00Z").
+  return Number.isFinite(parsed) && parsed > 0 ? new Date(parsed).toISOString() : null;
 }
 
-function toWatchedItem(value: unknown, folders: readonly string[]): WatchedMediaItem[] {
-  const { Path: rawPath, UserData: rawUserData } = fields(value);
-  if (typeof rawPath !== "string" || rawPath.trim() === "") {
+function collectItemPaths(record: Readonly<Record<string, unknown>>): readonly string[] {
+  const seen = new Set<string>();
+  const paths: string[] = [];
+  const add = (candidate: unknown): void => {
+    if (typeof candidate !== "string" || candidate.trim() === "") {
+      return;
+    }
+    const normalized = withoutSlash(candidate);
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      paths.push(normalized);
+    }
+  };
+  add(record.Path);
+  if (Array.isArray(record.MediaSources)) {
+    for (const source of record.MediaSources) {
+      add(fields(source).Path);
+    }
+  }
+  return paths;
+}
+
+function toWatchedItems(value: unknown, folders: readonly string[]): WatchedMediaItem[] {
+  const record = fields(value);
+  const paths = collectItemPaths(record);
+  if (paths.length === 0) {
     return [];
   }
-  const userData = fields(rawUserData);
-  // Require explicit Played boolean so omitted UserData is never misread as unwatched/not-in-progress.
-  if (typeof userData.Played !== "boolean") {
-    return [];
-  }
+  const userData = fields(record.UserData);
+  const played = typeof userData.Played === "boolean" ? userData.Played : null;
   const ticks = userData.PlaybackPositionTicks;
-  const inProgress = typeof ticks === "number" && Number.isFinite(ticks) && ticks > 0;
-  return [
-    {
-      path: withoutSlash(rawPath),
-      relPath: relativeToFolders(rawPath, folders),
-      played: userData.Played,
-      inProgress,
-      lastPlayedAt: parsePlayedAt(userData.LastPlayedDate),
-    },
-  ];
+  const inProgress = played !== null && typeof ticks === "number" && Number.isFinite(ticks) && ticks > 0;
+  const lastPlayedAt = played === null ? null : parsePlayedAt(userData.LastPlayedDate);
+  return paths.map((itemPath) => ({
+    path: itemPath,
+    relPath: relativeToFolders(itemPath, folders),
+    played,
+    inProgress,
+    lastPlayedAt,
+  }));
 }
 
 /** Reads accounts and per-account video watch state from Jellyfin. Never logs watch data. */
@@ -69,26 +100,28 @@ export function createJellyfinWatched(
   http: MediaServerHttp,
   libraries: () => Promise<readonly MediaServerLibrary[]>,
 ): MediaServerWatched {
-  let cachedFolders: readonly string[] | null = null;
+  let pendingFolders: Promise<readonly string[]> | null = null;
+
+  async function loadFolders(): Promise<readonly string[]> {
+    try {
+      const found = await libraries();
+      return found.flatMap((library) => library.folders.map((folder) => normalizeSeparators(folder)));
+    } catch (error) {
+      pendingFolders = null;
+      throw error;
+    }
+  }
 
   async function serverFolders(): Promise<readonly string[]> {
-    if (cachedFolders !== null) {
-      return cachedFolders;
-    }
-    const found = await libraries();
-    cachedFolders = found.flatMap((library) => library.folders.map((folder) => normalizeSeparators(folder)));
-    return cachedFolders;
+    pendingFolders ??= loadFolders();
+    const folders = await pendingFolders;
+    return folders;
   }
 
   return {
     async accounts(): Promise<readonly WatchedAccount[]> {
-      const body = await http.json("/Users");
-      if (!Array.isArray(body)) {
-        throw http.foreign();
-      }
-      return body
-        .flatMap((entry) => toAccount(entry))
-        .toSorted((left, right) => left.name.localeCompare(right.name, undefined, { numeric: true }));
+      const users = await listActiveJellyfinUsers(http);
+      return users;
     },
 
     async itemsForAccount(accountId): Promise<readonly WatchedMediaItem[]> {
@@ -101,7 +134,7 @@ export function createJellyfinWatched(
           Recursive: "true",
           IncludeItemTypes: "Movie,Episode",
           EnableUserData: "true",
-          Fields: "Path",
+          Fields: "Path,MediaSources",
           StartIndex: String(startIndex),
           Limit: String(PAGE_SIZE),
         });
@@ -112,7 +145,7 @@ export function createJellyfinWatched(
           throw http.foreign();
         }
         for (const entry of rawItems) {
-          collected.push(...toWatchedItem(entry, folders));
+          collected.push(...toWatchedItems(entry, folders));
         }
         startIndex += rawItems.length;
         const total = typeof body.TotalRecordCount === "number" ? body.TotalRecordCount : null;

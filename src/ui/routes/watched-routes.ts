@@ -65,6 +65,10 @@ export function withWatchedRoutes(app: AnyElysia, deps: WatchedRoutesDeps): AnyE
         return errorPage(deps, "Watched", OFF_MESSAGE, 404);
       }
       const form = await request.formData();
+      // Re-check after awaiting the body so toggling off concurrently cannot write settings.
+      if (!isOn()) {
+        return errorPage(deps, "Watched", OFF_MESSAGE, 404);
+      }
       const days = parseWatchedMinAgeDays(formValue(form, "minAgeDays"));
       if (days === null) {
         return redirectWithFlash("/watched", {

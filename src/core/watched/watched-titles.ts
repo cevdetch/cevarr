@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { todayFor } from "../day";
 import { itemPath, libraryFor } from "../libraries";
 import type { LibraryModule } from "../libraries";
 import type { MediaServer } from "../media-servers/servers";
@@ -53,7 +54,6 @@ export interface WatchedReport {
   readonly entries: readonly WatchedEntry[];
   readonly totalBytes: number;
   readonly minAgeDays: number;
-  readonly activeAccountCount: number;
   readonly needsAccounts: boolean;
   readonly unreachableServers: readonly UnreachableWatchedServer[];
 }
@@ -78,7 +78,7 @@ interface WatchMatchContext {
   readonly ambiguousFileIds: ReadonlySet<number>;
   readonly minAgeDays: number;
   readonly nowMs: number;
-  readonly todayUtc: string;
+  readonly today: string;
 }
 
 interface FilesAccountSummary {
@@ -105,13 +105,12 @@ interface ServerSnapshotResult {
 
 function emptyReport(
   minAgeDays: number,
-  extra: Partial<Pick<WatchedReport, "activeAccountCount" | "needsAccounts" | "unreachableServers">> = {},
+  extra: Partial<Pick<WatchedReport, "needsAccounts" | "unreachableServers">> = {},
 ): WatchedReport {
   return {
     entries: [],
     totalBytes: 0,
     minAgeDays,
-    activeAccountCount: extra.activeAccountCount ?? 0,
     needsAccounts: extra.needsAccounts ?? false,
     unreachableServers: extra.unreachableServers ?? [],
   };
@@ -236,7 +235,7 @@ function collectSeasonEpisodeFiles(
   for (const episode of episodes) {
     const fileIds = (data.fileIdsByEpisode.get(episode.id) ?? []).filter((id) => data.filesById.has(id));
     if (fileIds.length === 0) {
-      if (episode.monitored || episode.airDate === null || episode.airDate > context.todayUtc) {
+      if (episode.monitored || episode.airDate === null || episode.airDate === "" || episode.airDate > context.today) {
         return null;
       }
       continue;
@@ -398,7 +397,7 @@ async function fetchServerSnapshots(
 function buildMatchContext(
   data: WatchedLibraryData,
   rawSnapshots: ServerSnapshotResult["rawSnapshots"],
-  timing: { readonly minAgeDays: number; readonly nowMs: number },
+  timing: { readonly minAgeDays: number; readonly nowMs: number; readonly today: string },
 ): WatchMatchContext {
   const fileIndex = buildLocalFileIndex(data.files, data.rootFolders);
   const accounts: LoadedAccount[] = [];
@@ -424,7 +423,7 @@ function buildMatchContext(
     ambiguousFileIds,
     minAgeDays: timing.minAgeDays,
     nowMs: timing.nowMs,
-    todayUtc: new Date(timing.nowMs).toISOString().slice(0, 10),
+    today: timing.today,
   };
 }
 
@@ -468,22 +467,22 @@ export async function listWatchedTitles(deps: ListWatchedTitlesDeps): Promise<Wa
   }
   const fetched = await fetchServerSnapshots(selections);
   if (fetched.unreachableServers.length > 0) {
-    return emptyReport(minAgeDays, {
-      activeAccountCount: fetched.activeAccountCount,
-      unreachableServers: fetched.unreachableServers,
-    });
+    return emptyReport(minAgeDays, { unreachableServers: fetched.unreachableServers });
   }
   if (fetched.activeAccountCount === 0) {
     return emptyReport(minAgeDays, { needsAccounts: true });
   }
   const data = loadWatchedLibraryData(db, videoModules);
-  const context = buildMatchContext(data, fetched.rawSnapshots, { minAgeDays, nowMs });
+  const context = buildMatchContext(data, fetched.rawSnapshots, {
+    minAgeDays,
+    nowMs,
+    today: todayFor(settings, new Date(nowMs)),
+  });
   const entries = collectEntries(data, context);
   return {
     entries,
     totalBytes: entries.reduce((sum, entry) => sum + entry.sizeBytes, 0),
     minAgeDays,
-    activeAccountCount: fetched.activeAccountCount,
     needsAccounts: false,
     unreachableServers: [],
   };

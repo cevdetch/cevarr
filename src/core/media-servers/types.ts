@@ -37,7 +37,8 @@ export interface WatchedMediaItem {
   readonly path: string;
   /** Path below the server's library folder, or null when outside its known folders. */
   readonly relPath: string | null;
-  readonly played: boolean;
+  /** Null when the server omitted UserData.Played for this item. */
+  readonly played: boolean | null;
   /** True when the account has an active resume point on this file. */
   readonly inProgress: boolean;
   /** ISO-8601 timestamp when last played, or null when absent or unreadable. */

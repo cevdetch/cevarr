@@ -8,6 +8,7 @@ import { createLibraryRepository } from "../../src/core/library/repository";
 import { createMediaServers } from "../../src/core/media-servers/servers";
 import { MEDIA_SERVER_SETTINGS, mediaServerKeys } from "../../src/core/media-servers/settings";
 import { APP_SETTINGS } from "../../src/core/settings";
+import { buildLocalFileIndex, matchAccountWatchStates } from "../../src/core/watched/match";
 import {
   DEFAULT_WATCHED_MIN_AGE_DAYS,
   MAX_WATCHED_MIN_AGE_DAYS,
@@ -51,6 +52,7 @@ interface FakeJellyfinItem {
   readonly Id: string;
   readonly Type: "Movie" | "Episode";
   readonly Path: string;
+  readonly MediaSources?: readonly { readonly Path?: string }[];
   readonly UserData?: {
     readonly Played?: boolean;
     readonly PlaybackPositionTicks?: number;
@@ -843,5 +845,302 @@ describe("watched titles rules, sorting, matching, and privacy", () => {
     });
     expect(withZero.entries.map((entry) => entry.title)).toEqual(["Manual Mark Played"]);
     expect(withZero.entries[0]?.lastWatchedAt).toBeNull();
+  });
+
+  test("matches multi-version movies merged by Jellyfin via MediaSources", async () => {
+    const { db, library, settings, jellyfin, mediaServers } = boot();
+    settings.set(JF_WATCHED.enabled, "true");
+    setWatchedAccountIds(settings, "jellyfin", ["u-alice"]);
+    settings.set(WATCHED_MIN_AGE_KEY, "10");
+
+    const oldDate = new Date(NOW_MS - 40 * DAY_MS).toISOString();
+    addMovieWithFiles(db, library, {
+      title: "Dune Dual Version",
+      providerId: "701",
+      files: [
+        { path: "/media/movies/Dune/Dune - 1080p.mkv", size: 8_000_000_000 },
+        { path: "/media/movies/Dune/Dune - 2160p.mkv", size: 22_000_000_000 },
+      ],
+    });
+    jellyfin.itemsByUser = {
+      "u-alice": [
+        {
+          Id: "mv1",
+          Type: "Movie",
+          Path: "/jf/movies/Dune/Dune - 1080p.mkv",
+          MediaSources: [{ Path: "/jf/movies/Dune/Dune - 1080p.mkv" }, { Path: "/jf/movies/Dune/Dune - 2160p.mkv" }],
+          UserData: { Played: true, PlaybackPositionTicks: 0, LastPlayedDate: oldDate },
+        },
+      ],
+    };
+
+    const report = await listWatchedTitles({
+      db,
+      settings,
+      mediaServers: mediaServers.list,
+      activeModules: ["movies"],
+      nowMs: NOW_MS,
+    });
+
+    expect(report.entries).toHaveLength(1);
+    expect(report.entries[0]).toMatchObject({
+      title: "Dune Dual Version",
+      sizeBytes: 30_000_000_000,
+      watchedBy: 1,
+    });
+  });
+
+  test("omitted UserData for one account excludes the title even when another account watched it", async () => {
+    const { db, library, settings, jellyfin, mediaServers } = boot();
+    settings.set(JF_WATCHED.enabled, "true");
+    setWatchedAccountIds(settings, "jellyfin", ["u-alice", "u-bob"]);
+    settings.set(WATCHED_MIN_AGE_KEY, "0");
+
+    const oldDate = new Date(NOW_MS - 40 * DAY_MS).toISOString();
+    addMovieWithFiles(db, library, {
+      title: "Partial UserData Movie",
+      providerId: "702",
+      files: [{ path: "/media/movies/Partial/p.mkv", size: 5_000_000 }],
+    });
+    jellyfin.itemsByUser = {
+      "u-alice": [
+        {
+          Id: "p1",
+          Type: "Movie",
+          Path: "/jf/movies/Partial/p.mkv",
+          UserData: { Played: true, LastPlayedDate: oldDate },
+        },
+      ],
+      "u-bob": [{ Id: "p1", Type: "Movie", Path: "/jf/movies/Partial/p.mkv" }],
+    };
+
+    const report = await listWatchedTitles({
+      db,
+      settings,
+      mediaServers: mediaServers.list,
+      activeModules: ["movies"],
+      nowMs: NOW_MS,
+    });
+
+    expect(report.entries).toEqual([]);
+  });
+
+  test("ignores .NET DateTime.MinValue placeholder dates so they cannot bypass the wait window", async () => {
+    const { db, library, settings, jellyfin, mediaServers, send } = boot();
+    settings.set(JF_WATCHED.enabled, "true");
+    setWatchedAccountIds(settings, "jellyfin", ["u-alice"]);
+    settings.set(WATCHED_MIN_AGE_KEY, "30");
+
+    addMovieWithFiles(db, library, {
+      title: "Imported NFO Watched",
+      providerId: "703",
+      files: [{ path: "/media/movies/Nfo/nfo.mkv", size: 4_000_000 }],
+    });
+    jellyfin.itemsByUser = {
+      "u-alice": [
+        {
+          Id: "nfo1",
+          Type: "Movie",
+          Path: "/jf/movies/Nfo/nfo.mkv",
+          UserData: { Played: true, LastPlayedDate: "0001-01-01T00:00:00.0000000Z" },
+        },
+      ],
+    };
+
+    const waited = await listWatchedTitles({
+      db,
+      settings,
+      mediaServers: mediaServers.list,
+      activeModules: ["movies"],
+      nowMs: NOW_MS,
+    });
+    expect(waited.entries).toEqual([]);
+
+    settings.set(WATCHED_MIN_AGE_KEY, "0");
+    const res = await send("/watched");
+    const html = await res.text();
+    expect(html).toContain("Imported NFO Watched");
+    expect(html).not.toContain("740146");
+  });
+
+  test("checks season air dates in the configured time zone and treats empty airDate as unaired", async () => {
+    const { db, library, settings, jellyfin, mediaServers } = boot();
+    settings.set("general.timezone", "America/New_York");
+    settings.set(JF_WATCHED.enabled, "true");
+    setWatchedAccountIds(settings, "jellyfin", ["u-alice"]);
+    settings.set(WATCHED_MIN_AGE_KEY, "0");
+
+    // 2027-06-15T01:00:00Z is 2027-06-14 21:00 in America/New_York.
+    const nyEveningMs = Date.parse("2027-06-15T01:00:00.000Z");
+    const oldDate = new Date(nyEveningMs - 10 * DAY_MS).toISOString();
+
+    addSeriesWithSeasons(db, library, {
+      title: "Timezone Show",
+      providerId: "704",
+      seasons: [
+        // Unmonitored finale airs 2027-06-15 (tomorrow in New York, today in UTC) -> excluded.
+        {
+          seasonNumber: 1,
+          episodes: [
+            {
+              episodeNumber: 1,
+              airDate: "2027-06-01",
+              files: [{ path: "/media/tv/TZ/S01E01.mkv", size: 1_000_000 }],
+            },
+            { episodeNumber: 2, airDate: "2027-06-15", monitored: false, files: [] },
+          ],
+        },
+        // Unmonitored missing episode has empty airDate "" -> excluded.
+        {
+          seasonNumber: 2,
+          episodes: [
+            {
+              episodeNumber: 1,
+              airDate: "2027-05-01",
+              files: [{ path: "/media/tv/TZ/S02E01.mkv", size: 1_000_000 }],
+            },
+            { episodeNumber: 2, airDate: "", monitored: false, files: [] },
+          ],
+        },
+        // Unmonitored missing episode already aired 2027-06-14 in New York -> allowed.
+        {
+          seasonNumber: 3,
+          episodes: [
+            {
+              episodeNumber: 1,
+              airDate: "2027-06-01",
+              files: [{ path: "/media/tv/TZ/S03E01.mkv", size: 1_000_000 }],
+            },
+            { episodeNumber: 2, airDate: "2027-06-14", monitored: false, files: [] },
+          ],
+        },
+      ],
+    });
+
+    jellyfin.itemsByUser = {
+      "u-alice": [
+        {
+          Id: "tz1",
+          Type: "Episode",
+          Path: "/jf/tv/TZ/S01E01.mkv",
+          UserData: { Played: true, LastPlayedDate: oldDate },
+        },
+        {
+          Id: "tz2",
+          Type: "Episode",
+          Path: "/jf/tv/TZ/S02E01.mkv",
+          UserData: { Played: true, LastPlayedDate: oldDate },
+        },
+        {
+          Id: "tz3",
+          Type: "Episode",
+          Path: "/jf/tv/TZ/S03E01.mkv",
+          UserData: { Played: true, LastPlayedDate: oldDate },
+        },
+      ],
+    };
+
+    const report = await listWatchedTitles({
+      db,
+      settings,
+      mediaServers: mediaServers.list,
+      activeModules: ["tv"],
+      nowMs: nyEveningMs,
+    });
+
+    expect(report.entries.map((entry) => (entry.kind === "season" ? entry.seasonNumber : 0))).toEqual([3]);
+  });
+
+  test("exact path match wins over relative-path collisions regardless of item order", () => {
+    const index = buildLocalFileIndex(
+      [{ id: 1, itemId: 10, path: "/media/movies/Show/file.mkv", size: 1_000_000 }],
+      ["/media/movies"],
+    );
+    const relA = {
+      path: "/alt1/Show/file.mkv",
+      relPath: "Show/file.mkv",
+      played: false,
+      inProgress: false,
+      lastPlayedAt: null,
+    };
+    const relB = {
+      path: "/alt2/Show/file.mkv",
+      relPath: "Show/file.mkv",
+      played: true,
+      inProgress: false,
+      lastPlayedAt: null,
+    };
+    const exact = {
+      path: "/media/movies/Show/file.mkv",
+      relPath: "Show/file.mkv",
+      played: true,
+      inProgress: false,
+      lastPlayedAt: null,
+    };
+
+    const relFirst = matchAccountWatchStates(index, [relA, relB, exact]);
+    const exactFirst = matchAccountWatchStates(index, [exact, relA, relB]);
+
+    expect(relFirst.states.get(1)?.played).toBeTrue();
+    expect(relFirst.ambiguousFileIds.has(1)).toBeFalse();
+    expect(exactFirst.states.get(1)?.played).toBeTrue();
+    expect(exactFirst.ambiguousFileIds.has(1)).toBeFalse();
+  });
+
+  test("POST /watched/days refuses to write when watched suggestions are turned off mid-request", async () => {
+    const { db, settings, mediaServers } = boot();
+    settings.set(JF_WATCHED.enabled, "true");
+    settings.set(WATCHED_MIN_AGE_KEY, "30");
+
+    const app = new Elysia();
+    withWatchedRoutes(app, {
+      db,
+      settings,
+      mediaServers: mediaServers.list,
+      modules: ALL_MODULES.filter((manifest) => manifest.id === "movies"),
+      nowMs: () => NOW_MS,
+    });
+
+    const bodyStream = new ReadableStream<Uint8Array>({
+      start(controller): void {
+        // Turn watched off while the body is being streamed before formData() resolves.
+        settings.set(JF_WATCHED.enabled, "false");
+        controller.enqueue(new TextEncoder().encode("minAgeDays=5"));
+        controller.close();
+      },
+    });
+    const res = await app.handle(
+      new Request("http://localhost/watched/days", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: bodyStream,
+      }),
+    );
+
+    expect(res.status).toBe(404);
+    expect(watchedMinAgeDays(settings)).toBe(30);
+  });
+
+  test("fetches /Library/VirtualFolders only once when loading multiple accounts in parallel", async () => {
+    const { db, settings, jellyfin, mediaServers } = boot();
+    jellyfin.users = [
+      { Id: "u-1", Name: "One" },
+      { Id: "u-2", Name: "Two" },
+      { Id: "u-3", Name: "Three" },
+      { Id: "u-4", Name: "Four" },
+    ];
+    settings.set(JF_WATCHED.enabled, "true");
+    setWatchedAccountIds(settings, "jellyfin", ["u-1", "u-2", "u-3", "u-4"]);
+
+    await listWatchedTitles({
+      db,
+      settings,
+      mediaServers: mediaServers.list,
+      activeModules: ["movies"],
+      nowMs: NOW_MS,
+    });
+
+    const folderCalls = jellyfin.requests.filter((req) => req === "/Library/VirtualFolders");
+    expect(folderCalls).toHaveLength(1);
   });
 });

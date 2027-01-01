@@ -19,6 +19,11 @@ export interface LocalFileIndex {
   readonly byRelPath: ReadonlyMap<string, readonly LocalMediaFile[]>;
 }
 
+export interface AccountFileMatches {
+  readonly states: ReadonlyMap<number, FileWatchState>;
+  readonly ambiguousFileIds: ReadonlySet<number>;
+}
+
 function relativeToCevarrRoots(filePath: string, roots: readonly string[]): string | null {
   let best: string | null = null;
   for (const root of roots) {
@@ -70,69 +75,105 @@ function resolveFile(
   return { file: matches[0], viaRel: true };
 }
 
-function toState(item: WatchedMediaItem): FileWatchState {
+function sameWatchState(left: FileWatchState, right: FileWatchState): boolean {
+  return (
+    left.played === right.played && left.inProgress === right.inProgress && left.lastPlayedMs === right.lastPlayedMs
+  );
+}
+
+function toState(item: WatchedMediaItem & { readonly played: boolean }): FileWatchState {
   const parsed = item.lastPlayedAt === null ? Number.NaN : Date.parse(item.lastPlayedAt);
   return {
     played: item.played,
     inProgress: item.inProgress,
-    lastPlayedMs: Number.isFinite(parsed) ? parsed : null,
+    lastPlayedMs: Number.isFinite(parsed) && parsed > 0 ? parsed : null,
   };
 }
 
-export interface AccountFileMatches {
-  readonly states: ReadonlyMap<number, FileWatchState>;
-  readonly ambiguousFileIds: ReadonlySet<number>;
+function recordExact(
+  fileId: number,
+  item: WatchedMediaItem,
+  exact: { readonly matched: Map<number, FileWatchState>; readonly ambiguous: Set<number> },
+): void {
+  if (exact.ambiguous.has(fileId)) {
+    return;
+  }
+  if (item.played === null) {
+    exact.matched.delete(fileId);
+    exact.ambiguous.add(fileId);
+    return;
+  }
+  const state = toState({ ...item, played: item.played });
+  const existing = exact.matched.get(fileId);
+  if (existing === undefined) {
+    exact.matched.set(fileId, state);
+  } else if (!sameWatchState(existing, state)) {
+    exact.matched.delete(fileId);
+    exact.ambiguous.add(fileId);
+  }
+}
+
+function recordRelative(
+  fileId: number,
+  item: WatchedMediaItem,
+  relative: {
+    readonly matched: Map<number, { readonly state: FileWatchState; readonly sourcePath: string }>;
+    readonly ambiguous: Set<number>;
+  },
+): void {
+  if (relative.ambiguous.has(fileId)) {
+    return;
+  }
+  if (item.played === null) {
+    relative.matched.delete(fileId);
+    relative.ambiguous.add(fileId);
+    return;
+  }
+  const state = toState({ ...item, played: item.played });
+  const existing = relative.matched.get(fileId);
+  if (existing === undefined) {
+    relative.matched.set(fileId, { state, sourcePath: item.path });
+  } else if (existing.sourcePath !== item.path || !sameWatchState(existing.state, state)) {
+    relative.matched.delete(fileId);
+    relative.ambiguous.add(fileId);
+  }
 }
 
 /**
  * Maps one account's server items onto Cevarr media file IDs.
- * Any file that cannot be matched unambiguously (or has conflicting duplicates) is left out.
+ * Exact paths always beat relative fallbacks regardless of response order.
+ * Any file with missing UserData or conflicting/ambiguous matches is flagged ambiguous.
  */
 export function matchAccountWatchStates(index: LocalFileIndex, items: readonly WatchedMediaItem[]): AccountFileMatches {
-  interface Candidate {
-    readonly state: FileWatchState;
-    readonly sourcePath: string;
-    readonly viaRel: boolean;
-  }
-  const matched = new Map<number, Candidate>();
-  const ambiguous = new Set<number>();
+  const exact = { matched: new Map<number, FileWatchState>(), ambiguous: new Set<number>() };
+  const relative = {
+    matched: new Map<number, { readonly state: FileWatchState; readonly sourcePath: string }>(),
+    ambiguous: new Set<number>(),
+  };
 
   for (const item of items) {
     const resolved = resolveFile(index, item);
     if (resolved === null) {
       continue;
     }
-    const fileId = resolved.file.id;
-    if (ambiguous.has(fileId)) {
-      continue;
-    }
-    const state = toState(item);
-    const existing = matched.get(fileId);
-    if (existing === undefined) {
-      matched.set(fileId, { state, sourcePath: item.path, viaRel: resolved.viaRel });
-      continue;
-    }
-    // Exact path wins over a relative match; two different relative paths or conflicting states are ambiguous.
-    if (existing.viaRel && !resolved.viaRel) {
-      matched.set(fileId, { state, sourcePath: item.path, viaRel: false });
-      continue;
-    }
-    if (!existing.viaRel && resolved.viaRel) {
-      continue;
-    }
-    const sameState =
-      existing.sourcePath === item.path &&
-      existing.state.played === state.played &&
-      existing.state.inProgress === state.inProgress &&
-      existing.state.lastPlayedMs === state.lastPlayedMs;
-    if (!sameState) {
-      matched.delete(fileId);
-      ambiguous.add(fileId);
+    if (resolved.viaRel) {
+      recordRelative(resolved.file.id, item, relative);
+    } else {
+      recordExact(resolved.file.id, item, exact);
     }
   }
 
-  return {
-    states: new Map([...matched.entries()].map(([fileId, { state }]) => [fileId, state])),
-    ambiguousFileIds: ambiguous,
-  };
+  const states = new Map<number, FileWatchState>(exact.matched);
+  const ambiguousFileIds = new Set<number>(exact.ambiguous);
+  for (const fileId of relative.ambiguous) {
+    if (!exact.matched.has(fileId)) {
+      ambiguousFileIds.add(fileId);
+    }
+  }
+  for (const [fileId, { state }] of relative.matched) {
+    if (!exact.matched.has(fileId) && !exact.ambiguous.has(fileId)) {
+      states.set(fileId, state);
+    }
+  }
+  return { states, ambiguousFileIds };
 }

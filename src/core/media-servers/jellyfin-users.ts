@@ -2,6 +2,7 @@ import type { SettingsService } from "../settings";
 import { createMediaServerHttp, fields } from "./http";
 import type { MediaServerHttp } from "./http";
 import { jellyfin } from "./jellyfin";
+import { listActiveJellyfinUsers, toJellyfinUser } from "./jellyfin-watched";
 import { isSwitchedOff, savedConnection } from "./settings";
 import { MediaServerError } from "./types";
 
@@ -28,13 +29,6 @@ export interface JellyfinUsers {
 
 function withToken(token: string): string {
   return `MediaBrowser Token=${JSON.stringify(token)}`;
-}
-
-function toUser(value: unknown): JellyfinUser[] {
-  const { Id: id, Name: name, Policy: policy } = fields(value);
-  return typeof id === "string" && id !== "" && typeof name === "string" && fields(policy).IsDisabled !== true
-    ? [{ id, name }]
-    : [];
 }
 
 export function createJellyfinUsers(settings: SettingsService): JellyfinUsers {
@@ -69,7 +63,7 @@ export function createJellyfinUsers(settings: SettingsService): JellyfinUsers {
     if (typeof fields(user).Id !== "string") {
       throw http.foreign();
     }
-    return toUser(user)[0] ?? null;
+    return toJellyfinUser(user)[0] ?? null;
   }
 
   /** The check opens a session there, which nobody needs. */
@@ -88,12 +82,8 @@ export function createJellyfinUsers(settings: SettingsService): JellyfinUsers {
     isOn: () => connection() !== null,
 
     async list(): Promise<readonly JellyfinUser[]> {
-      const http = connect(withToken);
-      const users = await http.json("/Users");
-      if (!Array.isArray(users)) {
-        throw http.foreign();
-      }
-      return users.flatMap((user) => toUser(user)).toSorted((one, other) => one.name.localeCompare(other.name));
+      const users = await listActiveJellyfinUsers(connect(withToken));
+      return users;
     },
 
     byId,
