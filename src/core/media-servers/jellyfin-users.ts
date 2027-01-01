@@ -2,7 +2,7 @@ import type { SettingsService } from "../settings";
 import { createMediaServerHttp, fields } from "./http";
 import type { MediaServerHttp } from "./http";
 import { jellyfin } from "./jellyfin";
-import { listActiveJellyfinUsers, toJellyfinUser } from "./jellyfin-watched";
+import { listActiveJellyfinUsers, toMediaBrowserUser } from "./media-browser-watched";
 import { isSwitchedOff, savedConnection } from "./settings";
 import { MediaServerError } from "./types";
 
@@ -63,7 +63,7 @@ export function createJellyfinUsers(settings: SettingsService): JellyfinUsers {
     if (typeof fields(user).Id !== "string") {
       throw http.foreign();
     }
-    return toJellyfinUser(user)[0] ?? null;
+    return toMediaBrowserUser(user)[0] ?? null;
   }
 
   /** The check opens a session there, which nobody needs. */
