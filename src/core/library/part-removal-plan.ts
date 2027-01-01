@@ -101,9 +101,9 @@ function episodeCode(seasonNumber: number, episodeNumber: number): string {
   return `S${twoDigits(seasonNumber)}E${twoDigits(episodeNumber)}`;
 }
 
-function formatEpisodeLabel(
+export function formatEpisodeLabel(
   episodeIds: readonly number[],
-  episodesById: ReadonlyMap<number, EpisodeRow>,
+  episodesById: ReadonlyMap<number, Pick<EpisodeRow, "seasonId" | "episodeNumber">>,
   seasonNumbers: ReadonlyMap<number, number>,
 ): string {
   const ordered = episodeIds
