@@ -42,7 +42,9 @@ function isSafeActionHref(href: string): boolean {
 
 /** The cookie is not signed, so a button of a message reaches only what messages offer. */
 function isPostAction(href: string): boolean {
-  return /^\/(?:undo\/[\w-]+|recycled\/\d+\/restore|queue\/\d+\/[a-z]+)(?:\?status=[a-z]+)?$/u.test(href);
+  return /^\/(?:undo\/[\w-]+|recycled\/(?:\d+|group\/[\w-]+)\/restore|queue\/\d+\/[a-z]+)(?:\?status=[a-z]+)?$/u.test(
+    href,
+  );
 }
 
 export function readFlash(cookieHeader: string | null): Flash | undefined {
@@ -155,6 +157,13 @@ export function putBackAction(recycledId: number | null): Pick<Flash, "action"> 
   return recycledId === null
     ? {}
     : { action: { href: `/recycled/${String(recycledId)}/restore`, label: "Put back", method: "post" } };
+}
+
+/** A button that brings back every title deleted together in one recycle group. */
+export function putBackGroupAction(group: string | null): Pick<Flash, "action"> {
+  return group === null
+    ? {}
+    : { action: { href: `/recycled/group/${group}/restore`, label: "Put back all", method: "post" } };
 }
 
 export function clearFlashCookie(): string {

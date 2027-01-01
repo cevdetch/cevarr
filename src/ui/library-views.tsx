@@ -627,6 +627,14 @@ export function libraryListPage(options: LibraryListPageOptions): string {
                 <button
                   type="submit"
                   class="button button--small button--danger-ghost"
+                  formaction={`${libraryFor(module).basePath}/delete-files-selected`}
+                  data-bulk-action
+                >
+                  Delete files
+                </button>
+                <button
+                  type="submit"
+                  class="button button--small button--danger-ghost"
                   formaction={`${libraryFor(module).basePath}/delete-selected`}
                   data-bulk-action
                 >

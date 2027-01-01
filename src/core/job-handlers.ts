@@ -71,8 +71,8 @@ async function rssSync(context: JobHandlerDeps, module: LibraryModule): Promise<
   };
 }
 
-const BACKLOG_ITEM_LIMIT = 50;
-const BACKLOG_GRAB_LIMIT = 20;
+export const BACKLOG_ITEM_LIMIT = 50;
+export const BACKLOG_GRAB_LIMIT = 20;
 async function backlogSearch(
   context: JobHandlerDeps,
   module: LibraryModule,

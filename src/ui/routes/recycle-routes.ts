@@ -1,10 +1,10 @@
 /* eslint-disable typescript/no-deprecated -- trusted same-origin form parsing */
 import type { Database } from "bun:sqlite";
 import type { AnyElysia, Elysia } from "elysia";
-import { itemPath } from "../../core/libraries";
+import { itemPath, libraryFor } from "../../core/libraries";
 import { MoveRefusedError } from "../../core/library/move-files";
-import { discardRecycled, listRecycled, RecycleError } from "../../core/library/recycle";
-import { restoreRecycled } from "../../core/library/restore-recycled";
+import { discardRecycled, discardRecycledGroup, listRecycled, RecycleError } from "../../core/library/recycle";
+import { restoreRecycled, restoreRecycledGroup } from "../../core/library/restore-recycled";
 import type { RestoredBatch } from "../../core/library/restore-recycled";
 import type { Logger } from "../../core/logging";
 import type { PublishEvent } from "../../core/modules";
@@ -61,9 +61,68 @@ function restoreResponse(deps: RecycleRoutesDeps, id: number): Response {
   }
 }
 
+const GROUP_KEY = /^[\w-]+$/u;
+
+function groupFailedMessage(
+  failed: readonly { readonly title: string; readonly reason: string }[],
+  restoredSummary: string | null,
+): string {
+  const [first] = failed;
+  const failedText =
+    failed.length === 1 && first !== undefined
+      ? `"${first.title}" could not be put back: ${first.reason}`
+      : `${countOf(failed.length, "title")} could not be put back, the first being "${first?.title ?? ""}": ${first?.reason ?? ""}`;
+  return restoredSummary === null ? `${failedText} Nothing was changed.` : `${restoredSummary} ${failedText}`;
+}
+
+function restoreGroupResponse(deps: RecycleRoutesDeps, group: string): Response {
+  if (!GROUP_KEY.test(group)) {
+    return redirectWithFlash(LIST, { type: "info", message: "These files are no longer in the recycle folder." });
+  }
+  const { db } = deps;
+  const { module, restored, failed } = restoreRecycledGroup(deps, group, ({ reason, title, itemId }) => {
+    recordUndone(db, { what: UNDONE[reason], title, itemId });
+  });
+  if (restored.length === 0 && failed.length === 0) {
+    return redirectWithFlash(LIST, { type: "info", message: "These files are no longer in the recycle folder." });
+  }
+  const [onlyRestored] = restored;
+  const totalFiles = restored.reduce((sum, entry) => sum + entry.files, 0);
+  const titleNoun =
+    module === null
+      ? countOf(restored.length, "title")
+      : countOf(restored.length, libraryFor(module).noun, libraryFor(module).pluralNoun);
+
+  if (failed.length === 0) {
+    if (restored.length === 1 && onlyRestored !== undefined) {
+      return redirectWithFlash(itemPath(onlyRestored.module, onlyRestored.itemId), {
+        type: "success",
+        message: restoredMessage(onlyRestored),
+      });
+    }
+    return redirectWithFlash(module === null ? LIST : libraryFor(module).basePath, {
+      type: "success",
+      message: `Put back ${countOf(totalFiles, "file")} of ${titleNoun}. The torrents do not come back.`,
+    });
+  }
+
+  const restoredSummary = restored.length === 0 ? null : `Put back ${countOf(totalFiles, "file")} of ${titleNoun}.`;
+  return redirectWithFlash(LIST, { type: "error", message: groupFailedMessage(failed, restoredSummary) });
+}
+
 /** Putting back, deleting and keeping the files of the recycle folder. */
 export function withRecycleRoutes(app: Elysia, deps: RecycleRoutesDeps): AnyElysia {
   return app
+    .post("/recycled/group/:group/restore", ({ params }): Response => restoreGroupResponse(deps, params.group))
+    .post("/recycled/group/:group/delete", async ({ params }): Promise<Response> => {
+      const removed = GROUP_KEY.test(params.group) ? await discardRecycledGroup(deps, params.group) : 0;
+      return redirectWithFlash(
+        LIST,
+        removed > 0
+          ? { type: "success", message: "Deleted the files for good." }
+          : { type: "info", message: "These files are no longer in the recycle folder." },
+      );
+    })
     .post("/recycled/:id/restore", ({ params }): Response => restoreResponse(deps, Number(params.id)))
     .post("/recycled/:id/delete", async ({ params }): Promise<Response> => {
       const isDeleted = await discardRecycled(deps, Number(params.id));
