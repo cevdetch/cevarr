@@ -2,7 +2,9 @@
 const MEMBER_ROUTES: ReadonlySet<string> = new Set([
   "GET /requests",
   "GET /requests/search",
+  "GET /requests/report",
   "POST /requests",
+  "POST /requests/report",
   "POST /requests/withdraw",
   "GET /account",
   "POST /account/password",

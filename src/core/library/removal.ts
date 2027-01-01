@@ -5,6 +5,7 @@ import { createMediaFilesRepository } from "../import/repository";
 import { libraryFor } from "../libraries";
 import type { LibraryDefinition, LibraryModule } from "../libraries";
 import { excludeDeletedItem } from "../lists/exclusions";
+import { closeReportsForDeletedItem, openReportIdsForItem } from "../requests/reports";
 import type { PublishEvent } from "../modules";
 import { registerSnapshot } from "../undo";
 import { removeRows } from "../removed-rows";
@@ -100,6 +101,7 @@ export async function removeItem(
     : null;
   const paths = deleteFiles ? await removeFiles(deps, { module, item }, batch) : [];
 
+  const openReportIds = openReportIdsForItem(db, itemId);
   const removed = removeRows(db, "items", itemId);
   if (removed === null) {
     // Deleted twice at once: the other removal has the rows.
@@ -108,6 +110,7 @@ export async function removeItem(
   }
   batch?.note([removed]);
   excludeDeletedItem(db, item);
+  closeReportsForDeletedItem(db, openReportIds);
   if (paths.length > 0) {
     publish?.("media.deleted", { itemId, paths });
   }

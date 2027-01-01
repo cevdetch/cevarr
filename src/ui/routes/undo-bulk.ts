@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { libraryFor } from "../../core/libraries";
 import { undoEdit } from "../../core/library/bulk-edit";
 import { removeExclusionForItemId } from "../../core/lists/exclusions";
+import { reopenReportsForRestoredItem } from "../../core/requests/reports";
 import { restoreRows } from "../../core/removed-rows";
 import type { UndoEditPayload, UndoItemsPayload } from "../../core/undo";
 import { redirectWithFlash } from "../flash";
@@ -31,6 +32,7 @@ export function undoItemsResponse(db: Database, { module, items }: UndoItemsPayl
       return true;
     }
     removeExclusionForItemId(db, result.id);
+    reopenReportsForRestoredItem(db, removed, result.id);
     return false;
   });
   const restored = countOf(items.length - refused.length, noun, pluralNoun);
