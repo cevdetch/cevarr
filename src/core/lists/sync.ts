@@ -7,8 +7,15 @@ import type { JobDefinition } from "../modules";
 import { createReleasesRepository } from "../releases/repository";
 import type { RequestSources } from "../requests/types";
 import type { SettingsService } from "../settings";
-import { classifyEntry, fetchRemoteList, readableTmdbListError, supportsTmdbLists } from "./preview";
+import {
+  classifyEntry,
+  fetchRemoteList,
+  missingSourceKeyReason,
+  readableListError,
+  supportsTmdbLists,
+} from "./preview";
 import { createImportListRepository } from "./repository";
+import type { TraktFetch } from "./trakt";
 import type { ImportListRow } from "./types";
 
 /** Maximum new titles added per UTC day across subsequent (post-first-run) list syncs. */
@@ -22,6 +29,7 @@ export interface ListSyncDeps {
   readonly logger: Logger;
   readonly metadata: MetadataProvider;
   readonly sources: RequestSources;
+  readonly traktFetch?: TraktFetch;
   readonly now?: () => Date;
 }
 
@@ -175,10 +183,14 @@ async function loadSyncPlan(
     return { ok: false, reason: "Preview this list before syncing it." };
   }
   if (!supportsTmdbLists(list.module)) {
-    return { ok: false, reason: "TMDB lists only support movie and series libraries." };
+    return { ok: false, reason: "Lists only support movie and series libraries." };
   }
   if (!deps.sources.has(list.module)) {
     return { ok: false, reason: "Its library is turned off." };
+  }
+  const missingKey = missingSourceKeyReason(deps.settings, list);
+  if (missingKey !== null) {
+    return { ok: false, reason: missingKey };
   }
   if ((deps.settings.getSecret("metadata.tmdbApiKey") ?? "") === "") {
     return { ok: false, reason: "Add a TMDB API key under Settings → Metadata first." };
@@ -188,9 +200,14 @@ async function loadSyncPlan(
   }
   let remote: TmdbListResult;
   try {
-    remote = await fetchRemoteList(deps.metadata, list);
+    remote = await fetchRemoteList({
+      settings: deps.settings,
+      metadata: deps.metadata,
+      list,
+      traktFetch: deps.traktFetch,
+    });
   } catch (error) {
-    return { ok: false, reason: readableTmdbListError(error) };
+    return { ok: false, reason: readableListError(error) };
   }
   if (remote.entries.length === 0) {
     return { ok: false, reason: "That list is empty. Nothing was changed." };

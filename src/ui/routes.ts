@@ -20,6 +20,7 @@ import { withApiRoutes } from "./routes/api-routes";
 import { withAccountRoutes } from "./routes/account-routes";
 import { withBackupRoutes } from "./routes/backup-routes";
 import { withListRoutes } from "./routes/list-routes";
+import type { TraktFetch } from "../core/lists/trakt";
 import { withJellyfinMemberRoutes } from "./routes/jellyfin-member-routes";
 import { withMemberRoutes } from "./routes/member-routes";
 import { withMemberNotificationRoutes } from "./routes/member-notification-routes";
@@ -80,6 +81,7 @@ export interface ShellRoutesDeps {
   readonly requestSources?: RequestRoutesDeps["requestSources"];
   /** Refreshes dynamic scheduled jobs when import lists change. */
   readonly onListsChanged?: () => void;
+  readonly traktFetch?: TraktFetch;
 }
 
 function calendarMessage(deps: ShellRoutesDeps, message: string): Response {

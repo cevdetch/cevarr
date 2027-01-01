@@ -107,14 +107,15 @@ describe("runMigrations", () => {
       "core:50:import_lists",
       "core:51:blocklist_hash_and_replacement_requests",
       "core:52:list_exclusions",
+      "core:53:import_lists_trakt",
     ]);
 
     const firstRun = runMigrations(db, migrations);
     const secondRun = runMigrations(db, migrations);
 
-    expect(firstRun).toHaveLength(52);
+    expect(firstRun).toHaveLength(53);
     expect(secondRun).toHaveLength(0);
-    expect(migrationCount(db)).toBe(52);
+    expect(migrationCount(db)).toBe(53);
     expect(tableExists(db, "settings")).toBe(true);
     expect(tableExists(db, "quality_profiles")).toBe(true);
     expect(tableExists(db, "blocklist")).toBe(true);

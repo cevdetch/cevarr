@@ -32,6 +32,7 @@ import { createNotifier } from "../../src/core/notifications/notifier";
 import type { Notifier } from "../../src/core/notifications/notifier";
 import { NOTIFICATION_SETTINGS } from "../../src/core/notifications/settings";
 import type { WebPushTransportOptions } from "../../src/core/web-push/service";
+import type { TraktFetch } from "../../src/core/lists/trakt";
 import { createLibraryRepository } from "../../src/core/library/repository";
 import type { LibraryRepository } from "../../src/core/library/repository";
 import type { MetadataProvider } from "../../src/core/metadata/types";
@@ -70,6 +71,7 @@ export interface AppOptions {
   readonly timeouts?: Parameters<typeof createDownloadService>[0]["timeouts"];
   readonly publicDir?: string;
   readonly webPush?: WebPushTransportOptions;
+  readonly traktFetch?: TraktFetch;
 }
 
 export interface Page {
@@ -264,6 +266,7 @@ export async function bootLibraryApp(options: AppOptions = {}): Promise<LibraryA
       refreshItem: createItemRefresh(registry.modules, context),
       scanners: createScanners(registry.modules, context),
       requestSources,
+      traktFetch: options.traktFetch,
       publish,
       notifier,
       publicDir: options.publicDir,
