@@ -30,6 +30,8 @@ export interface RecycleSubject {
   readonly itemId: number | null;
   readonly title: string;
   readonly reason: RecycleReason;
+  /** Shared token linking titles deleted together so they can be put back together. */
+  readonly batchGroup?: string | null | undefined;
 }
 
 export interface RecycleDeps {
@@ -262,8 +264,11 @@ export function openRecycle(deps: RecycleDeps, subject: RecycleSubject): Recycle
   const name = `${now.slice(0, 19).replaceAll(/[:-]/gu, "")}Z-${crypto.randomUUID().slice(0, 8)}`;
   const id = Number(
     db
-      .query("INSERT INTO recycled (module, item_id, title, reason, folder, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(subject.module, subject.itemId, subject.title, subject.reason, name, now).lastInsertRowid,
+      .query(
+        "INSERT INTO recycled (module, item_id, title, reason, folder, batch_group, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(subject.module, subject.itemId, subject.title, subject.reason, name, subject.batchGroup ?? null, now)
+      .lastInsertRowid,
   );
   const state: BatchState = { db, logger, id, name, roots: rootPaths(db), taken: [], discarded: [] };
 
@@ -335,6 +340,7 @@ export interface RecycledBatch {
   readonly title: string;
   readonly reason: RecycleReason;
   readonly folder: string;
+  readonly batchGroup: string | null;
   readonly createdAt: string;
   readonly files: number;
   readonly size: number;
@@ -346,12 +352,17 @@ export interface RecycledBatch {
 export function listRecycled(db: Database): readonly RecycledBatch[] {
   return db
     .query<RecycledBatch, []>(
-      `SELECT r.id, r.module, r.item_id AS itemId, r.title, r.reason, r.folder, r.created_at AS createdAt,
-         COUNT(f.id) AS files, SUM(f.size) AS size, MIN(f.path) AS example
+      `SELECT r.id, r.module, r.item_id AS itemId, r.title, r.reason, r.folder, r.batch_group AS batchGroup,
+         r.created_at AS createdAt, COUNT(f.id) AS files, SUM(f.size) AS size, MIN(f.path) AS example
        FROM recycled r JOIN recycled_files f ON f.recycled_id = r.id
        GROUP BY r.id ORDER BY r.created_at DESC, r.id DESC`,
     )
     .all();
+}
+
+/** Detaches a single-survivor batch from a bulk group so it acts as a standalone entry. */
+export function clearRecycledBatchGroup(db: Database, id: number): void {
+  db.query("UPDATE recycled SET batch_group = NULL WHERE id = ?").run(id);
 }
 
 async function removeFolder(folder: string, logger: Logger | undefined): Promise<void> {
@@ -387,6 +398,21 @@ export async function discardRecycled(
     }),
   );
   return true;
+}
+
+/** Deletes every waiting batch in a bulk group for good; returns how many batches were removed. */
+export async function discardRecycledGroup(deps: Pick<RecycleDeps, "db" | "logger">, group: string): Promise<number> {
+  const rows = deps.db
+    .query<{ id: number }, [string]>("SELECT id FROM recycled WHERE batch_group = ? ORDER BY id ASC")
+    .all(group);
+  let removed = 0;
+  for (const { id } of rows) {
+    // eslint-disable-next-line eslint/no-await-in-loop -- removes one batch at a time cleanly
+    if (await discardRecycled(deps, id)) {
+      removed += 1;
+    }
+  }
+  return removed;
 }
 
 const BATCH_NAME =

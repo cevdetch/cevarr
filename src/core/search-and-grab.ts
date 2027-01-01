@@ -377,12 +377,25 @@ type Problem = Pick<PressResult, "message" | "action">;
 
 /** What is left of what a press may ask of the indexers and hand to the download client. */
 interface Budget {
+  items: number;
   queries: number;
   grabs: number;
+  readonly searchedItems: Set<number>;
 }
 
-function fullBudget(): Budget {
-  return { queries: PRESS_QUERY_LIMIT, grabs: PRESS_GRAB_LIMIT };
+export interface SearchSelectionLimits {
+  readonly items?: number;
+  readonly queries?: number;
+  readonly grabs?: number;
+}
+
+function fullBudget(limits?: SearchSelectionLimits): Budget {
+  return {
+    items: limits?.items ?? Number.MAX_SAFE_INTEGER,
+    queries: limits?.queries ?? PRESS_QUERY_LIMIT,
+    grabs: limits?.grabs ?? PRESS_GRAB_LIMIT,
+    searchedItems: new Set(),
+  };
 }
 
 interface Grabs {
@@ -599,6 +612,10 @@ async function pressOnce(context: SearchAndGrabDeps, press: Press, budget: Budge
   const queries = [...seasonQueries(context, item, targets), ...wantedQueries(context, item, targets)];
   const asked = queries.slice(0, Math.min(PRESS_QUERY_LIMIT, budget.queries));
   budget.queries -= asked.length;
+  if (!budget.searchedItems.has(item.id)) {
+    budget.searchedItems.add(item.id);
+    budget.items = Math.max(0, budget.items - 1);
+  }
   const short = asked.length < Math.min(queries.length, PRESS_QUERY_LIMIT);
   const searched = await search(context, press, asked);
   const missed = unasked(context, press, { targets, asked: asked.length });
@@ -734,6 +751,14 @@ export interface SelectionResult extends Problem {
   readonly type: PressResult["type"];
   /** Presses to make again: not reached, or cut short. */
   readonly unreached: readonly Press[];
+  /** Presses held back specifically by the item, query, or grab budget. */
+  readonly limited: readonly Press[];
+  /** Distinct titles that queried indexers in this run, with how many releases each grabbed. */
+  readonly searchedItems: readonly { readonly itemId: number; readonly grabs: number }[];
+  /** Release titles grabbed across the searched entries. */
+  readonly grabbedTitles: readonly string[];
+  /** First client, indexer, or configuration error encountered, if any. */
+  readonly problemMessage: string | null;
 }
 
 /** The selected rows a press stands for. */
@@ -751,15 +776,23 @@ interface Tally {
 }
 
 /** Presses each in turn, all of them out of one budget. */
-async function pressAll(context: SearchAndGrabDeps, presses: readonly Press[]): Promise<Tally> {
-  const budget = fullBudget();
+async function pressAll(
+  context: SearchAndGrabDeps,
+  presses: readonly Press[],
+  limits?: SearchSelectionLimits,
+): Promise<Tally> {
+  const budget = fullBudget(limits);
   const tally: Tally = { runs: [], skipped: [], unindexed: [], limited: [], abandoned: [] };
   for (const [index, press] of presses.entries()) {
     if (context.indexers.select(press.module).length === 0) {
       tally.unindexed.push(press);
     } else if (itemsBeingSearched(context.db).has(press.item.id)) {
       tally.skipped.push(press);
-    } else if (budget.queries === 0 || budget.grabs === 0) {
+    } else if (
+      (budget.items === 0 && !budget.searchedItems.has(press.item.id)) ||
+      budget.queries === 0 ||
+      budget.grabs === 0
+    ) {
       tally.limited.push(press);
     } else {
       // eslint-disable-next-line eslint/no-await-in-loop -- each press draws on what the one before left
@@ -807,10 +840,21 @@ function selectionResult(presses: readonly Press[], tally: Tally, kept: boolean)
   });
   const cutShort = runs.flatMap(({ run }) => run.left);
   const unreached = [...cutShort, ...limited];
+  const searchedByItem = new Map<number, number>();
+  for (const { press, run } of runs) {
+    if (run.searched !== null) {
+      searchedByItem.set(press.item.id, (searchedByItem.get(press.item.id) ?? 0) + run.grabs.length);
+    }
+  }
+  const searchedItems = [...searchedByItem].map(([itemId, grabs]) => ({ itemId, grabs }));
   const attempted = runs.filter(({ run }) => run.searched !== null).map(({ press }) => press);
   const searched = selectedCount(attempted) - selectedCount(cutShort);
   const libraries = [...new Set(unindexed.map(({ module }) => libraryFor(module).longLabel))];
   const grabbed = grabbedSentence(titles);
+  const unindexedMessage =
+    libraries.length > 0
+      ? `No indexer is enabled for ${libraries.join(" and ")}. Add or enable one in Settings → Indexers.`
+      : null;
   const sentences = [
     `Searched ${String(searched)} of ${String(selectedCount(presses))} selected.`,
     grabbed ?? (searches.length > 0 && problem === null ? "Nothing was grabbed." : null),
@@ -818,9 +862,7 @@ function selectionResult(presses: readonly Press[], tally: Tally, kept: boolean)
     problem?.message ?? null,
     ...unwantedSentences(runs),
     skipped.length > 0 ? `${String(selectedCount(skipped))} skipped: already being searched.` : null,
-    libraries.length > 0
-      ? `No indexer is enabled for ${libraries.join(" and ")}. Add or enable one in Settings → Indexers.`
-      : null,
+    unindexedMessage,
     unreached.length > 0
       ? `${String(selectedCount(unreached))} not reached because of the limit of ${String(PRESS_QUERY_LIMIT)} searches and ${String(PRESS_GRAB_LIMIT)} grabs for one press.${stillSelected(kept, selectedCount(unreached) === 1 ? " It is" : " They are")}`
       : null,
@@ -845,6 +887,10 @@ function selectionResult(presses: readonly Press[], tally: Tally, kept: boolean)
     message: sentences.filter((sentence) => sentence !== null).join(" "),
     action: problem?.action ?? (indexersAtFault ? INDEXER_SETTINGS : undefined),
     unreached: [...unreached, ...abandoned],
+    limited: unreached,
+    searchedItems,
+    grabbedTitles: titles,
+    problemMessage: problem?.message ?? unindexedMessage ?? failure,
   };
 }
 
@@ -852,18 +898,22 @@ function selectionResult(presses: readonly Press[], tally: Tally, kept: boolean)
 const selecting = new WeakSet<Database>();
 
 /**
- * Search and grab for several items at once, within the limits of one press.
+ * Search and grab for several items at once, within the limits of one press or a supplied budget.
  * A second one is refused while one runs, so that two cannot exceed them.
  */
 export async function searchSelected(
   context: SearchAndGrabDeps,
   presses: readonly Press[],
-  { keptSelected = true }: { readonly keptSelected?: boolean } = {},
+  { keptSelected = true, limits }: { readonly keptSelected?: boolean; readonly limits?: SearchSelectionLimits } = {},
 ): Promise<SelectionResult> {
   const refused = (message: string): SelectionResult => ({
     type: "error",
     message,
     unreached: presses,
+    limited: [],
+    searchedItems: [],
+    grabbedTitles: [],
+    problemMessage: message,
   });
   if (selecting.has(context.db)) {
     return refused("A search of selected items is already running. Wait for it to finish.");
@@ -874,7 +924,7 @@ export async function searchSelected(
   }
   selecting.add(context.db);
   try {
-    return selectionResult(presses, await pressAll(context, presses), keptSelected);
+    return selectionResult(presses, await pressAll(context, presses, limits), keptSelected);
   } finally {
     selecting.delete(context.db);
   }

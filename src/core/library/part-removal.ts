@@ -27,6 +27,8 @@ export interface ExecutePartRemovalDeps {
   readonly settings: SettingsService;
   readonly logger?: Logger | undefined;
   readonly publish?: PublishEvent | undefined;
+  /** Shared group key when deleting files of several titles together so they can be put back together. */
+  readonly recycleBatchGroup?: string | null | undefined;
 }
 
 export type PartRemovalOutcome =
@@ -407,6 +409,7 @@ async function deleteAndRecord(
       itemId: plan.itemId,
       title: plan.itemTitle,
       reason: "deleted",
+      batchGroup: deps.recycleBatchGroup ?? null,
     });
     if (batch === null) {
       // Recycle is off: remove torrents first so hardlinks don't vanish under a seeding client.

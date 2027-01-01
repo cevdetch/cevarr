@@ -93,7 +93,9 @@ function downloadRow(download: PlannedDownload): string {
   );
 }
 
-function torrentsCard(plan: PartRemovalPlan): string {
+export function torrentsCard(
+  plan: Pick<PartRemovalPlan, "after" | "deleteNow" | "downloadsToRemove" | "downloadsToKeep">,
+): string {
   if (plan.after === "replace" && !plan.deleteNow) {
     return asString(
       <article class="card">
@@ -122,7 +124,7 @@ function torrentsCard(plan: PartRemovalPlan): string {
   );
 }
 
-function recycleLine(days: number): string {
+export function recycleLine(days: number): string {
   return days === 0
     ? "The recycle folder is turned off, so these files are deleted for good."
     : `Deleted files wait in the recycle folder for ${countOf(days, "day")} and can be put back (the torrent does not come back).`;

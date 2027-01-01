@@ -3,9 +3,98 @@ import { isLibraryModule, libraryFor } from "../../core/libraries";
 import { listRecycled, recycleDays } from "../../core/library/recycle";
 import type { RecycledBatch, RecycleReason } from "../../core/library/recycle";
 import type { SettingsService } from "../../core/settings";
-import { asString, countOf, emptyState, escapeHtml, formatBytes, formatDateTime } from "../html";
+import { asString, countOf, emptyState, escapeHtml, formatBytes, formatDateTime, summarizeNames } from "../html";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+type DisplayEntry =
+  | { readonly kind: "single"; readonly batch: RecycledBatch }
+  | { readonly kind: "group"; readonly group: string; readonly batches: readonly RecycledBatch[] };
+
+function groupBatches(batches: readonly RecycledBatch[]): readonly DisplayEntry[] {
+  const byGroup = new Map<string, RecycledBatch[]>();
+  for (const batch of batches) {
+    if (batch.batchGroup !== null) {
+      const existing = byGroup.get(batch.batchGroup) ?? [];
+      existing.push(batch);
+      byGroup.set(batch.batchGroup, existing);
+    }
+  }
+  const seen = new Set<string>();
+  const entries: DisplayEntry[] = [];
+  for (const batch of batches) {
+    if (batch.batchGroup === null) {
+      entries.push({ kind: "single", batch });
+      continue;
+    }
+    if (seen.has(batch.batchGroup)) {
+      continue;
+    }
+    seen.add(batch.batchGroup);
+    const grouped = byGroup.get(batch.batchGroup) ?? [batch];
+    entries.push(
+      grouped.length >= 2 ? { kind: "group", group: batch.batchGroup, batches: grouped } : { kind: "single", batch },
+    );
+  }
+  return entries;
+}
+
+function groupRow(entry: Extract<DisplayEntry, { readonly kind: "group" }>, days: number, timezone: string): string {
+  const { group, batches } = entry;
+  const [first] = batches;
+  if (first === undefined) {
+    return "";
+  }
+  const kind = isLibraryModule(first.module) ? libraryFor(first.module).pluralNoun : "titles";
+  const countLabel = isLibraryModule(first.module)
+    ? countOf(batches.length, libraryFor(first.module).noun, libraryFor(first.module).pluralNoun)
+    : countOf(batches.length, "title");
+  const summary = `${countLabel}: ${summarizeNames(batches.map(({ title }) => title))}`;
+  const files = batches.reduce((sum, batch) => sum + batch.files, 0);
+  const size = batches.reduce((sum, batch) => sum + batch.size, 0);
+  const createdTimes = batches.map(({ createdAt }) => Date.parse(createdAt)).filter((ms) => Number.isFinite(ms));
+  const newest = first.createdAt;
+  const oldestMs = createdTimes.length === 0 ? Number.NaN : Math.min(...createdTimes);
+  const until = Number.isFinite(oldestMs) ? new Date(oldestMs + days * DAY_MS).toISOString() : null;
+  const action = `/recycled/group/${encodeURIComponent(group)}`;
+
+  return asString(
+    <tr>
+      <td class="table__mono">{escapeHtml(kind)}</td>
+      <td>
+        <div class="table__long">
+          {escapeHtml(summary)}
+          <span class="table__subject text-muted">
+            {countOf(files, "file")}, {formatBytes(size)}
+          </span>
+        </div>
+      </td>
+      <td class="table__mono">{escapeHtml(formatDateTime(newest, timezone))}</td>
+      <td class="table__mono">{days === 0 ? "goes within the hour" : escapeHtml(formatDateTime(until, timezone))}</td>
+      <td class="table__actions">
+        <form method="post" action={`${action}/restore`}>
+          <button type="submit" class="button button--small" aria-label={escapeHtml(`Put back all ${countLabel}`)}>
+            Put back all
+          </button>
+        </form>
+        <form
+          method="post"
+          action={`${action}/delete`}
+          data-confirm={escapeHtml(`Delete the files of ${countLabel} for good?`)}
+          data-confirm-detail="This cannot be undone."
+        >
+          <button
+            type="submit"
+            class="button button--small button--danger-ghost"
+            aria-label={escapeHtml(`Delete now: ${countLabel}`)}
+          >
+            Delete now
+          </button>
+        </form>
+      </td>
+    </tr>,
+  );
+}
 
 function kindOf({ module, reason }: RecycledBatch): string {
   const kinds: Readonly<Record<RecycleReason, string>> = {
@@ -62,11 +151,20 @@ function batchRow(batch: RecycledBatch, days: number, timezone: string): string 
   );
 }
 
-function batchTable(batches: readonly RecycledBatch[], days: number, timezone: string): string {
+function batchTable(entries: readonly DisplayEntry[], days: number, timezone: string): string {
   let total = 0;
-  for (const { size } of batches) {
-    total += size;
+  for (const entry of entries) {
+    if (entry.kind === "single") {
+      total += entry.batch.size;
+    } else {
+      for (const { size } of entry.batches) {
+        total += size;
+      }
+    }
   }
+  const rows = entries
+    .map((entry) => (entry.kind === "single" ? batchRow(entry.batch, days, timezone) : groupRow(entry, days, timezone)))
+    .join("");
   return asString(
     <>
       <p class="text-muted">
@@ -86,7 +184,7 @@ function batchTable(batches: readonly RecycledBatch[], days: number, timezone: s
               </th>
             </tr>
           </thead>
-          <tbody>{batches.map((batch) => batchRow(batch, days, timezone)).join("")}</tbody>
+          <tbody>{rows}</tbody>
         </table>
       </div>
     </>,
@@ -96,6 +194,7 @@ function batchTable(batches: readonly RecycledBatch[], days: number, timezone: s
 /** The files in the recycle folder, each batch with its way back. */
 export function recycledCard(db: Database, settings: SettingsService, timezone: string): string {
   const batches = listRecycled(db);
+  const entries = groupBatches(batches);
   const days = recycleDays(settings);
   return asString(
     <article class="card" id="recycle-folder">
@@ -106,7 +205,7 @@ export function recycledCard(db: Database, settings: SettingsService, timezone: 
             method="post"
             action="/recycled/empty"
             data-confirm="Empty the recycle folder?"
-            data-confirm-detail={`The files of ${countOf(batches.length, "entry", "entries")} are deleted for good. This cannot be undone.`}
+            data-confirm-detail={`The files of ${countOf(entries.length, "entry", "entries")} are deleted for good. This cannot be undone.`}
           >
             <button type="submit" class="button button--small button--danger-ghost">
               Empty
@@ -122,7 +221,7 @@ export function recycledCard(db: Database, settings: SettingsService, timezone: 
                 ? "Deleted and replaced files are gone at once. Settings, Root folders turns it on."
                 : `Deleted and replaced files wait here for ${countOf(days, "day")} and can be put back.`,
           })
-        : batchTable(batches, days, timezone)}
+        : batchTable(entries, days, timezone)}
     </article>,
   );
 }

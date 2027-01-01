@@ -8,7 +8,7 @@ import { findMonitoredItems } from "./library/repository";
 import { releaseGuid } from "./releases/grab-decision";
 import { asksForLanguages } from "./releases/version-choice";
 import { grabPlanned, markSeen, searchAll, searchedByTitle, wantedQueries } from "./search-and-grab";
-import { recordSearch } from "./search-outcomes";
+import { recordDailySearchUsage, recordSearch } from "./search-outcomes";
 
 export interface JobHandlers {
   readonly rssSync: (context: JobHandlerDeps) => Promise<Record<string, unknown>>;
@@ -71,8 +71,8 @@ async function rssSync(context: JobHandlerDeps, module: LibraryModule): Promise<
   };
 }
 
-const BACKLOG_ITEM_LIMIT = 50;
-const BACKLOG_GRAB_LIMIT = 20;
+export const BACKLOG_ITEM_LIMIT = 50;
+export const BACKLOG_GRAB_LIMIT = 20;
 async function backlogSearch(
   context: JobHandlerDeps,
   module: LibraryModule,
@@ -156,6 +156,7 @@ async function backlogSearch(
       failedIndexers,
       truncated: searchedByTitle(targets),
     });
+    recordDailySearchUsage(db, [{ module, itemId: item.id, grabs: taken.length }]);
   }
 
   return { itemsSearched, releasesFound, grabbed, delayed };

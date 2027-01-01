@@ -240,6 +240,13 @@ export function countOf(count: number, one: string, many = `${one}s`): string {
   return `${String(count)} ${count === 1 ? one : many}`;
 }
 
+/** Joins at most `limit` names and counts the rest so banners and cookies stay bounded. */
+export function summarizeNames(names: readonly string[], limit = 3): string {
+  const shown = names.slice(0, limit).join(", ");
+  const rest = names.length - limit;
+  return rest > 0 ? `${shown} and ${String(rest)} more` : shown;
+}
+
 export function formatBytes(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) {
     return "—";

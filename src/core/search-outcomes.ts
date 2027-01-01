@@ -223,3 +223,49 @@ export function lastSearches(db: Database, itemId: number): LastSearches {
   const rows = db.query<Row, [number]>("SELECT * FROM search_outcomes WHERE item_id = ?").all(itemId);
   return searchesOf(rows);
 }
+
+const DAILY_SEARCH_WINDOW_MS = 24 * 60 * 60 * 1000;
+const DAILY_SEARCH_RETENTION_MS = 48 * 60 * 60 * 1000;
+
+export interface DailySearchUsageEntry {
+  readonly module: LibraryModule;
+  readonly itemId: number;
+  readonly grabs: number;
+}
+
+/** Records searched titles and grabs against the 24-hour automatic search budget and prunes old rows. */
+export function recordDailySearchUsage(
+  db: Database,
+  entries: readonly DailySearchUsageEntry[],
+  now = Date.now(),
+): void {
+  if (entries.length === 0) {
+    return;
+  }
+  const searchedAt = new Date(now).toISOString();
+  const pruneBefore = new Date(now - DAILY_SEARCH_RETENTION_MS).toISOString();
+  const insert = db.query("INSERT INTO daily_search_usage (module, item_id, grabs, searched_at) VALUES (?, ?, ?, ?)");
+  db.transaction(() => {
+    db.query("DELETE FROM daily_search_usage WHERE searched_at < ?").run(pruneBefore);
+    for (const entry of entries) {
+      insert.run(entry.module, entry.itemId, entry.grabs, searchedAt);
+    }
+  })();
+}
+
+/** Counts titles searched and releases grabbed for a module over the last 24 hours. */
+export function recentDailySearchUsage(
+  db: Database,
+  module: LibraryModule,
+  now = Date.now(),
+): { readonly items: number; readonly grabs: number } {
+  const since = new Date(now - DAILY_SEARCH_WINDOW_MS).toISOString();
+  const row = db
+    .query<{ items: number; grabs: number }, [string, string]>(
+      `SELECT COUNT(*) AS items, COALESCE(SUM(grabs), 0) AS grabs
+       FROM daily_search_usage
+       WHERE module = ? AND searched_at >= ?`,
+    )
+    .get(module, since);
+  return { items: row?.items ?? 0, grabs: row?.grabs ?? 0 };
+}

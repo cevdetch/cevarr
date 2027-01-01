@@ -15,7 +15,7 @@ import { isConstraintError, removedValues, removeRows, restoreRows, unpackRows }
 import type { RemovedRows } from "../removed-rows";
 import { isThere, MoveRefusedError, renameAll } from "./move-files";
 import { parseFilesDeletedData } from "./part-removal-history";
-import { openRecycle, tidyBatch } from "./recycle";
+import { clearRecycledBatchGroup, openRecycle, RecycleError, tidyBatch } from "./recycle";
 import type { RecycleBatch, RecycleDeps, RecycleReason } from "./recycle";
 import { createLibraryRepository } from "./repository";
 import { RECYCLE_FOLDER } from "./scan/files";
@@ -48,6 +48,12 @@ export interface RestoredBatch {
   readonly files: number;
   /** The releases the files came from that made way, now blocked. */
   readonly blocked: readonly string[];
+}
+
+export interface RestoredGroup {
+  readonly module: LibraryModule | null;
+  readonly restored: readonly RestoredBatch[];
+  readonly failed: readonly { readonly id: number; readonly title: string; readonly reason: string }[];
 }
 
 const BLOCKED_ON_RESTORE = "Blocked when the earlier file was put back";
@@ -361,4 +367,41 @@ export function restoreRecycled(
   }
   publish?.("media.restored", { itemId: restored.itemId, paths });
   return restored;
+}
+
+/**
+ * Puts back every recycled batch sharing `group`; one batch that cannot come back
+ * stays in the recycle folder and is reported while the remaining batches still restore.
+ */
+export function restoreRecycledGroup(
+  deps: RestoreDeps,
+  group: string,
+  record: (restored: RestoredBatch) => void,
+): RestoredGroup {
+  if (group === "") {
+    return { module: null, restored: [], failed: [] };
+  }
+  const rows = deps.db
+    .query<{ id: number; module: string; title: string }, [string]>(
+      "SELECT id, module, title FROM recycled WHERE batch_group = ? ORDER BY id ASC",
+    )
+    .all(group);
+  const firstModule = rows[0]?.module;
+  const module = firstModule !== undefined && isLibraryModule(firstModule) ? firstModule : null;
+  const restored: RestoredBatch[] = [];
+  const failed: { id: number; title: string; reason: string }[] = [];
+  for (const row of rows) {
+    try {
+      restored.push(restoreRecycled(deps, row.id, record));
+    } catch (error) {
+      deps.logger?.warn("recycled group item not put back", { id: row.id, group, error });
+      const known = error instanceof MoveRefusedError || error instanceof RecycleError;
+      failed.push({ id: row.id, title: row.title, reason: known ? error.message : "A file could not be moved." });
+    }
+  }
+  const [onlyFailed] = failed;
+  if (restored.length > 0 && failed.length === 1 && onlyFailed !== undefined) {
+    clearRecycledBatchGroup(deps.db, onlyFailed.id);
+  }
+  return { module, restored, failed };
 }
