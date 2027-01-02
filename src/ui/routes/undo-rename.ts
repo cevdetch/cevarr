@@ -23,7 +23,9 @@ export function undoRenameResponse(
   for (const title of titles) {
     try {
       undoRename(deps, title, () => {
-        recordUndone(deps.db, { what: "the renaming of the files of", title: title.title, itemId: title.itemId });
+        for (const itemId of [title.itemId, ...(title.siblings?.map((sibling) => sibling.itemId) ?? [])]) {
+          recordUndone(deps.db, { what: "the renaming of the files of", title: title.title, itemId });
+        }
       });
     } catch (error) {
       deps.logger.warn("rename not undone", { itemId: title.itemId, error });

@@ -125,6 +125,24 @@ describe("the list of books", () => {
     expect(redirected.response.headers.get("location")).toBe("/books?filter=missing&format=audiobook");
   });
 
+  test("escapes search queries once in visible and hidden query inputs", async () => {
+    const app = await boot();
+    addRootFolders(app);
+    await app.post("/books/add/manual", [
+      ["title", "Tom & Jerry &copy;"],
+      ["author", "Author"],
+      ["language", "en"],
+      ["format", "ebook"],
+    ]);
+
+    const { html } = await app.get(`/books?query=${encodeURIComponent("Tom & Jerry &copy;")}`);
+
+    expect(html).toContain('id="query"');
+    expect(html).toContain('value="Tom &amp; Jerry &amp;copy;"');
+    expect(html).toContain('<input type="hidden" name="query" value="Tom &amp; Jerry &amp;copy;"/>');
+    expect(html).not.toContain("&amp;amp;");
+  });
+
   test("leads to the authors, and an author's page lists the catalogue", async () => {
     const app = await boot();
     await addBook(app);

@@ -54,15 +54,16 @@ export function rootOf(roots: readonly string[], file: string): string | null {
   return holding.toSorted((a, b) => b.length - a.length)[0] ?? null;
 }
 
-/** Whether everything in the folder belongs to the item, as far as Cevarr knows. */
-export function ownFolders(db: Database, item: ItemRow): (folder: string) => boolean {
+/** Whether everything in the folder belongs to the item (or items), as far as Cevarr knows. */
+export function ownFolders(db: Database, item: ItemRow | readonly ItemRow[]): (folder: string) => boolean {
+  const ids = JSON.stringify("id" in item ? [item.id] : item.map(({ id }) => id));
   // "0" is the character after "/", so this is everything below the folder, by the index.
-  const others = db.query<{ found: number }, [number, string, string]>(
-    "SELECT 1 AS found FROM media_files WHERE item_id <> ? AND path > ? AND path < ? LIMIT 1",
+  const others = db.query<{ found: number }, [string, string, string]>(
+    "SELECT 1 AS found FROM media_files WHERE item_id NOT IN (SELECT value FROM json_each(?)) AND path > ? AND path < ? LIMIT 1",
   );
   const roots = rootsOf(db, LIBRARY_MODULES);
   return (folder) =>
-    others.get(item.id, `${folder}/`, `${folder}0`) === null &&
+    others.get(ids, `${folder}/`, `${folder}0`) === null &&
     !roots.some((root) => root === folder || isBelow(folder, root));
 }
 

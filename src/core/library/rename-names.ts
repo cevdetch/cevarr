@@ -5,12 +5,13 @@ import { albumTrackName } from "../import/album-name";
 import { ImportWaitsError } from "../import/audio/album";
 import { naturalOrder } from "../import/books/collect";
 import { bookFilePaths } from "../import/books/folder";
+import type { PlannedBookPath } from "../import/books/folder";
 import { createMediaFilesRepository } from "../import/repository";
 import type { MediaFileRow } from "../import/types";
 import { inOrder, namesQuality, videoName } from "../import/video-name";
 import type { HeldEpisodes } from "../import/video-name";
 import { LIBRARY_MODULES, libraryFor } from "../libraries";
-import type { LibraryModule } from "../libraries";
+import type { LibraryDefinition, LibraryModule } from "../libraries";
 import { createMusicRepository } from "../music/repository";
 import { rootOf, rootsOf } from "./move";
 import { createLibraryRepository } from "./repository";
@@ -122,7 +123,78 @@ function byNaturalOrder(left: MediaFileRow, right: MediaFileRow): number {
   return naturalOrder.compare(left.relativePath, right.relativePath) || (left.path < right.path ? -1 : 1);
 }
 
-function bookNamer(db: Database, item: ItemRow, rows: readonly MediaFileRow[]): FileNamer {
+interface BookRootInput {
+  readonly db: Database;
+  readonly books: ReturnType<typeof createBooksRepository>;
+  readonly item: ItemRow;
+  readonly root: string;
+  readonly extra?: readonly PlannedBookPath[];
+}
+
+function resolveBookNames(input: BookRootInput, extensions: readonly string[]): readonly string[] | string {
+  try {
+    return (
+      bookFilePaths(input.db, input.books, {
+        item: input.item,
+        root: input.root,
+        extensions,
+        extra: input.extra,
+      }) ?? NO_BOOK
+    );
+  } catch (error) {
+    if (!(error instanceof ImportWaitsError)) {
+      throw error;
+    }
+    return error.message;
+  }
+}
+
+function planEbookRoot(
+  input: BookRootInput,
+  ordered: readonly MediaFileRow[],
+  planned: Map<string, FileNameResult>,
+): void {
+  for (const row of ordered) {
+    const extension = path.extname(row.path).slice(1).toLowerCase();
+    const result = resolveBookNames(input, [extension]);
+    const name = typeof result === "string" ? undefined : result[0];
+    planned.set(row.path, name === undefined ? { reason: typeof result === "string" ? result : NO_BOOK } : { name });
+  }
+}
+
+function planAudiobookRoot(
+  input: BookRootInput,
+  ordered: readonly MediaFileRow[],
+  planned: Map<string, FileNameResult>,
+): void {
+  const extensions = ordered.map((row) => path.extname(row.path).slice(1).toLowerCase());
+  const result = resolveBookNames(input, extensions);
+  if (typeof result === "string") {
+    for (const row of ordered) {
+      planned.set(row.path, { reason: result });
+    }
+    return;
+  }
+  for (const [index, row] of ordered.entries()) {
+    const name = result[index];
+    planned.set(row.path, name === undefined ? { reason: NO_BOOK } : { name });
+  }
+}
+
+function bookNamer(
+  db: Database,
+  {
+    item,
+    media,
+    rows,
+    extra,
+  }: {
+    readonly item: ItemRow;
+    readonly media: LibraryDefinition["media"];
+    readonly rows: readonly MediaFileRow[];
+    readonly extra?: readonly PlannedBookPath[];
+  },
+): FileNamer {
   const books = createBooksRepository(db);
   const roots = rootsOf(db, LIBRARY_MODULES);
   const groups = Map.groupBy(rows, (row) => rootOf(roots, row.path));
@@ -132,38 +204,27 @@ function bookNamer(db: Database, item: ItemRow, rows: readonly MediaFileRow[]): 
       continue;
     }
     const ordered = group.toSorted(byNaturalOrder);
-    const extensions = ordered.map((row) => path.extname(row.path).slice(1).toLowerCase());
-    let names: readonly string[] | null;
-    try {
-      names = bookFilePaths(db, books, { item, root, extensions });
-    } catch (error) {
-      if (!(error instanceof ImportWaitsError)) {
-        throw error;
-      }
-      for (const row of ordered) {
-        planned.set(row.path, { reason: error.message });
-      }
-      continue;
-    }
-    if (names === null) {
-      for (const row of ordered) {
-        planned.set(row.path, { reason: NO_BOOK });
-      }
-      continue;
-    }
-    for (const [index, row] of ordered.entries()) {
-      const name = names[index];
-      planned.set(row.path, name === undefined ? { reason: NO_BOOK } : { name });
+    const rootInput: BookRootInput = { db, books, item, root, extra };
+    if (media === "text") {
+      planEbookRoot(rootInput, ordered, planned);
+    } else {
+      planAudiobookRoot(rootInput, ordered, planned);
     }
   }
   return (file) => planned.get(file.path) ?? { reason: NO_BOOK };
 }
 
 /** Finds the name each listed file of a title would get, below its root folder. */
-export function renameNamer(db: Database, input: NamerInput, rows: readonly MediaFileRow[]): FileNamer {
+export function renameNamer(
+  db: Database,
+  input: NamerInput,
+  { rows, extra }: { readonly rows: readonly MediaFileRow[]; readonly extra?: readonly PlannedBookPath[] },
+): FileNamer {
   const { media } = libraryFor(input.module);
   if (media === "audio") {
     return musicNamer(db, input.item);
   }
-  return media === "text" || media === "speech" ? bookNamer(db, input.item, rows) : videoNamer(db, input);
+  return media === "text" || media === "speech"
+    ? bookNamer(db, { item: input.item, media, rows, extra })
+    : videoNamer(db, input);
 }

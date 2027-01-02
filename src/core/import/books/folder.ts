@@ -29,21 +29,37 @@ interface Others {
   readonly nested: boolean;
 }
 
+/** A book file already planned for another item in the same batch. */
+export interface PlannedBookPath {
+  readonly itemId: number;
+  readonly path: string;
+}
+
 function othersAround(
   db: Readonly<Database>,
   itemId: number,
-  { folder, root }: { readonly folder: string; readonly root: string },
+  {
+    folder,
+    root,
+    extra = [],
+  }: { readonly folder: string; readonly root: string; readonly extra?: readonly PlannedBookPath[] },
 ): Others {
   // Everything under the author's folder; "0" is the character after "/".
   const top = path.join(root, path.relative(root, folder).split(path.sep)[0] ?? "");
+  const start = `${top}/`;
+  const end = `${top}0`;
   const own = itemsOfBook(db, itemId);
-  const folders = db
+  const stored = db
     .query<{ id: number; path: string }, [string, string]>(
       "SELECT item_id AS id, path FROM media_files WHERE path >= ? AND path < ?",
     )
-    .all(`${top}/`, `${top}0`)
+    .all(start, end)
     .filter((row) => !own.has(row.id))
     .map((row) => path.dirname(row.path));
+  const planned = extra
+    .filter((row) => !own.has(row.itemId) && row.path >= start && row.path < end)
+    .map((row) => path.dirname(row.path));
+  const folders = [...stored, ...planned];
   return {
     here: folders.includes(folder),
     nested: folders.some((other) => other.startsWith(`${folder}/`) || folder.startsWith(`${other}/`)),
@@ -55,17 +71,18 @@ export interface FolderWanted {
   readonly root: string;
   readonly title: string;
   readonly year: number | null;
+  readonly extra?: readonly PlannedBookPath[];
 }
 
 /** The paths from the root for the book's files: the usual ones, or in a folder apart. */
 function placedApart(
   db: Readonly<Database>,
   paths: readonly string[],
-  { itemId, root, title, year }: FolderWanted,
+  { itemId, root, title, year, extra }: FolderWanted,
 ): readonly string[] {
   const folderOf = (names: readonly string[]): string => path.dirname(path.join(path.resolve(root), names[0] ?? ""));
   const around = (names: readonly string[]): Others =>
-    othersAround(db, itemId, { folder: folderOf(names), root: path.resolve(root) });
+    othersAround(db, itemId, { folder: folderOf(names), root: path.resolve(root), extra });
   const usual = around(paths);
   if (!usual.here && !usual.nested) {
     return paths;
@@ -91,7 +108,17 @@ function placedApart(
 export function bookFilePaths(
   db: Readonly<Database>,
   books: Readonly<BooksRepository>,
-  { item, root, extensions }: { readonly item: ItemRow; readonly root: string; readonly extensions: readonly string[] },
+  {
+    item,
+    root,
+    extensions,
+    extra,
+  }: {
+    readonly item: ItemRow;
+    readonly root: string;
+    readonly extensions: readonly string[];
+    readonly extra?: readonly PlannedBookPath[];
+  },
 ): readonly string[] | null {
   const format = books.findFormat(item.id);
   const book = format === null ? null : books.findBook(format.bookId);
@@ -105,6 +132,7 @@ export function bookFilePaths(
     root,
     title: item.title,
     year: book.firstPublished ?? item.year,
+    extra,
   });
 }
 

@@ -11,9 +11,13 @@ export function monitorAgain(library: LibraryRepository, itemId: number, { rootF
     library.updateItemRootFolder(itemId, rootFolderId);
   }
   const seasons = library.findSeasonsBySeries(itemId);
-  // A choice of seasons stands; without any, monitoring the series would bring nothing.
-  if (seasons.every(({ monitored: seasonMonitored }) => !seasonMonitored)) {
-    const episodesBySeason = Map.groupBy(library.findEpisodesBySeries(itemId), ({ seasonId }) => seasonId);
+  const episodes = library.findEpisodesBySeries(itemId);
+  // A choice of seasons or episodes stands; without any, monitoring the series would bring nothing.
+  if (
+    seasons.every(({ monitored: seasonMonitored }) => !seasonMonitored) &&
+    episodes.every(({ monitored: episodeMonitored }) => !episodeMonitored)
+  ) {
+    const episodesBySeason = Map.groupBy(episodes, ({ seasonId }) => seasonId);
     for (const { id } of seasons.filter(({ seasonNumber }) => seasonNumber !== 0)) {
       library.updateSeasonMonitor(id, true);
       for (const episode of episodesBySeason.get(id) ?? []) {

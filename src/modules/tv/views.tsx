@@ -422,11 +422,6 @@ function unplacedNotice(seriesHref: string, files: readonly UnplacedFile[], name
   );
 }
 
-/** Why a monitored episode is still not monitored. */
-function unwatchedReason(): string {
-  return "Series is not monitored";
-}
-
 function monitorForm(options: {
   readonly action: string;
   readonly monitored: boolean;
@@ -556,7 +551,7 @@ function episodeRow(series: ListedSeries, season: SeasonDetail, episode: Episode
       <td class="episodes__state">
         {own === undefined ? undefined : <span class="table__sub">{own}</span>}
         {episode.state === "downloading" ? <a href="/queue">{state}</a> : state}
-        {explained ? <span class="table__sub">{unwatchedReason()}</span> : undefined}
+        {explained ? <span class="table__sub">Series is not monitored</span> : undefined}
         {episode.versions.map(({ id, name, state: standing }) =>
           asString(
             <span class="table__sub">

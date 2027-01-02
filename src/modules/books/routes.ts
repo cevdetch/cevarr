@@ -214,8 +214,10 @@ function renameSelectionRoutes(deps: BookRoutesDeps): AnyElysia {
       if (items.length === 0) {
         return redirectWithFlash(booksBackHref(fields, bookIds), NOTHING_SELECTED);
       }
-      const subject = bookRenameSubject(items, fields, bookIds);
-      return showRenamePlans(context, subject, { all: renamePlansFor(context, items) });
+      const plans = renamePlansFor(context, items);
+      const movingItems = plans.filter(({ parts }) => parts.length > 0).flatMap((plan) => plan.items);
+      const subject = bookRenameSubject(movingItems.length > 0 ? movingItems : items, fields, bookIds);
+      return showRenamePlans(context, subject, { all: plans });
     })
     .post("/books/rename-selected/confirm", async ({ request }): Promise<Response> => {
       const form = await request.formData();

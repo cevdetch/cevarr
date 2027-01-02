@@ -158,8 +158,9 @@ describe("approving", () => {
     setNumber(app, id, "11");
     app.library.updateItemRootFolder(id, other.id);
     const seasonId = app.addSeason(id, 1);
-    app.addEpisode({ seriesId: id, seasonId, number: 1 });
+    const episodeId = app.addEpisode({ seriesId: id, seasonId, number: 1 });
     app.library.updateSeasonMonitor(seasonId, false);
+    app.library.updateEpisodeMonitor(episodeId, false);
     await sam.ask("tv", "11");
 
     expect(await list()).toContain("not monitored");
@@ -172,6 +173,28 @@ describe("approving", () => {
     });
     expect(app.library.findSeasonsBySeries(id).map(({ monitored }) => monitored)).toEqual([true]);
     expect(app.library.findEpisodesBySeries(id).map(({ monitored }) => monitored)).toEqual([true]);
+  });
+
+  test("preserves individual monitored episodes when approving a request for an unmonitored series", async () => {
+    const { app, sam, approve } = await boot();
+    const id = app.addSeries("Alien Show", false);
+    setNumber(app, id, "11");
+    const seasonId = app.addSeason(id, 1);
+    const ep1 = app.addEpisode({ seriesId: id, seasonId, number: 1 });
+    const ep2 = app.addEpisode({ seriesId: id, seasonId, number: 2 });
+    app.library.updateSeasonMonitor(seasonId, false);
+    app.library.updateEpisodeMonitor(ep1, true);
+    app.library.updateEpisodeMonitor(ep2, false);
+    await sam.ask("tv", "11");
+
+    await approve();
+
+    expect(itemOf(app, { provider: "tmdb", providerId: "11", type: "series" }).monitor).toBe(true);
+    expect(app.library.findSeasonsBySeries(id).map(({ monitored }) => monitored)).toEqual([false]);
+    expect(app.library.findEpisodesBySeries(id).map(({ id: episodeId, monitored }) => [episodeId, monitored])).toEqual([
+      [ep1, true],
+      [ep2, false],
+    ]);
   });
 
   test("allows movie and series requests with the same TMDB number without duplicating a series", async () => {
