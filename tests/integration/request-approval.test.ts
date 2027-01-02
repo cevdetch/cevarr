@@ -137,17 +137,24 @@ describe("approving", () => {
     expect(itemOf(app, { provider: "tmdb", providerId: "11", type: "movie" }).rootFolderId).toBe(own?.id ?? 0);
   });
 
-  test("adds a series with its seasons, without the specials", async () => {
+  test("adds a series with its seasons, leaving specials unmonitored", async () => {
     const { app, sam, approve } = await boot();
     await sam.ask("tv", "11");
     expect(await approve()).toContain("Alien Show is approved.");
-    const seasons = app.library.findSeasonsBySeries(
-      itemOf(app, { provider: "tmdb", providerId: "11", type: "series" }).id,
-    );
+    const seriesId = itemOf(app, { provider: "tmdb", providerId: "11", type: "series" }).id;
+    const seasons = app.library.findSeasonsBySeries(seriesId);
     expect(seasons.map(({ seasonNumber, monitored }) => [seasonNumber, monitored])).toEqual([
+      [0, false],
       [1, true],
       [2, true],
     ]);
+    const specialsSeason = seasons.find(({ seasonNumber }) => seasonNumber === 0);
+    expect(
+      app.library
+        .findEpisodesBySeries(seriesId)
+        .filter(({ seasonId }) => seasonId === specialsSeason?.id)
+        .map(({ monitored }) => monitored),
+    ).toEqual([false]);
     expect(await sam.read("/requests")).toContain("being looked for");
   });
 

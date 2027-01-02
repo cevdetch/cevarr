@@ -66,6 +66,13 @@ export function fitsPart(series: Series, title: string, part: ItemPart): boolean
   if (named === null) {
     return null;
   }
+  if (named.season === 0) {
+    // TMDB and TheTVDB number specials differently, so an S00Exx release fits a
+    // manual search for Specials or a special episode, never a regular one.
+    return part.field === "season"
+      ? series.seasonNumbers.get(part.id) === 0
+      : asked.some((episode) => series.seasonNumbers.get(episode.seasonId) === 0);
+  }
   if (named.episodes.length === 0) {
     return episodesHeld(series, named).some((episode) => isAsked(episode));
   }

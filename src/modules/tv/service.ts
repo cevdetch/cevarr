@@ -3,7 +3,8 @@ import type { TvDeps } from "../../core/modules";
 import { absoluteNumbers, coordinateKey, matchTvdbEpisodes } from "../../core/metadata/mapping";
 import { episodeIdFor } from "../../core/releases/numbered-episodes";
 import type { TvdbEpisode } from "../../core/metadata/tvdb";
-import type { EpisodeDetails, ItemTitle } from "../../core/metadata/types";
+import { TmdbError } from "../../core/metadata/types";
+import type { EpisodeDetails, ItemTitle, MetadataProvider } from "../../core/metadata/types";
 import { createWanted, loadSeries } from "../../core/releases/wanted";
 import type { ItemRow } from "../../core/library/repository";
 import { createMediaFilesRepository } from "../../core/import/repository";
@@ -71,6 +72,45 @@ export interface SeasonMonitorChange {
   readonly previousEpisodes: ReadonlyMap<number, boolean>;
 }
 
+export interface BuiltSeriesSeasons {
+  readonly tvdbId: number | null;
+  readonly seasons: {
+    readonly seasonNumber: number;
+    readonly title: string;
+    readonly overview: string;
+    readonly posterPath: string;
+    readonly monitored: boolean;
+    readonly episodes: readonly {
+      readonly episodeNumber: number;
+      readonly absoluteNumber: number | null;
+      readonly title: string;
+      readonly airDate: string | null;
+      readonly runtime?: number | null;
+      readonly overview: string;
+      readonly stillPath: string;
+      readonly monitored: boolean;
+      readonly tvdbSeasonNumber?: number | null;
+      readonly tvdbEpisodeNumber?: number | null;
+      readonly tvdbEpisodeId?: number | null;
+    }[];
+  }[];
+}
+
+async function fetchSeasonEpisodes(
+  metadata: MetadataProvider,
+  providerId: string,
+  seasonNumber: number,
+): Promise<EpisodeDetails[]> {
+  try {
+    return await metadata.getSeasonEpisodes(providerId, seasonNumber);
+  } catch (error) {
+    if (seasonNumber === 0 && error instanceof TmdbError && error.status === 404) {
+      return [];
+    }
+    throw error;
+  }
+}
+
 export interface TvService {
   readonly moduleId: LibraryModule;
   /** `today` is the day, YYYY-MM-DD, that air dates are read against. */
@@ -133,35 +173,14 @@ export interface TvService {
   }) => Promise<void>;
   /**
    * Assemble TMDB seasons + episodes for a series with the TVDB numbering
-   * overlay applied. Used by the add flow and by metadata refresh. A season
-   * is monitored unless `seasonMonitored` says otherwise for its number.
+   * overlay applied. Used by the add flow and by metadata refresh. Regular
+   * seasons start monitored and season 0 (specials) starts unmonitored unless
+   * `seasonMonitored` says otherwise for a season number.
    */
   readonly buildSeriesSeasons: (
     providerId: string,
     seasonMonitored?: ReadonlyMap<number, boolean>,
-  ) => Promise<{
-    readonly tvdbId: number | null;
-    readonly seasons: {
-      readonly seasonNumber: number;
-      readonly title: string;
-      readonly overview: string;
-      readonly posterPath: string;
-      readonly monitored: boolean;
-      readonly episodes: readonly {
-        readonly episodeNumber: number;
-        readonly absoluteNumber: number | null;
-        readonly title: string;
-        readonly airDate: string | null;
-        readonly runtime?: number | null;
-        readonly overview: string;
-        readonly stillPath: string;
-        readonly monitored: boolean;
-        readonly tvdbSeasonNumber?: number | null;
-        readonly tvdbEpisodeNumber?: number | null;
-        readonly tvdbEpisodeId?: number | null;
-      }[];
-    }[];
-  }>;
+  ) => Promise<BuiltSeriesSeasons>;
 }
 
 /** The series of one library. */
@@ -199,47 +218,21 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
   /**
    * Build the season/episode inputs for a series from TMDB, applying the
    * TVDB numbering overlay when a TVDB client is configured and TMDB knows
-   * the series' TVDB id. Season 0 (specials) is skipped, as before.
-   * Each episode starts with the monitoring choice of its season.
-   * `earlierNumbers` are absolute numbers TheTVDB gave before, by
-   * "season:episode"; they stand while it does not answer.
+   * the series' TVDB id. Season 0 (specials) is included and starts unmonitored
+   * unless `seasonMonitored` says otherwise. Each episode starts with the
+   * monitoring choice of its season. `earlierNumbers` are absolute numbers
+   * TheTVDB gave before, by "season:episode"; they stand while it does not answer.
    */
   async function buildSeriesSeasons(
     providerId: string,
     seasonMonitored: ReadonlyMap<number, boolean> = new Map(),
     earlierNumbers: ReadonlyMap<string, number> = new Map(),
-  ): Promise<{
-    readonly tvdbId: number | null;
-    readonly seasons: {
-      readonly seasonNumber: number;
-      readonly title: string;
-      readonly overview: string;
-      readonly posterPath: string;
-      readonly monitored: boolean;
-      readonly episodes: readonly {
-        readonly episodeNumber: number;
-        readonly absoluteNumber: number | null;
-        readonly title: string;
-        readonly airDate: string | null;
-        readonly runtime?: number | null;
-        readonly overview: string;
-        readonly stillPath: string;
-        readonly monitored: boolean;
-        readonly tvdbSeasonNumber?: number | null;
-        readonly tvdbEpisodeNumber?: number | null;
-        readonly tvdbEpisodeId?: number | null;
-      }[];
-    }[];
-  }> {
+  ): Promise<BuiltSeriesSeasons> {
     const details = await metadata.getSeries(providerId);
-    const activeSeasons = details.seasons.filter((season) => season.seasonNumber !== 0);
-
-    // eslint-disable-next-line typescript/promise-function-async -- forwards to an async provider call
-    const fetchSeason = (seasonNumber: number): Promise<EpisodeDetails[]> =>
-      metadata.getSeasonEpisodes(providerId, seasonNumber);
+    const activeSeasons = details.seasons;
     const episodesBySeason = await Promise.all(
       // eslint-disable-next-line typescript/promise-function-async -- forwards to an async provider call
-      activeSeasons.map((season) => fetchSeason(season.seasonNumber)),
+      activeSeasons.map((season) => fetchSeasonEpisodes(metadata, providerId, season.seasonNumber)),
     );
 
     const { tvdbId, mapping: tvdbMapping } = await tvdbOverlay(providerId, episodesBySeason.flat());
@@ -253,10 +246,11 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
 
     const seasons = activeSeasons.map((season, index) => {
       const episodeDetails = episodesBySeason[index] ?? [];
-      const isMonitored = seasonMonitored.get(season.seasonNumber) ?? true;
+      const isMonitored = seasonMonitored.get(season.seasonNumber) ?? season.seasonNumber !== 0;
+      const title = season.seasonNumber === 0 && season.title === "" ? "Specials" : season.title;
       return {
         seasonNumber: season.seasonNumber,
-        title: season.title,
+        title,
         overview: season.overview,
         posterPath: season.posterPath ?? "",
         monitored: isMonitored,
@@ -546,35 +540,54 @@ export function createTvService(context: TvDeps, module: LibraryModule = "tv"): 
     }
 
     const details = await metadata.getSeries(item.providerId);
-    library.upsertItem({
-      module: item.module,
-      type: item.type,
-      title: details.name,
-      sortTitle: details.name,
-      year: details.firstAirDate === null ? null : new Date(details.firstAirDate).getUTCFullYear(),
-      overview: details.overview,
-      posterPath: details.posterPath ?? "",
-      provider: item.provider,
-      providerId: item.providerId,
-      monitor: item.monitor,
-      rootFolderId: item.rootFolderId,
-      folderPath: item.folderPath,
-      originalLanguage: details.originalLanguage,
-      titles: details.titles,
-    });
-
     // Seasons + episodes (with the TVDB overlay when configured) come from
-    // the shared builder so add and refresh store the same shape.
+    // the shared builder so add and refresh store the same shape. Read current
+    // monitoring inside the transaction after awaiting so clicks during the
+    // refresh are never overwritten by stale pre-await values.
     const { tvdbId, seasons } = await buildSeriesSeasons(item.providerId, undefined, storedTvdbNumbers(itemId));
 
-    library.upsertSeries(itemId, {
-      itemId,
-      network: "",
-      firstAirDate: details.firstAirDate,
-      status: "",
-      tvdbId,
-      seasons,
-    });
+    db.transaction(() => {
+      const live = findSeries(itemId);
+      if (live === null) {
+        return;
+      }
+      const storedSeasons = new Map(
+        library.findSeasonsBySeries(itemId).map((season) => [season.seasonNumber, season.monitored]),
+      );
+      const syncedSeasons = [];
+      for (const season of seasons) {
+        const monitored = storedSeasons.get(season.seasonNumber) ?? season.monitored;
+        const episodes = [];
+        for (const episode of season.episodes) {
+          episodes.push({ ...episode, monitored });
+        }
+        syncedSeasons.push({ ...season, monitored, episodes });
+      }
+      library.upsertItem({
+        module: live.module,
+        type: live.type,
+        title: details.name,
+        sortTitle: details.name,
+        year: details.firstAirDate === null ? null : new Date(details.firstAirDate).getUTCFullYear(),
+        overview: details.overview,
+        posterPath: details.posterPath ?? "",
+        provider: live.provider,
+        providerId: live.providerId,
+        monitor: live.monitor,
+        rootFolderId: live.rootFolderId,
+        folderPath: live.folderPath,
+        originalLanguage: details.originalLanguage,
+        titles: details.titles,
+      });
+      library.upsertSeries(itemId, {
+        itemId,
+        network: "",
+        firstAirDate: details.firstAirDate,
+        status: "",
+        tvdbId,
+        seasons: syncedSeasons,
+      });
+    })();
   }
 
   async function grabSeries(options: {

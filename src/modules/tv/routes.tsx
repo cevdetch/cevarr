@@ -23,11 +23,29 @@ import { versionLines } from "../../ui/versions-card";
 import { Elysia } from "elysia";
 import type { AnyElysia } from "elysia";
 import { seriesSearchScope } from "./search-scope";
+import type { SeasonDetails } from "../../core/metadata/types";
 import { createTvService } from "./service";
 import { linkRoutes } from "./link-routes";
 import { listRoute } from "./list-route";
 import { moveRoutes, moveTargets } from "./move-routes";
 import { addErrorPage, seasonMonitoredField, seriesAddPage, seriesConfigurePage, seriesDetailPage } from "./views";
+import type { SeriesConfigurePageOptions } from "./views";
+
+function configureSeasons(
+  seasons: readonly SeasonDetails[],
+  isMonitored: (seasonNumber: number) => boolean,
+): SeriesConfigurePageOptions["seasons"] {
+  return [
+    ...seasons.filter((season) => season.seasonNumber !== 0),
+    ...seasons.filter((season) => season.seasonNumber === 0),
+  ].map((season) => ({
+    seasonNumber: season.seasonNumber,
+    title: season.seasonNumber === 0 && season.title === "" ? "Specials" : season.title,
+    overview: season.overview,
+    posterPath: season.posterPath ?? "",
+    monitored: isMonitored(season.seasonNumber),
+  }));
+}
 
 /** Back to the series with the season open, at the row that changed. */
 function backTo(target: {
@@ -228,13 +246,7 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
         providerId,
         title: series.name,
         firstAirDate: series.firstAirDate,
-        seasons: series.seasons.map((season) => ({
-          seasonNumber: season.seasonNumber,
-          title: season.title,
-          overview: season.overview,
-          posterPath: season.posterPath ?? "",
-          monitored: true,
-        })),
+        seasons: configureSeasons(series.seasons, (seasonNumber) => seasonNumber !== 0),
         rootFolders: rootFolders.map((folder) => ({
           id: folder.id,
           path: folder.path,
@@ -291,13 +303,7 @@ export function tvRoutes(context: TvDeps, module: LibraryModule = "tv"): AnyElys
           providerId,
           title: series.name,
           firstAirDate: series.firstAirDate,
-          seasons: series.seasons.map((season) => ({
-            seasonNumber: season.seasonNumber,
-            title: season.title,
-            overview: season.overview,
-            posterPath: season.posterPath ?? "",
-            monitored: form.has(seasonMonitoredField(season.seasonNumber)),
-          })),
+          seasons: configureSeasons(series.seasons, (seasonNumber) => form.has(seasonMonitoredField(seasonNumber))),
           rootFolders: rootFolders.map((folder) => ({
             id: folder.id,
             path: folder.path,
