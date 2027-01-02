@@ -10,7 +10,7 @@ import { isLibraryModule, libraryFor } from "../libraries";
 import type { LibraryDefinition, LibraryModule } from "../libraries";
 import type { PublishEvent } from "../modules";
 import { storeMoves } from "./move";
-import { assertRenames, isThere, MoveRefusedError, removeEmptyFolders, renameAll } from "./move-files";
+import { assertRenames, isThere, MoveRefusedError, removeEmptyFolders, renameBatches } from "./move-files";
 import type { MovedFile } from "./move-files";
 import {
   assertNoImport,
@@ -36,15 +36,10 @@ interface KeptFile {
 
 export interface RenamePlan {
   readonly item: ItemRow;
-  /** All items planned together in this group; defaults to `[item]` when omitted. */
-  readonly items?: readonly ItemRow[];
+  /** All items planned together in this group (both formats when a book's formats move together). */
+  readonly items: readonly ItemRow[];
   readonly parts: readonly RenamePart[];
   readonly kept: readonly KeptFile[];
-}
-
-/** The items covered by a rename plan (both formats when a book's formats move together). */
-export function planItems(plan: RenamePlan): readonly ItemRow[] {
-  return plan.items ?? [plan.item];
 }
 
 /** A renamed file. */
@@ -338,10 +333,14 @@ export function planRenames(
   const mediaFiles = createMediaFilesRepository(db);
   return groups.map((group) => {
     const plan = planGroup(db, { group, template, imported, extraBookPaths });
+    const bookItemIds = new Set(group.filter(({ module }) => isBookModule(module)).map(({ id }) => id));
+    if (bookItemIds.size === 0) {
+      return plan;
+    }
     for (const { files } of plan.parts) {
       for (const { from, to } of files) {
         const row = mediaFiles.findMediaFileByPath(from);
-        if (row !== null && group.some((item) => item.id === row.itemId && isBookModule(item.module))) {
+        if (row !== null && bookItemIds.has(row.itemId)) {
           extraBookPaths.push({ itemId: row.itemId, path: to });
         }
       }
@@ -370,10 +369,10 @@ export function planRename(
 export function renameTitle({ db, publish }: RenameDeps, plan: RenamePlan): RenamedTitle {
   const { item, parts } = plan;
   const mediaFiles = createMediaFilesRepository(db);
-  const done: RenamedTitle["parts"][number][] = [];
-  for (const { root, files, folders } of parts) {
-    const countsByItem = new Map<number, number>();
-    const renamed = files.map((file) => {
+  const countsByItem = new Map<number, number>();
+  const done = parts.map(({ root, files }) => ({
+    root,
+    files: files.map((file) => {
       const row = mediaFiles.findMediaFileByPath(file.from);
       if (row !== null) {
         countsByItem.set(row.itemId, (countsByItem.get(row.itemId) ?? 0) + 1);
@@ -382,26 +381,32 @@ export function renameTitle({ db, publish }: RenameDeps, plan: RenamePlan): Rena
         ...file,
         importedAt: row?.importedAt ?? null,
       };
-    });
-    const record = db.transaction(() => {
+    }),
+  }));
+  const record = db.transaction(() => {
+    for (const { files } of parts) {
       storeMoves(db, files);
-      const downloads = createDownloadRepository(db);
-      const entries = countsByItem.size === 0 ? [[item.id, 0] as const] : [...countsByItem];
-      for (const [itemId, listedCount] of entries) {
-        downloads.createHistory({
-          itemId,
-          episodeId: null,
-          eventType: "renamed",
-          data: { files: listedCount },
-        });
-      }
-    });
-    renameAll(files, { root, record });
+    }
+    const downloads = createDownloadRepository(db);
+    const entries = countsByItem.size === 0 ? [[item.id, 0] as const] : [...countsByItem];
+    for (const [itemId, listedCount] of entries) {
+      downloads.createHistory({
+        itemId,
+        episodeId: null,
+        eventType: "renamed",
+        data: { files: listedCount },
+      });
+    }
+  });
+  renameBatches(
+    parts.map(({ root, files }) => ({ root, files })),
+    { record },
+  );
+  for (const { root, files, folders } of parts) {
     removeEmptyFolders(folders, root);
     publish?.("media.moved", { itemId: item.id, files });
-    done.push({ root, files: renamed });
   }
-  const siblings = planItems(plan)
+  const siblings = plan.items
     .slice(1)
     .map((sibling) => ({ itemId: sibling.id, module: sibling.module, providerId: sibling.providerId }));
   return {
@@ -455,14 +460,14 @@ export function undoRename({ db, publish }: RenameDeps, title: RenamedTitle, rec
     assertRenames(files, root);
     assertNoImport(files);
   }
-  for (const [index, { root, files }] of parts.entries()) {
-    const store = db.transaction(() => {
+  const store = db.transaction(() => {
+    for (const { files } of parts) {
       storeMoves(db, files);
-      if (index === 0) {
-        record();
-      }
-    });
-    renameAll(files, { root, record: store });
+    }
+    record();
+  });
+  renameBatches(parts, { record: store });
+  for (const { root, files } of parts) {
     removeEmptyFolders(
       files.map(({ from }) => path.dirname(from)),
       root,

@@ -117,7 +117,12 @@ export function assertRenames(files: readonly MovedFile[], root: string): void {
   if (target?.isDirectory() !== true) {
     throw new MoveRefusedError(`The folder ${root} does not exist.`);
   }
+  const seen = new Set<string>();
   for (const { from, to } of files) {
+    if (seen.has(to)) {
+      throw new MoveRefusedError(`Two files of this title would both become ${path.basename(to)}.`);
+    }
+    seen.add(to);
     if (lstatSync(from).dev !== target.dev) {
       throw new MoveRefusedError(OTHER_FILESYSTEM);
     }
@@ -143,14 +148,56 @@ export function removeEmptyFolders(folders: Iterable<string>, root: string): voi
   }
 }
 
-function putBack(done: readonly MovedFile[], root: string): void {
-  for (const { from, to } of done.toReversed()) {
-    renameSync(to, from);
+export interface RenameBatch {
+  readonly root: string;
+  readonly files: readonly MovedFile[];
+}
+
+function putBackBatches(done: readonly { readonly root: string; readonly file: MovedFile }[]): void {
+  for (const { file } of done.toReversed()) {
+    renameSync(file.to, file.from);
   }
-  removeEmptyFolders(
-    done.map(({ to }) => path.dirname(to)),
-    root,
-  );
+  for (const [root, items] of Map.groupBy(done, ({ root: batchRoot }) => batchRoot)) {
+    removeEmptyFolders(
+      items.map(({ file }) => path.dirname(file.to)),
+      root,
+    );
+  }
+}
+
+/** Renames every batch's files and then runs `record`; if any of it fails, all files are back in their place. */
+export function renameBatches(
+  batches: readonly RenameBatch[],
+  options: {
+    readonly record: () => void;
+    readonly rename?: (from: string, to: string) => void;
+  },
+): void {
+  const { record, rename = renameSync } = options;
+  const done: { readonly root: string; readonly file: MovedFile }[] = [];
+  let createdTarget: { readonly folder: string; readonly root: string } | null = null;
+  try {
+    for (const { root, files } of batches) {
+      for (const file of files) {
+        createdTarget = { folder: path.dirname(file.to), root };
+        mkdirSync(createdTarget.folder, { recursive: true });
+        rename(file.from, file.to);
+        done.push({ root, file });
+        createdTarget = null;
+      }
+    }
+    record();
+  } catch (error) {
+    putBackBatches(done);
+    if (createdTarget !== null) {
+      removeEmptyFolders([createdTarget.folder], createdTarget.root);
+    }
+    // Two mounts of one filesystem look the same until a file is renamed.
+    if (error instanceof Error && "code" in error && error.code === "EXDEV") {
+      throw new MoveRefusedError(OTHER_FILESYSTEM, { cause: error });
+    }
+    throw error;
+  }
 }
 
 /** Renames every file and then runs `record`; if any of it fails, all files are back in their place. */
@@ -162,25 +209,6 @@ export function renameAll(
     readonly rename?: (from: string, to: string) => void;
   },
 ): void {
-  const { root, record, rename = renameSync } = options;
-  const done: MovedFile[] = [];
-  try {
-    for (const file of files) {
-      mkdirSync(path.dirname(file.to), { recursive: true });
-      rename(file.from, file.to);
-      done.push(file);
-    }
-    record();
-  } catch (error) {
-    putBack(done, root);
-    // Two mounts of one filesystem look the same until a file is renamed.
-    if (error instanceof Error && "code" in error && error.code === "EXDEV") {
-      removeEmptyFolders(
-        files.map(({ to }) => path.dirname(to)),
-        root,
-      );
-      throw new MoveRefusedError(OTHER_FILESYSTEM, { cause: error });
-    }
-    throw error;
-  }
+  const { root, record, rename } = options;
+  renameBatches([{ root, files }], { record, ...(rename === undefined ? {} : { rename }) });
 }

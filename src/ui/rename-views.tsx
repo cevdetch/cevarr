@@ -2,7 +2,6 @@ import path from "node:path";
 import { isLibraryModule, libraryFor } from "../core/libraries";
 import type { LibraryModule } from "../core/libraries";
 import type { MovedFile } from "../core/library/move-files";
-import { planItems } from "../core/library/rename";
 import type { RenamePlan } from "../core/library/rename";
 import { itemCount } from "./bulk-views";
 import { asString, countOf, escapeHtml, UNDO_NOTE } from "./html";
@@ -92,7 +91,7 @@ function keptFiles(plans: readonly RenamePlan[]): string {
 function folderWarning(plans: readonly RenamePlan[]): string | null {
   const kinds = new Set(
     plans.flatMap((plan) =>
-      planItems(plan).flatMap(({ module }) => (isLibraryModule(module) ? [libraryFor(module).media] : [])),
+      plan.items.flatMap(({ module }) => (isLibraryModule(module) ? [libraryFor(module).media] : [])),
     ),
   );
   if (kinds.has("audio")) {
@@ -134,7 +133,7 @@ function confirmForm(options: RenamePage, count: string): string {
         <input
           type="hidden"
           name="items"
-          value={plans.flatMap((plan) => planItems(plan).map(({ id }) => String(id))).join(",")}
+          value={plans.flatMap((plan) => plan.items.map(({ id }) => String(id))).join(",")}
         />
       ) : undefined}
       {options.listFields.map(([name, value]) =>

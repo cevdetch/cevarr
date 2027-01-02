@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createAlbumImporter } from "../../src/core/import/audio/album";
+import { assertRenames } from "../../src/core/library/move-files";
 import { planRename, renameTitle } from "../../src/core/library/rename";
 import { changedFolders } from "../../src/core/media-servers/paths";
 import { createMusicRepository } from "../../src/core/music/repository";
@@ -1289,6 +1290,95 @@ describe("books (ebooks and audiobooks)", () => {
     expect(dupPage.html).toContain("would get the same name");
     expect(dupPage.html).toContain("There is nothing to rename.");
     expect(app.listed(dupId)).toEqual(["dup/a.epub", "dup/b.epub"]);
+
+    // Stem-matched companions beside different ebook formats would collide on the same target name.
+    const companionClash = app.addBook({ title: "Companions", author: "Author", year: 1991, formats: ["ebook"] });
+    const clashId = companionClash.items.ebook ?? 0;
+    app.bookFile(clashId, "clash/a.epub");
+    app.put("ebooks", "clash/a.opf", "opf-a");
+    app.bookFile(clashId, "clash/b.pdf");
+    app.put("ebooks", "clash/b.opf", "opf-b");
+
+    const clashPage = await app.get(`/ebooks/${String(clashId)}/rename`);
+    expect(clashPage.html).toContain("both become Companions.opf.");
+    expect(clashPage.html).toContain("There is nothing to rename.");
+    expect(app.listed(clashId)).toEqual(["clash/a.epub", "clash/b.pdf"]);
+    const ebooksRoot = app.root("ebooks");
+    expect(readFileSync(path.join(ebooksRoot, "clash/a.opf"), "utf8")).toBe("opf-a");
+    expect(readFileSync(path.join(ebooksRoot, "clash/b.opf"), "utf8")).toBe("opf-b");
+    expect(() => {
+      assertRenames(
+        [
+          { from: path.join(ebooksRoot, "clash/a.opf"), to: path.join(ebooksRoot, "dup.opf") },
+          { from: path.join(ebooksRoot, "clash/b.opf"), to: path.join(ebooksRoot, "dup.opf") },
+        ],
+        ebooksRoot,
+      );
+    }).toThrow("both become dup.opf");
+  });
+
+  test("deduplicates identical covers across separate folders of one book under the same root", async () => {
+    const app = await boot(["books"]);
+    const dune = app.addBook({ title: "Dune", formats: ["ebook", "audiobook"] });
+    const ebook = dune.items.ebook ?? 0;
+    const audiobook = dune.items.audiobook ?? 0;
+    app.bookFile(ebook, "old-a/dune.epub", { module: "ebooks", rootModule: "ebooks" });
+    app.put("ebooks", "old-a/cover.jpg", "identical-cover");
+    app.bookFile(audiobook, "old-b/dune.m4b", { module: "audiobooks", rootModule: "ebooks" });
+    app.put("ebooks", "old-b/cover.jpg", "identical-cover");
+
+    const preview = await app.post("/books/rename-selected", [["ids", String(dune.bookId)]]);
+    const html = await preview.text();
+    expect(html).toContain("3 files of 1 book");
+    expect(html).not.toContain("both become cover.jpg");
+
+    const response = await app.post("/books/rename-selected/confirm", [
+      ["items", hidden(html, "items")],
+      ["listing", hidden(html, "listing")],
+    ]);
+    expect(said(response)).toContain('Renamed 3 files of "Dune".');
+    expect(app.listed(ebook)).toEqual(["Frank Herbert/Dune/Dune.epub"]);
+    expect(app.listed(audiobook)).toEqual(["Frank Herbert/Dune/Dune.m4b"]);
+    expect(app.has("ebooks", "Frank Herbert/Dune/cover.jpg")).toBe(true);
+    expect(app.has("ebooks", "old-a/cover.jpg")).toBe(false);
+    expect(app.has("ebooks", "old-b/cover.jpg")).toBe(true);
+
+    const undone = await app.post(undoPath(response));
+    expect(said(undone)).toContain('The files of "Dune" have their former names again.');
+    expect(app.has("ebooks", "old-a/cover.jpg")).toBe(true);
+    expect(app.has("ebooks", "old-b/cover.jpg")).toBe(true);
+    expect(app.has("ebooks", "Frank Herbert/Dune")).toBe(false);
+  });
+
+  test("rolls back the first root folder when a book's second root folder fails mid-rename", async () => {
+    const app = await boot(["books"]);
+    const dune = app.addBook({ title: "Dune", formats: ["ebook", "audiobook"] });
+    const ebook = dune.items.ebook ?? 0;
+    const audiobook = dune.items.audiobook ?? 0;
+    app.bookFile(ebook, "old/dune.epub", { module: "ebooks" });
+    app.bookFile(audiobook, "old/dune.m4b", { module: "audiobooks" });
+
+    const preview = await app.post("/books/rename-selected", [["ids", String(dune.bookId)]]);
+    const html = await preview.text();
+    const audioRoot = app.root("audiobooks");
+    chmodSync(audioRoot, 0o555);
+    cleanups.push(() => {
+      chmodSync(audioRoot, 0o755);
+    });
+
+    const response = await app.post("/books/rename-selected/confirm", [
+      ["items", hidden(html, "items")],
+      ["listing", hidden(html, "listing")],
+    ]);
+
+    if (process.getuid?.() !== 0) {
+      expect(said(response)).toContain("keep their names");
+      expect(app.listed(ebook)).toEqual(["old/dune.epub"]);
+      expect(app.listed(audiobook)).toEqual(["old/dune.m4b"]);
+      expect(app.has("ebooks", "old/dune.epub")).toBe(true);
+      expect(app.has("ebooks", "Frank Herbert/Dune/Dune.epub")).toBe(false);
+      expect(app.has("ebooks", "Frank Herbert")).toBe(false);
+    }
   });
 
   test("plans both formats of one book together, moves shared cover and opf, counts distinct books, and undoes", async () => {

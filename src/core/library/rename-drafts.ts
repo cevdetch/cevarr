@@ -134,6 +134,22 @@ export function wishesOf(
   return { wishes, reasons };
 }
 
+function movesConflict(existing: ReadonlyMap<string, string>, incoming: readonly MovedFile[]): string | null {
+  const fromByTo = new Map([...existing].map(([from, to]) => [to, from]));
+  for (const { from, to } of incoming) {
+    const priorTo = existing.get(from);
+    if (priorTo !== undefined && priorTo !== to) {
+      return "Another file of this title would get the same name.";
+    }
+    const priorFrom = fromByTo.get(to);
+    if (priorFrom !== undefined && priorFrom !== from) {
+      return `Two files of this title would both become ${path.basename(to)}.`;
+    }
+    fromByTo.set(to, from);
+  }
+  return null;
+}
+
 /** The renames that can be done, by root folder; the others get a reason. */
 export function draftsOf(
   db: Database,
@@ -151,7 +167,13 @@ export function draftsOf(
       reasons.set(file, found);
       continue;
     }
-    const draft = drafts.get(root) ?? { root, moves: new Map<string, string>(), folders: new Set<string>() };
+    const existing = drafts.get(root);
+    const conflict = movesConflict(existing?.moves ?? new Map(), found);
+    if (conflict !== null) {
+      reasons.set(file, conflict);
+      continue;
+    }
+    const draft = existing ?? { root, moves: new Map<string, string>(), folders: new Set<string>() };
     drafts.set(root, draft);
     draft.folders.add(path.dirname(file));
     for (const move of found) {
@@ -167,16 +189,12 @@ export function mergeConflict(groupDrafts: ReadonlyMap<string, Draft>, itemDraft
     if (existing === undefined) {
       continue;
     }
-    const fromByTo = new Map([...existing.moves].map(([from, to]) => [to, from]));
-    for (const [from, to] of draft.moves) {
-      const priorTo = existing.moves.get(from);
-      if (priorTo !== undefined && priorTo !== to) {
-        return "Another file of this title would get the same name.";
-      }
-      const priorFrom = fromByTo.get(to);
-      if (priorFrom !== undefined && priorFrom !== from) {
-        return `Two files of this title would both become ${path.basename(to)}.`;
-      }
+    const conflict = movesConflict(
+      existing.moves,
+      [...draft.moves].map(([from, to]) => ({ from, to })),
+    );
+    if (conflict !== null) {
+      return conflict;
     }
   }
   return null;
@@ -308,7 +326,9 @@ function addRest({ db, items, isWholeTitle, mediaByFile, imported }: Subject, dr
       return media === undefined ? [] : (titleFolder(root, from, media) ?? []);
     }),
   );
-  for (const folder of titleFolders) {
+  const taken = new Set(moves.values());
+  const restByTarget = new Map<string, string>();
+  for (const folder of [...titleFolders].toSorted()) {
     const target = newFolder(folder, draft, mediaByFile);
     if (target === null || !isOwn(folder)) {
       continue;
@@ -320,8 +340,6 @@ function addRest({ db, items, isWholeTitle, mediaByFile, imported }: Subject, dr
       places.set(before, (places.get(before) ?? after) === after ? after : null);
     }
     const tree = readTree(folder);
-    const taken = new Set(moves.values());
-    const restByTarget = new Map<string, string>();
     for (const file of tree.files.toSorted().filter((found) => !moves.has(found))) {
       const to = placeOfRest(file, places);
       if (to === null) {
