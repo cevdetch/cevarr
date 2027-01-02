@@ -134,18 +134,25 @@ export function wishesOf(
   return { wishes, reasons };
 }
 
-function movesConflict(existing: ReadonlyMap<string, string>, incoming: readonly MovedFile[]): string | null {
-  const fromByTo = new Map([...existing].map(([from, to]) => [to, from]));
+const EMPTY_MOVES: ReadonlyMap<string, string> = new Map();
+
+function movesConflict(
+  existing: { readonly moves: ReadonlyMap<string, string>; readonly targets: ReadonlyMap<string, string> },
+  incoming: readonly MovedFile[],
+): string | null {
+  const seenMoves = new Map<string, string>();
+  const seenTargets = new Map<string, string>();
   for (const { from, to } of incoming) {
-    const priorTo = existing.get(from);
+    const priorTo = existing.moves.get(from) ?? seenMoves.get(from);
     if (priorTo !== undefined && priorTo !== to) {
       return "Another file of this title would get the same name.";
     }
-    const priorFrom = fromByTo.get(to);
+    const priorFrom = existing.targets.get(to) ?? seenTargets.get(to);
     if (priorFrom !== undefined && priorFrom !== from) {
       return `Two files of this title would both become ${path.basename(to)}.`;
     }
-    fromByTo.set(to, from);
+    seenMoves.set(from, to);
+    seenTargets.set(to, from);
   }
   return null;
 }
@@ -157,6 +164,7 @@ export function draftsOf(
   { reasons, isMediaFile }: { readonly reasons: Map<string, string>; readonly isMediaFile: (name: string) => boolean },
 ): Iterable<Draft> {
   const drafts = new Map<string, Draft>();
+  const targetsByRoot = new Map<string, Map<string, string>>();
   const open = wishes.filter(({ file, to }) => file !== to && !isNumberedCopy(file, to));
   for (const { file, root, to } of open) {
     const isShared = wishes.some((other) => other.file !== file && other.to === to);
@@ -168,16 +176,23 @@ export function draftsOf(
       continue;
     }
     const existing = drafts.get(root);
-    const conflict = movesConflict(existing?.moves ?? new Map(), found);
+    const existingTargets = targetsByRoot.get(root);
+    const conflict = movesConflict(
+      { moves: existing?.moves ?? EMPTY_MOVES, targets: existingTargets ?? EMPTY_MOVES },
+      found,
+    );
     if (conflict !== null) {
       reasons.set(file, conflict);
       continue;
     }
     const draft = existing ?? { root, moves: new Map<string, string>(), folders: new Set<string>() };
+    const targets = existingTargets ?? new Map<string, string>();
     drafts.set(root, draft);
+    targetsByRoot.set(root, targets);
     draft.folders.add(path.dirname(file));
     for (const move of found) {
       draft.moves.set(move.from, move.to);
+      targets.set(move.to, move.from);
     }
   }
   return drafts.values();
@@ -189,8 +204,9 @@ export function mergeConflict(groupDrafts: ReadonlyMap<string, Draft>, itemDraft
     if (existing === undefined) {
       continue;
     }
+    const targets = new Map([...existing.moves].map(([from, to]) => [to, from]));
     const conflict = movesConflict(
-      existing.moves,
+      { moves: existing.moves, targets },
       [...draft.moves].map(([from, to]) => ({ from, to })),
     );
     if (conflict !== null) {
