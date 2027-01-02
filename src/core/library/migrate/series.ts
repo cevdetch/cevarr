@@ -53,6 +53,9 @@ function isSeasonMonitored(
   episodes: readonly Matched[],
   { monitoredSeasons, monitorsNewSeasons }: OldSeries,
 ): boolean {
+  if (seasonNumber === 0) {
+    return false;
+  }
   const known = episodes.flatMap(({ old }) => old ?? []);
   if (known.length > 0) {
     return known.some((old) => old.monitored || monitoredSeasons.get(old.seasonNumber) === true);

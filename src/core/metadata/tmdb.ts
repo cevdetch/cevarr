@@ -154,10 +154,14 @@ function mapEpisode(episode: unknown, seasonNumber: number): EpisodeDetails {
   };
 }
 
-function mapSeason(season: unknown): SeasonDetails {
+function mapSeason(season: unknown): SeasonDetails | null {
   const item = isObject(season) ? season : {};
+  const seasonNumber = optionalNumber(item.season_number);
+  if (seasonNumber === null || !Number.isInteger(seasonNumber) || seasonNumber < 0) {
+    return null;
+  }
   return {
-    seasonNumber: optionalNumber(item.season_number) ?? 0,
+    seasonNumber,
     title: stringValue(item.name),
     overview: stringValue(item.overview),
     posterPath: optionalString(item.poster_path),
@@ -200,13 +204,21 @@ function mapMovieDetails(payload: unknown): MovieDetails {
 function mapSeriesDetails(payload: unknown): SeriesDetails {
   const item = isObject(payload) ? payload : {};
   const seasons = Array.isArray(item.seasons) ? item.seasons : [];
+  const seen = new Set<number>();
   return {
     id: stringValue(item.id),
     name: stringValue(item.name ?? item.title),
     firstAirDate: optionalString(item.first_air_date),
     overview: stringValue(item.overview),
     posterPath: optionalString(item.poster_path),
-    seasons: seasons.map((season) => mapSeason(season)),
+    seasons: seasons.flatMap((season) => {
+      const mapped = mapSeason(season);
+      if (mapped === null || seen.has(mapped.seasonNumber)) {
+        return [];
+      }
+      seen.add(mapped.seasonNumber);
+      return [mapped];
+    }),
     ...mapTitles(item),
   };
 }

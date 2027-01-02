@@ -351,7 +351,10 @@ export function createGrabDecision(options: GrabDecisionOptions): GrabDecision {
       const state = states.items.get(item.id);
       return state !== undefined && state !== "have";
     }
-    const ids = part?.field === "episode" ? [part.id] : contentsOf(series, title).map(({ id }) => id);
+    let ids = part?.field === "episode" ? [part.id] : contentsOf(series, title).map(({ id }) => id);
+    if (ids.length === 0 && part?.field === "season" && series.seasonNumbers.get(part.id) === 0) {
+      ids = series.episodes.filter(({ seasonId }) => seasonId === part.id).map(({ id }) => id);
+    }
     return ids.some((id) => {
       const state = states.episodes.get(id);
       return state !== undefined && state !== "have";

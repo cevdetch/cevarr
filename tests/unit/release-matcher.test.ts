@@ -218,4 +218,25 @@ describe("translateEpisode", () => {
   test("returns null when neither resolves", () => {
     expect(translateEpisode({ episodes, seasonNumbers: seasons, releaseSeason: 1, releaseEpisode: 9 })).toBeNull();
   });
+  test("never matches season 0 (specials) by number alone", () => {
+    const withSpecial = [
+      ...episodes,
+      {
+        id: 100,
+        seriesId: 1,
+        seasonId: 0,
+        episodeNumber: 1,
+        title: "Christmas Special",
+        tvdbSeasonNumber: 0,
+        tvdbEpisodeNumber: 1,
+      },
+    ] as EpisodeRow[];
+    const allSeasons = new Map([
+      [0, 0],
+      [1, 1],
+    ]);
+    expect(
+      translateEpisode({ episodes: withSpecial, seasonNumbers: allSeasons, releaseSeason: 0, releaseEpisode: 1 }),
+    ).toBeNull();
+  });
 });

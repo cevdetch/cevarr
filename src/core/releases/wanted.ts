@@ -432,8 +432,8 @@ function unlinkedEpisodes(file: Pick<NamedFile, "relativePath">, series: Series)
   if (named?.season === 0 && named.episodes.includes(0)) {
     return null;
   }
-  // Specials that match nothing are ignored.
-  if (named?.season === 0 && named.episodes.length === 0) {
+  // Specials are not matched by number alone because TMDB and TheTVDB number them differently.
+  if (named?.season === 0) {
     return [];
   }
   if (named === null || named.episodes.length === 0) {
@@ -442,7 +442,7 @@ function unlinkedEpisodes(file: Pick<NamedFile, "relativePath">, series: Series)
   const covered: number[] = [];
   for (const number of named.episodes) {
     const matches = episodesNamed(series, named.season, number);
-    if (matches.length === 0 && named.season !== 0) {
+    if (matches.length === 0) {
       return null;
     }
     covered.push(...matches.map((episode) => episode.id));
@@ -453,7 +453,7 @@ function unlinkedEpisodes(file: Pick<NamedFile, "relativePath">, series: Series)
 /** Further episodes named by a linked file that holds more than one. */
 function extraEpisodes(file: NamedFile, series: Series): readonly number[] {
   const named = numberedEpisodes(path.basename(file.relativePath), series.counted);
-  if (named === null || named.episodes.length < 2) {
+  if (named === null || named.season === 0 || named.episodes.length < 2) {
     return [];
   }
   return named.episodes.flatMap((number) => episodesNamed(series, named.season, number).map((episode) => episode.id));

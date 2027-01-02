@@ -404,8 +404,9 @@ export function matchReplacement(item: ItemRow, currentTitle: string, release: R
 /**
  * Resolve release coordinates (TVDB numbering) to a stored library episode.
  * Exact TVDB match first; identity (TMDB numbers) as fallback so unmapped
- * series behave exactly as before. `seasonNumbers` maps season row id →
- * season number (the library repository's `findSeasonsBySeries` shape).
+ * series behave exactly as before. Season 0 (specials) returns null because
+ * TMDB and TheTVDB number specials differently. `seasonNumbers` maps season
+ * row id → season number (the library repository's `findSeasonsBySeries` shape).
  */
 export function translateEpisode<
   Episode extends Pick<EpisodeRow, "seasonId" | "episodeNumber" | "tvdbSeasonNumber" | "tvdbEpisodeNumber">,
@@ -416,6 +417,9 @@ export function translateEpisode<
   readonly releaseEpisode: number;
 }): Episode | null {
   const { episodes, seasonNumbers, releaseSeason, releaseEpisode } = options;
+  if (releaseSeason <= 0) {
+    return null;
+  }
   const byTvdb = episodes.find(
     (episode) => episode.tvdbSeasonNumber === releaseSeason && episode.tvdbEpisodeNumber === releaseEpisode,
   );

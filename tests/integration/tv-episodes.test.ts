@@ -43,6 +43,19 @@ function jsonResponse(body: unknown): Response {
 const fakeFetch = (async (input: Request | URL | string): Promise<Response> => {
   const url = input instanceof Request ? input.url : String(input);
   const json = jsonResponse;
+  if (url.includes("/tv/1399/season/0")) {
+    return json({
+      episodes: [
+        {
+          episode_number: 1,
+          name: "Inside Game of Thrones",
+          air_date: "2011-04-10",
+          overview: "Behind the scenes",
+          still_path: "/s0e1.jpg",
+        },
+      ],
+    });
+  }
   if (url.includes("/tv/1399/season/2")) {
     return json({
       episodes: [
@@ -224,7 +237,7 @@ function absoluteByTitle(library: Library, itemId: number): Record<string, numbe
 }
 
 describe("tv episodes from TMDB", () => {
-  test("refreshSeriesMetadata populates episodes, skipping specials", async () => {
+  test("refreshSeriesMetadata populates episodes, storing specials unmonitored", async () => {
     const { library, service } = boot();
     const itemId = library.upsertItem({
       module: "tv",
@@ -244,10 +257,16 @@ describe("tv episodes from TMDB", () => {
     await service.refreshSeriesMetadata(itemId);
 
     const seasons = library.findSeasonsBySeries(itemId);
-    expect(seasons.map((season) => season.seasonNumber)).toEqual([1, 2]);
+    expect(seasons.map(({ seasonNumber, monitored }) => [seasonNumber, monitored])).toEqual([
+      [0, false],
+      [1, true],
+      [2, true],
+    ]);
 
     const episodes = library.findEpisodesBySeries(itemId);
-    expect(episodes).toHaveLength(3);
+    expect(episodes).toHaveLength(4);
+    const special = episodes.find((episode) => episode.title === "Inside Game of Thrones");
+    expect(special).toMatchObject({ episodeNumber: 1, monitored: false, absoluteNumber: null });
     const s1e1 = episodes.find((episode) => episode.episodeNumber === 1 && episode.airDate === "2011-04-17");
     expect(s1e1?.title).toBe("Winter Is Coming");
     expect(s1e1?.stillPath).toBe("/s1e1.jpg");
@@ -289,6 +308,7 @@ describe("tv episodes from TMDB", () => {
     const itemId = addThrones(counted.library);
     await counted.service.refreshSeriesMetadata(itemId);
     expect(absoluteByTitle(counted.library, itemId)).toEqual({
+      "Inside Game of Thrones": null,
       "Winter Is Coming": 1,
       "The Kingsroad": 2,
       "Two Dragons": 3,
@@ -304,7 +324,7 @@ describe("tv episodes from TMDB", () => {
       },
     });
     const itemId = addThrones(library);
-    const fromTvdb = { "Winter Is Coming": 1, "The Kingsroad": 3, "Two Dragons": 4 };
+    const fromTvdb = { "Inside Game of Thrones": null, "Winter Is Coming": 1, "The Kingsroad": 3, "Two Dragons": 4 };
 
     await service.refreshSeriesMetadata(itemId);
     expect(absoluteByTitle(library, itemId)).toEqual(fromTvdb);

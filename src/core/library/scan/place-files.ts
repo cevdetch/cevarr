@@ -110,13 +110,12 @@ function namedEpisodes(
     const title = path.basename(place);
     // The name of a file set by hand is not read.
     const named = stored(place)?.byHand === 1 ? null : numberedEpisodes(title, null);
-    if (typeof named?.season !== "number") {
+    if (typeof named?.season !== "number" || named.season <= 0) {
       continue;
     }
     const inSeason = bySeason.get(named.season) ?? new Map<number, NewEpisode>();
     for (const episodeNumber of named.episodes) {
-      // S00E00 is no episode.
-      if (named.season + episodeNumber > 0 && !known.has(`${String(named.season)}:${String(episodeNumber)}`)) {
+      if (!known.has(`${String(named.season)}:${String(episodeNumber)}`)) {
         inSeason.set(episodeNumber, {
           episodeNumber,
           absoluteNumber: null,

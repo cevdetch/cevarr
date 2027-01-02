@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import type { LibraryModule } from "../../src/core/libraries";
+import { createWanted } from "../../src/core/releases/wanted";
 import { TmdbError } from "../../src/core/metadata/types";
 import type { MetadataProvider } from "../../src/core/metadata/types";
 import { bootLibraryApp } from "../fixtures/library-app";
@@ -25,7 +26,7 @@ const TWO_SEASONS: Seasons = [
   ["2018-01-01", "2018-01-08"],
 ];
 
-function tmdb(seasons: Seasons, isDown: boolean): MetadataProvider {
+function tmdb(seasons: Seasons, isDown: boolean, specials: readonly (string | null)[] = []): MetadataProvider {
   return {
     getSeries: async (id: string) => {
       await Bun.sleep(1);
@@ -40,17 +41,21 @@ function tmdb(seasons: Seasons, isDown: boolean): MetadataProvider {
         posterPath: "/poster.jpg",
         originalLanguage: "en",
         titles: [],
-        seasons: seasons.map((_, index) => ({
-          seasonNumber: index + 1,
-          title: `Season ${String(index + 1)}`,
-          overview: "",
-          posterPath: null,
-        })),
+        seasons: [
+          ...(specials.length > 0 ? [{ seasonNumber: 0, title: "Specials", overview: "", posterPath: null }] : []),
+          ...seasons.map((_, index) => ({
+            seasonNumber: index + 1,
+            title: `Season ${String(index + 1)}`,
+            overview: "",
+            posterPath: null,
+          })),
+        ],
       };
     },
     getSeasonEpisodes: async (_: string, seasonNumber: number) => {
       await Bun.sleep(1);
-      return (seasons[seasonNumber - 1] ?? []).map((airDate, index) => ({
+      const dates = seasonNumber === 0 ? specials : (seasons[seasonNumber - 1] ?? []);
+      return dates.map((airDate, index) => ({
         seasonNumber,
         episodeNumber: index + 1,
         title: `Episode ${String(index + 1)}`,
@@ -91,6 +96,7 @@ interface World extends ImportInApp {
 interface Options {
   readonly modules?: readonly string[];
   readonly seasons?: Seasons;
+  readonly specials?: readonly (string | null)[];
   readonly isDown?: boolean;
 }
 
@@ -102,8 +108,8 @@ function filesIn(all: readonly SonarrSeries[]): Record<string, string> {
 }
 
 async function start(all: readonly SonarrSeries[], options: Options = {}): Promise<World> {
-  const { modules = ["tv", "anime"], seasons = TWO_SEASONS, isDown = false } = options;
-  const app = await bootLibraryApp({ metadata: tmdb(seasons, isDown), modules });
+  const { modules = ["tv", "anime"], seasons = TWO_SEASONS, specials = [], isDown = false } = options;
+  const app = await bootLibraryApp({ metadata: tmdb(seasons, isDown, specials), modules });
   const sonarr = startSonarr(all);
   cleanups.push(app.close, sonarr.stop);
   for (const module of modules as readonly LibraryModule[]) {
@@ -258,6 +264,40 @@ describe("importing from Sonarr", () => {
     ]);
     const { html } = await app.get("/wanted");
     expect(html).toContain("Episode 2");
+  });
+
+  test("leaves TMDB specials unmonitored even when Sonarr monitors season 0", async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const complete: SonarrSeries = {
+      tmdbId: 1,
+      title: "Dark",
+      episodes: [
+        { season: 0, number: 1, airDate: "2017-12-25", monitored: true },
+        { season: 1, number: 1, airDate: "2017-01-01", file: "Dark.S01E01.mkv" },
+        { season: 1, number: 2, airDate: "2017-01-08", file: "Dark.S01E02.mkv" },
+        { season: 2, number: 1, airDate: "2018-01-01", file: "Dark.S02E01.mkv" },
+        { season: 2, number: 2, airDate: "2018-01-08", file: "Dark.S02E02.mkv" },
+      ],
+    };
+    const { app, preview, run } = await start([complete], {
+      specials: ["2017-12-25", today, null, "2999-01-01"],
+    });
+    await preview();
+    await run();
+    const itemId = app.library.findItemByProvider("tmdb", "1", "series")?.id ?? 0;
+    expect(
+      app.library.findSeasonsBySeries(itemId).map(({ seasonNumber, monitored }) => [seasonNumber, monitored]),
+    ).toEqual([
+      [0, false],
+      [1, true],
+      [2, true],
+    ]);
+    expect(monitoredIn(app)).toEqual(["S1", "S2", "1x1", "1x2", "2x1", "2x2"]);
+    expect(createWanted({ db: app.db, settings: app.settings }).standings([itemId]).get(itemId)).toEqual({
+      status: "available",
+      missing: 0,
+      stopped: false,
+    });
   });
 
   test("leaves the monitoring of a series that is there as it is", async () => {

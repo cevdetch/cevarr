@@ -34,6 +34,7 @@ export function suggestedEpisodes(input: SuggestionInput): readonly number[] {
   const byNumber = ids(
     (episode) =>
       named !== null &&
+      named.season !== 0 &&
       seasonNumbers.get(episode.seasonId) === named.season &&
       named.episodes.includes(episode.episodeNumber),
   );

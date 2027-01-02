@@ -4,7 +4,7 @@ import { seriesRequests, yearOf } from "../../core/requests/tmdb-source";
 import type { RequestSource } from "../../core/requests/types";
 import { createTvService } from "./service";
 
-/** A requested series comes with all its seasons, without the specials. */
+/** A requested series comes with all its seasons, with specials unmonitored. */
 export function requestedSeries(context: ModuleContext, module: LibraryModule): RequestSource {
   const service = createTvService(context, module);
   return seriesRequests(context, {
